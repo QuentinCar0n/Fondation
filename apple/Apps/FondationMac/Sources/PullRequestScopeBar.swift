@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-/// État partagé du titre de la page Pull requests : T3 remplace le fil d'Ariane "Pull requests"
+/// État partagé du titre de la page Pull requests : l'app remplace le fil d'Ariane "Pull requests"
 /// par la portée compacte ("Pull request scope" : titre, Filter by state, Filter by involvement)
 /// dès que l'en-tête de la liste n'est plus visible.
 @MainActor @Observable
@@ -23,9 +23,9 @@ struct MainPageTitle: View {
             HStack(spacing: 6) {
                 Text(title)
                     .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(T3.fg(scheme))
+                    .foregroundStyle(FStyle.fg(scheme))
                     .lineLimit(1)
-                Text("/").font(.system(size: 13)).foregroundStyle(T3.textDim(scheme))
+                Text("/").font(.system(size: 13)).foregroundStyle(FStyle.textDim(scheme))
                 Picker("Filter by state", selection: $state) {
                     Text("Open").tag("open")
                     Text("Closed").tag("closed")
@@ -48,7 +48,7 @@ struct MainPageTitle: View {
         } else {
             Text(title)
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(T3.fg(scheme))
+                .foregroundStyle(FStyle.fg(scheme))
                 .lineLimit(1)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(isPullRequests ? "Pull requests breadcrumb" : "")

@@ -2,9 +2,9 @@ import FondationKit
 import SwiftUI
 
 // [threads-B2] Raccords de la vague threads-B2 :
-// - skills connus et titres de fils pour les menus des liens d'une réponse (T3 ThreadFeed.tsx fileContextMenu) ;
+// - skills connus et titres de fils pour les menus des liens d'une réponse ;
 // - ouverture d'un lien de fil `fondation://thread/<id>` (« Open thread ») ;
-// - portées de la connexion (T3 useEnvironmentScope) : GET /api/connection/scopes du démon.
+// - portées de la connexion : GET /api/connection/scopes du démon.
 
 enum MobileThreadB2 {
     /// Catalogue des skills du projet du fil -> rendu Markdown (`$nom` en lien).
@@ -26,13 +26,13 @@ enum MobileThreadB2 {
     /// `fondation://thread/<id>` : ouvre le fil s'il est connu.
     @MainActor static func openThreadLink(_ url: URL, store: FondationStoreViewModel) -> Bool {
         guard let id = MarkdownThreadLinks.threadId(of: url) else { return false }
-        // T3 : navigation vers le fil (pile de MobileNativeRoot) ; selectedThreadId suit la vue du fil.
+        // Navigation vers le fil (pile de MobileNativeRoot) ; selectedThreadId suit la vue du fil.
         NotificationCenter.default.post(name: .mobileB2PushThread, object: id)
         return true
     }
 }
 
-/// Portées accordées à cette connexion (T3 AuthScope). Le démon les donne par GET /api/connection/scopes ;
+/// Portées accordées à cette connexion. Le démon les donne par GET /api/connection/scopes ;
 /// sans réponse (ancien démon), toutes les portées sont supposées accordées.
 @MainActor
 @Observable
@@ -64,7 +64,7 @@ final class MobileThreadB2Scopes {
 }
 
 extension MobileThreadB2 {
-    /// T3 refreshProviders : POST /api/providers/refresh ; erreur lisible ou nil.
+    /// POST /api/providers/refresh ; erreur lisible ou nil.
     @MainActor static func refreshModels(_ store: FondationStoreViewModel) async -> String? {
         var req = URLRequest(url: store.baseURL.appendingPathComponent("api/providers/refresh"))
         req.httpMethod = "POST"
@@ -99,7 +99,7 @@ enum MobileThreadB2Test {
 }
 
 extension MobileThreadB2 {
-    /// [threads-B2] T3 ThreadRouteScreen renderFilesInspector : `selectedThreadProject?.title ?? "Files"`.
+    /// [threads-B2] `selectedThreadProject?.title ?? "Files"`.
     static func filesTitle(_ name: String?) -> String {
         guard let n = name?.trimmingCharacters(in: .whitespaces), !n.isEmpty else { return "Files" }
         return n
@@ -107,7 +107,7 @@ extension MobileThreadB2 {
 }
 
 extension MobileThreadB2 {
-    /// [threads-B2] Le projet n'a pas de remote origin : T3 n'a pas de dépôt pour chercher les PR.
+    /// [threads-B2] Le projet n'a pas de remote origin : l'app n'a pas de dépôt pour chercher les PR.
     @MainActor static func remoteMissing(_ store: FondationStoreViewModel, projectId: String) async -> Bool {
         var c = URLComponents(url: store.baseURL.appendingPathComponent("api/projects/\(projectId)/clone-source"),
                               resolvingAgainstBaseURL: false)
@@ -119,12 +119,12 @@ extension MobileThreadB2 {
     }
 }
 
-/// [threads-B2] Machine proposée par le menu `@` (T3 ComposerEnvironmentItem).
+/// [threads-B2] Machine proposée par le menu `@`.
 struct MobileThreadB2Environment: Hashable, Sendable {
     let id: String
     let name: String
 
-    /// T3 COMPOSER_CONTEXT_MAX_RECORDS (contracts/composerContext.ts). Debug : `context-max=N` pour la preuve.
+    /// COMPOSER_CONTEXT_MAX_RECORDS (contracts/composerContext.ts). Debug : `context-max=N` pour la preuve.
     static var maxRecords: Int {
         for t in MobileThreadB2Test.tokens where t.hasPrefix("context-max=") {
             if let n = Int(t.dropFirst("context-max=".count)) { return n }
@@ -140,7 +140,7 @@ struct MobileThreadB2Environment: Hashable, Sendable {
         return list.filter { $0.environmentId != current }.map { .init(id: $0.environmentId, name: $0.name) }
     }
 
-    /// T3 matchComposerEnvironmentItems : requête non vide, nom qui la contient (casse ignorée).
+    /// Requête non vide, nom qui la contient (casse ignorée).
     static func items(_ envs: [MobileThreadB2Environment], query: String) -> [ComposerTriggerItem] {
         let q = query.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
         guard !q.isEmpty else { return [] }
@@ -158,7 +158,7 @@ struct MobileThreadB2Environment: Hashable, Sendable {
         return .init(id: id, name: rest.count > 1 ? rest[1] : item.title)
     }
 
-    /// T3 environmentComposerContext : une fiche par machine (`environment_<id>`).
+    /// Une fiche par machine (`environment_<id>`).
     static func record(_ e: MobileThreadB2Environment) -> ComposerContextRecord {
         var r = ComposerContextRecord(kind: "environment", contextId: "environment_\(e.id)")
         r.label = e.name

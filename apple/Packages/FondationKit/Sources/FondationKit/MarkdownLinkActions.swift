@@ -1,6 +1,6 @@
 import Foundation
 
-/// Actions T3 d'un lien de fichier ou d'un média dans une réponse (menu contextuel `MarkdownFileLink`
+/// Actions d'un lien de fichier ou d'un média dans une réponse (menu contextuel `MarkdownFileLink`
 /// et `MediaActions`). FondationKit publie la commande ; l'app (qui connaît le projet, les panneaux
 /// et les fenêtres) l'exécute.
 public enum FileLinkCommand: String, Sendable, CaseIterable {
@@ -29,7 +29,7 @@ public enum FileLinkCommands {
     public static func isMedia(_ path: String) -> Bool { mediaExtensions.contains(ext(path)) }
     public static func canOpenInBrowser(_ path: String) -> Bool { browserExtensions.contains(ext(path)) }
 
-    /// Entrées du menu d'un lien de fichier, dans l'ordre du bundle T3 : Preview media (média),
+    /// Entrées du menu d'un lien de fichier, dans l'ordre du bundle : Preview media (média),
     /// Open, Open diff, Open in integrated browser (HTML, SVG, PDF), Reveal in Finder, Download,
     /// puis Copy relative path et Copy full path.
     public static func fileMenu(for path: String) -> [(title: String, command: FileLinkCommand)] {
@@ -45,7 +45,7 @@ public enum FileLinkCommands {
         return items
     }
 
-    /// Menu média T3 (`MediaActions`) : chemins pour un fichier local, URL pour une adresse web.
+    /// Menu média (`MediaActions`) : chemins pour un fichier local, URL pour une adresse web.
     public static func mediaMenu(for url: URL, isVideo: Bool = false) -> [(title: String, command: FileLinkCommand)] {
         var items: [(String, FileLinkCommand)] = []
         if url.isFileURL {

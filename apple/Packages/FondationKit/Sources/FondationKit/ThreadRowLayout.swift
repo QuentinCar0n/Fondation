@@ -1,6 +1,6 @@
 import Foundation
 
-/// Arrangement of a thread row in the chat list (Settings > Thread rows, T3 ThreadRowLayoutLanes):
+/// Arrangement of a thread row in the chat list (Settings > Thread rows, ThreadRowLayoutLanes):
 /// items on three lines (top, middle, bottom) or hidden. Stored on the device as JSON.
 ///
 /// Item ids: "projectIcon", "title", "time" (time, or the thread's status in its place),

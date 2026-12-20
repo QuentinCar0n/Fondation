@@ -27,7 +27,7 @@ extension FondationStoreViewModel {
     }
 }
 
-/// État d'un terminal ouvert sur le démon (T3 `TerminalMenuSession.status`, `GET /api/terminals/status`).
+/// État d'un terminal ouvert sur le démon.
 public struct TerminalSessionStatus: Decodable, Sendable, Equatable {
     public let terminalId: String
     /// `starting`, `running`, `exited`, `error` (le démon) ; `closed` côté client pour un terminal disparu.
@@ -42,7 +42,7 @@ public struct TerminalSessionStatus: Decodable, Sendable, Equatable {
         self.exitCode = exitCode
     }
 
-    /// Libellé T3 `getTerminalStatusLabel` (terminalMenu.ts).
+    /// Libellé `getTerminalStatusLabel` (terminalMenu.ts).
     public var label: String {
         switch status {
         case "running": return hasRunningSubprocess ? "Task running" : "Ready"

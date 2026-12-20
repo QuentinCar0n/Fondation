@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [threads-B] "Context handoff pending" at the end of the feed (T3 ChatView.tsx timelineFooter,
+// [threads-B] "Context handoff pending" at the end of the feed (ChatView.tsx timelineFooter,
 // HandoffRow `pending`): the change the next send makes. Drawn by FondationKit TimelineHandoffRow,
 // the same row as the feed's "Context handoff"; tapping an endpoint shows its account.
 
@@ -17,7 +17,7 @@ struct MobileThreadBHandoffDivider: View {
     let to: MobileThreadBHandoffEndpoint
     var failed = false
     var body: some View {
-        // Same row as the feed's "Context handoff" (FondationKit TimelineHandoffRow, T3 HandoffRow).
+        // Same row as the feed's "Context handoff" (FondationKit TimelineHandoffRow, HandoffRow).
         TimelineHandoffRow(from: from.map { .init(instanceId: $0.instanceId, model: $0.model) },
                            to: .init(instanceId: to.instanceId, model: to.model),
                            providers: store.providers, pending: label.hasSuffix("pending"), failed: failed)

@@ -24,7 +24,7 @@ struct MobileSettingsTabPage: View {
     /// Same loading as the Pull requests tab: the active project's pull requests and issues.
     private func list<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         content()
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .task(id: store.shell?.projects.count) {
                 if let pid = store.activeProject?.id ?? store.shell?.projects.first?.id {

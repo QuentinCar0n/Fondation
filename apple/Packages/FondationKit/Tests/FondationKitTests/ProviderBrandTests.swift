@@ -57,7 +57,7 @@ struct ProviderBrandTests {
         #expect(ProviderBrand.resolve("acp", "Muse") == .muse)
         #expect(ProviderBrand.resolve("acp", "My agent") == nil)
         #expect(ProviderBrand.opencode.hasVectorMark && ProviderBrand.gemini.hasVectorMark)
-        #expect(!ProviderBrand.claude.hasVectorMark, "Claude keeps the T3 icon of the apps")
+        #expect(!ProviderBrand.claude.hasVectorMark, "Claude keeps its app icon")
         // A renamed instance finds its brand through the daemon list.
         ProviderBrand.register(try providers())
         #expect(ProviderBrand.resolve("Work") == .opencode)

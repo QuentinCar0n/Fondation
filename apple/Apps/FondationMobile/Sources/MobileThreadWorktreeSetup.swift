@@ -1,9 +1,9 @@
 import SwiftUI
 import FondationKit
 
-/// Carte iOS T3 `WorktreeSetupHeaderCard` (apps/mobile/src/features/threads/worktree-setup-card.tsx) :
+/// Carte iOS `WorktreeSetupHeaderCard` (apps/mobile/src/features/threads/worktree-setup-card.tsx) :
 /// en-tête (libellé, durée, "Details ›") puis les étapes compactes. Les actions "Cancel setup" et
-/// "Work locally" vivent dans la feuille "Worktree setup" (T3 SetupDetailsSheet), jamais sur la carte :
+/// "Work locally" vivent dans la feuille "Worktree setup", jamais sur la carte :
 /// la rangée inline de la carte Mac tronquait les libellés sur un écran de téléphone.
 struct MobileThreadWorktreeSetupCard: View {
     let snapshot: WorktreeSetupSnapshot
@@ -19,21 +19,21 @@ struct MobileThreadWorktreeSetupCard: View {
             HStack(spacing: 8) {
                 Text(snapshot.headline)
                     .font(.scaled(15))
-                    .foregroundStyle(failed ? T3M.danger : T3M.muted)
+                    .foregroundStyle(failed ? MStyle.danger : MStyle.muted)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
                     if let e = MobileWorktreeSetupClock.elapsed(snapshot, now: ctx.date) {
-                        Text(e).font(.scaled(11).monospacedDigit()).foregroundStyle(T3M.muted)
+                        Text(e).font(.scaled(11).monospacedDigit()).foregroundStyle(MStyle.muted)
                     }
                 }
                 Button { detailsOpen = true } label: {
                     HStack(spacing: 4) {
                         if failed {
-                            Image(systemName: "exclamationmark.circle").font(.scaled(12)).foregroundStyle(T3M.danger)
+                            Image(systemName: "exclamationmark.circle").font(.scaled(12)).foregroundStyle(MStyle.danger)
                         }
-                        Text("Details").font(.scaled(11)).foregroundStyle(T3M.muted).lineLimit(1)
-                        Image(systemName: "chevron.right").font(.scaled(10)).foregroundStyle(T3M.chevron)
+                        Text("Details").font(.scaled(11)).foregroundStyle(MStyle.muted).lineLimit(1)
+                        Image(systemName: "chevron.right").font(.scaled(10)).foregroundStyle(MStyle.chevron)
                     }
                     .padding(.horizontal, 8)
                     .frame(minHeight: 44)
@@ -44,7 +44,7 @@ struct MobileThreadWorktreeSetupCard: View {
             }
             .frame(minHeight: 44)
             .padding(.horizontal, 4)
-            .overlay(alignment: .bottom) { Rectangle().fill(T3M.border).frame(height: 1) }
+            .overlay(alignment: .bottom) { Rectangle().fill(MStyle.border).frame(height: 1) }
             VStack(spacing: 0) {
                 ForEach(snapshot.stages.filter { $0.id != "agent" }) { st in
                     MobileWorktreeStageRow(stage: st, scriptName: snapshot.setupScriptName, compact: true)
@@ -63,7 +63,7 @@ struct MobileThreadWorktreeSetupCard: View {
     }
 }
 
-/// T3 `SetupDetailsSheet` : étapes, sortie du script, erreur, puis "Cancel setup" (danger) et "Work locally" (secondaire).
+/// `SetupDetailsSheet` : étapes, sortie du script, erreur, puis "Cancel setup" (danger) et "Work locally" (secondaire).
 struct MobileWorktreeSetupSheet: View {
     let snapshot: WorktreeSetupSnapshot
     var onCancel: (() -> Void)?
@@ -81,7 +81,7 @@ struct MobileWorktreeSetupSheet: View {
                         }
                     }
                     if snapshot.phase == "failed", let e = snapshot.error {
-                        Text(e).font(.scaled(12)).foregroundStyle(T3M.danger)
+                        Text(e).font(.scaled(12)).foregroundStyle(MStyle.danger)
                             .textSelection(.enabled)
                             .padding(.leading, 32).padding(.top, 8)
                     }
@@ -89,15 +89,15 @@ struct MobileWorktreeSetupSheet: View {
                         HStack(spacing: 16) {
                             Spacer(minLength: 0)
                             if let onCancel {
-                                pill("Cancel setup", fg: T3M.danger, bg: T3M.danger.opacity(0.14)) { dismiss(); onCancel() }
+                                pill("Cancel setup", fg: MStyle.danger, bg: MStyle.danger.opacity(0.14)) { dismiss(); onCancel() }
                                     .accessibilityLabel("Cancel worktree setup")
                             }
                             if let onWorkLocally {
-                                pill("Work locally", fg: T3M.fg, bg: T3M.groupedCard) { dismiss(); onWorkLocally() }
+                                pill("Work locally", fg: MStyle.fg, bg: MStyle.groupedCard) { dismiss(); onWorkLocally() }
                             }
                         }
                         .padding(.top, 4)
-                        .overlay(alignment: .top) { Rectangle().fill(T3M.border).frame(height: 1) }
+                        .overlay(alignment: .top) { Rectangle().fill(MStyle.border).frame(height: 1) }
                         .padding(.top, 12)
                     }
                 }
@@ -113,7 +113,7 @@ struct MobileWorktreeSetupSheet: View {
         }
     }
 
-    /// T3 `Button` : pilule pleine, hauteur 44, libellé jamais tronqué en largeur naturelle.
+    /// `Button` : pilule pleine, hauteur 44, libellé jamais tronqué en largeur naturelle.
     private func pill(_ title: String, fg: Color, bg: Color, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.scaled(16, weight: .medium)).foregroundStyle(fg)
@@ -125,7 +125,7 @@ struct MobileWorktreeSetupSheet: View {
         .buttonStyle(.plain)
     }
 
-    /// T3 `OutputTail` : 4 lignes Menlo, la dernière en bas.
+    /// `OutputTail` : 4 lignes Menlo, la dernière en bas.
     private func tail(_ lines: [String], failed: Bool) -> some View {
         let last = Array(lines.suffix(4))
         let slots = Array(repeating: "\u{00a0}", count: 4 - last.count) + last
@@ -134,19 +134,19 @@ struct MobileWorktreeSetupSheet: View {
                 Text(line).font(.custom("Menlo", size: 11)).lineLimit(1).frame(height: 20)
             }
         }
-        .foregroundStyle(failed ? T3M.danger : T3M.muted)
+        .foregroundStyle(failed ? MStyle.danger : MStyle.muted)
         .textSelection(.enabled)
         .padding(.horizontal, 12).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(failed ? T3M.danger.opacity(0.1) : T3M.card, in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(failed ? T3M.danger.opacity(0.4) : T3M.border))
+        .background(failed ? MStyle.danger.opacity(0.1) : MStyle.card, in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(failed ? MStyle.danger.opacity(0.4) : MStyle.border))
         .padding(.leading, 32).padding(.bottom, 8)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Setup script output")
     }
 }
 
-/// T3 `StageRow`.
+/// `StageRow`.
 struct MobileWorktreeStageRow: View {
     let stage: WorktreeSetupSnapshot.Stage
     let scriptName: String?
@@ -161,14 +161,14 @@ struct MobileWorktreeStageRow: View {
                     ProgressView().controlSize(.small).scaleEffect(0.75)
                 } else {
                     Image(systemName: Self.icon(stage.status)).font(.scaled(13))
-                        .foregroundStyle(stage.status == "failed" ? T3M.danger : stage.status == "warning" ? T3M.warning : T3M.muted)
+                        .foregroundStyle(stage.status == "failed" ? MStyle.danger : stage.status == "warning" ? MStyle.warning : MStyle.muted)
                 }
             }
             .frame(width: 24)
             Text(label).font(.scaled(15)).lineLimit(1)
-                .foregroundStyle(stage.status == "failed" ? T3M.danger : T3M.muted)
+                .foregroundStyle(stage.status == "failed" ? MStyle.danger : MStyle.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let detail { Text(detail).font(.scaled(11)).foregroundStyle(T3M.muted).lineLimit(1) }
+            if let detail { Text(detail).font(.scaled(11)).foregroundStyle(MStyle.muted).lineLimit(1) }
         }
         .frame(minHeight: compact ? 32 : 44)
         .opacity(stage.status == "pending" ? 0.4 : 1)
@@ -188,7 +188,7 @@ struct MobileWorktreeStageRow: View {
     }
 }
 
-/// T3 `formatDuration` (packages/shared/src/orchestrationTiming.ts).
+/// `formatDuration` (packages/shared/src/orchestrationTiming.ts).
 enum MobileWorktreeSetupClock {
     static func elapsed(_ s: WorktreeSetupSnapshot, now: Date) -> String? {
         guard let start = s.startedAtMs else { return nil }

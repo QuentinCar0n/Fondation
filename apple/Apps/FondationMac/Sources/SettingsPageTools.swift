@@ -2,7 +2,7 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-/// Page Tools : copie de `_chat.settings.tools` de T3. "MCP servers" (serveurs gérés par Fondation,
+/// Page Tools : copie de `_chat.settings.tools`. "MCP servers" (serveurs gérés par Fondation,
 /// offerts à tous les agents) et "Found in your agents" (serveurs lus dans les configurations des
 /// agents installés ; Add en fait une copie sans toucher à leurs fichiers).
 struct ToolsSettingsPage: View {
@@ -20,7 +20,7 @@ struct ToolsSettingsPage: View {
     @State private var notice: String?
     @State private var serversChecked = false
 
-    /// T3 : les serveurs MCP valent pour tout l'environnement ; un projet choisi les rend en lecture seule.
+    /// Les serveurs MCP valent pour tout l'environnement ; un projet choisi les rend en lecture seule.
     private var projectScoped: Bool { !scopeProject.isEmpty }
 
     var body: some View {
@@ -153,7 +153,7 @@ struct ToolsSettingsPage: View {
         }
     }
 
-    /// T3 : « Sign out » (connecté), « Sign in » (à connecter), « Check again » (injoignable).
+    /// « Sign out » (connecté), « Sign in » (à connecter), « Check again » (injoignable).
     @ViewBuilder private func action(_ m: McpServerConfig, _ st: McpSignInState?) -> some View {
         let isBusy = busy.contains(m.name)
         if st?.signIn == "signed-in" {
@@ -218,9 +218,9 @@ struct ToolsSettingsPage: View {
     }
 }
 
-// ── État OAuth des serveurs (T3 McpGatewayServer) ──
+// ── État OAuth des serveurs ──
 
-/// Groupes de la liste T3 : « Signed in », « Needs sign-in », « Other servers ».
+/// Groupes de la liste : « Signed in », « Needs sign-in », « Other servers ».
 enum McpRowGroup: CaseIterable {
     case signedIn, needsSignIn, other
 
@@ -240,7 +240,7 @@ enum McpRowGroup: CaseIterable {
     }
 }
 
-/// Pastille d'état T3 (point coloré + libellé, détail en infobulle).
+/// Pastille d'état (point coloré + libellé, détail en infobulle).
 struct McpStatusChip {
     let label: String
     let detail: String
@@ -248,7 +248,7 @@ struct McpStatusChip {
 
     static func of(_ m: McpServerConfig, _ st: McpSignInState?) -> McpStatusChip? {
         let held = st?.signIn == "signed-in"
-        let gray = Color.gray.opacity(0.6), amber = T3.hex(0xF59E0B), green = T3.hex(0x22C55E)
+        let gray = Color.gray.opacity(0.6), amber = FStyle.hex(0xF59E0B), green = FStyle.hex(0x22C55E)
         if !m.enabled {
             return held ? .init(label: "Turned off", detail: "Turned off in settings. Fondation still holds its sign-in.", color: gray)
                         : .init(label: "Turned off", detail: "Turned off in settings.", color: gray)
@@ -282,7 +282,7 @@ struct AgentMcpServer: Identifiable, Hashable {
     var args: [String] = []
     var url: String?
     var agents: [String]
-    /// Clés de la config de l'agent que Fondation ne reprend pas (T3 « doesn't keep these settings »).
+    /// Clés de la config de l'agent que Fondation ne reprend pas.
     var dropped: [String] = []
     var address: String { url ?? ([command ?? ""] + args).joined(separator: " ") }
 }
@@ -377,9 +377,9 @@ struct McpEditorDraft: Identifiable {
     var editingName: String?
     /// Réglages de l'agent que la copie ne garde pas (import depuis « Found in your agents »).
     var dropped: [String] = []
-    /// T3 : une seule liste, affichée « Headers » pour une URL et « Environment variables » pour une commande.
+    /// Une seule liste, affichée « Headers » pour une URL et « Environment variables » pour une commande.
     var variables: [McpVariable] = []
-    /// T3 « Client registration » : "automatic" | "manual".
+    /// « Client registration » : "automatic" | "manual".
     var registration = "automatic"
     var clientId = ""
     var clientSecret = ""
@@ -432,7 +432,7 @@ struct McpEditorDraft: Identifiable {
     }
 }
 
-/// Ligne « Header name / Value / Secret / Remove » du dialogue serveur T3.
+/// Ligne « Header name / Value / Secret / Remove » du dialogue serveur.
 struct McpVariable: Identifiable, Equatable {
     let id = UUID()
     var name = ""
@@ -442,12 +442,12 @@ struct McpVariable: Identifiable, Equatable {
     var saved = false
     var originalName = ""
 
-    /// T3 (Te) : une nouvelle ligne est secrète par défaut.
+    /// Une nouvelle ligne est secrète par défaut.
     init(name: String = "", value: String = "", sensitive: Bool = true, saved: Bool = false) {
         self.name = name; self.value = value; self.sensitive = sensitive; self.saved = saved; originalName = name
     }
 
-    /// T3 : un secret enregistré n'est gardé que si son nom ne change pas.
+    /// Un secret enregistré n'est gardé que si son nom ne change pas.
     var keepsSaved: Bool { saved && sensitive && name == originalName }
 }
 
@@ -455,7 +455,7 @@ struct McpServerEditor: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     @State var draft: McpEditorDraft
-    /// T3 : les erreurs des lignes n'apparaissent qu'après un Save refusé.
+    /// Les erreurs des lignes n'apparaissent qu'après un Save refusé.
     @State private var showProblems = false
     let existing: [String]
     let onSave: (McpServerConfig) -> Void
@@ -469,7 +469,7 @@ struct McpServerEditor: View {
         return nil
     }
 
-    /// Problème d'une ligne, textes T3 (name / duplicate / value).
+    /// Problème d'une ligne, textes (name / duplicate / value).
     private func problem(_ v: McpVariable) -> String? {
         let n = v.name.trimmingCharacters(in: .whitespaces)
         if n.isEmpty || n.contains(" ") { return "Give it a name without spaces." }
@@ -492,7 +492,7 @@ struct McpServerEditor: View {
                 if !draft.dropped.isEmpty {
                     let settings = draft.dropped.joined(separator: ", ")
                     Text("Fondation doesn't keep these settings: \(settings).")
-                        .font(SFont.ui(12)).foregroundStyle(T3.hex(0xF59E0B))
+                        .font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF59E0B))
                 }
             }
             field("Name", error: nameError) { STextField(placeholder: "github", text: $draft.name, width: nil, mono: true) }
@@ -551,7 +551,7 @@ struct McpServerEditor: View {
         .frame(width: 560)
     }
 
-    /// Section T3 « Headers » (URL) ou « Environment variables » (Command), bouton « Add header / Add variable ».
+    /// Section « Headers » (URL) ou « Environment variables » (Command), bouton « Add header / Add variable ».
     @ViewBuilder private var variablesSection: some View {
         let http = draft.kind == "http"
         VStack(alignment: .leading, spacing: 6) {
@@ -586,7 +586,7 @@ struct McpServerEditor: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel(http ? "Remove header" : "Remove variable")
                     }
-                    if showProblems, let p = problem(v) { Text(p).font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171)) }
+                    if showProblems, let p = problem(v) { Text(p).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)) }
                 }
             }
             if !draft.variables.isEmpty {
@@ -601,7 +601,7 @@ struct McpServerEditor: View {
             ? "Enter the client ID you registered." : nil
     }
 
-    /// Section T3 « Client registration » : Automatic / Manual (Client ID, Client secret, Issuer, Token endpoint).
+    /// Section « Client registration » : Automatic / Manual (Client ID, Client secret, Issuer, Token endpoint).
     @ViewBuilder private var registrationSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -641,7 +641,7 @@ struct McpServerEditor: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
             content()
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171)) }
+            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)) }
         }
     }
 }

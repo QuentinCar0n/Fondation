@@ -21,12 +21,12 @@ struct ThreadAccountChip: View {
 
     private func chip(account: ProviderAccount?, label: String) -> some View {
         HStack(spacing: 4) {
-            Circle().fill(account?.color.flatMap { Color(providerHex: $0) } ?? T3.fgMuted(scheme)).frame(width: 6, height: 6)
+            Circle().fill(account?.color.flatMap { Color(providerHex: $0) } ?? FStyle.fgMuted(scheme)).frame(width: 6, height: 6)
             Text(label).font(.system(size: 11, weight: .medium))
         }
-        .foregroundStyle(T3.fgMuted(scheme))
+        .foregroundStyle(FStyle.fgMuted(scheme))
         .padding(.horizontal, 8).frame(height: 20)
-        .overlay(Capsule().strokeBorder(T3.fg(scheme).opacity(0.12)))
+        .overlay(Capsule().strokeBorder(FStyle.fg(scheme).opacity(0.12)))
         .help("This thread runs on \(label)")
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Account: \(label)")

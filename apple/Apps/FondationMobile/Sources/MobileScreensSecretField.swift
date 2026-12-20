@@ -1,6 +1,6 @@
 import SwiftUI
 
-// [ios-screens] T3 iOS SecretTextInput.tsx + SecretRevealButton.tsx : champ secret avec bouton œil
+// [ios-screens] iOS SecretTextInput.tsx + SecretRevealButton.tsx : champ secret avec bouton œil
 // "Show secret" / "Hide secret" (eye / eye.slash). Utilisé par le mot de passe d'un fichier protégé
 // (FilePasswordPrompt.tsx) et l'authentification HTTP du navigateur.
 
@@ -27,7 +27,7 @@ struct MobileScreensSecretField: View {
             .onSubmit(onSubmit)
             Button { revealed.toggle() } label: {
                 Image(systemName: revealed ? "eye.slash" : "eye")
-                    .font(.scaled(17)).foregroundStyle(T3M.muted)
+                    .font(.scaled(17)).foregroundStyle(MStyle.muted)
                     .frame(width: 40, height: 40)
                     .contentShape(Rectangle())
             }

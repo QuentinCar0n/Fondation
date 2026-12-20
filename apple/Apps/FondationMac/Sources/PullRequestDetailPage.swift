@@ -2,7 +2,7 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// Détail d'une PR dans la page /pull-requests de T3 (PullRequestDetail*.tsx) :
+// Détail d'une PR dans la page /pull-requests (PullRequestDetail*.tsx) :
 // onglets Summary / Code / Timeline, actions d'en-tête, composer Comment / Review.
 // Toutes les écritures passent par `gh` côté fondationd, après confirmation.
 
@@ -56,13 +56,13 @@ func forgeCopy(_ s: String) {
 
 func forgeColor(_ hex: String) -> Color? {
     guard hex.count == 6, let v = UInt32(hex, radix: 16) else { return nil }
-    return T3.hex(v)
+    return FStyle.hex(v)
 }
 
 struct ForgeLabelChip: View {
     let label: ForgeLabel
     var body: some View {
-        let c = forgeColor(label.color) ?? T3.badgeTint(for: label.name)
+        let c = forgeColor(label.color) ?? FStyle.badgeTint(for: label.name)
         Text(label.name).font(.system(size: 11, weight: .medium))
             .foregroundStyle(c)
             .padding(.horizontal, 7).padding(.vertical, 2)
@@ -78,7 +78,7 @@ struct ForgeMarkdown: View {
     var empty = "No description provided."
     var body: some View {
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            Text(empty).font(T3.small).italic().foregroundStyle(T3.textDim(scheme))
+            Text(empty).font(FStyle.small).italic().foregroundStyle(FStyle.textDim(scheme))
         } else {
             let attr = (try? AttributedString(
                 markdown: text,
@@ -101,7 +101,7 @@ struct ForgeSection<Content: View>: View {
             HStack {
                 Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(AU.muted(scheme))
                 Spacer()
-                if let trailing { Text(trailing).font(T3.small).foregroundStyle(T3.textDim(scheme)) }
+                if let trailing { Text(trailing).font(FStyle.small).foregroundStyle(FStyle.textDim(scheme)) }
             }
             content()
         }
@@ -112,14 +112,14 @@ struct ForgeCommentCard: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
     let comment: ForgeComment
-    /// Boutons T3 du commentaire (Add to chat, Edit comment, Open on GitHub), placés avant le menu.
+    /// Boutons du commentaire (Add to chat, Edit comment, Open on GitHub), placés avant le menu.
     var actions: AnyView? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "person.crop.circle").foregroundStyle(AU.muted(scheme))
                 Text(comment.author).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(AU.fg(scheme))
-                Text(activityRelative(comment.createdAt)).font(T3.small).foregroundStyle(T3.textDim(scheme))
+                Text(activityRelative(comment.createdAt)).font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                 Spacer()
                 if let actions { actions }
                 Menu {
@@ -134,8 +134,8 @@ struct ForgeCommentCard: View {
             ForgeMarkdown(text: comment.body, empty: "No text.")
         }
         .padding(12)
-        .background(T3.cardBg(scheme))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(T3.cardBorder(scheme), lineWidth: 1))
+        .background(FStyle.cardBg(scheme))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.cardBorder(scheme), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 }
@@ -148,17 +148,17 @@ struct ForgeBanner: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: isError ? "exclamationmark.triangle" : "checkmark.circle")
-                .foregroundStyle(isError ? T3.stop : T3.done)
-            Text(message).font(T3.small).foregroundStyle(AU.fg(scheme)).lineLimit(3).textSelection(.enabled)
+                .foregroundStyle(isError ? FStyle.stop : FStyle.done)
+            Text(message).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(3).textSelection(.enabled)
             Spacer()
             Button(action: dismiss) { Image(systemName: "xmark").font(.system(size: 10)) }.buttonStyle(.plain)
         }
         .padding(.horizontal, 24).padding(.vertical, 8)
-        .background((isError ? T3.stop : T3.done).opacity(0.08))
+        .background((isError ? FStyle.stop : FStyle.done).opacity(0.08))
     }
 }
 
-/// Bouton plat d'en-tête (style pill T3).
+/// Bouton plat d'en-tête (style pill).
 struct ForgeHeaderButton: View {
     @Environment(\.colorScheme) private var scheme
     let icon: String
@@ -255,7 +255,7 @@ struct PullRequestDetailPage: View {
     @State private var showReviewer = false
     @State private var reviewerDraft = ""
     @State private var fileLimit = 100
-    // Onglet Code (T3 PullRequestCodeTab) : fichiers repliés, portée du diff, options.
+    // Onglet Code : fichiers repliés, portée du diff, options.
     @State private var collapsedFiles: Set<String> = []
     @State private var scopeCommit: ForgeTimelineEntry?
     @AppStorage(PrCodePrefs.layout) private var codeLayout = "stacked"
@@ -264,25 +264,25 @@ struct PullRequestDetailPage: View {
     @AppStorage(PrCodePrefs.hideTests) private var codeHideTests = false
     @AppStorage(PrCodePrefs.fileTree) private var codeFileTree = true
     @State private var linkTick = 0
-    /// Guide de revue réel (moteur `review_guide.rs` du démon, T3 PullRequestGuideTab).
+    /// Guide de revue réel (moteur `review_guide.rs` du démon, PullRequestGuideTab).
     @State private var reviewGuide: ReviewGuideController?
     @AppStorage(Pref.reviewGuides) private var reviewGuidesOn = true
-    /// T3 "Filter comments" : Show > Bot comments, Newest first / Oldest first.
+    /// "Filter comments" : Show > Bot comments, Newest first / Oldest first.
     @State private var showBotComments = true
     @State private var commentsNewestFirst = false
-    /// T3 "Filter comments" > Show > "Resolved or dismissed" (commentaires masqués sur l'hôte).
+    /// "Filter comments" > Show > "Resolved or dismissed" (commentaires masqués sur l'hôte).
     @State private var showResolved = false
     @State private var commentMeta: PrCommentMeta?
     /// Fils de revue (annotations du diff) et nombre de commentaires demandés par fil ("Load more comments").
     @State private var reviewThreads: [PrReviewThread] = []
     @State private var threadComments = 20
     @State private var editingComment: String?
-    /// T3 Markdown editor : références "#" (PR et issues du projet), chargées à la première saisie de "#".
+    /// Markdown editor : références "#" (PR et issues du projet), chargées à la première saisie de "#".
     @State private var hashRefs: [(UInt64, String)]?
     @State private var savingComment = false
-    /// T3 : "Allow edits from maintainers" (case cochée du menu Actions).
+    /// "Allow edits from maintainers" (case cochée du menu Actions).
     @State private var maintainerEdits = true
-    /// T3 : "Revert changes" s'arme d'abord ("Confirm revert?"), puis agit au second clic.
+    /// "Revert changes" s'arme d'abord ("Confirm revert?"), puis agit au second clic.
     @State private var revertArmed = false
     @State private var stack: [PullRequestSummary] = []
     /// Personnes assignables, proposées comme reviewers (nil : pas encore lues).
@@ -292,16 +292,16 @@ struct PullRequestDetailPage: View {
     @State private var stackCheck: String?
     @State private var showChecks = false
     @State private var checksShowAll = false
-    /// Commentaires de ligne en attente (T3 : texte écrit puis « Add to review »), envoyés avec la revue.
+    /// Commentaires de ligne en attente, envoyés avec la revue.
     @State private var pendingLineComments: [PrPendingLineComment] = []
-    /// Brouillon ouvert sous une ligne (T3 « Add a comment… » / « Add to review »).
+    /// Brouillon ouvert sous une ligne.
     @State private var lineDraft: PrPendingLineComment?
-    /// Pages de fichiers (T3 desktop « Load more files » / « Loading more files... » / « Retry »).
+    /// Pages de fichiers.
     @State private var diffNextPage: UInt32?
     @State private var diffPageError: String?
     @State private var diffPageLoading = false
     /// Tête de la PR quand la revue a commencé (premier commentaire de ligne ou mode Review) ; la revue
-    /// envoyée porte cette tête. Si l'hôte en montre une autre, T3 prévient « New commits were pushed… ».
+    /// envoyée porte cette tête. Si l'hôte en montre une autre, l'app prévient « New commits were pushed… ».
     @State private var reviewHead: String?
     @State private var showBreakdown = false
 
@@ -324,7 +324,7 @@ struct PullRequestDetailPage: View {
         }
         .frame(maxWidth: AU.maxColumn + 48)
         .frame(maxWidth: .infinity)
-        .background(T3.canvas(scheme))
+        .background(FStyle.canvas(scheme))
         .task(id: item.id) { await load() }
         .task(id: item.id) {
             // Revue en cours : relit la tête de temps en temps pour voir les nouveaux commits.
@@ -359,15 +359,15 @@ struct PullRequestDetailPage: View {
                         Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold))
                         Text("Back to pull requests")
                     }
-                    .font(T3.small).foregroundStyle(AU.muted(scheme))
+                    .font(FStyle.small).foregroundStyle(AU.muted(scheme))
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut("[", modifiers: .command)
-                Text("/").font(T3.small).foregroundStyle(T3.textDim(scheme))
+                Text("/").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                 Button { if let u = repoURL { openURL(u) } } label: {
                     HStack(spacing: 6) {
                         ProjectBadge(name: item.projectName)
-                        Text(item.projectName).font(T3.small).foregroundStyle(AU.muted(scheme))
+                        Text(item.projectName).font(FStyle.small).foregroundStyle(AU.muted(scheme))
                     }
                 }
                 .buttonStyle(.plain)
@@ -398,32 +398,32 @@ struct PullRequestDetailPage: View {
             }
             HStack(spacing: 8) {
                 statePill(state: isMerged ? "MERGED" : pr.1, draft: pr.2)
-                Text(pr.3).font(T3.small.weight(.medium)).foregroundStyle(AU.fg(scheme))
-                Text("wants to merge").font(T3.small).foregroundStyle(AU.muted(scheme))
+                Text(pr.3).font(FStyle.small.weight(.medium)).foregroundStyle(AU.fg(scheme))
+                Text("wants to merge").font(FStyle.small).foregroundStyle(AU.muted(scheme))
                 branchTag(pr.4, copy: true)
-                Image(systemName: "arrow.right").font(.system(size: 9)).foregroundStyle(T3.textDim(scheme))
+                Image(systemName: "arrow.right").font(.system(size: 9)).foregroundStyle(FStyle.textDim(scheme))
                 branchTag(pr.5)
-                    // T3 PullRequestBaseBranch : base portée par une autre PR de la pile.
+                    // Base portée par une autre PR de la pile.
                     .help(stack.contains { $0.headRef == pr.5 } ? "Stacked on \(pr.5)" : pr.5)
                 if let d = detail {
                     Button { showBreakdown.toggle() } label: {
                         HStack(spacing: 4) {
-                            Text("+\(d.additions)").foregroundStyle(T3.diffAdded)
-                            Text("-\(d.deletions)").foregroundStyle(T3.diffRemoved)
+                            Text("+\(d.additions)").foregroundStyle(FStyle.diffAdded)
+                            Text("-\(d.deletions)").foregroundStyle(FStyle.diffRemoved)
                         }
-                        .font(T3.mono)
+                        .font(FStyle.mono)
                     }
                     .buttonStyle(.plain)
                     .help("Lines changed by file")
                     .popover(isPresented: $showBreakdown, arrowEdge: .bottom) { breakdown(d) }
                     if !d.checks.isEmpty { checksButton(d) }
                 } else {
-                    // T3 : la répartition par fichier arrive avec le détail.
+                    // La répartition par fichier arrive avec le détail.
                     HStack(spacing: 4) {
-                        Text("+\(item.pr.additions)").foregroundStyle(T3.diffAdded)
-                        Text("-\(item.pr.deletions)").foregroundStyle(T3.diffRemoved)
+                        Text("+\(item.pr.additions)").foregroundStyle(FStyle.diffAdded)
+                        Text("-\(item.pr.deletions)").foregroundStyle(FStyle.diffRemoved)
                     }
-                    .font(T3.mono)
+                    .font(FStyle.mono)
                     .help("Loading breakdown")
                     .accessibilityLabel("Loading breakdown")
                 }
@@ -439,9 +439,9 @@ struct PullRequestDetailPage: View {
 
     private func statePill(state: String, draft: Bool) -> some View {
         let (label, icon, color): (String, String, Color) = switch state.uppercased() {
-        case "MERGED": ("Merged", "arrow.triangle.merge", T3.hex(0xA371F7))
-        case "CLOSED": ("Closed", "xmark.circle", T3.removed)
-        default: draft ? ("Draft", "circle.dashed", AU.muted(scheme)) : ("Open", "arrow.triangle.pull", T3.done)
+        case "MERGED": ("Merged", "arrow.triangle.merge", FStyle.hex(0xA371F7))
+        case "CLOSED": ("Closed", "xmark.circle", FStyle.removed)
+        default: draft ? ("Draft", "circle.dashed", AU.muted(scheme)) : ("Open", "arrow.triangle.pull", FStyle.done)
         }
         return HStack(spacing: 4) {
             Image(systemName: icon).font(.system(size: 10))
@@ -459,13 +459,13 @@ struct PullRequestDetailPage: View {
     @ViewBuilder
     private func branchTag(_ s: String, copy: Bool = false) -> some View {
         let tag = Text(s).font(.system(size: 11.5, design: .monospaced))
-            .foregroundStyle(T3.working)
+            .foregroundStyle(FStyle.working)
             .padding(.horizontal, 6).padding(.vertical, 1.5)
-            .background(T3.working.opacity(0.12))
+            .background(FStyle.working.opacity(0.12))
             .clipShape(RoundedRectangle(cornerRadius: 4))
             .lineLimit(1)
         if copy {
-            // T3 PullRequestDetailPanel : la branche de tête se copie d'un clic, « Branch name copied ».
+            // La branche de tête se copie d'un clic, « Branch name copied ».
             Button {
                 forgeCopy(s)
                 banner = ("Branch name copied", false)
@@ -483,7 +483,7 @@ struct PullRequestDetailPage: View {
         let open = state.uppercased() == "OPEN"
         HStack(spacing: 6) {
             ActivityMenu(icon: "arrow.down.to.line", title: "Check out") {
-                // Menu T3 "Check out this pull request" : deux lieux, chacun avec sa ligne d'aide.
+                // Menu "Check out this pull request" : deux lieux, chacun avec sa ligne d'aide.
                 Button { confirmWorktreeCheckout() } label: {
                     Text("In a separate worktree")
                     Text("Its own folder and thread. Nothing you have open moves.")
@@ -535,7 +535,7 @@ struct PullRequestDetailPage: View {
                     .disabled(detail == nil)
                 }
                 if let d = detail, d.mergeable.uppercased() == "CONFLICTING" {
-                    // T3 PullRequestResolveConflictsButton : un fil reprend la branche et résout avec l'agent.
+                    // Un fil reprend la branche et résout avec l'agent.
                     ForgeHeaderButton(icon: "exclamationmark.triangle", title: "Resolve conflicts") { resolveConflictsInThread(d) }
                 }
             }
@@ -545,15 +545,15 @@ struct PullRequestDetailPage: View {
                     Image(systemName: "arrow.triangle.merge").font(.system(size: 10))
                     Text(label).font(.system(size: 11.5, weight: .medium))
                 }
-                .foregroundStyle(T3.hex(0x3B82F6))
+                .foregroundStyle(FStyle.hex(0x3B82F6))
                 .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(Capsule().fill(T3.hex(0x3B82F6).opacity(0.12)))
+                .background(Capsule().fill(FStyle.hex(0x3B82F6).opacity(0.12)))
                 .help("\(label): the host will merge this on its own once its requirements are met")
                 .accessibilityLabel(label)
             }
             Spacer(minLength: 4)
             ActivityMenu(icon: "ellipsis", title: "More") {
-                // T3 "Ask a question" : "Opens a thread that knows which pull request you mean." (brouillon, rien n'est envoyé).
+                // "Ask a question" : "Opens a thread that knows which pull request you mean." (brouillon, rien n'est envoyé).
                 Button { askAQuestion(url: url) } label: {
                     Text("Ask a question")
                     Text("Opens a thread that knows which pull request you mean.")
@@ -666,12 +666,12 @@ struct PullRequestDetailPage: View {
             default: summaryTab(d)
             }
         } else {
-            // T3 PullRequestChecksPopover : squelette de la conversation et des reviewers pendant la lecture.
+            // Squelette de la conversation et des reviewers pendant la lecture.
             HStack(alignment: .top, spacing: 28) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text("Loading pull request conversation").font(T3.small).foregroundStyle(AU.muted(scheme))
+                        Text("Loading pull request conversation").font(FStyle.small).foregroundStyle(AU.muted(scheme))
                     }
                     ForEach(0..<3, id: \.self) { i in
                         RoundedRectangle(cornerRadius: 4).fill(AU.hairline(scheme)).frame(width: [320, 240, 280][i], height: 10)
@@ -703,8 +703,8 @@ struct PullRequestDetailPage: View {
                             TextEditor(text: $bodyDraft)
                                 .font(.system(size: 13)).scrollContentBackground(.hidden).padding(8)
                                 .frame(minHeight: 120, maxHeight: 280)
-                                .background(T3.composerBg(scheme))
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(T3.composerBorder(scheme), lineWidth: 1))
+                                .background(FStyle.composerBg(scheme))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
                             HStack {
                                 Spacer()
                                 Button("Cancel") { editingBody = false }
@@ -743,7 +743,7 @@ struct PullRequestDetailPage: View {
                         }
                         let shown = visibleComments(d.comments)
                         if shown.isEmpty {
-                            Text("No comments yet.").font(T3.small).foregroundStyle(T3.textDim(scheme))
+                            Text("No comments yet.").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                         }
                         ForEach(shown) { commentRow($0) }
                     }
@@ -757,7 +757,7 @@ struct PullRequestDetailPage: View {
                 VStack(alignment: .leading, spacing: 20) {
                     ForgeSection(title: "Reviewers") {
                         if d.reviewers.isEmpty {
-                            Text("No reviews").font(T3.small).foregroundStyle(T3.textDim(scheme))
+                            Text("No reviews").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                         }
                         if d.isOpen {
                             Button("Request a review") { reviewerDraft = ""; showReviewer = true }
@@ -765,17 +765,17 @@ struct PullRequestDetailPage: View {
                                 .disabled(d.viewerCanWrite == false)
                                 .popover(isPresented: $showReviewer, arrowEdge: .leading) { reviewerPicker(d) }
                             if d.viewerCanWrite == false {
-                                Text("Asking someone to review needs write access on this repository").font(.system(size: 11)).foregroundStyle(T3.textDim(scheme))
+                                Text("Asking someone to review needs write access on this repository").font(.system(size: 11)).foregroundStyle(FStyle.textDim(scheme))
                             }
                         }
                         ForEach(d.reviewers) { r in
                             HStack(spacing: 6) {
                                 Image(systemName: reviewerIcon(r.state)).foregroundStyle(reviewerColor(r.state)).frame(width: 14)
-                                Text(r.login).font(T3.small).foregroundStyle(AU.fg(scheme))
+                                Text(r.login).font(FStyle.small).foregroundStyle(AU.fg(scheme))
                                 Spacer()
-                                Text(reviewerLabel(r.state)).font(.system(size: 11)).foregroundStyle(T3.textDim(scheme))
+                                Text(reviewerLabel(r.state)).font(.system(size: 11)).foregroundStyle(FStyle.textDim(scheme))
                                 if d.isOpen && r.state == "PENDING" && d.viewerCanWrite != false {
-                                    // T3 : reprendre une demande de revue encore en attente.
+                                    // Reprendre une demande de revue encore en attente.
                                     Button { takeBackReview(r.login) } label: { Image(systemName: "xmark").font(.system(size: 9)) }
                                         .buttonStyle(.plain).foregroundStyle(AU.muted(scheme))
                                         .help("Take back the review request").accessibilityLabel("Take back the review request to \(r.login)")
@@ -785,7 +785,7 @@ struct PullRequestDetailPage: View {
                     }
                     ForgeSection(title: "Labels") {
                         if d.labels.isEmpty {
-                            Text("None yet").font(T3.small).foregroundStyle(T3.textDim(scheme))
+                            Text("None yet").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                         } else {
                             ForgeLabelFlow(labels: d.labels)
                         }
@@ -794,17 +794,17 @@ struct PullRequestDetailPage: View {
                             .disabled(d.viewerCanTriage == false)
                             .popover(isPresented: $showLabels, arrowEdge: .leading) { labelsPicker(d) }
                         if d.viewerCanTriage == false {
-                            Text("Changing labels needs triage access on this repository").font(.system(size: 11)).foregroundStyle(T3.textDim(scheme))
+                            Text("Changing labels needs triage access on this repository").font(.system(size: 11)).foregroundStyle(FStyle.textDim(scheme))
                         }
                     }
                     ForgeSection(title: "Checks", trailing: checksSummary(d.checks)) {
                         if d.checks.isEmpty {
-                            Text("No checks reported").font(T3.small).foregroundStyle(T3.textDim(scheme))
+                            Text("No checks reported").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                         }
                         ForEach(d.checks) { c in
                             HStack(spacing: 6) {
                                 Image(systemName: checkIcon(c)).foregroundStyle(checkColor(c)).frame(width: 14)
-                                Text(c.name).font(T3.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
+                                Text(c.name).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
                                 Spacer()
                                 if let u = c.detailsUrl, let url = URL(string: u) {
                                     Button("Details") { openURL(url) }.buttonStyle(.link).font(.system(size: 11))
@@ -813,7 +813,7 @@ struct PullRequestDetailPage: View {
                         }
                     }
                     ForgeSection(title: "Mergeability") {
-                        Text(mergeabilityText(d)).font(T3.small).foregroundStyle(AU.muted(scheme))
+                        Text(mergeabilityText(d)).font(FStyle.small).foregroundStyle(AU.muted(scheme))
                     }
                     linkedThreadsSection
                 }
@@ -844,10 +844,10 @@ struct PullRequestDetailPage: View {
 
     private func checkColor(_ c: PrCheckRun) -> Color {
         switch (c.conclusion ?? c.status).uppercased() {
-        case "SUCCESS": T3.done
+        case "SUCCESS": FStyle.done
         case "NEUTRAL", "SKIPPED": AU.muted(scheme)
-        case "FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED": T3.removed
-        default: T3.hex(0xE0B04A)
+        case "FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED": FStyle.removed
+        default: FStyle.hex(0xE0B04A)
         }
     }
 
@@ -862,8 +862,8 @@ struct PullRequestDetailPage: View {
 
     private func reviewerColor(_ s: String) -> Color {
         switch s {
-        case "APPROVED": T3.done
-        case "CHANGES_REQUESTED": T3.removed
+        case "APPROVED": FStyle.done
+        case "CHANGES_REQUESTED": FStyle.removed
         default: AU.muted(scheme)
         }
     }
@@ -882,7 +882,7 @@ struct PullRequestDetailPage: View {
         if d.mergedAt != nil { return "Merged." }
         if !d.isOpen { return "Closed." }
         switch d.mergeable.uppercased() {
-        // T3 ThreadDetailsPrRow : « Merge conflicts with {base} ».
+        // « Merge conflicts with {base} ».
         case "CONFLICTING": return "Merge conflicts with \(d.baseRef)"
         case "MERGEABLE":
             return d.mergeStateStatus.uppercased() == "BLOCKED" ? "Merging is blocked (reviews or checks)." : "No conflicts with the base branch."
@@ -914,8 +914,8 @@ struct PullRequestDetailPage: View {
                 ForgeMarkdown(text: composerText.isEmpty ? "_Nothing to preview._" : composerText)
                     .frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading)
                     .padding(8)
-                    .background(T3.composerBg(scheme))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(T3.composerBorder(scheme), lineWidth: 1))
+                    .background(FStyle.composerBg(scheme))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
             } else {
             mentionSuggestions(d)
             referenceSuggestions
@@ -925,12 +925,12 @@ struct PullRequestDetailPage: View {
                 .scrollContentBackground(.hidden)
                 .padding(8)
                 .frame(minHeight: 90, maxHeight: 200)
-                .background(T3.composerBg(scheme))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(T3.composerBorder(scheme), lineWidth: 1))
+                .background(FStyle.composerBg(scheme))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
                 .overlay(alignment: .topLeading) {
                     if composerText.isEmpty {
                         Text(composerMode == "review" ? "Review summary (optional for Approve)" : "Leave a comment")
-                            .font(.system(size: 13)).foregroundStyle(T3.textDim(scheme))
+                            .font(.system(size: 13)).foregroundStyle(FStyle.textDim(scheme))
                             .padding(.horizontal, 13).padding(.vertical, 8).allowsHitTesting(false)
                     }
                 }
@@ -979,7 +979,7 @@ struct PullRequestDetailPage: View {
     }
 
     private func submitReview() {
-        // T3 buildReviewSubmission : le résumé seul dans `body`, les commentaires de ligne dans `comments`.
+        // Le résumé seul dans `body`, les commentaires de ligne dans `comments`.
         let body = trimmed
         let submitted = pendingLineComments
         let comments = submitted.map { ForgeReviewComment(path: $0.path, line: $0.line, side: $0.side, body: $0.body) }
@@ -1026,11 +1026,11 @@ struct PullRequestDetailPage: View {
                                         selectedFile = f.path
                                     } label: {
                                         HStack(spacing: 6) {
-                                            Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(T3.textDim(scheme))
-                                            Text((f.path as NSString).lastPathComponent).font(T3.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
+                                            Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(FStyle.textDim(scheme))
+                                            Text((f.path as NSString).lastPathComponent).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
                                             Spacer(minLength: 4)
-                                            Text("+\(f.additions)").foregroundStyle(T3.diffAdded)
-                                            Text("-\(f.deletions)").foregroundStyle(T3.diffRemoved)
+                                            Text("+\(f.additions)").foregroundStyle(FStyle.diffAdded)
+                                            Text("-\(f.deletions)").foregroundStyle(FStyle.diffRemoved)
                                         }
                                         .font(.system(size: 11, design: .monospaced))
                                         .contentShape(Rectangle())
@@ -1039,16 +1039,16 @@ struct PullRequestDetailPage: View {
                                     .buttonStyle(.plain)
                                 }
                                 .padding(.horizontal, 12).padding(.vertical, 5)
-                                .background(selectedFile == f.path ? T3.selectedRow(scheme) : .clear)
+                                .background(selectedFile == f.path ? FStyle.selectedRow(scheme) : .clear)
                             }
                         }
                         .padding(.vertical, 8)
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel("Pull request #\(number) files")
                         if diffNextPage != nil && scopeCommit == nil {
-                            // T3 desktop : pied de liste des fichiers, page suivante du diff.
+                            // Desktop : pied de liste des fichiers, page suivante du diff.
                             if diffPageError != nil {
-                                Text("Couldn't load this diff.").font(.system(size: 11)).foregroundStyle(T3.stop)
+                                Text("Couldn't load this diff.").font(.system(size: 11)).foregroundStyle(FStyle.stop)
                                     .padding(.horizontal, 12)
                             }
                             Button {
@@ -1075,7 +1075,7 @@ struct PullRequestDetailPage: View {
 
     @ViewBuilder private var diffPane: some View {
         if let diffError {
-            // T3 describePullRequestDiffError : limite de débit de l'hôte, ou échec générique.
+            // Limite de débit de l'hôte, ou échec générique.
             let e = Self.describeDiffError(diffError, provider: "GitHub")
             ActivityEmptyState(icon: "exclamationmark.triangle", title: e.title, message: e.description,
                                actionTitle: "Load diff", action: { Task { await loadDiff() } })
@@ -1087,20 +1087,20 @@ struct PullRequestDetailPage: View {
                 ScrollView([.vertical]) {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         if diffNextPage != nil && scopeCommit == nil {
-                            // Diff servi par pages : tant qu'il en reste, l'aperçu est partiel (T3 DiffPanel).
+                            // Diff servi par pages : tant qu'il en reste, l'aperçu est partiel.
                             HStack(spacing: 6) {
-                                Image(systemName: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(T3.hex(0xD97706))
+                                Image(systemName: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(FStyle.hex(0xD97706))
                                 Text("This preview exceeds the size limit. Changes shown are incomplete.")
-                                    .font(T3.small).foregroundStyle(AU.muted(scheme))
+                                    .font(FStyle.small).foregroundStyle(AU.muted(scheme))
                             }
                             .accessibilityElement(children: .combine)
                         }
                         if withheld {
                             HStack(spacing: 6) {
-                                Image(systemName: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(T3.hex(0xD97706))
+                                Image(systemName: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(FStyle.hex(0xD97706))
                                     .accessibilityLabel("Some of this diff was not shown")
                                 Text("The host withheld part of this diff: a binary file, or a change too large to inline.")
-                                    .font(T3.small).foregroundStyle(AU.muted(scheme))
+                                    .font(FStyle.small).foregroundStyle(AU.muted(scheme))
                             }
                         }
                         ForEach(shown) { f in
@@ -1122,7 +1122,7 @@ struct PullRequestDetailPage: View {
                         }
                         offDiffConversations(shown)
                         if diff.isEmpty {
-                            Text(scopeCommit == nil ? "No changes." : "This commit has no file changes.").font(T3.small).foregroundStyle(AU.muted(scheme))
+                            Text(scopeCommit == nil ? "No changes." : "This commit has no file changes.").font(FStyle.small).foregroundStyle(AU.muted(scheme))
                         }
                     }
                     .padding(16)
@@ -1134,14 +1134,14 @@ struct PullRequestDetailPage: View {
         } else {
             VStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Loading pull request diff...").font(T3.small).foregroundStyle(AU.muted(scheme))
+                Text("Loading pull request diff...").font(FStyle.small).foregroundStyle(AU.muted(scheme))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityElement(children: .combine)
         }
     }
 
-    /// Texte T3 d'un échec de diff (`pullRequestDiffError.ts`).
+    /// Texte d'un échec de diff (`pullRequestDiffError.ts`).
     static func describeDiffError(_ error: String, provider: String) -> (title: String, description: String) {
         if error.range(of: #"\brate limit\b|\brate[-_]limited\b|\btoo many requests\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
             return ("\(provider) rate limit reached",
@@ -1223,7 +1223,7 @@ struct PullRequestDetailPage: View {
         return AnyView(VStack(alignment: .leading, spacing: 0) { ForEach(loose) { t in threadCard(t, showPath: true) } })
     }
 
-    /// T3 "Conversations not on the current diff" : fils sur des fichiers absents du diff chargé.
+    /// "Conversations not on the current diff" : fils sur des fichiers absents du diff chargé.
     @ViewBuilder private func offDiffConversations(_ shown: [DiffFile]) -> some View {
         let paths = Set(shown.map(\.path))
         let off = reviewThreads.filter { !paths.contains($0.path) }
@@ -1235,7 +1235,7 @@ struct PullRequestDetailPage: View {
         }
     }
 
-    /// Commentaire du résumé : carte, boutons T3, éditeur en place.
+    /// Commentaire du résumé : carte, boutons, éditeur en place.
     @ViewBuilder private func commentRow(_ c: ForgeComment) -> some View {
         let meta = commentMeta?.item(for: c)
         if editingComment == c.id, let id = meta?.commentId {
@@ -1278,7 +1278,7 @@ struct PullRequestDetailPage: View {
         }
     }
 
-    /// T3 "Ask a question" : nouveau brouillon de thread dans le projet de la PR, la PR en contexte dans le composer.
+    /// "Ask a question" : nouveau brouillon de thread dans le projet de la PR, la PR en contexte dans le composer.
     private func askAQuestion(url: String) {
         let title = detail?.title ?? item.pr.title
         NotificationCenter.default.post(name: .fondationCommand, object: "draftIn:\(item.projectId)")
@@ -1288,7 +1288,7 @@ struct PullRequestDetailPage: View {
         }
     }
 
-    /// T3 `askAboutGuideStop` : brouillon dans le projet avec la PR, le point du guide et la question.
+    /// `askAboutGuideStop` : brouillon dans le projet avec la PR, le point du guide et la question.
     private func askAboutGuideStop(_ stop: ReviewGuideStop, index: Int, question: String, url: String) {
         let title = detail?.title ?? item.pr.title
         var text = "Pull request #\(number): \(title) (\(url))\nReview guide, stop \(index + 1): \(stop.title)"
@@ -1299,7 +1299,7 @@ struct PullRequestDetailPage: View {
         }
     }
 
-    /// T3 "Fix in a thread" : nouveau thread dans le projet, avec la ligne et la PR comme contexte.
+    /// "Fix in a thread" : nouveau thread dans le projet, avec la ligne et la PR comme contexte.
     private func fixInThread(ref: String, line: String) {
         let pid = item.projectId, n = number
         Task {
@@ -1316,7 +1316,7 @@ struct PullRequestDetailPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Spacer()
-                    // T3 : bouton "Newest first" / "Oldest first" (aria "Show oldest activity first" / "Show newest activity first").
+                    // Bouton "Newest first" / "Oldest first" (aria "Show oldest activity first" / "Show newest activity first").
                     Button { timelineNewest.toggle() } label: {
                         Label(timelineNewest ? "Newest first" : "Oldest first", systemImage: "arrow.up.arrow.down")
                             .font(.system(size: 11.5, weight: .medium))
@@ -1332,24 +1332,24 @@ struct PullRequestDetailPage: View {
                             .font(.system(size: 11))
                             .foregroundStyle(timelineColor(e))
                             .frame(width: 22, height: 22)
-                            .background(T3.pill(scheme))
+                            .background(FStyle.pill(scheme))
                             .clipShape(Circle())
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 5) {
                                 if !e.author.isEmpty {
                                     Text(e.author).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(AU.fg(scheme))
                                 }
-                                Text(timelineVerb(e)).font(T3.small).foregroundStyle(AU.muted(scheme))
+                                Text(timelineVerb(e)).font(FStyle.small).foregroundStyle(AU.muted(scheme))
                                 if e.kind == "commit", let sha = e.detail {
-                                    Text(sha).font(.system(size: 11, design: .monospaced)).foregroundStyle(T3.working)
+                                    Text(sha).font(.system(size: 11, design: .monospaced)).foregroundStyle(FStyle.working)
                                 }
-                                Text(activityRelative(e.at)).font(T3.small).foregroundStyle(T3.textDim(scheme))
+                                Text(activityRelative(e.at)).font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                                 Spacer(minLength: 4)
                                 timelineActions(e)
                             }
                             if !e.text.isEmpty {
                                 if e.kind == "commit" {
-                                    Text(e.text).font(T3.small).foregroundStyle(AU.fg(scheme)).lineLimit(2)
+                                    Text(e.text).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(2)
                                 } else if editingComment == e.id, let id = commentMeta?.item(author: e.author, createdAt: e.at)?.commentId {
                                     PrCommentEditor(text: e.text, saving: savingComment, onSave: { saveComment(id: id, body: $0) }, onCancel: { editingComment = nil })
                                 } else {
@@ -1368,14 +1368,14 @@ struct PullRequestDetailPage: View {
         }
     }
 
-    /// Actions T3 d'une entrée : View commit <sha> (ouvre l'onglet Code sur ce commit) ; pour un commentaire,
+    /// Actions d'une entrée : View commit <sha> (ouvre l'onglet Code sur ce commit) ; pour un commentaire,
     /// Add to chat, Edit comment (ses propres commentaires) et Open on GitHub.
     @ViewBuilder private func timelineActions(_ e: ForgeTimelineEntry) -> some View {
         if e.kind == "commit", let sha = e.detail {
             Button { scopeCommit = e; diff = nil; tab = "code"; Task { await loadDiff() } } label: {
                 Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 11)).frame(width: 20, height: 20)
             }
-            .buttonStyle(.plain).foregroundStyle(T3.fgMuted(scheme))
+            .buttonStyle(.plain).foregroundStyle(FStyle.fgMuted(scheme))
             .help("View commit \(sha)").accessibilityLabel("View commit \(sha)")
         } else if e.kind == "comment" {
             let meta = commentMeta?.item(author: e.author, createdAt: e.at)
@@ -1398,9 +1398,9 @@ struct PullRequestDetailPage: View {
 
     private func timelineColor(_ e: ForgeTimelineEntry) -> Color {
         switch e.kind {
-        case "merged": T3.hex(0xA371F7)
-        case "closed": T3.removed
-        case "review": e.detail == "APPROVED" ? T3.done : (e.detail == "CHANGES_REQUESTED" ? T3.removed : AU.muted(scheme))
+        case "merged": FStyle.hex(0xA371F7)
+        case "closed": FStyle.removed
+        case "review": e.detail == "APPROVED" ? FStyle.done : (e.detail == "CHANGES_REQUESTED" ? FStyle.removed : AU.muted(scheme))
         default: AU.muted(scheme)
         }
     }
@@ -1464,7 +1464,7 @@ struct PullRequestDetailPage: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Change labels").font(.system(size: 12, weight: .semibold))
             if let labels = repoLabels {
-                if labels.isEmpty { Text("This repository has no labels.").font(T3.small).foregroundStyle(.secondary) }
+                if labels.isEmpty { Text("This repository has no labels.").font(FStyle.small).foregroundStyle(.secondary) }
                 ForEach(labels, id: \.name) { l in
                     Toggle(isOn: Binding(get: { labelSelection.contains(l.name) },
                                          set: { if $0 { labelSelection.insert(l.name) } else { labelSelection.remove(l.name) } })) {
@@ -1499,12 +1499,12 @@ struct PullRequestDetailPage: View {
             Text("Request a review").font(.system(size: 12, weight: .semibold))
             TextField("Search people with access", text: $reviewerDraft).textFieldStyle(.roundedBorder)
             if reviewerPeople == nil {
-                HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Loading people").font(T3.small).foregroundStyle(.secondary) }
+                HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Loading people").font(FStyle.small).foregroundStyle(.secondary) }
             } else if people.isEmpty {
-                Text("Nobody else has access to this repository.").font(T3.small).foregroundStyle(.secondary)
+                Text("Nobody else has access to this repository.").font(FStyle.small).foregroundStyle(.secondary)
             }
             ForEach(people.filter { reviewerDraft.isEmpty || $0.localizedCaseInsensitiveContains(reviewerDraft) }, id: \.self) { p in
-                Button(p) { reviewerDraft = p }.buttonStyle(.plain).font(T3.small)
+                Button(p) { reviewerDraft = p }.buttonStyle(.plain).font(FStyle.small)
             }
             if (reviewerPeople?.count ?? 0) >= 100 {
                 Text("More people exist than are listed here.").font(.system(size: 11)).foregroundStyle(.secondary)
@@ -1525,7 +1525,7 @@ struct PullRequestDetailPage: View {
         .task { if reviewerPeople == nil { reviewerPeople = (try? await store.fetchAssignableUsers(projectId: item.projectId)) ?? [] } }
     }
 
-    /// T3 : « Could not take back the review request to {logins} » si l'hôte refuse.
+    /// « Could not take back the review request to {logins} » si l'hôte refuse.
     private func takeBackReview(_ login: String) {
         Task {
             busy = true
@@ -1546,7 +1546,7 @@ struct PullRequestDetailPage: View {
         return parts.count >= 2 ? "\(parts[0])/\(parts[1])" : "the repository"
     }
 
-    /// Libellé T3 de la fusion automatique armée (AUTO_MERGE_LABELS), « Auto-merge » par défaut.
+    /// Libellé de la fusion automatique armée (AUTO_MERGE_LABELS), « Auto-merge » par défaut.
     private func autoMergeLabel(_ method: String) -> String {
         switch method.uppercased() {
         case "SQUASH": "Auto-merge (squash and merge)"
@@ -1556,7 +1556,7 @@ struct PullRequestDetailPage: View {
         }
     }
 
-    /// T3 buildResolveConflictsPrompt : nouveau fil du projet qui ramène la branche à jour et résout.
+    /// Nouveau fil du projet qui ramène la branche à jour et résout.
     private func resolveConflictsInThread(_ d: PullRequestFullDetail) {
         let pid = item.projectId, n = number
         let prompt = [
@@ -1571,7 +1571,7 @@ struct PullRequestDetailPage: View {
         }
     }
 
-    /// "#" dans le composer : suggestions de PR et d'issues du même projet ("#58 Autofill…"), comme T3.
+    /// "#" dans le composer : suggestions de PR et d'issues du même projet ("#58 Autofill…").
     @ViewBuilder private var referenceSuggestions: some View {
         if let at = composerText.lastIndex(of: "#"), !composerText[at...].contains(" "), !composerText[at...].contains("\n") {
             let q = String(composerText[composerText.index(after: at)...]).lowercased()
@@ -1579,7 +1579,7 @@ struct PullRequestDetailPage: View {
             HStack(spacing: 6) {
                 ForEach(refs.prefix(6), id: \.0) { r in
                     Button("#\(r.0) \(r.1)") { composerText = String(composerText[..<at]) + "#\(r.0) " }
-                        .buttonStyle(.plain).font(T3.small).lineLimit(1)
+                        .buttonStyle(.plain).font(FStyle.small).lineLimit(1)
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(AU.fg(scheme).opacity(0.06)).clipShape(Capsule())
                 }
@@ -1611,7 +1611,7 @@ struct PullRequestDetailPage: View {
                 HStack(spacing: 6) {
                     ForEach(people.prefix(6), id: \.self) { p in
                         Button("@\(p)") { composerText = String(composerText[..<at]) + "@\(p) " }
-                            .buttonStyle(.plain).font(T3.small)
+                            .buttonStyle(.plain).font(FStyle.small)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(AU.fg(scheme).opacity(0.06)).clipShape(Capsule())
                     }
@@ -1639,7 +1639,7 @@ struct PullRequestDetailPage: View {
             ForEach(linked, id: \.id) { t in
                 HStack(spacing: 6) {
                     Image(systemName: "bubble.left").font(.system(size: 10)).foregroundStyle(AU.muted(scheme))
-                    Text(t.title.isEmpty ? "Untitled thread" : t.title).font(T3.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
+                    Text(t.title.isEmpty ? "Untitled thread" : t.title).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
                     Spacer()
                     Button { setLinked(t.id, false) } label: { Image(systemName: "link.badge.plus").symbolVariant(.slash).font(.system(size: 10)) }
                         .buttonStyle(.plain).foregroundStyle(AU.muted(scheme))
@@ -1662,7 +1662,7 @@ struct PullRequestDetailPage: View {
             : ("Failed to copy pull request checkout command to the clipboard.", true)
     }
 
-    /// T3 « Explain this PR » : nouveau fil du projet qui lit la PR et l'explique.
+    /// « Explain this PR » : nouveau fil du projet qui lit la PR et l'explique.
     private func explainPullRequest(url: String) {
         let pid = item.projectId, n = number
         let title = detail?.title ?? item.pr.title
@@ -1678,18 +1678,18 @@ struct PullRequestDetailPage: View {
         }
     }
 
-    /// Avertissement T3 : la revue commencée porte une tête que l'hôte a dépassée.
+    /// Avertissement : la revue commencée porte une tête que l'hôte a dépassée.
     @ViewBuilder private var staleReviewWarning: some View {
         if let pinned = reviewHead, let current = detail?.headOid, pinned != current {
             HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(T3.hex(0xD97706))
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(FStyle.hex(0xD97706))
                 Text("New commits were pushed. A merge or review still applies to \(String(pinned.prefix(7))).")
-                    .font(T3.small).foregroundStyle(AU.fg(scheme))
+                    .font(FStyle.small).foregroundStyle(AU.fg(scheme))
                 Spacer()
                 Button("Review latest") { reviewHead = current }.buttonStyle(.link).font(.system(size: 12))
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 8).fill(T3.hex(0xD97706).opacity(0.10)))
+            .background(RoundedRectangle(cornerRadius: 8).fill(FStyle.hex(0xD97706).opacity(0.10)))
             .padding(.horizontal, 24).padding(.bottom, 8)
             .accessibilityElement(children: .combine)
         }
@@ -1704,8 +1704,8 @@ struct PullRequestDetailPage: View {
                 HStack(spacing: 6) {
                     Text(f.path).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 8)
-                    Text("+\(f.additions)").foregroundStyle(T3.diffAdded)
-                    Text("-\(f.deletions)").foregroundStyle(T3.diffRemoved)
+                    Text("+\(f.additions)").foregroundStyle(FStyle.diffAdded)
+                    Text("-\(f.deletions)").foregroundStyle(FStyle.diffRemoved)
                 }
                 .font(.system(size: 11, design: .monospaced))
             }
@@ -1756,7 +1756,7 @@ struct PullRequestDetailPage: View {
     }
 
     private func confirmMerge(method: String) {
-        // Garde (T3) : la fusion porte la tête affichée quand l'alerte s'ouvre ; si la PR a
+        // Garde : la fusion porte la tête affichée quand l'alerte s'ouvre ; si la PR a
         // bougé, le daemon refuse (409) et rien n'est fusionné.
         let shownHead = detail?.headOid
         pending = ForgeConfirmation(
@@ -1837,15 +1837,15 @@ struct PullRequestDetailPage: View {
 
     // MARK: Chargement
 
-    // MARK: Checks popover, stack, workflows, guide (T3 PullRequestChecksPopover, PullRequestStackMenu/Popover, PullRequestGuideTab)
+    // MARK: Checks popover, stack, workflows, guide
 
     private func checksButton(_ d: PullRequestFullDetail) -> some View {
         let failing = d.checks.filter { checkIcon($0) == "xmark.circle.fill" }.count
         return Button { showChecks.toggle() } label: {
             HStack(spacing: 4) {
                 Image(systemName: failing > 0 ? "xmark.circle.fill" : "checkmark.circle.fill").font(.system(size: 10))
-                    .foregroundStyle(failing > 0 ? T3.removed : T3.added)
-                Text(checksSummary(d.checks) ?? "Checks").font(T3.small).foregroundStyle(AU.muted(scheme))
+                    .foregroundStyle(failing > 0 ? FStyle.removed : FStyle.added)
+                Text(checksSummary(d.checks) ?? "Checks").font(FStyle.small).foregroundStyle(AU.muted(scheme))
             }
         }
         .buttonStyle(.plain)
@@ -1857,7 +1857,7 @@ struct PullRequestDetailPage: View {
                 ForEach(checksShowAll ? d.checks : Array(d.checks.prefix(5))) { c in
                     HStack(spacing: 6) {
                         Image(systemName: checkIcon(c)).foregroundStyle(checkColor(c)).frame(width: 14)
-                        Text(c.name).font(T3.small).lineLimit(1)
+                        Text(c.name).font(FStyle.small).lineLimit(1)
                         Spacer()
                         if let u = c.detailsUrl, let url = URL(string: u) {
                             Button("Details") { openURL(url) }.buttonStyle(.link).font(.system(size: 11))
@@ -1924,7 +1924,7 @@ struct PullRequestDetailPage: View {
         stack = chain
     }
 
-    /// Position (1 = bas) de cette PR dans la pile, et numéro de la pile (sa PR du bas, comme T3).
+    /// Position (1 = bas) de cette PR dans la pile, et numéro de la pile (sa PR du bas).
     private var stackPosition: Int { (stack.firstIndex { $0.number == number } ?? 0) + 1 }
     private var stackNumber: UInt64 { stack.first?.number ?? number }
 
@@ -1933,7 +1933,7 @@ struct PullRequestDetailPage: View {
             Button { showStack.toggle() } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "square.stack.3d.up").font(.system(size: 10))
-                    Text("Stack · \(stackPosition) of \(stack.count)").font(T3.small)
+                    Text("Stack · \(stackPosition) of \(stack.count)").font(FStyle.small)
                 }
                 .foregroundStyle(AU.muted(scheme))
             }
@@ -1957,19 +1957,19 @@ struct PullRequestDetailPage: View {
                     .font(.system(size: 11)).foregroundStyle(AU.muted(scheme))
                     ForEach(Array(stack.enumerated()), id: \.offset) { i, p in
                         HStack(spacing: 6) {
-                            Text("\(i + 1)").font(T3.small).foregroundStyle(AU.muted(scheme)).frame(width: 14)
-                            Image(systemName: "arrow.triangle.pull").font(.system(size: 10)).foregroundStyle(p.isDraft ? AU.muted(scheme) : T3.done)
-                            Text("#\(p.number)").font(T3.small).foregroundStyle(AU.muted(scheme))
-                            Text(p.title).font(T3.small.weight(p.number == number ? .semibold : .regular)).lineLimit(1)
+                            Text("\(i + 1)").font(FStyle.small).foregroundStyle(AU.muted(scheme)).frame(width: 14)
+                            Image(systemName: "arrow.triangle.pull").font(.system(size: 10)).foregroundStyle(p.isDraft ? AU.muted(scheme) : FStyle.done)
+                            Text("#\(p.number)").font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                            Text(p.title).font(FStyle.small.weight(p.number == number ? .semibold : .regular)).lineLimit(1)
                             Spacer()
-                            Text(p.baseRef).font(.system(size: 10, design: .monospaced)).foregroundStyle(T3.textDim(scheme))
+                            Text(p.baseRef).font(.system(size: 10, design: .monospaced)).foregroundStyle(FStyle.textDim(scheme))
                         }
                     }
                 }
                 .padding(12).frame(width: 380)
             }
             ActivityMenu(icon: "chevron.down", title: "Stack actions") {
-                // T3 PullRequestStackMenu : fusion des couches du bas jusqu'à celle-ci, vers la base de la pile.
+                // Fusion des couches du bas jusqu'à celle-ci, vers la base de la pile.
                 let through = Array(stack.prefix(stackPosition))
                 let base = stack.first?.baseRef ?? "main"
                 Button("Merge stack through #\(number) into \(base) (\(through.count) pull requests)") {
@@ -2015,7 +2015,7 @@ struct PullRequestDetailPage: View {
         }
     }
 
-    /// Onglet Guide : le guide écrit par l'agent choisi dans Settings → Source control (T3 PullRequestGuideTab).
+    /// Onglet Guide : le guide écrit par l'agent choisi dans Settings → Source control.
     private func guideTab(_ d: PullRequestFullDetail) -> some View {
         PullRequestGuideTab(
             guide: guideController(),

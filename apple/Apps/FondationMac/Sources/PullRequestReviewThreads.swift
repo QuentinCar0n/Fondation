@@ -2,7 +2,7 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// ── Fils de revue dans l'onglet Code d'une PR (annotations T3) ──
+// ── Fils de revue dans l'onglet Code d'une PR (annotations) ──
 // Reply, Resolve / Unresolve, Edit (ses propres commentaires), Add to chat, Load more comments,
 // commentaires en attente ("Pending. Sent when you submit the review", "Discard this comment")
 // et "Conversations not on the current diff".
@@ -85,8 +85,8 @@ struct PrReviewThreadCard: View {
                 Button { expanded = true } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "checkmark.circle").font(.system(size: 11))
-                        Text("Resolved conversation").font(T3.small)
-                        if let first = thread.comments.first { Text(first.author).font(T3.small).foregroundStyle(T3.textDim(scheme)) }
+                        Text("Resolved conversation").font(FStyle.small)
+                        if let first = thread.comments.first { Text(first.author).font(FStyle.small).foregroundStyle(FStyle.textDim(scheme)) }
                         Spacer()
                     }
                     .foregroundStyle(AU.muted(scheme))
@@ -101,19 +101,19 @@ struct PrReviewThreadCard: View {
                             Text("\(thread.path)\(thread.line.map { ":\($0)" } ?? "")")
                                 .font(.system(size: 11, design: .monospaced)).foregroundStyle(AU.muted(scheme))
                         }
-                        if thread.outdated { Text("Outdated").font(T3.small).foregroundStyle(T3.textDim(scheme)) }
+                        if thread.outdated { Text("Outdated").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme)) }
                     }
                 }
                 ForEach(thread.comments) { c in commentView(c) }
                 if UInt64(thread.comments.count) < thread.totalComments {
                     Button("Load more comments", action: onLoadMore)
-                        .buttonStyle(.plain).font(T3.small).foregroundStyle(T3.working)
+                        .buttonStyle(.plain).font(FStyle.small).foregroundStyle(FStyle.working)
                 }
-                if let error { Text(error).font(T3.small).foregroundStyle(T3.removed) }
+                if let error { Text(error).font(FStyle.small).foregroundStyle(FStyle.removed) }
                 if replying {
                     TextField("Reply", text: $reply, axis: .vertical)
                         .textFieldStyle(.plain).font(.system(size: 12.5)).lineLimit(1...6)
-                        .padding(6).background(T3.pill(scheme), in: RoundedRectangle(cornerRadius: 6))
+                        .padding(6).background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 6))
                         .accessibilityLabel("Reply to this conversation")
                     HStack(spacing: 6) {
                         Spacer()
@@ -131,13 +131,13 @@ struct PrReviewThreadCard: View {
                         if thread.resolved { Button("Collapse") { expanded = false } }
                         Spacer()
                     }
-                    .buttonStyle(.plain).font(T3.small).foregroundStyle(AU.fg(scheme))
+                    .buttonStyle(.plain).font(FStyle.small).foregroundStyle(AU.fg(scheme))
                 }
             }
         }
         .padding(10)
-        .background(T3.pill(scheme).opacity(0.5))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(T3.cardBorder(scheme), lineWidth: 1))
+        .background(FStyle.pill(scheme).opacity(0.5))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.cardBorder(scheme), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .padding(.horizontal, 10).padding(.vertical, 6)
         .accessibilityElement(children: .contain)
@@ -148,7 +148,7 @@ struct PrReviewThreadCard: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Text(c.author).font(.system(size: 12, weight: .semibold)).foregroundStyle(AU.fg(scheme))
-                Text(activityRelative(c.createdAt)).font(T3.small).foregroundStyle(T3.textDim(scheme))
+                Text(activityRelative(c.createdAt)).font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                 Spacer()
                 Button { onAddToChat(c) } label: { Image(systemName: "text.bubble").font(.system(size: 11)).frame(width: 20, height: 20) }
                     .buttonStyle(.plain).help("Add to chat").accessibilityLabel("Add to chat")
@@ -199,21 +199,21 @@ struct PrPendingCommentCard: View {
     }
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(T3.working)
+            Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(FStyle.working)
             VStack(alignment: .leading, spacing: 2) {
                 Text(ref).font(.system(size: 11, design: .monospaced)).foregroundStyle(AU.fg(scheme))
                 if let body_, !body_.isEmpty {
                     Text(body_).font(.system(size: 12.5)).foregroundStyle(AU.fg(scheme)).lineLimit(4)
                 }
-                Text("Pending. Sent when you submit the review").font(T3.small).foregroundStyle(AU.muted(scheme))
+                Text("Pending. Sent when you submit the review").font(FStyle.small).foregroundStyle(AU.muted(scheme))
             }
             Spacer()
             Button(action: onDiscard) { Image(systemName: "trash").font(.system(size: 11)).frame(width: 20, height: 20) }
                 .buttonStyle(.plain).help("Discard this comment").accessibilityLabel("Discard this comment")
         }
         .padding(8)
-        .background(T3.working.opacity(0.06))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(T3.working.opacity(0.35), lineWidth: 1))
+        .background(FStyle.working.opacity(0.06))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.working.opacity(0.35), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .padding(.horizontal, 10).padding(.vertical, 4)
         .accessibilityElement(children: .contain)

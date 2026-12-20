@@ -3,7 +3,7 @@ import Foundation
 import AppKit
 #endif
 
-/// Serveur HTTP local en écoute (liste "Local servers" de l'état vide du Browser T3, bloc "Servers" de la carte).
+/// Serveur HTTP local en écoute (liste "Local servers" de l'état vide du Browser, bloc "Servers" de la carte).
 public struct LocalServer: Identifiable, Hashable, Sendable {
     public let name: String
     public let port: Int
@@ -18,7 +18,7 @@ public struct LocalServer: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Règle T3 (PortDiscovery, runtimeLayer) : un port n'est listé que s'il appartient à un processus lancé
+/// Règle (PortDiscovery, runtimeLayer) : un port n'est listé que s'il appartient à un processus lancé
 /// par un terminal ou un agent du serveur (`isOwned`), ou s'il correspond à une URL de preview configurée
 /// qui répond en HTML (2xx hors 204/205 avec `text/html` / `application/xhtml+xml`, ou redirection 301-308).
 /// Ici le "serveur" est le démon fondationd : on garde les écouteurs dont un ancêtre est le démon.
@@ -119,7 +119,7 @@ public enum LocalServerScanner {
         return out
     }
 
-    /// URLs de preview configurées : gardées si elles répondent comme une page web (règle `probeWebUrl` de T3).
+    /// URLs de preview configurées : gardées si elles répondent comme une page web (règle `probeWebUrl`).
     static func probeConfigured(_ urls: [String]) async -> [LocalServer] {
         let cfg = URLSessionConfiguration.ephemeral
         cfg.timeoutIntervalForRequest = 1.5
@@ -153,7 +153,7 @@ public enum LocalServerScanner {
         return ct == "text/html" || ct == "application/xhtml+xml"
     }
 
-    /// Tri T3 : configurées d'abord, puis par port ; un port configuré déjà découvert garde son nom de processus.
+    /// Tri : configurées d'abord, puis par port ; un port configuré déjà découvert garde son nom de processus.
     static func merge(configured: [LocalServer], owned: [LocalServer]) -> [LocalServer] {
         var byPort: [Int: LocalServer] = [:]
         for s in owned { byPort[s.port] = s }

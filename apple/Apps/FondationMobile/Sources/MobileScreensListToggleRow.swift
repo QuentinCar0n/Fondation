@@ -1,6 +1,6 @@
 import SwiftUI
 
-// [ios-screens] T3 iOS components/ui/ListToggleRow.tsx : interrupteur de réglage sur plusieurs environnements.
+// [ios-screens] iOS components/ui/ListToggleRow.tsx : interrupteur de réglage sur plusieurs environnements.
 // Valeur commune : interrupteur normal. Valeurs différentes (nil) : bouton "Mixed · Set on" (libellé
 // d'accessibilité "Set <réglage> on for selected environments"), puis "Mixed · Set off" ("Set <réglage> off
 // for selected environments") une fois choisi : il inverse le dernier choix tant que des environnements
@@ -27,9 +27,9 @@ struct MobileScreensListToggleRow: View {
                 MSRowLayout(icon: icon, label: label, description: subtitle, disabled: disabled) {
                     Button { picked.toggle(); onChange(picked) } label: {
                         Text(picked ? "Mixed · Set off" : "Mixed · Set on")
-                            .font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
+                            .font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
                             .padding(.horizontal, 12).padding(.vertical, 8)
-                            .background(T3M.fg.opacity(0.08), in: Capsule())
+                            .background(MStyle.fg.opacity(0.08), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(disabled)

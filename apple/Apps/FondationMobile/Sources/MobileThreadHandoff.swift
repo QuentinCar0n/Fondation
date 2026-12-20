@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// T3 iOS ThreadHandoffSheet.tsx + useHandoffProject.tsx ("Continue on another machine").
+// iOS ThreadHandoffSheet.tsx + useHandoffProject.tsx ("Continue on another machine").
 // [threads-B] The linked machines a thread can move to (daemon thread_handoff.rs options): "Asking
 // linked machines…", "This machine has no linked machines. Link one in Settings on desktop or web.",
 // one row per machine (its reason under it when it cannot take the thread). Picking one starts the
@@ -22,7 +22,7 @@ struct MobileThreadHandoffSheet: View {
     @State private var starting: String?
     @State private var error: String?
 
-    /// T3 outbox: a message sent while offline waits on this device (MobileThreadB1Outbox.swift); a moved thread refuses it.
+    /// Outbox: a message sent while offline waits on this device (MobileThreadB1Outbox.swift); a moved thread refuses it.
     private var outboxWaiting: Bool { MobileThreadOutbox.shared.has(thread.id) }
     private var chosen: MobileThreadBMoveOption? { options?.first { $0.environmentId == picked } }
 
@@ -31,39 +31,39 @@ struct MobileThreadHandoffSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("The thread moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.")
-                        .font(.scaled(14)).foregroundStyle(T3M.muted).padding(.bottom, 8)
+                        .font(.scaled(14)).foregroundStyle(MStyle.muted).padding(.bottom, 8)
                     if outboxWaiting {
                         Text("A message is still waiting to send from this device. Send or discard it first.")
-                            .font(.scaled(14)).foregroundStyle(T3M.danger).padding(.top, 8)
+                            .font(.scaled(14)).foregroundStyle(MStyle.danger).padding(.top, 8)
                     }
                     if let options {
                         if options.isEmpty {
                             Text("This machine has no linked machines. Link one in Settings on desktop or web.")
-                                .font(.scaled(14)).foregroundStyle(T3M.muted).padding(.top, 16)
+                                .font(.scaled(14)).foregroundStyle(MStyle.muted).padding(.top, 16)
                         } else {
                             ForEach(options) { o in row(o) }
                         }
                     } else {
-                        Text(optionsError ?? "Asking linked machines…").font(.scaled(14)).foregroundStyle(T3M.muted).padding(.top, 16)
+                        Text(optionsError ?? "Asking linked machines…").font(.scaled(14)).foregroundStyle(MStyle.muted).padding(.top, 16)
                     }
                     if let o = chosen, o.projectSelectionRequired {
                         if !o.projectChoices.isEmpty {
-                            Text("Choose a project").font(.scaled(13, weight: .medium)).foregroundStyle(T3M.muted)
+                            Text("Choose a project").font(.scaled(13, weight: .medium)).foregroundStyle(MStyle.muted)
                                 .padding(.top, 16).padding(.bottom, 6)
                             VStack(spacing: 0) {
                                 ForEach(o.projectChoices) { p in projectRow(p) }
                             }
-                            .background(T3M.chip, in: RoundedRectangle(cornerRadius: 14))
+                            .background(MStyle.chip, in: RoundedRectangle(cornerRadius: 14))
                         }
                         Button { start(o.environmentId, projectId: projectId, addProject: projectId == nil) } label: {
                             Text(projectId == nil ? "Add project and move" : "Move")
                                 .font(.scaled(16, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 48)
-                                .foregroundStyle(T3M.inverseFg).background(T3M.fg, in: Capsule())
+                                .foregroundStyle(MStyle.inverseFg).background(MStyle.fg, in: Capsule())
                         }
                         .buttonStyle(.plain).disabled(starting != nil || outboxWaiting).padding(.top, 16)
                     }
                     if let error {
-                        Text(error).font(.scaled(14)).foregroundStyle(T3M.danger).padding(.top, 12)
+                        Text(error).font(.scaled(14)).foregroundStyle(MStyle.danger).padding(.top, 12)
                             .accessibilityAddTraits(.isStaticText)
                     }
                 }
@@ -88,11 +88,11 @@ struct MobileThreadHandoffSheet: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(starting == o.environmentId ? "Moving to \(o.label)…" : o.label)
-                    .font(.scaled(16, weight: .bold)).foregroundStyle(T3M.fg)
-                if let r = o.reason { Text(r).font(.scaled(12)).foregroundStyle(T3M.muted) }
+                    .font(.scaled(16, weight: .bold)).foregroundStyle(MStyle.fg)
+                if let r = o.reason { Text(r).font(.scaled(12)).foregroundStyle(MStyle.muted) }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14).contentShape(Rectangle())
-            .overlay(alignment: .bottom) { Rectangle().fill(T3M.border).frame(height: 1) }
+            .overlay(alignment: .bottom) { Rectangle().fill(MStyle.border).frame(height: 1) }
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -104,11 +104,11 @@ struct MobileThreadHandoffSheet: View {
         Button { projectId = projectId == p.id ? nil : p.id } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(p.name).foregroundStyle(T3M.fg)
-                    Text(p.rootPath).font(.scaled(11)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
+                    Text(p.name).foregroundStyle(MStyle.fg)
+                    Text(p.rootPath).font(.scaled(11)).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer()
-                if projectId == p.id { Image(systemName: "checkmark").foregroundStyle(T3M.primary) }
+                if projectId == p.id { Image(systemName: "checkmark").foregroundStyle(MStyle.primary) }
             }
             .padding(.vertical, 10).padding(.horizontal, 12).contentShape(Rectangle())
         }

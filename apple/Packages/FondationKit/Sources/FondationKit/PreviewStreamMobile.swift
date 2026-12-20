@@ -4,7 +4,7 @@ import UIKit
 #endif
 
 // iPhone chrome of the server browser viewer (PreviewStreamView with `mobileChrome`).
-// T3 PreviewStreamWebView.tsx 366-385 shows a plain "Watching / Take control" row above a page
+// PreviewStreamWebView.tsx 366-385 shows a plain "Watching / Take control" row above a page
 // letterboxed at the agent's desktop size. Fondation keeps the same control protocol and labels
 // ("Take control", "Release control" in the tab menu) and adds, on the phone:
 // - a floating Liquid Glass bar that says who drives the page ("Agent is driving", "You're driving"),

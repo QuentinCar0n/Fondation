@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-// Guest links (T3 `guestShare.ts`, `GuestShareControls.tsx`, daemon `guest_share.rs`). The guest
+// Guest links. The guest
 // opens the link on the Fondation Connect relay; these calls are the owner's side: make or end a
 // link, read its state, send or dismiss each guest message, and the Labs switch.
 
@@ -50,14 +50,14 @@ public struct GuestShareState: Codable, Sendable, Equatable {
     public var pending: [GuestShareMessage] { messages.filter { $0.status == "pending" } }
     public func expired(now: Date = .now) -> Bool { Double(expiresAtMs) / 1000 <= now.timeIntervalSince1970 }
 
-    /// T3 `GuestShareStatus`: "Guest link expired", "<name> is a guest", "Guest link active".
+    /// `GuestShareStatus`: "Guest link expired", "<name> is a guest", "Guest link active".
     public func statusLabel(now: Date = .now) -> String {
         if expired(now: now) { return "Guest link expired" }
         if let n = guestName { return "\(n) is a guest" }
         return "Guest link active"
     }
 
-    /// T3 `formatGuestExpiry`: "{hours}h left", "{minutes}m left", "Expired".
+    /// `formatGuestExpiry`: "{hours}h left", "{minutes}m left", "Expired".
     public func timeLeft(now: Date = .now) -> String {
         let left = Double(expiresAtMs) / 1000 - now.timeIntervalSince1970
         if left <= 0 { return "Expired" }

@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// [threads-A] Références de modèle dans le texte (T3 `collectComposerModelMentions`,
+/// [threads-A] Références de modèle dans le texte (`collectComposerModelMentions`,
 /// `enrichedModelReference`, EnrichedMarkdownText.tsx) : un jeton `model:<instance>/<modèle>`
 /// devient un lien. L'appui ouvre une alerte (libellé, puis fournisseur et source) ; l'appui long
 /// propose « Copy model reference » et « Share model reference ».
@@ -61,6 +61,6 @@ public enum MarkdownModelReferences {
         return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "s" }?.value
     }
 
-    /// T3 `enrichedModelDetails` : « <fournisseur>\n<source> ».
+    /// `enrichedModelDetails` : « <fournisseur>\n<source> ».
     public static func details(_ r: Reference) -> String { "\(r.providerLabel)\n\(r.source)" }
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-// Données des déclencheurs du composer T3 : `@` fichiers et dossiers, `$` skills, `/` commandes.
+// Données des déclencheurs du composer : `@` fichiers et dossiers, `$` skills, `/` commandes.
 // Routes servies par `crates/fondation-remote/src/composer.rs`.
 
 /// Chemin du projet proposé par le menu `@` ("Files and folders").

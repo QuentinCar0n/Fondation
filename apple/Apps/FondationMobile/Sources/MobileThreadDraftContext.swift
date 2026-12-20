@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// T3 iOS NewTaskDraftScreen.tsx (ligne de contexte sous le composer du brouillon) et
+// iOS NewTaskDraftScreen.tsx (ligne de contexte sous le composer du brouillon) et
 // NewTaskContextPickerScreens.tsx (choix de branche) :
 // - "Project: <>" (indice "Opens the project picker") ;
 // - espace de travail "Current checkout" / "New worktree" (indices "Switches to a new worktree" /
@@ -45,14 +45,14 @@ struct MobileDraftContextRow: View {
     @Bindable var store: FondationStoreViewModel
     let project: Project?
     let onPickProject: (String?) -> Void
-    /// Écran téléphone : projet et machine sont déjà dans le titre (T3 NewTaskDraftScreen).
+    /// Écran téléphone : projet et machine sont déjà dans le titre.
     var showProjectAndEnvironment = true
     /// iPhone home (minimal, 2026-12-19): no workspace chip; the branch chip carries it (its icon
     /// and label), and the branch sheet switches between current checkout and new worktree.
     var compact = false
     @State private var ctx = MobileDraftContext.shared
     @State private var showBranches = false
-    @State private var loadingBranches = false // [threads-B1] T3 showBranchLoading : « Loading branches… »
+    @State private var loadingBranches = false // [threads-B1] « Loading branches… »
 
     private var branchLabel: String {
         ctx.branch ?? store.gitRefs.first { $0.isCurrent && !$0.isRemote }?.name ?? store.gitStatus?.branch ?? "main"
@@ -78,13 +78,13 @@ struct MobileDraftContextRow: View {
                 .accessibilityLabel(ctx.worktree ? "New worktree" : "Current checkout")
                 .accessibilityHint(ctx.worktree ? "Switches to the current checkout" : "Switches to a new worktree")
                 }
-                // T3 showBranchLoading ; en worktree, T3 newTaskBranchLabel « From <b> » / « From <b> (remote) ».
+                // showBranchLoading ; en worktree, newTaskBranchLabel « From <b> » / « From <b> (remote) ».
                 let shownBranch = loadingBranches && ctx.branch == nil ? "Loading branches…"
                     : ctx.worktree ? (ctx.startFromRemote ? "From \(branchLabel) (remote)" : "From \(branchLabel)") : branchLabel
                 if ctx.worktree && store.gitStatus?.isRepo == false {
-                    // [w4] T3 NewTaskDraftScreen : dossier à plusieurs dépôts, chaque worktree part de sa branche par défaut.
+                    // [w4] Dossier à plusieurs dépôts, chaque worktree part de sa branche par défaut.
                     Text("Each repository starts from its own default branch")
-                        .font(.scaled(14)).foregroundStyle(T3M.muted).lineLimit(1)
+                        .font(.scaled(14)).foregroundStyle(MStyle.muted).lineLimit(1)
                         .padding(.horizontal, 8).frame(minHeight: 32)
                 } else {
                 Button { showBranches = true } label: {
@@ -94,7 +94,7 @@ struct MobileDraftContextRow: View {
                     .accessibilityLabel(ctx.worktree ? "Base branch: \(shownBranch)" : "Branch: \(shownBranch)")
                     .accessibilityValue(compact ? (ctx.worktree ? "New worktree" : "Current checkout") : "")
                 }
-                // [ios-screens] T3 NewTaskRepositories : dépôts du worktree (projet à plusieurs dépôts).
+                // [ios-screens] Dépôts du worktree (projet à plusieurs dépôts).
                 if ctx.worktree, let pid = project?.id { MobileScreensRepositoriesChip(store: store, projectId: pid) }
             }
         }
@@ -114,7 +114,7 @@ struct MobileDraftContextRow: View {
         }
         // fg at 70 % and a height that follows the text: muted nearly failed the contrast audit and
         // the fixed 30 pt height clipped the scaled text (XCUITest audit, E2E G3).
-        .foregroundStyle(T3M.fg.opacity(0.7))
+        .foregroundStyle(MStyle.fg.opacity(0.7))
         .padding(.horizontal, 8).frame(minHeight: 30)
         .contentShape(Rectangle())
     }
@@ -213,22 +213,22 @@ struct MobileDraftBranchSheet: View {
                     Text(ctx.worktree ? "The chat starts in a new worktree from the branch you pick." : "The chat runs in the current checkout. Picking a branch checks it out.")
                 }
                 Section {
-                    if branches.isEmpty { // [threads-B1] T3 BranchPickerScreen
-                        Text(loadingRefs ? "Loading branches…" : (query.isEmpty ? "No branches available" : "No matching branches")).foregroundStyle(T3M.muted)
+                    if branches.isEmpty { // [threads-B1] BranchPickerScreen
+                        Text(loadingRefs ? "Loading branches…" : (query.isEmpty ? "No branches available" : "No matching branches")).foregroundStyle(MStyle.muted)
                     }
                     ForEach(branches) { b in
                         Button { pick(b.name) } label: {
                             HStack {
-                                Image(systemName: "arrow.triangle.branch").foregroundStyle(T3M.muted)
+                                Image(systemName: "arrow.triangle.branch").foregroundStyle(MStyle.muted)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(b.name).foregroundStyle(T3M.fg)
+                                    Text(b.name).foregroundStyle(MStyle.fg)
                                     if let badge = badge(b) {
-                                        Text(badge).font(.scaled(11, weight: .medium)).textCase(.uppercase).foregroundStyle(T3M.muted)
+                                        Text(badge).font(.scaled(11, weight: .medium)).textCase(.uppercase).foregroundStyle(MStyle.muted)
                                     }
                                 }
                                 Spacer()
                                 if switching == b.name { ProgressView() }
-                                else if selected == b.name { Image(systemName: "checkmark").foregroundStyle(T3M.primary) }
+                                else if selected == b.name { Image(systemName: "checkmark").foregroundStyle(MStyle.primary) }
                             }
                         }
                         .disabled(switching != nil)
@@ -250,21 +250,21 @@ struct MobileDraftBranchSheet: View {
 
     private var searchField: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(T3M.muted)
+            Image(systemName: "magnifyingglass").foregroundStyle(MStyle.muted)
             TextField("Find a branch", text: $query)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
             if !query.isEmpty {
-                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(T3M.muted) }
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(MStyle.muted) }
                     .accessibilityLabel("Clear branch search")
             }
         }
         .padding(.horizontal, 10).frame(height: 36)
-        .background(T3M.chip, in: Capsule())
+        .background(MStyle.chip, in: Capsule())
         .padding(.horizontal, 16).padding(.top, 6)
     }
 
-    /// T3 branchBadgeLabel : branche courante ou par défaut du projet.
-    /// [ios-parity2] T3 branchBadgeLabel : current, worktree (extraite ailleurs), remote, default.
+    /// Branche courante ou par défaut du projet.
+    /// [ios-parity2] Current, worktree (extraite ailleurs), remote, default.
     private func badge(_ b: GitBranchRef) -> String? {
         if b.isCurrent { return "current" }
         if let wt = b.worktreePath, wt != project.rootPath { return "worktree" }

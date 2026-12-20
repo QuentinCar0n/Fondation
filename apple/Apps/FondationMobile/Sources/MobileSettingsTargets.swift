@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-// Réglages sur plusieurs environnements, parité T3 iOS :
+// Réglages sur plusieurs environnements, iOS :
 // - SettingsServerControlsRouteScreen.tsx MixedValuesLabel : « Mixed », libellé d'accessibilité
 //   « Selected environments use different values » (ou « Selected project checkouts use different values »
 //   quand un projet est filtré), affiché quand uniformMobileSetting ne trouve pas une valeur commune.
@@ -26,7 +26,7 @@ final class MSSettingsTargets {
     static let shared = MSSettingsTargets()
     private(set) var remotes: [MSRemoteTarget] = []
     private(set) var loading = false
-    /// T3 useSettingsWriter : « <environnement>: <erreur> » par écriture refusée, réunies dans
+    /// « <environnement>: <erreur> » par écriture refusée, réunies dans
     /// l'alerte « Could not save settings ».
     var saveFailure: String?
 
@@ -71,7 +71,7 @@ final class MSSettingsTargets {
 
     // MARK: Lecture
 
-    /// T3 uniformMobileSetting sur un champ de ServerSettings : nil quand les cibles diffèrent.
+    /// uniformMobileSetting sur un champ de ServerSettings : nil quand les cibles diffèrent.
     func uniform<V: Equatable>(_ local: V?, _ field: (ServerSettings) -> V) -> (value: V?, mixed: Bool) {
         guard let local else { return (nil, false) }
         let mixed = remotes.contains { $0.settings.map(field).map { $0 != local } ?? false }
@@ -138,19 +138,19 @@ final class MSSettingsTargets {
     }
 }
 
-/// T3 MixedValuesLabel.
+/// MixedValuesLabel.
 struct MSMixedValuesLabel: View {
     let projectSelected: Bool
     var body: some View {
         Text("Mixed")
             .font(MSType.footnote)
-            .foregroundStyle(T3M.muted)
+            .foregroundStyle(MStyle.muted)
             .padding(.horizontal, MSMetrics.hig.textInset)
             .accessibilityLabel(projectSelected ? "Selected project checkouts use different values" : "Selected environments use different values")
     }
 }
 
-/// T3 « Across environments » (AutoSettleSettingsRows) : environnements dont les réglages auto-settle
+/// « Across environments » (AutoSettleSettingsRows) : environnements dont les réglages auto-settle
 /// diffèrent de la référence (l'environnement connecté), et bouton qui leur applique ceux de la référence.
 struct MSAutoSettleAcrossEnvironments: View {
     @Bindable var store: FondationStoreViewModel
@@ -175,8 +175,8 @@ struct MSAutoSettleAcrossEnvironments: View {
         if prefs.loaded, !list.isEmpty {
             MSSection("Across environments") {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Auto-settle defaults differ").font(MSType.body).foregroundStyle(T3M.fg)
-                    Text(list.map(\.label).joined(separator: ", ")).font(MSType.footnote).foregroundStyle(T3M.muted)
+                    Text("Auto-settle defaults differ").font(MSType.body).foregroundStyle(MStyle.fg)
+                    Text(list.map(\.label).joined(separator: ", ")).font(MSType.footnote).foregroundStyle(MStyle.muted)
                     Button {
                         applying = true
                         let merged = prefs.values[mergedKey] ?? true
@@ -190,7 +190,7 @@ struct MSAutoSettleAcrossEnvironments: View {
                         Text("Apply auto-settle defaults")
                             .font(.scaled(15, weight: .medium))
                             .frame(maxWidth: .infinity, minHeight: 40)
-                            .background(T3M.chipStrong)
+                            .background(MStyle.chipStrong)
                             .clipShape(RoundedRectangle(cornerRadius: MSMetrics.innerRadius, style: .continuous))
                     }
                     .buttonStyle(.plain)

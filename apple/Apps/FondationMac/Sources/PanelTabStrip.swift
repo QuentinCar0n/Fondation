@@ -1,14 +1,14 @@
 import FondationKit
 import SwiftUI
 
-// Barre d'onglets du panneau droit de T3 (rightPanelShortcuts) :
+// Barre d'onglets du panneau droit (rightPanelShortcuts) :
 // - raisons d'indisponibilité du menu "+" ("Available for Git repositories." ...),
 // - menu contextuel d'onglet conditionnel (Open in main view, Rename, Duplicate, Mute tab,
-//   Close / Close others / Close to the right / Close all, désactivés comme T3),
+//   Close / Close others / Close to the right / Close all, désactivés),
 // - champ "Device tab name" (double-clic ou Rename sur l'onglet Device),
 // - défilement "Scroll tabs left" / "Scroll tabs right" quand les onglets débordent.
 
-/// Disponibilité des surfaces du menu "+" (raisons courtes `Tt` de T3).
+/// Disponibilité des surfaces du menu "+" (raisons courtes `Tt`).
 struct PanelSurfaceAvailability {
     var hasProject: Bool
     var isGitRepo: Bool
@@ -32,7 +32,7 @@ struct PanelSurfaceAvailability {
             || ProcessInfo.processInfo.environment["FONDATION_SURFACE"] == "linked"
     }
 
-    /// `nil` si la surface est disponible, sinon la raison affichée en bulle (comme T3).
+    /// `nil` si la surface est disponible, sinon la raison affichée en bulle.
     func reason(_ s: RightSurface) -> String? {
         switch s {
         case .browser: return nil
@@ -62,7 +62,7 @@ struct PanelTabMenuActions {
     var closeAll: () -> Void
 }
 
-/// Menu contextuel d'onglet de T3 (items conditionnels, puis Close / Close others / Close to the right / Close all).
+/// Menu contextuel d'onglet (items conditionnels, puis Close / Close others / Close to the right / Close all).
 struct PanelTabMenuItems: View {
     let tab: RightSurface
     let index: Int
@@ -99,11 +99,11 @@ struct PanelTabRenameField: View {
         TextField("", text: $text)
             .textFieldStyle(.plain)
             .font(.system(size: 12))
-            .foregroundStyle(T3.fg(scheme))
+            .foregroundStyle(FStyle.fg(scheme))
             .frame(width: 110, height: 20)
             .padding(.horizontal, 4)
-            .background(RoundedRectangle(cornerRadius: 4).fill(T3.fg(scheme).opacity(0.06)))
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(T3.fg(scheme).opacity(0.2), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 4).fill(FStyle.fg(scheme).opacity(0.06)))
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(FStyle.fg(scheme).opacity(0.2), lineWidth: 1))
             .focused($focused)
             .accessibilityLabel("Device tab name")
             .onAppear { text = initial; DispatchQueue.main.async { focused = true } }
@@ -113,7 +113,7 @@ struct PanelTabRenameField: View {
     }
 }
 
-/// Défilement horizontal des onglets avec les boutons "Scroll tabs left" / "Scroll tabs right" de T3,
+/// Défilement horizontal des onglets avec les boutons "Scroll tabs left" / "Scroll tabs right",
 /// affichés seulement quand les onglets débordent.
 struct PanelTabScroller<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
@@ -154,7 +154,7 @@ struct PanelTabScroller<Content: View>: View {
                             arrow("chevron.right", label: "Scroll tabs right", enabled: offset < contentWidth - viewportWidth - 1) { step(1, proxy) }
                         }
                         .padding(.leading, 6)
-                        .background(T3.canvas(scheme))
+                        .background(FStyle.canvas(scheme))
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel("Scroll panel tabs")
                     }
@@ -175,7 +175,7 @@ struct PanelTabScroller<Content: View>: View {
     private func arrow(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(T3.fgMuted(scheme).opacity(enabled ? 1 : 0.4))
+                .foregroundStyle(FStyle.fgMuted(scheme).opacity(enabled ? 1 : 0.4))
                 .frame(width: 20, height: 20).contentShape(Rectangle())
         }
         .buttonStyle(.plain)

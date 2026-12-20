@@ -7,9 +7,9 @@ import SwiftUI
 /// Fond des cartes de la barre latérale.
 enum SettingsNavStyle {
     static func card(_ s: ColorScheme) -> Color {
-        T3.theme == .t3 ? (s == .dark ? T3.hex(0x1C1C1E) : T3.hex(0xFFFFFF)) : T3.cardBg(s)
+        FStyle.theme == .fondation ? (s == .dark ? FStyle.hex(0x1C1C1E) : FStyle.hex(0xFFFFFF)) : FStyle.cardBg(s)
     }
-    static func border(_ s: ColorScheme) -> Color { T3.fg(s).opacity(s == .dark ? 0.06 : 0.08) }
+    static func border(_ s: ColorScheme) -> Color { FStyle.fg(s).opacity(s == .dark ? 0.06 : 0.08) }
     static let radius: CGFloat = 14
 }
 
@@ -29,7 +29,7 @@ struct SettingsNavCard<Content: View>: View {
 /// Trait inséré après l'icône (12 + 18 + 10).
 struct SettingsNavSeparator: View {
     @Environment(\.colorScheme) private var scheme
-    var body: some View { Rectangle().fill(T3.fg(scheme).opacity(0.07)).frame(height: 0.5).padding(.leading, 40) }
+    var body: some View { Rectangle().fill(FStyle.fg(scheme).opacity(0.07)).frame(height: 0.5).padding(.leading, 40) }
 }
 
 /// Page Account pendant la lecture du Trousseau.

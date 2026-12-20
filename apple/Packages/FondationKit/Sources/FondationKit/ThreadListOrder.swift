@@ -1,7 +1,7 @@
 import Foundation
 
 /// Order of the thread list and project folders, shared by the Mac sidebar and the iOS list so
-/// both show the same order. Manual ranks live on the daemon (`reorder_threads`, T3 `pinOrderKey`
+/// both show the same order. Manual ranks live on the daemon (`reorder_threads`, `pinOrderKey`
 /// / `activeOrderKey`, fields `pin_order` / `active_order`): a drag on one device moves the row
 /// on the other one too.
 public enum ThreadListOrder {
@@ -26,7 +26,7 @@ public enum ThreadListOrder {
         return placed
     }
 
-    /// Projects by their latest thread activity (T3 "Last user message"), then by name.
+    /// Projects by their latest thread activity, then by name.
     public static func projectsByActivity(_ shell: ShellSnapshot?, settled: [ThreadSummary]) -> [Project] {
         guard let shell else { return [] }
         var latest: [String: Int64] = [:]

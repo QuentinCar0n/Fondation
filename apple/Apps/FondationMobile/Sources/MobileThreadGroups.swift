@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-// Groupes de fils de la liste iOS, T3 apps/mobile/src/features/threads/thread-list-v2-items.tsx :
+// Groupes de fils de la liste iOS :
 // - ThreadListV2GroupHeader : chevron, nom, nombre de fils ; appui = replier / déplier
 //   (indices "Hides the group's threads." / "Shows the group's threads.") ; appui long ou "⋯"
 //   (a11y "Group actions for <nom>") : "Rename group", "Ungroup threads" (destructif) ;
@@ -49,7 +49,7 @@ enum MobileThreadGroups {
 
     @MainActor
     static func setGroup(_ store: FondationStoreViewModel, ids: [String], name: String) async {
-        // [w4] T3 threadGroupActions : échecs comptés, alerte « Could not update group » ou « N threads could not be updated ».
+        // [w4] Échecs comptés, alerte « Could not update group » ou « N threads could not be updated ».
         var failures: [String] = []
         for id in ids {
             let body: [String: Any] = [
@@ -82,7 +82,7 @@ enum MobileThreadGroups {
     }
 }
 
-/// Groupes repliés (persistés sur l'appareil, comme l'état replié des groupes T3).
+/// Groupes repliés (persistés sur l'appareil, comme l'état replié des groupes).
 @MainActor @Observable
 final class MobileThreadGroupFolds {
     static let shared = MobileThreadGroupFolds()
@@ -96,11 +96,11 @@ final class MobileThreadGroupFolds {
     }
 }
 
-/// T3 `ThreadListV2GroupHeader`.
+/// `ThreadListV2GroupHeader`.
 struct MobileThreadGroupHeader: View {
     let name: String
     let count: Int
-    /// [w4] Pull requests liées aux fils du groupe (T3 heading.pullRequestCount).
+    /// [w4] Pull requests liées aux fils du groupe.
     var pullRequestCount = 0
     let collapsed: Bool
     let active: Bool
@@ -119,15 +119,15 @@ struct MobileThreadGroupHeader: View {
                 HStack(spacing: 8) {
                     Image(systemName: "chevron.down")
                         .font(.scaled(12, weight: .semibold))
-                        .foregroundStyle(T3M.muted)
+                        .foregroundStyle(MStyle.muted)
                         .rotationEffect(.degrees(collapsed ? -90 : 0))
                         .frame(width: 20, alignment: .leading)
                     Text(name)
                         .font(.scaled(14, weight: .medium))
-                        .foregroundStyle(active ? T3M.fg : T3M.fg.opacity(0.45))
+                        .foregroundStyle(active ? MStyle.fg : MStyle.fg.opacity(0.45))
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("\(count)").font(.scaled(12).monospacedDigit()).foregroundStyle(T3M.muted)
+                    Text("\(count)").font(.scaled(12).monospacedDigit()).foregroundStyle(MStyle.muted)
                         .frame(minWidth: 12)
                 }
                 .padding(.trailing, 4)
@@ -140,7 +140,7 @@ struct MobileThreadGroupHeader: View {
             .accessibilityValue(collapsed ? "collapsed" : "expanded")
             .contextMenu { menu }
             Menu { menu } label: {
-                Image(systemName: "ellipsis").font(.scaled(14)).foregroundStyle(T3M.muted)
+                Image(systemName: "ellipsis").font(.scaled(14)).foregroundStyle(MStyle.muted)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Group actions for \(name)")
@@ -154,7 +154,7 @@ struct MobileThreadGroupHeader: View {
     }
 }
 
-/// T3 `ThreadGroupRail` : trait sous le chevron qui rejoint le milieu de chaque ligne par un coude arrondi.
+/// `ThreadGroupRail` : trait sous le chevron qui rejoint le milieu de chaque ligne par un coude arrondi.
 struct MobileThreadGroupRail: View {
     let last: Bool
     var body: some View {
@@ -170,7 +170,7 @@ struct MobileThreadGroupRail: View {
                     p.addLine(to: CGPoint(x: x, y: g.size.height))
                 }
             }
-            .stroke(T3M.fg.opacity(0.2), lineWidth: 1)
+            .stroke(MStyle.fg.opacity(0.2), lineWidth: 1)
         }
         .frame(width: 8)
         .padding(.leading, 26)
@@ -179,7 +179,7 @@ struct MobileThreadGroupRail: View {
     }
 }
 
-/// Entrées du menu d'un fil (T3 groupMenuItems, variante iOS).
+/// Entrées du menu d'un fil.
 struct MobileThreadGroupMenuItems: View {
     let thread: ThreadSummary
     let groups: [String]

@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-/// T3 "Let this project run its worktree commands?" : avant le premier thread en worktree d'un projet
+/// "Let this project run its worktree commands?" : avant le premier thread en worktree d'un projet
 /// qui a des scripts "Run automatically on worktree creation", l'utilisateur approuve ces commandes
 /// (Approve and continue) ou bloque la création (Cancel : le message reste dans le composer).
 /// L'approbation vaut pour ce jeu de commandes ; elle est enregistrée par projet, sauf avec
@@ -66,7 +66,7 @@ final class WorktreeLayoutApproval {
     }
 }
 
-/// Dialogue T3 (max-w-2xl) : titre, liste des commandes avec leur moment d'exécution, Cancel / Approve and continue.
+/// Dialogue (max-w-2xl) : titre, liste des commandes avec leur moment d'exécution, Cancel / Approve and continue.
 struct WorktreeLayoutApprovalOverlay: View {
     @State private var model = WorktreeLayoutApproval.shared
     @Environment(\.colorScheme) private var scheme
@@ -77,24 +77,24 @@ struct WorktreeLayoutApprovalOverlay: View {
                 Color.black.opacity(0.32).ignoresSafeArea()
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Let this project run its worktree commands?")
-                        .font(.system(size: 16, weight: .semibold)).foregroundStyle(T3.fg(scheme))
-                    (Text(r.projectTitle).fontWeight(.medium).foregroundStyle(T3.fg(scheme))
+                        .font(.system(size: 16, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
+                    (Text(r.projectTitle).fontWeight(.medium).foregroundStyle(FStyle.fg(scheme))
                      + Text(" sets up worktree threads with its own commands from ")
                      + Text("project scripts").font(.system(size: 12.5, design: .monospaced))
                      + Text(". They run on this environment's machine with your permissions, outside any agent sandbox. You are asked again whenever their text changes."))
-                        .font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
+                        .font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(Array(r.commands.enumerated()), id: \.offset) { _, cmd in
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("Runs when a worktree thread starts, and when its folder is restored")
-                                    .font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
-                                Text(cmd).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(T3.fg(scheme))
+                                    .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                                Text(cmd).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(FStyle.fg(scheme))
                                     .textSelection(.enabled)
                             }
                             .padding(10)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(T3.fg(scheme).opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .background(FStyle.fg(scheme).opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
                     }
                     HStack(spacing: 8) {
@@ -105,8 +105,8 @@ struct WorktreeLayoutApprovalOverlay: View {
                 }
                 .padding(20)
                 .frame(maxWidth: 560)
-                .background(T3.canvas(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(T3.border(scheme), lineWidth: 1))
+                .background(FStyle.canvas(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(FStyle.border(scheme), lineWidth: 1))
                 .shadow(color: .black.opacity(0.3), radius: 24, y: 8)
             }
             .accessibilityElement(children: .contain)

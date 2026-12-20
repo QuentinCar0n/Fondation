@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import FondationKit
 
-// [ios-thread] Objectif d'un fil (T3 apps/mobile/src/features/threads) :
+// [ios-thread] Objectif d'un fil :
 // - floating-working-control.tsx, statut "goal" : pilule flottante au-dessus du composer, icône target,
 //   « <titre> · <usage> · <objectif> » sur une ligne, accessibilityHint « Shows the goal objective and usage »,
 //   actions « Resume » (Resume goal) et « Clear » (Clear goal) ; l'appui ouvre la feuille.
@@ -45,7 +45,7 @@ final class MobileThreadGoalStore {
         if views[threadId] != v { views[threadId] = v }
     }
 
-    /// `/goal resume` ou `/goal clear` (T3 runGoalCommand). Alerte « Could not update goal » en cas d'échec.
+    /// `/goal resume` ou `/goal clear`. Alerte « Could not update goal » en cas d'échec.
     func run(_ store: FondationStoreViewModel, threadId: String, command: String) async {
         guard !pending.contains(threadId) else { return }
         pending.insert(threadId)
@@ -79,11 +79,11 @@ struct MobileThreadGoalPill: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // T3 : le statut d'arrêt passe avant l'objectif.
+            // Le statut d'arrêt passe avant l'objectif.
             if stop.requestedAt[thread.id] == nil, let v = goals.views[thread.id], let goal = v.goal, let title = v.title {
                 pill(v, goal: goal, title: title)
             } else if !thread.runState.isWorking, let pi = piStatus.label(thread.id) {
-                // [threads-A] T3 floatingStatus kind "extension": Pi status alone on a ready thread.
+                // [threads-A] floatingStatus kind "extension": Pi status alone on a ready thread.
                 MobileThreadAPiStatusPill(threadId: thread.id, label: pi)
             }
         }
@@ -107,10 +107,10 @@ struct MobileThreadGoalPill: View {
         return HStack(spacing: 8) {
             Button { sheetOpen = true } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "target").font(.scaled(13)).foregroundStyle(T3M.fg)
-                    (Text(title).foregroundStyle(T3M.fg)
-                        + Text(v.usage.map { " · \($0)" } ?? "").foregroundStyle(T3M.muted)
-                        + Text(objective.isEmpty ? "" : " · \(objective)").font(.scaled(12)).foregroundStyle(T3M.muted))
+                    Image(systemName: "target").font(.scaled(13)).foregroundStyle(MStyle.fg)
+                    (Text(title).foregroundStyle(MStyle.fg)
+                        + Text(v.usage.map { " · \($0)" } ?? "").foregroundStyle(MStyle.muted)
+                        + Text(objective.isEmpty ? "" : " · \(objective)").font(.scaled(12)).foregroundStyle(MStyle.muted))
                         .font(.scaled(12, weight: .medium)).monospacedDigit().lineLimit(1)
                 }
                 .contentShape(Rectangle())
@@ -131,9 +131,9 @@ struct MobileThreadGoalPill: View {
         Button {
             Task { await goals.run(store, threadId: thread.id, command: command) }
         } label: {
-            Text(title).font(.scaled(12, weight: .medium)).foregroundStyle(T3M.fg)
+            Text(title).font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.fg)
                 .padding(.horizontal, 10).frame(height: 28)
-                .background(T3M.groupedCard, in: Capsule())
+                .background(MStyle.groupedCard, in: Capsule())
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -141,7 +141,7 @@ struct MobileThreadGoalPill: View {
     }
 }
 
-/// T3 `ThreadGoalSheet`.
+/// `ThreadGoalSheet`.
 struct MobileThreadGoalSheet: View {
     let store: FondationStoreViewModel
     let threadId: String
@@ -155,32 +155,32 @@ struct MobileThreadGoalSheet: View {
             List {
                 if let v, let goal = v.goal {
                     Section("Goal objective") {
-                        Text(goal.objective).font(.scaled(16)).foregroundStyle(T3M.fg).textSelection(.enabled)
+                        Text(goal.objective).font(.scaled(16)).foregroundStyle(MStyle.fg).textSelection(.enabled)
                     }
                     if let usage = v.usage {
                         Section("Usage") {
                             HStack(spacing: 10) {
-                                Image(systemName: "chart.bar.xaxis").font(.scaled(15)).foregroundStyle(T3M.muted)
-                                Text(usage).font(.scaled(16)).monospacedDigit().foregroundStyle(T3M.fg).textSelection(.enabled)
+                                Image(systemName: "chart.bar.xaxis").font(.scaled(15)).foregroundStyle(MStyle.muted)
+                                Text(usage).font(.scaled(16)).monospacedDigit().foregroundStyle(MStyle.fg).textSelection(.enabled)
                             }
                         }
                     }
                     Section {
                         Button {
                             MobileCopy.copy(goal.objective)
-                        } label: { Label("Copy goal", systemImage: "doc.on.doc").foregroundStyle(T3M.fg) }
+                        } label: { Label("Copy goal", systemImage: "doc.on.doc").foregroundStyle(MStyle.fg) }
                         if v.canResume {
                             Button {
                                 dismiss()
                                 Task { await goals.run(store, threadId: threadId, command: "resume") }
-                            } label: { Label("Resume goal", systemImage: "play").foregroundStyle(T3M.fg) }
+                            } label: { Label("Resume goal", systemImage: "play").foregroundStyle(MStyle.fg) }
                             .disabled(disabled)
                         }
                         if v.canClear {
                             Button(role: .destructive) {
                                 dismiss()
                                 Task { await goals.run(store, threadId: threadId, command: "clear") }
-                            } label: { Label("Clear goal", systemImage: "trash").foregroundStyle(T3M.danger) }
+                            } label: { Label("Clear goal", systemImage: "trash").foregroundStyle(MStyle.danger) }
                             .disabled(disabled)
                         }
                     }

@@ -2,7 +2,7 @@ import SwiftUI
 
 // The one accent-filled button look, shared so every primary action reads the same and stays
 // readable: Liquid Glass prominent on macOS 26 and iOS 26, bordered prominent before, tinted with
-// the theme accent, the label on T3.onAccent (at least 4.5:1 on the accent, light and dark).
+// the theme accent, the label on.onAccent (at least 4.5:1 on the accent, light and dark).
 // Without the explicit label colour the system drew white on the light dark-mode accents
 // (indigo #8EA5FD: 2.3:1).
 
@@ -25,8 +25,8 @@ private struct AccentProminentButton: ViewModifier {
     let fill: UInt32?
     @Environment(\.colorScheme) private var scheme
 
-    private var tint: Color { fill.map { T3.hex($0) } ?? T3.accent(scheme) }
-    private var label: Color { fill.map { T3.hex(AccentMath.bestOn($0)) } ?? T3.onAccent(scheme) }
+    private var tint: Color { fill.map { FStyle.hex($0) } ?? FStyle.accent(scheme) }
+    private var label: Color { fill.map { FStyle.hex(AccentMath.bestOn($0)) } ?? FStyle.onAccent(scheme) }
 
     @ViewBuilder
     func body(content: Content) -> some View {

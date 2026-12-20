@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// "Diff colors" (Mac Settings > Diffs, key `pref.diff.colors`): colors of added and removed lines and of
-/// the +N and -N change counts. Error text keeps `T3.removed` whatever the choice.
+/// the +N and -N change counts. Error text keeps `FStyle.removed` whatever the choice.
 public enum DiffColorChoice: String, Sendable, CaseIterable {
     case redGreen = "red-green"
     case blueOrange = "blue-orange"
@@ -17,7 +17,7 @@ public enum DiffColorChoice: String, Sendable, CaseIterable {
     public var removedHex: UInt32 { self == .blueOrange ? 0xF97316 : 0xE5646B }
 }
 
-public extension T3 {
+public extension FStyle {
     /// Added lines and counts in diffs, following "Diff colors".
     static var diffAdded: Color { hex(DiffColorChoice.current.addedHex) }
     /// Removed lines and counts in diffs, following "Diff colors".

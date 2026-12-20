@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [wave19] T3 ThreadSettingsSheet.tsx (section Options) : un descripteur `select` du modèle donne une ligne
+// [wave19] ThreadSettingsSheet.tsx (section Options) : un descripteur `select` du modèle donne une ligne
 // « <libellé> » avec sa valeur ; elle ouvre l'écran de choix titré par le libellé du descripteur, ou
 // « Option » quand il n'en a pas (onOpenSubmenu). Le choix part avec le tour (`model_options.selects`).
 

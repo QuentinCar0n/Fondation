@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// Workflows page (T3 _chat.workflows), navigation pieces:
+// Workflows page, navigation pieces:
 // - a link from an agent thread a workflow started ("Workflow run" in the thread header) that opens the
 //   run on its own page, or says "This link does not say which run this is from." when no run lists it;
 // - the linked item of a question (key L, "open linked item"): the agent thread that asked, or the issue
@@ -38,7 +38,7 @@ enum WorkflowLink {
     }
 }
 
-/// "Workflow run" chip in the header of a thread a workflow started (T3 links agent threads to their run).
+/// "Workflow run" chip in the header of a thread a workflow started.
 struct WorkflowThreadLinkChip: View {
     @Environment(\.colorScheme) private var scheme
     let threadId: String
@@ -49,9 +49,9 @@ struct WorkflowThreadLinkChip: View {
                 Image(systemName: "flowchart").font(.system(size: 10))
                 Text("Workflow run").font(.system(size: 11, weight: .medium))
             }
-            .foregroundStyle(T3.fgMuted(scheme))
+            .foregroundStyle(FStyle.fgMuted(scheme))
             .padding(.horizontal, 7).frame(height: 20)
-            .overlay(Capsule().strokeBorder(T3.fg(scheme).opacity(0.12)))
+            .overlay(Capsule().strokeBorder(FStyle.fg(scheme).opacity(0.12)))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -88,7 +88,7 @@ struct WorkflowLinkedItemPane: View {
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
                 Spacer()
-                // T3 : le titre de la question n'est répété que s'il diffère du titre du run.
+                // Le titre de la question n'est répété que s'il diffère du titre du run.
                 Text(question.title.trimmingCharacters(in: .whitespaces) == run.workflow.trimmingCharacters(in: .whitespaces)
                      ? "\(question.kind) · \(run.workflow)" : "\(question.kind) · \(question.title)")
                     .font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).lineLimit(1)
@@ -96,7 +96,7 @@ struct WorkflowLinkedItemPane: View {
             if let tid = question.thread_id {
                 Text(thread?.title ?? "Agent thread").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
                 if let t = thread {
-                    Text(t.runState.isWorking ? "Working" : t.runState.isAwaitingInput ? "Waiting" : T3.relative(t.updatedAtMs))
+                    Text(t.runState.isWorking ? "Working" : t.runState.isAwaitingInput ? "Waiting" : FStyle.relative(t.updatedAtMs))
                         .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
                 }
                 Button("Open thread") { Task { await store.loadThread(tid) } }

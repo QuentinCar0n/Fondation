@@ -2,7 +2,7 @@ import FondationKit
 import PhotosUI
 import SwiftUI
 
-// [ios-screens] Écran ThreadReview de T3 (features/review/ReviewSheet.tsx) : titre = section (Changes,
+// [ios-screens] Écran ThreadReview (features/review/ReviewSheet.tsx) : titre = section (Changes,
 // Uncommitted, Latest turn, sinon "Review changes"), sous-titre +A · -R · N comments, "Back to chat",
 // bascule "Show changed files" / "Hide changed files", menu "Select diff" (sections + "Hide test files"),
 // diff natif ligne par ligne, sélection (appui = ligne, second appui = plage, "Select range end"),
@@ -26,7 +26,7 @@ struct MobileReviewRow: Identifiable, Hashable {
 }
 
 enum MobileReviewModel {
-    /// [ios-screens] élément de contexte "review-comment" (T3 ComposerContextRecord) ; `text` part tel quel au fournisseur.
+    /// [ios-screens] élément de contexte "review-comment" ; `text` part tel quel au fournisseur.
     static func contextRecord(_ rs: [MobileReviewRow], text: String) -> ComposerContextRecord {
         var r = ComposerContextRecord(kind: "review-comment")
         r.path = rs.first?.file
@@ -106,7 +106,7 @@ struct MobileScreensReviewScreen: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             if MobileConnectionPhase.of(store) != .connected {
-                // T3 ReviewSheet : EnvironmentConnectionNotice tant que l'environnement n'est pas prêt.
+                // EnvironmentConnectionNotice tant que l'environnement n'est pas prêt.
                 MobileScreensConnectionNotice(store: store, resource: .review) { store.retryConnectionNow() }
             } else {
                 content
@@ -114,34 +114,34 @@ struct MobileScreensReviewScreen: View {
             selectionBar
             if toast {
                 Text("Quoted in draft")
-                    .font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                    .font(.system(size: 14, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
                     .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(T3M.groupedCard, in: Capsule())
+                    .background(MStyle.groupedCard, in: Capsule())
                     .padding(.bottom, 12)
                     .transition(.opacity)
                     .accessibilityLabel("Quoted in draft")
             }
         }
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
         // E2E contract (scripts/e2e-user/CONTRACT.md): the diff screen.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("fd.diff.view")
         .navigationBarTitleDisplayMode(.inline)
         // System back button (Liquid Glass, interactive swipe back).
-        .toolbarBackground(T3M.screen, for: .navigationBar)
+        .toolbarBackground(MStyle.screen, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
                     Text(files.isEmpty && loading ? "Review changes" : section.title)
-                        .font(.system(size: 16, weight: .bold)).foregroundStyle(T3M.fg)
-                    if !subtitle.isEmpty { Text(subtitle).font(.system(size: 12)).foregroundStyle(T3M.muted) }
+                        .font(.system(size: 16, weight: .bold)).foregroundStyle(MStyle.fg)
+                    if !subtitle.isEmpty { Text(subtitle).font(.system(size: 12)).foregroundStyle(MStyle.muted) }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { showFiles.toggle() } label: {
-                    Image(systemName: "sidebar.right").foregroundStyle(showFiles ? T3M.primary : T3M.fg)
+                    Image(systemName: "sidebar.right").foregroundStyle(showFiles ? MStyle.primary : MStyle.fg)
                 }
                 .accessibilityLabel(showFiles ? "Hide changed files" : "Show changed files")
                 Menu {
@@ -176,7 +176,7 @@ struct MobileScreensReviewScreen: View {
                     Section {
                         Button { Task { await load() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     }
-                } label: { Image(systemName: "arrow.left.arrow.right").foregroundStyle(T3M.fg) }
+                } label: { Image(systemName: "arrow.left.arrow.right").foregroundStyle(MStyle.fg) }
                     .accessibilityLabel("Select diff")
             }
         }
@@ -204,44 +204,44 @@ struct MobileScreensReviewScreen: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if let error {
                         band {
-                            Text("Review unavailable").font(.system(size: 14, weight: .bold)).foregroundStyle(T3M.fg)
-                            Text(error).font(.system(size: 12)).foregroundStyle(T3M.muted)
+                            Text("Review unavailable").font(.system(size: 14, weight: .bold)).foregroundStyle(MStyle.fg)
+                            Text(error).font(.system(size: 12)).foregroundStyle(MStyle.muted)
                         }
                     }
-                    // [w4] T3 ReviewSheet unlistedRepositories : les points de contrôle ne couvrent que le dépôt
+                    // [w4] Les points de contrôle ne couvrent que le dépôt
                     // racine, les autres dépôts du fil n'ont pas de diff de tour (fondationd api_thread_diff).
                     if section == .turn, repo == nil, !repositories.isEmpty {
                         band {
                             Text("This turn's changes in \(repositories.map(\.name).joined(separator: ", ")) cannot be listed.")
-                                .font(.system(size: 12)).foregroundStyle(T3M.muted)
+                                .font(.system(size: 12)).foregroundStyle(MStyle.muted)
                         }
                     }
                     if truncated {
                         band(warning: true) {
-                            Text("PARTIAL DIFF").font(.system(size: 12, weight: .bold)).foregroundStyle(T3M.warning)
+                            Text("PARTIAL DIFF").font(.system(size: 12, weight: .bold)).foregroundStyle(MStyle.warning)
                                 .accessibilityLabel("Partial diff")
                             Text("This diff is too large to show in full. Showing the first \(MobileReviewModel.maxRows) lines.")
-                                .font(.system(size: 12)).foregroundStyle(T3M.warning)
+                                .font(.system(size: 12)).foregroundStyle(MStyle.warning)
                         }
                     }
                     if visibleFiles.isEmpty && hiddenCount > 0 {
                         VStack(spacing: 10) {
-                            Text("Only test files changed").font(.system(size: 17, weight: .bold)).foregroundStyle(T3M.fg)
-                            Text("Test files are hidden from this review.").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                            Text("Only test files changed").font(.system(size: 17, weight: .bold)).foregroundStyle(MStyle.fg)
+                            Text("Test files are hidden from this review.").font(.system(size: 14)).foregroundStyle(MStyle.muted)
                             Button("Show test files") { hideTests = false }.buttonStyle(.bordered)
                         }
                         .frame(maxWidth: .infinity).padding(.top, 120)
                     } else if loading && files.isEmpty {
                         VStack(spacing: 10) {
-                            ProgressView().tint(T3M.muted)
-                            Text("Loading diff…").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                            ProgressView().tint(MStyle.muted)
+                            Text("Loading diff…").font(.system(size: 14)).foregroundStyle(MStyle.muted)
                         }
                         .frame(maxWidth: .infinity).padding(.top, 160)
                     } else if files.isEmpty && error == nil {
                         VStack(spacing: 8) {
-                            Text(section == .changes ? "No review diffs" : "No changes").font(.system(size: 17, weight: .bold)).foregroundStyle(T3M.fg)
+                            Text(section == .changes ? "No review diffs" : "No changes").font(.system(size: 17, weight: .bold)).foregroundStyle(MStyle.fg)
                             Text(section == .changes ? "This thread has no ready turn diffs and the worktree diff is empty." : "This diff is empty.")
-                                .font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                                .font(.system(size: 14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                         }
                         .padding(.horizontal, 40).frame(maxWidth: .infinity).padding(.top, 160)
                     } else {
@@ -265,38 +265,38 @@ struct MobileScreensReviewScreen: View {
             if h == r.file {
                 let f = files.first { $0.path == r.file }
                 HStack(spacing: 8) {
-                    Text(r.file).font(.system(size: 13, weight: .semibold, design: .monospaced)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.head)
+                    Text(r.file).font(.system(size: 13, weight: .semibold, design: .monospaced)).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.head)
                     Spacer()
                     if let f {
-                        Text("+\(f.added)").font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.emerald)
-                        Text("-\(f.removed)").font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.danger)
+                        Text("+\(f.added)").font(.system(size: 12, design: .monospaced)).foregroundStyle(MStyle.emerald)
+                        Text("-\(f.removed)").font(.system(size: 12, design: .monospaced)).foregroundStyle(MStyle.danger)
                     }
                 }
                 .padding(.horizontal, 14).frame(height: 40)
-                .background(T3M.card)
-                .overlay(alignment: .bottom) { Rectangle().fill(T3M.border).frame(height: 1) }
+                .background(MStyle.card)
+                .overlay(alignment: .bottom) { Rectangle().fill(MStyle.border).frame(height: 1) }
                 // E2E contract: one element per diff file, value = path.
                 .accessibilityElement(children: .contain)
                 .e2eMarker("fd.diff.file", value: r.file)
             } else {
-                Text(h).font(.system(size: 11, design: .monospaced)).foregroundStyle(T3M.sky)
+                Text(h).font(.system(size: 11, design: .monospaced)).foregroundStyle(MStyle.sky)
                     .padding(.horizontal, 14).padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(T3M.sky.opacity(0.06))
+                    .background(MStyle.sky.opacity(0.06))
             }
         } else if let l = r.line {
             let selected = range?.contains(r.id) ?? (anchor == r.id)
             Button { press(r) } label: {
                 HStack(alignment: .top, spacing: 6) {
-                    Text(r.number.map(String.init) ?? "").font(.system(size: 11, design: .monospaced)).foregroundStyle(T3M.muted)
+                    Text(r.number.map(String.init) ?? "").font(.system(size: 11, design: .monospaced)).foregroundStyle(MStyle.muted)
                         .frame(width: 34, alignment: .trailing)
                     Text(l.kind == "add" ? "+" : l.kind == "del" ? "-" : " ").font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(l.kind == "add" ? T3M.emerald : l.kind == "del" ? T3M.danger : T3M.muted)
-                    Text(l.content.isEmpty ? " " : l.content).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.fg)
+                        .foregroundStyle(l.kind == "add" ? MStyle.emerald : l.kind == "del" ? MStyle.danger : MStyle.muted)
+                    Text(l.content.isEmpty ? " " : l.content).font(.system(size: 12, design: .monospaced)).foregroundStyle(MStyle.fg)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.vertical, 1).padding(.trailing, 10)
-                .background(selected ? T3M.primary.opacity(0.22) : l.kind == "add" ? T3M.emerald.opacity(0.08) : l.kind == "del" ? T3M.danger.opacity(0.08) : .clear)
+                .background(selected ? MStyle.primary.opacity(0.22) : l.kind == "add" ? MStyle.emerald.opacity(0.08) : l.kind == "del" ? MStyle.danger.opacity(0.08) : .clear)
             }
             .buttonStyle(.plain)
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in startRange(r) })
@@ -309,12 +309,12 @@ struct MobileScreensReviewScreen: View {
     private func band<C: View>(warning: Bool = false, @ViewBuilder _ c: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 4) { c() }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(warning ? T3M.warning.opacity(0.10) : T3M.card)
+            .background(warning ? MStyle.warning.opacity(0.10) : MStyle.card)
     }
 
     // MARK: Sélection (useReviewCommentSelectionController.ts)
 
-    /// Appui long : début de plage en attente ("Select range end"), comme gesture "longPress" de T3.
+    /// Appui long : début de plage en attente ("Select range end"), comme gesture "longPress".
     private func startRange(_ r: MobileReviewRow) {
         skipTap = true
         pendingStart = r.id; anchor = nil; range = nil
@@ -359,22 +359,22 @@ struct MobileScreensReviewScreen: View {
         let rs = selectedRows
         if pendingStart != nil && rs.isEmpty {
             HStack {
-                Text("Select range end").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text("Select range end").font(.system(size: 13, weight: .semibold)).foregroundStyle(MStyle.fg)
                 Spacer()
                 Button { clearSelection() } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)) }
                     .accessibilityLabel("Clear line selection")
             }
-            .padding(14).background(T3M.card)
+            .padding(14).background(MStyle.card)
         } else if !rs.isEmpty {
             VStack(spacing: 10) {
                 HStack(spacing: 8) {
-                    Text(rangeLabel).font(.system(size: 12, weight: .bold, design: .monospaced)).foregroundStyle(T3M.fg).lineLimit(1)
+                    Text(rangeLabel).font(.system(size: 12, weight: .bold, design: .monospaced)).foregroundStyle(MStyle.fg).lineLimit(1)
                     Text(rs.count == 1 ? "Tap another line to select a range" : "\(rs.count) lines")
-                        .font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+                        .font(.system(size: 12)).foregroundStyle(MStyle.muted).lineLimit(1)
                     Spacer()
                     Button { clearSelection() } label: {
-                        Image(systemName: "xmark").font(.system(size: 12)).foregroundStyle(T3M.muted)
-                            .frame(width: 28, height: 28).background(T3M.groupedCard, in: Circle())
+                        Image(systemName: "xmark").font(.system(size: 12)).foregroundStyle(MStyle.muted)
+                            .frame(width: 28, height: 28).background(MStyle.groupedCard, in: Circle())
                     }
                     .accessibilityLabel("Clear line selection")
                 }
@@ -382,22 +382,22 @@ struct MobileScreensReviewScreen: View {
                 HStack(spacing: 8) {
                     Button { quote(rs) } label: {
                         Label("Quote", systemImage: "quote.bubble").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-                            .frame(maxWidth: .infinity).frame(height: 44).background(T3M.primary, in: Capsule())
+                            .frame(maxWidth: .infinity).frame(height: 44).background(MStyle.primary, in: Capsule())
                     }
                     .accessibilityLabel("Quote selection in composer")
                     Button { commentRows = rs } label: {
-                        Label("Comment", systemImage: "text.bubble").font(.system(size: 14, weight: .bold)).foregroundStyle(T3M.fg)
+                        Label("Comment", systemImage: "text.bubble").font(.system(size: 14, weight: .bold)).foregroundStyle(MStyle.fg)
                             .frame(maxWidth: .infinity).frame(height: 44)
-                            .background(T3M.groupedCard, in: Capsule())
-                            .overlay(Capsule().stroke(T3M.border, lineWidth: 1))
+                            .background(MStyle.groupedCard, in: Capsule())
+                            .overlay(Capsule().stroke(MStyle.border, lineWidth: 1))
                     }
                     .accessibilityLabel("Comment on selection")
                 }
                 .buttonStyle(.plain)
             }
             .padding(12)
-            .background(T3M.card, in: RoundedRectangle(cornerRadius: 22))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(T3M.border, lineWidth: 1))
+            .background(MStyle.card, in: RoundedRectangle(cornerRadius: 22))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(MStyle.border, lineWidth: 1))
             .padding(.horizontal, 16).padding(.bottom, 14)
         }
     }
@@ -457,25 +457,25 @@ struct MobileReviewChangedFiles: View {
                 Button { onSelect(f.path) } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text((f.path as NSString).lastPathComponent).font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg)
+                            Text((f.path as NSString).lastPathComponent).font(.system(size: 15, weight: .medium)).foregroundStyle(MStyle.fg)
                             let dir = (f.path as NSString).deletingLastPathComponent
-                            if !dir.isEmpty { Text(dir).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1) }
+                            if !dir.isEmpty { Text(dir).font(.system(size: 12)).foregroundStyle(MStyle.muted).lineLimit(1) }
                         }
                         Spacer()
-                        Text("+\(f.added)").font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.emerald)
-                        Text("-\(f.removed)").font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.danger)
+                        Text("+\(f.added)").font(.system(size: 12, design: .monospaced)).foregroundStyle(MStyle.emerald)
+                        Text("-\(f.removed)").font(.system(size: 12, design: .monospaced)).foregroundStyle(MStyle.danger)
                     }
                 }
-                .listRowBackground(T3M.card)
+                .listRowBackground(MStyle.card)
             }
             .scrollContentBackground(.hidden)
-            .background(T3M.screen)
+            .background(MStyle.screen)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
-                        Text("Changed files").font(.system(size: 16, weight: .bold)).foregroundStyle(T3M.fg)
-                        Text(files.count == 1 ? "1 file" : "\(files.count) files").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        Text("Changed files").font(.system(size: 16, weight: .bold)).foregroundStyle(MStyle.fg)
+                        Text(files.count == 1 ? "1 file" : "\(files.count) files").font(.system(size: 12)).foregroundStyle(MStyle.muted)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -515,37 +515,37 @@ struct MobileReviewCommentSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
                 if rows.isEmpty {
-                    Text("No selection").font(.system(size: 16, weight: .bold)).foregroundStyle(T3M.fg)
-                    Text("Select a diff line or range first.").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    Text("No selection").font(.system(size: 16, weight: .bold)).foregroundStyle(MStyle.fg)
+                    Text("Select a diff line or range first.").font(.system(size: 14)).foregroundStyle(MStyle.muted)
                 } else {
                     HStack {
-                        Text(selectionLabel).font(.system(size: 13, weight: .semibold, design: .monospaced)).foregroundStyle(T3M.fg)
-                        Text((rows[0].file as NSString).lastPathComponent).font(.system(size: 13)).foregroundStyle(T3M.muted)
+                        Text(selectionLabel).font(.system(size: 13, weight: .semibold, design: .monospaced)).foregroundStyle(MStyle.fg)
+                        Text((rows[0].file as NSString).lastPathComponent).font(.system(size: 13)).foregroundStyle(MStyle.muted)
                     }
                     ScrollView {
                         Text(rows.compactMap { $0.line?.content }.joined(separator: "\n"))
-                            .font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.fg)
+                            .font(.system(size: 12, design: .monospaced)).foregroundStyle(MStyle.fg)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                     }
                     .frame(maxHeight: 140)
-                    .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 10))
-                    // Champ natif qui accepte le collage d'images (T3 useNativePaste).
+                    .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 10))
+                    // Champ natif qui accepte le collage d'images.
                     MobilePasteTextField(text: $text, placeholder: "Leave a comment...") { result in
                         pastedImages += result.images.count
                         if let e = result.error { pasteError = e }
                     }
                     .frame(minHeight: 72, maxHeight: 180)
                     .padding(12)
-                    .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 12))
+                    .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 12))
                     if imageCount + pastedImages > 0 {
                         let n = imageCount + pastedImages
-                        Text(n == 1 ? "1 image" : "\(n) images").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        Text(n == 1 ? "1 image" : "\(n) images").font(.system(size: 12)).foregroundStyle(MStyle.muted)
                     }
                 }
                 Spacer()
             }
             .padding(20)
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle("Add Comment")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

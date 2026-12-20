@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// [ios-threads A] Notices au-dessus du composer, copiées de T3 apps/mobile :
+// [ios-threads A] Notices au-dessus du composer, copiées apps/mobile :
 // - ComposerFeedback.tsx : `/feedback [raison]` envoie un rapport au fournisseur du fil
 //   ("Sending feedback to …", "Feedback sent to …" + "Thread ID: …", "Copy ID", "Dismiss feedback notice").
 // - ComposerUsageLimits.tsx : `/usage-limits` ouvre le panneau des limites du fournisseur du fil
@@ -45,7 +45,7 @@ final class MobileThreadAComposerState {
     var usage: [String: MobileThreadAUsageReport] = [:]
     var usageUnavailable = false
 
-    /// Vendeur affiché : "OpenAI" pour Codex (T3), sinon le nom du fournisseur.
+    /// Vendeur affiché : "OpenAI" pour Codex, sinon le nom du fournisseur.
     static func vendor(for providerId: String?, providers: [ProviderInstanceStatus]) -> String {
         let p = providers.first { $0.instanceId == providerId }
         if driver(for: providerId, providers: providers) == "codex" { return "OpenAI" }
@@ -87,7 +87,7 @@ final class MobileThreadAComposerState {
 
     private struct Report: Decodable { let pools: [MobileScreensLimitPool] }
 
-    /// T3 `openUsageLimits` : panneau si le fournisseur du fil rapporte des limites, sinon alerte.
+    /// `openUsageLimits` : panneau si le fournisseur du fil rapporte des limites, sinon alerte.
     func openUsageLimits(store: FondationStoreViewModel, threadId: String) async {
         let driver = Self.driver(for: store.selectedThread?.providerInstanceId, providers: store.providers)
         guard let (d, r) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/usage/limits")),
@@ -108,7 +108,7 @@ final class MobileThreadAComposerState {
 struct MobileThreadAComposerNotices: View {
     @Bindable var store: FondationStoreViewModel
     let threadId: String
-    /// Mode d'accès du composer (T3 draft runtimeMode) : la notice de politique gérée le corrige.
+    /// Mode d'accès du composer : la notice de politique gérée le corrige.
     var permission: Binding<String>? = nil
     @State private var state = MobileThreadAComposerState.shared
 
@@ -150,12 +150,12 @@ struct MobileThreadAComposerFeedbackNotice: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 Text(submission.title)
-                    .font(.scaled(14)).foregroundStyle(T3.fg(scheme))
+                    .font(.scaled(14)).foregroundStyle(FStyle.fg(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.updatesFrequently)
                 if submission.status != .uploading {
                     Button(action: onDismiss) {
-                        Image(systemName: "xmark").font(.scaled(14)).foregroundStyle(T3.fgMuted(scheme))
+                        Image(systemName: "xmark").font(.scaled(14)).foregroundStyle(FStyle.fgMuted(scheme))
                             .padding(4).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -163,14 +163,14 @@ struct MobileThreadAComposerFeedbackNotice: View {
                 }
             }
             if let d = submission.description {
-                Text(d).font(.scaled(12)).foregroundStyle(T3.fgMuted(scheme)).textSelection(.enabled)
+                Text(d).font(.scaled(12)).foregroundStyle(FStyle.fgMuted(scheme)).textSelection(.enabled)
             }
             if case let .sent(fid) = submission.status {
                 Button {
                     MobileCopy.copy(fid)
                 } label: {
                     Text("Copy ID").font(.scaled(16, weight: .medium))
-                        .foregroundStyle(scheme == .dark ? T3.hex(0x4B7CF3) : T3.hex(0x1B4ED8))
+                        .foregroundStyle(scheme == .dark ? FStyle.hex(0x4B7CF3) : FStyle.hex(0x1B4ED8))
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.plain)
@@ -178,7 +178,7 @@ struct MobileThreadAComposerFeedbackNotice: View {
             }
         }
         .padding(16)
-        .background(T3.cardBg(scheme), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(FStyle.cardBg(scheme), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
     }
@@ -192,7 +192,7 @@ struct MobileThreadAComposerUsageLimits: View {
 
     private var close: some View {
         Button(action: onClose) {
-            Image(systemName: "xmark").font(.scaled(14)).foregroundStyle(T3.fgMuted(scheme))
+            Image(systemName: "xmark").font(.scaled(14)).foregroundStyle(FStyle.fgMuted(scheme))
                 .padding(4).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -208,14 +208,14 @@ struct MobileThreadAComposerUsageLimits: View {
                     }
                 } else {
                     HStack(spacing: 12) {
-                        Text("Usage limits").font(.scaled(16)).foregroundStyle(T3.fg(scheme))
+                        Text("Usage limits").font(.scaled(16)).foregroundStyle(FStyle.fg(scheme))
                             .frame(maxWidth: .infinity, alignment: .leading)
                         close
                     }
                     .padding(.horizontal, 16).padding(.top, 12)
                 }
                 ForEach(report.notices, id: \.self) { n in
-                    Text(n).font(.scaled(12)).foregroundStyle(T3.fgMuted(scheme))
+                    Text(n).font(.scaled(12)).foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.horizontal, 16).padding(.vertical, 12)
                 }
             }
@@ -223,17 +223,17 @@ struct MobileThreadAComposerUsageLimits: View {
         .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: 260)
         .fixedSize(horizontal: false, vertical: true)
-        .background(T3.cardBg(scheme), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(FStyle.cardBg(scheme), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private func account(_ acc: MobileScreensLimitAccount, pool: MobileScreensLimitPool, first: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "sparkle").font(.scaled(14)).foregroundStyle(T3.fg(scheme))
-                Text(pool.label).font(.scaled(15, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                Image(systemName: "sparkle").font(.scaled(14)).foregroundStyle(FStyle.fg(scheme))
+                Text(pool.label).font(.scaled(15, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
                 if acc.label != pool.label {
-                    Text("· \(acc.label)").font(.scaled(13)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1)
+                    Text("· \(acc.label)").font(.scaled(13)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 if first { close }
@@ -242,19 +242,19 @@ struct MobileThreadAComposerUsageLimits: View {
                 TimelineView(.periodic(from: .now, by: 30)) { ctx in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text(w.label).font(.scaled(14)).foregroundStyle(T3.fg(scheme))
+                            Text(w.label).font(.scaled(14)).foregroundStyle(FStyle.fg(scheme))
                             Spacer()
-                            Text("\(w.remaining)% left").font(.scaled(14)).monospacedDigit().foregroundStyle(T3.fg(scheme))
+                            Text("\(w.remaining)% left").font(.scaled(14)).monospacedDigit().foregroundStyle(FStyle.fg(scheme))
                         }
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
-                                Capsule().fill(T3.pill(scheme))
-                                Capsule().fill(T3M.emerald).frame(width: geo.size.width * CGFloat(w.remaining) / 100)
+                                Capsule().fill(FStyle.pill(scheme))
+                                Capsule().fill(MStyle.emerald).frame(width: geo.size.width * CGFloat(w.remaining) / 100)
                             }
                         }
                         .frame(height: 6)
                         if let reset = w.resetLabel(now: ctx.date) {
-                            Text(reset).font(.scaled(12)).monospacedDigit().foregroundStyle(T3.fgMuted(scheme))
+                            Text(reset).font(.scaled(12)).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
                         }
                     }
                     .accessibilityElement(children: .combine)
@@ -264,7 +264,7 @@ struct MobileThreadAComposerUsageLimits: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .overlay(alignment: .top) {
-            if !first { Rectangle().fill(T3.border(scheme)).frame(height: 1) }
+            if !first { Rectangle().fill(FStyle.border(scheme)).frame(height: 1) }
         }
     }
 }
@@ -272,7 +272,7 @@ struct MobileThreadAComposerUsageLimits: View {
 
 // MARK: - Politique gérée : plafond du mode d'accès
 
-/// T3 `ManagedRuntimeModeNotice` : tant que le mode du fil dépasse le plafond de la politique gérée
+/// `ManagedRuntimeModeNotice` : tant que le mode du fil dépasse le plafond de la politique gérée
 /// (`limits.maxRuntimeMode` de GET /api/managed-policy), « <org> limits threads to <mode>. Switch this
 /// thread's mode to continue. » et « Switch to <mode> », qui règle le mode du prochain envoi.
 @MainActor @Observable
@@ -281,7 +281,7 @@ final class MobileThreadAManagedLimits {
     var organization: String?
     var ceiling: String?
 
-    /// Ordre T3 (approval-required < auto-accept-edits < auto < full-access), noms Fondation.
+    /// Ordre (approval-required < auto-accept-edits < auto < full-access), noms Fondation.
     static let order = ["supervised", "auto_accept_edits", "auto", "full_access"]
     static func normalize(_ raw: String) -> String {
         let m = raw.replacingOccurrences(of: "-", with: "_")
@@ -327,7 +327,7 @@ struct MobileThreadAManagedModeNotice: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("\(org) limits threads to \(label). Switch this thread's mode to continue.")
                         .font(.footnote)
-                        .foregroundStyle(T3M.muted)
+                        .foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button { permission = target } label: {
                         Text("Switch to \(label)").font(.scaled(15, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 44)

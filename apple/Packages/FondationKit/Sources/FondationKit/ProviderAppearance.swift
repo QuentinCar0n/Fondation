@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Marque d'un compte fournisseur (T3 `providerInstances.<id>.accentColor` et son badge d'initiales),
+/// Marque d'un compte fournisseur,
 /// plus un libellé de badge et une typographie propres à Fondation.
 public struct ProviderAppearance: Sendable, Equatable, Hashable {
     public var accentColor: String?
@@ -15,7 +15,7 @@ public struct ProviderAppearance: Sendable, Equatable, Hashable {
         self.fontWeight = fontWeight
     }
 
-    /// T3 n'affiche le badge que si l'instance a une couleur.
+    /// N'affiche le badge que si l'instance a une couleur.
     public var showsBadge: Bool { accentColor.flatMap(Color.init(providerHex:)) != nil }
 
     /// Texte du badge : libellé choisi, sinon initiales du nom.
@@ -24,8 +24,8 @@ public struct ProviderAppearance: Sendable, Equatable, Hashable {
         return b.isEmpty ? Self.initials(name) : String(b.prefix(3))
     }
 
-    /// Couleur T3 par défaut du sélecteur (`#2563eb`) puis une palette courte ; « Custom » ouvre le
-    /// sélecteur libre, comme le nuancier HSV de T3.
+    /// Couleur par défaut du sélecteur (`#2563eb`) puis une palette courte ; « Custom » ouvre le
+    /// sélecteur libre, comme le nuancier HSV.
     public static let presets: [(name: String, hex: String)] = [
         ("Blue", "#2563eb"), ("Green", "#05980c"), ("Teal", "#0d9488"), ("Cyan", "#0891b2"),
         ("Violet", "#7c3aed"), ("Pink", "#db2777"), ("Red", "#dc2626"), ("Orange", "#ea580c"),
@@ -73,7 +73,7 @@ public extension Color {
         self.init(.sRGB, red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
     }
 
-    /// Texte lisible sur cette couleur (T3 `--provider-accent-foreground`).
+    /// Texte lisible sur cette couleur.
     static func providerForeground(onHex raw: String) -> Color {
         var h = raw.trimmingCharacters(in: .whitespaces)
         if h.hasPrefix("#") { h.removeFirst() }
@@ -85,7 +85,7 @@ public extension Color {
     }
 }
 
-/// Pastille arrondie aux initiales du compte, dans sa couleur (badge T3 du sélecteur de modèle).
+/// Pastille arrondie aux initiales du compte, dans sa couleur (badge du sélecteur de modèle).
 public struct ProviderAccountBadge: View {
     let text: String
     let appearance: ProviderAppearance
@@ -113,7 +113,7 @@ public struct ProviderAccountBadge: View {
     }
 }
 
-/// Logo du fournisseur avec le badge du compte en bas à droite (T3 ProviderInstanceIcon `showBadge`).
+/// Logo du fournisseur avec le badge du compte en bas à droite.
 public struct ProviderAccountMark<Logo: View>: View {
     let name: String
     let appearance: ProviderAppearance

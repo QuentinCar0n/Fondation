@@ -1,13 +1,13 @@
 import Foundation
 
-/// T3 "Composer: Previous Worktree" (⌘⇧L) : un nouveau thread reprend le worktree du dernier thread
+/// "Composer: Previous Worktree" (⌘⇧L) : un nouveau thread reprend le worktree du dernier thread
 /// du projet qui en avait un, au lieu d'en créer un neuf ou de travailler dans le checkout courant.
 public struct PreviousWorktreeCandidate: Equatable, Sendable {
     public let path: String
     public let branch: String
     public let threadTitle: String
 
-    /// Libellé T3 du menu Workspace : nom du dossier du worktree.
+    /// Libellé du menu Workspace : nom du dossier du worktree.
     public var label: String { (path as NSString).lastPathComponent }
 }
 

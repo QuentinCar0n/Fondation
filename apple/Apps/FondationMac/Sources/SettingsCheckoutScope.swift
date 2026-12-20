@@ -2,9 +2,9 @@ import FondationKit
 import SwiftUI
 
 // Wave 4A, réglages généraux :
-// - portée checkout de la barre « Applying settings for » (T3 settingsLayout « Checkout scope ») :
+// - portée checkout de la barre « Applying settings for » :
 //   « All checkouts », « Search checkouts », « No matches found. » ;
-// - Labs > Workflows : « Skipped runs kept » (T3 `workflowSkippedRunsKept`, défaut 500).
+// - Labs > Workflows : « Skipped runs kept ».
 
 /// Checkout choisi dans la barre de portée, gardé par projet (`<projectId>|<chemin>`).
 enum SCheckoutScope {
@@ -18,7 +18,7 @@ enum SCheckoutScope {
         return parts[1]
     }
 
-    /// Racine où lire le `t3.json` d'un projet : le checkout choisi s'il y en a un, sinon le dépôt.
+    /// Racine où lire le `fondation.json` d'un projet : le checkout choisi s'il y en a un, sinon le dépôt.
     static func root(for project: Project?) -> String? {
         guard let project else { return nil }
         return selectedPath(for: project.id) ?? project.rootPath
@@ -59,7 +59,7 @@ enum SCheckoutScope {
     }
 }
 
-/// Puce « All checkouts » de la barre de portée, avec recherche (T3 settingsLayout).
+/// Puce « All checkouts » de la barre de portée, avec recherche.
 struct SCheckoutScopeChip: View {
     @Environment(\.colorScheme) private var scheme
     let project: Project

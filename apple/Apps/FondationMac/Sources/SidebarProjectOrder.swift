@@ -3,9 +3,9 @@ import FondationKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Ordre manuel des projets (T3 `projectOrder` + `reorderProjects`) : avec General > Project order = Manual,
+/// Ordre manuel des projets : avec General > Project order = Manual,
 /// les dossiers de projet de la sidebar se déplacent par glisser-déposer. L'ordre est gardé sur l'appareil
-/// (T3 le garde dans l'état d'interface local, `t3code:ui-state:v1`) et sert aussi au menu de portée et à la palette.
+/// et sert aussi au menu de portée et à la palette.
 enum ManualProjectOrder {
     static let key = "pref.projectOrderManual"
     static let dragPrefix = "fondation-project:"
@@ -24,7 +24,7 @@ enum ManualProjectOrder {
         }.map(\.element)
     }
 
-    /// Comme `wae` de T3 : retire le projet déplacé et l'insère à la place de la cible.
+    /// Comme `wae` : retire le projet déplacé et l'insère à la place de la cible.
     static func move(_ dragged: String, onto target: String, visible: [String], csv: String) -> String {
         guard dragged != target else { return csv }
         var list = visible

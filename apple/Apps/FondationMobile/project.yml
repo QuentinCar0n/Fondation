@@ -91,7 +91,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: M968YV4J8W
         CODE_SIGNING_ALLOWED: NO
-  # [ios-parity2] Extension WidgetKit « Agents » et « Usage limits » (T3 apps/mobile/src/widgets).
+  # [ios-parity2] Extension WidgetKit « Agents » et « Usage limits ».
   # L'app publie un instantané dans le groupe d'apps group.com.ultra.fondation (FondationWidgetCore).
   # Build local signé sans profil : CODE_SIGN_ENTITLEMENTS=scripts/local/ios-min.entitlements retire le
   # groupe ; le widget montre alors ses états vides (« Tap to connect in Fondation »).

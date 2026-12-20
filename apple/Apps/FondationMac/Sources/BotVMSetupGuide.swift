@@ -29,14 +29,14 @@ struct BotVMSetupGuide: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Set up \(vm?.name ?? "the virtual machine")").font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(T3.fg(scheme))
+                    .foregroundStyle(FStyle.fg(scheme))
                 Text("Once per virtual machine. Follow these steps in its window; the checks below turn on by themselves.")
                     .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let vm, vm.guestOutdated { BotVMNotice(text: Self.outdatedText) }
             if loaded, vm == nil {
-                Text("Could not read this virtual machine.").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                Text("Could not read this virtual machine.").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
             }
             VStack(alignment: .leading, spacing: 12) {
                 step(1) {
@@ -45,13 +45,13 @@ struct BotVMSetupGuide: View {
                 }
                 ForEach(Array(Self.steps.enumerated()), id: \.offset) { i, text in
                     step(i + 2) {
-                        Text(text).font(.system(size: 13)).foregroundStyle(T3.fg(scheme))
+                        Text(text).font(.system(size: 13)).foregroundStyle(FStyle.fg(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
             .padding(14)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(T3.fg(scheme).opacity(0.045)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(FStyle.fg(scheme).opacity(0.045)))
             checks
             if let error {
                 Text(verbatim: error).font(SFont.ui(12.5)).foregroundStyle(FondationPalette.diffRed)
@@ -92,10 +92,10 @@ struct BotVMSetupGuide: View {
         HStack(spacing: 9) {
             Image(systemName: on ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(on ? FondationPalette.doneGreen : T3.textMuted(scheme).opacity(0.7))
+                .foregroundStyle(on ? FondationPalette.doneGreen : FStyle.textMuted(scheme).opacity(0.7))
                 .contentTransition(.symbolEffect(.replace))
             Text(title).font(.system(size: 13, weight: on ? .medium : .regular))
-                .foregroundStyle(on ? T3.fg(scheme) : T3.textMuted(scheme))
+                .foregroundStyle(on ? FStyle.fg(scheme) : FStyle.textMuted(scheme))
         }
         .animation(.easeOut(duration: 0.2), value: on)
         .accessibilityElement(children: .ignore)
@@ -106,9 +106,9 @@ struct BotVMSetupGuide: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text("\(n)")
                 .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                .foregroundStyle(T3.textMuted(scheme))
+                .foregroundStyle(FStyle.textMuted(scheme))
                 .frame(width: 20, height: 20)
-                .background(Circle().fill(T3.fg(scheme).opacity(0.08)))
+                .background(Circle().fill(FStyle.fg(scheme).opacity(0.08)))
                 .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + 4 }
                 .accessibilityLabel("Step \(n)")
             content()

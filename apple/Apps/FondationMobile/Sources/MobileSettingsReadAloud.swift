@@ -2,18 +2,18 @@ import SwiftUI
 import AVFoundation
 import FondationKit
 
-// Lecture à voix haute iOS, sur le modèle de T3 iOS (read-aloud/ReadAloudBar.tsx, ReadAloudButton.tsx,
+// Lecture à voix haute iOS, sur le modèle iOS (read-aloud/ReadAloudBar.tsx, ReadAloudButton.tsx,
 // ReadAloudMarkdownText.tsx). Moteur natif : VoiceController (AVSpeechSynthesizer, FondationKit).
 // Les réglages (vitesse, lecture en arrière-plan, sauter le code, voix) viennent de la page
 // Voice > Advanced et sont repris par VoiceController via UserDefaults.
 
-/// Vitesses T3 (READ_ALOUD_SPEEDS).
+/// Vitesses (READ_ALOUD_SPEEDS).
 enum MSReadAloud {
     static let speeds: [Double] = [0.75, 1, 1.25, 1.5, 1.75, 2]
     static func label(_ s: Double) -> String { "\(s.formatted(.number.precision(.fractionLength(0...2))))×" }
 }
 
-/// Barre T3 au-dessus du composer : lecture/pause, état, « Jump to current », onde, vitesse, arrêt.
+/// Barre au-dessus du composer : lecture/pause, état, « Jump to current », onde, vitesse, arrêt.
 struct MobileReadAloudBar: View {
     @Bindable var voice: VoiceController
     @AppStorage("pref.readAloud.speed") private var storedSpeed = 1.0
@@ -59,15 +59,15 @@ struct MobileReadAloudBar: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Text(MSReadAloud.label(voice.speed)).font(.scaled(14, weight: .medium)).monospacedDigit().foregroundStyle(T3M.muted)
-                    Image(systemName: "chevron.up.chevron.down").font(.scaled(10, weight: .semibold)).foregroundStyle(T3M.muted)
+                    Text(MSReadAloud.label(voice.speed)).font(.scaled(14, weight: .medium)).monospacedDigit().foregroundStyle(MStyle.muted)
+                    Image(systemName: "chevron.up.chevron.down").font(.scaled(10, weight: .semibold)).foregroundStyle(MStyle.muted)
                 }
                 .frame(width: 68, height: 44, alignment: .trailing)
             }
             .accessibilityLabel("Playback speed: \(MSReadAloud.label(voice.speed))")
             barButton("Stop reading", "stop.fill") { voice.stop() }
         }
-        .foregroundStyle(T3M.fg)
+        .foregroundStyle(MStyle.fg)
         .padding(.horizontal, 4)
         .frame(height: 44)
         .mobileGlassCapsule()
@@ -75,7 +75,7 @@ struct MobileReadAloudBar: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Read aloud")
         .onAppear { if voice.speed != storedSpeed { voice.speed = storedSpeed } }
-        // T3 : sans « Background playback », la lecture s'arrête quand on quitte le fil.
+        // Sans « Background playback », la lecture s'arrête quand on quitte le fil.
         .onDisappear { if !UserDefaults.standard.bool(forKey: "pref.readAloud.background") { voice.stop() } }
     }
 
@@ -87,13 +87,13 @@ struct MobileReadAloudBar: View {
         .accessibilityLabel(label)
     }
 
-    /// Onde T3 : barres qui bougent pendant la lecture, plates en pause.
+    /// Onde : barres qui bougent pendant la lecture, plates en pause.
     private func waveform(active: Bool) -> some View {
         TimelineView(.animation(minimumInterval: 0.12, paused: !active)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
             HStack(spacing: 2) {
                 ForEach(0..<5, id: \.self) { i in
-                    Capsule().fill(T3M.muted)
+                    Capsule().fill(MStyle.muted)
                         .frame(width: 3, height: active ? 6 + 10 * abs(sin(t * 3 + Double(i) * 0.9)) : 4)
                 }
             }

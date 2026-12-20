@@ -1,17 +1,17 @@
 import SwiftUI
 
-// T3 parity (ReadOnlyThreadTimeline): timeline items that open another thread or an automation.
-// - `created_thread` (T3 `thread_created`): "Created thread · <title>" + "Open chat".
-// - `workflow_opening` (T3 `workflowOpening`, component `z1`): "Workflow started", phases and
+// (ReadOnlyThreadTimeline): timeline items that open another thread or an automation.
+// - `created_thread`: "Created thread · <title>" + "Open chat".
+// - `workflow_opening`: "Workflow started", phases and
 //   members ("Open <member>"), script folded behind "Show full script".
-// - user message sender (T3 `senderThreadId` / `scheduledTaskId`): "Open thread" / "Open automation".
+// - user message sender: "Open thread" / "Open automation".
 // Shared by the Mac and iOS timelines (TurnItemRow).
 
 /// "Open automation" posts the app command `scheduledSettings` (Settings › Scheduled tasks,
-/// T3 `/settings/scheduled-tasks`) on the app's `fondation.command` channel.
+/// `/settings/scheduled-tasks`) on the app's `fondation.command` channel.
 private let fondationCommandChannel = Notification.Name("fondation.command")
 
-/// T3 `thread_created` row: icon, "Created thread · <title>", "Open chat" (aria "Open <title>").
+/// `thread_created` row: icon, "Created thread · <title>", "Open chat" (aria "Open <title>").
 public extension Notification.Name {
     /// `created_thread` sur un environnement lié : l'app ouvre le fil en lecture seule (userInfo environmentId, threadId, title).
     static let timelineOpenLinkedThread = Notification.Name("fondation.timeline.openLinkedThread")
@@ -21,7 +21,7 @@ struct TimelineCreatedThreadRow: View {
     let item: TurnItem
     let callbacks: TurnItemCallbacks
 
-    /// T3 iOS thread-work-log : lien "Open thread <title>" ; Mac : "Open <title>".
+    /// iOS thread-work-log : lien "Open thread <title>" ; Mac : "Open <title>".
     static func openLabel(_ title: String?) -> String {
         #if os(iOS)
         return "Open thread \(title ?? "Created thread")"
@@ -54,7 +54,7 @@ struct TimelineCreatedThreadRow: View {
             if let target = item.kind.targetThreadId {
                 Button("Open chat") {
                     if let env = item.kind.environmentId {
-                        // Fil d'un environnement lié : T3 LinkedThreadSheet (lecture seule via le lien).
+                        // Fil d'un environnement lié : LinkedThreadSheet (lecture seule via le lien).
                         NotificationCenter.default.post(name: .timelineOpenLinkedThread, object: nil,
                                                         userInfo: ["environmentId": env, "threadId": target, "title": title ?? ""])
                     } else {
@@ -73,7 +73,7 @@ struct TimelineCreatedThreadRow: View {
     }
 }
 
-/// T3 `z1` workflow opening block.
+/// `z1` workflow opening block.
 struct WorkflowOpeningBlock: View {
     @Environment(\.colorScheme) private var scheme
     let workflow: WorkflowOpeningDTO
@@ -135,7 +135,7 @@ struct WorkflowOpeningBlock: View {
     }
 }
 
-/// T3 `V1` member row: status, title, progress, chevron; opens the member's thread.
+/// `V1` member row: status, title, progress, chevron; opens the member's thread.
 private struct WorkflowMemberRow: View {
     let member: WorkflowMemberDTO
     let callbacks: TurnItemCallbacks
@@ -204,7 +204,7 @@ private struct WorkflowMemberRow: View {
     }
 }
 
-/// T3 `H1`: script clipped at 176 pt with a fade, "Show full script" / "Show less".
+/// `H1`: script clipped at 176 pt with a fade, "Show full script" / "Show less".
 private struct WorkflowScriptView: View {
     @Environment(\.colorScheme) private var scheme
     let script: String
@@ -250,7 +250,7 @@ private struct WorkflowScriptView: View {
     }
 }
 
-/// T3 user-message sender: label above the bubble ("Sent by Fondation", agent thread title,
+/// User-message sender: label above the bubble ("Sent by Fondation", agent thread title,
 /// automation title) and its link ("Open thread", "Open automation").
 struct TimelineMessageSenderHeader: View {
     let sender: QueuedSenderDTO
@@ -258,7 +258,7 @@ struct TimelineMessageSenderHeader: View {
 
     var body: some View {
         if sender.attribution == "guest" {
-            // [threads-A] T3 guestMessageStyle.tsx GuestMessageName: the guest's name where "Sent by" sits,
+            // [threads-A] guestMessageStyle.tsx GuestMessageName: the guest's name where "Sent by" sits,
             // fuchsia, read as "<name> (guest)".
             let name = sender.label?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "Guest"
             Text(name)

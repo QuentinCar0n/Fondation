@@ -1,10 +1,10 @@
 import Foundation
 
-// Questions à plusieurs volets (T3 `pendingUserInput.questions`) : modèles du fil et règles de
-// réponse portées de T3 packages/client-runtime/src/state/pendingUserInput.ts. Le daemon revérifie
+// Questions à plusieurs volets : modèles du fil et règles de
+// réponse portées packages/client-runtime/src/state/pendingUserInput.ts. Le daemon revérifie
 // les réponses (fondation_protocol::validate_user_input_answers) et répond 400 sinon.
 
-/// Une question d'une demande (T3 `UserInputQuestion`).
+/// Une question d'une demande.
 public struct UserInputQuestionDTO: Codable, Sendable, Equatable, Hashable, Identifiable {
     public let id: String
     public let header: String
@@ -45,11 +45,11 @@ public struct UserInputQuestionDTO: Codable, Sendable, Equatable, Hashable, Iden
         case initialAnswer = "initial_answer"
     }
 
-    /// T3 : un champ libre sous les options sauf `allowCustomAnswer == false`.
+    /// Un champ libre sous les options sauf `allowCustomAnswer == false`.
     public var allowsCustomAnswer: Bool { allowCustomAnswer != false }
 }
 
-/// Une option (T3 `UserInputQuestionOption`).
+/// Une option.
 public struct UserInputOptionDTO: Codable, Sendable, Equatable, Hashable {
     public let label: String
     public let description: String?
@@ -60,16 +60,16 @@ public struct UserInputOptionDTO: Codable, Sendable, Equatable, Hashable {
         self.label = label; self.description = description; self.value = value; self.preview = preview
     }
 
-    /// Valeur renvoyée : `value`, sinon le libellé sans espaces autour (T3).
+    /// Valeur renvoyée : `value`, sinon le libellé sans espaces autour.
     public var answerValue: String { value ?? label.trimmingCharacters(in: .whitespacesAndNewlines) }
-    /// Description affichée seulement quand elle diffère du libellé (T3 PendingUserInputCard).
+    /// Description affichée seulement quand elle diffère du libellé.
     public var shownDescription: String? {
         guard let description, !description.isEmpty, description != label else { return nil }
         return description
     }
 }
 
-/// Réponse à une question : un texte ou les options cochées (T3 `PendingUserInputAnswer`).
+/// Réponse à une question : un texte ou les options cochées.
 public enum UserInputAnswerDTO: Codable, Sendable, Equatable, Hashable {
     case text(String)
     case choices([String])
@@ -103,7 +103,7 @@ public enum UserInputAnswerDTO: Codable, Sendable, Equatable, Hashable {
     }
 }
 
-/// Brouillon d'une question (T3 `PendingUserInputDraftAnswer`).
+/// Brouillon d'une question.
 public struct PendingUserInputDraft: Sendable, Equatable {
     public var selectedOptionValues: [String] = []
     public var customAnswer: String?
@@ -132,7 +132,7 @@ public enum PendingUserInput {
         return values.compactMap { resolve(q, $0) }.filter { seen.insert($0).inserted }
     }
 
-    /// Réponse à envoyer pour une question, nil tant qu'elle n'est pas répondue (T3 `resolvePendingUserInputAnswer`).
+    /// Réponse à envoyer pour une question, nil tant qu'elle n'est pas répondue.
     public static func answer(_ q: UserInputQuestionDTO, _ draft: PendingUserInputDraft?) -> UserInputAnswerDTO? {
         let selectionsRequired = q.multiSelect && q.required == true && q.minSelections != nil
         let custom: String? = !q.allowsCustomAnswer ? nil
@@ -159,7 +159,7 @@ public enum PendingUserInput {
         return normalizedSelections(q, draft?.selectedOptionValues ?? []).contains(v)
     }
 
-    /// Coche ou décoche une option ; une option inconnue rend le brouillon tel quel (T3 `toggle…`).
+    /// Coche ou décoche une option ; une option inconnue rend le brouillon tel quel.
     public static func toggle(_ q: UserInputQuestionDTO, _ draft: PendingUserInputDraft?, _ value: String) -> PendingUserInputDraft {
         guard let v = resolve(q, value) else { return draft ?? PendingUserInputDraft() }
         guard q.multiSelect else { return PendingUserInputDraft(selectedOptionValues: [v], customAnswer: "") }
@@ -168,7 +168,7 @@ public enum PendingUserInput {
         return PendingUserInputDraft(selectedOptionValues: next, customAnswer: "")
     }
 
-    /// Texte libre saisi : il remplace les options cochées dès qu'il n'est pas vide (T3).
+    /// Texte libre saisi : il remplace les options cochées dès qu'il n'est pas vide.
     public static func setCustom(_ q: UserInputQuestionDTO, _ draft: PendingUserInputDraft?, _ text: String) -> PendingUserInputDraft {
         guard q.allowsCustomAnswer else { return draft ?? PendingUserInputDraft() }
         let keep = q.initialAnswer != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -176,7 +176,7 @@ public enum PendingUserInput {
         return PendingUserInputDraft(selectedOptionValues: keep, customAnswer: text)
     }
 
-    /// Réponses par question, nil tant qu'une question attend encore (T3 `buildPendingUserInputAnswers`).
+    /// Réponses par question, nil tant qu'une question attend encore.
     public static func answers(_ questions: [UserInputQuestionDTO], _ drafts: [String: PendingUserInputDraft]) -> [String: UserInputAnswerDTO]? {
         var out: [String: UserInputAnswerDTO] = [:]
         for q in questions {

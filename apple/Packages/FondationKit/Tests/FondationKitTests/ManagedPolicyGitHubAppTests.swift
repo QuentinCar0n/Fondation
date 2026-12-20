@@ -42,7 +42,7 @@ struct ManagedPolicyGitHubAppTests {
         #expect(model.denial("webhookTasks") == "Fondation cannot use the managed policy at /x: bad.")
     }
 
-    @Test func gitHubRowValueMatchesT3() throws {
+    @Test func gitHubRowValueIsStable() throws {
         let model = GitHubAppModel()
         #expect(model.rowValue == "Sign in")
         model.starting = true

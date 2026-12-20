@@ -25,13 +25,13 @@ public struct TurnItemCallbacks: Sendable {
     public var onReply: @MainActor (String) -> Void
     /// Lien Markdown vers un fichier (chemin relatif ou absolu, éventuellement `:ligne`).
     public var onOpenFile: @MainActor (String) -> Void
-    /// Réponse aux cartes de demande T3 (`TimelineRequestAction`) : feedback, handoff, lien.
+    /// Réponse aux cartes de demande (`TimelineRequestAction`) : feedback, handoff, lien.
     public var onRequestAction: @MainActor (TimelineRequestAction) -> Void
-    /// App MCP : "Send this message" accepté -> envoyer ce texte comme message du thread (T3).
+    /// App MCP : "Send this message" accepté -> envoyer ce texte comme message du thread.
     /// nil : repli, le texte va dans le composer.
     public var onSendMessage: (@MainActor (String) -> Void)?
     /// [ios-threads] Même réponse, attendue : nil si elle a abouti, sinon le message d'erreur du démon
-    /// ("" : aucun message, la carte affiche le texte générique de T3). nil : `onRequestAction` seul.
+    /// ("" : aucun message, la carte affiche le texte générique). nil : `onRequestAction` seul.
     public var onRequestActionChecked: (@MainActor (TimelineRequestAction) async -> String?)?
 
     public init(
@@ -133,7 +133,7 @@ public struct TimelineMinimapEntry: Identifiable, Equatable, Sendable {
 /// Comment la minimap demande un défilement.
 public enum TimelineMinimapJump: Sendable { case click, scrub, step }
 
-/// Signature T3 vertical minimap ticks along the left edge of the conversation timeline.
+/// Signature vertical minimap ticks along the left edge of the conversation timeline.
 /// Un repère par ligne de la timeline ; la bande grise est le seul indicateur de position et couvre
 /// les repères des lignes à l'écran. Clic : saut ; glisser : défilement continu ; survol : aperçu ;
 /// chevrons : message utilisateur précédent ou suivant.
@@ -327,7 +327,7 @@ public struct TimelineContext: Sendable, Equatable {
     public var running: Bool
     /// Ordinaux des checkpoints réels (`git_ref != "none"`), comme `checkpoint_before` côté daemon.
     public var checkpointOrdinals: [UInt64]
-    /// Steers pas encore lus par l'agent (T3 : "Steer · waiting to be read") : message steer du tour
+    /// Steers pas encore lus par l'agent : message steer du tour
     /// en cours sans aucun élément de l'agent après lui.
     public var unreadSteerIds: Set<String> = []
     /// [bots] A bot's home thread (`prj_bot_`): calmer rows (no "Worked for" time, minimal cards).
@@ -392,7 +392,7 @@ public struct TurnItemRow: View {
 
     public var body: some View {
         #if os(iOS)
-        // Cartes de l'app iOS T3 (MobileThreadCards.swift) ; le reste est commun avec le Mac.
+        // Cartes de l'app iOS (MobileThreadCards.swift) ; le reste est commun avec le Mac.
         if item.kind.type == "system_notice" && item.kind.level == "mcp_sign_in" {
             // thread-work-log.tsx + McpSignInSheet.tsx (MobileMcpSignIn.swift).
             MobileMcpSignInRow(item: item)
@@ -483,7 +483,7 @@ public struct TurnItemRow: View {
             }
 
         case "file_change":
-            // T3 V2ItemInspector : la ligne se déplie ; l'inspecteur montre le chemin, +/- et "Open diff".
+            // V2ItemInspector : la ligne se déplie ; l'inspecteur montre le chemin, +/- et "Open diff".
             VStack(alignment: .leading, spacing: 4) {
                 Button { expanded.toggle() } label: {
                     HStack(spacing: 8) {
@@ -497,10 +497,10 @@ public struct TurnItemRow: View {
                         Spacer()
                         Text("+\(item.kind.added ?? 0)")
                             .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(T3.diffAdded)
+                            .foregroundStyle(FStyle.diffAdded)
                         Text("-\(item.kind.removed ?? 0)")
                             .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(T3.diffRemoved)
+                            .foregroundStyle(FStyle.diffRemoved)
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
                             .font(.system(size: 10))
                             .foregroundStyle(.tertiary)
@@ -520,8 +520,8 @@ public struct TurnItemRow: View {
                         }
                         HStack(spacing: 8) {
                             HStack(spacing: 4) {
-                                Text("+\(item.kind.added ?? 0)").foregroundStyle(T3.diffAdded)
-                                Text("-\(item.kind.removed ?? 0)").foregroundStyle(T3.diffRemoved)
+                                Text("+\(item.kind.added ?? 0)").foregroundStyle(FStyle.diffAdded)
+                                Text("-\(item.kind.removed ?? 0)").foregroundStyle(FStyle.diffRemoved)
                             }
                             .font(.system(size: 11.5, design: .monospaced))
                             if let p = item.kind.path {
@@ -551,7 +551,7 @@ public struct TurnItemRow: View {
                 Image(systemName: item.kind.type == "web_search" ? "globe" : (item.kind.type == "file_search" ? "magnifyingglass" : "wrench.and.screwdriver"))
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
-                // Daemon tools read as a sentence (T3 work log: "Getting preview browser status").
+                // Daemon tools read as a sentence.
                 if item.kind.type == "dynamic_tool", let name = item.kind.name,
                    let activity = ToolActivity.label(name: name, summary: item.kind.summary, status: item.kind.status) {
                     Text(activity)
@@ -608,7 +608,7 @@ public struct TurnItemRow: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             }
             .buttonStyle(.plain)
-            // [ios-parity2] T3 thread-work-log : ligne d'agent, appui long pour copier.
+            // [ios-parity2] Thread-work-log : ligne d'agent, appui long pour copier.
             .accessibilityHint(item.kind.childThreadId != nil ? "Opens this agent's thread. Long press to copy." : "Long press to copy.")
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
                 let text = "Subagent · \(item.kind.role ?? "Delegate")"
@@ -621,11 +621,11 @@ public struct TurnItemRow: View {
             })
 
         case "approval_request":
-            // T3 : rangée de la timeline avec ses actions (ReadOnlyThreadTimeline `kf`).
+            // Rangée de la timeline avec ses actions (ReadOnlyThreadTimeline `kf`).
             TimelineApprovalRow(item: item, callbacks: callbacks)
 
         case "user_input_request":
-            // T3 : on répond dans le tiroir du composer ; la timeline garde la trace. Un
+            // On répond dans le tiroir du composer ; la timeline garde la trace. Un
             // questionnaire réglé montre ses questions et les réponses données.
             if item.kind.answer != nil, !(item.kind.questions ?? []).isEmpty {
                 QuestionFormSummary(item: item, layout: .mac)
@@ -652,10 +652,10 @@ public struct TurnItemRow: View {
                 Spacer()
                 Text("+\(item.kind.added ?? 0)")
                     .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(T3.diffAdded)
+                    .foregroundStyle(FStyle.diffAdded)
                 Text("-\(item.kind.removed ?? 0)")
                     .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(T3.diffRemoved)
+                    .foregroundStyle(FStyle.diffRemoved)
                 if let cpId = item.kind.checkpointId, item.kind.gitRef != "none" {
                     Button("Rollback") {
                         callbacks.onRollbackCheckpoint(cpId)
@@ -667,7 +667,7 @@ public struct TurnItemRow: View {
             .padding(.vertical, 4)
 
         case "compaction":
-            // T3 : "Context compaction <before> → <after> tokens" (`k4`), "Compacting context" pendant le compactage.
+            // "Context compaction <before> → <after> tokens" (`k4`), "Compacting context" pendant le compactage.
             TimelineLifecycleRow(icon: "arrow.down.right.and.arrow.up.left",
                                  label: TimelineWorkLabels.compaction(active: false, before: item.kind.tokensBefore,
                                                                       after: item.kind.tokensAfter))
@@ -690,7 +690,7 @@ public struct TurnItemRow: View {
             LinkRequestCard(item: item, callbacks: callbacks)
 
         case "handoff":
-            // T3 HandoffRow "Context handoff" / modelSwitch note (TimelineHandoffRow.swift).
+            // HandoffRow "Context handoff" / modelSwitch note (TimelineHandoffRow.swift).
             TimelineHandoffItemRow(item: item)
 
         case "created_thread":
@@ -700,8 +700,8 @@ public struct TurnItemRow: View {
             if let wf = item.kind.workflow { WorkflowOpeningBlock(workflow: wf, callbacks: callbacks) }
 
         case "fork":
-            // T3 : "Forked from conversation" + "Open source conversation".
-            // T3 : dans le fork "Forked from conversation" / "Open source conversation" ;
+            // "Forked from conversation" + "Open source conversation".
+            // Dans le fork "Forked from conversation" / "Open source conversation" ;
             // dans le thread source "Conversation fork" / "Open fork".
             if let target = item.kind.targetThreadId {
                 TimelineLifecycleRow(icon: "arrow.triangle.branch", label: "Conversation fork",
@@ -713,9 +713,9 @@ public struct TurnItemRow: View {
             }
 
         case "html_visual":
-            // T3 html-render : cadre sans en-tête, bouton "Open full screen" en haut à droite (survol).
+            // Html-render : cadre sans en-tête, bouton "Open full screen" en haut à droite (survol).
             #if os(iOS)
-            // [ios-threads] T3 iOS ThreadHtmlRender : "Open <title>", "Page unavailable" / "Reload <title>".
+            // [ios-threads] "Open <title>", "Page unavailable" / "Reload <title>".
             MobileHtmlRenderBlock(title: item.kind.title ?? "Visual", html: item.kind.html ?? "",
                                   height: CGFloat(item.kind.heightPx ?? 240))
             #else
@@ -737,7 +737,7 @@ public struct TurnItemRow: View {
                                          message: "This item needs a newer Fondation."))
 
         case "run_interrupt_request":
-            // T3 n'affiche que le résultat ("Run interrupted").
+            // N'affiche que le résultat ("Run interrupted").
             EmptyView()
 
         case "run_interrupt_result":
@@ -756,7 +756,7 @@ public struct TurnItemRow: View {
 
 }
 
-// ── Actions de la timeline façon T3 (TimelineUserMessageRow, TimelineAssistantRows, ProposedPlanCard) ──
+// ── Actions de la timeline (TimelineUserMessageRow, TimelineAssistantRows, ProposedPlanCard) ──
 
 /// Barre d'actions visible au survol (macOS) et toujours visible sur iOS (pas de survol).
 private struct TimelineHoverActions: ViewModifier {
@@ -791,7 +791,7 @@ private struct TimelineMobileActionsKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// App iOS native T3 (ThreadFeed.tsx) : message utilisateur = heure + Copy message ;
+    /// App iOS native (ThreadFeed.tsx) : message utilisateur = heure + Copy message ;
     /// réponse = Copy message, Share response, Fork from this response, heure. Le Mac garde la barre du bureau.
     public var timelineMobileActions: Bool {
         get { self[TimelineMobileActionsKey.self] }
@@ -806,7 +806,7 @@ private struct TimelineLatestAssistantKey: EnvironmentKey {
 extension EnvironmentValues {
     /// [chat-ui] Id de la dernière réponse assistant terminée du fil : sur iPhone, seule celle-ci montre sa
     /// barre d'actions (Copy, Share, Fork, Read aloud, heure). Les autres gardent les mêmes actions à l'appui
-    /// long (menu contextuel), comme les apps ChatGPT et Claude. `nil` = toutes les barres (comportement T3).
+    /// long (menu contextuel), comme les apps ChatGPT et Claude. `nil` = toutes les barres (comportement).
     public var timelineLatestAssistantId: String? {
         get { self[TimelineLatestAssistantKey.self] }
         set { self[TimelineLatestAssistantKey.self] = newValue }
@@ -879,7 +879,7 @@ final class TimelineExpandedMessages {
     var ids: Set<String> = []
 }
 
-/// Message utilisateur T3 : Show full message / Show less, Copy, Edit from here.
+/// Message utilisateur : Show full message / Show less, Copy, Edit from here.
 struct TimelineUserMessageRow: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.timelineContext) private var context
@@ -888,7 +888,7 @@ struct TimelineUserMessageRow: View {
     let callbacks: TurnItemCallbacks
     private var showFull: Bool { TimelineExpandedMessages.shared.ids.contains(item.id) }
     @State private var confirmEdit = false
-    /// Skills du projet (puces `$nom`, T3 ChatMarkdown) et puce ouverte.
+    /// Skills du projet (puces `$nom`, ChatMarkdown) et puce ouverte.
     @State private var skills: [ComposerCatalogEntry] = []
 
     private static let collapsedLines = 12
@@ -899,7 +899,7 @@ struct TimelineUserMessageRow: View {
     private var healthSplit: (summary: HealthSummaryAttachment?, rest: String) { HealthSummaryAttachment.extract(text) }
     /// What the bubble shows: the message without the health summary.
     private var shownText: String { healthSplit.rest }
-    /// T3 iOS ThreadFeed : un message d'un autre agent ou d'une automatisation se replie sur une ligne.
+    /// Un message d'un autre agent ou d'une automatisation se replie sur une ligne.
     @State private var foldOpen = false
     private var senderFold: TimelineSenderFold? { TimelineSenderFold(sender: item.kind.sender) }
     private var foldSummary: String {
@@ -955,7 +955,7 @@ struct TimelineUserMessageRow: View {
             Spacer(minLength: mobile ? 56 : 48)
             VStack(alignment: .trailing, spacing: 6) {
                 if let fold = senderFold {
-                    // T3 : en-tête et message dans la même bulle.
+                    // En-tête et message dans la même bulle.
                     VStack(alignment: .leading, spacing: 0) {
                         TimelineSenderFoldHeader(fold: fold, summary: foldSummary, expanded: $foldOpen)
                         if foldOpen && !shownText.isEmpty {
@@ -971,7 +971,7 @@ struct TimelineUserMessageRow: View {
                     .padding(.horizontal, mobile ? 14 : 12)
                     .padding(.vertical, 10)
                     .background(scheme == .dark ? Color(white: mobile ? 0.125 : 0.118) : Color(white: mobile ? 0.945 : 0.94)) // iPhone: lighter, calm fill
-                    // [threads-A] T3 GuestBubbleTint: 14% fuchsia over a sent guest bubble.
+                    // [threads-A] 14% fuchsia over a sent guest bubble.
                     .overlay { if item.kind.sender?.attribution == "guest" { Color(red: 0.85, green: 0.27, blue: 0.94).opacity(0.14).allowsHitTesting(false) } }
                     // [chat-ui] iPhone : bulle douce, plus ronde (apps ChatGPT / Claude).
                     .clipShape(RoundedRectangle(cornerRadius: mobile ? 20 : 14, style: .continuous))
@@ -991,7 +991,7 @@ struct TimelineUserMessageRow: View {
             }
         }
         .modifier(TimelineHoverActions())
-        // Dialogue T3 à l'identique : titre, texte et trois boutons dans le même ordre.
+        // Dialogue à l'identique : titre, texte et trois boutons dans le même ordre.
         .alert("Edit from here?", isPresented: $confirmEdit) {
             Button("Cancel", role: .cancel) {}
             // Sans checkpoint avant ce message, il n'y a rien à restaurer.
@@ -1011,7 +1011,7 @@ struct TimelineUserMessageRow: View {
         .onChange(of: context.running) { _, running in if running { confirmEdit = false } }
     }
 
-    /// Lien vers ce message (T3 "Copy prompt link").
+    /// Lien vers ce message.
     private var promptLink: String { "fondation://thread/\(item.threadId)?message=\(item.id)" }
 
     private func edit(_ mode: EditFromHereMode) {
@@ -1030,7 +1030,7 @@ private struct UserMessageActions: View {
     @Environment(\.timelineActionsVisible) private var visible
     let text: String
     let promptLink: String
-    /// T3 : "Edit from here" est désactivé pendant un tour.
+    /// "Edit from here" est désactivé pendant un tour.
     let editDisabled: Bool
     var createdAtMs: Int64 = 0
     let onEdit: () -> Void
@@ -1054,13 +1054,13 @@ private struct UserMessageActions: View {
                 .disabled(editDisabled)
                 .opacity(editDisabled ? 0.4 : 1)
         }
-        // Comme T3 (boutons gardés dans le DOM) : invisibles hors survol mais lisibles par l'accessibilité.
+        // Boutons toujours présents : invisibles hors survol mais lisibles par l'accessibilité.
         .opacity(visible ? 1 : 0.001)
         .allowsHitTesting(visible)
     }
 }
 
-/// Message assistant T3 : Copy message, Read aloud, Fork from this response,
+/// Message assistant : Copy message, Read aloud, Fork from this response,
 /// Reply to this response, heure avec date complète en tooltip.
 struct TimelineAssistantMessageRow: View {
     let item: TurnItem
@@ -1129,7 +1129,7 @@ struct TimelineAssistantMessageRow: View {
             }
         }
         #endif
-        // iOS : pas de menu de ligne (T3 iOS ThreadFeed.tsx n'en a pas, les actions sont les boutons du
+        // iOS : pas de menu de ligne (iOS ThreadFeed.tsx n'en a pas, les actions sont les boutons du
         // dessous) ; l'appui long sélectionne le texte et ouvre le menu de sélection avec "Cite".
     }
 }
@@ -1162,13 +1162,13 @@ private struct AssistantMessageActions: View {
                     callbacks.onFork(item.id)
                 }
                 .timelineMobileActionSize()
-                // T3 iOS ThreadFeed.tsx : ReadAloudButton après Fork.
+                // iOS ThreadFeed.tsx : ReadAloudButton après Fork.
                 ReadAloudMessageButton(text: text, mobile: true) { callbacks.onSpeakText(text) }
                 if item.createdAtMs > 0 {
                     // Theme muted grey: 12 pt tertiary failed the contrast audit (E2E G3), and
                     // .secondary is still 3.4:1 on white in light mode (E2E G2 light).
                     Text(TimestampFormat.current.time(date))
-                        .font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).padding(.leading, 6)
+                        .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).padding(.leading, 6)
                 }
             }
             .padding(.leading, -8)
@@ -1195,13 +1195,13 @@ private struct AssistantMessageActions: View {
                     .help(TimestampFormat.current.full(date))
             }
         }
-        // Comme T3 (boutons gardés dans le DOM) : invisibles hors survol mais lisibles par l'accessibilité.
+        // Boutons toujours présents : invisibles hors survol mais lisibles par l'accessibilité.
         .opacity(visible || pinned ? 1 : 0.001)
         .allowsHitTesting(visible || pinned)
     }
 }
 
-/// Carte de plan T3 : Expand/Collapse plan, menu Copy to clipboard / Download as markdown.
+/// Carte de plan : Expand/Collapse plan, menu Copy to clipboard / Download as markdown.
 struct ProposedPlanCard: View {
     @Environment(\.colorScheme) private var scheme
     let item: TurnItem
@@ -1332,7 +1332,7 @@ struct ProposedPlanCard: View {
 }
 
 
-/// Marqueur T3 sous un message steer (E0) : icône + "Steer" ou "Steer · waiting to be read", 12 px muted,
+/// Marqueur sous un message steer (E0) : icône + "Steer" ou "Steer · waiting to be read", 12 px muted,
 /// infobulle "Steered the active turn" / "Waiting for the agent to read this. …".
 struct SteerMarker: View {
     let unread: Bool
@@ -1357,10 +1357,10 @@ struct SteerMarker: View {
 }
 
 
-/// SecretRequestCard de T3 (apps/mobile/src/features/threads/SecretRequestCard.tsx,
+/// SecretRequestCard (apps/mobile/src/features/threads/SecretRequestCard.tsx,
 /// packages/client-runtime/src/secretRequest.ts) : titre, raison, bouton "Open <host>" pour `url`,
 /// un champ par valeur (`fields`, masqués sauf `secret: false`), "Save securely", note de
-/// confidentialité selon `delivery`, "Decline". Statuts T3 : "Saved securely and kept private",
+/// confidentialité selon `delivery`, "Decline". Statuts : "Saved securely and kept private",
 /// "Declined", "Request ended". La valeur n'est jamais écrite dans la timeline ni gardée par l'app.
 struct SecretRequestCard: View {
     @Environment(\.colorScheme) private var scheme
@@ -1384,7 +1384,7 @@ struct SecretRequestCard: View {
         if item.kind.answered == true { return outcome ?? "saved" }
         return "pending"
     }
-    /// T3 `secretRequestPrivacyNote`.
+    /// `secretRequestPrivacyNote`.
     private var privacyNote: String {
         if item.kind.delivery != "file" { return "Stored securely, never shown to the agent" }
         return fields.isEmpty
@@ -1488,7 +1488,7 @@ struct SecretRequestCard: View {
         let sent = values
         values = [:]
         if fields.isEmpty {
-            // T3 : le démon garde la valeur ; l'app ne la met pas au Trousseau.
+            // Le démon garde la valeur ; l'app ne la met pas au Trousseau.
             callbacks.onSubmitSecret(reqId, sent[""] ?? "", false)
         } else {
             callbacks.onRequestAction(.secretSave(requestId: reqId, values: sent))

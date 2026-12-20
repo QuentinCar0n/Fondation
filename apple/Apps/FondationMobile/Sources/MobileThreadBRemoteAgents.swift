@@ -1,7 +1,7 @@
 import FondationKit
 import Foundation
 
-// [threads-B] T3 thread-subagent-group.tsx subagentThreadTarget: a task delegated to a linked machine
+// [threads-B] Thread-subagent-group.tsx subagentThreadTarget: a task delegated to a linked machine
 // opens there as a read-only view ("Opens a read-only view of this agent's thread on <machine>").
 // Daemon: GET /api/threads/{id}/remote-agents (thread_remote_agents.rs), polled while the cards show.
 

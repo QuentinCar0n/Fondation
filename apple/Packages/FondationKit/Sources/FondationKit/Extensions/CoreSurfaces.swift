@@ -7,24 +7,24 @@ import Foundation
 
 public extension SurfaceDescriptor {
     // `order` is the Mac display order: Changes, Files, Terminal, Preview, then the advanced ones.
-    static let browser = SurfaceDescriptor(id: "browser", title: "Browser", shortcutLetter: "R", t3Icon: "earth",
+    static let browser = SurfaceDescriptor(id: "browser", title: "Browser", shortcutLetter: "R", fIcon: "earth",
                                            sfSymbol: "globe", platforms: [.macos], order: 3)
-    static let terminal = SurfaceDescriptor(id: "terminal", title: "Terminal", shortcutLetter: "T", t3Icon: "squareTerminal",
+    static let terminal = SurfaceDescriptor(id: "terminal", title: "Terminal", shortcutLetter: "T", fIcon: "squareTerminal",
                                             sfSymbol: "terminal", platforms: [.macos], order: 2)
-    static let files = SurfaceDescriptor(id: "files", title: "Files", shortcutLetter: "F", t3Icon: "files",
+    static let files = SurfaceDescriptor(id: "files", title: "Files", shortcutLetter: "F", fIcon: "files",
                                          sfSymbol: "doc.on.doc", platforms: [.macos], order: 1)
-    static let diff = SurfaceDescriptor(id: "diff", title: "Diff", shortcutLetter: "D", t3Icon: "fileDiff",
+    static let diff = SurfaceDescriptor(id: "diff", title: "Diff", shortcutLetter: "D", fIcon: "fileDiff",
                                         sfSymbol: "doc.text", platforms: [.macos], order: 0)
-    static let pullRequest = SurfaceDescriptor(id: "pr", title: "Pull request", shortcutLetter: "P", t3Icon: "pullRequests",
+    static let pullRequest = SurfaceDescriptor(id: "pr", title: "Pull request", shortcutLetter: "P", fIcon: "pullRequests",
                                                sfSymbol: "arrow.triangle.pull", platforms: [.macos], order: 4)
-    static let linkedItems = SurfaceDescriptor(id: "linked", title: "Linked items", shortcutLetter: "L", t3Icon: "link2",
+    static let linkedItems = SurfaceDescriptor(id: "linked", title: "Linked items", shortcutLetter: "L", fIcon: "link2",
                                                sfSymbol: "link", platforms: [.macos], order: 5)
-    static let device = SurfaceDescriptor(id: "mdevice", title: "Device", shortcutLetter: "M", t3Icon: "smartphone",
+    static let device = SurfaceDescriptor(id: "mdevice", title: "Device", shortcutLetter: "M", fIcon: "smartphone",
                                           sfSymbol: "iphone", platforms: [.macos], order: 6)
-    static let sideChat = SurfaceDescriptor(id: "sidechat", title: "Side chat", shortcutLetter: "S", t3Icon: "messages",
+    static let sideChat = SurfaceDescriptor(id: "sidechat", title: "Side chat", shortcutLetter: "S", fIcon: "messages",
                                             sfSymbol: "bubble.left.and.bubble.right", platforms: [.macos], order: 7)
     // Not "A": ⌥⌘A belongs to Theme: Select. Browser is "R" because ⌥⌘B toggles the right panel.
-    static let subagents = SurfaceDescriptor(id: "agents", title: "Subagents", shortcutLetter: "G", t3Icon: "bot",
+    static let subagents = SurfaceDescriptor(id: "agents", title: "Subagents", shortcutLetter: "G", fIcon: "bot",
                                              sfSymbol: "person.2", platforms: [.macos], order: 8)
 
     /// The Mac core surfaces in declaration order (the former `RightSurface` cases).
@@ -42,19 +42,19 @@ public extension ContributionRegistry {
 
 public extension SurfaceDescriptor {
     // `title` is the label of the surface list ("Add panel surface"); `order` the iOS display order.
-    static let mobileDiff = SurfaceDescriptor(id: "diff", title: "Diff", t3Icon: "fileDiff", sfSymbol: "doc.text",
+    static let mobileDiff = SurfaceDescriptor(id: "diff", title: "Diff", fIcon: "fileDiff", sfSymbol: "doc.text",
                                               platforms: [.ios, .ipados], order: 0)
-    static let mobileFiles = SurfaceDescriptor(id: "files", title: "Files", t3Icon: "files", sfSymbol: "doc.on.doc",
+    static let mobileFiles = SurfaceDescriptor(id: "files", title: "Files", fIcon: "files", sfSymbol: "doc.on.doc",
                                                platforms: [.ios, .ipados], order: 1)
-    static let mobileTerminal = SurfaceDescriptor(id: "terminal", title: "Terminal", t3Icon: "squareTerminal", sfSymbol: "terminal",
+    static let mobileTerminal = SurfaceDescriptor(id: "terminal", title: "Terminal", fIcon: "squareTerminal", sfSymbol: "terminal",
                                                   platforms: [.ios, .ipados], order: 2)
-    static let mobileBrowser = SurfaceDescriptor(id: "browser", title: "Browser", t3Icon: "globe", sfSymbol: "globe",
+    static let mobileBrowser = SurfaceDescriptor(id: "browser", title: "Browser", fIcon: "globe", sfSymbol: "globe",
                                                  platforms: [.ios, .ipados], order: 3)
-    static let mobilePR = SurfaceDescriptor(id: "pr", title: "Pull request", t3Icon: "gitPullRequest", sfSymbol: "arrow.triangle.pull",
+    static let mobilePR = SurfaceDescriptor(id: "pr", title: "Pull request", fIcon: "gitPullRequest", sfSymbol: "arrow.triangle.pull",
                                             platforms: [.ios, .ipados], order: 4)
-    static let mobileDevices = SurfaceDescriptor(id: "devices", title: "Devices", t3Icon: "smartphone", sfSymbol: "iphone",
+    static let mobileDevices = SurfaceDescriptor(id: "devices", title: "Devices", fIcon: "smartphone", sfSymbol: "iphone",
                                                  platforms: [.ios, .ipados], order: 5)
-    static let mobileSideChat = SurfaceDescriptor(id: "sideChat", title: "Side chat", t3Icon: "messages", sfSymbol: "bubble.left.and.bubble.right",
+    static let mobileSideChat = SurfaceDescriptor(id: "sideChat", title: "Side chat", fIcon: "messages", sfSymbol: "bubble.left.and.bubble.right",
                                                   platforms: [.ios, .ipados], order: 6)
 
     /// The iOS core surfaces in the former `MobileSurface` case order.

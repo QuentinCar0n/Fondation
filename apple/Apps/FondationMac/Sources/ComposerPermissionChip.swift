@@ -11,22 +11,22 @@ struct PermissionModeExplanation: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Permissions")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(T3.fgMuted(scheme))
+                .foregroundStyle(FStyle.fgMuted(scheme))
             Label(display.title, systemImage: display.systemImage)
                 .font(.system(size: 14))
-                .foregroundStyle(display.isWarning ? FTone.warning.color : T3.fg(scheme))
+                .foregroundStyle(display.isWarning ? FTone.warning.color : FStyle.fg(scheme))
             Text(display.detail)
                 .font(.system(size: 12))
-                .foregroundStyle(T3.fgMuted(scheme))
+                .foregroundStyle(FStyle.fgMuted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             Text(PermissionModeDisplay.simpleModeNote)
                 .font(.system(size: 11))
-                .foregroundStyle(T3.fgMuted(scheme))
+                .foregroundStyle(FStyle.fgMuted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(12)
         .frame(width: 272, alignment: .leading)
-        .t3PopoverChrome()
+        .fPopoverChrome()
         .accessibilityElement(children: .combine)
     }
 }

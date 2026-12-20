@@ -1,6 +1,6 @@
 import Foundation
 
-/// "All environments" or one environment: the environment filter of a thread list (T3 ThreadListFilters).
+/// "All environments" or one environment: the environment filter of a thread list.
 /// A thread belongs to the environment whose daemon listed it.
 public struct ThreadEnvironmentScope: Equatable, Sendable {
     public struct Option: Equatable, Sendable, Identifiable {

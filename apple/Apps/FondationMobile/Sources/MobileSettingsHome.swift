@@ -6,7 +6,7 @@ import SwiftUI
 // Agents, Projects, About). En mode avancé, un séparateur « Advanced » ajoute Git & pull requests,
 // Browser & devices, Automations & bots et Data & storage. Une section = une page qui défile, comme
 // sur le Mac : plus de pages de groupe. Chaque ancienne page reste joignable par son titre
-// (recherche, palette, liens profonds). Les couleurs passent par T3M (thèmes).
+// (recherche, palette, liens profonds). Les couleurs passent par MStyle (thèmes).
 
 /// Mesures communes de l'accueil et des pages de section, alignées sur MSMetrics.hig : marges 16 pt,
 /// lignes de 52 pt, cartes concentriques de 19 pt, traits arrêtés avant les deux bords.
@@ -75,7 +75,7 @@ enum MSHomeIndex {
         .init(title: "AI providers", icon: "sparkles", route: "Providers", keywords: ["Providers", "Claude", "Codex", "Accounts"]),
         .init(title: "Connectors", icon: "link", keywords: ["Email", "Calendar", "Contacts", "Reminders", "Passwords", "Health", "Finances", "Location"]),
         .init(title: "Memory", icon: "externaldrive.badge.icloud", keywords: ["Conversation backup", "Back up now", "GitHub", "Repository", "MEMORY.md", "Exclude from backup"]),
-        .init(title: "Appearance", icon: "paintbrush", keywords: ["Theme", "Claude", "Codex", "T3", "Color scheme", "Font", "Text size"]),
+        .init(title: "Appearance", icon: "paintbrush", keywords: ["Theme", "Claude", "Codex", "Fondation", "Color scheme", "Font", "Text size"]),
         .init(title: "Voice", icon: "mic", keywords: ["Dictation", "Read aloud", "Speech"]),
         .init(title: "Skills", icon: "wand.and.stars", advanced: true),
         .init(title: "MCP servers", icon: "puzzlepiece.extension", advanced: true),
@@ -96,7 +96,7 @@ enum MSHomeIndex {
         .init(title: "Labs", icon: "flask", advanced: true),
     ]
 
-    /// Recherche des réglages (T3 `filterSettingsSections`) : titre de la page, ses mots-clés et ceux de
+    /// Recherche des réglages : titre de la page, ses mots-clés et ceux de
     /// `MSSettingsSearchTerms`. Classement : titre qui commence par la requête, mot-clé égal ou qui commence
     /// par elle, puis simple contenu ; l'ordre de la liste départage. Les pages avancées restent trouvables
     /// en mode simple (plan, règle 2) : la ligne les signale par « Advanced setting ».
@@ -162,7 +162,7 @@ struct MobileSettingsHome: View {
             .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, phone ? 96 : 40)
         }
         .scrollIndicators(.hidden)
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
         .navigationDestination(item: $heroPage) { MobileSettingsPage(store: store, title: $0).modifier(MobileHidesDock()) }
         #if DEBUG
         // Captures : `-FONDATION_SETTINGS_PAGE "General"` ouvre une page au lancement (avec FONDATION_TAB=settings).
@@ -192,7 +192,7 @@ struct MobileSettingsHome: View {
     private var initials: String {
         guard account.isSignedIn, let p = account.profile else { return "" }
         let base = p.displayName.isEmpty ? p.email : p.displayName
-        return T3.monogram(base)
+        return FStyle.monogram(base)
     }
 
     /// iPhone header: the account picture, then its name with a chevron that opens the account menu
@@ -208,9 +208,9 @@ struct MobileSettingsHome: View {
             } label: {
                 HStack(spacing: 6) {
                     Text(displayName).font(.scaled(20, weight: .semibold)).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.fg.opacity(0.7))
+                    Image(systemName: "chevron.down").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.fg.opacity(0.7))
                 }
-                .foregroundStyle(T3M.fg)
+                .foregroundStyle(MStyle.fg)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
@@ -227,23 +227,23 @@ struct MobileSettingsHome: View {
         MobileScreensDetailLink(value: "Fondation Account") {
             HStack(spacing: MSHome.gap) {
                 ZStack {
-                    Circle().fill(T3M.primary.opacity(0.9))
+                    Circle().fill(MStyle.primary.opacity(0.9))
                     if account.isSignedIn, let photo = account.avatarImage {
                         Image(decorative: photo, scale: 1).resizable().interpolation(.high).scaledToFill().clipShape(Circle())
                     } else if initials.isEmpty {
-                        Image(systemName: "person.fill").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.onPrimary)
+                        Image(systemName: "person.fill").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.onPrimary)
                     } else {
-                        Text(initials).font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.onPrimary)
+                        Text(initials).font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.onPrimary)
                     }
                 }
                 .frame(width: 30, height: 30)
-                Text(displayName).font(.scaled(17)).foregroundStyle(T3M.fg).lineLimit(1)
+                Text(displayName).font(.scaled(17)).foregroundStyle(MStyle.fg).lineLimit(1)
                 Spacer(minLength: 8)
                 MSChevron()
             }
             .padding(.horizontal, MSHome.hPad - 4)
             .frame(height: 58)
-            .background(T3M.groupedCard, in: Capsule())
+            .background(MStyle.groupedCard, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -288,8 +288,8 @@ struct MobileSettingsHome: View {
         let simple = uiMode == .simple
         if hits.isEmpty {
             VStack(spacing: 6) {
-                Text("No results").font(.scaled(18, weight: .semibold)).foregroundStyle(T3M.fg)
-                Text("No settings match “\(q)”.").font(MSType.footnote).foregroundStyle(T3M.muted)
+                Text("No results").font(.scaled(18, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Text("No settings match “\(q)”.").font(MSType.footnote).foregroundStyle(MStyle.muted)
             }
             .frame(maxWidth: .infinity).padding(.top, 48)
         } else {
@@ -314,7 +314,7 @@ struct MSHomeCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(T3M.groupedCard)
+            .background(MStyle.groupedCard)
             .clipShape(RoundedRectangle(cornerRadius: MSHome.radius, style: .continuous))
     }
 }
@@ -322,7 +322,7 @@ struct MSHomeCard<Content: View>: View {
 struct MSHomeSeparator: View {
     var inset: CGFloat = MSHome.separatorInset
     var body: some View {
-        Rectangle().fill(T3M.fg.opacity(0.08)).frame(height: 0.5).padding(.leading, inset)
+        Rectangle().fill(MStyle.fg.opacity(0.08)).frame(height: 0.5).padding(.leading, inset)
             .padding(.trailing, MSMetrics.hig.separatorTrailing)
     }
 }
@@ -357,12 +357,12 @@ struct MSHomeRowLabel: View {
     var valueColor: Color? = nil
     var body: some View {
         HStack(spacing: MSHome.gap) {
-            Image(systemName: icon).font(.scaled(19, weight: .regular)).foregroundStyle(T3M.fg)
+            Image(systemName: icon).font(.scaled(19, weight: .regular)).foregroundStyle(MStyle.fg)
                 .frame(width: MSHome.iconWidth)
-            Text(loc: title).font(.scaled(17)).foregroundStyle(T3M.fg).lineLimit(1)
+            Text(loc: title).font(.scaled(17)).foregroundStyle(MStyle.fg).lineLimit(1)
             Spacer(minLength: 8)
             if let value {
-                Text(value).font(T3.status(16)).foregroundStyle(valueColor ?? T3M.muted).lineLimit(1)
+                Text(value).font(FStyle.status(16)).foregroundStyle(valueColor ?? MStyle.muted).lineLimit(1)
             }
             MSChevron()
         }
@@ -433,7 +433,7 @@ struct MobileSettingsAccountSection: View {
             MobileUsageScreen(store: store)
                 .overlay(alignment: .topTrailing) {
                     Button { usage = false } label: {
-                        Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
+                        Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
                             .frame(width: 44, height: 44)
                     }
                     .accessibilityLabel("Close")

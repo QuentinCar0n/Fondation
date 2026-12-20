@@ -2,7 +2,7 @@ import Foundation
 import FondationSpeech
 import whisper
 
-// fondation-speech : transcription locale pour fondationd (même rôle que t3-apple-speech dans T3,
+// fondation-speech : transcription locale pour fondationd (Apple Speech,
 // plus Whisper). Entrée : WAV PCM 16 bits. Sortie : JSON sur stdout. Rien de sensible n'est écrit.
 //
 //   fondation-speech status

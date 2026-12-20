@@ -58,7 +58,7 @@ struct MobileBotsList: View {
             // The empty state has its own button: no second "+" until there is a list.
             if !store.bots.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showNewBot = true } label: { Image(systemName: "plus").foregroundStyle(T3M.fg) }
+                    Button { showNewBot = true } label: { Image(systemName: "plus").foregroundStyle(MStyle.fg) }
                         .accessibilityLabel("New bot")
                 }
             }
@@ -92,12 +92,12 @@ struct MobileBotsList: View {
                 HStack(spacing: 10) {
                     Image(systemName: "stop.circle.fill").font(.scaled(20)).foregroundStyle(FondationPalette.diffRed)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("All bots are stopped").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
-                        Text("None of them acts until you resume them.").font(.scaled(13)).foregroundStyle(T3M.muted)
+                        Text("All bots are stopped").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
+                        Text("None of them acts until you resume them.").font(.scaled(13)).foregroundStyle(MStyle.muted)
                     }
                     Spacer(minLength: 0)
                 }
-                MobileBotWideButton(title: "Resume all", icon: "play.fill", tint: T3M.primary, busy: busy) {
+                MobileBotWideButton(title: "Resume all", icon: "play.fill", tint: MStyle.primary, busy: busy) {
                     run {
                         await store.resumeAllBots()
                         if store.botsStopped {
@@ -111,9 +111,9 @@ struct MobileBotsList: View {
                 // The emergency control, compact: one tap, no dialog ("Resume all" undoes it).
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(countLine).font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
+                        Text(countLine).font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
                         Text("Stop all halts every bot mid-turn.")
-                            .font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(2)
+                            .font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Button { stopAll() } label: {
@@ -182,11 +182,11 @@ struct MobileBotsList: View {
             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 48)
         } else if loadFailed {
             VStack(spacing: 10) {
-                Image(systemName: "exclamationmark.triangle").font(.scaled(28)).foregroundStyle(T3M.muted)
+                Image(systemName: "exclamationmark.triangle").font(.scaled(28)).foregroundStyle(MStyle.muted)
                     .accessibilityHidden(true)
-                Text("Can't reach your Mac").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text("Can't reach your Mac").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
                 Text("Your bots live on your Mac. Check that it's awake and Fondation is open.")
-                    .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                 Button("Try again") { Task { loadFailed = !(await store.refreshBotsReporting()) } }
                     .buttonStyle(.bordered).padding(.top, 4)
             }
@@ -196,13 +196,13 @@ struct MobileBotsList: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Image(systemName: "person.2.badge.gearshape.fill")
                         .font(.scaled(26, weight: .medium))
-                        .foregroundStyle(T3M.primary)
+                        .foregroundStyle(MStyle.primary)
                         .frame(width: 56, height: 56)
-                        .background(T3M.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .background(MStyle.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .accessibilityHidden(true)
-                    Text("Put a bot to work").font(.scaled(24, weight: .bold)).foregroundStyle(T3M.fg)
+                    Text("Put a bot to work").font(.scaled(24, weight: .bold)).foregroundStyle(MStyle.fg)
                     Text("A bot runs on your Mac on its own, and you stay in control from here.")
-                        .font(.scaled(15)).foregroundStyle(T3M.muted)
+                        .font(.scaled(15)).foregroundStyle(MStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(alignment: .leading, spacing: 16) {
@@ -210,7 +210,7 @@ struct MobileBotsList: View {
                     feature("macwindow", "Uses your Mac's apps", "It clicks, types and reads the screen like you would.")
                     feature("hand.raised", "Asks before it acts", "Approve sensitive steps from your iPhone or the Mac.")
                 }
-                MobileBotWideButton(title: "Create a bot", icon: "plus", tint: T3M.primary) { showNewBot = true }
+                MobileBotWideButton(title: "Create a bot", icon: "plus", tint: MStyle.primary) { showNewBot = true }
             }
             .padding(20)
             .dataCardSurface(scheme)
@@ -220,13 +220,13 @@ struct MobileBotsList: View {
     private func feature(_ icon: String, _ title: String, _ detail: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: icon)
-                .font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg)
+                .font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg)
                 .frame(width: 36, height: 36)
-                .background(T3M.fg.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(MStyle.fg.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
-                Text(detail).font(.scaled(13)).foregroundStyle(T3M.muted)
+                Text(title).font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Text(detail).font(.scaled(13)).foregroundStyle(MStyle.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -272,7 +272,7 @@ struct MobileBotsEntry: View {
         Group {
             if sidebar { sidebarSection } else { MobileBotsStrip(store: store) }
         }
-        .listRowInsets(EdgeInsets()).listRowBackground(T3M.screen).listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets()).listRowBackground(MStyle.screen).listRowSeparator(.hidden)
         // Today feeds of every bot: their "Needs you".
         .task { BotProactiveStore.shared.startPolling(store: store) }
     }
@@ -286,9 +286,9 @@ struct MobileBotsEntry: View {
                     if store.botsStopped {
                         Text("All stopped").font(.scaled(12, weight: .medium)).foregroundStyle(FondationPalette.diffRed)
                     }
-                    Image(systemName: "chevron.right").font(.scaled(11, weight: .semibold)).foregroundStyle(T3M.chevron)
+                    Image(systemName: "chevron.right").font(.scaled(11, weight: .semibold)).foregroundStyle(MStyle.chevron)
                 }
-                .foregroundStyle(T3M.muted)
+                .foregroundStyle(MStyle.muted)
                 .padding(.horizontal, 20)
                 .frame(height: 32)
                 .contentShape(Rectangle())
@@ -303,7 +303,7 @@ struct MobileBotsEntry: View {
                         Text("New bot").font(.scaled(15))
                         Spacer()
                     }
-                    .foregroundStyle(T3M.muted)
+                    .foregroundStyle(MStyle.muted)
                     .padding(.horizontal, 20).frame(height: 40)
                     .contentShape(Rectangle())
                 }
@@ -315,14 +315,14 @@ struct MobileBotsEntry: View {
                 let word = BotStatusWord.of(bot, waiting: waiting > 0, allStopped: store.botsStopped)
                 Button { MobileScreens.replaceRoot(.bot(id: bot.id)) } label: {
                     HStack(spacing: 10) {
-                        BotAvatar(bot: bot, size: 24, needsYou: word.isNeedsYou, ringGap: T3M.screen)
+                        BotAvatar(bot: bot, size: 24, needsYou: word.isNeedsYou, ringGap: MStyle.screen)
                         Text(bot.name).font(.scaled(15, weight: active ? .semibold : .regular))
-                            .foregroundStyle(T3M.fg).lineLimit(1)
+                            .foregroundStyle(MStyle.fg).lineLimit(1)
                         Spacer(minLength: 4)
                         MobileBotStatusText(word: word, size: 12)
                     }
                     .padding(.horizontal, 12).frame(height: 40)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(active ? T3M.fg.opacity(0.08) : .clear))
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(active ? MStyle.fg.opacity(0.08) : .clear))
                     .padding(.horizontal, 8)
                     .contentShape(Rectangle())
                 }
@@ -400,7 +400,7 @@ enum MobileBotsData {
 
     static func decisionTint(_ d: BotJournalDecision) -> Color {
         switch d {
-        case .auto, .unknown: T3M.muted
+        case .auto, .unknown: MStyle.muted
         case .approvedOnce, .approvedSession: FondationPalette.doneGreen
         case .denied, .blocked: FondationPalette.diffRed
         case .timeout: FondationPalette.amber
@@ -413,7 +413,7 @@ enum MobileBotsData {
         case .error, .stopped: FondationPalette.diffRed
         case .screenLocked, .screenBusy: FondationPalette.amber
         case .userTookControl: FondationPalette.terracotta
-        case .unknown: T3M.muted
+        case .unknown: MStyle.muted
         }
     }
 }
@@ -429,16 +429,16 @@ struct MobileBotHolderLine: View {
 
     var body: some View {
         let name = holder.flatMap { h in store.bots.first { $0.id == h }?.name } ?? (holder == nil ? nil : "Another bot")
-        let color: Color = holder == nil ? T3M.muted : (forBotId == nil || holder == forBotId ? FondationPalette.workingBlue : FondationPalette.amber)
+        let color: Color = holder == nil ? MStyle.muted : (forBotId == nil || holder == forBotId ? FondationPalette.workingBlue : FondationPalette.amber)
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 7) {
                 Image(systemName: "display").font(.scaled(13)).foregroundStyle(color)
                 Text(name.map { "\($0) is using the screen" } ?? "No bot is using the screen")
-                    .font(.scaled(14, weight: .medium)).foregroundStyle(holder == nil ? T3M.muted : T3M.fg)
+                    .font(.scaled(14, weight: .medium)).foregroundStyle(holder == nil ? MStyle.muted : MStyle.fg)
             }
             if let holder, let forBotId, holder != forBotId {
                 Text("This bot waits for the screen before it acts on it.")
-                    .font(.scaled(13)).foregroundStyle(T3M.muted)
+                    .font(.scaled(13)).foregroundStyle(MStyle.muted)
             }
         }
         .accessibilityElement(children: .combine)
@@ -558,14 +558,14 @@ struct MobileBotNoticeView: View {
                 Image(systemName: n.success ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(n.success ? FondationPalette.doneGreen : FondationPalette.diffRed)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(n.title).font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.fg)
-                    if let d = n.detail { Text(d).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(3) }
+                    Text(n.title).font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.fg)
+                    if let d = n.detail { Text(d).font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(3) }
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 14).padding(.vertical, 11)
-            .background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(T3M.border, lineWidth: 1))
+            .background(MStyle.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(MStyle.border, lineWidth: 1))
             .padding(.horizontal, 16).padding(.bottom, 12)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .onTapGesture { notices.current = nil }

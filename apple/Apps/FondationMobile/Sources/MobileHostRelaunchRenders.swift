@@ -36,7 +36,7 @@ enum MobileHostRelaunchRenders {
                 .padding(.horizontal, MSMetrics.hig.hPad)
                 .padding(.vertical, 20)
                 .frame(width: 393)
-                .background(T3M.screen)
+                .background(MStyle.screen)
                 .environment(\.colorScheme, .dark)
             write(view, to: dir.appendingPathComponent("ios-relaunch-mac-\(name).png"))
         }

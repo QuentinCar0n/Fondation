@@ -5,12 +5,12 @@ import Observation
 import Speech
 import SwiftUI
 
-// Contrôles du composer, calqués sur T3 Code (mode sombre).
+// Contrôles du composer, fixe (mode sombre).
 // Vues pures : tout l'état passe par Binding ou closures. Le câblage se fait dans FondationMacApp.swift.
 
 // MARK: - Briques visuelles communes
 
-/// Libellé de contrôle du composer T3 : icône optionnelle, texte gris, chevron discret.
+/// Libellé de contrôle du composer : icône optionnelle, texte gris, chevron discret.
 struct ComposerControlLabel: View {
     @Environment(\.colorScheme) private var scheme
     var icon: String?
@@ -24,28 +24,28 @@ struct ComposerControlLabel: View {
             if let icon {
                 Image(systemName: icon)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(tint ?? T3.textMuted(scheme))
+                    .foregroundStyle(tint ?? FStyle.textMuted(scheme))
             }
             Text(text)
                 .font(.system(size: 13))
-                .foregroundStyle(hover ? T3.text(scheme) : T3.textMuted(scheme))
+                .foregroundStyle(hover ? FStyle.text(scheme) : FStyle.textMuted(scheme))
                 .lineLimit(1)
             if showsChevron {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(T3.textDim(scheme))
+                    .foregroundStyle(FStyle.textDim(scheme))
             }
         }
         .padding(.horizontal, 7)
         .frame(height: 26)
-        .background(hover ? T3.pill(scheme) : .clear)
+        .background(hover ? FStyle.pill(scheme) : .clear)
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .contentShape(Rectangle())
         .onHover { hover = $0 }
     }
 }
 
-/// Panneau de menu T3 : fond sombre, coins arrondis, bord fin.
+/// Panneau de menu : fond sombre, coins arrondis, bord fin.
 struct ComposerMenuPanel<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
     var width: CGFloat = 260
@@ -55,7 +55,7 @@ struct ComposerMenuPanel<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) { content() }
             .padding(4)
             .frame(width: width, alignment: .leading)
-            .background(scheme == .dark ? T3.hex(0x141414) : T3.hex(0xFFFFFF))
+            .background(scheme == .dark ? FStyle.hex(0x141414) : FStyle.hex(0xFFFFFF))
     }
 }
 
@@ -67,8 +67,8 @@ struct ComposerMenuHeader: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Text(title).foregroundStyle(T3.textDim(scheme))
-            if let detail { Text(detail).foregroundStyle(T3.textMuted(scheme)) }
+            Text(title).foregroundStyle(FStyle.textDim(scheme))
+            if let detail { Text(detail).foregroundStyle(FStyle.textMuted(scheme)) }
         }
         .font(.system(size: 11.5, weight: .medium))
         .padding(.horizontal, 8)
@@ -80,11 +80,11 @@ struct ComposerMenuHeader: View {
 struct ComposerMenuDivider: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        Rectangle().fill(T3.divider(scheme)).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 4)
+        Rectangle().fill(FStyle.divider(scheme)).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 4)
     }
 }
 
-/// Ligne de menu T3 : titre, sous-titre, coche ou raccourci à droite, surlignage au survol.
+/// Ligne de menu : titre, sous-titre, coche ou raccourci à droite, surlignage au survol.
 struct ComposerMenuRow: View {
     @Environment(\.colorScheme) private var scheme
     var icon: String?
@@ -104,24 +104,24 @@ struct ComposerMenuRow: View {
                 if let icon {
                     Image(systemName: icon)
                         .font(.system(size: 12))
-                        .foregroundStyle(T3.textMuted(scheme))
+                        .foregroundStyle(FStyle.textMuted(scheme))
                         .frame(width: 16)
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
                         Text(title)
                             .font(.system(size: 13))
-                            .foregroundStyle(enabled ? T3.text(scheme) : T3.textDim(scheme))
+                            .foregroundStyle(enabled ? FStyle.text(scheme) : FStyle.textDim(scheme))
                         if let badge {
                             Text(badge)
                                 .font(.system(size: 11))
-                                .foregroundStyle(T3.textDim(scheme))
+                                .foregroundStyle(FStyle.textDim(scheme))
                         }
                     }
                     if let subtitle {
                         Text(subtitle)
                             .font(.system(size: 11.5))
-                            .foregroundStyle(T3.textMuted(scheme))
+                            .foregroundStyle(FStyle.textMuted(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -129,23 +129,23 @@ struct ComposerMenuRow: View {
                 if let shortcut {
                     Text(shortcut)
                         .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(T3.textDim(scheme))
+                        .foregroundStyle(FStyle.textDim(scheme))
                 }
                 if checked {
                     Image(systemName: "checkmark")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(T3.text(scheme))
+                        .foregroundStyle(FStyle.text(scheme))
                 }
                 if trailingChevron {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(T3.textDim(scheme))
+                        .foregroundStyle(FStyle.textDim(scheme))
                 }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, subtitle == nil ? 5 : 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(hover && enabled ? T3.selectedRow(scheme) : .clear)
+            .background(hover && enabled ? FStyle.selectedRow(scheme) : .clear)
             .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             .contentShape(Rectangle())
         }
@@ -158,22 +158,22 @@ struct ComposerMenuRow: View {
 /// Libellé de la ligne sous le composer (Current checkout, branche, permissions) : 12 px gris, icône 12.
 struct ComposerFooterLabel: View {
     @Environment(\.colorScheme) private var scheme
-    let icon: T3IconName
+    let icon: FIconName
     let text: String
     var active = false
     @State private var hover = false
 
     var body: some View {
         HStack(spacing: 6) {
-            T3Icon(name: icon, size: 12, color: T3.fgMuted(scheme))
+            FIcon(name: icon, size: 12, color: FStyle.fgMuted(scheme))
             Text(text)
                 .font(.system(size: 12))
-                .foregroundStyle(T3.fgMuted(scheme))
+                .foregroundStyle(FStyle.fgMuted(scheme))
                 .lineLimit(1)
         }
         .padding(.horizontal, 8)
         .frame(height: 24)
-        .background(hover || active ? T3.fg(scheme).opacity(0.06) : .clear)
+        .background(hover || active ? FStyle.fg(scheme).opacity(0.06) : .clear)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .contentShape(Rectangle())
         .onHover { hover = $0 }
@@ -186,14 +186,14 @@ struct ModelOption: Identifiable, Hashable, Sendable {
     let id: String
     let label: String
     let provider: String
-    /// T3 `fastMode` / `serviceTier` "Fast" : le pied du menu montre Standard / Fast seulement si vrai.
+    /// `fastMode` / `serviceTier` "Fast" : le pied du menu montre Standard / Fast seulement si vrai.
     var supportsFast: Bool = false
-    /// T3 `agent` (OpenCode) : ligne "Agent" du menu, premier choix par défaut.
+    /// `agent` (OpenCode) : ligne "Agent" du menu, premier choix par défaut.
     var agents: [String] = []
-    /// Compte qui sert le modèle (T3 provider instance) : nom du groupe et marque (couleur, badge, typo).
+    /// Compte qui sert le modèle : nom du groupe et marque (couleur, badge, typo).
     var group: String = ""
     var appearance = ProviderAppearance()
-    /// Efforts du modèle (manifeste T3 côté démon) ; vide = liste inconnue, tous les niveaux.
+    /// Efforts du modèle (manifeste côté démon) ; vide = liste inconnue, tous les niveaux.
     var efforts: [String] = []
     /// Effort de départ du modèle (Opus 5.5 : Medium, Sonnet 5.5 : High).
     var defaultEffort: String? = nil
@@ -205,7 +205,7 @@ struct ModelOption: Identifiable, Hashable, Sendable {
     /// Groupe du rail : un par compte (« Claude », « Claude Augura »...).
     var groupName: String { group.isEmpty ? provider : group }
 
-    /// Niveaux proposés dans la colonne "Reasoning" : ceux du modèle, sinon les cinq de T3.
+    /// Niveaux proposés dans la colonne "Reasoning" : ceux du modèle, sinon les cinq.
     var effortChoices: [ReasoningEffort] {
         let own = efforts.compactMap(ReasoningEffort.init(rawValue:))
         return own.isEmpty ? ReasoningEffort.allCases : own
@@ -227,8 +227,8 @@ struct ModelOption: Identifiable, Hashable, Sendable {
                     supportsFast: TurnModelOptionsPayload.claudeModelSupportsFastMode(id))
     }
 
-    /// Les 4 modèles Claude courants du manifeste T3 (Fast sur Opus et Fable 5.2). Seulement en secours :
-    /// la liste vient du démon (manifeste T3 + CLI installé) dès qu'il répond.
+    /// Les 4 modèles Claude courants du manifeste (Fast sur Opus et Fable 5.2). Seulement en secours :
+    /// la liste vient du démon (manifeste + CLI installé) dès qu'il répond.
     static let claudeDefaults: [ModelOption] = [
         claude("claude-opus-5-5", "Claude Opus 5.5"),
         claude("claude-sonnet-5-5", "Claude Sonnet 5.5"),
@@ -251,17 +251,17 @@ struct ModelOption: Identifiable, Hashable, Sendable {
         }
     }
 
-    /// Modèles marqués `badge: "new"` dans le catalogue T3 (badge "New" dans le menu modèle).
+    /// Modèles marqués `badge: "new"` dans le catalogue (badge "New" dans le menu modèle).
     static let newModelIDs: Set<String> = ["claude-fable-5-2"]
     var isNew: Bool { Self.newModelIDs.contains(id) }
 
-    /// Libellé court pour l'en-tête "Reasoning" (T3 affiche "Opus 5.5").
+    /// Libellé court pour l'en-tête "Reasoning".
     var shortLabel: String {
         label.hasPrefix("Claude ") ? String(label.dropFirst(7)) : label
     }
 
     /// Convertit les providers du daemon en options : les 4 Claude d'abord, puis le reste (dédoublonné).
-    /// Plusieurs comptes Claude (T3 « Claude accounts ») : chaque compte a son groupe, ses modèles gardent
+    /// Plusieurs comptes Claude : chaque compte a son groupe, ses modèles gardent
     /// l'id nu sur le compte principal et une clé `"<instance>|<modèle>"` ailleurs (ComposerSendTarget).
     static func merged(with providers: [ProviderInstanceStatus]) -> [ModelOption] {
         // Ordre choisi dans Settings > Providers : le démon renvoie la liste déjà triée.
@@ -294,7 +294,7 @@ struct ModelOption: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Niveaux de raisonnement T3 (ordre et libellés du menu "Reasoning").
+/// Niveaux de raisonnement (ordre et libellés du menu "Reasoning").
 enum ReasoningEffort: String, CaseIterable, Identifiable, Sendable {
     case low, medium, high, xhigh, max
     var id: String { rawValue }
@@ -310,7 +310,7 @@ enum ReasoningEffort: String, CaseIterable, Identifiable, Sendable {
     static let defaultEffort: ReasoningEffort = .medium
 }
 
-/// Options T3 envoyées avec le tour (`send_turn.model_options`) : l'effort choisi, et le réglage
+/// Options envoyées avec le tour (`send_turn.model_options`) : l'effort choisi, et le réglage
 /// Thinking (`fu.modelThinking`) seulement pour un modèle Claude ou Cursor, comme le menu.
 enum ComposerTurnOptions {
     @MainActor static func thinking(model: String?, store: FondationStoreViewModel) -> Bool? {
@@ -327,12 +327,12 @@ enum ComposerTurnOptions {
         return all.first { $0.id == id }
     }
 
-    /// T3 `fastMode` : envoyé seulement pour un modèle qui l'a (sinon le menu le cache).
+    /// `fastMode` : envoyé seulement pour un modèle qui l'a (sinon le menu le cache).
     @MainActor static func fastMode(model: String?, store: FondationStoreViewModel, fast: Bool) -> Bool? {
         option(model: model, store: store)?.supportsFast == true ? fast : nil
     }
 
-    /// T3 `agent` (OpenCode) : agent choisi dans le menu, ou le premier du modèle.
+    /// `agent` (OpenCode) : agent choisi dans le menu, ou le premier du modèle.
     @MainActor static func agent(model: String?, store: FondationStoreViewModel) -> String? {
         guard let agents = option(model: model, store: store)?.agents, !agents.isEmpty else { return nil }
         let picked = UserDefaults.standard.string(forKey: "fu.opencodeAgent") ?? ""
@@ -340,7 +340,7 @@ enum ComposerTurnOptions {
     }
 }
 
-/// Bouton modèle du composer : "Opus 5.5 Medium" et son menu T3 (providers, modèles, raisonnement, options).
+/// Bouton modèle du composer : "Opus 5.5 Medium" et son menu (providers, modèles, raisonnement, options).
 /// `effort` contient le rawValue de `ReasoningEffort` ("low", "medium", "high", "xhigh", "max").
 /// Les 4 premiers modèles sont visibles, les suivants apparaissent avec "Show more".
 struct ModelPickerButton: View {
@@ -351,7 +351,7 @@ struct ModelPickerButton: View {
     var ultracode: Binding<Bool>?
     var permission: Binding<PermissionMode>?
     var visibleCount = 4
-    /// T3 "Choose models" (⇧-clic) ; nil hors brouillon.
+    /// "Choose models" (⇧-clic) ; nil hors brouillon.
     var multi: Binding<[String]>?
     /// Providers installés mais indisponibles : rail grisé, "Set up <provider>".
     var setupProviders: [String] = []
@@ -384,7 +384,7 @@ struct ModelPickerButton: View {
         return parts.instance ?? ComposerSendTarget.provider(of: parts.model, in: providerStatuses) ?? ""
     }
 
-    /// T3 : l'éclair n'apparaît que si le modèle a Fast et qu'il est actif.
+    /// L'éclair n'apparaît que si le modèle a Fast et qu'il est actif.
     private var fastShown: Bool { fast && current?.supportsFast == true }
 
     var buttonTitle: String {
@@ -410,10 +410,10 @@ struct ModelPickerButton: View {
         // E2E bench (scripts/e2e-user/CONTRACT.md): the value is the provider instance id; Fast
         // mode stays readable in the label (", Fast").
         .e2eMarker("fd.composer.model", value: providerInstanceId)
-        // T3 composer.effort (⇧⌘E) and modelPicker.toggle (⇧⌘M) open the picker. ShellKeyRouter takes
+        // Composer.effort (⇧⌘E) and modelPicker.toggle (⇧⌘M) open the picker. ShellKeyRouter takes
         // both keys (they follow Settings > Keybindings) and posts this notification.
         .onReceive(NotificationCenter.default.publisher(for: .fondationModelPickerToggle)) { _ in open.toggle() }
-        .t3Popover(isPresented: $open, id: "model", placement: .aboveTrailing) {
+        .fPopover(isPresented: $open, id: "model", placement: .aboveTrailing) {
             if simple || pickerStyle == ModelPickerStyle.minimal.rawValue {
                 ModelMenuMinimalPanel(model: $model, effort: $effort, fast: $fast, models: allModels,
                                       ultracode: ultracode, current: current, multi: multi,
@@ -432,7 +432,7 @@ struct ModelPickerButton: View {
     }
 }
 
-/// Picker de modèle ouvert : clause `when` T3 `modelPickerOpen` et cible de `modelPicker.jump.N`
+/// Picker de modèle ouvert : clause `when` `modelPickerOpen` et cible de `modelPicker.jump.N`
 /// (routés par `ShellKeyRouter`, donc réglables dans Settings › Keybindings). Compté, car SwiftUI peut
 /// appeler onAppear avant le onDisappear de l'ancienne présentation.
 @MainActor final class ModelPickerJump {
@@ -457,7 +457,7 @@ struct ModelPickerButton: View {
     }
 }
 
-/// Menu modèle T3 (554 x 393) : rail des providers, recherche et liste, colonne "Reasoning", barre d'options.
+/// Menu modèle (554 x 393) : rail des providers, recherche et liste, colonne "Reasoning", barre d'options.
 struct ModelMenuPanel: View {
     @Environment(\.colorScheme) private var scheme
     @Binding var model: String?
@@ -479,19 +479,19 @@ struct ModelMenuPanel: View {
     /// Rail "Favorites" (étoile) sélectionné.
     @State private var showFavorites = false
     @State private var showPermissions = false
-    /// Favoris T3 (`setModelFavorites`), ids séparés par des virgules.
+    /// Favoris (`setModelFavorites`), ids séparés par des virgules.
     @AppStorage("fu.modelFavorites") private var favoritesRaw = ""
     /// Derniers modèles choisis, partagés avec l'iPhone (KV du démon) : section « Recent » du rail Favorites.
     private let recents = ModelRecents.shared
-    /// Options T3 "Thinking" (Claude, Cursor) et "Agent" (OpenCode).
+    /// Options "Thinking" (Claude, Cursor) et "Agent" (OpenCode).
     @AppStorage("fu.modelThinking") private var thinkingOn = true
     @AppStorage("fu.opencodeAgent") private var opencodeAgent = "build"
     @State private var showAgentChoices = false
     @FocusState private var searchFocused: Bool
 
     private var effortValue: ReasoningEffort { ReasoningEffort(rawValue: effort) ?? .defaultEffort }
-    private var line: Color { T3.fg(scheme).opacity(0.056) }
-    private var tint: Color { T3.fg(scheme).opacity(0.012) }
+    private var line: Color { FStyle.fg(scheme).opacity(0.056) }
+    private var tint: Color { FStyle.fg(scheme).opacity(0.012) }
 
     private var providers: [String] {
         var seen: [String] = []
@@ -500,7 +500,7 @@ struct ModelMenuPanel: View {
         return seen
     }
 
-    /// Ouvre Settings › Providers (T3 : "Provider settings", "Add provider", "Open provider setup").
+    /// Ouvre Settings › Providers.
     private func openProviderSettings() {
         onClose()
         NotificationCenter.default.post(name: .fondationCommand, object: "providerSettings")
@@ -530,7 +530,7 @@ struct ModelMenuPanel: View {
         favoritesRaw = f.joined(separator: ",")
     }
 
-    /// Comme T3 (`Br`) : favoris d'abord, puis les autres modèles du provider.
+    /// Ordre : favoris d'abord, puis les autres modèles du provider.
     private var filtered: [ModelOption] {
         let q = query.trimmingCharacters(in: .whitespaces)
         if !q.isEmpty {
@@ -545,7 +545,7 @@ struct ModelMenuPanel: View {
         return base.filter { fav.contains($0.id) } + base.filter { !fav.contains($0.id) }
     }
 
-    /// Lignes visibles dans l'ordre affiché (T3 `jumpLabel` : ⌘1 à ⌘9 sur les 9 premières).
+    /// Lignes visibles dans l'ordre affiché.
     private var visibleRows: [ModelOption] {
         let all = filtered
         if !showFavorites && query.isEmpty && setupProviders.contains(selectedProvider) { return [] }
@@ -561,7 +561,7 @@ struct ModelMenuPanel: View {
         return out
     }
 
-    /// T3 modelPicker.jump.N (⌘N, picker ouvert) : choisit la N-ième ligne visible.
+    /// modelPicker.jump.N (⌘N, picker ouvert) : choisit la N-ième ligne visible.
     private func jump(_ n: Int) {
         let rows = visibleRows
         guard n >= 1, n <= rows.count else { return }
@@ -594,7 +594,7 @@ struct ModelMenuPanel: View {
         }
         .frame(width: 552)
         .padding(1)
-        .t3PopoverChrome()
+        .fPopoverChrome()
         .onAppear { searchFocused = true }
         .background {
             Button("Previous provider") { stepProvider(-1) }
@@ -612,7 +612,7 @@ struct ModelMenuPanel: View {
     private var rail: some View {
         VStack(spacing: 4) {
             railItem(selected: showFavorites, label: "Favorites") {
-                T3Icon(name: .star, size: 17, color: showFavorites ? T3.hex(0xE5A50A) : T3.fgMuted(scheme), filled: true)
+                FIcon(name: .star, size: 17, color: showFavorites ? FStyle.hex(0xE5A50A) : FStyle.fgMuted(scheme), filled: true)
             } action: { showFavorites = true; showMore = false }
             Rectangle().fill(line).frame(width: 24, height: 1).padding(.vertical, 2)
             // Défile quand les providers dépassent la hauteur du rail : sinon le VStack déborde
@@ -634,17 +634,17 @@ struct ModelMenuPanel: View {
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: .infinity, alignment: .top)
             railItem(selected: false, label: "Add provider") {
-                T3Icon(name: .plus, size: 16, color: T3.fgMuted(scheme))
+                FIcon(name: .plus, size: 16, color: FStyle.fgMuted(scheme))
             } action: { openProviderSettings() }
             railItem(selected: false, label: "Provider settings") {
-                T3Icon(name: .settings, size: 16, color: T3.fgMuted(scheme))
+                FIcon(name: .settings, size: 16, color: FStyle.fgMuted(scheme))
             } action: { openProviderSettings() }
                 .padding(.bottom, 6)
         }
         // Premier icône centré sur la ligne de recherche (haut 9 + 26 / 2), loin du coin arrondi.
         .padding(.top, 6)
         .frame(width: 44)
-        .background(T3.fg(scheme).opacity(0.009))
+        .background(FStyle.fg(scheme).opacity(0.009))
     }
 
     private func railItem<C: View>(selected: Bool, label: String, @ViewBuilder icon: () -> C, action: @escaping () -> Void) -> some View {
@@ -654,17 +654,17 @@ struct ModelMenuPanel: View {
     private var modelColumn: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
-                T3Icon(name: .search, size: 16, color: T3.fgMuted(scheme).opacity(0.55))
-                TextField("", text: $query, prompt: Text("Search models...").foregroundColor(T3.fgMuted(scheme)))
+                FIcon(name: .search, size: 16, color: FStyle.fgMuted(scheme).opacity(0.55))
+                TextField("", text: $query, prompt: Text("Search models...").foregroundColor(FStyle.fgMuted(scheme)))
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
-                    .foregroundStyle(T3.fg(scheme))
+                    .foregroundStyle(FStyle.fg(scheme))
                     .focused($searchFocused)
             }
             .frame(height: 26)
             .padding(.bottom, 6)
             .overlay(alignment: .bottom) {
-                Rectangle().fill(searchFocused ? T3.hex(0x346BF1) : line).frame(height: 1)
+                Rectangle().fill(searchFocused ? FStyle.hex(0x346BF1) : line).frame(height: 1)
             }
             .padding(.horizontal, 12)
             .padding(.top, 9)
@@ -677,25 +677,25 @@ struct ModelMenuPanel: View {
                     let favs = Set(favorites)
                     if !showFavorites && query.isEmpty && setupProviders.contains(selectedProvider) {
                         VStack(alignment: .leading, spacing: 8) {
-                            // Compte présent mais sans connexion (T3 "{provider} is unauthenticated").
+                            // Compte présent mais sans connexion.
                             if providerStatuses.first(where: { $0.label == selectedProvider })?.authRequired == "credentials" {
                                 Text("\(selectedProvider) is unauthenticated")
                                     .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(T3.fg(scheme))
+                                    .foregroundStyle(FStyle.fg(scheme))
                                 Text("Sign in to use it here.")
                                     .font(.system(size: 13))
-                                    .foregroundStyle(T3.fgMuted(scheme))
+                                    .foregroundStyle(FStyle.fgMuted(scheme))
                             } else {
                             Text("\(selectedProvider) is not set up on this machine.")
                                 .font(.system(size: 13))
-                                .foregroundStyle(T3.fgMuted(scheme))
+                                .foregroundStyle(FStyle.fgMuted(scheme))
                             }
                             Button { openProviderSettings() } label: {
                                 Text("Set up \(selectedProvider)")
                                     .font(.system(size: 13, weight: .medium))
                                     .padding(.horizontal, 10)
                                     .frame(height: 28)
-                                    .background(T3.fg(scheme).opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .background(FStyle.fg(scheme).opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -704,10 +704,10 @@ struct ModelMenuPanel: View {
                         }
                         .padding(8)
                     } else if all.isEmpty {
-                        // T3 : la recherche attend encore la liste des modèles (providers pas encore lus).
+                        // La recherche attend encore la liste des modèles (providers pas encore lus).
                         Text(showFavorites && query.isEmpty ? "No favorites yet" : providerStatuses.isEmpty && !query.isEmpty ? "Searching project models..." : "No models found")
                             .font(.system(size: 14))
-                            .foregroundStyle(T3.fgMuted(scheme))
+                            .foregroundStyle(FStyle.fgMuted(scheme))
                             .frame(maxWidth: .infinity, minHeight: 64)
                     } else if showFavorites && query.isEmpty {
                         // Rail Favorites : favoris, puis « Recent » (récents partagés avec l'iPhone).
@@ -748,7 +748,7 @@ struct ModelMenuPanel: View {
                         Button { showMore.toggle() } label: {
                             Text(showMore ? "Show less" : "Show more")
                                 .font(.system(size: 14))
-                                .foregroundStyle(T3.fgMuted(scheme))
+                                .foregroundStyle(FStyle.fgMuted(scheme))
                                 .padding(.horizontal, 8)
                                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                                 .contentShape(Rectangle())
@@ -769,7 +769,7 @@ struct ModelMenuPanel: View {
     private func sectionHeader(_ t: String) -> some View {
         Text(t)
             .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(T3.fgMuted(scheme))
+            .foregroundStyle(FStyle.fgMuted(scheme))
             .padding(.horizontal, 8)
             .frame(height: 24, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
@@ -780,8 +780,8 @@ struct ModelMenuPanel: View {
         let isFavorite = favorites.contains(m.id)
         let selected = picks.count > 1 ? picks.contains(m.id) : m.id == current?.id
         // Survol tenu par la ligne : un survol ne réévalue plus tout le panneau (rail, colonnes, lignes).
-        return HoverHost { rowHovered in T3MenuItem(highlighted: selected, highlight: 0.09, radius: 4, height: 32) {
-            // T3 : ⇧-clic ajoute ou retire le modèle de la sélection multiple ("Choose models").
+        return HoverHost { rowHovered in FMenuItem(highlighted: selected, highlight: 0.09, radius: 4, height: 32) {
+            // ⇧-clic ajoute ou retire le modèle de la sélection multiple ("Choose models").
             if let multi, (NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags).contains(.shift) {
                 var list = multi.wrappedValue
                 if list.isEmpty, let c = current?.id { list = [c] }
@@ -804,31 +804,31 @@ struct ModelMenuPanel: View {
                 ProviderAccountMark(name: m.groupName, appearance: m.appearance, badgeSize: 10) {
                     ProviderLogo(provider: m.provider, size: 16)
                 }
-                Text(m.label).font(.system(size: 14)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                Text(m.label).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                     .layoutPriority(1)
                 if showsUpstream, let u = m.upstream {
-                    Text(u).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1)
+                    Text(u).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
                 }
                 if m.isNew {
                     Text("NEW")
                         .font(.system(size: 9, weight: .bold))
                         .tracking(0.4)
-                        .foregroundStyle(T3.hex(0x346BF1))
+                        .foregroundStyle(FStyle.hex(0x346BF1))
                         .padding(.horizontal, 3)
                         .padding(.vertical, 1)
-                        .background(T3.hex(0x346BF1).opacity(0.14), in: RoundedRectangle(cornerRadius: 3, style: .continuous))
+                        .background(FStyle.hex(0x346BF1).opacity(0.14), in: RoundedRectangle(cornerRadius: 3, style: .continuous))
                         .help("New model")
                         .accessibilityLabel("New model")
                 }
-                if selected { T3Icon(name: .check, size: 14, color: T3.fgMuted(scheme)) }
+                if selected { FIcon(name: .check, size: 14, color: FStyle.fgMuted(scheme)) }
                 Spacer(minLength: 4)
                 if let i = jumps[m.id] {
                     Text("⌘\(i + 1)")
                         .font(.system(size: 11))
-                        .foregroundStyle(T3.fgMuted(scheme))
+                        .foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.horizontal, 4)
                         .frame(minWidth: 20, minHeight: 18)
-                        .background(T3.fg(scheme).opacity(0.06), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .background(FStyle.fg(scheme).opacity(0.06), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                         .accessibilityLabel("Shortcut Command \(i + 1)")
                 }
                 Color.clear.frame(width: 24, height: 24)
@@ -840,7 +840,7 @@ struct ModelMenuPanel: View {
         // Étoile hors du bouton de ligne (un bouton imbriqué ne recevrait pas le clic).
         .overlay(alignment: .trailing) {
             Button { toggleFavorite(m.id) } label: {
-                T3Icon(name: .star, size: 13, color: isFavorite ? T3.hex(0xE5A50A) : T3.fgMuted(scheme).opacity(0.8), filled: isFavorite)
+                FIcon(name: .star, size: 13, color: isFavorite ? FStyle.hex(0xE5A50A) : FStyle.fgMuted(scheme).opacity(0.8), filled: isFavorite)
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             }
@@ -852,12 +852,12 @@ struct ModelMenuPanel: View {
         }
     }
 
-    /// Options T3 du provider sous l'effort (descripteurs `thinking` booléen et `agent`, AddProviderInstanceDialog) :
+    /// Options du provider sous l'effort (descripteurs `thinking` booléen et `agent`, AddProviderInstanceDialog) :
     /// Claude et Cursor ont "Thinking" On/Off, OpenCode a "Agent" Build/Plan.
     @ViewBuilder private var modelOptions: some View {
         let p = (current?.provider ?? "").lowercased()
         let thinking = p == "claude" || p.hasPrefix("cursor")
-        // T3 : la ligne "Agent" suit le descripteur `agent` du modèle (OpenCode : build, plan).
+        // La ligne "Agent" suit le descripteur `agent` du modèle (OpenCode : build, plan).
         let agents = current?.agents ?? []
         let agent = !agents.isEmpty
         let agentValue = agents.contains(opencodeAgent) ? opencodeAgent : (agents.first ?? "build")
@@ -877,11 +877,11 @@ struct ModelMenuPanel: View {
                     .frame(height: 34)
                 }
                 if agent {
-                    // T3 QE : ligne libellé/valeur qui ouvre les choix (Build, Plan).
+                    // QE : ligne libellé/valeur qui ouvre les choix (Build, Plan).
                     Button { showAgentChoices.toggle() } label: {
                         HStack(spacing: 6) {
                             optionLabel("Agent", agentValue.capitalized)
-                            T3Icon(name: showAgentChoices ? .chevronDown : .chevronRight, size: 12, color: T3.fgMuted(scheme))
+                            FIcon(name: showAgentChoices ? .chevronDown : .chevronRight, size: 12, color: FStyle.fgMuted(scheme))
                         }
                         .padding(.horizontal, 8)
                         .frame(height: 34)
@@ -891,14 +891,14 @@ struct ModelMenuPanel: View {
                     .accessibilityLabel("Agent, \(agentValue.capitalized)")
                     if showAgentChoices {
                         ForEach(agents.map { ($0, $0.capitalized) }, id: \.0) { id, title in
-                            T3MenuItem(highlighted: false, highlight: 0.09, radius: 4, height: 32) {
+                            FMenuItem(highlighted: false, highlight: 0.09, radius: 4, height: 32) {
                                 opencodeAgent = id
                                 showAgentChoices = false
                             } label: { _ in
                                 HStack {
-                                    Text(title).font(.system(size: 14)).foregroundStyle(T3.fg(scheme))
+                                    Text(title).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme))
                                     Spacer()
-                                    if agentValue == id { T3Icon(name: .check, size: 14, color: T3.fg(scheme)) }
+                                    if agentValue == id { FIcon(name: .check, size: 14, color: FStyle.fg(scheme)) }
                                 }
                                 .padding(.horizontal, 8)
                             }
@@ -917,10 +917,10 @@ struct ModelMenuPanel: View {
     /// Libellé et valeur sur une seule ligne (la valeur, si présente, alignée à droite avant le contrôle).
     private func optionLabel(_ label: String, _ value: String?) -> some View {
         HStack(spacing: 6) {
-            Text(label).font(.system(size: 14)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+            Text(label).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
             Spacer(minLength: 4)
             if let value {
-                Text(value).font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1)
+                Text(value).font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -930,9 +930,9 @@ struct ModelMenuPanel: View {
     private var reasoningColumn: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Reasoning").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
+                Text("Reasoning").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
                 Spacer()
-                Text(current?.shortLabel ?? "").font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                Text(current?.shortLabel ?? "").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
             }
             .padding(.top, 4.5)
             .frame(height: 33, alignment: .top)
@@ -942,13 +942,13 @@ struct ModelMenuPanel: View {
 
             VStack(spacing: 2) {
                 ForEach(current?.effortChoices ?? ReasoningEffort.allCases) { e in
-                    T3MenuItem(highlighted: false, highlight: 0.09, radius: 4, height: 32) {
+                    FMenuItem(highlighted: false, highlight: 0.09, radius: 4, height: 32) {
                         effort = e.rawValue
                     } label: { _ in
                         HStack {
-                            Text(e.title).font(.system(size: 14)).foregroundStyle(T3.fg(scheme))
+                            Text(e.title).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme))
                             Spacer()
-                            if e == effortValue { T3Icon(name: .check, size: 14, color: T3.fg(scheme)) }
+                            if e == effortValue { FIcon(name: .check, size: 14, color: FStyle.fg(scheme)) }
                         }
                         .padding(.horizontal, 8)
                     }
@@ -966,18 +966,18 @@ struct ModelMenuPanel: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            // T3 `iD` : pas de descripteur fastMode / serviceTier pour ce modèle, pas de segment de vitesse.
+            // `iD` : pas de descripteur fastMode / serviceTier pour ce modèle, pas de segment de vitesse.
             if current?.supportsFast == true {
-                T3Segmented {
-                    T3Segment(title: "Standard", selected: !fast, position: .first) { fast = false }
-                    T3Segment(icon: .zap, title: "Fast", selected: fast, position: .last) { fast = true }
+                FSegmented {
+                    FSegment(title: "Standard", selected: !fast, position: .first) { fast = false }
+                    FSegment(icon: .zap, title: "Fast", selected: fast, position: .last) { fast = true }
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Fast Mode")
             }
             if let ultracode {
-                T3Segmented {
-                    T3Segment(icon: .ultracode, title: "Ultracode", selected: ultracode.wrappedValue, position: .only) {
+                FSegmented {
+                    FSegment(icon: .ultracode, title: "Ultracode", selected: ultracode.wrappedValue, position: .only) {
                         ultracode.wrappedValue.toggle()
                     }
                 }
@@ -986,13 +986,13 @@ struct ModelMenuPanel: View {
             if let permission {
                 Button { showPermissions.toggle() } label: {
                     HStack(spacing: 6) {
-                        T3Icon(name: permission.wrappedValue.t3Icon, size: 14, color: T3.fgMuted(scheme))
-                        Text(permission.wrappedValue.title).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
-                        T3Icon(name: .chevronUp, size: 12, color: T3.fgMuted(scheme))
+                        FIcon(name: permission.wrappedValue.fIcon, size: 14, color: FStyle.fgMuted(scheme))
+                        Text(permission.wrappedValue.title).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                        FIcon(name: .chevronUp, size: 12, color: FStyle.fgMuted(scheme))
                     }
                     .padding(.horizontal, 8)
                     .frame(height: 28)
-                    .background(showPermissions ? T3.fg(scheme).opacity(0.06) : .clear)
+                    .background(showPermissions ? FStyle.fg(scheme).opacity(0.06) : .clear)
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .contentShape(Rectangle())
                 }
@@ -1013,8 +1013,8 @@ struct ModelMenuPanel: View {
     }
 }
 
-/// Ligne de menu T3 : surlignage au survol (blanc 6 à 9 %), coins de 4.
-struct T3MenuItem<Label: View>: View {
+/// Ligne de menu : surlignage au survol (blanc 6 à 9 %), coins de 4.
+struct FMenuItem<Label: View>: View {
     @Environment(\.colorScheme) private var scheme
     var highlighted = false
     var highlight: Double = 0.08
@@ -1028,7 +1028,7 @@ struct T3MenuItem<Label: View>: View {
         Button(action: action) {
             label(hover)
                 .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
-                .background(highlighted || hover ? T3.fg(scheme).opacity(highlight) : .clear)
+                .background(highlighted || hover ? FStyle.fg(scheme).opacity(highlight) : .clear)
                 .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
                 .contentShape(Rectangle())
         }
@@ -1047,39 +1047,39 @@ struct HoverHost<Content: View>: View {
     }
 }
 
-/// Groupe segmenté T3 : fond blanc 4,4 %, rayon 8, marge 2.
-struct T3Segmented<Content: View>: View {
+/// Groupe segmenté : fond blanc 4,4 %, rayon 8, marge 2.
+struct FSegmented<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
     @ViewBuilder let content: () -> Content
     var body: some View {
         HStack(spacing: 0) { content() }
             .padding(2)
-            .background(T3.fg(scheme).opacity(0.044))
+            .background(FStyle.fg(scheme).opacity(0.044))
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
-enum T3SegmentPosition { case first, middle, last, only }
+enum FSegmentPosition { case first, middle, last, only }
 
-struct T3Segment: View {
+struct FSegment: View {
     @Environment(\.colorScheme) private var scheme
-    var icon: T3IconName?
+    var icon: FIconName?
     var title: String?
     var iconSize: CGFloat = 12
     var width: CGFloat?
     let selected: Bool
-    var position: T3SegmentPosition = .middle
+    var position: FSegmentPosition = .middle
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                if let icon { T3Icon(name: icon, size: iconSize, color: selected ? T3.fg(scheme) : T3.fgMuted(scheme)) }
-                if let title { Text(title).font(.system(size: 12)).foregroundStyle(selected ? T3.fg(scheme) : T3.fgMuted(scheme)) }
+                if let icon { FIcon(name: icon, size: iconSize, color: selected ? FStyle.fg(scheme) : FStyle.fgMuted(scheme)) }
+                if let title { Text(title).font(.system(size: 12)).foregroundStyle(selected ? FStyle.fg(scheme) : FStyle.fgMuted(scheme)) }
             }
             .padding(.horizontal, width == nil ? 8 : 0)
             .frame(width: width, height: 24)
-            .background(selected ? T3.fg(scheme).opacity(0.0792) : .clear)
+            .background(selected ? FStyle.fg(scheme).opacity(0.0792) : .clear)
             .clipShape(UnevenRoundedRectangle(
                 topLeadingRadius: position == .first || position == .only ? 6 : 0,
                 bottomLeadingRadius: position == .first || position == .only ? 6 : 0,
@@ -1092,7 +1092,7 @@ struct T3Segment: View {
     }
 }
 
-/// Libellé T3 du bouton modèle : logo du provider, "Opus 5.5" (80 %) puis "Medium" (gris), sans chevron.
+/// Libellé du bouton modèle : logo du provider, "Opus 5.5" (80 %) puis "Medium" (gris), sans chevron.
 struct ModelPickerLabel: View {
     @Environment(\.colorScheme) private var scheme
     let provider: String
@@ -1111,7 +1111,7 @@ struct ModelPickerLabel: View {
 
     var body: some View {
         HStack(spacing: style == .icon ? 4 : 6) {
-            // T3 : logo du fournisseur + petit badge arrondi aux initiales du compte, dans sa couleur.
+            // Logo du fournisseur + petit badge arrondi aux initiales du compte, dans sa couleur.
             ProviderAccountMark(name: account.isEmpty ? provider : account, appearance: appearance, badgeSize: 10) {
                 ProviderLogo(provider: provider, size: 16)
             }
@@ -1120,28 +1120,28 @@ struct ModelPickerLabel: View {
             }
             if style != .icon {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(name).font(.system(size: 13.5, weight: .medium)).foregroundStyle(T3.controlFg(scheme))
+                    Text(name).font(.system(size: 13.5, weight: .medium)).foregroundStyle(FStyle.controlFg(scheme))
                     // Effort en libellé secondaire discret, l'éclair seulement en Fast.
                     if !effort.isEmpty && style == .full {
                         if effortDisplay == "bars" { ModelEffortBars(effort: effortLevel) } else {
-                            Text(effort).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme).opacity(0.85))
+                            Text(effort).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.85))
                         }
                     }
-                    if fast { T3Icon(name: .zap, size: 11, color: T3.fgMuted(scheme)) }
+                    if fast { FIcon(name: .zap, size: 11, color: FStyle.fgMuted(scheme)) }
                 }
                 .lineLimit(1)
             }
             Image(systemName: "chevron.down")
                 .font(.system(size: 8.5, weight: .semibold))
-                .foregroundStyle(T3.fgMuted(scheme).opacity(hover || active ? 1 : 0.6))
+                .foregroundStyle(FStyle.fgMuted(scheme).opacity(hover || active ? 1 : 0.6))
         }
         .padding(.leading, 7)
         .padding(.trailing, 8)
         .frame(height: 28)
         .background {
             if hover || active {
-                Color.clear.fondationGlass(Capsule(style: .continuous), fallback: T3.fg(scheme).opacity(0.06),
-                                           border: T3.fg(scheme).opacity(0.08))
+                Color.clear.fondationGlass(Capsule(style: .continuous), fallback: FStyle.fg(scheme).opacity(0.06),
+                                           border: FStyle.fg(scheme).opacity(0.08))
             }
         }
         .clipShape(Capsule(style: .continuous))
@@ -1150,7 +1150,7 @@ struct ModelPickerLabel: View {
     }
 }
 
-/// Logo du provider tel que T3 l'affiche (Claude : étoile orange #D97757, Codex : logo OpenAI), marques
+/// Logo du provider tel que l'affiche (Claude : étoile orange #D97757, Codex : logo OpenAI), marques
 /// officielles des agents ACP (OpenCode, Gemini, Kiro, Pi), pastille d'initiales sinon. `provider` :
 /// nom du groupe, id d'instance ou driver ; une instance renommée retrouve sa marque par le démon.
 struct ProviderLogo: View {
@@ -1161,13 +1161,13 @@ struct ProviderLogo: View {
         let p = provider.lowercased()
         switch ProviderBrand.resolve(provider) ?? (p.contains("gpt") ? .codex : nil) {
         case .claude?:
-            T3Icon(name: .claude, size: size)
+            FIcon(name: .claude, size: size)
         case .codex?:
-            T3Icon(name: .openai, size: size, color: T3.fg(scheme))
+            FIcon(name: .openai, size: size, color: FStyle.fg(scheme))
         case .antigravity?:
             Image("AntigravityMark").resizable().interpolation(.high).scaledToFit().frame(width: size, height: size)
         case let b? where b.hasVectorMark:
-            ProviderBrandMark(brand: b, size: size, tint: T3.fg(scheme))
+            ProviderBrandMark(brand: b, size: size, tint: FStyle.fg(scheme))
         default:
             ProviderInitialsMark(label: provider, size: size)
         }
@@ -1176,7 +1176,7 @@ struct ProviderLogo: View {
 
 // MARK: - 2. Permissions
 
-/// Modes d'accès T3. Les rawValue correspondent aux chaînes déjà utilisées par le composer
+/// Modes d'accès. Les rawValue correspondent aux chaînes déjà utilisées par le composer
 /// ("supervised", "auto_accept_edits", "auto", "full_access").
 enum PermissionMode: String, CaseIterable, Identifiable, Codable, Sendable {
     case supervised
@@ -1204,8 +1204,8 @@ enum PermissionMode: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
-    /// Icône lucide de T3 (lock, pencil-line, shield-check, shield-off).
-    var t3Icon: T3IconName {
+    /// Icône lucide (lock, pencil-line, shield-check, shield-off).
+    var fIcon: FIconName {
         switch self {
         case .supervised: .lock
         case .autoEdits: .pencilLine
@@ -1224,7 +1224,7 @@ enum PermissionMode: String, CaseIterable, Identifiable, Codable, Sendable {
     }
 }
 
-/// Panneau "Permissions" de T3 : quatre icônes segmentées, puis titre et description du mode choisi.
+/// Panneau "Permissions" : quatre icônes segmentées, puis titre et description du mode choisi.
 struct PermissionsPanel: View {
     @Environment(\.colorScheme) private var scheme
     @Binding var mode: PermissionMode
@@ -1237,14 +1237,14 @@ struct PermissionsPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Permissions")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(T3.fgMuted(scheme))
+                .foregroundStyle(FStyle.fgMuted(scheme))
                 .frame(height: 16)
                 .padding(.bottom, 6)
-            T3Segmented {
+            FSegmented {
                 ForEach(Array(PermissionMode.allCases.enumerated()), id: \.element) { i, p in
-                    // Politique gérée (T3 managedRuntimeModeDenial) : un mode au-dessus du plafond reste visible, inactif.
+                    // Politique gérée : un mode au-dessus du plafond reste visible, inactif.
                     let denied = policy.runtimeDenial(p.rawValue) != nil
-                    T3Segment(icon: p.t3Icon, iconSize: 14, width: 67, selected: p == mode,
+                    FSegment(icon: p.fIcon, iconSize: 14, width: 67, selected: p == mode,
                               position: i == 0 ? .first : (i == 3 ? .last : .middle)) {
                         guard !denied else { return }
                         mode = p
@@ -1259,12 +1259,12 @@ struct PermissionsPanel: View {
             .padding(.bottom, 6)
             Text(shown.title)
                 .font(.system(size: 14))
-                .foregroundStyle(T3.fg(scheme))
+                .foregroundStyle(FStyle.fg(scheme))
                 .frame(height: 20)
             Text(policy.runtimeDenial(shown.rawValue) ?? shown.detail)
                 .font(.system(size: 12))
                 .lineSpacing(0)
-                .foregroundStyle(T3.fgMuted(scheme))
+                .foregroundStyle(FStyle.fgMuted(scheme))
                 .frame(width: 272, height: 32, alignment: .topLeading)
                 .padding(.top, 2)
             if let org = policy.organization, policy.ceilingMessage != nil {
@@ -1277,7 +1277,7 @@ struct PermissionsPanel: View {
         .padding(4)
         .frame(width: 296, alignment: .leading)
         .padding(1)
-        .t3PopoverChrome()
+        .fPopoverChrome()
     }
 }
 
@@ -1291,13 +1291,13 @@ struct PermissionsMenuButton: View {
 
     @ViewBuilder private var advancedBody: some View {
         Button { open.toggle() } label: {
-            ComposerFooterLabel(icon: mode.t3Icon, text: mode.title, active: open)
+            ComposerFooterLabel(icon: mode.fIcon, text: mode.title, active: open)
         }
         .buttonStyle(.plain)
         .fixedSize()
         .accessibilityLabel("Permissions: \(mode.title)")
         .e2eMarker("fd.composer.mode", value: mode.rawValue)
-        .t3Popover(isPresented: $open, id: "permissions", placement: .aboveTrailing) {
+        .fPopover(isPresented: $open, id: "permissions", placement: .aboveTrailing) {
             PermissionsPanel(mode: $mode) { open = false }
         }
     }
@@ -1309,7 +1309,7 @@ struct PermissionsMenuButton: View {
 struct WorkspaceMenuButton: View {
     @Environment(\.colorScheme) private var scheme
     @Binding var useWorktree: Bool
-    /// T3 : worktree du dernier thread du projet, proposé dans le menu (⌘⇧L le choisit aussi).
+    /// Worktree du dernier thread du projet, proposé dans le menu (⌘⇧L le choisit aussi).
     var previous: PreviousWorktreeCandidate? = nil
     @State private var open = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "workspace"
     @State private var choice = PreviousWorktreeChoice.shared
@@ -1326,17 +1326,17 @@ struct WorkspaceMenuButton: View {
         .buttonStyle(.plain)
         .fixedSize()
         .accessibilityLabel("Workspace: \(title)")
-        .t3Popover(isPresented: $open, id: "workspace", placement: .belowLeading) {
+        .fPopover(isPresented: $open, id: "workspace", placement: .belowLeading) {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Workspace")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(T3.fgMuted(scheme))
+                    .foregroundStyle(FStyle.fgMuted(scheme))
                     .padding(.horizontal, 8)
                     .frame(height: 28)
                 workspaceRow(.folder, "Current checkout", selected: !useWorktree && choice.picked == nil) { useWorktree = false; choice.picked = nil }
                 workspaceRow(.folderGit, "New worktree", selected: useWorktree && choice.picked == nil) { useWorktree = true; choice.picked = nil }
                 if let p = previous {
-                    // T3 BranchToolbar.logic : « Previous worktree (branche) », le dossier en bulle.
+                    // BranchToolbar.logic : « Previous worktree (branche) », le dossier en bulle.
                     workspaceRow(.folderGit, p.branch.isEmpty ? "Previous worktree" : "Previous worktree (\(p.branch))", selected: choice.picked == p) { useWorktree = false; choice.picked = p }
                         .help(p.label)
                 }
@@ -1344,18 +1344,18 @@ struct WorkspaceMenuButton: View {
             .padding(4)
             .fixedSize()
             .padding(1)
-            .t3PopoverChrome()
+            .fPopoverChrome()
         }
     }
 
-    private func workspaceRow(_ icon: T3IconName, _ text: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        T3MenuItem(highlighted: selected, highlight: 0.08, radius: 4, height: 29) {
+    private func workspaceRow(_ icon: FIconName, _ text: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        FMenuItem(highlighted: selected, highlight: 0.08, radius: 4, height: 29) {
             action()
             open = false
         } label: { _ in
             HStack(spacing: 6) {
-                T3Icon(name: icon, size: 12, color: T3.fgMuted(scheme))
-                Text(text).font(.system(size: 14)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                FIcon(name: icon, size: 12, color: FStyle.fgMuted(scheme))
+                Text(text).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
             }
             .padding(.horizontal, 8)
         }
@@ -1380,7 +1380,7 @@ struct BranchPickerPopover: View {
         .buttonStyle(.plain)
         .fixedSize()
         .accessibilityLabel("Branch: \(current)")
-        .t3Popover(isPresented: $open, id: "branch", placement: .aboveTrailing) {
+        .fPopover(isPresented: $open, id: "branch", placement: .aboveTrailing) {
             BranchPickerList(branches: branches, current: current, onSwitch: { b in
                 onSwitch(b); open = false
             }, onCreate: { b in
@@ -1390,7 +1390,7 @@ struct BranchPickerPopover: View {
     }
 }
 
-/// Contenu du popover de branches T3 (320 de large) : "Search refs...", liste avec "current", création.
+/// Contenu du popover de branches (320 de large) : "Search refs...", liste avec "current", création.
 struct BranchPickerList: View {
     @Environment(\.colorScheme) private var scheme
     let branches: [String]
@@ -1405,7 +1405,7 @@ struct BranchPickerList: View {
 
     private var filtered: [String] {
         let list = trimmed.isEmpty ? branches : branches.filter { $0.localizedCaseInsensitiveContains(trimmed) }
-        // Branche courante en tête, comme T3.
+        // Branche courante en tête.
         return list.sorted { a, b in
             if a == current { return true }
             if b == current { return false }
@@ -1420,18 +1420,18 @@ struct BranchPickerList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
-                T3Icon(name: .search, size: 16, color: T3.fgMuted(scheme).opacity(0.55))
-                TextField("", text: $query, prompt: Text("Search refs...").foregroundColor(T3.fgMuted(scheme)))
+                FIcon(name: .search, size: 16, color: FStyle.fgMuted(scheme).opacity(0.55))
+                TextField("", text: $query, prompt: Text("Search refs...").foregroundColor(FStyle.fgMuted(scheme)))
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
-                    .foregroundStyle(T3.fg(scheme))
+                    .foregroundStyle(FStyle.fg(scheme))
                     .focused($focused)
                     .onSubmit(submit)
             }
             .frame(height: 26)
             .padding(.bottom, 6)
             .overlay(alignment: .bottom) {
-                Rectangle().fill(focused ? T3.hex(0x346BF1) : T3.fg(scheme).opacity(0.056)).frame(height: 1)
+                Rectangle().fill(focused ? FStyle.hex(0x346BF1) : FStyle.fg(scheme).opacity(0.056)).frame(height: 1)
             }
             .padding(.horizontal, 12)
             .padding(.top, 9)
@@ -1439,26 +1439,26 @@ struct BranchPickerList: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(filtered, id: \.self) { b in
-                        T3MenuItem(highlighted: b == current, highlight: 0.06, radius: 4, height: 28) {
+                        FMenuItem(highlighted: b == current, highlight: 0.06, radius: 4, height: 28) {
                             if b != current { onSwitch(b) }
                         } label: { _ in
                             HStack {
-                                Text(b).font(.system(size: 14)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                                Text(b).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                                 Spacer(minLength: 6)
                                 if b == current {
-                                    Text("current").font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme).opacity(0.7))
+                                    Text("current").font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.7))
                                 }
                             }
                             .padding(.horizontal, 8)
                         }
                     }
                     if canCreate {
-                        T3MenuItem(highlighted: filtered.isEmpty, highlight: 0.06, radius: 4, height: 28) {
+                        FMenuItem(highlighted: filtered.isEmpty, highlight: 0.06, radius: 4, height: 28) {
                             onCreate(trimmed)
                         } label: { _ in
                             HStack(spacing: 6) {
-                                T3Icon(name: .plus, size: 12, color: T3.fgMuted(scheme))
-                                Text("Create branch \"\(trimmed)\"").font(.system(size: 14)).foregroundStyle(T3.fg(scheme))
+                                FIcon(name: .plus, size: 12, color: FStyle.fgMuted(scheme))
+                                Text("Create branch \"\(trimmed)\"").font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme))
                             }
                             .padding(.horizontal, 8)
                         }
@@ -1466,7 +1466,7 @@ struct BranchPickerList: View {
                     if filtered.isEmpty && !canCreate {
                         Text("No refs found")
                             .font(.system(size: 14))
-                            .foregroundStyle(T3.fgMuted(scheme))
+                            .foregroundStyle(FStyle.fgMuted(scheme))
                             .padding(8)
                     }
                 }
@@ -1480,7 +1480,7 @@ struct BranchPickerList: View {
         }
         .frame(width: 318, alignment: .leading)
         .padding(1)
-        .t3PopoverChrome()
+        .fPopoverChrome()
         .onAppear { focused = true }
     }
 
@@ -1497,8 +1497,8 @@ struct BranchPickerList: View {
 
 // MARK: - 5. Git
 
-/// Bouton scindé T3 : "Commit" + chevron "Git action options" (Commit, Push, Publish repository...).
-/// `hasRemote` : si vrai, propose "Push" ; sinon "Publish repository..." (cas T3 observé).
+/// Bouton scindé : "Commit" + chevron "Git action options" (Commit, Push, Publish repository...).
+/// `hasRemote` : si vrai, propose "Push" ; sinon "Publish repository..." (cas observé).
 struct GitActionsMenu: View {
     @Environment(\.colorScheme) private var scheme
     let onCommit: () -> Void
@@ -1511,25 +1511,25 @@ struct GitActionsMenu: View {
 
     var body: some View {
         Button { open.toggle() } label: {
-            T3Icon(name: .chevronDown, size: 16, color: T3.fgMuted(scheme))
+            FIcon(name: .chevronDown, size: 16, color: FStyle.fgMuted(scheme))
                 .frame(width: 32, height: 32)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(T3RowButtonStyle())
+        .buttonStyle(FRowButtonStyle())
         .accessibilityLabel("Git action options")
         .help("Git action options")
-        .t3Popover(isPresented: $open, id: "gitActions", placement: .belowTrailing) {
-            T3MenuList(width: 262) {
-                T3MenuListRow(title: "Commit", enabled: enabled) {
-                    T3Icon(name: .gitCommit, size: 16, color: T3.fgMuted(scheme))
+        .fPopover(isPresented: $open, id: "gitActions", placement: .belowTrailing) {
+            FMenuList(width: 262) {
+                FMenuListRow(title: "Commit", enabled: enabled) {
+                    FIcon(name: .gitCommit, size: 16, color: FStyle.fgMuted(scheme))
                 } action: { open = false; onCommit() }
                 if hasRemote {
-                    T3MenuListRow(title: "Push") {
-                        T3Icon(name: .cloudUpload, size: 16, color: T3.fgMuted(scheme))
+                    FMenuListRow(title: "Push") {
+                        FIcon(name: .cloudUpload, size: 16, color: FStyle.fgMuted(scheme))
                     } action: { open = false; onPush() }
                 }
-                T3MenuListRow(title: "Publish repository...") {
-                    T3Icon(name: .cloudUpload, size: 16, color: T3.fgMuted(scheme))
+                FMenuListRow(title: "Publish repository...") {
+                    FIcon(name: .cloudUpload, size: 16, color: FStyle.fgMuted(scheme))
                 } action: { open = false; onPublish() }
             }
         }
@@ -1551,9 +1551,9 @@ struct CommitSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Commit changes")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(T3.textStrong(scheme))
+                .foregroundStyle(FStyle.textStrong(scheme))
             if let changeSummary {
-                Text(changeSummary).font(T3.small).foregroundStyle(T3.textMuted(scheme))
+                Text(changeSummary).font(FStyle.small).foregroundStyle(FStyle.textMuted(scheme))
             }
             ScriptSheetField(label: "Message") {
                 TextEditor(text: $message)
@@ -1561,8 +1561,8 @@ struct CommitSheet: View {
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 110)
                     .padding(6)
-                    .background(T3.composerBg(scheme))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(T3.composerBorder(scheme), lineWidth: 1))
+                    .background(FStyle.composerBg(scheme))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
             }
             HStack {
                 Spacer()
@@ -1581,11 +1581,11 @@ struct CommitSheet: View {
         }
         .padding(20)
         .frame(width: 460)
-        .background(T3.cardBg(scheme))
+        .background(FStyle.cardBg(scheme))
     }
 }
 
-// MARK: - 6. Scripts de projet (dialogue T3 "Add Action")
+// MARK: - 6. Scripts de projet (dialogue "Add Action")
 
 struct ProjectScript: Codable, Identifiable, Hashable, Sendable {
     var id: UUID = UUID()
@@ -1647,7 +1647,7 @@ final class ProjectScriptStore {
     }
 }
 
-/// Champ étiqueté des feuilles T3.
+/// Champ étiqueté des feuilles.
 struct ScriptSheetField<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
     let label: String
@@ -1657,8 +1657,8 @@ struct ScriptSheetField<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 4) {
-                Text(label).font(.system(size: 12.5, weight: .medium)).foregroundStyle(T3.text(scheme))
-                if let hint { Text(hint).font(.system(size: 12)).foregroundStyle(T3.textDim(scheme)) }
+                Text(label).font(.system(size: 12.5, weight: .medium)).foregroundStyle(FStyle.text(scheme))
+                if let hint { Text(hint).font(.system(size: 12)).foregroundStyle(FStyle.textDim(scheme)) }
             }
             content()
         }
@@ -1677,19 +1677,19 @@ struct KeybindingRecorderField: View {
             Button { recording ? stop() : start() } label: {
                 Text(recording ? "Press shortcut…" : (keybinding ?? "Record shortcut"))
                     .font(.system(size: 13, design: keybinding == nil || recording ? .default : .monospaced))
-                    .foregroundStyle(recording ? T3.working : (keybinding == nil ? T3.textDim(scheme) : T3.text(scheme)))
+                    .foregroundStyle(recording ? FStyle.working : (keybinding == nil ? FStyle.textDim(scheme) : FStyle.text(scheme)))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8)
                     .frame(height: 28)
-                    .background(T3.composerBg(scheme))
+                    .background(FStyle.composerBg(scheme))
                     .overlay(RoundedRectangle(cornerRadius: 6)
-                        .stroke(recording ? T3.working : T3.composerBorder(scheme), lineWidth: 1))
+                        .stroke(recording ? FStyle.working : FStyle.composerBorder(scheme), lineWidth: 1))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if keybinding != nil && !recording {
                 Button { keybinding = nil } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(T3.textDim(scheme))
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(FStyle.textDim(scheme))
                 }
                 .buttonStyle(.plain)
                 .help("Clear shortcut")
@@ -1743,7 +1743,7 @@ struct KeybindingRecorderField: View {
     }
 }
 
-/// Dialogue T3 "Add Action" : Name, Keybinding, Command, Preview URL, exécution auto sur worktree.
+/// Dialogue "Add Action" : Name, Keybinding, Command, Preview URL, exécution auto sur worktree.
 struct AddProjectScriptSheet: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
@@ -1766,7 +1766,7 @@ struct AddProjectScriptSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(initial == nil ? "Add Action" : "Edit Action")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(T3.textStrong(scheme))
+                .foregroundStyle(FStyle.textStrong(scheme))
 
             ScriptSheetField(label: "Name") {
                 TextField("Dev server", text: $name)
@@ -1782,8 +1782,8 @@ struct AddProjectScriptSheet: View {
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 90)
                     .padding(4)
-                    .background(T3.composerBg(scheme))
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(T3.composerBorder(scheme), lineWidth: 1))
+                    .background(FStyle.composerBg(scheme))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
             }
             ScriptSheetField(label: "Preview URL", hint: "(optional)") {
                 TextField("http://localhost:3000", text: $previewURL)
@@ -1793,7 +1793,7 @@ struct AddProjectScriptSheet: View {
             Toggle("Run automatically on worktree creation", isOn: $runOnWorktreeCreate)
                 .toggleStyle(.checkbox)
                 .font(.system(size: 13))
-                .foregroundStyle(T3.text(scheme))
+                .foregroundStyle(FStyle.text(scheme))
 
             HStack {
                 Spacer()
@@ -1817,7 +1817,7 @@ struct AddProjectScriptSheet: View {
         }
         .padding(20)
         .frame(width: 460)
-        .background(T3.cardBg(scheme))
+        .background(FStyle.cardBg(scheme))
         .onAppear {
             guard !didLoad else { return }
             didLoad = true
@@ -1837,18 +1837,18 @@ private struct ScriptInputChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
             .font(.system(size: 13))
-            .foregroundStyle(T3.text(scheme))
+            .foregroundStyle(FStyle.text(scheme))
             .padding(.horizontal, 8)
             .frame(height: 28)
-            .background(T3.composerBg(scheme))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(T3.composerBorder(scheme), lineWidth: 1))
+            .background(FStyle.composerBg(scheme))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
     }
 }
 
 // MARK: - 7. Dictée
 
 /// Réglages de dictée du Mac : clés partagées FondationSpeech (`dictation.*`), avec repli sur les
-/// préférences existantes de la page Voice (`pref.voice.*`, aussi écrites par le miroir des réglages T3).
+/// préférences existantes de la page Voice (`pref.voice.*`, aussi écrites par le miroir des réglages).
 enum MacDictation {
     static func settings(projectId: String? = nil) -> DictationSettings {
         let d = UserDefaults.standard
@@ -1902,7 +1902,7 @@ final class DictationController {
         }
     }
     private(set) var errorMessage: String?
-    /// Code d'erreur T3 (`microphone-blocked`, `start-failed`, `transcription-failed`, `no-speech`).
+    /// Code d'erreur (`microphone-blocked`, `start-failed`, `transcription-failed`, `no-speech`).
     private(set) var errorCode: String?
     /// Démon local (moteur Whisper et clés du coffre). Renseigné par le composer.
     @ObservationIgnored var baseURL: URL?
@@ -1919,7 +1919,7 @@ final class DictationController {
         }
     }
 
-    /// Libellés courts du pill d'erreur T3.
+    /// Libellés courts du pill d'erreur.
     static func shortLabel(_ code: String?) -> String {
         switch code {
         case "microphone-blocked": "Mic blocked"
@@ -1959,7 +1959,7 @@ final class DictationController {
         if isRecording { stop() } else if !isBusy { start(onText: onText) }
     }
 
-    /// T3 "Esc discards" : arrête la dictée sans garder le texte dicté (`onDiscard` remet le composer).
+    /// "Esc discards" : arrête la dictée sans garder le texte dicté (`onDiscard` remet le composer).
     @ObservationIgnored var onDiscard: (() -> Void)?
     @ObservationIgnored private var escMonitor: Any?
 
@@ -2014,7 +2014,7 @@ final class DictationController {
         }
         watcher?.cancel()
         watcher = Task { @MainActor [weak self] in
-            // Erreur de session (permission, moteur) : pill T3.
+            // Erreur de session (permission, moteur) : pill.
             while let self, !Task.isCancelled {
                 if let e = self.session.error {
                     self.errorCode = e.rawValue
@@ -2053,7 +2053,7 @@ private struct RailItemButton<Icon: View>: View {
                 .frame(width: 32, height: 32)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(T3.fg(scheme).opacity(selected ? 0.09 : hover ? 0.05 : 0))
+                        .fill(FStyle.fg(scheme).opacity(selected ? 0.09 : hover ? 0.05 : 0))
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
@@ -2066,7 +2066,7 @@ private struct RailItemButton<Icon: View>: View {
         .overlay(alignment: .trailing) {
             if selected {
                 UnevenRoundedRectangle(topLeadingRadius: 1.5, bottomLeadingRadius: 1.5, style: .continuous)
-                    .fill(T3.hex(0x346BF1)).frame(width: 2.5, height: 18)
+                    .fill(FStyle.hex(0x346BF1)).frame(width: 2.5, height: 18)
             }
         }
         .animation(.easeOut(duration: 0.12), value: hover)

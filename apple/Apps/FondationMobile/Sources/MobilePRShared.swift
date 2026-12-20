@@ -2,24 +2,24 @@ import SwiftUI
 import FondationKit
 import AVKit
 
-// [ios-pr] Briques communes des écrans PR de T3 iOS (pullRequestStatus.ts, PullRequestPresentation.tsx,
+// [ios-pr] Briques communes des écrans PR iOS (pullRequestStatus.ts, PullRequestPresentation.tsx,
 // PullRequestControls.tsx PullRequestCardRow / CardGroup).
 
 enum MobilePR {
-    static var violet: Color { T3M.adaptive(light: 0x7F22FE, dark: 0xA684FF) } // adaptive-violet-600-400
-    static var emerald: Color { T3M.adaptive(light: 0x009966, dark: 0x00D492) } // adaptive-emerald-600-400
-    static var subtle: Color { T3M.overlay.opacity(0.06) }
-    static var subtleStrong: Color { T3M.overlay.opacity(0.1) }
-    static let selected = T3.hex(0x346BF1, 0.18)
+    static var violet: Color { MStyle.adaptive(light: 0x7F22FE, dark: 0xA684FF) } // adaptive-violet-600-400
+    static var emerald: Color { MStyle.adaptive(light: 0x009966, dark: 0x00D492) } // adaptive-emerald-600-400
+    static var subtle: Color { MStyle.overlay.opacity(0.06) }
+    static var subtleStrong: Color { MStyle.overlay.opacity(0.1) }
+    static let selected = FStyle.hex(0x346BF1, 0.18)
 
     struct Status { let label: String; let icon: String; let tint: Color; let custom: Bool }
 
     /// `pullRequestStatus` : Open / Merged / Closed / Draft.
     static func status(state: String, isDraft: Bool) -> Status {
-        if isDraft && state == "open" { return Status(label: "Draft", icon: "draft", tint: T3M.muted, custom: true) }
+        if isDraft && state == "open" { return Status(label: "Draft", icon: "draft", tint: MStyle.muted, custom: true) }
         switch state {
         case "merged": return Status(label: "Merged", icon: "arrow.triangle.merge", tint: violet, custom: false)
-        case "closed": return Status(label: "Closed", icon: "closed", tint: T3M.danger, custom: true)
+        case "closed": return Status(label: "Closed", icon: "closed", tint: MStyle.danger, custom: true)
         default: return Status(label: "Open", icon: "arrow.triangle.pull", tint: emerald, custom: false)
         }
     }
@@ -28,19 +28,19 @@ enum MobilePR {
     static func checks(_ state: String?) -> (icon: String, tint: Color, label: String, spoken: String)? {
         switch state {
         case "passing": ("checkmark.circle", emerald, "Checks passing", "checks passing")
-        case "failing": ("exclamationmark.circle", T3M.danger, "Checks failing", "checks failing")
-        case "pending": ("clock", T3M.warning, "Checks pending", "checks pending")
+        case "failing": ("exclamationmark.circle", MStyle.danger, "Checks failing", "checks failing")
+        case "pending": ("clock", MStyle.warning, "Checks pending", "checks pending")
         default: nil
         }
     }
 
     /// `pullRequestListReviewStatus`.
     static func review(decision: String?, requested: Bool) -> (icon: String, tint: Color, label: String)? {
-        if requested { return ("eye", T3M.warning, "Review requested") }
+        if requested { return ("eye", MStyle.warning, "Review requested") }
         switch decision {
         case "approved": return ("checkmark", emerald, "Approved")
-        case "changes-requested": return ("plusminus", T3M.danger, "Changes requested")
-        case "review-required": return ("bubble.left", T3M.muted, "Review required")
+        case "changes-requested": return ("plusminus", MStyle.danger, "Changes requested")
+        case "review-required": return ("bubble.left", MStyle.muted, "Review required")
         default: return nil
         }
     }
@@ -49,12 +49,12 @@ enum MobilePR {
     static func check(_ status: String) -> (label: String, icon: String, tint: Color) {
         switch status {
         case "success": ("Passed", "checkmark.circle", emerald)
-        case "failure": ("Failed", "exclamationmark.circle", T3M.danger)
-        case "action-required": ("Action required", "exclamationmark.circle", T3M.warning)
-        case "pending": ("Pending", "clock", T3M.warning)
-        case "cancelled": ("Cancelled", "minus", T3M.muted)
-        case "skipped": ("Skipped", "slash.circle", T3M.muted)
-        default: ("Neutral", "minus", T3M.muted)
+        case "failure": ("Failed", "exclamationmark.circle", MStyle.danger)
+        case "action-required": ("Action required", "exclamationmark.circle", MStyle.warning)
+        case "pending": ("Pending", "clock", MStyle.warning)
+        case "cancelled": ("Cancelled", "minus", MStyle.muted)
+        case "skipped": ("Skipped", "slash.circle", MStyle.muted)
+        default: ("Neutral", "minus", MStyle.muted)
         }
     }
 
@@ -70,19 +70,19 @@ enum MobilePR {
         let count = total > 0 ? "\(passed) of \(total)" : nil
         if failed > 0 {
             let l = failed == 1 ? "1 check failing" : "\(failed) checks failing"
-            return (l, l, count, "exclamationmark.circle", T3M.danger)
+            return (l, l, count, "exclamationmark.circle", MStyle.danger)
         }
         if required > 0 {
-            return (required == 1 ? "1 needs attention" : "\(required) need attention", "Checks need attention", "\(required) awaiting action", "exclamationmark.circle", T3M.warning)
+            return (required == 1 ? "1 needs attention" : "\(required) need attention", "Checks need attention", "\(required) awaiting action", "exclamationmark.circle", MStyle.warning)
         }
-        if pending > 0 { return ("\(pending) pending", "Checks running", "\(pending) pending", "clock", T3M.warning) }
+        if pending > 0 { return ("\(pending) pending", "Checks running", "\(pending) pending", "clock", MStyle.warning) }
         if passed > 0 { return ("\(passed) of \(total) passed", passed == total ? "All checks passed" : "Checks completed", count, "checkmark.circle", emerald) }
-        return (total > 0 ? "\(total) completed" : "No checks reported", total > 0 ? "Checks completed" : "No checks reported", count, "minus", T3M.muted)
+        return (total > 0 ? "\(total) completed" : "No checks reported", total > 0 ? "Checks completed" : "No checks reported", count, "minus", MStyle.muted)
     }
 
     static func labelColor(_ hex: String?) -> Color? {
         guard let hex, hex.count == 6, let v = UInt32(hex, radix: 16) else { return nil }
-        return T3.hex(v)
+        return FStyle.hex(v)
     }
 
     nonisolated(unsafe) private static let iso: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime]; return f }()
@@ -90,7 +90,7 @@ enum MobilePR {
 
     static func date(_ s: String) -> Date? { iso.date(from: s) ?? isoFrac.date(from: s) }
 
-    /// `relativeTime` compact de T3 : <1m, 5m, 3h, 2d.
+    /// `relativeTime` compact : <1m, 5m, 3h, 2d.
     static func relative(_ s: String, now: Date = Date()) -> String {
         guard let d = date(s) else { return "" }
         let m = Int(now.timeIntervalSince(d) / 60)
@@ -105,14 +105,14 @@ enum MobilePR {
     }
 }
 
-/// Glyphe de statut : SF Symbol, ou le dessin T3 pour Draft / Closed.
+/// Glyphe de statut : SF Symbol, ou le dessin pour Draft / Closed.
 struct MobilePRGlyph: View {
     let status: MobilePR.Status
     var size: CGFloat = 20
     var body: some View {
         if status.custom {
             ZStack {
-                T3Icon(name: .gitPullRequest, size: size, color: status.tint, strokeScale: 0.9)
+                FIcon(name: .gitPullRequest, size: size, color: status.tint, strokeScale: 0.9)
                 if status.icon == "closed" {
                     Image(systemName: "xmark").font(.scaled(size * 0.32, weight: .bold)).foregroundStyle(status.tint)
                         .offset(x: size * 0.3, y: -size * 0.28)
@@ -131,7 +131,7 @@ struct MobilePRAvatar: View {
     var size: CGFloat = 16
     var body: some View {
         Circle().fill(MobilePR.subtleStrong)
-            .overlay(Text(String((login ?? "?").prefix(1)).uppercased()).font(.scaled(size * 0.55, weight: .semibold)).foregroundStyle(T3M.muted))
+            .overlay(Text(String((login ?? "?").prefix(1)).uppercased()).font(.scaled(size * 0.55, weight: .semibold)).foregroundStyle(MStyle.muted))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
@@ -144,7 +144,7 @@ struct MobilePRDiffStats: View {
     var body: some View {
         HStack(spacing: 4) {
             Text("+\(additions)").foregroundStyle(MobilePR.emerald)
-            Text("-\(deletions)").foregroundStyle(T3M.danger)
+            Text("-\(deletions)").foregroundStyle(MStyle.danger)
         }
         .font(.scaled(11, weight: .medium).monospacedDigit())
         .accessibilityLabel("\(additions) additions, \(deletions) deletions")
@@ -159,10 +159,10 @@ struct MobilePRLabelPill: View {
         let color = MobilePR.labelColor(label.color)
         HStack(spacing: large ? 6 : 4) {
             if let color { Circle().fill(color).frame(width: large ? 6 : 5, height: large ? 6 : 5) }
-            Text(label.name).font(.scaled(large ? 13 : 11, weight: large ? .regular : .medium)).foregroundStyle(T3M.muted).lineLimit(1)
+            Text(label.name).font(.scaled(large ? 13 : 11, weight: large ? .regular : .medium)).foregroundStyle(MStyle.muted).lineLimit(1)
         }
         .padding(.horizontal, large ? 12 : 6).padding(.vertical, large ? 4 : 2)
-        .background((color?.opacity(0.125) ?? (large ? T3M.groupedCard : MobilePR.subtle)), in: RoundedRectangle(cornerRadius: large ? 16 : 6))
+        .background((color?.opacity(0.125) ?? (large ? MStyle.groupedCard : MobilePR.subtle)), in: RoundedRectangle(cornerRadius: large ? 16 : 6))
         .frame(maxWidth: large ? .infinity : 160, alignment: .leading)
         .fixedSize(horizontal: !large, vertical: false)
     }
@@ -173,7 +173,7 @@ struct MobilePRCardGroup<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         VStack(spacing: 0) { content }
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
+            .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
             .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 }
@@ -182,7 +182,7 @@ struct MobilePRCardGroup<Content: View>: View {
 struct MobilePRCardRow<Trailing: View>: View {
     let title: String
     let icon: String
-    var tint: Color = T3M.muted
+    var tint: Color = MStyle.muted
     var value: String? = nil
     var detail: String? = nil
     var compact = false
@@ -195,20 +195,20 @@ struct MobilePRCardRow<Trailing: View>: View {
 
     var body: some View {
         let row = HStack(spacing: 12) {
-            Image(systemName: icon).font(.scaled(16)).foregroundStyle(destructive ? T3M.danger : tint).frame(width: 20)
+            Image(systemName: icon).font(.scaled(16)).foregroundStyle(destructive ? MStyle.danger : tint).frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.scaled(15, weight: .medium)).foregroundStyle(destructive ? T3M.danger : T3M.fg).lineLimit(2)
-                if let detail { Text(detail).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(2) }
+                Text(title).font(.scaled(15, weight: .medium)).foregroundStyle(destructive ? MStyle.danger : MStyle.fg).lineLimit(2)
+                if let detail { Text(detail).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(2) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing
-            if let value { Text(value).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1) }
+            if let value { Text(value).font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(1) }
             if let expanded {
-                Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.scaled(11, weight: .semibold)).foregroundStyle(T3M.muted)
+                Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.scaled(11, weight: .semibold)).foregroundStyle(MStyle.muted)
             } else if menu {
-                Image(systemName: "chevron.up.chevron.down").font(.scaled(11, weight: .semibold)).foregroundStyle(T3M.muted)
+                Image(systemName: "chevron.up.chevron.down").font(.scaled(11, weight: .semibold)).foregroundStyle(MStyle.muted)
             } else if onPress != nil {
-                Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.chevron)
+                Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.chevron)
             }
         }
         .padding(.horizontal, 16).padding(.vertical, compact ? 10 : 12)
@@ -224,7 +224,7 @@ struct MobilePRCardRow<Trailing: View>: View {
 }
 
 extension MobilePRCardRow where Trailing == EmptyView {
-    init(title: String, icon: String, tint: Color = T3M.muted, value: String? = nil, detail: String? = nil, compact: Bool = false,
+    init(title: String, icon: String, tint: Color = MStyle.muted, value: String? = nil, detail: String? = nil, compact: Bool = false,
          expanded: Bool? = nil, menu: Bool = false, destructive: Bool = false, accessibility: String? = nil, onPress: (() -> Void)? = nil) {
         self.init(title: title, icon: icon, tint: tint, value: value, detail: detail, compact: compact, expanded: expanded, menu: menu,
                   destructive: destructive, accessibility: accessibility, onPress: onPress) { EmptyView() }
@@ -241,7 +241,7 @@ struct MobilePRSkeleton: View {
     }
 }
 
-/// Erreur d'écriture renvoyée par le démon (fausse forge : « write refused »), au format des alertes T3.
+/// Erreur d'écriture renvoyée par le démon (fausse forge : « write refused »), au format des alertes.
 struct MobilePRAlert: Identifiable {
     let id = UUID()
     let title: String
@@ -256,7 +256,7 @@ extension View {
     }
 }
 
-/// Message d'une erreur `gh` lisible (« fake gh: write refused … » devient la phrase T3 si besoin).
+/// Message d'une erreur `gh` lisible (« fake gh: write refused … » devient la phrase si besoin).
 func mobilePRErrorText(_ error: Error, fallback: String = "Try again.") -> String {
     let raw = (error as? ActivityAPIError)?.message ?? FondationErrorText.describe(error)
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -273,7 +273,7 @@ struct MobilePRAttachment: Identifiable, Equatable {
     let kind: String
 
     private static func isWeb(_ u: String) -> Bool { u.hasPrefix("https://") || u.hasPrefix("http://") }
-    /// Badges de bots (shields.io, codecov…) : T3 les retire (isBotBadgeImage).
+    /// Badges de bots (shields.io, codecov…) : the app les retire (isBotBadgeImage).
     private static func isBadge(_ u: String) -> Bool { ["shields.io", "badge", "codecov.io"].contains { u.contains($0) } }
     static func fileName(_ u: String) -> String {
         let path = u.split(whereSeparator: { $0 == "?" || $0 == "#" }).first.map(String.init) ?? u
@@ -331,7 +331,7 @@ struct MobilePRAttachmentTile: View {
         switch attachment.kind {
         case "unknown":
             Button { if let u = URL(string: attachment.url) { UIApplication.shared.open(u) } } label: {
-                Text(attachment.caption).font(.scaled(15)).foregroundStyle(T3M.primary).lineLimit(1)
+                Text(attachment.caption).font(.scaled(15)).foregroundStyle(MStyle.primary).lineLimit(1)
             }
             .accessibilityAddTraits(.isLink)
         default:
@@ -340,15 +340,15 @@ struct MobilePRAttachmentTile: View {
                     ZStack {
                         AsyncImage(url: attachment.kind == "image" ? URL(string: attachment.url) : nil) { phase in
                             if let img = phase.image { img.resizable().scaledToFit() }
-                            else if attachment.kind == "video" { Image(systemName: "play.circle.fill").font(.scaled(34)).foregroundStyle(T3M.fg) }
+                            else if attachment.kind == "video" { Image(systemName: "play.circle.fill").font(.scaled(34)).foregroundStyle(MStyle.fg) }
                             else { Color.clear }
                         }
                     }
                     .frame(width: 174, height: 112)
-                    .background(T3M.groupedCard)
+                    .background(MStyle.groupedCard)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(T3M.borderSubtle, lineWidth: 1))
-                    Text(attachment.caption).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(MStyle.borderSubtle, lineWidth: 1))
+                    Text(attachment.caption).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
                 }
                 .frame(width: 176, alignment: .leading)
             }
@@ -377,7 +377,7 @@ struct MobilePRMediaPreview: View {
                         } else {
                             AsyncImage(url: URL(string: item.url)) { phase in
                                 if let img = phase.image { img.resizable().scaledToFit() }
-                                else if phase.error != nil { Text("Image unavailable").foregroundStyle(T3M.muted) }
+                                else if phase.error != nil { Text("Image unavailable").foregroundStyle(MStyle.muted) }
                                 else { ProgressView() }
                             }
                         }
@@ -435,18 +435,18 @@ struct MobilePRRoutingSettings: View {
     var body: some View {
         if !environments.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Pull request routing").font(MSType.footnoteMedium).foregroundStyle(T3M.muted).padding(.horizontal, 7)
+                Text("Pull request routing").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted).padding(.horizontal, 7)
                 VStack(spacing: 0) {
                     ForEach(environments) { env in
                         let selected = permissions[env.id] ?? "off"
                         Button { withAnimation(MobileMotion.snappy) { expanded = expanded == env.id ? nil : env.id } } label: {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(env.label).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg)
+                                    Text(env.label).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                Text(MobilePRRouting.options.first { $0.value == selected }?.label ?? "").font(.scaled(15)).foregroundStyle(T3M.muted)
-                                Image(systemName: expanded == env.id ? "chevron.up" : "chevron.down").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.muted)
+                                Text(MobilePRRouting.options.first { $0.value == selected }?.label ?? "").font(.scaled(15)).foregroundStyle(MStyle.muted)
+                                Image(systemName: expanded == env.id ? "chevron.up" : "chevron.down").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.muted)
                             }
                             .padding(16).contentShape(Rectangle())
                         }
@@ -458,11 +458,11 @@ struct MobilePRRoutingSettings: View {
                                 Button { choose(env.id, o.value) } label: {
                                     HStack(alignment: .top, spacing: 12) {
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(o.label).font(.scaled(16)).foregroundStyle(T3M.fg)
-                                            Text(o.description).font(.scaled(13)).foregroundStyle(T3M.muted).fixedSize(horizontal: false, vertical: true)
+                                            Text(o.label).font(.scaled(16)).foregroundStyle(MStyle.fg)
+                                            Text(o.description).font(.scaled(13)).foregroundStyle(MStyle.muted).fixedSize(horizontal: false, vertical: true)
                                         }
                                         .frame(maxWidth: .infinity, alignment: .leading)
-                                        if selected == o.value { Image(systemName: "checkmark").foregroundStyle(T3M.primary) }
+                                        if selected == o.value { Image(systemName: "checkmark").foregroundStyle(MStyle.primary) }
                                     }
                                     .padding(.horizontal, 16).padding(.vertical, 12).contentShape(Rectangle())
                                 }
@@ -473,10 +473,10 @@ struct MobilePRRoutingSettings: View {
                         }
                     }
                 }
-                .background(T3M.groupedCard).clipShape(RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
+                .background(MStyle.groupedCard).clipShape(RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 Text("Trusted environments share PR data and source control access. This device only.")
-                    .font(.scaled(13)).foregroundStyle(T3M.tertiary).padding(.horizontal, 7)
+                    .font(.scaled(13)).foregroundStyle(MStyle.tertiary).padding(.horizontal, 7)
             }
             .mobilePRAlert($alert)
         }
@@ -511,8 +511,8 @@ struct MobileListSkeletonRows: View {
             .padding(.vertical, 12)
             .redacted(reason: .placeholder)
             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 12))
-            .listRowBackground(T3M.screen)
-            .listRowSeparatorTint(T3M.borderSubtle)
+            .listRowBackground(MStyle.screen)
+            .listRowSeparatorTint(MStyle.borderSubtle)
             .accessibilityHidden(i > 0)
             .accessibilityLabel(a11y)
         }
@@ -520,7 +520,7 @@ struct MobileListSkeletonRows: View {
 }
 
 /// Erreurs par projet d'une liste : une seule ligne repliée (« 2 projects couldn't load »),
-/// le détail par projet à l'ouverture. Un projet sans remote n'en produit pas (T3 l'ignore).
+/// le détail par projet à l'ouverture. Un projet sans remote n'en produit pas.
 struct MobileListErrorsSummary: View {
     let errors: [(project: String, message: String)]
     @State private var expanded = false
@@ -534,14 +534,14 @@ struct MobileListErrorsSummary: View {
             Button { withAnimation(MobileMotion.snappy) { expanded.toggle() } } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 12) {
-                        Image(systemName: "exclamationmark.triangle").font(.scaled(14)).foregroundStyle(T3M.muted)
+                        Image(systemName: "exclamationmark.triangle").font(.scaled(14)).foregroundStyle(MStyle.muted)
                         Text(errors.count == 1 ? "\(errors[0].project) couldn't load" : "\(errors.count) projects couldn't load")
-                            .font(.scaled(13)).foregroundStyle(T3M.muted).frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.scaled(11)).foregroundStyle(T3M.muted)
+                            .font(.scaled(13)).foregroundStyle(MStyle.muted).frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.scaled(11)).foregroundStyle(MStyle.muted)
                     }
                     if expanded {
                         ForEach(Array(errors.enumerated()), id: \.offset) { _, e in
-                            Text("\(e.project): \(e.message)").font(.scaled(12)).foregroundStyle(T3M.muted)
+                            Text("\(e.project): \(e.message)").font(.scaled(12)).foregroundStyle(MStyle.muted)
                                 .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
                         }
                     }
@@ -551,7 +551,7 @@ struct MobileListErrorsSummary: View {
             .buttonStyle(.plain)
             .accessibilityLabel(errors.count == 1 ? "\(errors[0].project) couldn't load" : "\(errors.count) projects couldn't load")
             .accessibilityHint(expanded ? "Hide details" : "Show details")
-            .listRowBackground(T3M.screen)
+            .listRowBackground(MStyle.screen)
             .listRowSeparator(.hidden)
         }
     }

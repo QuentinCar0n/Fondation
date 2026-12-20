@@ -1,19 +1,19 @@
 import SwiftUI
 import FondationKit
 
-// [ios-pr] Détail d'une PR de T3 iOS : PullRequestRouteScreen.tsx (identité, onglets Overview / Activity,
+// [ios-pr] Détail d'une PR iOS : PullRequestRouteScreen.tsx (identité, onglets Overview / Activity,
 // menu Actions), PullRequestOverviewLoading.tsx, PullRequestStackCard.tsx, PullRequestStatusRows.tsx,
 // PullRequestMergeControls.tsx, PullRequestDescription.tsx, PullRequestReactions.tsx,
 // PullRequestActivityFilters.tsx, PullRequestTimeline.tsx, PullRequestControls.tsx (barre d'actions).
 
 extension Notification.Name {
-    /// Ouvre un brouillon de thread dans le projet avec un texte (agent PR de T3), sans rien envoyer.
+    /// Ouvre un brouillon de thread dans le projet avec un texte (agent PR), sans rien envoyer.
     static let mobilePRStartThread = Notification.Name("fondation.mobile.pr.startThread")
 }
 
 enum MobilePRSheet: Identifiable {
     case labels, reviewers, review(String), editTitle, editDescription, editComment(UInt64, String), discussion(MobileReviewThread), files
-    /// [ios-screens] T3 PullRequestFile : page Changes ouverte sur un fichier.
+    /// [ios-screens] Page Changes ouverte sur un fichier.
     case file(String)
     var id: String {
         switch self {
@@ -35,7 +35,7 @@ struct MobilePRDetailScreen: View {
     let summary: MobilePullRequest
     @State private var detail: MobilePullRequestDetail?
     @State private var error: String?
-    /// [w4] Actualisation échouée : le détail affiché est celui gardé (T3 PullRequestStackCard isFresh).
+    /// [w4] Actualisation échouée : le détail affiché est celui gardé.
     @State private var detailStale = false
     @State private var tab = ProcessInfo.processInfo.environment["FONDATION_PR_TAB"] ?? "overview"
     @State private var reviewGuide: ReviewGuideController?
@@ -77,7 +77,7 @@ struct MobilePRDetailScreen: View {
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 100)
         }
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
         .navigationTitle(store.isConnected ? summary.repository : "\(summary.repository) · Offline")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
@@ -87,7 +87,7 @@ struct MobilePRDetailScreen: View {
         .refreshable { await load() }
         .task { await load(fresh: false) }
         .task {
-            // [ios-pr] Guide de revue (T3 useReviewGuide) : lu au démon, rafraîchi pendant l'écriture.
+            // [ios-pr] Guide de revue : lu au démon, rafraîchi pendant l'écriture.
             if reviewGuide == nil { reviewGuide = ReviewGuideController(store: store, projectId: summary.projectId, number: summary.number) }
             await reviewGuide?.refresh()
         }
@@ -103,32 +103,32 @@ struct MobilePRDetailScreen: View {
 
     private var identity: some View {
         let status = MobilePR.status(state: state, isDraft: isDraft)
-        // gh renvoie author: null pour un compte supprimé ; le daemon le note "unknown" (T3 : « Unknown author »).
+        // gh renvoie author: null pour un compte supprimé ; le daemon le note "unknown".
         let author = [detail?.base.author, summary.author].compactMap { $0 }.first { !$0.isEmpty && $0 != "unknown" }
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 statusMenu(status)
                 if summary.visibility == "private" {
-                    Label("Private", systemImage: "lock.fill").font(.scaled(12, weight: .medium)).foregroundStyle(T3M.muted)
+                    Label("Private", systemImage: "lock.fill").font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.muted)
                 }
                 MobilePRDiffStats(additions: detail?.base.additions ?? summary.additions, deletions: detail?.base.deletions ?? summary.deletions)
                 if let n = detail?.base.changedFiles {
-                    Text(n == 1 ? "1 file" : "\(n) files").font(.scaled(11)).foregroundStyle(T3M.muted)
+                    Text(n == 1 ? "1 file" : "\(n) files").font(.scaled(11)).foregroundStyle(MStyle.muted)
                 } else { MobilePRSkeleton(width: 48) }
             }
-            Text(detail?.base.title ?? summary.title).font(.scaled(20, weight: .bold)).foregroundStyle(T3M.fg).textSelection(.enabled)
+            Text(detail?.base.title ?? summary.title).font(.scaled(20, weight: .bold)).foregroundStyle(MStyle.fg).textSelection(.enabled)
             HStack(spacing: 8) {
                 MobilePRAvatar(login: author, size: 20)
-                Text(author ?? "Unknown author").font(.scaled(12, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                Text(author ?? "Unknown author").font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text("Updated \(MobilePR.relative(detail?.base.updatedAt ?? summary.updatedAt)) ago").font(.scaled(11)).foregroundStyle(T3M.muted).lineLimit(1)
+                Text("Updated \(MobilePR.relative(detail?.base.updatedAt ?? summary.updatedAt)) ago").font(.scaled(11)).foregroundStyle(MStyle.muted).lineLimit(1)
             }
             HStack(alignment: .top, spacing: 6) {
                 let base = detail?.base.baseRef ?? summary.baseBranch, head = detail?.base.headRef ?? summary.headBranch
-                Button { MobileCopy.copy(base) } label: { Text(base).font(.scaled(11, design: .monospaced)).foregroundStyle(T3M.muted) }
+                Button { MobileCopy.copy(base) } label: { Text(base).font(.scaled(11, design: .monospaced)).foregroundStyle(MStyle.muted) }
                     .accessibilityLabel("Copy base branch \(base)")
-                Image(systemName: "arrow.left").font(.scaled(10)).foregroundStyle(T3M.muted).padding(.top, 2)
-                Button { MobileCopy.copy(head) } label: { Text(head).font(.scaled(11, design: .monospaced)).foregroundStyle(T3M.muted) }
+                Image(systemName: "arrow.left").font(.scaled(10)).foregroundStyle(MStyle.muted).padding(.top, 2)
+                Button { MobileCopy.copy(head) } label: { Text(head).font(.scaled(11, design: .monospaced)).foregroundStyle(MStyle.muted) }
                     .accessibilityLabel("Copy head branch \(head)")
             }
         }
@@ -139,7 +139,7 @@ struct MobilePRDetailScreen: View {
         let label = HStack(spacing: 6) {
             MobilePRGlyph(status: status, size: 14)
             Text(status.label).font(.scaled(12, weight: .medium)).foregroundStyle(status.tint)
-            if detail != nil && !statusActions.isEmpty { Image(systemName: "chevron.down").font(.scaled(8, weight: .bold)).foregroundStyle(T3M.muted) }
+            if detail != nil && !statusActions.isEmpty { Image(systemName: "chevron.down").font(.scaled(8, weight: .bold)).foregroundStyle(MStyle.muted) }
         }
         .frame(minHeight: 32)
         if detail != nil && !statusActions.isEmpty {
@@ -202,12 +202,12 @@ struct MobilePRDetailScreen: View {
             MobilePRCardGroup {
                 MobilePRCardRow(title: summary.checksState == "passing" ? "Checks completed" : summary.checksState == "failing" ? "Checks failing" : summary.checksState == "pending" ? "Checks running" : "Checks",
                                 icon: summary.checksState == "passing" ? "checkmark.circle" : summary.checksState == "failing" ? "exclamationmark.circle" : "clock",
-                                tint: summary.checksState == "passing" ? MobilePR.emerald : summary.checksState == "failing" ? T3M.danger : T3M.muted, compact: true) { MobilePRSkeleton(width: 64) }
-                MobilePRCardRow(title: review?.label ?? "Reviews", icon: review?.icon ?? "bubble.left", tint: review?.tint ?? T3M.muted, compact: true) { MobilePRSkeleton(width: 80) }
+                                tint: summary.checksState == "passing" ? MobilePR.emerald : summary.checksState == "failing" ? MStyle.danger : MStyle.muted, compact: true) { MobilePRSkeleton(width: 64) }
+                MobilePRCardRow(title: review?.label ?? "Reviews", icon: review?.icon ?? "bubble.left", tint: review?.tint ?? MStyle.muted, compact: true) { MobilePRSkeleton(width: 80) }
                 MobilePRCardRow(title: conflicting ? "Conflicts with \(summary.baseBranch)" : clean ? "No conflicts with \(summary.baseBranch)" : "Branch",
                                 icon: conflicting ? "exclamationmark.triangle" : clean ? "checkmark.circle" : "arrow.branch",
-                                tint: conflicting ? T3M.danger : clean ? MobilePR.emerald : T3M.muted, compact: true)
-                Divider().overlay(T3M.borderSubtle)
+                                tint: conflicting ? MStyle.danger : clean ? MobilePR.emerald : MStyle.muted, compact: true)
+                Divider().overlay(MStyle.borderSubtle)
                 RoundedRectangle(cornerRadius: 12).fill(MobilePR.subtleStrong).frame(height: 44).padding(12)
             }
             if !summary.labels.isEmpty { labelWrap(summary.labels, editable: false) }
@@ -222,8 +222,8 @@ struct MobilePRDetailScreen: View {
 
     private func errorView(_ message: String) -> some View {
         VStack(spacing: 8) {
-            Text("Couldn't load this pull request").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
-            Text(message).font(.scaled(13)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+            Text("Couldn't load this pull request").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Text(message).font(.scaled(13)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
             Button("Try again") { Task { await load() } }.buttonStyle(.bordered)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 32)
@@ -234,11 +234,11 @@ struct MobilePRDetailScreen: View {
             stackCard(d.stack)
             MobilePRCardGroup {
                 checksRow(d)
-                Divider().overlay(T3M.borderSubtle).padding(.leading, 48)
+                Divider().overlay(MStyle.borderSubtle).padding(.leading, 48)
                 reviewersRow(d)
-                Divider().overlay(T3M.borderSubtle).padding(.leading, 48)
+                Divider().overlay(MStyle.borderSubtle).padding(.leading, 48)
                 branchRow(d)
-                Divider().overlay(T3M.borderSubtle)
+                Divider().overlay(MStyle.borderSubtle)
                 MobilePRMergeControls(detail: d, method: $mergeMethod, busy: busy, connected: store.isConnected,
                                       onStatus: { statusAction($0) }, onConfirm: { confirm = $0 }, run: { await run($0, failure: "Couldn't complete the merge action") },
                                       dequeue: { await dequeue() }, retryStack: { await load() },
@@ -278,7 +278,7 @@ struct MobilePRDetailScreen: View {
                         .background(selected ? MobilePR.selected : .clear)
                     }
                     Text("Base: \(stack.base). Open a layer to review it or merge the stack through that layer.")
-                        .font(.scaled(12)).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                        .font(.scaled(12)).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -307,7 +307,7 @@ struct MobilePRDetailScreen: View {
         if checksExpanded {
             VStack(spacing: 0) {
                 if d.state == "open" && d.checks.contains(where: { $0.status == "failure" || $0.status == "cancelled" }) {
-                    MobilePRCardRow(title: "Fix failing checks", icon: "wrench.and.screwdriver", tint: T3M.primary) { startThread(d, "Fix the failing checks on #\(d.base.number)") }
+                    MobilePRCardRow(title: "Fix failing checks", icon: "wrench.and.screwdriver", tint: MStyle.primary) { startThread(d, "Fix the failing checks on #\(d.base.number)") }
                 }
                 if d.workflowApprovalsRequired > 0 {
                     MobilePRCardRow(title: "Approve workflows", icon: "checkmark", detail: "\(d.workflowApprovalsRequired) waiting for approval") {
@@ -326,7 +326,7 @@ struct MobilePRDetailScreen: View {
                     MobilePRCardRow(title: c.name, icon: st.icon, tint: st.tint, value: st.label, detail: c.description,
                                     onPress: c.url.flatMap(URL.init(string:)).map { u in { UIApplication.shared.open(u) } })
                 }
-                if d.checks.isEmpty { Text("No checks reported.").font(.scaled(12)).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading) }
+                if d.checks.isEmpty { Text("No checks reported.").font(.scaled(12)).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading) }
                 MobilePRCardRow(title: "Open checks on provider", icon: "arrow.up.right") {
                     if let u = URL(string: d.base.url + "/checks") { UIApplication.shared.open(u) }
                 }
@@ -342,11 +342,11 @@ struct MobilePRDetailScreen: View {
         let requested = d.base.reviewers.filter { $0.state == "PENDING" }
         let approved = reviews.filter { $0.state == "APPROVED" }.count
         let changes = reviews.filter { $0.state == "CHANGES_REQUESTED" }.count
-        let (title, icon, tint): (String, String, Color) = changes > 0 ? ("Changes requested", "plusminus", T3M.danger)
-            // [ios-parity2] T3 pullRequestStatus : « Approved by <login> » pour une seule approbation.
+        let (title, icon, tint): (String, String, Color) = changes > 0 ? ("Changes requested", "plusminus", MStyle.danger)
+            // [ios-parity2] « Approved by <login> » pour une seule approbation.
             : approved > 0 ? (approved == 1 ? reviews.first { $0.state == "APPROVED" }.map { $0.login.isEmpty ? "Approved" : "Approved by \($0.login)" } ?? "Approved" : "Approved",
                               "checkmark", MobilePR.emerald)
-            : !requested.isEmpty ? ("Review requested", "eye", T3M.warning) : ("Reviews", "bubble.left", T3M.muted)
+            : !requested.isEmpty ? ("Review requested", "eye", MStyle.warning) : ("Reviews", "bubble.left", MStyle.muted)
         MobilePRCardRow(title: title, icon: icon, tint: tint, value: reviews.isEmpty && requested.isEmpty ? nil : "\(reviews.count + requested.count)",
                         compact: true, expanded: reviewersExpanded) { withAnimation(MobileMotion.snappy) { reviewersExpanded.toggle() } }
         if reviewersExpanded {
@@ -357,26 +357,26 @@ struct MobilePRDetailScreen: View {
                     let who = r.login.isEmpty ? "Unknown reviewer" : r.login
                     HStack(spacing: 12) {
                         Image(systemName: r.state == "APPROVED" ? "checkmark" : r.state == "CHANGES_REQUESTED" ? "plusminus" : "bubble.left").font(.scaled(16))
-                            .foregroundStyle(r.state == "APPROVED" ? MobilePR.emerald : r.state == "CHANGES_REQUESTED" ? T3M.danger : T3M.muted).frame(width: 20)
+                            .foregroundStyle(r.state == "APPROVED" ? MobilePR.emerald : r.state == "CHANGES_REQUESTED" ? MStyle.danger : MStyle.muted).frame(width: 20)
                         MobilePRAvatar(login: r.login, size: 32)
-                        Text(who).font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg).frame(maxWidth: .infinity, alignment: .leading)
-                        Text(label).font(.scaled(12)).foregroundStyle(T3M.muted)
+                        Text(who).font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(label).font(.scaled(12)).foregroundStyle(MStyle.muted)
                     }
                     .padding(.horizontal, 16).frame(minHeight: 56)
                     .accessibilityElement(children: .ignore).accessibilityLabel("\(who), \(label)")
                 }
                 ForEach(requested) { r in
                     HStack(spacing: 12) {
-                        Image(systemName: "clock").font(.scaled(16)).foregroundStyle(T3M.warning).frame(width: 20)
+                        Image(systemName: "clock").font(.scaled(16)).foregroundStyle(MStyle.warning).frame(width: 20)
                         MobilePRAvatar(login: r.login, size: 32)
-                        Text(r.login).font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg).frame(maxWidth: .infinity, alignment: .leading)
-                        Text("Review requested").font(.scaled(12)).foregroundStyle(T3M.muted)
+                        Text(r.login).font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg).frame(maxWidth: .infinity, alignment: .leading)
+                        Text("Review requested").font(.scaled(12)).foregroundStyle(MStyle.muted)
                     }
                     .padding(.horizontal, 16).frame(minHeight: 56)
                     .accessibilityElement(children: .ignore).accessibilityLabel("\(r.login), Review requested")
                 }
                 if d.state == "open" && store.isConnected {
-                    MobilePRCardRow(title: "Request review", icon: "person.badge.plus", tint: T3M.primary) { sheet = .reviewers }
+                    MobilePRCardRow(title: "Request review", icon: "person.badge.plus", tint: MStyle.primary) { sheet = .reviewers }
                 }
                 MobilePRCardRow(title: "View reviewers on provider", icon: "arrow.up.right") { if let u = URL(string: d.base.url) { UIApplication.shared.open(u) } }
             }
@@ -392,7 +392,7 @@ struct MobilePRDetailScreen: View {
         let summaryText = busy ? "Updating…" : behind ? "Behind \(d.base.baseRef)" : "Up to date"
         let row = MobilePRCardRow(title: conflicting ? "Conflicts with \(d.base.baseRef)" : clean ? "No conflicts with \(d.base.baseRef)" : "Branch",
                                   icon: conflicting ? "exclamationmark.triangle" : clean ? "checkmark.circle" : "arrow.branch",
-                                  tint: conflicting ? T3M.danger : clean ? MobilePR.emerald : T3M.muted,
+                                  tint: conflicting ? MStyle.danger : clean ? MobilePR.emerald : MStyle.muted,
                                   value: conflicting || (clean && !behind && !busy) ? nil : summaryText, compact: true,
                                   menu: behind || (conflicting && d.state == "open"), accessibility: "Branch, \(summaryText)")
         if behind || (conflicting && d.state == "open") {
@@ -414,8 +414,8 @@ struct MobilePRDetailScreen: View {
             ForEach(labels, id: \.name) { MobilePRLabelPill(label: $0, large: true).fixedSize() }
             if editable {
                 Button { sheet = .labels } label: {
-                    Label(labels.isEmpty ? "Add labels" : "Edit", systemImage: "tag").font(.scaled(13, weight: .medium)).foregroundStyle(T3M.fg)
-                        .padding(.horizontal, 12).padding(.vertical, 5).background(T3M.groupedCard, in: Capsule())
+                    Label(labels.isEmpty ? "Add labels" : "Edit", systemImage: "tag").font(.scaled(13, weight: .medium)).foregroundStyle(MStyle.fg)
+                        .padding(.horizontal, 12).padding(.vertical, 5).background(MStyle.groupedCard, in: Capsule())
                 }
                 .accessibilityLabel("Edit labels")
             }
@@ -423,7 +423,7 @@ struct MobilePRDetailScreen: View {
     }
 
     private func sectionHeading(_ t: String) -> some View {
-        Text(t).font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+        Text(t).font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
     }
 
     // MARK: Activité
@@ -434,11 +434,11 @@ struct MobilePRDetailScreen: View {
             let rows = activityRows
             if detail == nil && error == nil { ProgressView().frame(maxWidth: .infinity).padding(.vertical, 30) }
             else if rows.isEmpty {
-                Text("No activity matches these filters.").font(.scaled(14)).foregroundStyle(T3M.muted).frame(maxWidth: .infinity).padding(.vertical, 30)
+                Text("No activity matches these filters.").font(.scaled(14)).foregroundStyle(MStyle.muted).frame(maxWidth: .infinity).padding(.vertical, 30)
             }
             ForEach(rows) { row in activityRow(row) }
             if detail != nil {
-                Text("More activity is available on the provider.").font(.scaled(12)).foregroundStyle(T3M.muted).frame(maxWidth: .infinity).padding(.vertical, 8)
+                Text("More activity is available on the provider.").font(.scaled(12)).foregroundStyle(MStyle.muted).frame(maxWidth: .infinity).padding(.vertical, 8)
             }
         }
     }
@@ -468,7 +468,7 @@ struct MobilePRDetailScreen: View {
     @ViewBuilder
     private func activityRow(_ row: MobilePRActivityRow) -> some View {
         if row.kind == "commit" {
-            // [ios-parity2] T3 « View commit <sha>, <titre> » : le commit s'ouvre chez le fournisseur.
+            // [ios-parity2] « View commit <sha>, <titre> » : le commit s'ouvre chez le fournisseur.
             Button {
                 let base = detail?.base.url ?? summary.url
                 if let sha = row.detail, let u = URL(string: base.replacingOccurrences(of: "/pull/\(summary.number)", with: "/commit/\(sha)")) {
@@ -476,9 +476,9 @@ struct MobilePRDetailScreen: View {
                 }
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "smallcircle.filled.circle").font(.scaled(12)).foregroundStyle(T3M.muted)
-                    Text(row.text).font(.scaled(14)).foregroundStyle(T3M.fg).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                    if let sha = row.detail { Text(sha).font(.scaled(11, design: .monospaced)).foregroundStyle(T3M.muted) }
+                    Image(systemName: "smallcircle.filled.circle").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                    Text(row.text).font(.scaled(14)).foregroundStyle(MStyle.fg).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    if let sha = row.detail { Text(sha).font(.scaled(11, design: .monospaced)).foregroundStyle(MStyle.muted) }
                 }
                 .padding(.vertical, 6).contentShape(Rectangle())
             }
@@ -488,23 +488,23 @@ struct MobilePRDetailScreen: View {
             let content = VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     MobilePRAvatar(login: row.author, size: 22)
-                    Text(row.author ?? "Unknown author").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.fg)
-                    if row.kind == "review", let s = row.detail { Text(s == "APPROVED" ? "approved" : s == "CHANGES_REQUESTED" ? "requested changes" : s == "COMMENTED" ? "commented" : "reviewed").font(.scaled(12)).foregroundStyle(T3M.muted) }
-                    if row.thread != nil { Text("started a discussion").font(.scaled(12)).foregroundStyle(T3M.muted) }
+                    Text(row.author ?? "Unknown author").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.fg)
+                    if row.kind == "review", let s = row.detail { Text(s == "APPROVED" ? "approved" : s == "CHANGES_REQUESTED" ? "requested changes" : s == "COMMENTED" ? "commented" : "reviewed").font(.scaled(12)).foregroundStyle(MStyle.muted) }
+                    if row.thread != nil { Text("started a discussion").font(.scaled(12)).foregroundStyle(MStyle.muted) }
                     if let t = row.thread {
                         Text(t.outdated ? "Outdated" : t.resolved ? "Resolved" : "Unresolved").font(.scaled(11, weight: .medium))
-                            .foregroundStyle(t.resolved || t.outdated ? T3M.muted : T3M.warning)
+                            .foregroundStyle(t.resolved || t.outdated ? MStyle.muted : MStyle.warning)
                     }
                     Spacer()
-                    Text(MobilePR.relative(row.at)).font(.scaled(11)).foregroundStyle(T3M.tertiary)
+                    Text(MobilePR.relative(row.at)).font(.scaled(11)).foregroundStyle(MStyle.tertiary)
                     if row.kind == "comment" { commentMenu(row) }
                 }
-                if let t = row.thread { Text(t.path + (t.line.map { ":\($0)" } ?? "")).font(.scaled(11, design: .monospaced)).foregroundStyle(T3M.muted) }
-                if !row.text.isEmpty { MarkdownView(row.text, fontSize: 14).foregroundStyle(T3M.fg) }
-                if let t = row.thread, t.totalComments > 1 { Text("\(t.totalComments - 1) more").font(.scaled(12)).foregroundStyle(T3M.primary) }
+                if let t = row.thread { Text(t.path + (t.line.map { ":\($0)" } ?? "")).font(.scaled(11, design: .monospaced)).foregroundStyle(MStyle.muted) }
+                if !row.text.isEmpty { MarkdownView(row.text, fontSize: 14).foregroundStyle(MStyle.fg) }
+                if let t = row.thread, t.totalComments > 1 { Text("\(t.totalComments - 1) more").font(.scaled(12)).foregroundStyle(MStyle.primary) }
             }
             .padding(12)
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 14))
+            .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 14))
             if let t = row.thread {
                 Button { sheet = .discussion(t) } label: { content }.buttonStyle(MobileRowPressStyle())
                     .accessibilityLabel(t.resolved ? "Open resolved discussion in \(t.path)" : "Open unresolved discussion in \(t.path)")
@@ -520,17 +520,17 @@ struct MobilePRDetailScreen: View {
             }
             Button { MobileCopy.copy(row.text) } label: { Label("Copy text", systemImage: "doc.on.doc") }
         } label: {
-            Image(systemName: "ellipsis").font(.scaled(13)).foregroundStyle(T3M.muted).frame(width: 28, height: 24)
+            Image(systemName: "ellipsis").font(.scaled(13)).foregroundStyle(MStyle.muted).frame(width: 28, height: 24)
         }
         .accessibilityLabel("Comment actions")
     }
 
     // MARK: Barre d'actions (PullRequestActionToolbar) et menu Actions
 
-    /// Threads du projet sur la branche de tête de la PR (liens PR ↔ thread de T3).
+    /// Threads du projet sur la branche de tête de la PR (liens PR ↔ thread).
     private var linkedThreads: [ThreadSummary] {
         let head = detail?.base.headRef ?? summary.headBranch
-        // Branche de tête, ou lien explicite fil ↔ PR (T3 usePullRequestThreads : thread.pull-request-link).
+        // Branche de tête, ou lien explicite fil ↔ PR.
         let links = MobileThreadLinks.shared.pullRequestByThread
         return (store.shell?.activeThreads ?? []).filter {
             $0.projectId == summary.projectId && $0.isSideChat != true && ($0.branch == head || links[$0.id] == summary.number)
@@ -539,7 +539,7 @@ struct MobilePRDetailScreen: View {
 
     private var actionToolbar: some View {
         let workLabel = Text("Work on PR").font(.scaled(15, weight: .semibold)).foregroundStyle(.white)
-            .frame(maxWidth: .infinity).frame(height: 44).background(T3M.primary, in: Capsule())
+            .frame(maxWidth: .infinity).frame(height: 44).background(MStyle.primary, in: Capsule())
         let linked = linkedThreads
         return HStack(spacing: 10) {
             if linked.isEmpty {
@@ -581,11 +581,11 @@ struct MobilePRDetailScreen: View {
                     Button { if let d = detail { startThread(d, "Watch pull request #\(d.base.number) and report changes") } } label: { Label("Watch pull request", systemImage: "eye") }
                 }
             } label: {
-                Image(systemName: "ellipsis.bubble").font(.scaled(17)).foregroundStyle(T3M.fg).frame(width: 44, height: 44).background(T3M.groupedCard, in: Circle())
+                Image(systemName: "ellipsis.bubble").font(.scaled(17)).foregroundStyle(MStyle.fg).frame(width: 44, height: 44).background(MStyle.groupedCard, in: Circle())
             }
             .accessibilityLabel("AI helpers")
             Button { sheet = .files } label: {
-                Image(systemName: "doc.text.magnifyingglass").font(.scaled(17)).foregroundStyle(T3M.fg).frame(width: 44, height: 44).background(T3M.groupedCard, in: Circle())
+                Image(systemName: "doc.text.magnifyingglass").font(.scaled(17)).foregroundStyle(MStyle.fg).frame(width: 44, height: 44).background(MStyle.groupedCard, in: Circle())
             }
             .accessibilityLabel("Changed files")
         }
@@ -622,7 +622,7 @@ struct MobilePRDetailScreen: View {
                                               button: "Delete branch", destructive: true) { await run(.prDeleteBranch(d.base.headRef)) }
                 } label: { Label(busy ? "Deleting…" : "Delete branch", systemImage: "trash") }
             }
-        } label: { Image(systemName: "ellipsis").foregroundStyle(T3M.fg) }
+        } label: { Image(systemName: "ellipsis").foregroundStyle(MStyle.fg) }
         .accessibilityLabel("Actions")
     }
 
@@ -717,13 +717,13 @@ struct MobilePRDetailScreen: View {
         }
     }
 
-    /// L'alerte fusionne la tête affichée (T3 `expectedHeadSha`). Le daemon refuse (409) une
+    /// L'alerte fusionne la tête affichée. Le daemon refuse (409) une
     /// fusion sans tête ou dont la tête a bougé, et `gh` reçoit `--match-head-commit` : aucune
     /// relecture côté client ne peut donc laisser partir une fusion périmée.
     private func merge(_ method: String, shownHead: String?) async {
         alert = nil
         await run(.prMerge(method: method, expectedHeadSha: shownHead), failure: "Couldn't complete the merge action")
-        // Comme T3 (refreshDetail) : après un refus, le détail est relu.
+        // Comme (refreshDetail) : après un refus, le détail est relu.
         if alert != nil { await load(); return }
         // A merge that landed says so; one left to a merge queue says that instead.
         MobileToastCenter.shared.success(state == "merged" ? "Pull request merged" : "Merge requested")
@@ -758,7 +758,7 @@ struct MobilePRDetailScreen: View {
     }
 
     private func startThread(_ d: MobilePullRequestDetail, _ prompt: String, threadId: String? = nil) {
-        // T3 usePullRequestThreads : démarrer un fil depuis la PR demande l'écriture source control.
+        // Démarrer un fil depuis la PR demande l'écriture source control.
         guard MobileThreadB2Scopes.shared.canWriteSourceControl else {
             alert = MobilePRAlert(title: "Couldn't start work", message: "Starting work from this pull request requires source control write access.")
             return
@@ -857,9 +857,9 @@ struct MobilePRMergeControls: View {
                     .accessibilityLabel("Merge options")
                 }
             }
-            .foregroundStyle(st == nil || st?.action != nil ? .white : T3M.muted)
-            .background(st == nil || st?.action != nil ? T3M.primary : MobilePR.subtleStrong, in: RoundedRectangle(cornerRadius: 12))
-            if connected && st == nil, let r = reason { Text(r).font(.scaled(12)).foregroundStyle(T3M.muted).padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading) }
+            .foregroundStyle(st == nil || st?.action != nil ? .white : MStyle.muted)
+            .background(st == nil || st?.action != nil ? MStyle.primary : MobilePR.subtleStrong, in: RoundedRectangle(cornerRadius: 12))
+            if connected && st == nil, let r = reason { Text(r).font(.scaled(12)).foregroundStyle(MStyle.muted).padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading) }
             if detail.stackError != nil {
                 Button("Retry stack lookup") { Task { await retryStack() } }.font(.scaled(14, weight: .medium)).frame(maxWidth: .infinity, minHeight: 36)
             }
@@ -871,7 +871,7 @@ struct MobilePRMergeControls: View {
     private var reason: String? {
         if !connected { return "Reconnect to merge." }
         if detail.stack == nil && detail.stackError != nil { return "Couldn't check stack membership. Refresh before merging." }
-        // T3 pullRequestStack.ts : la couche doit encore figurer dans la pile, avec au moins une couche ouverte.
+        // pullRequestStack.ts : la couche doit encore figurer dans la pile, avec au moins une couche ouverte.
         if let s = detail.stack {
             guard let i = s.layers.firstIndex(where: { $0.number == detail.base.number }) else {
                 return "This pull request is no longer in the stack. Refresh it."
@@ -880,7 +880,7 @@ struct MobilePRMergeControls: View {
                 return "There are no open layers to merge through this pull request."
             }
         }
-        // T3 pullRequestActions.ts : permission du compte sur le dépôt (viewerPermission).
+        // pullRequestActions.ts : permission du compte sur le dépôt (viewerPermission).
         if detail.base.viewerCanWrite == false { return "Your account cannot merge this pull request." }
         if !MobileThreadB2Scopes.shared.canWriteSourceControl {
             return "This device isn't allowed to change source control on this environment."
@@ -934,17 +934,17 @@ struct MobilePRDescription<Footer: View>: View {
         let long = markdown.count > 600
         let collapsed = long && !expanded
         VStack(alignment: .leading, spacing: 12) {
-            Text("Description").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+            Text("Description").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
             if markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text("No description provided.").font(.scaled(14)).foregroundStyle(T3M.muted)
+                Text("No description provided.").font(.scaled(14)).foregroundStyle(MStyle.muted)
             } else {
                 VStack(spacing: 0) {
-                    MarkdownView(markdown, fontSize: 15).foregroundStyle(T3M.fg)
+                    MarkdownView(markdown, fontSize: 15).foregroundStyle(MStyle.fg)
                         .frame(maxHeight: collapsed ? 240 : nil, alignment: .top).clipped()
                         .overlay(alignment: .bottom) {
-                            // Fondu vers la couleur de l'écran sous un corps replié (description-fade de T3).
+                            // Fondu vers la couleur de l'écran sous un corps replié (description-fade).
                             if collapsed {
-                                LinearGradient(stops: [.init(color: T3M.screen.opacity(0), location: 0), .init(color: T3M.screen.opacity(0.94), location: 0.5), .init(color: T3M.screen, location: 0.72)],
+                                LinearGradient(stops: [.init(color: MStyle.screen.opacity(0), location: 0), .init(color: MStyle.screen.opacity(0.94), location: 0.5), .init(color: MStyle.screen, location: 0.72)],
                                                startPoint: .top, endPoint: .bottom).frame(height: 80).allowsHitTesting(false)
                             }
                         }
@@ -954,7 +954,7 @@ struct MobilePRDescription<Footer: View>: View {
                                 Text(expanded ? "Show less" : "Show more").font(.scaled(12, weight: .medium))
                                 Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.scaled(10))
                             }
-                            .foregroundStyle(T3M.fg).frame(maxWidth: .infinity, minHeight: 44)
+                            .foregroundStyle(MStyle.fg).frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .accessibilityLabel(expanded ? "Collapse description" : "Expand description")
                         .padding(.top, collapsed ? -44 : 0)
@@ -964,7 +964,7 @@ struct MobilePRDescription<Footer: View>: View {
             footer
             let attachments = MobilePRAttachment.parse(markdown)
             if !attachments.isEmpty {
-                Text("Attachments").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg).padding(.top, 8)
+                Text("Attachments").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg).padding(.top, 8)
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 12) {
                         ForEach(attachments) { MobilePRAttachmentTile(attachment: $0, gallery: attachments.filter { $0.kind == "image" }) }
@@ -983,10 +983,10 @@ struct MobilePRReactions: View {
     var body: some View {
         HStack(spacing: 8) {
             ForEach(counts.sorted { $0.key < $1.key }, id: \.key) { k, v in
-                Text("\(Self.emoji[k] ?? k) \(v)").font(.scaled(13)).padding(.horizontal, 10).padding(.vertical, 4).background(T3M.groupedCard, in: Capsule())
+                Text("\(Self.emoji[k] ?? k) \(v)").font(.scaled(13)).padding(.horizontal, 10).padding(.vertical, 4).background(MStyle.groupedCard, in: Capsule())
             }
             Menu { reactionButtons { r in Task { await react(r) } } } label: {
-                Image(systemName: "face.smiling").font(.scaled(15)).foregroundStyle(T3M.muted).frame(width: 34, height: 28).background(T3M.groupedCard, in: Capsule())
+                Image(systemName: "face.smiling").font(.scaled(15)).foregroundStyle(MStyle.muted).frame(width: 34, height: 28).background(MStyle.groupedCard, in: Capsule())
             }
             .accessibilityLabel("Add a reaction")
         }
@@ -1048,11 +1048,11 @@ struct MobilePRActivityFilterBar: View {
                     Text(kinds.first { $0.0 == filter.kind }?.1 ?? "All activity").font(.scaled(14))
                     Image(systemName: "chevron.down").font(.scaled(10, weight: .semibold))
                 }
-                .foregroundStyle(T3M.muted).padding(.horizontal, 11).frame(height: 30).background(T3M.groupedCard, in: Capsule())
+                .foregroundStyle(MStyle.muted).padding(.horizontal, 11).frame(height: 30).background(MStyle.groupedCard, in: Capsule())
             }
             .accessibilityLabel("Activity type, \(kinds.first { $0.0 == filter.kind }?.1 ?? "")")
             if hidden > 0 {
-                Text(hidden == 1 ? "1 hidden" : "\(hidden) hidden").font(.scaled(12)).foregroundStyle(T3M.tertiary)
+                Text(hidden == 1 ? "1 hidden" : "\(hidden) hidden").font(.scaled(12)).foregroundStyle(MStyle.tertiary)
             }
             Spacer()
             Menu {
@@ -1063,7 +1063,7 @@ struct MobilePRActivityFilterBar: View {
                     Image(systemName: "arrow.up.arrow.down").font(.scaled(11))
                     Text(filter.newest ? "Newest" : "Oldest").font(.scaled(14))
                 }
-                .foregroundStyle(T3M.muted).padding(.horizontal, 11).frame(height: 30).background(T3M.groupedCard, in: Capsule())
+                .foregroundStyle(MStyle.muted).padding(.horizontal, 11).frame(height: 30).background(MStyle.groupedCard, in: Capsule())
             }
             .accessibilityLabel(filter.newest ? "Newest first" : "Oldest first")
         }

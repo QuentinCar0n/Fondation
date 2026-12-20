@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// [ios-screens] T3 iOS features/threads/ThreadGuestShareSheet.tsx (route ThreadGuestShare, feuille 0.5) :
+// [ios-screens] iOS features/threads/ThreadGuestShareSheet.tsx (route ThreadGuestShare, feuille 0.5) :
 // "Share with guest". Avant le lien : icône person.badge.plus, texte d'avertissement, état du lien actif
 // ("A guest link is active. A new link ends the current one." / "<nom> is a guest. A new link ends their
 // access." / "The link works once and expires in 24 hours."), messages invités en attente, erreur, bouton
@@ -24,7 +24,7 @@ enum MobileScreensGuestShare {
     }
     struct Created: Decodable { let url: String; let share: Share }
 
-    /// T3 threadRuntimeCanArchive : un fil qui tourne ne part pas sur une autre machine.
+    /// Un fil qui tourne ne part pas sur une autre machine.
     static func isRunning(_ t: ThreadSummary) -> Bool {
         ["running", "starting", "awaiting_input", "awaiting_approval"].contains(t.runState.kind)
     }
@@ -54,7 +54,7 @@ struct MobileScreensGuestShareSheet: View {
                 }
                 .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 24)
             }
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle("Share with guest")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -75,30 +75,30 @@ struct MobileScreensGuestShareSheet: View {
     private var intro: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "person.badge.plus").font(.scaled(18)).foregroundStyle(T3M.fg)
+                Image(systemName: "person.badge.plus").font(.scaled(18)).foregroundStyle(MStyle.fg)
                     .frame(width: 40, height: 40)
-                    .background(T3M.card, in: Circle())
-                    .overlay(Circle().stroke(T3M.borderSubtle))
+                    .background(MStyle.card, in: Circle())
+                    .overlay(Circle().stroke(MStyle.borderSubtle))
                     .accessibilityHidden(true)
                 Text("The guest sees the thread as you do, including command output and the agent's reasoning. Each message they send waits for you.")
-                    .font(.scaled(14)).foregroundStyle(T3M.muted)
+                    .font(.scaled(14)).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             VStack(alignment: .leading, spacing: 6) {
                 if !loaded {
-                    Text(deleted ? "This thread was deleted." : "Checking for an active link…").font(.scaled(14)).foregroundStyle(T3M.muted)
+                    Text(deleted ? "This thread was deleted." : "Checking for an active link…").font(.scaled(14)).foregroundStyle(MStyle.muted)
                 } else if let active {
                     Text(active.guestName.map { "\($0) is a guest. A new link ends their access." } ?? "A guest link is active. A new link ends the current one.")
-                        .font(.scaled(14)).foregroundStyle(T3M.fg)
+                        .font(.scaled(14)).foregroundStyle(MStyle.fg)
                 } else {
-                    Text("The link works once and expires in 24 hours.").font(.scaled(14)).foregroundStyle(T3M.fg)
+                    Text("The link works once and expires in 24 hours.").font(.scaled(14)).foregroundStyle(MStyle.fg)
                 }
                 if pending {
                     Text("Send or dismiss pending guest messages in the thread before creating a new link.")
-                        .font(.scaled(14)).foregroundStyle(T3M.muted)
+                        .font(.scaled(14)).foregroundStyle(MStyle.muted)
                 }
                 if let failed {
-                    Text(failed).font(.scaled(14)).foregroundStyle(T3M.danger)
+                    Text(failed).font(.scaled(14)).foregroundStyle(MStyle.danger)
                         .accessibilityAddTraits(.isStaticText)
                 }
             }
@@ -109,7 +109,7 @@ struct MobileScreensGuestShareSheet: View {
                         .font(.scaled(16, weight: .semibold))
                 }
                 .foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 48)
-                .background(T3M.primary, in: Capsule())
+                .background(MStyle.primary, in: Capsule())
             }
             .buttonStyle(.plain)
             .disabled(creating || !loaded || pending || deleted)
@@ -120,27 +120,27 @@ struct MobileScreensGuestShareSheet: View {
     private func linkView(_ c: MobileScreensGuestShare.Created) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(c.url).font(.scaled(14)).foregroundStyle(T3M.fg).lineLimit(3).textSelection(.enabled)
+                Text(c.url).font(.scaled(14)).foregroundStyle(MStyle.fg).lineLimit(3).textSelection(.enabled)
                     .padding(.horizontal, 14).padding(.vertical, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(T3M.borderSubtle))
+                    .background(MStyle.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(MStyle.borderSubtle))
                 Text("Send it to one person. It works once and expires in 24 hours.")
-                    .font(.scaled(12)).foregroundStyle(T3M.muted).padding(.horizontal, 4)
+                    .font(.scaled(12)).foregroundStyle(MStyle.muted).padding(.horizontal, 4)
             }
             HStack(spacing: 12) {
                 Button { copy(c.url) } label: {
                     Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                        .font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
+                        .font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
                         .frame(maxWidth: .infinity).frame(height: 48)
-                        .background(T3M.fg.opacity(0.1), in: Capsule())
+                        .background(MStyle.fg.opacity(0.1), in: Capsule())
                 }
                 .buttonStyle(.plain)
                 Button { share(c.url) } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
                         .font(.scaled(16, weight: .semibold)).foregroundStyle(.white)
                         .frame(maxWidth: .infinity).frame(height: 48)
-                        .background(T3M.primary, in: Capsule())
+                        .background(MStyle.primary, in: Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -199,7 +199,7 @@ struct MobileScreensGuestShareSheet: View {
     }
 }
 
-// [guest] T3 iOS features/threads/ThreadGuestShareBar.tsx : en fin de fil, l'état du lien invité
+// [guest] iOS features/threads/ThreadGuestShareBar.tsx : en fin de fil, l'état du lien invité
 // ("{guestName} is a guest", "Stop sharing") et les messages de l'invité en attente, chacun envoyé à
 // l'agent ("Send") ou écarté ("Dismiss") par le propriétaire. Vues partagées avec le Mac (FondationKit
 // GuestShareViews.swift), suivies par GuestShareMonitor.

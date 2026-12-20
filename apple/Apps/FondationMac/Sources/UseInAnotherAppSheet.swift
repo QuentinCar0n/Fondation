@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import FondationKit
 
-// T3 UseInAnotherAppDialog : « Use Fondation in another app (MCP) », assistant en trois étapes
+// « Use Fondation in another app (MCP) », assistant en trois étapes
 // App, Access, Connect. Les apps de cette machine reçoivent l'URL MCP locale du démon ; « Something
 // else… » donne l'URL, les étapes et un code d'appairage à usage unique (`/api/pair/scoped`).
 
@@ -97,8 +97,8 @@ struct UseInAnotherAppSheet: View {
                             Text(app.name).font(SFont.ui(12, .medium)).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity).padding(.vertical, 10)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(on ? T3.accent(scheme).opacity(0.1) : .clear))
-                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? T3.accent(scheme) : .clear, lineWidth: 1))
+                        .background(RoundedRectangle(cornerRadius: 10).fill(on ? FStyle.accent(scheme).opacity(0.1) : .clear))
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? FStyle.accent(scheme) : .clear, lineWidth: 1))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -107,7 +107,7 @@ struct UseInAnotherAppSheet: View {
             }
             Button { other = true; choice = nil } label: {
                 Text("Something else…").font(SFont.ui(13, .medium)).frame(maxWidth: .infinity).padding(.vertical, 9)
-                    .background(RoundedRectangle(cornerRadius: 10).strokeBorder(other ? T3.accent(scheme) : SettingsColors.cardBorder(scheme), lineWidth: 1))
+                    .background(RoundedRectangle(cornerRadius: 10).strokeBorder(other ? FStyle.accent(scheme) : SettingsColors.cardBorder(scheme), lineWidth: 1))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -141,11 +141,11 @@ struct UseInAnotherAppSheet: View {
                 Button { if why == nil { access = l.value } } label: {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: access == l.value ? "largecircle.fill.circle" : "circle")
-                            .foregroundStyle(access == l.value ? T3.accent(scheme) : SettingsColors.muted(scheme))
+                            .foregroundStyle(access == l.value ? FStyle.accent(scheme) : SettingsColors.muted(scheme))
                         VStack(alignment: .leading, spacing: 1) {
                             Text(l.label).font(SFont.ui(13, .medium))
                             if l.value == "full-access" { Text("Runs commands and edits files without asking").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme)) }
-                            if let why { Text(why).font(SFont.ui(11)).foregroundStyle(T3.removed) }
+                            if let why { Text(why).font(SFont.ui(11)).foregroundStyle(FStyle.removed) }
                         }
                         Spacer()
                     }
@@ -206,7 +206,7 @@ struct UseInAnotherAppSheet: View {
                     Text("The code expired.").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
                 }
             }
-            if let codeError { Text(codeError).font(SFont.ui(11)).foregroundStyle(T3.removed) }
+            if let codeError { Text(codeError).font(SFont.ui(11)).foregroundStyle(FStyle.removed) }
         }
     }
 

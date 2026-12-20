@@ -32,7 +32,7 @@ struct MobileThreadRowsSettings: View {
                     MSHeader("Preview")
                     Spacer()
                     Button { seed &+= 1 } label: {
-                        Label("Randomize", systemImage: "arrow.clockwise").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.primary)
+                        Label("Randomize", systemImage: "arrow.clockwise").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.primary)
                     }
                     .accessibilityLabel("Randomize")
                 }
@@ -41,7 +41,7 @@ struct MobileThreadRowsSettings: View {
                     Text("Multiple environments").tag(true)
                 }
                 .pickerStyle(.segmented)
-                // Aperçu T3 : lignes posées sur le fond, sans carte.
+                // Aperçu : lignes posées sur le fond, sans carte.
                 VStack(spacing: 0) {
                     ForEach(Array(MSPreviewThread.samples(seed: seed).prefix(3).enumerated()), id: \.offset) { i, t in
                         if i > 0 { MSSeparator().padding(.leading, 14) }
@@ -58,13 +58,13 @@ struct MobileThreadRowsSettings: View {
                 providerStyle = "icon"
                 titleForm = "truncate"
             }
-            .background(T3M.groupedCard, in: Capsule())
-            W4SwipeActionsSection() // [w4] T3 « Swipe actions », lu par la liste des fils
+            .background(MStyle.groupedCard, in: Capsule())
+            W4SwipeActionsSection() // [w4] « Swipe actions », lu par la liste des fils
         }
     }
 }
 
-/// Fils d'exemple de l'aperçu (mêmes titres et états que l'aperçu de T3).
+/// Fils d'exemple de l'aperçu (mêmes titres et états que l'aperçu).
 struct MSPreviewThread {
     let project: String
     let title: String
@@ -75,11 +75,11 @@ struct MSPreviewThread {
     let remote: Bool
 
     static let all: [MSPreviewThread] = [
-        .init(project: "FD", title: "Add dynamic workflows to mobile", status: "Working 4m", tint: T3M.sky, pr: "18642", branch: "fondation/mobile-workflows", remote: false),
-        .init(project: "WS", title: "Rename the settings sections", status: "Input", tint: T3M.indigo, pr: nil, branch: "settings-copy", remote: true),
-        .init(project: "FD", title: "Fix the flaky deploy check", status: "Done", tint: T3M.emerald, pr: "18630", branch: "fix/deploy-check", remote: false),
-        .init(project: "WS", title: "Upgrade the editor to the new API", status: "Approval", tint: T3M.warning, pr: "18660", branch: "editor-api", remote: true),
-        .init(project: "WS", title: "Review the onboarding copy", status: "Woke", tint: T3M.warning, pr: nil, branch: "onboarding", remote: false),
+        .init(project: "FD", title: "Add dynamic workflows to mobile", status: "Working 4m", tint: MStyle.sky, pr: "18642", branch: "fondation/mobile-workflows", remote: false),
+        .init(project: "WS", title: "Rename the settings sections", status: "Input", tint: MStyle.indigo, pr: nil, branch: "settings-copy", remote: true),
+        .init(project: "FD", title: "Fix the flaky deploy check", status: "Done", tint: MStyle.emerald, pr: "18630", branch: "fix/deploy-check", remote: false),
+        .init(project: "WS", title: "Upgrade the editor to the new API", status: "Approval", tint: MStyle.warning, pr: "18660", branch: "editor-api", remote: true),
+        .init(project: "WS", title: "Review the onboarding copy", status: "Woke", tint: MStyle.warning, pr: nil, branch: "onboarding", remote: false),
     ]
 
     static func samples(seed: Int) -> [MSPreviewThread] {
@@ -133,35 +133,35 @@ private struct MSPreviewRow: View {
     @ViewBuilder private func item(_ id: String) -> some View {
         switch id {
         case "projectIcon":
-            Text(thread.project).font(.scaled(9, weight: .bold)).foregroundStyle(T3M.sky)
-                .frame(width: 20, height: 18).background(T3M.overlay.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
+            Text(thread.project).font(.scaled(9, weight: .bold)).foregroundStyle(MStyle.sky)
+                .frame(width: 20, height: 18).background(MStyle.overlay.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
         case "title": Text(thread.title).font(.scaled(16)).lineLimit(titleLines)
         case "time": Spacer(minLength: 4); status
         case "environment":
-            if several { Label(thread.remote ? "Studio Mac" : "This Mac", systemImage: "laptopcomputer").font(.scaled(13)).foregroundStyle(T3M.muted) }
+            if several { Label(thread.remote ? "Studio Mac" : "This Mac", systemImage: "laptopcomputer").font(.scaled(13)).foregroundStyle(MStyle.muted) }
         case "pullRequest":
             if let pr = thread.pr {
                 HStack(spacing: 3) {
                     Image(systemName: thread.status == "Done" ? "arrow.triangle.merge" : "arrow.triangle.pull").font(.scaled(11))
                     Text(pr).font(.scaled(13, design: .monospaced))
                 }
-                .foregroundStyle(thread.status == "Done" ? T3M.indigo : thread.status.hasPrefix("Working") ? T3M.emerald : T3M.muted)
+                .foregroundStyle(thread.status == "Done" ? MStyle.indigo : thread.status.hasPrefix("Working") ? MStyle.emerald : MStyle.muted)
             }
         case "provider":
             HStack(spacing: 3) {
                 Image(systemName: "sparkle").font(.scaled(11))
                 if providerName { Text("Claude").font(.scaled(13)) }
             }
-            .foregroundStyle(T3M.muted)
-        case "projectName": Text("fondation").font(.scaled(13)).foregroundStyle(T3M.muted)
-        case "branch": Label(thread.branch, systemImage: "arrow.triangle.branch").font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1)
-        case "subagents": Label("2", systemImage: "person.2").font(.scaled(13)).foregroundStyle(T3M.muted)
-        case "issues": Label("+2", systemImage: "smallcircle.filled.circle").font(.scaled(13)).foregroundStyle(T3M.muted)
+            .foregroundStyle(MStyle.muted)
+        case "projectName": Text("fondation").font(.scaled(13)).foregroundStyle(MStyle.muted)
+        case "branch": Label(thread.branch, systemImage: "arrow.triangle.branch").font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(1)
+        case "subagents": Label("2", systemImage: "person.2").font(.scaled(13)).foregroundStyle(MStyle.muted)
+        case "issues": Label("+2", systemImage: "smallcircle.filled.circle").font(.scaled(13)).foregroundStyle(MStyle.muted)
         default: Spacer(minLength: 4)
         }
     }
 
-    /// Icônes de statut de l'aperçu T3 (Working, Input, Done, Approval, Woke).
+    /// Icônes de statut de l'aperçu (Working, Input, Done, Approval, Woke).
     static func statusIcon(_ status: String) -> String {
         if status.hasPrefix("Working") { return "circle.dotted" }
         switch status {
@@ -224,7 +224,7 @@ struct MobileProjectOverview: View {
             repositoriesSection(host)
             MSSection("Remove this project everywhere", footer: "Files on disk are not touched.") {
                 MSActionRow(icon: "trash", label: "Remove project", hint: "Deletes the project entry and its threads. Files on disk are not touched.", danger: true, chevron: false) {
-                    // T3 vérifie l'accès avant toute confirmation. Réglage de test `project-fail` : accès refusé.
+                    // Vérifie l'accès avant toute confirmation. Réglage de test `project-fail` : accès refusé.
                     if MSTest.on("project-fail") { error = ("Failed to remove project", msRemovalDeniedMessage(store)) } else { confirmRemove = true }
                 }
             }
@@ -234,11 +234,11 @@ struct MobileProjectOverview: View {
     private func projectHeader(_ checkouts: Int) -> some View {
         let checkoutsText: String = checkouts == 1 ? "1 checkout" : "\(checkouts) checkouts"
         return HStack(spacing: 12) {
-            Text(project.monogram).font(.scaled(15, weight: .bold)).foregroundStyle(T3M.sky)
-                .frame(width: 44, height: 44).background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            Text(project.monogram).font(.scaled(15, weight: .bold)).foregroundStyle(MStyle.sky)
+                .frame(width: 44, height: 44).background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(project.name).font(.scaled(21, weight: .semibold))
-                Text(checkoutsText).font(MSType.footnote).foregroundStyle(T3M.muted)
+                Text(checkoutsText).font(MSType.footnote).foregroundStyle(MStyle.muted)
             }
         }
         .accessibilityElement(children: .combine)
@@ -277,7 +277,7 @@ struct MobileProjectOverview: View {
         let archiveText: String = archived ? "Hidden from project pickers. Threads and files are kept." : "Hides the project from project pickers. Threads and files are kept."
         let organizeFooter: String? = store.isConnected ? nil : "Connect every machine with this project to change Pin."
         return MSSection("Organize", footer: organizeFooter) {
-            // T3 : l'épingle vit sur chaque machine du projet ; hors connexion, elle ne peut pas changer.
+            // L'épingle vit sur chaque machine du projet ; hors connexion, elle ne peut pas changer.
             MSSwitch(icon: "pin", label: "Pin", hint: "Pinned projects come first in project pickers.",
                      isOn: pinnedBinding, disabled: !store.isConnected)
             MSActionRow(icon: "archivebox", label: archiveLabel, hint: archiveText, value: archived ? "Archived" : nil,
@@ -289,7 +289,7 @@ struct MobileProjectOverview: View {
         MSSection("Checkouts") {
             VStack(alignment: .leading, spacing: 2) {
                 Text(host).font(MSType.body)
-                Text(project.rootPath).font(MSType.footnote).foregroundStyle(T3M.muted).textSelection(.enabled)
+                Text(project.rootPath).font(MSType.footnote).foregroundStyle(MStyle.muted).textSelection(.enabled)
             }
             .padding(.horizontal, 16).padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading)
             MSActionRow(icon: "minus.circle", label: "Remove checkout", hint: "Deletes the selected machine's checkout entries and their threads. Other machines and files on disk are not touched.",
@@ -341,10 +341,10 @@ struct MobileProjectOverview: View {
                     MSRowLayout(icon: "folder", label: r.name, detail: isRoot ? project.defaultBranch : r.relativePath) {
                         if !isRoot {
                             if isTracked {
-                                Button { removingFolder = r } label: { Image(systemName: "minus.circle").foregroundStyle(T3M.danger) }
+                                Button { removingFolder = r } label: { Image(systemName: "minus.circle").foregroundStyle(MStyle.danger) }
                                     .buttonStyle(.plain).accessibilityLabel("Remove \(r.name) from the project")
                             } else {
-                                Button { add(r) } label: { Image(systemName: "plus.circle").foregroundStyle(T3M.primary) }
+                                Button { add(r) } label: { Image(systemName: "plus.circle").foregroundStyle(MStyle.primary) }
                                     .buttonStyle(.plain).accessibilityLabel("Add \(r.name)")
                             }
                         }
@@ -354,11 +354,11 @@ struct MobileProjectOverview: View {
             if repos.isEmpty {
                 MSRowLayout(icon: "folder", label: (project.rootPath as NSString).lastPathComponent, detail: project.defaultBranch)
             }
-            // T3 FOLDER_STATE_LABELS missing : dossier suivi que le démon ne trouve plus sur le disque.
+            // FOLDER_STATE_LABELS missing : dossier suivi que le démon ne trouve plus sur le disque.
             ForEach(tracked.filter { p in reposLoaded && !repos.contains { $0.repositoryPath == p } }, id: \.self) { path in
                 MSSeparator(icon: true)
                 MSRowLayout(icon: "folder.badge.questionmark", label: (path as NSString).lastPathComponent, detail: "Missing") {
-                    Button { Task { await setTracked(tracked.filter { $0 != path }) } } label: { Image(systemName: "minus.circle").foregroundStyle(T3M.danger) }
+                    Button { Task { await setTracked(tracked.filter { $0 != path }) } } label: { Image(systemName: "minus.circle").foregroundStyle(MStyle.danger) }
                         .buttonStyle(.plain).accessibilityLabel("Remove \((path as NSString).lastPathComponent) from the project")
                 }
             }
@@ -391,7 +391,7 @@ struct MobileProjectOverview: View {
         if let d = await store.fetchKV(trackedKey), let list = try? JSONDecoder().decode([String].self, from: d) { tracked = list }
     }
 
-    /// T3 organize : un refus d'accès (403) donne « Failed to update project / This connection can no longer
+    /// Organize : un refus d'accès (403) donne « Failed to update project / This connection can no longer
     /// change it. », tout autre échec « Failed to update "<projet>" / An error occurred. ». L'état revient en arrière.
     private func organize(_ field: String, _ value: Bool) {
         let key = "project.\(project.id).\(field)"
@@ -406,7 +406,7 @@ struct MobileProjectOverview: View {
         }
     }
 
-    /// T3 removeMembers : 403 = « Failed to remove project / This connection cannot change projects in <env>. »,
+    /// 403 = « Failed to remove project / This connection cannot change projects in <env>. »,
     /// autre échec (projet toujours là) = « Failed to remove "<projet>" / An error occurred. ».
     private func remove() {
         let denied = msRemovalDeniedMessage(store)
@@ -464,11 +464,11 @@ struct MobileScheduledTaskEditor: View {
             }
             MSSection("Task") {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Name").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
+                    Text("Name").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
                     TextField("Check for issues", text: $title).accessibilityLabel("Name")
                         .padding(.horizontal, 12).frame(minHeight: 44)
                         .msInnerField()
-                    Text("Prompt").font(MSType.footnoteMedium).foregroundStyle(T3M.muted).padding(.top, 4)
+                    Text("Prompt").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted).padding(.top, 4)
                     TextField("What should the agent do on each run?", text: $prompt, axis: .vertical).lineLimit(4...10)
                         .accessibilityLabel("Prompt")
                         .padding(12)
@@ -553,7 +553,7 @@ struct MobileScheduledTaskEditor: View {
     }
 }
 
-/// T3 checkRemovalAccess : le nom de l'environnement quand il est connu, sinon « this environment ».
+/// Le nom de l'environnement quand il est connu, sinon « this environment ».
 /// Fondation : le nom vient de `environment.hostname` ; vide ou absent veut dire inconnu.
 @MainActor
 func msRemovalDeniedMessage(_ store: FondationStoreViewModel) -> String {

@@ -128,7 +128,7 @@ struct RemoteDesktopSettingsSection: View {
                 } else {
                     ForEach(s.sessions) { session in
                         SRow(session.device, "\(session.viaLabel) · \(since(session.sinceMs))") {
-                            Image(systemName: "dot.radiowaves.left.and.right").foregroundStyle(T3.added)
+                            Image(systemName: "dot.radiowaves.left.and.right").foregroundStyle(FStyle.added)
                                 .accessibilityLabel("Connected")
                         }
                     }

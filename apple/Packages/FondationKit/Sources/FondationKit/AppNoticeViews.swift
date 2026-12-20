@@ -12,12 +12,12 @@ import SwiftUI
 enum AppNoticeStyle {
     static func tint(_ kind: AppNoticeKind, _ scheme: ColorScheme) -> Color {
         switch kind {
-        case .deviceApproval, .pairingRequest, .botApproval, .extensionApproval: return T3.accent(scheme)
+        case .deviceApproval, .pairingRequest, .botApproval, .extensionApproval: return FStyle.accent(scheme)
         case .remoteDesktopConsent: return .orange
         case .connection: return .orange
-        case .runFinished: return T3.done
-        case .runFailed: return T3.removed
-        case .info: return T3.fgMuted(scheme)
+        case .runFinished: return FStyle.done
+        case .runFailed: return FStyle.removed
+        case .info: return FStyle.fgMuted(scheme)
         case .extensionStopped: return .orange
         }
     }
@@ -62,7 +62,7 @@ private struct AppNoticeButtonStyle: ViewModifier {
     func body(content: Content) -> some View {
         let styled = content.buttonBorderShape(.capsule).controlSize(.regular)
         if staticRender {
-            content.buttonStyle(StaticCapsule(role: role, accent: T3.accent(scheme), onAccent: T3.onAccent(scheme)))
+            content.buttonStyle(StaticCapsule(role: role, accent: FStyle.accent(scheme), onAccent: FStyle.onAccent(scheme)))
         } else if #available(macOS 26.0, iOS 26.0, *) {
             switch role {
             case .primary: styled.fAccentProminentButton()
@@ -247,7 +247,7 @@ public struct NoticeInboxButton: View {
                     .font(.system(size: 10, weight: .bold).monospacedDigit())
                     .foregroundStyle(.white)
                     .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
-                    .background(T3.hex(NoticeInboxButton.badgeFillHex), in: Capsule())
+                    .background(FStyle.hex(NoticeInboxButton.badgeFillHex), in: Capsule())
                     .offset(x: 3, y: -1)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)

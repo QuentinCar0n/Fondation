@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import FondationKit
 
-/// Détails dépliés d'un hébergeur (T3 SourceControlAccountSettings + SourceControlTokenSettings) :
+/// Détails dépliés d'un hébergeur :
 /// compte (Active <host> account / Account n), « Or use your own credentials », Host + Token, Save / Remove.
 struct SourceHostDetails: View {
     @Environment(\.colorScheme) private var scheme
@@ -15,7 +15,7 @@ struct SourceHostDetails: View {
     @AppStorage private var tokenHost: String
     @State private var token = ""
     @State private var saved = false
-    /// Linear a refusé la clé enregistrée (T3 « Credential rejected »).
+    /// Linear a refusé la clé enregistrée.
     @State private var rejected = false
 
     init(host: SourceHost, status: String, hideAccounts: Bool) {
@@ -53,14 +53,14 @@ struct SourceHostDetails: View {
         return out
     }
 
-    /// T3 `hosts[host].enabled` : un hôte coupé n'est plus proposé pour ce fournisseur.
+    /// `hosts[host].enabled` : un hôte coupé n'est plus proposé pour ce fournisseur.
     static func hostEnabledKey(_ id: String, _ host: String) -> String { "pref.sc.hostEnabled.\(id).\(host)" }
     private func hostEnabled(_ host: String) -> Binding<Bool> {
         Binding(get: { UserDefaults.standard.object(forKey: Self.hostEnabledKey(self.host.id, host)) as? Bool ?? true },
                 set: { UserDefaults.standard.set($0, forKey: Self.hostEnabledKey(self.host.id, host)); hostTick += 1 })
     }
     @State private var hostTick = 0
-    /// Comptes supplémentaires d'un gestionnaire de tickets (T3 « Another account ») : jetons au trousseau.
+    /// Comptes supplémentaires d'un gestionnaire de tickets : jetons au trousseau.
     @AppStorage private var extraAccounts: Int
     @State private var addingAccount = false
     @State private var extraToken = ""
@@ -97,7 +97,7 @@ struct SourceHostDetails: View {
                 if !account.isEmpty, !accounts.isEmpty, !accounts.contains(account) {
                     HStack(spacing: 8) {
                         Text("The chosen login is no longer signed in, so the active \(cli.name) login is used.")
-                            .font(SFont.ui(12)).foregroundStyle(T3.hex(0xF59E0B))
+                            .font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF59E0B))
                         Spacer()
                         SSmallButton("Use active login") { account = "" }
                     }
@@ -128,7 +128,7 @@ struct SourceHostDetails: View {
                     }
                     if rejected {
                         Text("Credential rejected").font(SFont.ui(11, .medium)).foregroundStyle(.white)
-                            .padding(.horizontal, 6).frame(height: 18).background(Capsule().fill(T3.hex(0xDC2626)))
+                            .padding(.horizontal, 6).frame(height: 18).background(Capsule().fill(FStyle.hex(0xDC2626)))
                     }
                 }
             }
@@ -176,7 +176,7 @@ struct SourceHostDetails: View {
         .onChange(of: tokenHost) { _, _ in saved = !(KeychainVault.load(key: vaultKey) ?? "").isEmpty }
     }
 
-    /// T3 IssueTrackerSettings `AddAccountRow` : un second espace de travail ou utilisateur, jeton au trousseau.
+    /// Un second espace de travail ou utilisateur, jeton au trousseau.
     @ViewBuilder private var anotherAccount: some View {
         ForEach(0..<extraAccounts, id: \.self) { i in
             HStack {
@@ -220,7 +220,7 @@ struct SourceHostDetails: View {
         }
     }
 
-    /// Outil en ligne de commande de l'hébergeur (T3 `credentials` : cliName, loginCommand, tokenEnvVar, newTokenUrl).
+    /// Outil en ligne de commande de l'hébergeur.
     struct HostCLI {
         let name: String, login: String, envVar: String
         let tokenPath: String?

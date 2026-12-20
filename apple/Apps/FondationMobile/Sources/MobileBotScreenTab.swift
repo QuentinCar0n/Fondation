@@ -59,7 +59,7 @@ struct MobileBotScreenTab: View {
             }
             .buttonStyle(.bordered)
             .buttonBorderShape(.capsule)
-            .tint(T3M.fg)
+            .tint(MStyle.fg)
             .disabled(busy)
             .accessibilityHint("Pauses the bot so you can use the Mac. It stays paused until you resume it.")
         case .blocked:
@@ -91,7 +91,7 @@ struct MobileBotScreenTab: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(T3M.border, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(MStyle.border, lineWidth: 1))
                 .overlay(alignment: .topLeading) { if let updatedAt { freshnessChip(updatedAt) } }
                 .contentShape(Rectangle())
                 .onTapGesture { zoomed = true }
@@ -100,18 +100,18 @@ struct MobileBotScreenTab: View {
                 .accessibilityHint("Opens it full screen")
         } else {
             VStack(spacing: 8) {
-                Image(systemName: "rectangle.dashed").font(.scaled(30, weight: .light)).foregroundStyle(T3M.tertiary)
+                Image(systemName: "rectangle.dashed").font(.scaled(30, weight: .light)).foregroundStyle(MStyle.tertiary)
                     .accessibilityHidden(true)
-                Text("No screenshot yet").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text("No screenshot yet").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
                 Text("When \(bot.name) looks at the screen, its latest capture shows here and updates as it works.")
-                    .font(.scaled(14)).foregroundStyle(T3M.muted)
+                    .font(.scaled(14)).foregroundStyle(MStyle.muted)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 320)
             }
             .frame(maxWidth: .infinity, minHeight: 240)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(T3M.fg.opacity(0.03)))
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(MStyle.fg.opacity(0.03)))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(T3M.border, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+                .stroke(MStyle.border, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
         }
     }
 
@@ -121,10 +121,10 @@ struct MobileBotScreenTab: View {
         let name = holder.flatMap { h in store.bots.first { $0.id == h }?.name }
         let waits = holder != nil && holder != bot.id
         return HStack(spacing: 7) {
-            Image(systemName: "display").font(.scaled(13)).foregroundStyle(waits ? FondationPalette.amber : T3M.muted)
+            Image(systemName: "display").font(.scaled(13)).foregroundStyle(waits ? FondationPalette.amber : MStyle.muted)
             Text(BotScreenHolderText.line(botName: bot.name, botId: bot.id, holderId: holder, holderName: name))
                 .font(.scaled(14, weight: holder == nil ? .regular : .medium))
-                .foregroundStyle(holder == nil ? T3M.muted : T3M.fg)
+                .foregroundStyle(holder == nil ? MStyle.muted : MStyle.fg)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
@@ -137,7 +137,7 @@ struct MobileBotScreenTab: View {
             HStack(spacing: 5) {
                 if f == .live { Circle().fill(Color.green).frame(width: 6, height: 6) }
                 Text(f.label).font(.scaled(12, weight: .medium).monospacedDigit())
-                    .foregroundStyle(f == .live ? T3M.fg : T3M.muted)
+                    .foregroundStyle(f == .live ? MStyle.fg : MStyle.muted)
             }
             .padding(.horizontal, 9)
             .frame(height: 24)

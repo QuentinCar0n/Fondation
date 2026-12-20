@@ -1,9 +1,9 @@
 import Foundation
 
-// Tri des fichiers entrants, avec les messages T3 mot pour mot :
-// - partage entrant (T3 features/sharing/incoming-share-model.ts) : taille inconnue, fichier vide,
+// Tri des fichiers entrants, avec les messages mot pour mot :
+// - partage entrant : taille inconnue, fichier vide,
 //   type d'image refusé, image de plus de 10 MB, fichiers refusés par un serveur sans pièces jointes ;
-// - lecture d'une pièce du composer (T3 lib/composerImages.ts, lib/attachmentUpload.ts).
+// - lecture d'une pièce du composer.
 
 /// Avertissement d'un fichier écarté, affiché sous le composer.
 public enum IntakeWarning: Sendable, Equatable {
@@ -38,7 +38,7 @@ public enum IntakeWarning: Sendable, Equatable {
 }
 
 public enum IncomingShareIntake {
-    /// Types d'image acceptés par les fournisseurs (T3 PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES).
+    /// Types d'image acceptés par les fournisseurs.
     public static let supportedImageMimeTypes: Set<String> = ["image/png", "image/jpeg", "image/gif", "image/webp"]
 
     public struct Item: Sendable, Equatable {
@@ -54,7 +54,7 @@ public enum IncomingShareIntake {
         public var isImage: Bool { mime.hasPrefix("image/") }
     }
 
-    /// Garde ce qui peut partir, un avertissement par fichier écarté, dans l'ordre (T3 buildIncomingShareDraft).
+    /// Garde ce qui peut partir, un avertissement par fichier écarté, dans l'ordre.
     /// HEIC et HEIF passent : l'app les convertit en JPEG avant l'envoi.
     public static func evaluate(_ items: [Item], serverSupportsFiles: Bool = true) -> (accepted: [Int], warnings: [IntakeWarning]) {
         var accepted: [Int] = []

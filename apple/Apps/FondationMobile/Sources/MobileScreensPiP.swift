@@ -5,7 +5,7 @@ import SwiftUI
 import UIKit
 
 // [ios-screens] Image dans l'image native (AVKit) pour l'aperçu navigateur et l'écran d'appareil.
-// T3 `BrowserPreviewRouteScreen.tsx` : bouton "Picture in picture" / "Exit picture in picture"
+// `BrowserPreviewRouteScreen.tsx` : bouton "Picture in picture" / "Exit picture in picture"
 // (pip.enter / pip.exit), erreurs "Picture in picture is unavailable." et
 // "The page has not shown yet. Try again in a moment." (PreviewStreamWebView.tsx).
 // Les images viennent d'un fournisseur (instantané du WKWebView, capture de l'appareil) et sont
@@ -154,13 +154,13 @@ final class MobilePictureInPicture: NSObject, AVPictureInPictureControllerDelega
     }
 }
 
-/// Bouton de barre T3 (ControlPill pip.enter / pip.exit).
+/// Bouton de barre (ControlPill pip.enter / pip.exit).
 struct MobilePictureInPictureButton: View {
     let pip: MobilePictureInPicture
 
     var body: some View {
         Button { pip.toggle() } label: {
-            Image(systemName: pip.active ? "pip.exit" : "pip.enter").font(.scaled(15)).foregroundStyle(T3M.fg)
+            Image(systemName: pip.active ? "pip.exit" : "pip.enter").font(.scaled(15)).foregroundStyle(MStyle.fg)
                 .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
         }
         .buttonStyle(.plain)
@@ -168,7 +168,7 @@ struct MobilePictureInPictureButton: View {
     }
 }
 
-// MARK: - Contrôle de l'onglet (T3 PreviewStreamControl : "Take control", "Release control")
+// MARK: - Contrôle de l'onglet
 
 struct MobileScreensPreviewControl: Decodable, Equatable {
     let controller: String
@@ -177,7 +177,7 @@ struct MobileScreensPreviewControl: Decodable, Equatable {
     /// Identifiant stable de ce téléphone comme spectateur (gardé dans les préférences).
     static var me: String { PreviewViewerIdentity.id }
 
-    /// previewStreamControlLabel de T3.
+    /// previewStreamControlLabel.
     var label: String {
         switch controller {
         case "agent": return "Agent has control"

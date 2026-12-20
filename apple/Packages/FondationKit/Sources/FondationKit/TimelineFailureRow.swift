@@ -288,7 +288,7 @@ public struct TimelineFailureRow: View {
         .accessibilityIdentifier("timeline-failure-row")
     }
 
-    /// T3 WorkLogLine icon slot: 24 pt, glyph one point under the title size.
+    /// WorkLogLine icon slot: 24 pt, glyph one point under the title size.
     private var glyph: some View {
         Image(systemName: isRestart ? "arrow.clockwise" : isUsageLimit ? "clock" : "exclamationmark.triangle")
             .font(.system(size: titleSize - 1, weight: .regular))

@@ -47,9 +47,9 @@ struct SidebarLimitGauge: Equatable {
 
     /// Vert sous 50 % utilisés, orange jusqu'à 80 %, rouge au-delà.
     static func tint(_ used: Int) -> Color {
-        if used >= 80 { return T3.removed }
-        if used >= 50 { return T3.hex(0xF5A524) }
-        return T3.done
+        if used >= 80 { return FStyle.removed }
+        if used >= 50 { return FStyle.hex(0xF5A524) }
+        return FStyle.done
     }
 
     var accessibilityLabel: String { "Usage limit \(usedPercent) percent used" }
@@ -67,7 +67,7 @@ struct SidebarLimitRing: View {
         let used = gauge?.usedPercent ?? 0
         ZStack {
             Circle()
-                .stroke(T3.fg(scheme).opacity(gauge == nil ? (scheme == .dark ? 0.10 : 0.08) : (scheme == .dark ? 0.16 : 0.12)),
+                .stroke(FStyle.fg(scheme).opacity(gauge == nil ? (scheme == .dark ? 0.10 : 0.08) : (scheme == .dark ? 0.16 : 0.12)),
                         lineWidth: lineWidth)
             if gauge != nil, used > 0 {
                 Circle()
@@ -104,7 +104,7 @@ struct SidebarLimitRingButton: View {
     var body: some View {
         Button(action: action) {
             Circle()
-                .fill(T3.fg(scheme).opacity(hover ? (scheme == .dark ? 0.10 : 0.08) : 0))
+                .fill(FStyle.fg(scheme).opacity(hover ? (scheme == .dark ? 0.10 : 0.08) : 0))
                 .frame(width: 24, height: 24)
                 .contentShape(Circle())
         }
@@ -154,25 +154,25 @@ struct SidebarLimitTooltip: View {
             if let g = gauge {
                 Text(g.plan.map { "\(g.provider) · \($0)" } ?? g.provider)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(T3.fg(scheme).opacity(0.55))
+                    .foregroundStyle(FStyle.fg(scheme).opacity(0.55))
                 TimelineView(.periodic(from: .now, by: 30)) { ctx in
                     Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
                         ForEach(g.windows) { w in
                             GridRow {
                                 HStack(spacing: 6) {
                                     Circle().fill(SidebarLimitGauge.tint(100 - w.remaining)).frame(width: 6, height: 6)
-                                    Text(w.label).foregroundStyle(T3.textStrong(scheme))
+                                    Text(w.label).foregroundStyle(FStyle.textStrong(scheme))
                                 }
                                 .fixedSize()
                                 Text("\(w.remaining)% left")
                                     .monospacedDigit()
-                                    .foregroundStyle(T3.textStrong(scheme))
+                                    .foregroundStyle(FStyle.textStrong(scheme))
                                     .fixedSize()
                                     .gridColumnAlignment(.trailing)
                                 Text(MacLimitRefill.label(w, now: ctx.date) ?? "")
                                     .monospacedDigit()
                                     .fixedSize()
-                                    .foregroundStyle(T3.fg(scheme).opacity(0.55))
+                                    .foregroundStyle(FStyle.fg(scheme).opacity(0.55))
                             }
                             .font(.system(size: 12))
                         }
@@ -182,16 +182,16 @@ struct SidebarLimitTooltip: View {
             } else {
                 Text("Usage limits unavailable")
                     .font(.system(size: 12))
-                    .foregroundStyle(T3.textStrong(scheme))
+                    .foregroundStyle(FStyle.textStrong(scheme))
             }
             Text("Click for Usage Limits")
                 .font(.system(size: 11))
                 .fixedSize()
-                .foregroundStyle(T3.fg(scheme).opacity(0.4))
+                .foregroundStyle(FStyle.fg(scheme).opacity(0.4))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(scheme == .dark ? T3.hex(0x1C1C1C) : .white))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(scheme == .dark ? FStyle.hex(0x1C1C1C) : .white))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
             .strokeBorder(scheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.09), lineWidth: 0.5))
         .shadow(color: .black.opacity(scheme == .dark ? 0.45 : 0.12), radius: 12, y: 6)
@@ -260,11 +260,11 @@ enum SidebarLimitRingSnapshots {
         var body: some View {
             VStack(spacing: 0) {
                 HStack {
-                    Text("Cleon Business: branches").font(T3.small).lineLimit(1)
+                    Text("Cleon Business: branches").font(FStyle.small).lineLimit(1)
                     Spacer()
-                    Text("20").font(T3.small).monospacedDigit()
+                    Text("20").font(FStyle.small).monospacedDigit()
                 }
-                .foregroundStyle(T3.fg(scheme).opacity(0.45))
+                .foregroundStyle(FStyle.fg(scheme).opacity(0.45))
                 .padding(.horizontal, 18).frame(height: 30)
                 SidebarAccountBarLabel(summary: summary, hover: hover, gauge: gauge)
                     .overlay(alignment: .trailing) {
@@ -275,7 +275,7 @@ enum SidebarLimitRingSnapshots {
             }
             .padding(.top, tooltip ? 84 : 6)
             .frame(width: 256)
-            .background(T3.sidebarOpaque(scheme))
+            .background(FStyle.sidebarOpaque(scheme))
         }
     }
 }

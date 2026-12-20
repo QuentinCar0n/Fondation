@@ -270,8 +270,8 @@ public struct AccountAPI: Sendable {
     }
 }
 
-/// Alerte d'échec d'une action Fondation Connect (T3 Dialog.alert) : message du service, ou repli, puis le
-/// Trace ID quand le service en renvoie un (T3 T3ConnectProfilePage « Trace ID: »).
+/// Alerte d'échec d'une action Fondation Connect : message du service, ou repli, puis le
+/// Trace ID quand le service en renvoie un.
 public struct AccountFailureAlert: Sendable, Equatable, Identifiable {
     public var id: String { title + message }
     public let title: String
@@ -295,7 +295,7 @@ public struct AccountFailureAlert: Sendable, Equatable, Identifiable {
     }
 }
 
-/// Avis « New device signed in » (T3 ConnectDeviceApprovalCoordinator) : appareils approuvés sur le compte
+/// Avis « New device signed in » : appareils approuvés sur le compte
 /// depuis la dernière visite, annoncés une fois. Un appareil du compte atteint toutes ses machines.
 public enum AccountNewDeviceNotice {
     public static func title(hosts: [String]) -> String {

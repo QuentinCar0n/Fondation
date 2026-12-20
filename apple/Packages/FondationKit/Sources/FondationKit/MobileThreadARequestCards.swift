@@ -1,12 +1,12 @@
-// [ios-threads A] Cartes de demande de l'app iOS, copiées de l'app native T3 (apps/mobile) :
+// [ios-threads A] Cartes de demande de l'app iOS, copiées de l'app native (apps/mobile) :
 // FeedbackRequestCard.tsx (rapport, "Include the conversation", plan Show/Hide, Send / Don't send)
 // et HandoffRequestCard.tsx (section Machine, "What agents here may do there", Move / Link and move,
 // Not now, "This machine has no linked machines.", "The thread could not be moved.").
-// Le Mac garde ses cartes T3 web (TimelineRequestCards.swift, TimelineMachineCards.swift).
+// Le Mac garde ses cartes (TimelineRequestCards.swift, TimelineMachineCards.swift).
 #if os(iOS)
 import SwiftUI
 
-// MARK: - Section et rangée de choix (SettingsSection / ListChoiceRow de T3)
+// MARK: - Section et rangée de choix (SettingsSection / ListChoiceRow)
 
 struct MobileChoiceSection<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
@@ -17,11 +17,11 @@ struct MobileChoiceSection<Content: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.system(size: 13))
-                .foregroundStyle(MT3.secondaryFg(scheme))
+                .foregroundStyle(MThread.secondaryFg(scheme))
                 .padding(.horizontal, 4)
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) { content }
-                .background(MT3.grouped(scheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(MThread.grouped(scheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }
 }
@@ -37,27 +37,27 @@ struct MobileChoiceRow: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if separated { Rectangle().fill(MT3.borderSubtle(scheme)).frame(height: 1).padding(.leading, 14) }
+            if separated { Rectangle().fill(MThread.borderSubtle(scheme)).frame(height: 1).padding(.leading, 14) }
             Button(action: action) {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(label).font(.system(size: 15)).foregroundStyle(MT3.fg(scheme))
+                        Text(label).font(.system(size: 15)).foregroundStyle(MThread.fg(scheme))
                         if let description, !description.isEmpty {
-                            Text(description).font(.system(size: 12)).foregroundStyle(MT3.secondaryFg(scheme))
+                            Text(description).font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     Spacer(minLength: 8)
                     if selected {
                         Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(MT3.primaryText(scheme))
+                            .foregroundStyle(MThread.primaryText(scheme))
                     }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 11)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(MT3PressStyle())
+            .buttonStyle(MThreadPressStyle())
             .disabled(disabled)
             .opacity(disabled ? 0.5 : 1)
             .accessibilityElement(children: .combine)
@@ -81,9 +81,9 @@ struct MobileFeedbackRequestCard: View {
                 Button { open.toggle() } label: {
                     HStack(spacing: 8) {
                         Image(systemName: response == "decline" ? "minus" : "checkmark")
-                            .font(.system(size: 13)).foregroundStyle(MT3.secondaryFg(scheme))
+                            .font(.system(size: 13)).foregroundStyle(MThread.secondaryFg(scheme))
                         Text("Feedback for the Fondation team · \(response == "decline" ? "Not sent" : "Sent")")
-                            .font(.system(size: 14)).foregroundStyle(MT3.secondaryFg(scheme)).lineLimit(2)
+                            .font(.system(size: 14)).foregroundStyle(MThread.secondaryFg(scheme)).lineLimit(2)
                         Spacer(minLength: 0)
                     }
                     .frame(minHeight: 36)
@@ -116,16 +116,16 @@ private struct MobilePendingFeedbackRequest: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Send this report to the Fondation team?")
-                    .font(.system(size: 16, weight: .bold)).foregroundStyle(MT3.fg(scheme))
+                    .font(.system(size: 16, weight: .bold)).foregroundStyle(MThread.fg(scheme))
                 Text("This is everything that leaves your machine. Nothing is sent unless you tap Send.")
-                    .font(.system(size: 12)).foregroundStyle(MT3.secondaryFg(scheme))
+                    .font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
             }
             if let trace = item.kind.trace {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Include the conversation").font(.system(size: 14)).foregroundStyle(MT3.fg(scheme))
+                        Text("Include the conversation").font(.system(size: 14)).foregroundStyle(MThread.fg(scheme))
                         Text(MobileFeedbackText.conversationHint(trace))
-                            .font(.system(size: 12)).foregroundStyle(MT3.secondaryFg(scheme))
+                            .font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
                     }
                     Spacer(minLength: 8)
                     Toggle("Include the conversation", isOn: $includeConversation)
@@ -137,13 +137,13 @@ private struct MobilePendingFeedbackRequest: View {
             MobileFeedbackPreview(preview: item.kind.preview, prompt: item.kind.prompt,
                                   trace: includeConversation ? item.kind.trace : nil)
             if let error {
-                Text(error).font(.system(size: 14)).foregroundStyle(MT3.dangerFg(scheme))
+                Text(error).font(.system(size: 14)).foregroundStyle(MThread.dangerFg(scheme))
                     .accessibilityAddTraits(.isStaticText)
             }
-            MT3Button(label: "Send", tone: .primary, disabled: submitting) { send(true) }
-            MT3Button(label: "Don't send", tone: .text, disabled: submitting) { send(false) }
+            MThreadButton(label: "Send", tone: .primary, disabled: submitting) { send(true) }
+            MThreadButton(label: "Don't send", tone: .text, disabled: submitting) { send(false) }
         }
-        .mt3Card()
+        .mThreadCard()
         .padding(.bottom, 12)
     }
 
@@ -177,15 +177,15 @@ private struct MobileFeedbackPreview: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(MobileFeedbackText.fields(preview, prompt: prompt), id: \.0) { field in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(field.0).font(.system(size: 12)).foregroundStyle(MT3.secondaryFg(scheme))
-                    Text(field.1).font(.system(size: 14)).foregroundStyle(MT3.fg(scheme)).textSelection(.enabled)
+                    Text(field.0).font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
+                    Text(field.1).font(.system(size: 14)).foregroundStyle(MThread.fg(scheme)).textSelection(.enabled)
                 }
             }
             if let trace {
                 VStack(alignment: .leading, spacing: 4) {
                     Button { outlineOpen.toggle() } label: {
                         Text("\(MobileFeedbackText.traceSummary(trace)) · \(outlineOpen ? "Hide" : "Show")")
-                            .font(.system(size: 12)).foregroundStyle(MT3.secondaryFg(scheme))
+                            .font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
                             .multilineTextAlignment(.leading)
                     }
                     .buttonStyle(.plain)
@@ -194,10 +194,10 @@ private struct MobileFeedbackPreview: View {
                         ForEach(Array(MobileFeedbackText.traceLines(trace).enumerated()), id: \.offset) { _, entry in
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(entry.line).font(.system(size: 12, design: .monospaced))
-                                    .foregroundStyle(MT3.secondaryFg(scheme))
+                                    .foregroundStyle(MThread.secondaryFg(scheme))
                                 if let text = entry.text {
                                     Text(text).font(.system(size: 12, design: .monospaced))
-                                        .foregroundStyle(MT3.fg(scheme)).textSelection(.enabled)
+                                        .foregroundStyle(MThread.fg(scheme)).textSelection(.enabled)
                                 }
                             }
                         }
@@ -208,7 +208,7 @@ private struct MobileFeedbackPreview: View {
     }
 }
 
-/// Textes de feedbackRequest.ts (client-runtime de T3).
+/// Textes de feedbackRequest.ts (client-runtime).
 enum MobileFeedbackText {
     static func kindLabel(_ kind: String) -> String {
         switch kind {
@@ -230,7 +230,7 @@ enum MobileFeedbackText {
                 ("Happened", p.actual ?? ""), ("Did instead", p.workaround ?? "")].filter { !$0.1.isEmpty }
     }
 
-    /// Tours comptés depuis le plus ancien qui porte du texte (T3 `textSpan`).
+    /// Tours comptés depuis le plus ancien qui porte du texte.
     static func textSpan(_ t: FeedbackTraceDTO) -> Int {
         let turns = (t.entries ?? []).filter { $0.text != nil }.map { Int($0.turn ?? 0) }
         guard let oldest = turns.min() else { return 0 }
@@ -298,10 +298,10 @@ struct MobileHandoffRequestCard: View {
     private var answered: some View {
         HStack(spacing: 8) {
             Image(systemName: status == "declined" ? "minus" : "arrow.right")
-                .font(.system(size: 13)).foregroundStyle(MT3.secondaryFg(scheme))
+                .font(.system(size: 13)).foregroundStyle(MThread.secondaryFg(scheme))
             Text(status == "declined" ? "Not moved"
                  : "Moving to \(label(of: status.replacingOccurrences(of: "accepted:", with: "")))")
-                .font(.system(size: 14)).foregroundStyle(MT3.secondaryFg(scheme))
+                .font(.system(size: 14)).foregroundStyle(MThread.secondaryFg(scheme))
             Spacer(minLength: 0)
         }
         .frame(minHeight: 36)
@@ -315,14 +315,14 @@ struct MobileHandoffRequestCard: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Move this thread to another machine?")
-                    .font(.system(size: 16, weight: .bold)).foregroundStyle(MT3.fg(scheme))
+                    .font(.system(size: 16, weight: .bold)).foregroundStyle(MThread.fg(scheme))
                 Text(candidates.isEmpty
                      ? "This machine has no linked machines."
                      : "It moves with its conversation and its code, uncommitted changes included. This copy becomes read-only.")
-                    .font(.system(size: 12)).foregroundStyle(MT3.secondaryFg(scheme))
+                    .font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
             }
             if let error {
-                Text(error).font(.system(size: 14)).foregroundStyle(MT3.dangerFg(scheme))
+                Text(error).font(.system(size: 14)).foregroundStyle(MThread.dangerFg(scheme))
             }
             if !candidates.isEmpty {
                 MobileChoiceSection(title: "Machine") {
@@ -344,7 +344,7 @@ struct MobileHandoffRequestCard: View {
             }
             if let t = target, !t.linked {
                 Text("This machine is not linked to \(t.label) yet. Moving the thread links them first, with a code this device creates there. Choose what agents here may do there.")
-                    .font(.system(size: 12)).foregroundStyle(MT3.secondaryFg(scheme))
+                    .font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                 MobileChoiceSection(title: "What agents here may do there") {
                     // Un fil ne se déplace pas par un lien en lecture seule.
@@ -356,20 +356,20 @@ struct MobileHandoffRequestCard: View {
             }
             if let t = target, t.canClone && !t.hasProject {
                 Text("No project is available on this machine.")
-                    .font(.system(size: 12)).foregroundStyle(MT3.secondaryFg(scheme))
+                    .font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
             }
             let action = HandoffMoveAction.for(target)
             // Agit sur une autre machine : les robots de preuve ne le pressent qu'avec le crochet
             // FONDATION_TEST_HANDOFF_FAIL du démon (aucun déplacement).
-            MT3Button(label: action.title, tone: .primary, disabled: busy != nil || target == nil) {
+            MThreadButton(label: action.title, tone: .primary, disabled: busy != nil || target == nil) {
                 answer("move", .handoff(requestId: item.kind.requestId ?? "", action: action.rawValue,
                                         targetEnvId: target?.environmentId))
             }
-            MT3Button(label: "Not now", tone: .text, disabled: busy != nil) {
+            MThreadButton(label: "Not now", tone: .text, disabled: busy != nil) {
                 answer("decline", .handoff(requestId: item.kind.requestId ?? "", action: "decline", targetEnvId: nil))
             }
         }
-        .mt3Card()
+        .mThreadCard()
         .padding(.bottom, 12)
     }
 

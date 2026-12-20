@@ -12,7 +12,7 @@ import UIKit
 #endif
 
 /// Native Apple Read Aloud (`AVSpeechSynthesizer`) controller.
-/// État de la barre T3 ReadAloudBar : texte lu, pause, vitesse, "Jump to current".
+/// État de la barre ReadAloudBar : texte lu, pause, vitesse, "Jump to current".
 @Observable
 @MainActor
 public final class VoiceController {
@@ -28,13 +28,13 @@ public final class VoiceController {
     /// Texte en cours de lecture (nil : barre masquée).
     public var currentText: String?
     public var isPaused = false
-    /// T3 "Read-aloud speed" : 0.5 à 2.
+    /// "Read-aloud speed" : 0.5 à 2.
     public var speed: Double = 1
     /// Incrémenté par "Jump to current" : la timeline défile jusqu'au message lu.
     public var jumpRequest = 0
-    /// T3 "Preparing to read" : entre speak() et le premier mot prononcé.
+    /// "Preparing to read" : entre speak et le premier mot prononcé.
     public var preparing = false
-    /// T3 : vrai quand le message lu est hors de l'écran ("Jump to current" remplace l'état).
+    /// Vrai quand le message lu est hors de l'écran ("Jump to current" remplace l'état).
     public var awayFromCurrent = false
     /// Échec de la lecture hébergée (clé absente, refus du fournisseur), pour un toast.
     public var lastError: String?
@@ -57,7 +57,7 @@ public final class VoiceController {
         VoiceController.active = self
     }
 
-    /// T3 : un clic sur "Read aloud" lit le message, un second ("Stop reading") arrête.
+    /// Un clic sur "Read aloud" lit le message, un second ("Stop reading") arrête.
     public func speak(_ text: String) {
         if currentText == text, synthesizer.isSpeaking || isPaused {
             stop()
@@ -173,7 +173,7 @@ public final class VoiceController {
 
     public func jumpToCurrent() { jumpRequest += 1 }
 
-    /// Retire les blocs ``` ... ``` (T3 « Skip code blocks when reading »).
+    /// Retire les blocs ```... ```.
     public static func withoutCodeBlocks(_ text: String) -> String {
         var out: [Substring] = []
         var inFence = false

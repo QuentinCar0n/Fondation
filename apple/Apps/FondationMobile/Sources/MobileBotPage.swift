@@ -109,7 +109,7 @@ struct MobileBotPage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
         .toolbar(bot == nil ? .visible : .hidden, for: .navigationBar)
         .mobileKeepsSwipeBack() // the bar is hidden: keep the edge swipe back to the list
         .overlay(alignment: .bottom) { MobileBotNoticeView(notices: notices) }
@@ -141,7 +141,7 @@ struct MobileBotPage: View {
                 if sizeClass == .compact {
                     Button { dismiss() } label: {
                         Image(systemName: "chevron.left").font(.scaled(16, weight: .semibold))
-                            .foregroundStyle(T3M.fg).frame(width: 40, height: 40)
+                            .foregroundStyle(MStyle.fg).frame(width: 40, height: 40)
                             .modifier(FilesGlassCircle(enabled: true))
                     }
                     .buttonStyle(.plain)
@@ -169,7 +169,7 @@ struct MobileBotPage: View {
         .padding(.horizontal, 16)
         .padding(.top, 2)
         .padding(.bottom, 10)
-        .background(T3M.screen)
+        .background(MStyle.screen)
     }
 
     /// Avatar, name and the status word under it; tap for the bot's controls.
@@ -179,7 +179,7 @@ struct MobileBotPage: View {
             HStack(spacing: large ? 14 : 10) {
                 BotAvatar(bot: bot, size: large ? 52 : 30)
                 VStack(alignment: .leading, spacing: large ? 3 : 1) {
-                    Text(bot.name).font(.scaled(large ? 30 : 17, weight: .bold)).foregroundStyle(T3M.fg).lineLimit(1)
+                    Text(bot.name).font(.scaled(large ? 30 : 17, weight: .bold)).foregroundStyle(MStyle.fg).lineLimit(1)
                     MobileBotStatusText(word: word, action: BotCurrentAction.text(page: store.currentPage, bot: bot),
                                         size: large ? 14 : 12.5)
                 }
@@ -198,7 +198,7 @@ struct MobileBotPage: View {
             Button { sheet = .settings } label: { Label("Settings", systemImage: "gearshape") }
         } label: {
             Image(systemName: "ellipsis").font(.scaled(16, weight: .semibold))
-                .foregroundStyle(T3M.fg).frame(width: 40, height: 40)
+                .foregroundStyle(MStyle.fg).frame(width: 40, height: 40)
                 .modifier(FilesGlassCircle(enabled: true))
         }
         .accessibilityLabel("Bot menu")
@@ -235,7 +235,7 @@ struct MobileBotPage: View {
             HStack(spacing: 14) {
                 BotAvatar(bot: bot, size: 48)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(bot.name).font(.scaled(22, weight: .bold)).foregroundStyle(T3M.fg).lineLimit(1)
+                    Text(bot.name).font(.scaled(22, weight: .bold)).foregroundStyle(MStyle.fg).lineLimit(1)
                     MobileBotStatusText(word: BotStatusWord.of(bot, waiting: MobileBotsData.waiting(bot, store: store) > 0,
                                                                allStopped: store.botsStopped), size: 14)
                 }
@@ -243,7 +243,7 @@ struct MobileBotPage: View {
             }
             if bot.status == .blocked { blockedNotice(bot) }
             else if let reason = bot.statusReason, !reason.isEmpty {
-                Text(reason).font(.scaled(14)).foregroundStyle(T3M.muted)
+                Text(reason).font(.scaled(14)).foregroundStyle(MStyle.muted)
             }
             if store.botsStopped { stoppedNotice }
             VStack(spacing: 0) {
@@ -263,19 +263,19 @@ struct MobileBotPage: View {
                             Image(systemName: t.icon).font(.scaled(15, weight: .medium)).frame(width: 24)
                             Text(t.title).font(.scaled(16))
                             Spacer()
-                            Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.chevron)
+                            Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.chevron)
                         }
-                        .foregroundStyle(T3M.fg)
+                        .foregroundStyle(MStyle.fg)
                         .padding(.horizontal, 16).frame(height: 50)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(MobileRowPressStyle())
                     .overlay(alignment: .top) {
-                        if i > 0 { Rectangle().fill(T3M.borderSubtle).frame(height: 1).padding(.leading, 52) }
+                        if i > 0 { Rectangle().fill(MStyle.borderSubtle).frame(height: 1).padding(.leading, 52) }
                     }
                 }
             }
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
+            .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
             if let action = infoAction(bot) {
                 MobileBotWideButton(title: action.title, icon: action.icon, tint: action.tint, busy: busy) { action.run() }
             }
@@ -284,15 +284,15 @@ struct MobileBotPage: View {
         .padding(.horizontal, 20).padding(.top, 28)
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
-        .presentationBackground(T3M.screen)
+        .presentationBackground(MStyle.screen)
     }
 
     private func infoAction(_ bot: Bot) -> (title: String, icon: String, tint: Color, run: () -> Void)? {
         switch bot.status {
         case .paused where !store.botsStopped:
-            return ("Resume", "play.fill", T3M.primary, { act("Could not resume the bot") { await store.resumeBot(bot.id) } })
+            return ("Resume", "play.fill", MStyle.primary, { act("Could not resume the bot") { await store.resumeBot(bot.id) } })
         case .idle, .working, .waitingApproval:
-            return ("Pause", "pause.fill", T3M.fg.opacity(0.16), { act("Could not pause the bot") { await store.pauseBot(bot.id) } })
+            return ("Pause", "pause.fill", MStyle.fg.opacity(0.16), { act("Could not pause the bot") { await store.pauseBot(bot.id) } })
         // A blocked bot's "Try again" is in its issue card, just above.
         default:
             return nil
@@ -320,7 +320,7 @@ struct MobileBotPage: View {
     @ViewBuilder
     private func conversation(_ bot: Bot) -> some View {
         if bot.homeThreadId.isEmpty {
-            Text("This bot has no conversation yet.").font(.scaled(14)).foregroundStyle(T3M.muted)
+            Text("This bot has no conversation yet.").font(.scaled(14)).foregroundStyle(MStyle.muted)
                 .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let voice = VoiceController.active ?? spareVoice {
             // The usual thread view: messages, composer and approval cards (MobileApprovalCard).
@@ -363,7 +363,7 @@ struct MobileBotPage: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle(tab.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -380,12 +380,12 @@ struct MobileBotPage: View {
     private var missing: some View {
         VStack(spacing: 8) {
             if listChecked {
-                Text("This bot no longer exists").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
+                Text("This bot no longer exists").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
                 Text("It was deleted, or this device is connected to another environment.")
-                    .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
             } else {
                 ProgressView()
-                Text("Loading bot…").font(.scaled(14)).foregroundStyle(T3M.muted)
+                Text("Loading bot…").font(.scaled(14)).foregroundStyle(MStyle.muted)
             }
         }
         .padding(32)
@@ -415,10 +415,10 @@ struct MobileBotPillButton: View {
                 if let icon { Image(systemName: icon).font(.scaled(11, weight: .bold)) }
                 Text(title).font(.scaled(14, weight: .semibold))
             }
-            .foregroundStyle(prominent ? T3M.onPrimary : T3M.fg)
+            .foregroundStyle(prominent ? MStyle.onPrimary : MStyle.fg)
             .padding(.horizontal, 13)
             .frame(minHeight: 34)
-            .background(Capsule().fill(prominent ? T3M.primary : T3M.fg.opacity(0.1)))
+            .background(Capsule().fill(prominent ? MStyle.primary : MStyle.fg.opacity(0.1)))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

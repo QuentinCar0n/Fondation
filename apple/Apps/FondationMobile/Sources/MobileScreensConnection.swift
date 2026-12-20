@@ -3,18 +3,18 @@ import SwiftUI
 import UIKit
 import AVFoundation
 
-// [ios-screens] Connexion, parité T3 iOS (apps/mobile/src/features/connection) :
+// [ios-screens] Connexion, iOS (apps/mobile/src/features/connection) :
 // - LinkedEnvironmentsSection.tsx : "Linked from <env>", état de chaque lien (Reachable, Not answering right now., Expired…).
 // - LinkSeveralEnvironments.tsx : "Link several machines to <env>…", feuille "Link several environments",
 //   section "Machines", Select all / Select none, "What agents here may do there", Link N machines, Done / Cancel.
 //   Fondation : le code d'appairage est demandé à chaque machine choisie (GET /api/pair) puis le lien est écrit
 //   sur l'environnement courant (POST /api/peers). Le secret n'est jamais gardé, affiché ni journalisé.
-// - ConnectionDiagnosisDetails.tsx : sauts "This device" / "T3 Code on <host>" (✓, ✕ · Failed, – · Not checked),
+// - ConnectionDiagnosisDetails.tsx : sauts "This device" / "Fondation on <host>" (✓, ✕ · Failed, – · Not checked),
 //   "What to try", faits, "Copy diagnostics".
 // - ConnectionEnvironmentRow.tsx : "Retrying · attempt N", ConnectionTraceId.tsx : "Trace ID:" copiable.
 // - ConnectionsNewRouteScreen.tsx : "Camera access needed" / "Open Settings" / Cancel, "Invalid QR code".
 
-// MARK: - Sonde d'un environnement enregistré (santé directe, pas de relais T3 Connect)
+// MARK: - Sonde d'un environnement enregistré (santé directe, pas de relais Connect)
 
 @MainActor
 @Observable
@@ -66,7 +66,7 @@ struct MobileScreensConnectionDiagnosis: Equatable {
 
     static func == (a: Self, b: Self) -> Bool { a.headline == b.headline && a.hops == b.hops && a.steps == b.steps }
 
-    /// Route directe seulement (Fondation n'a pas de relais) : sauts "This device" puis "T3 Code on <host>".
+    /// Route directe seulement (Fondation n'a pas de relais) : sauts "This device" puis "Fondation on <host>".
     static func make(host: String, result: MobileScreensEnvironmentProbe.Result, offline: Bool) -> Self {
         let deviceFailed = offline
         let headline: String
@@ -121,18 +121,18 @@ struct MobileScreensConnectionDiagnosisDetails: View {
                     Text(hop.result == "failed" ? "✕  \(hop.label) · Failed"
                          : hop.result == "unchecked" ? "–  \(hop.label) · Not checked" : "✓  \(hop.label)")
                         .font(.system(size: 14))
-                        .foregroundStyle(hop.result == "failed" ? T3M.danger : T3M.muted)
+                        .foregroundStyle(hop.result == "failed" ? MStyle.danger : MStyle.muted)
                 }
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text("What to try").font(.system(size: 14, weight: .bold)).foregroundStyle(T3M.fg)
+                Text("What to try").font(.system(size: 14, weight: .bold)).foregroundStyle(MStyle.fg)
                 ForEach(Array(diagnosis.steps.enumerated()), id: \.offset) { i, step in
-                    Text("\(i + 1). \(step)").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    Text("\(i + 1). \(step)").font(.system(size: 14)).foregroundStyle(MStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Text(diagnosis.facts.map { "\($0.0): \($0.1)" }.joined(separator: "\n"))
-                .font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.muted)
+                .font(.system(size: 12, design: .monospaced)).foregroundStyle(MStyle.muted)
                 .textSelection(.enabled)
             Button {
                 UIPasteboard.general.string = diagnosis.text(host: host)
@@ -142,7 +142,7 @@ struct MobileScreensConnectionDiagnosisDetails: View {
                 Label(copied ? "Copied" : "Copy diagnostics", systemImage: "doc.on.doc")
                     .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(T3M.primary, in: Capsule())
+                    .background(MStyle.primary, in: Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Copy diagnostics")
@@ -158,10 +158,10 @@ struct MobileScreensTraceId: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Text("Trace ID:").foregroundStyle(danger ? T3M.danger : T3M.muted)
+            Text("Trace ID:").foregroundStyle(danger ? MStyle.danger : MStyle.muted)
             Text(traceId)
                 .underline(pattern: .dot)
-                .foregroundStyle(danger ? T3M.danger : T3M.muted)
+                .foregroundStyle(danger ? MStyle.danger : MStyle.muted)
                 .onTapGesture { if !longPress { copy() } }
                 .onLongPressGesture { if longPress { copy() } }
                 .accessibilityLabel("Copy trace ID \(traceId)")
@@ -206,9 +206,9 @@ struct MobileScreensEnvironmentStatus: View {
             if active && !connected, let result, !result.ok {
                 let diagnosis = MobileScreensConnectionDiagnosis.make(host: host, result: result, offline: false)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(diagnosis.headline).font(.system(size: 12)).foregroundStyle(T3M.danger)
+                    Text(diagnosis.headline).font(.system(size: 12)).foregroundStyle(MStyle.danger)
                     if result.attempt > 0 {
-                        Text("Retrying · attempt \(result.attempt)").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        Text("Retrying · attempt \(result.attempt)").font(.system(size: 12)).foregroundStyle(MStyle.muted)
                     }
                     MobileScreensTraceId(traceId: result.traceId, danger: true, longPress: true)
                     if expanded {
@@ -318,11 +318,11 @@ struct MobileScreensLinkedEnvironmentsSection: View {
                         if i > 0 { MSSeparator() }
                         let ok = links.reachable[p.endpoint]
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(p.name).font(.system(size: 16, weight: .bold)).foregroundStyle(T3M.fg)
+                            Text(p.name).font(.system(size: 16, weight: .bold)).foregroundStyle(MStyle.fg)
                             Text(p.status == "expired" ? "Expired. Link it again with a new pairing code."
                                  : ok == false ? "Not answering right now." : "Reachable")
                                 .font(.system(size: 12))
-                                .foregroundStyle(ok == false || p.status == "expired" ? T3M.danger : T3M.muted)
+                                .foregroundStyle(ok == false || p.status == "expired" ? MStyle.danger : MStyle.muted)
                                 .lineLimit(2)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -359,9 +359,9 @@ struct MobileScreensLinkSeveralAction: View {
         if store.isConnected && others.count >= 2 {
             Button { open = true } label: {
                 Text("Link several machines to \(environmentLabel)…")
-                    .font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
+                    .font(.system(size: 16, weight: .semibold)).foregroundStyle(MStyle.fg)
                     .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(T3M.groupedCard, in: Capsule())
+                    .background(MStyle.groupedCard, in: Capsule())
             }
             .buttonStyle(.plain)
             .padding(.top, 12)
@@ -411,18 +411,18 @@ struct MobileScreensLinkSeveralSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text("Agents here can then launch, message and wait on threads on each machine you pick. Each appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
-                        .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        .font(.system(size: 14)).foregroundStyle(MStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     if machines.isEmpty {
                         Text("This app knows no other machines. Add them under Environments first.")
-                            .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                            .font(.system(size: 14)).foregroundStyle(MStyle.muted)
                     } else {
                         if links.state == .loading {
-                            Text("Checking which machines are already linked…").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                            Text("Checking which machines are already linked…").font(.system(size: 14)).foregroundStyle(MStyle.muted)
                         } else if case .failed(let e) = links.state {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("Could not check which machines are already linked, so none can be picked: \(e)")
-                                    .font(.system(size: 14)).foregroundStyle(T3M.danger)
+                                    .font(.system(size: 14)).foregroundStyle(MStyle.danger)
                                 Button("Retry") { Task { await links.refresh(base: store.baseURL) } }
                                     .buttonStyle(.bordered)
                             }
@@ -437,7 +437,7 @@ struct MobileScreensLinkSeveralSheet: View {
                             selected = allChosen ? [] : Set(selectable.map(\.id))
                         }
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(T3M.primary)
+                        .foregroundStyle(MStyle.primary)
                         .disabled(busy || selectable.isEmpty)
                     }
                     MSSection("What agents here may do there") {
@@ -451,28 +451,28 @@ struct MobileScreensLinkSeveralSheet: View {
                         let failed = outcomes.count - linked
                         Text(failed == 0 ? (linked == 1 ? "Linked 1 machine." : "Linked \(linked) machines.")
                              : "Linked \(linked) of \(outcomes.count). The ones that failed stay selected, so you can try them again.")
-                            .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                            .font(.system(size: 14)).foregroundStyle(MStyle.muted)
                     }
                     Button { Task { await submit() } } label: {
                         Text(busy ? "Linking…" : chosen.count == 1 ? "Link 1 machine" : "Link \(chosen.count) machines")
                             .font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
                             .frame(maxWidth: .infinity, minHeight: 50)
-                            .background(T3M.primary.opacity(busy || chosen.isEmpty ? 0.4 : 1), in: Capsule())
+                            .background(MStyle.primary.opacity(busy || chosen.isEmpty ? 0.4 : 1), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(busy || chosen.isEmpty)
                     Button { dismiss() } label: {
                         Text(outcomes.isEmpty ? "Cancel" : "Done")
-                            .font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
+                            .font(.system(size: 16, weight: .semibold)).foregroundStyle(MStyle.fg)
                             .frame(maxWidth: .infinity, minHeight: 50)
-                            .background(T3M.groupedCard, in: Capsule())
+                            .background(MStyle.groupedCard, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(busy)
                 }
                 .padding(20)
             }
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle("Link several environments")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -500,17 +500,17 @@ struct MobileScreensLinkSeveralSheet: View {
             if selected.contains(m.id) { selected.remove(m.id) } else { selected.insert(m.id) }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "desktopcomputer").font(.system(size: 17)).foregroundStyle(T3M.muted)
+                Image(systemName: "desktopcomputer").font(.system(size: 17)).foregroundStyle(MStyle.muted)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(m.label).font(.system(size: 18)).foregroundStyle(available ? T3M.fg : T3M.muted).lineLimit(1)
+                    Text(m.label).font(.system(size: 18)).foregroundStyle(available ? MStyle.fg : MStyle.muted).lineLimit(1)
                     if let status {
                         Text(status).font(.system(size: 14))
-                            .foregroundStyle({ if case .failed = outcome { return T3M.danger } else { return T3M.muted } }())
+                            .foregroundStyle({ if case .failed = outcome { return MStyle.danger } else { return MStyle.muted } }())
                     }
                 }
                 Spacer(minLength: 0)
                 if checked {
-                    Image(systemName: "checkmark").font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.primary)
+                    Image(systemName: "checkmark").font(.system(size: 17, weight: .semibold)).foregroundStyle(MStyle.primary)
                 }
             }
             .padding(16)

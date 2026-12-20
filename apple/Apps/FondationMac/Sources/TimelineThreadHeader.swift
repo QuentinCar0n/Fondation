@@ -3,7 +3,7 @@ import FondationKit
 import AppKit
 import UniformTypeIdentifiers
 
-/// En-tête de la timeline Mac : carte T3 "Worktree setup" (worktree du thread) et puce "Background setup".
+/// En-tête de la timeline Mac : carte "Worktree setup" (worktree du thread) et puce "Background setup".
 /// `FONDATION_JUMP_ORDINAL=<n>` charge une fenêtre autour du message n (crée un trou "Load skipped turns").
 struct TimelineThreadHeader: View {
     @Bindable var store: FondationStoreViewModel
@@ -79,8 +79,8 @@ struct TimelineGapRow: View {
     }
 }
 
-/// Bouton d'ajout de T3 (`Aw`) : serveur local -> menu "Attach files or a folder" ▸ "Files…" / "Folder…",
-/// sinon simple bouton "Attach files". Sélection multiple comme l'input T3.
+/// Bouton d'ajout (`Aw`) : serveur local -> menu "Attach files or a folder" ▸ "Files…" / "Folder…",
+/// sinon simple bouton "Attach files". Sélection multiple comme l'input.
 struct ComposerAttachMenu<Glyph: View>: View {
     let store: FondationStoreViewModel
     let onAttached: ([AssetRef]) -> Void
@@ -136,7 +136,7 @@ struct ComposerAttachMenu<Glyph: View>: View {
             }
         }
         .onAppear { AttachmentUploads.shared.onAttached = onAttached }
-        .t3Popover(isPresented: $open, id: "attach", placement: .aboveLeading, gap: 6) {
+        .fPopover(isPresented: $open, id: "attach", placement: .aboveLeading, gap: 6) {
             if showsPermissions, let permission { permissionsPage(permission) } else { panel }
         }
     }
@@ -155,7 +155,7 @@ struct ComposerAttachMenu<Glyph: View>: View {
         VStack(alignment: .leading, spacing: 1) {
             Text("Add to message")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(T3.fgMuted(scheme))
+                .foregroundStyle(FStyle.fgMuted(scheme))
                 .padding(.horizontal, 9).padding(.top, 5).padding(.bottom, 3)
             AttachPanelRow(icon: "doc.text", title: "Files…", detail: "Documents, code, PDFs") { run(pickFiles) }
             AttachPanelRow(icon: "photo.on.rectangle.angled", title: "Photos…", detail: "Images and videos") { run(pickPhotos) }
@@ -163,7 +163,7 @@ struct ComposerAttachMenu<Glyph: View>: View {
                 AttachPanelRow(icon: "folder", title: "Folder…", detail: "Reference a folder on this Mac") { run(pickFolder) }
             }
             if onConnectors != nil || onSkills != nil {
-                Rectangle().fill(T3.border(scheme)).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 6)
+                Rectangle().fill(FStyle.border(scheme)).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 6)
                 if let c = onConnectors {
                     AttachPanelRow(icon: "link", title: "Connectors", detail: "Apps and MCP servers") { run(c) }
                 }
@@ -173,7 +173,7 @@ struct ComposerAttachMenu<Glyph: View>: View {
                 }
             }
             if permission != nil || (compaction != nil && uiMode == .advanced) {
-                Rectangle().fill(T3.border(scheme)).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 6)
+                Rectangle().fill(FStyle.border(scheme)).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 6)
             }
             if let permission {
                 let d = PermissionModeDisplay(permission.wrappedValue.rawValue)
@@ -192,7 +192,7 @@ struct ComposerAttachMenu<Glyph: View>: View {
         }
         .padding(4)
         .frame(width: permission == nil ? 200 : 240)
-        .t3PopoverChrome(radius: 12)
+        .fPopoverChrome(radius: 12)
     }
 
     private func run(_ action: @escaping () -> Void) {
@@ -232,7 +232,7 @@ struct ComposerAttachMenu<Glyph: View>: View {
     }
 }
 
-/// Envois en cours ou en échec du composer (T3 : "Preparing", overlay "Retry upload for <name>").
+/// Envois en cours ou en échec du composer.
 /// Une pièce n'entre dans `pendingAttachments` qu'une fois envoyée ; les autres vivent ici.
 @MainActor
 @Observable
@@ -250,7 +250,7 @@ final class AttachmentUploads {
     }
     var entries: [Entry] = []
     var onAttached: (([AssetRef]) -> Void)?
-    /// Pièces déjà dans le brouillon (limite T3 de 100), tenu à jour par MacAttachmentChipRow.
+    /// Pièces déjà dans le brouillon (limite de 100), tenu à jour par MacAttachmentChipRow.
     var draftCount = 0
     /// Avis de limite affiché en ligne sous la rangée de puces.
     var notice: String?
@@ -322,7 +322,7 @@ final class AttachmentUploads {
         entries[i].progress = min(max(p, entries[i].progress), 1)
     }
 
-    /// Limites T3 (FondationKit AttachmentLimits) : garde ce qui tient, avis doux pour le reste.
+    /// Limites (FondationKit AttachmentLimits) : garde ce qui tient, avis doux pour le reste.
     private func admit(_ urls: [URL]) -> [URL] {
         let candidates = urls.map { u in
             AttachmentLimits.Candidate(filename: u.lastPathComponent, mime: AttachmentLimits.mime(for: u.lastPathComponent),
@@ -366,38 +366,38 @@ private struct AttachPanelRow: View {
                 Image(systemName: icon)
                     .symbolRenderingMode(.hierarchical)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(T3.fg(scheme).opacity(dark ? 0.92 : 0.78))
+                    .foregroundStyle(FStyle.fg(scheme).opacity(dark ? 0.92 : 0.78))
                     .frame(width: 22, height: 22)
-                    .background(T3.fg(scheme).opacity(hover ? (dark ? 0.10 : 0.07) : (dark ? 0.07 : 0.045)), in: tile)
+                    .background(FStyle.fg(scheme).opacity(hover ? (dark ? 0.10 : 0.07) : (dark ? 0.07 : 0.045)), in: tile)
                     .overlay(tile.strokeBorder(dark ? Color.white.opacity(0.08) : Color.black.opacity(0.04), lineWidth: 1))
                 Text(title)
                     .font(.system(size: 13))
-                    .foregroundStyle(T3.fg(scheme))
+                    .foregroundStyle(FStyle.fg(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if let trailing {
                     Text(trailing)
                         .font(.system(size: 12))
-                        .foregroundStyle(T3.fgMuted(scheme))
+                        .foregroundStyle(FStyle.fgMuted(scheme))
                         .lineLimit(1)
                         .monospacedDigit()
                 }
                 if let checked {
                     Image(systemName: "checkmark")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(T3.fg(scheme))
+                        .foregroundStyle(FStyle.fg(scheme))
                         .opacity(checked ? 1 : 0)
                         .frame(width: 14)
                 }
                 if chevron {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(T3.fgMuted(scheme))
+                        .foregroundStyle(FStyle.fgMuted(scheme))
                 }
             }
             .padding(.horizontal, 5)
             .frame(height: 30)
-            .background(hover ? T3.fg(scheme).opacity(dark ? 0.07 : 0.05) : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background(hover ? FStyle.fg(scheme).opacity(dark ? 0.07 : 0.05) : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

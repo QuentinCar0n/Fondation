@@ -1,4 +1,4 @@
-// [ios-threads A] T3 apps/mobile ChildThreadApprovals.tsx : au-dessus du composer du parent, chaque
+// [ios-threads A] Apps/mobile ChildThreadApprovals.tsx : au-dessus du composer du parent, chaque
 // approbation en attente d'un fil enfant (sous-agent, fil lié) avec « Approval from <titre> » et la
 // carte PendingApprovalCard ; un échec affiche le message du démon ou « Failed to submit approval
 // decision. » (accessibilityRole alert). Hauteur max min(320, moitié de l'écran), défilement.
@@ -29,7 +29,7 @@ public struct MobileThreadAChildApprovals: View {
         // VStack, not Group: an empty Group has no view, so its .task would never start polling.
         VStack(spacing: 0) {
             if !approvals.isEmpty {
-                // A ScrollView has no ideal height: measure the rows and cap the list at T3's maximum.
+                // A ScrollView has no ideal height: measure the rows and cap the list at its maximum.
                 ScrollView {
                     VStack(spacing: 0) {
                         ForEach(approvals) { entry in
@@ -71,7 +71,7 @@ private struct MobileThreadAChildApprovalRow: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Approval from \(entry.title)")
                 .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(MT3.fg(scheme))
+                .foregroundStyle(MThread.fg(scheme))
             // [CORE-1] The shared card; this endpoint takes no note.
             ApprovalCard(
                 subject: .command,
@@ -85,7 +85,7 @@ private struct MobileThreadAChildApprovalRow: View {
             if let error {
                 Text(error)
                     .font(.system(size: 14))
-                    .foregroundStyle(MT3.dangerFg(scheme))
+                    .foregroundStyle(MThread.dangerFg(scheme))
                     .accessibilityAddTraits(.updatesFrequently)
                     .onAppear { UIAccessibility.post(notification: .announcement, argument: error) }
             }

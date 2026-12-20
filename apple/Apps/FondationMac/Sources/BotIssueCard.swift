@@ -15,7 +15,7 @@ struct BotIssueCard: View {
 
     private var tint: Color {
         switch issue.kind {
-        case .allStopped: T3.textMuted(scheme)
+        case .allStopped: FStyle.textMuted(scheme)
         case .permission, .other: FondationPalette.amber
         }
     }
@@ -31,10 +31,10 @@ struct BotIssueCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(issue.title)
                     .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(T3.fg(scheme))
+                    .foregroundStyle(FStyle.fg(scheme))
                 Text(issue.message)
                     .font(.system(size: 12.5))
-                    .foregroundStyle(T3.textMuted(scheme))
+                    .foregroundStyle(FStyle.textMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                 if case .permission(let permission) = issue.kind {
                     pathChips(permission).padding(.top, 5)
@@ -42,7 +42,7 @@ struct BotIssueCard: View {
                 if let detail = issue.detail {
                     Text(detail)
                         .font(.system(size: 11.5))
-                        .foregroundStyle(T3.textMuted(scheme).opacity(0.8))
+                        .foregroundStyle(FStyle.textMuted(scheme).opacity(0.8))
                         .lineLimit(2)
                         .help(detail)
                         .padding(.top, 2)
@@ -81,14 +81,14 @@ struct BotIssueCard: View {
                 if i > 0 {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(T3.textMuted(scheme).opacity(0.7))
+                        .foregroundStyle(FStyle.textMuted(scheme).opacity(0.7))
                 }
                 Text(part)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(i == parts.count - 1 ? T3.fg(scheme) : T3.textMuted(scheme))
+                    .foregroundStyle(i == parts.count - 1 ? FStyle.fg(scheme) : FStyle.textMuted(scheme))
                     .padding(.horizontal, 7)
                     .frame(height: 20)
-                    .background(Capsule().fill(T3.fg(scheme).opacity(i == parts.count - 1 ? 0.1 : 0.05)))
+                    .background(Capsule().fill(FStyle.fg(scheme).opacity(i == parts.count - 1 ? 0.1 : 0.05)))
                     .fixedSize()
             }
         }

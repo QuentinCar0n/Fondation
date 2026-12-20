@@ -49,10 +49,10 @@ struct ThreadStatusLabel: View {
                 .foregroundStyle(FStatus.needsYouColor)
             case .working:
                 HStack(spacing: 4) {
-                    SpinningDots(color: T3.working)
+                    SpinningDots(color: FStyle.working)
                     Text(FStatus.working.label)
                 }
-                .foregroundStyle(T3.working)
+                .foregroundStyle(FStyle.working)
             case .failed:
                 HStack(spacing: 4) {
                     Image(systemName: FStatus.failed.symbol).font(.system(size: 10))
@@ -66,13 +66,13 @@ struct ThreadStatusLabel: View {
                 }
                 .foregroundStyle(FStatus.done.fTone.color.opacity(0.85))
             case .age:
-                Text(T3.relative(thread.updatedAtMs))
-                    .foregroundStyle(T3.textMuted(scheme))
+                Text(FStyle.relative(thread.updatedAtMs))
+                    .foregroundStyle(FStyle.textMuted(scheme))
             }
         }
         .font(.system(size: 12))
         .lineLimit(1)
         .fixedSize()
-        .help(status.word.map { "\($0) · \(T3.relative(thread.updatedAtMs))" } ?? "")
+        .help(status.word.map { "\($0) · \(FStyle.relative(thread.updatedAtMs))" } ?? "")
     }
 }

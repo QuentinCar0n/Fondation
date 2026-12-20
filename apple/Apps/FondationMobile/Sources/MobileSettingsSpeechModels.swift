@@ -1,8 +1,8 @@
 import SwiftUI
 import FondationKit
 
-// Modèles de transcription de l'environnement (T3 iOS VoiceModelSection.tsx, SettingsVoiceModelsRouteScreen.tsx).
-// L'environnement annonce ses modèles sur GET /api/speech/models ({ models: [...] } au format T3, ou une
+// Modèles de transcription de l'environnement.
+// L'environnement annonce ses modèles sur GET /api/speech/models ({ models: [...] } au format, ou une
 // liste de noms) et reçoit POST /api/speech/models/<id>/install | select | cancel.
 // fondationd sert ce catalogue (speech_models.rs : téléchargement réel, annulation, choix du modèle actif).
 // Un environnement sans ce service répond 404 : « Not available on this environment ». Le réglage de test
@@ -50,7 +50,7 @@ final class MSEnvSpeech {
 
     func load(_ store: FondationStoreViewModel) async {
         if models.isEmpty { loading = true }
-        // T3 voice.canManage : la connexion doit avoir la portée providers:manage.
+        // Voice.canManage : la connexion doit avoir la portée providers:manage.
         await MobileThreadB2Scopes.shared.load(store.baseURL)
         canManage = !MSTest.on("speech-unmanaged") && MobileThreadB2Scopes.shared.has("providers:manage")
         defer { loading = false }
@@ -180,7 +180,7 @@ final class MSEnvSpeech {
         }
     }
 
-    /// Catalogue simulé (noms et tailles des modèles Whisper que T3 propose).
+    /// Catalogue simulé (noms et tailles des modèles Whisper que propose).
     static let catalog: [MSSpeechModel] = [
         MSSpeechModel(id: "whisper-base-en", name: "Whisper Base (English)", size: 147_951_465, description: "Fast, English only", language: "en", state: "available", active: false),
         MSSpeechModel(id: "whisper-small", name: "Whisper Small", size: 487_601_967, description: "Multilingual", language: nil, state: "available", active: false),
@@ -193,13 +193,13 @@ final class MSEnvSpeech {
     }
 }
 
-/// Glyphe « téléchargé » de T3 (DownloadedGlyph).
+/// Glyphe « téléchargé » (DownloadedGlyph).
 private struct MSDownloadedGlyph: View {
     var body: some View {
-        Image(systemName: "tray.and.arrow.down").font(.scaled(20)).foregroundStyle(T3M.fg)
+        Image(systemName: "tray.and.arrow.down").font(.scaled(20)).foregroundStyle(MStyle.fg)
             .overlay(alignment: .bottomTrailing) {
-                Image(systemName: "checkmark").font(.scaled(7, weight: .bold)).foregroundStyle(T3M.onPrimary)
-                    .frame(width: 13, height: 13).background(T3M.primary, in: Circle()).offset(x: 5, y: 4)
+                Image(systemName: "checkmark").font(.scaled(7, weight: .bold)).foregroundStyle(MStyle.onPrimary)
+                    .frame(width: 13, height: 13).background(MStyle.primary, in: Circle()).offset(x: 5, y: 4)
             }
             .frame(width: 24, height: 24)
     }
@@ -221,7 +221,7 @@ struct MSVoiceModelRow: View {
                     HStack(spacing: 12) {
                         MSDownloadedGlyph()
                         texts(model.description)
-                        if model.active { Image(systemName: "checkmark").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.primary) }
+                        if model.active { Image(systemName: "checkmark").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.primary) }
                     }
                     .padding(.horizontal, 16).padding(.vertical, 12).contentShape(Rectangle())
                 }
@@ -247,7 +247,7 @@ struct MSVoiceModelRow: View {
                         ProgressView(value: Double(model.percent), total: 100)
                     }
                 }
-                .tint(T3M.primary)
+                .tint(MStyle.primary)
                 .padding(.horizontal, 16).padding(.bottom, 12)
                 .accessibilityLabel("\(model.name) download progress")
                 .accessibilityValue(model.state == "verifying" ? "Verifying" : "\(model.percent)%")
@@ -263,20 +263,20 @@ struct MSVoiceModelRow: View {
                 .disabled(!voice.canManage || voice.busy || voice.downloading)
             }
         }
-        .foregroundStyle(T3M.fg)
+        .foregroundStyle(MStyle.fg)
     }
 
     private func texts(_ description: String?, meta: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(model.name).font(MSType.body).lineLimit(1)
-            if let description { Text(description).font(MSType.footnote).foregroundStyle(T3M.muted) }
-            if let meta { Text(meta).font(MSType.footnote).foregroundStyle(T3M.muted).monospacedDigit() }
+            if let description { Text(description).font(MSType.footnote).foregroundStyle(MStyle.muted) }
+            if let meta { Text(meta).font(MSType.footnote).foregroundStyle(MStyle.muted).monospacedDigit() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// État du modèle local sous « Transcribe on » (EnvironmentVoiceStatus de T3).
+/// État du modèle local sous « Transcribe on » (EnvironmentVoiceStatus).
 struct MSEnvironmentVoiceStatus: View {
     @Bindable var store: FondationStoreViewModel
     @State private var voice = MSEnvSpeech.shared
@@ -309,7 +309,7 @@ struct MSEnvironmentVoiceStatus: View {
     }
 }
 
-/// Choix « Local model » de l'environnement (LocalModelChoice de T3), ouvre la liste des modèles.
+/// Choix « Local model » de l'environnement (LocalModelChoice), ouvre la liste des modèles.
 struct MSLocalModelChoice: View {
     @Bindable var store: FondationStoreViewModel
     let selected: Bool
@@ -342,7 +342,7 @@ struct MSLocalModelChoice: View {
 }
 
 extension View {
-    /// Confirmation « Download <model>? » et alerte d'échec T3, partagées par les rangées de modèles.
+    /// Confirmation « Download <model>? » et alerte d'échec, partagées par les rangées de modèles.
     func msSpeechDownloadAlerts(store: FondationStoreViewModel, voice: MSEnvSpeech, confirm: Binding<MSSpeechModel?>) -> some View {
         let host = msHostLabel(store)
         return self

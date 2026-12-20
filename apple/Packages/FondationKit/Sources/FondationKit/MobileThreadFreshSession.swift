@@ -1,6 +1,6 @@
 import SwiftUI
 
-// [ios-threads] T3 ThreadFeed ThreadContextDivider "New session" (arrow.clockwise): the fresh context
+// [ios-threads] ThreadFeed ThreadContextDivider "New session" (arrow.clockwise): the fresh context
 // starts after it (daemon notice `system_notice` level `fresh_session`, from POST .../fresh-session).
 public extension TurnItem {
     var isFreshSessionDivider: Bool { kind.type == "system_notice" && kind.level == "fresh_session" }

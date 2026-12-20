@@ -2,9 +2,9 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// Parité T3 des réglages système (diagnostics, intégrations, projets, stockage, secrets, outils).
+// Parité des réglages système (diagnostics, intégrations, projets, stockage, secrets, outils).
 
-// MARK: - Diagnostics > Resource monitor (T3 ResourceTelemetryDiagnostics)
+// MARK: - Diagnostics > Resource monitor
 
 struct TelemetrySnapshot: Decodable {
     struct Aggregate: Decodable {
@@ -103,7 +103,7 @@ struct ResourceMonitorPanel: View {
                 Spacer()
                 if let s = snap {
                     badge("Native", ok: s.health.native.status == "ok")
-                    Text(T3.relative(s.readAt)).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(FStyle.relative(s.readAt)).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
                 } else {
                     Text("Waiting for sample").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
                 }
@@ -123,7 +123,7 @@ struct ResourceMonitorPanel: View {
                 tile("CPU speed limit", snap.map { $0.speedLimitPercent.map { "\($0)%" } ?? "Unknown" }, snap?.power.map { "\($0.thermalState) thermal state" })
             }
             .padding(12).sField()
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171)) }
+            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)) }
         }
     }
 
@@ -234,8 +234,8 @@ struct ResourceMonitorPanel: View {
 
     private func badge(_ t: String, ok: Bool) -> some View {
         Text(t).font(SFont.ui(11, .medium)).padding(.horizontal, 6).frame(height: 18)
-            .foregroundStyle(ok ? T3.hex(0x00D492) : T3.hex(0xF59E0B))
-            .background(RoundedRectangle(cornerRadius: 4).fill((ok ? T3.hex(0x00BC7D) : T3.hex(0xF59E0B)).opacity(0.12)))
+            .foregroundStyle(ok ? FStyle.hex(0x00D492) : FStyle.hex(0xF59E0B))
+            .background(RoundedRectangle(cornerRadius: 4).fill((ok ? FStyle.hex(0x00BC7D) : FStyle.hex(0xF59E0B)).opacity(0.12)))
     }
 
     private func tri(_ v: String, _ yes: String, _ no: String) -> String { v == "true" ? yes : v == "false" ? no : "Unknown" }
@@ -267,7 +267,7 @@ struct ResourceMonitorPanel: View {
     }
 }
 
-// ── Reset avec infobulle distincte (T3 `SettingResetButton` ariaLabel + tooltip) ──
+// ── Reset avec infobulle distincte ──
 
 struct SResetTip: View {
     @Environment(\.colorScheme) private var scheme
@@ -294,7 +294,7 @@ struct SResetTip: View {
     }
 }
 
-/// Écrit un réglage dans le KV du daemon et signale l'échec par un toast (T3 « X not saved »).
+/// Écrit un réglage dans le KV du daemon et signale l'échec par un toast.
 @MainActor enum SettingSave {
     static func put(_ store: FondationStoreViewModel, _ key: String, _ value: some Encodable, failure title: String) {
         guard let data = try? JSONEncoder().encode(value) else { return }

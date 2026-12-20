@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// [ios-threads A] Section "Linked pull requests" de la feuille Git du fil, copiée de T3 apps/mobile
+// [ios-threads A] Section "Linked pull requests" de la feuille Git du fil, copiée apps/mobile
 // GitOverviewSheet.tsx (416-530) et LinkedPullRequestList.tsx : une ligne par PR liée (dépôt, #numéro,
 // vérifications, +/-, titre ; "Waiting for host state" tant que la forge n'a rien rendu), libellé
 // VoiceOver complet ("Pull request 12, …, conflicts with main, checks failing"), indice "Touch and hold
@@ -29,10 +29,10 @@ struct MobileThreadALinkedPRSection: View {
             }
             Button { linkInput = ""; linkError = nil; linking = true } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "link").font(.scaled(17)).foregroundStyle(T3M.fg).frame(width: 24)
+                    Image(systemName: "link").font(.scaled(17)).foregroundStyle(MStyle.fg).frame(width: 24)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Link pull request").foregroundStyle(T3M.fg)
-                        Text("Attach a pull request by URL or number").font(.scaled(13)).foregroundStyle(T3M.muted)
+                        Text("Link pull request").foregroundStyle(MStyle.fg)
+                        Text("Attach a pull request by URL or number").font(.scaled(13)).foregroundStyle(MStyle.muted)
                     }
                 }
             }
@@ -54,7 +54,7 @@ struct MobileThreadALinkedPRSection: View {
         } message: { Text("The pull request could not be opened.") }
     }
 
-    /// T3 `openPullRequest` : la PR s'ouvre si la forge la connaît, sinon alerte.
+    /// `openPullRequest` : la PR s'ouvre si la forge la connaît, sinon alerte.
     private func open(_ line: MobileScreensThreadPRModel.Line) {
         guard line.pr != nil else {
             openFailed = true
@@ -111,22 +111,22 @@ struct MobileThreadALinkedPRRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         if !repository.isEmpty {
-                            Text(repository).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
+                            Text(repository).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
                         }
-                        Text("#\(line.number)").font(.scaled(12)).foregroundStyle(T3M.muted)
+                        Text("#\(line.number)").font(.scaled(12)).foregroundStyle(MStyle.muted)
                         Spacer(minLength: 4)
                         if isOpen, let c = pr?.checksState {
                             Image(systemName: c == "passing" ? "checkmark.circle" : c == "failing" ? "xmark.circle" : "clock")
                                 .font(.scaled(12))
-                                .foregroundStyle(c == "passing" ? T3M.emerald : c == "failing" ? T3M.danger : T3M.muted)
+                                .foregroundStyle(c == "passing" ? MStyle.emerald : c == "failing" ? MStyle.danger : MStyle.muted)
                         }
                         if let pr, pr.additions + pr.deletions > 0 {
-                            Text("+\(pr.additions)").font(.scaled(11)).monospacedDigit().foregroundStyle(T3M.emerald)
-                            Text("−\(pr.deletions)").font(.scaled(11)).monospacedDigit().foregroundStyle(T3M.danger)
+                            Text("+\(pr.additions)").font(.scaled(11)).monospacedDigit().foregroundStyle(MStyle.emerald)
+                            Text("−\(pr.deletions)").font(.scaled(11)).monospacedDigit().foregroundStyle(MStyle.danger)
                         }
                     }
                     Text(pr?.title ?? "Waiting for host state")
-                        .font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
+                        .font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
                 }
             }
             .contentShape(Rectangle())
@@ -153,11 +153,11 @@ struct MobileThreadALinkedPRRow: View {
         }
     }
     private var tint: Color {
-        guard let pr else { return T3M.muted }
+        guard let pr else { return MStyle.muted }
         switch pr.state {
         case "merged": return .purple
         case "closed": return .red
-        default: return pr.isDraft ? T3M.muted : T3M.emerald
+        default: return pr.isDraft ? MStyle.muted : MStyle.emerald
         }
     }
 }

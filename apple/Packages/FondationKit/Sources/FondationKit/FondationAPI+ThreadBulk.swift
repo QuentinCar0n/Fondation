@@ -1,6 +1,6 @@
 import Foundation
 
-// [ios-parity2] Actions groupées de la barre de sélection (T3 ThreadListSelectionBar.tsx) :
+// [ios-parity2] Actions groupées de la barre de sélection :
 // Archive et Regenerate titles. Routes du démon (crates/fondation-remote/src/thread_bulk.rs) :
 // POST /api/threads/archive, GET /api/threads/archived, POST /api/threads/regenerate-titles,
 // et le dispatch `settle_thread` pour un résultat par fil (« Could not settle N threads »).
@@ -48,7 +48,7 @@ extension FondationStoreViewModel {
         return (result, titles)
     }
 
-    /// T3 archiveThreads : range les fils dans les archives (réglés et marqués), refuse un fil au travail.
+    /// Range les fils dans les archives (réglés et marqués), refuse un fil au travail.
     public func archiveThreads(_ ids: [String], archived: Bool = true) async -> ThreadBulkResult {
         let (r, _) = await bulkPost("api/threads/archive", ["thread_ids": ids, "archived": archived])
         if ids.contains(where: { $0 == selectedThreadId }) && archived && !r.done.isEmpty { selectedThreadId = nil; currentPage = nil }
@@ -58,7 +58,7 @@ extension FondationStoreViewModel {
         return r
     }
 
-    /// T3 regenerateThreadTitles : titre recalculé par le démon depuis le premier message.
+    /// Titre recalculé par le démon depuis le premier message.
     public func regenerateThreadTitles(_ ids: [String]) async -> ThreadBulkResult {
         let (r, _) = await bulkPost("api/threads/regenerate-titles", ["thread_ids": ids])
         await refreshShell()
@@ -80,7 +80,7 @@ extension FondationStoreViewModel {
         await dispatchReporting(["type": "settle_thread", "thread_id": threadId, "settled": settled])
     }
 
-    /// Réveil / fin de snooze avec le motif d'échec (T3 « Could not update thread »), puis shell rafraîchi.
+    /// Réveil / fin de snooze avec le motif d'échec, puis shell rafraîchi.
     public func wakeThreadReporting(_ threadId: String) async -> String? {
         let r = await dispatchReporting(["type": "snooze_thread", "thread_id": threadId, "snoozed_until_ms": NSNull()])
         if r == nil { await refreshShell() }
@@ -106,10 +106,10 @@ extension FondationStoreViewModel {
     }
 }
 
-// MARK: - Archive (T3 thread.archive / thread.unarchive)
+// MARK: - Archive
 
 extension FondationStoreViewModel {
-    /// T3 « Archive settled » : archive tous les fils réglés (d'un projet si donné).
+    /// « Archive settled » : archive tous les fils réglés (d'un projet si donné).
     public func archiveSettledThreads(projectId: String? = nil) async -> ThreadBulkResult {
         var body: [String: Any] = ["thread_ids": [String]()]
         if let projectId { body["project_id"] = projectId }

@@ -1,21 +1,21 @@
 import FondationKit
 import SwiftUI
 
-/// Settings > Storage and diagnostics > Import : reprend les réglages de T3 Code (`~/.t3/userdata`
-/// de l'hôte du démon). Aperçu (dry run), import avec sauvegarde, annulation.
-struct T3ImportSection: View {
+/// Settings > Storage and diagnostics > Import : reprend les réglages d'une autre app
+/// sur l'hôte du démon. Aperçu (dry run), import avec sauvegarde, annulation.
+struct SettingsImportSection: View {
     @Bindable var store: FondationStoreViewModel
-    @State private var preview: T3ImportPlan?
+    @State private var preview: SettingsImportPlan?
     @State private var loading = false
     @State private var result: String?
 
     var body: some View {
         SSection("Import") {
-            SRow("Import settings from T3", "Copy the settings of T3 Code on this environment. Preview the changes first; the current values are saved and the import can be undone.") {
+            SRow("Import settings from another app", "Copy the settings of another coding app on this environment. Preview the changes first; the current values are saved and the import can be undone.") {
                 HStack(spacing: 8) {
                     SConfirmButton(
                         title: "Undo import", destructive: false,
-                        confirmTitle: "Undo the T3 settings import?",
+                        confirmTitle: "Undo the settings import?",
                         message: "Restores the values Fondation had before the first import, on this environment and in this app.",
                         confirmLabel: "Undo"
                     ) { Task { await undo() } }
@@ -29,8 +29,8 @@ struct T3ImportSection: View {
                 }
             }
         }
-        .sheet(item: Binding(get: { preview.map { T3PlanBox(plan: $0) } }, set: { if $0 == nil { preview = nil } })) { box in
-            T3ImportSheet(store: store, plan: box.plan) { summary in
+        .sheet(item: Binding(get: { preview.map { ImportPlanBox(plan: $0) } }, set: { if $0 == nil { preview = nil } })) { box in
+            SettingsImportSheet(store: store, plan: box.plan) { summary in
                 preview = nil
                 result = summary
             }
@@ -40,31 +40,31 @@ struct T3ImportSection: View {
     private func load() async {
         loading = true
         defer { loading = false }
-        if let p = await store.importT3Settings(dryRun: true) { preview = p } else { result = "Could not read the T3 settings on this environment." }
+        if let p = await store.importSettings(dryRun: true) { preview = p } else { result = "Found no settings to import on this environment." }
     }
 
     private func undo() async {
-        guard let n = await store.undoT3SettingsImport() else { result = "Undo failed."; return }
-        let local = await T3ClientPrefs.sync(store, platform: "mac")
+        guard let n = await store.undoSettingsImport() else { result = "Undo failed."; return }
+        let local = await ImportedClientPrefs.sync(store, platform: "mac")
         result = "Undone: \(n) environment values, \(local) app preferences restored."
     }
 }
 
-private struct T3PlanBox: Identifiable {
-    let plan: T3ImportPlan
+private struct ImportPlanBox: Identifiable {
+    let plan: SettingsImportPlan
     var id: String { plan.importId }
 }
 
-struct T3ImportSheet: View {
+struct SettingsImportSheet: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
-    let plan: T3ImportPlan
+    let plan: SettingsImportPlan
     let done: (String?) -> Void
     @State private var applying = false
     @State private var showAll = false
 
     /// État d'une préférence de l'app : inchangée si la valeur locale est déjà la même.
-    private func localStatus(_ e: T3ImportEntry) -> String {
+    private func localStatus(_ e: SettingsImportEntry) -> String {
         guard e.status == "client" else { return e.status }
         if e.target == "ios_pref" { return "client" }
         guard let raw = e.rawValueJSON, let v = try? JSONSerialization.jsonObject(with: raw, options: .fragmentsAllowed),
@@ -72,7 +72,7 @@ struct T3ImportSheet: View {
         return (cur as AnyObject).isEqual(v) ? "unchanged" : "apply"
     }
 
-    private var rows: [T3ImportEntry] {
+    private var rows: [SettingsImportEntry] {
         showAll ? plan.entries : plan.entries.filter { ["apply", "client", "delegated"].contains(localStatus($0)) }
     }
 
@@ -80,14 +80,14 @@ struct T3ImportSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Import settings from T3").font(.system(size: 16, weight: .semibold))
-            Text("\(changes) changes from \(plan.t3Dir). Unchanged and unsupported settings are hidden.")
+            Text("Import settings from another app").font(.system(size: 16, weight: .semibold))
+            Text("\(changes) changes from \(plan.sourceDir). Unchanged and unsupported settings are hidden.")
                 .font(.system(size: 12.5)).foregroundStyle(SettingsColors.muted(scheme))
-            Toggle("Show every T3 setting", isOn: $showAll).toggleStyle(.checkbox).font(.system(size: 12.5))
+            Toggle("Show every source setting", isOn: $showAll).toggleStyle(.checkbox).font(.system(size: 12.5))
             Table(rows) {
                 TableColumn("Status") { e in Text(label(localStatus(e))).foregroundStyle(color(localStatus(e))) }.width(min: 80, ideal: 90, max: 110)
-                TableColumn("T3 setting") { e in Text(e.t3Key).help(e.source) }.width(min: 160, ideal: 220)
-                TableColumn("T3 value") { e in Text(e.t3Value).lineLimit(1).help(e.t3Value) }.width(min: 80, ideal: 140)
+                TableColumn("Source setting") { e in Text(e.sourceKey).help(e.source) }.width(min: 160, ideal: 220)
+                TableColumn("Source value") { e in Text(e.sourceValue).lineLimit(1).help(e.sourceValue) }.width(min: 80, ideal: 140)
                 TableColumn("Fondation") { e in Text(e.key.isEmpty ? "-" : e.key).lineLimit(1).help(e.note) }.width(min: 160, ideal: 240)
                 TableColumn("New value") { e in Text(e.value).lineLimit(1).help(e.value) }.width(min: 80, ideal: 140)
             }
@@ -108,8 +108,8 @@ struct T3ImportSheet: View {
     private func apply() async {
         applying = true
         defer { applying = false }
-        guard let p = await store.importT3Settings(dryRun: false) else { done("Import failed."); return }
-        let local = await T3ClientPrefs.sync(store, platform: "mac")
+        guard let p = await store.importSettings(dryRun: false) else { done("Import failed."); return }
+        let local = await ImportedClientPrefs.sync(store, platform: "mac")
         await store.refreshProviders()
         done("\(p.applied) environment values, \(local) app preferences imported.")
     }

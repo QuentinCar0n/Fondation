@@ -113,7 +113,7 @@ struct BotPermissionsSheet: View {
         return HStack(alignment: .center, spacing: 12) {
             Image(systemName: state == true ? "checkmark.circle.fill" : state == false ? "xmark.circle.fill" : "questionmark.circle")
                 .font(.system(size: 16))
-                .foregroundStyle(state == true ? T3.done : state == false ? FondationPalette.diffRed : SettingsColors.muted(scheme))
+                .foregroundStyle(state == true ? FStyle.done : state == false ? FondationPalette.diffRed : SettingsColors.muted(scheme))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -144,7 +144,7 @@ struct BotPermissionsSheet: View {
             Group {
                 if let test {
                     Text(Self.testSummary(test))
-                        .foregroundStyle(test.axOk && test.screenshotOk ? T3.done : FondationPalette.diffRed)
+                        .foregroundStyle(test.axOk && test.screenshotOk ? FStyle.done : FondationPalette.diffRed)
                 } else if testFailed {
                     Text("The helper did not answer.").foregroundStyle(FondationPalette.diffRed)
                 } else {

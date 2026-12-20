@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// Détail d'une issue dans la page /issues de T3 (IssueDetailPanel.tsx, IssueCommentComposer.tsx) :
+// Détail d'une issue dans la page /issues (IssueDetailPanel.tsx, IssueCommentComposer.tsx) :
 // état Open / Closed, Edit title, labels, activité, commentaire, "Start thread from issue".
 
 struct IssueDetailPage: View {
@@ -38,13 +38,13 @@ struct IssueDetailPage: View {
     private var number: UInt64 { item.issue.number }
     @State private var linkTick = 0
     @State private var linkedPRs: [AggregatedPullRequest] = []
-    /// Commentaires plus anciens déjà lus (T3 « Load more ») et reste à lire.
+    /// Commentaires plus anciens déjà lus et reste à lire.
     @State private var olderComments: [ForgeComment] = []
     @State private var olderLeft: UInt64?
     @State private var loadingOlder = false
     /// Personnes assignables du dépôt (nil : pas encore lues).
     @State private var assignable: [ForgePerson]?
-    /// Audience du commentaire sur un tracker qui en a (T3 IssueCommentComposer).
+    /// Audience du commentaire sur un tracker qui en a.
     @State private var internalNote = false
 
     var body: some View {
@@ -56,7 +56,7 @@ struct IssueDetailPage: View {
         }
         .frame(maxWidth: AU.maxColumn + 48)
         .frame(maxWidth: .infinity)
-        .background(T3.canvas(scheme))
+        .background(FStyle.canvas(scheme))
         .task(id: item.id) { await load() }
         .forgeConfirm($pending)
         .onExitCommand { if editingTitle { editingTitle = false } else { onBack() } }
@@ -74,13 +74,13 @@ struct IssueDetailPage: View {
                         Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold))
                         Text("Back to issues")
                     }
-                    .font(T3.small).foregroundStyle(AU.muted(scheme))
+                    .font(FStyle.small).foregroundStyle(AU.muted(scheme))
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut("[", modifiers: .command)
-                Text("/").font(T3.small).foregroundStyle(T3.textDim(scheme))
+                Text("/").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                 ProjectBadge(name: item.projectName)
-                Text(item.projectName).font(T3.small).foregroundStyle(AU.muted(scheme))
+                Text(item.projectName).font(FStyle.small).foregroundStyle(AU.muted(scheme))
                 Spacer()
                 if busy || loading { ProgressView().controlSize(.small) }
             }
@@ -108,8 +108,8 @@ struct IssueDetailPage: View {
             }
             HStack(spacing: 6) {
                 stateMenu(open: open)
-                Text(detail?.author ?? item.issue.author).font(T3.small.weight(.medium)).foregroundStyle(AU.fg(scheme))
-                Text("opened \(activityRelative(detail?.createdAt ?? item.issue.updatedAt)) ago").font(T3.small).foregroundStyle(AU.muted(scheme))
+                Text(detail?.author ?? item.issue.author).font(FStyle.small.weight(.medium)).foregroundStyle(AU.fg(scheme))
+                Text("opened \(activityRelative(detail?.createdAt ?? item.issue.updatedAt)) ago").font(FStyle.small).foregroundStyle(AU.muted(scheme))
                 Spacer(minLength: 8)
                 if let onStartThread {
                     ForgeHeaderButton(icon: "plus.bubble", title: "Start thread from issue", active: true) { onStartThread(item) }
@@ -131,9 +131,9 @@ struct IssueDetailPage: View {
         .padding(.bottom, 12)
     }
 
-    /// Sélecteur d'état (Issue state select de T3).
+    /// Sélecteur d'état (Issue state select).
     private func stateMenu(open: Bool) -> some View {
-        let color = open ? T3.done : T3.hex(0xA371F7)
+        let color = open ? FStyle.done : FStyle.hex(0xA371F7)
         return Menu {
             if open {
                 Button("Close as completed…") { confirmClose(reason: "completed") }
@@ -173,8 +173,8 @@ struct IssueDetailPage: View {
                                 TextEditor(text: $bodyDraft)
                                     .font(.system(size: 13)).scrollContentBackground(.hidden).padding(8)
                                     .frame(minHeight: 120, maxHeight: 280)
-                                    .background(T3.composerBg(scheme))
-                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(T3.composerBorder(scheme), lineWidth: 1))
+                                    .background(FStyle.composerBg(scheme))
+                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
                                 HStack {
                                     Spacer()
                                     Button("Cancel") { editingBody = false }
@@ -189,9 +189,9 @@ struct IssueDetailPage: View {
                         }
                         ForgeSection(title: "Activity", trailing: "\(d.comments.count) comment\(d.comments.count == 1 ? "" : "s")") {
                             if d.commentsUnavailable == true {
-                                Text("Comments could not be loaded.").font(T3.small).foregroundStyle(T3.textDim(scheme))
+                                Text("Comments could not be loaded.").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                             } else if d.comments.isEmpty {
-                                Text("No comments yet.").font(T3.small).foregroundStyle(T3.textDim(scheme))
+                                Text("No comments yet.").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                             }
                             if (olderLeft ?? d.olderComments ?? 0) > 0 {
                                 Button(loadingOlder ? "Loading…" : "Load more") { Task { await loadOlder(d) } }
@@ -206,7 +206,7 @@ struct IssueDetailPage: View {
                     VStack(alignment: .leading, spacing: 20) {
                         ForgeSection(title: "Labels") {
                             if d.labels.isEmpty {
-                                Text("None yet").font(T3.small).foregroundStyle(T3.textDim(scheme))
+                                Text("None yet").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                             } else {
                                 ForgeLabelFlow(labels: d.labels)
                             }
@@ -215,17 +215,17 @@ struct IssueDetailPage: View {
                                 .disabled(d.viewerCanTriage == false)
                                 .popover(isPresented: $showLabels, arrowEdge: .leading) { labelsPicker(d) }
                             if d.viewerCanTriage == false {
-                                Text("Changing labels needs triage access on this tracker.").font(.system(size: 11)).foregroundStyle(T3.textDim(scheme))
+                                Text("Changing labels needs triage access on this tracker.").font(.system(size: 11)).foregroundStyle(FStyle.textDim(scheme))
                             }
                         }
                         ForgeSection(title: "Assignees") {
                             if d.assignees.isEmpty {
-                                Text("No one assigned").font(T3.small).foregroundStyle(T3.textDim(scheme))
+                                Text("No one assigned").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                             }
                             ForEach(d.assignees, id: \.self) { a in
                                 HStack(spacing: 6) {
                                     Image(systemName: "person.crop.circle").foregroundStyle(AU.muted(scheme))
-                                    Text(a).font(T3.small).foregroundStyle(AU.fg(scheme))
+                                    Text(a).font(FStyle.small).foregroundStyle(AU.fg(scheme))
                                 }
                             }
                             Button("Change assignees") { assigneeSelection = Set(d.assignees); assigneeSearch = ""; showAssignees = true }
@@ -236,7 +236,7 @@ struct IssueDetailPage: View {
                         threadLinksSection
                         if let r = d.stateReason, !d.isOpen {
                             ForgeSection(title: "Closed as") {
-                                Text(r == "NOT_PLANNED" ? "Not planned" : r.capitalized).font(T3.small).foregroundStyle(AU.muted(scheme))
+                                Text(r == "NOT_PLANNED" ? "Not planned" : r.capitalized).font(FStyle.small).foregroundStyle(AU.muted(scheme))
                             }
                         }
                     }
@@ -249,7 +249,7 @@ struct IssueDetailPage: View {
         } else {
             VStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Loading issue").font(T3.small).foregroundStyle(AU.muted(scheme))
+                Text("Loading issue").font(FStyle.small).foregroundStyle(AU.muted(scheme))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityElement(children: .combine)
@@ -266,16 +266,16 @@ struct IssueDetailPage: View {
             TextField("Search people", text: $assigneeSearch).textFieldStyle(.roundedBorder)
                 .onSubmit { if !q.isEmpty { assigneeSelection.insert(q) } }
             if shown.isEmpty && !q.isEmpty {
-                Button("Assign \(q)") { assigneeSelection.insert(q) }.buttonStyle(.link).font(T3.small)
+                Button("Assign \(q)") { assigneeSelection.insert(q) }.buttonStyle(.link).font(FStyle.small)
             }
             ForEach(shown, id: \.self) { p in
                 Toggle(p, isOn: Binding(get: { assigneeSelection.contains(p) },
                                         set: { if $0 { assigneeSelection.insert(p) } else { assigneeSelection.remove(p) } }))
-                    .toggleStyle(.checkbox).font(T3.small)
+                    .toggleStyle(.checkbox).font(FStyle.small)
             }
             // `gh repo view --json assignableUsers` rend une page de 100 au plus.
             if (assignable?.count ?? 0) >= 100 {
-                Text("More people exist than are listed here.").font(.system(size: 11)).foregroundStyle(T3.textDim(scheme))
+                Text("More people exist than are listed here.").font(.system(size: 11)).foregroundStyle(FStyle.textDim(scheme))
             }
             HStack {
                 Spacer()
@@ -302,11 +302,11 @@ struct IssueDetailPage: View {
                 .scrollContentBackground(.hidden)
                 .padding(8)
                 .frame(minHeight: 90, maxHeight: 200)
-                .background(T3.composerBg(scheme))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(T3.composerBorder(scheme), lineWidth: 1))
+                .background(FStyle.composerBg(scheme))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
                 .overlay(alignment: .topLeading) {
                     if comment.isEmpty {
-                        Text("Leave a comment").font(.system(size: 13)).foregroundStyle(T3.textDim(scheme))
+                        Text("Leave a comment").font(.system(size: 13)).foregroundStyle(FStyle.textDim(scheme))
                             .padding(.horizontal, 13).padding(.vertical, 8).allowsHitTesting(false)
                     }
                 }
@@ -319,10 +319,10 @@ struct IssueDetailPage: View {
                         }
                         .pickerStyle(.inline)
                     }
-                    .menuStyle(.borderlessButton).fixedSize().font(T3.small)
+                    .menuStyle(.borderlessButton).fixedSize().font(FStyle.small)
                 }
                 if d.isOpen {
-                    Toggle("Closes this issue", isOn: $closeWithComment).toggleStyle(.checkbox).font(T3.small)
+                    Toggle("Closes this issue", isOn: $closeWithComment).toggleStyle(.checkbox).font(FStyle.small)
                 }
                 Spacer()
                 Button("Comment", action: submitComment)
@@ -332,41 +332,41 @@ struct IssueDetailPage: View {
         }
     }
 
-    /// Fin de l'activité d'une issue fermée (T3 IssueDetailPanel `closed` : « closed this as {reason} »).
+    /// Fin de l'activité d'une issue fermée.
     private func closedEvent(_ d: IssueFullDetail) -> some View {
         HStack(spacing: 6) {
             Image(systemName: d.stateReason == "NOT_PLANNED" ? "nosign" : "checkmark.circle")
-                .font(.system(size: 11)).foregroundStyle(T3.hex(0xA371F7))
-            Text(Self.closedText(d.stateReason)).font(T3.small).foregroundStyle(AU.muted(scheme))
+                .font(.system(size: 11)).foregroundStyle(FStyle.hex(0xA371F7))
+            Text(Self.closedText(d.stateReason)).font(FStyle.small).foregroundStyle(AU.muted(scheme))
             if let at = d.closedAt {
-                Text("\(activityRelative(at)) ago").font(T3.small).foregroundStyle(T3.textDim(scheme))
+                Text("\(activityRelative(at)) ago").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
             }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
     }
 
-    /// T3 `is()` : « NOT_PLANNED » devient « Not planned ».
+    /// `is` : « NOT_PLANNED » devient « Not planned ».
     static func closedText(_ reason: String?) -> String {
         guard let r = reason?.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
             .trimmingCharacters(in: .whitespaces).lowercased(), !r.isEmpty else { return "closed this" }
         return "closed this as \(r.prefix(1).uppercased() + r.dropFirst())"
     }
 
-    // MARK: Linked pull requests / Thread links (T3 IssueDetailPanel, IssueThreadLinks)
+    // MARK: Linked pull requests / Thread links
 
     /// PR du même projet qui citent l'issue (#n dans le titre, ou la branche).
     private var linkedPullRequestsSection: some View {
         ForgeSection(title: "Linked pull requests", trailing: linkedPRs.isEmpty ? nil : "\(linkedPRs.count)") {
             if linkedPRs.isEmpty {
-                Text("None yet").font(T3.small).foregroundStyle(T3.textDim(scheme))
+                Text("None yet").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
             }
             ForEach(linkedPRs, id: \.id) { p in
                 Button { if let u = URL(string: p.pr.url) { openURL(u) } } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "arrow.triangle.pull").font(.system(size: 10)).foregroundStyle(T3.done)
-                        Text("#\(p.pr.number)").font(T3.small).foregroundStyle(AU.muted(scheme))
-                        Text(p.pr.title).font(T3.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
+                        Image(systemName: "arrow.triangle.pull").font(.system(size: 10)).foregroundStyle(FStyle.done)
+                        Text("#\(p.pr.number)").font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                        Text(p.pr.title).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
                     }
                     .contentShape(Rectangle())
                 }
@@ -390,12 +390,12 @@ struct IssueDetailPage: View {
         let current = store.selectedThreadId
         return ForgeSection(title: "Threads", trailing: linked.isEmpty ? nil : "\(linked.count)") {
             if linked.count > 1 {
-                Text("Linked from \(linked.count) threads").font(.system(size: 11)).foregroundStyle(T3.textDim(scheme))
+                Text("Linked from \(linked.count) threads").font(.system(size: 11)).foregroundStyle(FStyle.textDim(scheme))
             }
             ForEach(linked, id: \.id) { t in
                 HStack(spacing: 6) {
                     Image(systemName: "bubble.left").font(.system(size: 10)).foregroundStyle(AU.muted(scheme))
-                    Text(t.title.isEmpty ? "Untitled thread" : t.title).font(T3.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
+                    Text(t.title.isEmpty ? "Untitled thread" : t.title).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
                     Spacer()
                     Button { setIssueLinked(t.id, false) } label: { Image(systemName: "link").symbolVariant(.slash).font(.system(size: 10)) }
                         .buttonStyle(.plain).foregroundStyle(AU.muted(scheme))
@@ -434,15 +434,15 @@ struct IssueDetailPage: View {
             Text("Change labels").font(.system(size: 12, weight: .semibold))
             TextField("Search labels", text: $labelSearch).textFieldStyle(.roundedBorder)
             if let labelsError {
-                // T3 : « The labels could not be read. » puis la cause.
-                Text("The labels could not be read.").font(T3.small).foregroundStyle(T3.stop)
-                Text(labelsError).font(T3.small).foregroundStyle(T3.stop).lineLimit(3)
+                // « The labels could not be read. » puis la cause.
+                Text("The labels could not be read.").font(FStyle.small).foregroundStyle(FStyle.stop)
+                Text(labelsError).font(FStyle.small).foregroundStyle(FStyle.stop).lineLimit(3)
             } else if repoLabels == nil {
                 ProgressView().controlSize(.small)
             } else if all.isEmpty {
-                Text("This tracker has no labels.").font(T3.small).foregroundStyle(.secondary)
+                Text("This tracker has no labels.").font(FStyle.small).foregroundStyle(.secondary)
             } else if shown.isEmpty {
-                Text("No label matches that.").font(T3.small).foregroundStyle(.secondary)
+                Text("No label matches that.").font(FStyle.small).foregroundStyle(.secondary)
             }
             // Le démon lit 200 labels au plus (`gh label list --limit 200`).
             if (repoLabels?.count ?? 0) >= 200 {
@@ -456,8 +456,8 @@ struct IssueDetailPage: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: labelSelection.contains(l.name) ? "checkmark.square.fill" : "square")
-                                Circle().fill(forgeColor(l.color) ?? T3.badgeTint(for: l.name)).frame(width: 9, height: 9)
-                                Text(l.name).font(T3.small)
+                                Circle().fill(forgeColor(l.color) ?? FStyle.badgeTint(for: l.name)).frame(width: 9, height: 9)
+                                Text(l.name).font(FStyle.small)
                                 Spacer()
                                 if current.contains(l.name) { Text("Applied").font(.system(size: 10)).foregroundStyle(.secondary) }
                             }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Barre de lecture à voix haute de T3 (ReadAloudBar), au-dessus du composer pendant la lecture :
+/// Barre de lecture à voix haute (ReadAloudBar), au-dessus du composer pendant la lecture :
 /// "Pause reading" / "Resume reading", "Stop reading", "Read-aloud speed", "Jump to current".
 public struct ReadAloudBar: View {
     @Environment(\.colorScheme) private var scheme
@@ -64,7 +64,7 @@ public struct ReadAloudBar: View {
 }
 
 /// Bouton "Read aloud" d'un message : devient "Stop reading" / "Resume reading" pendant sa lecture,
-/// "Cancel speech generation" avant le premier mot (T3 ReadAloudButton.tsx). Erreur : "Could not read aloud".
+/// "Cancel speech generation" avant le premier mot. Erreur : "Could not read aloud".
 struct ReadAloudMessageButton: View {
     let text: String
     var mobile = false

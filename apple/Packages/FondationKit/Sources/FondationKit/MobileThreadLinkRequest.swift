@@ -1,7 +1,7 @@
 #if os(iOS)
 import SwiftUI
 
-// [ios-threads] Carte T3 iOS `LinkRequestCard` (apps/mobile/src/features/threads/LinkRequestCard.tsx) :
+// [ios-threads] Carte iOS `LinkRequestCard` (apps/mobile/src/features/threads/LinkRequestCard.tsx) :
 // - en attente : "Link a machine to this environment" (ou "Link <host> to this environment"), raison de l'agent,
 //   bouton plein "Choose machine…" / "Review link…", petit "Decline" à droite ;
 //   connexion en lecture seule : "Only a session that manages access here can answer this." ;
@@ -11,7 +11,7 @@ import SwiftUI
 //   Reconnect, "Use a pairing code instead"), "Pairing code", "What agents here may do there", "Use this link" / "Link",
 //   "Cancel", erreur "Could not answer the request. Try again.".
 
-/// Connexion en lecture seule : la carte ne propose pas de répondre (T3 `permissionAtom`).
+/// Connexion en lecture seule : la carte ne propose pas de répondre.
 private struct TimelineReadOnlyKey: EnvironmentKey { static let defaultValue = false }
 public extension EnvironmentValues {
     var timelineReadOnly: Bool {
@@ -20,7 +20,7 @@ public extension EnvironmentValues {
     }
 }
 
-/// T3 `linkDestination` : l'hôte d'une adresse, sinon l'adresse telle quelle.
+/// `linkDestination` : l'hôte d'une adresse, sinon l'adresse telle quelle.
 func mobileLinkDestination(_ raw: String) -> String {
     let t = raw.trimmingCharacters(in: .whitespaces)
     if let host = URL(string: t)?.host, !host.isEmpty { return host }
@@ -128,7 +128,7 @@ struct MobileLinkRequestSheet: View {
     }
     private var url: String? { item.kind.url.flatMap { $0.isEmpty ? nil : $0 } }
     private var pickMachine: Bool { url == nil }
-    /// T3 `linkRequestInitialMachine` : la seule machine liée si l'agent n'a rien précisé, sinon rien.
+    /// `linkRequestInitialMachine` : la seule machine liée si l'agent n'a rien précisé, sinon rien.
     private var selected: String? {
         if let choice { return choice }
         if url != nil { return Self.another }
@@ -143,7 +143,7 @@ struct MobileLinkRequestSheet: View {
     }
     private var targetKey: String { "\(selected ?? "none")\n\(needsAddress ? address.trimmingCharacters(in: .whitespaces) : "")" }
     private var pairingCode: String { codeFor == targetKey ? code : "" }
-    /// Machine connue mais non jointe : T3 `LinkPairingWait` tant qu'on n'a pas choisi de coller un code.
+    /// Machine connue mais non jointe : `LinkPairingWait` tant qu'on n'a pas choisi de coller un code.
     private var waiting: Bool { machine != nil && !useExisting && manualFor != targetKey }
     private var ready: Bool {
         guard selected != nil else { return false }

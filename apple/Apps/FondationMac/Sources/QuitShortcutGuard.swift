@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Settings > General > Quit shortcut, comme l'app desktop de T3 :
+/// Settings > General > Quit shortcut, comme l'app desktop :
 /// Direct quitte au premier ⌘Q, Hold demande de garder ⌘Q enfoncé (ou deux appuis rapides),
 /// Double press demande deux appuis rapides.
 enum QuitShortcutPref {
@@ -18,7 +18,7 @@ final class QuitShortcutGuard {
     private var holdTimer: Timer?
     private let holdDuration: TimeInterval = 1.0
     private let doublePressWindow: TimeInterval = 0.6
-    /// T3 `mme` : l'aide reste 1 200 ms après le relâchement de ⌘Q.
+    /// `mme` : l'aide reste 1 200 ms après le relâchement de ⌘Q.
     private let hintLinger: TimeInterval = 1.2
 
     func install() {
@@ -51,7 +51,7 @@ final class QuitShortcutGuard {
             }
             lastPress = now
             if mode == "hold" {
-                // T3 QuitHoldOverlay : "Hold ⌘Q or press twice to quit" pendant l'appui.
+                // "Hold ⌘Q or press twice to quit" pendant l'appui.
                 showHUD("hold")
                 holdTimer?.invalidate()
                 holdTimer = Timer.scheduledTimer(withTimeInterval: holdDuration, repeats: false) { [weak self] _ in
@@ -62,7 +62,7 @@ final class QuitShortcutGuard {
             }
             return nil
         case .keyUp where e.charactersIgnoringModifiers?.lowercased() == "q":
-            // T3 : en mode Double press le relâchement cache l'aide ; en mode Hold elle reste 1,2 s.
+            // En mode Double press le relâchement cache l'aide ; en mode Hold elle reste 1,2 s.
             if mode == "double-click" { hideHUD() }
             cancelHold()
             return holdTimer == nil ? e : nil
@@ -88,7 +88,7 @@ final class QuitShortcutGuard {
         NSApp.terminate(nil)
     }
 
-    /// Affiche l'aide dans la fenêtre (QuitHoldOverlay, libellés T3) : "hold" ou "again".
+    /// Affiche l'aide dans la fenêtre (QuitHoldOverlay, libellés) : "hold" ou "again".
     private func showHUD(_ hint: String) {
         QuitGuard.shared.hint = hint
     }

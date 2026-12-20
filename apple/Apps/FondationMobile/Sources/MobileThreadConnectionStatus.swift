@@ -3,7 +3,7 @@ import Network
 import Observation
 import SwiftUI
 
-// Offline-first thread screen (iMessage / T3 style). A thread never waits for its environment:
+// Offline-first thread screen (iMessage style). A thread never waits for its environment:
 // - its cached transcript (FondationKit ThreadPageCache) shows at once, or a skeleton of the
 //   timeline on a first open (MobileThreadSkeleton);
 // - the connection shows in one place above the composer, from the app's one connection model
@@ -38,7 +38,7 @@ struct MobileThreadConnectionStatus: View {
     }
 }
 
-/// First open of a thread with nothing cached (T3 OpeningThreadLoadingScreen): the shape of a
+/// First open of a thread with nothing cached: the shape of a
 /// conversation over the whole timeline, anchored at the bottom like the real feed (newest turn
 /// just above the composer), so the screen never looks half empty on any size.
 ///
@@ -80,12 +80,12 @@ struct MobileThreadSkeleton: View {
             let col = min(columnWidth ?? geo.size.width, geo.size.width)
             let passes = max(1, Int((geo.size.height / Self.scriptHeight).rounded(.up)) + 1)
             ZStack {
-                T3M.fg.opacity(0.11)
+                MStyle.fg.opacity(0.11)
                 if !reduceMotion {
                     LinearGradient(stops: [.init(color: .clear, location: 0),
-                                           .init(color: T3M.fg.opacity(0.07), location: 0.35),
-                                           .init(color: T3M.fg.opacity(0.11), location: 0.5),
-                                           .init(color: T3M.fg.opacity(0.07), location: 0.65),
+                                           .init(color: MStyle.fg.opacity(0.07), location: 0.35),
+                                           .init(color: MStyle.fg.opacity(0.11), location: 0.5),
+                                           .init(color: MStyle.fg.opacity(0.07), location: 0.65),
                                            .init(color: .clear, location: 1)],
                                    startPoint: .leading, endPoint: .trailing)
                         .frame(width: geo.size.width * 0.9)

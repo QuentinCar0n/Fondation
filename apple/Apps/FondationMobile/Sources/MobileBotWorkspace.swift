@@ -104,7 +104,7 @@ private struct MobileBotWorkspaceContent: View {
                 .disabled(!vmSupported)
         } label: {
             MSRowLayout(label: "Virtual machine", detail: boundVM?.name ?? (boundVMId == nil ? "Choose" : "Missing")) {
-                Image(systemName: "chevron.up.chevron.down").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.chevron)
+                Image(systemName: "chevron.up.chevron.down").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.chevron)
             }
             .contentShape(Rectangle())
         }
@@ -119,15 +119,15 @@ private struct MobileBotWorkspaceContent: View {
             HStack(alignment: .center, spacing: 10) {
                 Circle().fill(MobileBotVMLook.tint(vm)).frame(width: 8, height: 8)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(vm.statusText).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
+                    Text(vm.statusText).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(MobileBotVMLook.specLine(vm)).font(MSType.caption).foregroundStyle(T3M.muted)
+                    Text(MobileBotVMLook.specLine(vm)).font(MSType.caption).foregroundStyle(MStyle.muted)
                 }
                 Spacer(minLength: 0)
             }
             .accessibilityElement(children: .combine)
             if let p = vm.progress, vm.state == .downloading || vm.state == .installing {
-                ProgressView(value: min(max(p, 0), 1)).tint(T3M.fg.opacity(0.7))
+                ProgressView(value: min(max(p, 0), 1)).tint(MStyle.fg.opacity(0.7))
                     .accessibilityLabel("Install progress")
             }
             if vm.guestOutdated {
@@ -169,7 +169,7 @@ private struct MobileBotWorkspaceContent: View {
             // The helper deletes a VM only when it is created, stopped or failed.
             if vm.state == .created || vm.state == .stopped || vm.state == .failed {
                 Button(role: .destructive) { confirmDelete = true } label: {
-                    Text("Delete").font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.danger)
+                    Text("Delete").font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.danger)
                         .padding(.horizontal, 6).frame(minHeight: 44)
                 }
                 .buttonStyle(.plain)
@@ -260,7 +260,7 @@ private struct MobileBotWorkspaceContent: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(MSType.footnote).foregroundStyle(T3M.muted)
+        Text(text).font(MSType.footnote).foregroundStyle(MStyle.muted)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16).padding(.vertical, 12)
@@ -302,16 +302,16 @@ struct MobileBotVMNotice: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: symbol)
                 .font(.scaled(13, weight: .semibold))
-                .foregroundStyle(T3M.warning)
+                .foregroundStyle(MStyle.warning)
                 .frame(width: 28, height: 28)
-                .background(Circle().fill(T3M.warning.opacity(0.14)))
+                .background(Circle().fill(MStyle.warning.opacity(0.14)))
                 .accessibilityHidden(true)
-            Text(text).font(MSType.footnote).foregroundStyle(T3M.fg)
+            Text(text).font(MSType.footnote).foregroundStyle(MStyle.fg)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(T3M.fg.opacity(0.05)))
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(MStyle.fg.opacity(0.05)))
     }
 }
 
@@ -319,10 +319,10 @@ struct MobileBotVMNotice: View {
 enum MobileBotVMLook {
     static func tint(_ vm: BotVM) -> Color {
         switch vm.state {
-        case .running: vm.guestConnected ? T3M.emerald : T3M.warning
-        case .downloading, .installing, .starting, .stopping: T3M.warning
-        case .failed: T3M.danger
-        case .created, .stopped, .unknown: T3M.muted
+        case .running: vm.guestConnected ? MStyle.emerald : MStyle.warning
+        case .downloading, .installing, .starting, .stopping: MStyle.warning
+        case .failed: MStyle.danger
+        case .created, .stopped, .unknown: MStyle.muted
         }
     }
 
@@ -447,11 +447,11 @@ struct MobileBotVMCreateSheet: View {
     private func row<F: View>(_ label: String, detail: String? = nil, @ViewBuilder field: () -> F) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(label).font(MSType.body).foregroundStyle(T3M.fg)
-                if let detail { Text(detail).font(MSType.footnote).foregroundStyle(T3M.muted) }
+                Text(label).font(MSType.body).foregroundStyle(MStyle.fg)
+                if let detail { Text(detail).font(MSType.footnote).foregroundStyle(MStyle.muted) }
             }
             Spacer(minLength: 8)
-            field().font(MSType.body).foregroundStyle(T3M.fg)
+            field().font(MSType.body).foregroundStyle(MStyle.fg)
         }
         .padding(.horizontal, 16).padding(.vertical, 11)
         .frame(minHeight: 44)
@@ -466,7 +466,7 @@ struct MobileBotVMCreateSheet: View {
             }
         } label: {
             MSRowLayout(label: label, detail: value.wrappedValue == 0 ? "None" : MobileBotVMChoices.gbText(value.wrappedValue)) {
-                Image(systemName: "chevron.up.chevron.down").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.chevron)
+                Image(systemName: "chevron.up.chevron.down").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.chevron)
             }
             .contentShape(Rectangle())
         }
@@ -480,20 +480,20 @@ struct MobileBotVMCreateSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
                     Circle().fill(MobileBotVMLook.tint(vm)).frame(width: 8, height: 8)
-                    Text(vm.statusText).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
+                    Text(vm.statusText).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
                 if !isInstalled, vm.state == .downloading || vm.state == .installing || vm.state == .created {
                     if let p = vm.progress {
-                        ProgressView(value: min(max(p, 0), 1)).tint(T3M.fg.opacity(0.7))
+                        ProgressView(value: min(max(p, 0), 1)).tint(MStyle.fg.opacity(0.7))
                             .accessibilityLabel("Install progress")
                     } else {
-                        ProgressView().progressViewStyle(.linear).tint(T3M.fg.opacity(0.7))
+                        ProgressView().progressViewStyle(.linear).tint(MStyle.fg.opacity(0.7))
                             .accessibilityLabel("Install progress")
                     }
                 }
-                Text(MobileBotVMLook.specLine(vm)).font(MSType.caption).foregroundStyle(T3M.muted)
+                Text(MobileBotVMLook.specLine(vm)).font(MSType.caption).foregroundStyle(MStyle.muted)
                 if vm.guestOutdated {
                     MobileBotVMNotice(text: MobileBotWorkspaceSection.outdatedText)
                 } else if vm.needsSetup {

@@ -1,7 +1,7 @@
 import SwiftUI
 import PDFKit
 
-/// Visionneuse PDF de l'aperçu de fichier, alignée sur PdfViewer de T3 :
+/// Visionneuse PDF de l'aperçu de fichier, fixe :
 /// Previous page / Next page, Zoom out / Zoom in, Fit width, Find in PDF
 /// (Next matching page, Close find) et invite de mot de passe (FilePasswordPrompt : Unlock).
 public struct PDFPreview: View {
@@ -32,12 +32,12 @@ public struct PDFPreview: View {
                 passwordPrompt
             } else if let document {
                 toolbar
-                Rectangle().fill(T3.divider(scheme)).frame(height: 1)
+                Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
                 if showFind { findBar }
                 PDFKitView(document: document, page: $page, scale: $scale, fitWidth: $fitWidth,
                            highlight: matches.indices.contains(matchIndex) ? matches[matchIndex] : nil)
             } else {
-                Text("Empty content.").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                Text("Empty content.").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -55,12 +55,12 @@ public struct PDFPreview: View {
         if locked { passwordFocused = true }
     }
 
-    // MARK: Mot de passe (T3 FilePasswordPrompt)
+    // MARK: Mot de passe
 
     private var passwordPrompt: some View {
         VStack(spacing: 12) {
-            Image(systemName: "lock").font(.system(size: 22)).foregroundStyle(T3.textMuted(scheme))
-            Text("This file requires a password.").font(.system(size: 13)).foregroundStyle(T3.text(scheme))
+            Image(systemName: "lock").font(.system(size: 22)).foregroundStyle(FStyle.textMuted(scheme))
+            Text("This file requires a password.").font(.system(size: 13)).foregroundStyle(FStyle.text(scheme))
             HStack(spacing: 8) {
                 SecureField("File password", text: $password)
                     .textFieldStyle(.roundedBorder)
@@ -72,7 +72,7 @@ public struct PDFPreview: View {
             }
             .frame(maxWidth: 320)
             if incorrect {
-                Text("Incorrect password. Try again.").font(.system(size: 12)).foregroundStyle(T3.removed)
+                Text("Incorrect password. Try again.").font(.system(size: 12)).foregroundStyle(FStyle.removed)
             }
         }
         .padding(24)
@@ -100,7 +100,7 @@ public struct PDFPreview: View {
                 .help("Previous page").accessibilityLabel("Previous page")
                 .disabled(page <= 0)
             Text("\(pageCount == 0 ? 0 : page + 1) / \(pageCount)")
-                .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(T3.textMuted(scheme))
+                .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme))
                 .frame(minWidth: 52)
                 .accessibilityLabel("Page \(page + 1) of \(pageCount)")
             PanelIconButton(symbol: "chevron.right") { page = min(pageCount - 1, page + 1) }
@@ -108,7 +108,7 @@ public struct PDFPreview: View {
                 .disabled(page >= pageCount - 1)
             Spacer()
             Text(fitWidth ? "Fit" : "\(Int(scale * 100))%")
-                .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(T3.textMuted(scheme))
+                .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme))
                 .frame(minWidth: 40)
             PanelIconButton(symbol: "minus.magnifyingglass") { fitWidth = false; scale = max(0.25, scale / 1.25) }
                 .help("Zoom out").accessibilityLabel("Zoom out")
@@ -130,7 +130,7 @@ public struct PDFPreview: View {
 
     private var findBar: some View {
         HStack(spacing: 4) {
-            Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(T3.textMuted(scheme))
+            Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
             TextField("Find in PDF", text: $findText)
                 .textFieldStyle(.plain).font(.system(size: 12.5))
                 .focused($findFocused)
@@ -138,10 +138,10 @@ public struct PDFPreview: View {
                 .onChange(of: findText) { _, _ in search() }
                 .accessibilityLabel("Find in PDF")
             if searching {
-                Text("Searching…").font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+                Text("Searching…").font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
             } else if !findText.isEmpty {
                 Text(matches.isEmpty ? "0/0" : "\(matchIndex + 1)/\(matches.count)")
-                    .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(T3.textMuted(scheme))
+                    .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme))
                     .accessibilityLabel("\(matches.count) matches")
             }
             PanelIconButton(symbol: "chevron.down") { nextMatch() }
@@ -152,7 +152,7 @@ public struct PDFPreview: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 30)
-        .background(T3.pill(scheme).opacity(0.4))
+        .background(FStyle.pill(scheme).opacity(0.4))
     }
 
     private func search() {

@@ -6,7 +6,7 @@ import UIKit
 import AppKit
 #endif
 
-// [ios-screens] T3 contracts ComposerContextRecord + mobile ComposerContextSheet / ComposerEditor :
+// [ios-screens] Contracts ComposerContextRecord + mobile ComposerContextSheet / ComposerEditor :
 // les éléments de contexte du brouillon (sortie de terminal, commentaire de revue, fil, skill, fichier,
 // machine, élément ou annotation de page web, pièce jointe) sont des enregistrements typés. Dans le
 // message envoyé, chacun part comme lien `[Context: <libellé>](fondation-context://v1/<id>?d=<json base64url>)` ;
@@ -44,7 +44,7 @@ public struct ComposerContextRecord: Codable, Equatable, Identifiable, Sendable 
     public var prNumber: Int?
     public var prTitle: String?
     public var prState: String?
-    /// PR en brouillon (T3 pullRequest.isDraft) : l'état s'affiche « draft ».
+    /// PR en brouillon : l'état s'affiche « draft ».
     public var prIsDraft: Bool?
     public var prHead: String?
     public var prBase: String?
@@ -191,7 +191,7 @@ public extension Notification.Name {
 public struct ComposerContextChip: View {
     let reference: ComposerContextRecord.Reference
     var onTap: (() -> Void)?
-    /// [ios-parity2] T3 ThreadFeed : « Could not copy context » si le presse-papiers refuse l'écriture.
+    /// [ios-parity2] « Could not copy context » si le presse-papiers refuse l'écriture.
     @State private var copyFailed = false
 
     public init(reference: ComposerContextRecord.Reference, onTap: (() -> Void)? = nil) {
@@ -232,7 +232,7 @@ public struct ComposerContextChip: View {
         .buttonStyle(.plain)
         .accessibilityLabel(unavailable ? "\(label), unavailable" : label)
         .accessibilityHint("Opens context details")
-        // [threads-B2] T3 ThreadFeed.tsx 3108-3141 : appui long titré par le libellé (« Context unavailable »
+        // [threads-B2] ThreadFeed.tsx 3108-3141 : appui long titré par le libellé (« Context unavailable »
         // sans enregistrement), « Open context » et « Copy context » (le lien du contexte, grisé sans enregistrement).
         .contextMenu {
             Section(r?.label ?? r?.displayLabel ?? "Context unavailable") {

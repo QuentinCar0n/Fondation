@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [ios-screens] T3 `features/connection/EnvironmentConnectionNotice.tsx` : écran plein quand
+// [ios-screens] `features/connection/EnvironmentConnectionNotice.tsx` : écran plein quand
 // l'environnement du fil n'est pas prêt (terminal, revue, aperçu de fichier). La page reste ; son
 // centre montre le même état que le reste de l'app (MobileConnectionPresence.swift) : rien sous 3 s,
 // la capsule « Reconnecting to <Mac> » ensuite, la carte « <Mac> is offline » après 20 s.
@@ -9,7 +9,7 @@ import SwiftUI
 enum MobileConnectionPhase: Equatable {
     case connected, connecting, reconnecting, unavailable
 
-    /// Phase T3 déduite du store : un cache périmé ne compte jamais comme "connected".
+    /// Phase déduite du store : un cache périmé ne compte jamais comme "connected".
     @MainActor static func of(_ store: FondationStoreViewModel) -> MobileConnectionPhase {
         if store.isConnected && !store.shellIsStale { return .connected }
         if !store.hasAttemptedConnection { return store.shell == nil ? .connecting : .reconnecting }
@@ -54,13 +54,13 @@ extension FondationStoreViewModel {
         return AccountStore.shared.relayHost(port: port)?.name
     }
 
-    /// Relance immédiate de la connexion (T3 : "Retry now").
+    /// Relance immédiate de la connexion.
     func retryConnectionNow() {
         reconnect(to: baseURL)
     }
 }
 
-/// [ios-screens] T3 `WorkspaceConnectionTitle.tsx`, version discrète : le titre de l'app reste
+/// [ios-screens] `WorkspaceConnectionTitle.tsx`, version discrète : le titre de l'app reste
 /// toujours affiché ; à partir du niveau « reconnecting » du modèle de connexion
 /// (MobileConnectionPresence), une petite pastille d'état apparaît à côté (point ambre +
 /// "Reconnecting", ou point rouge + "Offline"). Elle ouvre l'écran Computers.
@@ -114,7 +114,7 @@ struct MobileConnectionPill: View {
             StatusMark(tone: offline ? .failure : .progress, animated: !reduceMotion)
             Text(ConnectionPresence.shortWord(level) ?? "")
                 .font(.scaled(12, weight: .medium))
-                .foregroundStyle(T3M.muted)
+                .foregroundStyle(MStyle.muted)
                 .lineLimit(1)
         }
         // No capsule (minimal list, 2026-12-19): a dot and one muted word beside the title, with

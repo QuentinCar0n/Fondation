@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// Usage limits (T3 UsageAccessDialog / UsageLimitsSection, desktop):
+// Usage limits:
 // - banked reset credits of an account, long form on the Limits tab ("<n> reset credits banked · next
 //   expires in <t>") and compact form in the environment card ("<n> banked · expires in <t>");
 // - "Use reset" with its busy label "Using…" (POST /api/usage/limits/reset-credit);
@@ -21,7 +21,7 @@ final class MacActiveDaemon {
     }
 }
 
-/// T3 `ServerProviderResetCredits`: resets banked on the account.
+/// `ServerProviderResetCredits`: resets banked on the account.
 struct MacResetCredits: Decodable, Equatable {
     let availableCount: Int
     let nextExpiresAtMs: Int64?
@@ -30,14 +30,14 @@ struct MacResetCredits: Decodable, Equatable {
         case availableCount = "available_count", nextExpiresAtMs = "next_expires_at_ms", restoresPercent = "restores_percent"
     }
 
-    /// Time left before the next banked credit expires, T3 `We` format ("2d 3h", "1h 20m", "5m").
+    /// Time left before the next banked credit expires, `We` format ("2d 3h", "1h 20m", "5m").
     func expiresIn(now: Date) -> String? {
         guard let e = nextExpiresAtMs else { return nil }
         let ms = Int64(Double(e) - now.timeIntervalSince1970 * 1000)
         return ms > 0 ? WorkflowPauseText.countdown(ms) : nil
     }
 
-    /// T3 resetCreditChoices, full form (Limits tab).
+    /// resetCreditChoices, full form (Limits tab).
     func summary(now: Date) -> String {
         if availableCount == 0 { return "No reset credits banked" }
         if let left = expiresIn(now: now) {
@@ -48,7 +48,7 @@ struct MacResetCredits: Decodable, Equatable {
         return availableCount == 1 ? "\(availableCount) reset credit banked" : "\(availableCount) reset credits banked"
     }
 
-    /// T3 resetCreditChoices, compact form (environment card).
+    /// resetCreditChoices, compact form (environment card).
     func compactSummary(now: Date) -> String {
         if availableCount == 0 { return "No reset credits banked" }
         if let left = expiresIn(now: now) { return "\(availableCount) banked · expires in \(left)" }
@@ -56,7 +56,7 @@ struct MacResetCredits: Decodable, Equatable {
     }
 }
 
-/// T3 usage-window reset label in its `refill` style: "↻ 1h 20m" (compact limit rows).
+/// Usage-window reset label in its `refill` style: "↻ 1h 20m" (compact limit rows).
 enum MacLimitRefill {
     static func label(_ w: MacLimitWindow, now: Date) -> String? {
         guard let r = w.resetsAtMs else { return nil }
@@ -134,7 +134,7 @@ enum MacLimitsLoader {
     }
 }
 
-/// "Reset credits" section of an account card (T3 ResetCredits): summary, "Use reset", busy "Using…",
+/// "Reset credits" section of an account card: summary, "Use reset", busy "Using…",
 /// confirmation, and the daemon's answer as a status line.
 struct MacResetCreditsSection: View {
     @Environment(\.colorScheme) private var scheme
@@ -148,20 +148,20 @@ struct MacResetCreditsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Reset credits").font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme))
+            Text("Reset credits").font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
             if let p = credits.restoresPercent {
-                Text("Restores \(p)% of the pool").font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                Text("Restores \(p)% of the pool").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
             }
             HStack(spacing: 12) {
                 TimelineView(.periodic(from: .now, by: 60)) { ctx in
-                    Text(credits.summary(now: ctx.date)).font(.system(size: 12)).monospacedDigit().foregroundStyle(T3.fgMuted(scheme))
+                    Text(credits.summary(now: ctx.date)).font(.system(size: 12)).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
                 }
                 Spacer(minLength: 0)
                 if credits.availableCount > 0 {
                     Button { confirming = true } label: {
                         Text(busy ? "Using…" : "Use reset").font(.system(size: 12, weight: .medium))
                             .padding(.horizontal, 8).frame(height: 24)
-                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(T3.fg(scheme).opacity(0.18)))
+                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(FStyle.fg(scheme).opacity(0.18)))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -169,9 +169,9 @@ struct MacResetCreditsSection: View {
                 }
             }
             if !canManage {
-                Text("This connection cannot manage provider accounts.").font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                Text("This connection cannot manage provider accounts.").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
             }
-            if let status { Text(status).font(.system(size: 12)).foregroundStyle(T3.fg(scheme)).fixedSize(horizontal: false, vertical: true) }
+            if let status { Text(status).font(.system(size: 12)).foregroundStyle(FStyle.fg(scheme)).fixedSize(horizontal: false, vertical: true) }
         }
         .alert("Use a reset credit?", isPresented: $confirming) {
             Button("Cancel", role: .cancel) {}
@@ -208,18 +208,18 @@ struct MacCompactLimitRows: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(acc?.windows ?? []) { w in
                     HStack(spacing: 6) {
-                        Text(w.label).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1)
+                        Text(w.label).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
                         Spacer(minLength: 6)
-                        Text("\(w.remaining)% left").font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(T3.controlFg(scheme))
+                        Text("\(w.remaining)% left").font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(FStyle.controlFg(scheme))
                         if let refill = MacLimitRefill.label(w, now: ctx.date) {
-                            Text(refill).font(.system(size: 11)).monospacedDigit().foregroundStyle(T3.fgMuted(scheme))
+                            Text(refill).font(.system(size: 11)).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
                         }
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(UsageLimitsList.axLabel(w, timeLeft: w.timeLeftPercent(now: ctx.date), reset: w.resetLabel(now: ctx.date)))
                 }
                 if let credits = acc?.resetCredits, credits.availableCount > 0 {
-                    Text(credits.compactSummary(now: ctx.date)).font(.system(size: 11)).monospacedDigit().foregroundStyle(T3.fgMuted(scheme))
+                    Text(credits.compactSummary(now: ctx.date)).font(.system(size: 11)).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
                 }
             }
             .padding(.horizontal, 10).padding(.bottom, 6)

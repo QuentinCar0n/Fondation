@@ -1,7 +1,7 @@
 import XCTest
 @testable import FondationKit
 
-/// Règles de réponse portées de T3 client-runtime/src/state/pendingUserInput.ts.
+/// Règles de réponse portées client-runtime/src/state/pendingUserInput.ts.
 final class PendingUserInputTests: XCTestCase {
     private func q(_ id: String, multi: Bool, min: Int? = nil, custom: Bool? = nil, required: Bool? = nil) -> UserInputQuestionDTO {
         UserInputQuestionDTO(id: id, header: id.uppercased(), question: "\(id)?",

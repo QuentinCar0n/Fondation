@@ -2,12 +2,12 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// Settings > Providers : comportements T3 (ProviderSettingsPanel.tsx, ProviderInstanceCard.tsx,
+// Settings > Providers : comportements (ProviderSettingsPanel.tsx, ProviderInstanceCard.tsx,
 // ProviderModelsSection.tsx, ProviderSettingsForm.tsx, CodexSetupSection.tsx) que la page Mac
 // n'avait pas : erreurs d'écriture réelles, lecture seule (403), états sans environnement,
 // arguments de lancement ligne par ligne, validation des modèles personnalisés, filtre des modèles.
 
-/// Écritures de configuration avec le code HTTP, pour signaler les vrais échecs comme T3.
+/// Écritures de configuration avec le code HTTP, pour signaler les vrais échecs.
 @MainActor
 enum ProviderSettingsWriter {
     /// Code HTTP (0 : pas de réponse) et message renvoyé par le daemon.
@@ -23,14 +23,14 @@ enum ProviderSettingsWriter {
         return (http.statusCode, String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    /// Description T3 d'un échec : message du daemon, sinon « The settings update failed. » ;
+    /// Description d'un échec : message du daemon, sinon « The settings update failed. » ;
     /// 403 : la session peut lire mais pas modifier.
     static func failureDescription(code: Int, message: String, environment: String) -> String {
         if code == 403 { return "This session can view \(environment)'s providers but can't change their settings." }
         return message.isEmpty || message.hasPrefix("<") ? "The settings update failed." : message
     }
 
-    /// T3 persistProviderInstance (upsert) : toast « Could not update provider instance » en cas d'échec.
+    /// persistProviderInstance (upsert) : toast « Could not update provider instance » en cas d'échec.
     @discardableResult
     static func upsert(_ store: FondationStoreViewModel, _ cfg: ProviderInstanceConfig, environment: String,
                        failureTitle: String = "Could not update provider instance") async -> Bool {
@@ -43,7 +43,7 @@ enum ProviderSettingsWriter {
         return true
     }
 
-    /// T3 persistProviderInstance (remove) : toast « Could not delete provider instance ».
+    /// persistProviderInstance (remove) : toast « Could not delete provider instance ».
     @discardableResult
     static func delete(_ store: FondationStoreViewModel, _ instanceId: String, environment: String) async -> Bool {
         let pending = ToastCenter.shared.show(.loading, "Deleting", description: instanceId)
@@ -94,7 +94,7 @@ enum ProviderSettingsWriter {
     }
 }
 
-/// Placeholder T3 quand la page ne peut pas afficher de fournisseurs (ProviderSettingsPlaceholder).
+/// Placeholder quand la page ne peut pas afficher de fournisseurs (ProviderSettingsPlaceholder).
 struct ProviderSettingsPlaceholder: View {
     @Environment(\.colorScheme) private var scheme
     let title: String
@@ -110,7 +110,7 @@ struct ProviderSettingsPlaceholder: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// nil : la page peut s'afficher. Sinon le titre et le texte T3 de l'état courant.
+    /// nil : la page peut s'afficher. Sinon le titre et le texte de l'état courant.
     static func state(connected: Bool, configsLoaded: Bool, hasProviders: Bool, environment: String) -> (String, String)? {
         if !connected {
             return hasProviders
@@ -122,7 +122,7 @@ struct ProviderSettingsPlaceholder: View {
     }
 }
 
-/// T3 ProviderSettingsForm `args` : un argument littéral par ligne, dans l'ordre de lancement.
+/// Un argument littéral par ligne, dans l'ordre de lancement.
 struct ProviderArgsEditor: View {
     @Environment(\.colorScheme) private var scheme
     let args: [String]
@@ -153,12 +153,12 @@ struct ProviderArgsEditor: View {
     }
 }
 
-/// T3 ProviderModelsSection : ajout d'un modèle personnalisé validé (mêmes règles que le daemon,
+/// Ajout d'un modèle personnalisé validé (mêmes règles que le daemon,
 /// `fondation_providers::custom_models`), puis filtre de la liste.
 enum ProviderCustomModels {
     static let maxLength = 256
 
-    /// Message T3 de refus, nil si le slug peut être ajouté.
+    /// Message de refus, nil si le slug peut être ajouté.
     static func error(_ slug: String, builtIn: [String], existing: [String]) -> String? {
         let s = slug.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.isEmpty { return "Enter a model slug." }
@@ -184,7 +184,7 @@ struct ProviderCustomModelAdder: View {
                     .accessibilityLabel("Custom model slug")
                 SSmallButton("Add", icon: "plus") { add() }
             }
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171)) }
+            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)) }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .onChange(of: draft) { _, _ in error = nil }
@@ -197,7 +197,7 @@ struct ProviderCustomModelAdder: View {
     }
 }
 
-/// Champ « Filter models » au-dessus de la liste (T3), avec « No models match. ».
+/// Champ « Filter models » au-dessus de la liste, avec « No models match. ».
 struct ProviderModelFilterField: View {
     @Binding var query: String
     var body: some View {
@@ -211,7 +211,7 @@ struct ProviderModelFilterField: View {
     }
 }
 
-/// Config enregistrée dont le driver n'est pas dans ce build (T3 « not available in this build »).
+/// Config enregistrée dont le driver n'est pas dans ce build.
 struct ProviderUnavailableDriverRow: View {
     @Environment(\.colorScheme) private var scheme
     let config: ProviderInstanceConfig

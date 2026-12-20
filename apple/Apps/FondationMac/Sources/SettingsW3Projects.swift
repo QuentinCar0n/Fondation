@@ -2,8 +2,8 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// Réglages > Projects, pendant de T3 ProjectWorktreeLayoutSettings et ProjectActionsList :
-// commandes `worktreeLayout` du t3.json à approuver (démon : worktree_layout.rs), badges d'action
+// Réglages > Projects, pendant ProjectWorktreeLayoutSettings et ProjectActionsList :
+// commandes `worktreeLayout` du fondation.json à approuver (démon : worktree_layout.rs), badges d'action
 // « on settle » / « preview · desktop only », et lancement des actions `runOnSettle` au réglage d'un fil.
 
 /// Requête JSON brute vers le démon (mêmes routes que les apps mobiles), par `DaemonClient` :
@@ -28,7 +28,7 @@ enum W3HTTP {
     static func object(_ data: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:] }
 }
 
-/// Section « Worktree layout » : n'apparaît que si le t3.json du projet déclare des commandes.
+/// Section « Worktree layout » : n'apparaît que si le fondation.json du projet déclare des commandes.
 struct ProjectWorktreeLayoutSection: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
@@ -52,7 +52,7 @@ struct ProjectWorktreeLayoutSection: View {
                 }
             } else if !commands.isEmpty {
                 SSection("Worktree layout") {
-                    Text(policyDenial ?? "This project's t3.json sets up worktree threads with its own commands. They run on this environment's machine with your permissions, and only as approved here: a command whose text changes needs approval again.")
+                    Text(policyDenial ?? "This project's fondation.json sets up worktree threads with its own commands. They run on this environment's machine with your permissions, and only as approved here: a command whose text changes needs approval again.")
                         .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -74,7 +74,7 @@ struct ProjectWorktreeLayoutSection: View {
             HStack(spacing: 8) {
                 Text(c.kind == "create" ? "Create command" : "Remove command").font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme))
                 badge(policyDenial != nil ? "Off" : c.approved ? "Approved" : "Needs approval",
-                      tint: policyDenial != nil ? SettingsColors.muted(scheme) : c.approved ? T3.hex(0x10B981) : T3.hex(0xF59E0B))
+                      tint: policyDenial != nil ? SettingsColors.muted(scheme) : c.approved ? FStyle.hex(0x10B981) : FStyle.hex(0xF59E0B))
                 Spacer()
                 SButton(c.approved ? "Revoke" : "Approve", prominent: !c.approved) { Task { await save(c, approve: !c.approved) } }
                     .disabled(saving != nil || cannotApprove || (!c.approved && policyDenial != nil))
@@ -126,7 +126,7 @@ struct ProjectWorktreeLayoutSection: View {
     }
 }
 
-/// Badges d'une action importée du t3.json (T3 ProjectActionsList).
+/// Badges d'une action importée du fondation.json.
 struct ProjectActionBadges: View {
     @Environment(\.colorScheme) private var scheme
     let action: ProjectAction

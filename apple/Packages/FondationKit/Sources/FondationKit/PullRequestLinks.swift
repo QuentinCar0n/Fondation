@@ -46,7 +46,7 @@ public enum ProactivePanels {
     public enum Panel: Equatable, Sendable { case pullRequest, changes }
 
     public static let key = "pref.pr.openPanelsProactively"
-    /// T3: Changes opens for edits to at least 3 files or 50 lines.
+    /// Changes opens for edits to at least 3 files or 50 lines.
     public static let minFiles = 3
     public static let minLines = 50
 

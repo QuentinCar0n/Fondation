@@ -1,7 +1,7 @@
 import SwiftUI
 
 // Shared in-app notice UI for the Mac and iOS apps:
-// - `NoticeBanner`: one compact T3-style row (icon, title, short detail, action, close);
+// - `NoticeBanner`: one compact row (icon, title, short detail, action, close);
 // - `NoticeBannerHost`: the banners of `NoticeCenter`, one visible at a time plus "+N";
 // - `NoticeStackLimit`: wraps any list of banners (the thread banners above the composer) and
 //   shows only the most important one, with "+N more" to unfold the rest;
@@ -24,12 +24,12 @@ public extension View {
 public struct NoticeBannerStyle {
     public static func tint(_ c: NoticeCategory) -> Color {
         switch c {
-        case .turnFinished: return T3.done
-        case .approval, .question: return T3.working
-        case .failed, .error: return T3.removed
-        case .pullRequest: return T3.working
-        case .hostHealth: return T3.hex(0xF59E0B)
-        case .info: return T3.working
+        case .turnFinished: return FStyle.done
+        case .approval, .question: return FStyle.working
+        case .failed, .error: return FStyle.removed
+        case .pullRequest: return FStyle.working
+        case .hostHealth: return FStyle.hex(0xF59E0B)
+        case .info: return FStyle.working
         }
     }
 }
@@ -61,22 +61,22 @@ public struct NoticeBanner: View {
             HStack(spacing: 6) {
                 Text(record.title)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(T3.textStrong(scheme))
+                    .foregroundStyle(FStyle.textStrong(scheme))
                     .lineLimit(1)
                     .layoutPriority(1)
                 if !record.body.isEmpty {
                     Text(record.body)
                         .font(.system(size: 12))
-                        .foregroundStyle(T3.fgMuted(scheme))
+                        .foregroundStyle(FStyle.fgMuted(scheme))
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
                 if record.count > 1 {
                     Text("\u{00D7}\(record.count)")
                         .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(T3.fgMuted(scheme))
+                        .foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.horizontal, 5).frame(height: 16)
-                        .background(T3.pill(scheme), in: Capsule())
+                        .background(FStyle.pill(scheme), in: Capsule())
                         .accessibilityLabel("\(record.count) times")
                 }
             }
@@ -85,9 +85,9 @@ public struct NoticeBanner: View {
                 Button(action: onOpen) {
                     Text("Open")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(T3.fg(scheme))
+                        .foregroundStyle(FStyle.fg(scheme))
                         .padding(.horizontal, 9).frame(height: 24)
-                        .background(T3.pill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Open thread")
@@ -95,7 +95,7 @@ public struct NoticeBanner: View {
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(T3.fgMuted(scheme))
+                    .foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(width: 22, height: 22)
                     .contentShape(Rectangle())
             }
@@ -106,7 +106,7 @@ public struct NoticeBanner: View {
         .padding(.leading, 12).padding(.trailing, 6)
         .frame(minHeight: 36)
         .background {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(T3.canvas(scheme))
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(FStyle.canvas(scheme))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tint.opacity(0.08)))
         }
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(tint.opacity(0.25), lineWidth: 1))
@@ -143,10 +143,10 @@ struct NoticeMoreChip: View {
                 Image(systemName: expanded ? "chevron.down" : "chevron.up")
                     .font(.system(size: 8, weight: .bold))
             }
-            .foregroundStyle(T3.fgMuted(scheme))
+            .foregroundStyle(FStyle.fgMuted(scheme))
             .padding(.horizontal, 8).frame(height: 20)
-            .background(T3.canvas(scheme), in: Capsule())
-            .overlay(Capsule().strokeBorder(T3.border(scheme), lineWidth: 1))
+            .background(FStyle.canvas(scheme), in: Capsule())
+            .overlay(Capsule().strokeBorder(FStyle.border(scheme), lineWidth: 1))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -319,16 +319,16 @@ public struct NoticeHistoryList: View {
         VStack(spacing: 0) {
             if rows.isEmpty {
                 VStack(spacing: 6) {
-                    Image(systemName: "bell.slash").font(.system(size: 20)).foregroundStyle(T3.fgMuted(scheme))
-                    Text("No notifications yet").font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                    Image(systemName: "bell.slash").font(.system(size: 20)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text("No notifications yet").font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
                     Text("Finished turns, approvals, failures and pull request updates show up here.")
-                        .font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).multilineTextAlignment(.center)
+                        .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 24)
             }
             ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
-                if i > 0 { Rectangle().fill(T3.divider(scheme)).frame(height: 1) }
+                if i > 0 { Rectangle().fill(FStyle.divider(scheme)).frame(height: 1) }
                 NoticeHistoryRow(record: r, center: center)
             }
         }
@@ -358,19 +358,19 @@ public struct NoticeHistoryRow: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(record.displayTitle)
                             .font(.system(size: 13, weight: record.read ? .regular : .semibold))
-                            .foregroundStyle(T3.textStrong(scheme))
+                            .foregroundStyle(FStyle.textStrong(scheme))
                             .lineLimit(1)
                         Spacer(minLength: 4)
                         Text(record.lastAt, format: .relative(presentation: .named, unitsStyle: .abbreviated))
                             .font(.system(size: 11))
-                            .foregroundStyle(T3.fgMuted(scheme))
+                            .foregroundStyle(FStyle.fgMuted(scheme))
                     }
                     Text(record.body.isEmpty ? record.category.label : record.body)
                         .font(.system(size: 12))
-                        .foregroundStyle(T3.fgMuted(scheme))
+                        .foregroundStyle(FStyle.fgMuted(scheme))
                         .lineLimit(2)
                 }
-                Circle().fill(record.read ? Color.clear : T3.working).frame(width: 7, height: 7).padding(.top, 6)
+                Circle().fill(record.read ? Color.clear : FStyle.working).frame(width: 7, height: 7).padding(.top, 6)
             }
             .padding(.vertical, 8)
             .padding(.horizontal, 4)

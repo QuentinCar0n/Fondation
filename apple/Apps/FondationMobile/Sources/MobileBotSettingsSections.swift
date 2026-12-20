@@ -83,7 +83,7 @@ struct MobileBotSettingsSections: View {
     private func action(_ title: String, destructive: Bool = false, run: @escaping () -> Void) -> some View {
         Button(role: destructive ? .destructive : nil, action: run) {
             HStack {
-                Text(title).font(.scaled(15)).foregroundStyle(destructive ? Color.red : T3M.fg)
+                Text(title).font(.scaled(15)).foregroundStyle(destructive ? Color.red : MStyle.fg)
                 Spacer()
                 if busy && !destructive { ProgressView() }
             }
@@ -136,7 +136,7 @@ struct MobileBotPauseButton: View {
                             .contentTransition(.symbolEffect(.replace))
                     }
                 }
-                .foregroundStyle(T3M.fg).frame(width: 34, height: 34)
+                .foregroundStyle(MStyle.fg).frame(width: 34, height: 34)
                 .modifier(FilesGlassCircle(enabled: true))
             }
             .buttonStyle(.plain)

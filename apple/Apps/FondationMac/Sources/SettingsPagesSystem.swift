@@ -136,7 +136,7 @@ struct SourceControlSettingsPage: View {
         }
         .advancedOnly()
         Color.clear.frame(height: 1).task { await scan() }
-            // Review guide settings drive the daemon's engine (T3 server settings).
+            // Review guide settings drive the daemon's engine.
             .task(id: "\(reviewGuides)|\(reviewModelOn)|\(reviewModel)|\(writerModelOn)|\(writerModel)|\(reviewInstructions)") {
                 try? await Task.sleep(for: .milliseconds(400))
                 await pushReviewPrefs()
@@ -149,7 +149,7 @@ struct SourceControlSettingsPage: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(h.name).font(.system(size: 14, weight: .medium)).foregroundStyle(T3.textStrong(scheme))
+                    Text(h.name).font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme))
                     if h.issues {
                         SMuted("Links issues to threads.")
                     } else if let status, !status.isEmpty, h.id == "github", !status.lowercased().contains("logged in") {
@@ -180,7 +180,7 @@ struct SourceControlSettingsPage: View {
         .padding(.horizontal, 16).padding(.vertical, 14)
     }
 
-    /// Comme `ReviewGuidePrefsSync.push`, avec le toast T3 quand le serveur refuse le modèle d'écriture.
+    /// Comme `ReviewGuidePrefsSync.push`, avec le toast quand le serveur refuse le modèle d'écriture.
     private func pushReviewPrefs() async {
         let s = ReviewGuideSettings(
             enabled: reviewGuides,
@@ -255,10 +255,10 @@ struct WorktreesSettingsPage: View {
                 }
             }
             SAdvanced {
-                SRow("Submodules", "How new worktrees populate git submodules. Projects and their t3.json can override it.") {
+                SRow("Submodules", "How new worktrees populate git submodules. Projects and their fondation.json can override it.") {
                     SPicker(value: $submodules, options: [("recursive", "Recursive"), ("top-level", "Top level only"), ("none", "Skip")], width: 160, label: "Submodules")
                         // Le daemon lit settings.project.<id>.worktreeSubmodules, puis settings.worktreeSubmodules,
-                        // puis le t3.json du dépôt quand il crée un worktree.
+                        // puis le fondation.json du dépôt quand il crée un worktree.
                         .onChange(of: submodules) { _, v in
                             guard !loadingSubmodules else { return }
                             ProjectOverrideIndex.shared.noteWrite(["worktreeSubmodules"], scopeProject)
@@ -269,7 +269,7 @@ struct WorktreesSettingsPage: View {
                 .titleExtra {
                     HStack(spacing: 2) {
                         SResetIcon(scopeProject.isEmpty && submodules != "recursive", label: "Reset worktree submodules to default") { submodules = "recursive" }
-                        SInheritance(store: store, scopeProject: scopeProject, names: ["worktreeSubmodules"], t3jsonField: "worktreeSubmodules") {
+                        SInheritance(store: store, scopeProject: scopeProject, names: ["worktreeSubmodules"], projectFileField: "worktreeSubmodules") {
                             Task { await loadSubmodules() }
                         }
                     }
@@ -380,13 +380,13 @@ struct WorktreesSettingsPage: View {
         DispatchQueue.main.async { loadingDaemonValues = false }
     }
 
-    /// Valeur effective pour la portée : surcharge du projet, sinon environnement, sinon t3.json, sinon récursif.
+    /// Valeur effective pour la portée : surcharge du projet, sinon environnement, sinon fondation.json, sinon récursif.
     private func loadSubmodules() async {
         var v: String?
         if !scopeProject.isEmpty, case .some(.some(let p)) = await MacKV.read(store, ProjectOverrideIndex.key("worktreeSubmodules", scopeProject), as: String.self) { v = p }
         if v == nil, case .some(.some(let e)) = await MacKV.read(store, "settings.worktreeSubmodules", as: String.self) { v = e }
         if v == nil, !scopeProject.isEmpty {
-            v = ProjectT3File.value("worktreeSubmodules", root: store.shell?.projects.first { $0.id == scopeProject }?.rootPath) as? String
+            v = ProjectConfigFile.value("worktreeSubmodules", root: store.shell?.projects.first { $0.id == scopeProject }?.rootPath) as? String
         }
         let next = v ?? "recursive"
         if next != submodules {
@@ -396,7 +396,7 @@ struct WorktreesSettingsPage: View {
         }
     }
 
-    /// Mode de nettoyage par projet (T3 `worktreeCleanup.mode` : inherit / custom / off), visible seulement avec un projet choisi.
+    /// Mode de nettoyage par projet, visible seulement avec un projet choisi.
     private var cleanupKey: String { "pref.wt.cleanupMode.\(scopeProject)" }
     private var cleanupMode: String { cleanupTick >= 0 ? (UserDefaults.standard.string(forKey: cleanupKey) ?? "inherit") : "inherit" }
     private var cleanupModeBinding: Binding<String> {
@@ -509,7 +509,7 @@ struct EnvironmentsSettingsPage: View {
         let label = m.status == "In use" ? "Connected" : m.status
         let via = m.peer.map { EnvironmentRouteLabel.via($0.endpoint) } ?? (m.id == store.shell?.environment.environmentId ? "This Mac" : EnvironmentRouteLabel.via(m.detail))
         return HStack(spacing: 10) {
-            Circle().fill(m.status == "In use" ? T3.added : m.status == "Standby" ? FondationPalette.amber : SettingsColors.muted(scheme))
+            Circle().fill(m.status == "In use" ? FStyle.added : m.status == "Standby" ? FondationPalette.amber : SettingsColors.muted(scheme))
                 .frame(width: 7, height: 7)
             VStack(alignment: .leading, spacing: 1) {
                 Text(m.name).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
@@ -555,10 +555,10 @@ struct EnvironmentsSettingsPage: View {
         .buttonStyle(.plain)
     }
 
-    private static let inUse = T3.hex(0x00BC7D)
+    private static let inUse = FStyle.hex(0x00BC7D)
     private var band: Color { scheme == .dark ? Color.black.opacity(0.5) : Color.black.opacity(0.03) }
     private var hairline: Color { scheme == .dark ? Color.white.opacity(0.04) : Color.black.opacity(0.06) }
-    private var nodeBg: Color { scheme == .dark ? T3.hex(0x111111) : T3.hex(0xFFFFFF) }
+    private var nodeBg: Color { scheme == .dark ? FStyle.hex(0x111111) : FStyle.hex(0xFFFFFF) }
 
     private var mapView: some View {
         VStack(spacing: 0) {
@@ -626,7 +626,7 @@ struct EnvironmentsSettingsPage: View {
         }
     }
 
-    // ── Load balancing / Pull request sharing (T3 ConnectionsSettings : affichés à partir de 2 environnements) ──
+    // ── Load balancing / Pull request sharing ──
 
     private static let loadOptions: [(Int, String)] = [(100, "Prefer"), (50, "Normal"), (25, "Less often"), (0, "Manual only")]
     private var loadWeights: [String: Int] { PrefJSON.decode(loadWeightsJSON, as: [String: Int].self) ?? [:] }
@@ -737,7 +737,7 @@ struct SharingSettingsPage: View {
 
     private var mcpURL: String { store.baseURL.appendingPathComponent("mcp").absoluteString }
 
-    /// T3 : « 2 clients · 1 pairing link » (le lien d'appairage actif compte à part).
+    /// « 2 clients · 1 pairing link » (le lien d'appairage actif compte à part).
     private var clientsSummary: String {
         let c = "\(store.peers.count) client\(store.peers.count == 1 ? "" : "s")"
         return store.pairingInfo == nil ? c : c + " · 1 pairing link"
@@ -746,7 +746,7 @@ struct SharingSettingsPage: View {
     var body: some View {
         let env = store.shell?.environment
         let envId = env?.environmentId ?? "local"
-        // Politique gérée : appareils distants et tunnel de prévisualisation (T3 managedCapabilityDenial).
+        // Politique gérée : appareils distants et tunnel de prévisualisation.
         ManagedPolicyNote("remoteClients", base: store.baseURL).padding(.horizontal, 16)
         ManagedPolicyNote("previewTunnel", base: store.baseURL).padding(.horizontal, 16)
         SSection(EnvPrefs.displayName(envId, fallback: env?.name ?? "This Mac"), icon: AnyView(LucideIcon(name: EnvPrefs.lucide(envId), size: 16).foregroundStyle(SettingsColors.strong(scheme))), accessory: {
@@ -863,7 +863,7 @@ struct MaintenanceSettingsPage: View {
     @AppStorage(Pref.deleteBrowserArtifactsDays) private var artifactDays = 0
     @AppStorage(Pref.deleteLogsDays) private var logDays = 0
     @AppStorage(Pref.lastCleanup) private var lastCleanup = "0 removed, 0 kept"
-    /// Dernier passage du nettoyage (T3 `StorageCleanupReport`) : date, octets libérés, entrées par dossier.
+    /// Dernier passage du nettoyage : date, octets libérés, entrées par dossier.
     @AppStorage("pref.storage.lastCleanupReport") private var reportJSON = ""
     @State private var cleaning = false
     @State private var diagnostics = ProcessInfo.processInfo.environment["FONDATION_SETTINGS_SHEET"] == "diagnostics"
@@ -922,7 +922,7 @@ struct MaintenanceSettingsPage: View {
             }
         }
         .sheet(isPresented: $diagnostics) { diagnosticsSheet }
-        T3ImportSection(store: store)
+        SettingsImportSection(store: store)
     }
 
     private func daysRow(_ title: String, _ detail: String, _ days: Binding<Int>) -> some View {
@@ -1011,9 +1011,9 @@ struct MaintenanceSettingsPage: View {
 
     private var report: CleanupReport? { reportJSON.isEmpty ? nil : try? JSONDecoder().decode(CleanupReport.self, from: Data(reportJSON.utf8)) }
 
-    /// Textes T3 « Last run {when}. {bytes} recovered. » (+ « {count} items couldn't be removed. »).
+    /// Textes « Last run {when}. {bytes} recovered. » (+ « {count} items couldn't be removed. »).
     private func lastRunText(_ r: CleanupReport) -> String {
-        let when = T3.relative(Int64(r.finishedAt * 1000))
+        let when = FStyle.relative(Int64(r.finishedAt * 1000))
         let bytes = ByteCountFormatter.string(fromByteCount: r.entries.reduce(0) { $0 + $1.bytes }, countStyle: .file)
         let count = r.entries.reduce(0) { $0 + $1.failed }
         if count == 1 { return "Last run \(when). \(bytes) recovered. \(count) item couldn't be removed." }
@@ -1155,7 +1155,7 @@ struct AboutSettingsPage: View {
                 SButton("Open") { onOpenWelcome() }
             }
             .advancedOnly()
-            // [ui-mode] Simple by default; on: the full T3-parity interface (FondationKit UIMode).
+            // [ui-mode] Simple by default; on: the full interface (FondationKit UIMode).
             SRow(UIMode.toggleTitle, UIMode.toggleDetail) {
                 SSwitch(isOn: $uiMode, label: UIMode.toggleTitle)
             }
@@ -1204,7 +1204,7 @@ struct AboutSettingsPage: View {
 
 // ── Archive ──
 
-/// Copie de `_chat.settings.archived` de T3 : threads archivés groupés par projet (titre de section =
+/// Copie de `_chat.settings.archived` : threads archivés groupés par projet (titre de section =
 /// projet), recherche sur le titre, boutons Unarchive / Delete. La liste vient du démon
 /// (`GET /api/threads/archived`, `archived_at_ms`) et suit les autres clients en direct.
 struct ArchiveSettingsPage: View {
@@ -1278,7 +1278,7 @@ struct ArchiveSettingsPage: View {
     }
 
     private func row(_ t: ThreadSummary) -> some View {
-        let rel = T3.relative(t.archivedAtMs ?? t.updatedAtMs)
+        let rel = FStyle.relative(t.archivedAtMs ?? t.updatedAtMs)
         return SRow(t.title, rel == "now" ? "Archived just now" : "Archived \(rel) ago") {
             HStack(spacing: 8) {
                 if !isBotProject(t.projectId) {
@@ -1293,11 +1293,11 @@ struct ArchiveSettingsPage: View {
         }
     }
 
-    /// Bouton `icon-sm` de T3 : 28 px, bordure, variante destructive-outline pour Delete.
+    /// Bouton `icon-sm` : 28 px, bordure, variante destructive-outline pour Delete.
     private func iconButton(_ icon: String, label: String, help: String, destructive: Bool, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             LucideIcon(name: icon, size: 14)
-                .foregroundStyle(destructive ? T3.hex(0xF87171) : SettingsColors.strong(scheme))
+                .foregroundStyle(destructive ? FStyle.hex(0xF87171) : SettingsColors.strong(scheme))
                 .frame(width: 28, height: 28)
                 .sField()
                 .contentShape(Rectangle())
@@ -1350,12 +1350,12 @@ struct ArchiveShelfButton: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: icon).font(.system(size: 11))
-                Text(title).font(T3.small)
+                Text(title).font(FStyle.small)
                 Spacer()
-                if let count { Text("\(count)").font(T3.small) }
+                if let count { Text("\(count)").font(FStyle.small) }
                 if count != nil { Image(systemName: "chevron.right").font(.system(size: 9.5, weight: .semibold)) }
             }
-            .foregroundStyle(hover ? T3.text(scheme) : T3.textMuted(scheme))
+            .foregroundStyle(hover ? FStyle.text(scheme) : FStyle.textMuted(scheme))
             .padding(.horizontal, 18)
             .frame(height: 30)
             .contentShape(Rectangle())
@@ -1366,7 +1366,7 @@ struct ArchiveShelfButton: View {
     }
 }
 
-/// Retour d'une archive groupée : T3 « Could not archive N threads » avec le motif du démon.
+/// Retour d'une archive groupée : « Could not archive N threads » avec le motif du démon.
 @MainActor
 enum ArchiveFeedback {
     static func report(_ r: ThreadBulkResult, total: Int) {

@@ -3,7 +3,7 @@ import FondationKit
 
 // Area ios-lists: small views shared by the Chats list and its sheets.
 
-/// AcpRegistryFallbackIcon (components/ProviderIcon.tsx): the ACP registry mark T3 draws for registry agents
+/// AcpRegistryFallbackIcon (components/ProviderIcon.tsx): the ACP registry mark draws for registry agents
 /// (the replay fake agent included), viewBox 576 x 220 fitted into a size x size box, mono #e5e5e5 / #171717.
 struct MobileAcpLogo: View {
     @Environment(\.colorScheme) private var scheme
@@ -20,14 +20,14 @@ struct MobileAcpLogo: View {
         let h = 220 * s
         Self.path
             .applying(CGAffineTransform(scaleX: s, y: s).concatenating(CGAffineTransform(translationX: 0, y: (size - h) / 2)))
-            .fill(scheme == .dark ? T3.hex(0xE5E5E5) : T3.hex(0x171717))
+            .fill(scheme == .dark ? FStyle.hex(0xE5E5E5) : FStyle.hex(0x171717))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
 }
 
-/// Pull requests linked to threads (`GET /api/thread-links?kind=pr`), the data behind T3's PR chip on
-/// thread rows (thread.pull-request-link snapshots). First link per thread wins, like T3's row.
+/// Pull requests linked to threads (`GET /api/thread-links?kind=pr`), the data behind PR chip on
+/// thread rows (thread.pull-request-link snapshots). First link per thread wins row.
 @MainActor
 @Observable
 final class MobileThreadLinks {
@@ -86,7 +86,7 @@ enum MobileThreadOrigin {
 }
 
 extension View {
-    /// iOS 26 scroll edge "pocket" under the navigation bar: T3's list has a flat bar, and hiding the effect
+    /// iOS 26 scroll edge "pocket" under the navigation bar: list has a flat bar, and hiding the effect
     /// spares UIKit the per-frame pocket update while scrolling.
     @ViewBuilder
     func mobileTopEdgeEffectHidden() -> some View {
@@ -102,7 +102,7 @@ extension View {
             self.toolbarBackgroundVisibility(.hidden, for: .navigationBar)
                 .scrollEdgeEffectStyle(.soft, for: .top)
         } else {
-            self.toolbarBackground(T3M.screen, for: .navigationBar)
+            self.toolbarBackground(MStyle.screen, for: .navigationBar)
         }
     }
 }

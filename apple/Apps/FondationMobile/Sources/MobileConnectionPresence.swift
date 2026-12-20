@@ -137,7 +137,7 @@ struct MobileConnectionPresenceView: View {
                 VStack(spacing: 10) {
                     if presence.level == .offline { card.transition(.statusCapsule) } else { capsule.transition(.statusCapsule) }
                     if let waitingLine {
-                        Text(waitingLine).font(.footnote).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                        Text(waitingLine).font(.footnote).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }
                 }
                 // E2E contract (scripts/e2e-user/CONTRACT.md): reconnecting / offline banner.
@@ -159,7 +159,7 @@ struct MobileConnectionPresenceView: View {
                 .accessibilityElement(children: .combine)
                 .transition(.statusCapsule)
         } else if context == .screen && MobileConnectionPhase.of(store) != .connected {
-            ProgressView().tint(T3M.muted)
+            ProgressView().tint(MStyle.muted)
         }
     }
 

@@ -53,9 +53,9 @@ private struct ExtensionSettingsRow: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: Self.symbol(info.id))
                     .font(.system(size: 15, weight: .regular))
-                    .foregroundStyle(T3.accent(scheme))
+                    .foregroundStyle(FStyle.accent(scheme))
                     .frame(width: 28, height: 28)
-                    .background(T3.accent(scheme).opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .background(FStyle.accent(scheme).opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {

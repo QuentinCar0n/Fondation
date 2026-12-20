@@ -138,7 +138,7 @@ struct BotAccessPage: View {
     }
 
     private func empty(_ text: String) -> some View {
-        Text(text).font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+        Text(text).font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).padding(.horizontal, 12)
     }
 
@@ -262,12 +262,12 @@ struct BotAccessRow<Icon: View>: View {
         HStack(spacing: 12) {
             icon()
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 13.5)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                Text(title).font(.system(size: 13.5)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                 HStack(spacing: 4) {
                     Text(subtitle).lineLimit(1).truncationMode(.middle)
                     if let warning { Text("· \(warning)") }
                 }
-                .font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+                .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
             }
             Spacer(minLength: 8)
             Button(action: remove) {
@@ -280,7 +280,7 @@ struct BotAccessRow<Icon: View>: View {
             .accessibilityLabel("Remove \(title)")
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
-        .background(T3.fg(scheme).opacity(hover ? 0.035 : 0))
+        .background(FStyle.fg(scheme).opacity(hover ? 0.035 : 0))
         .onHover { hover = $0 }
         .contextMenu { Button("Remove", role: .destructive, action: remove) }
         .accessibilityElement(children: .combine)

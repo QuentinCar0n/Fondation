@@ -170,7 +170,7 @@ struct MobileWidgetsOnboardingSheet: View {
 
     private var hero: some View {
         MobileWidgetsCollage(templates: model.templates)
-            .background(T3M.fg.opacity(0.04))
+            .background(MStyle.fg.opacity(0.04))
             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 28, bottomLeadingRadius: 0,
                                               bottomTrailingRadius: 0, topTrailingRadius: 28, style: .continuous))
             .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.72),
@@ -184,18 +184,18 @@ struct MobileWidgetsOnboardingSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Beta")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(T3M.primary)
+                .foregroundStyle(MStyle.primary)
                 .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(T3M.primary.opacity(0.16), in: Capsule())
+                .background(MStyle.primary.opacity(0.16), in: Capsule())
             Text("Make your own widgets")
                 .font(.title.weight(.bold))
-                .foregroundStyle(T3M.fg)
+                .foregroundStyle(MStyle.fg)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 8)
                 .accessibilityAddTraits(.isHeader)
             Text("Put what you check every day on your Home Screen.")
                 .font(.callout)
-                .foregroundStyle(T3M.muted)
+                .foregroundStyle(MStyle.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
             VStack(alignment: .leading, spacing: 12) {
@@ -216,16 +216,16 @@ struct MobileWidgetsOnboardingSheet: View {
             Button(action: onBrowse) {
                 Text("Browse templates")
                     .font(.headline)
-                    .foregroundStyle(T3M.screen)
+                    .foregroundStyle(MStyle.screen)
                     .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(T3M.fg, in: Capsule())
+                    .background(MStyle.fg, in: Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("widgets.onboarding.browse")
             Button(action: onDismiss) {
                 Text("Not now")
                     .font(.body.weight(.medium))
-                    .foregroundStyle(T3M.fg)
+                    .foregroundStyle(MStyle.fg)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.plain)
@@ -241,11 +241,11 @@ struct MobileWidgetsOnboardingSheet: View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
             Image(systemName: symbol)
                 .font(.callout.weight(.medium))
-                .foregroundStyle(T3M.fg)
+                .foregroundStyle(MStyle.fg)
                 .frame(width: iconWidth)
             Text(text)
                 .font(.callout)
-                .foregroundStyle(T3M.fg.opacity(0.86))
+                .foregroundStyle(MStyle.fg.opacity(0.86))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
@@ -255,7 +255,7 @@ struct MobileWidgetsOnboardingSheet: View {
 /// Liquid Glass on iOS 26, the app background before.
 private struct MWOnboardingBackground: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) { content } else { content.presentationBackground(T3M.screen) }
+        if #available(iOS 26.0, *) { content } else { content.presentationBackground(MStyle.screen) }
     }
 }
 
@@ -287,7 +287,7 @@ struct MobileWidgetsCollage: View {
                                     .shadow(color: .black.opacity(0.18), radius: 10, y: 6)
                             } else {
                                 RoundedRectangle(cornerRadius: 24 * scale, style: .continuous)
-                                    .fill(T3M.fg.opacity(0.08))
+                                    .fill(MStyle.fg.opacity(0.08))
                                     .frame(width: side, height: side)
                             }
                         }
@@ -315,7 +315,7 @@ struct MobileWidgetGalleryScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 Text("Start from a template, then ask an agent to change anything: the data, the colors, the layout.")
-                    .font(.scaled(15)).foregroundStyle(T3M.muted)
+                    .font(.scaled(15)).foregroundStyle(MStyle.muted)
                     .padding(.horizontal, 4)
                 if model.templates.isEmpty {
                     if model.loading || store.isConnected {
@@ -354,11 +354,11 @@ struct MobileWidgetGalleryScreen: View {
             .allowsHitTesting(false)
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t.name).font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
-                    Text(t.description).font(.scaled(14)).foregroundStyle(T3M.muted)
+                    Text(t.name).font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                    Text(t.description).font(.scaled(14)).foregroundStyle(MStyle.muted)
                 }
                 Spacer()
-                Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.chevron)
+                Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.chevron)
             }
         }
         .contentShape(Rectangle())
@@ -388,8 +388,8 @@ struct MobileWidgetTemplateSheet: View {
                         .shadow(color: .black.opacity(0.16), radius: 16, y: 8)
                         .frame(height: 382, alignment: .center)
                         .animation(MobileMotion.snappy, value: family)
-                    Text(template.description).font(.scaled(15)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
-                    if let e = model.error { Text(e).font(.scaled(13)).foregroundStyle(T3M.danger) }
+                    Text(template.description).font(.scaled(15)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                    if let e = model.error { Text(e).font(.scaled(13)).foregroundStyle(MStyle.danger) }
                 }
                 .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 16)
             }
@@ -400,13 +400,13 @@ struct MobileWidgetTemplateSheet: View {
                         Task { if let w = await model.install(template) { onAdded(w) } }
                     } label: {
                         HStack {
-                            if model.busyTemplate == template.id { ProgressView().tint(T3M.screen) }
+                            if model.busyTemplate == template.id { ProgressView().tint(MStyle.screen) }
                             Text("Add widget")
                         }
                         .font(.scaled(17, weight: .semibold))
-                        .foregroundStyle(T3M.screen)
+                        .foregroundStyle(MStyle.screen)
                         .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(T3M.fg, in: Capsule())
+                        .background(MStyle.fg, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(!store.isConnected || model.busyTemplate != nil)
@@ -417,7 +417,7 @@ struct MobileWidgetTemplateSheet: View {
                     } label: {
                         Label("Customize in chat", systemImage: "bubble.left.and.text.bubble.right")
                             .font(.scaled(16, weight: .medium))
-                            .foregroundStyle(T3M.fg)
+                            .foregroundStyle(MStyle.fg)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.plain)
@@ -463,7 +463,7 @@ struct MobileMyWidgetsScreen: View {
                     howTo
                 }
                 if let e = model.error, !model.widgets.isEmpty {
-                    Text(e).font(.scaled(13)).foregroundStyle(T3M.danger)
+                    Text(e).font(.scaled(13)).foregroundStyle(MStyle.danger)
                 }
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 40)
@@ -494,14 +494,14 @@ struct MobileMyWidgetsScreen: View {
 
     private var empty: some View {
         VStack(spacing: 14) {
-            Image(systemName: "square.grid.2x2").font(.scaled(34, weight: .medium)).foregroundStyle(T3M.muted)
+            Image(systemName: "square.grid.2x2").font(.scaled(34, weight: .medium)).foregroundStyle(MStyle.muted)
                 .padding(.top, 60)
-            Text("No widgets yet").font(.scaled(20, weight: .semibold)).foregroundStyle(T3M.fg)
+            Text("No widgets yet").font(.scaled(20, weight: .semibold)).foregroundStyle(MStyle.fg)
             Text("Pick a template, or ask any agent: \"Make me a widget that shows...\"")
-                .font(.scaled(15)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                .font(.scaled(15)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
             Button { showGallery = true } label: {
-                Text("Browse templates").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.screen)
-                    .padding(.horizontal, 22).frame(minHeight: 44).background(T3M.fg, in: Capsule())
+                Text("Browse templates").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.screen)
+                    .padding(.horizontal, 22).frame(minHeight: 44).background(MStyle.fg, in: Capsule())
             }
             .buttonStyle(.plain)
         }
@@ -524,13 +524,13 @@ struct MobileMyWidgetsScreen: View {
             .scrollIndicators(.hidden)
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(w.name).font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+                    Text(w.name).font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
                     if !w.description.isEmpty {
-                        Text(w.description).font(.scaled(14)).foregroundStyle(T3M.muted)
+                        Text(w.description).font(.scaled(14)).foregroundStyle(MStyle.muted)
                     }
                     if let e = w.errorSummary {
                         Label(e, systemImage: "exclamationmark.triangle.fill")
-                            .font(.scaled(13)).foregroundStyle(T3M.warning).lineLimit(3)
+                            .font(.scaled(13)).foregroundStyle(MStyle.warning).lineLimit(3)
                     }
                 }
                 Spacer()
@@ -549,16 +549,16 @@ struct MobileMyWidgetsScreen: View {
                     } label: { Label("Change in chat", systemImage: "wand.and.stars") }
                     Button(role: .destructive) { confirmDelete = w } label: { Label("Delete", systemImage: "trash") }
                 } label: {
-                    Image(systemName: "ellipsis").font(.scaled(20)).foregroundStyle(T3M.muted)
+                    Image(systemName: "ellipsis").font(.scaled(20)).foregroundStyle(MStyle.muted)
                         .frame(width: 36, height: 36)
                 }
                 .accessibilityLabel("More for \(w.name)")
             }
         }
         .padding(14)
-        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSHome.radius, style: .continuous))
+        .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSHome.radius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: MSHome.radius, style: .continuous)
-            .strokeBorder(highlight == w.id ? T3M.primary : .clear, lineWidth: 1.5))
+            .strokeBorder(highlight == w.id ? MStyle.primary : .clear, lineWidth: 1.5))
     }
 }
 
@@ -582,7 +582,7 @@ struct MWScreenBackground: ViewModifier {
         if inSheet, #available(iOS 26.0, *) {
             content.scrollContentBackground(.hidden)
         } else {
-            content.background(T3M.screen.ignoresSafeArea())
+            content.background(MStyle.screen.ignoresSafeArea())
         }
     }
 }
@@ -602,7 +602,7 @@ struct MWSheetChrome: ViewModifier {
         if #available(iOS 26.0, *) {
             base
         } else {
-            base.presentationBackground(T3M.screen)
+            base.presentationBackground(MStyle.screen)
         }
     }
 }

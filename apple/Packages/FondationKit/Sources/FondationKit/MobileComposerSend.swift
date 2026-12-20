@@ -1,6 +1,6 @@
 import Foundation
 
-/// Envoi depuis le composer iOS, même règle que le Mac (`ComposerSendTarget`), comme T3 :
+/// Envoi depuis le composer iOS, même règle que le Mac (`ComposerSendTarget`) :
 /// dans un thread, le provider du thread gagne tant que l'utilisateur n'a pas choisi lui-même un modèle
 /// pour CE thread. La préférence de modèle globale (`fondation.mobile.model`) ne compte que pour un brouillon.
 public enum MobileComposerSend {
@@ -59,7 +59,7 @@ public enum MobileComposerSend {
 
     /// Options du tour (`send_turn.model_options`), même règle que le Mac (`ComposerTurnOptions`) :
     /// l'effort part toujours, Thinking seulement quand le modèle montré par le sélecteur est un modèle
-    /// Claude ou Cursor (T3 n'affiche l'interrupteur Thinking que pour eux).
+    /// Claude ou Cursor.
     /// - Parameters:
     ///   - shownModel: modèle affiché par le sélecteur (`shownModel`), nil si aucun.
     ///   - shownModelProvider: nom du provider de ce modèle dans la liste du sélecteur ("Claude", "Replay"...).
@@ -70,7 +70,7 @@ public enum MobileComposerSend {
         return (level, TurnModelOptionsPayload.supportsThinking(providerName: provider) ? thinking : nil)
     }
 
-    /// Fast Mode et Agent (T3 ThreadSettingsSheet : descripteurs du modèle, comme `ComposerTurnOptions` du Mac) :
+    /// Fast Mode et Agent :
     /// `fastMode` seulement pour un modèle qui l'a, `agent` = choix s'il fait partie des agents du modèle,
     /// sinon le premier ; nil sans agents.
     public static func fastAndAgent(fast: Bool, supportsFast: Bool, agentPick: String,

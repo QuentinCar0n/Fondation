@@ -82,7 +82,7 @@ struct BotSettingsSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Rectangle().fill(T3.fg(scheme).opacity(0.08)).frame(height: 0.5)
+            Rectangle().fill(FStyle.fg(scheme).opacity(0.08)).frame(height: 0.5)
             Group {
                 if let bot {
                     if let top = path.last {
@@ -91,7 +91,7 @@ struct BotSettingsSheet: View {
                         root(bot).transition(.opacity)
                     }
                 } else {
-                    Text("This bot no longer exists").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3.textMuted(scheme))
+                    Text("This bot no longer exists").font(.system(size: 14, weight: .semibold)).foregroundStyle(FStyle.textMuted(scheme))
                         .frame(maxWidth: .infinity, minHeight: 160)
                 }
             }
@@ -140,7 +140,7 @@ struct BotSettingsSheet: View {
         ZStack {
             Text(path.last?.title ?? "Settings")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(T3.fg(scheme))
+                .foregroundStyle(FStyle.fg(scheme))
                 .accessibilityAddTraits(.isHeader)
             HStack {
                 if !path.isEmpty {
@@ -149,7 +149,7 @@ struct BotSettingsSheet: View {
                             Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
                             Text(path.count >= 2 ? path[path.count - 2].title : "Settings").font(.system(size: 13))
                         }
-                        .foregroundStyle(T3.fg(scheme))
+                        .foregroundStyle(FStyle.fg(scheme))
                         .frame(minHeight: 28)
                         .contentShape(Rectangle())
                     }
@@ -181,7 +181,7 @@ struct BotSettingsSheet: View {
                             TextField("Name", text: $name)
                                 .textFieldStyle(.plain)
                                 .font(.system(size: 19, weight: .bold))
-                                .foregroundStyle(T3.fg(scheme))
+                                .foregroundStyle(FStyle.fg(scheme))
                                 .focused($naming)
                                 .onSubmit { naming = false }
                                 .onAppear { naming = true }
@@ -190,7 +190,7 @@ struct BotSettingsSheet: View {
                             Button { renaming = true } label: {
                                 Text(name.isEmpty ? bot.name : name)
                                     .font(.system(size: 19, weight: .bold))
-                                    .foregroundStyle(T3.fg(scheme))
+                                    .foregroundStyle(FStyle.fg(scheme))
                                     .lineLimit(1)
                             }
                             .buttonStyle(.plain)
@@ -198,7 +198,7 @@ struct BotSettingsSheet: View {
                             .accessibilityHint("Renames the bot")
                             .help("Click to rename")
                         }
-                        Text(Self.engineLabel(bot, store: store)).font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme)).lineLimit(1)
+                        Text(Self.engineLabel(bot, store: store)).font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
                     }
                 }
                 .padding(.horizontal, 2)
@@ -307,7 +307,7 @@ struct BotTeamPage: View {
                     }
                 }
                 Text("Bots post their reports in the team room. It is read-only for you.")
-                    .font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme)).padding(.horizontal, 12)
+                    .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme)).padding(.horizontal, 12)
             }
             .padding(.top, 18)
         }
@@ -339,21 +339,21 @@ struct BotSheetRow: View {
             HStack(spacing: 10) {
                 if let glyph { BotSettingsGlyph(glyph) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 13.5)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                    Text(title).font(.system(size: 13.5)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                     if let subtitle {
-                        Text(subtitle).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme)).lineLimit(2)
+                        Text(subtitle).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(2)
                     }
                 }
                 Spacer(minLength: 8)
                 if let value {
-                    Text(value).font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme)).lineLimit(1)
+                    Text(value).font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
                 }
                 Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, subtitle == nil ? 0 : 7)
             .frame(minHeight: 40)
-            .background(T3.fg(scheme).opacity(hover ? 0.045 : 0))
+            .background(FStyle.fg(scheme).opacity(hover ? 0.045 : 0))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -375,13 +375,13 @@ struct BotSheetAction: View {
     var body: some View {
         Button(action: action) {
             HStack {
-                Text(title).font(.system(size: 13.5)).foregroundStyle(destructive ? Color.red : T3.fg(scheme))
+                Text(title).font(.system(size: 13.5)).foregroundStyle(destructive ? Color.red : FStyle.fg(scheme))
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 40)
-            .background(T3.fg(scheme).opacity(hover && !disabled ? 0.045 : 0))
+            .background(FStyle.fg(scheme).opacity(hover && !disabled ? 0.045 : 0))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -412,10 +412,10 @@ struct BotCapsuleButtonStyle: ButtonStyle {
             let dark = scheme == .dark
             configuration.label
                 .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(prominent ? (dark ? Color.black : Color.white) : T3.fg(scheme))
+                .foregroundStyle(prominent ? (dark ? Color.black : Color.white) : FStyle.fg(scheme))
                 .padding(.horizontal, 14)
                 .frame(minHeight: 26)
-                .background(Capsule().fill(prominent ? (dark ? Color.white : Color.black) : T3.fg(scheme).opacity(dark ? 0.1 : 0.07)))
+                .background(Capsule().fill(prominent ? (dark ? Color.white : Color.black) : FStyle.fg(scheme).opacity(dark ? 0.1 : 0.07)))
                 .overlay(Capsule().fill(Color.gray.opacity(hover ? 0.12 : 0)))
                 .opacity(configuration.isPressed ? 0.7 : enabled ? 1 : 0.5)
                 .contentShape(Capsule())

@@ -1,6 +1,6 @@
 import Foundation
 
-// T3 Settings > Diagnostics : « Trace Diagnostics » (spans enregistrés par le daemon dans
+// Settings > Diagnostics : « Trace Diagnostics » (spans enregistrés par le daemon dans
 // logs/server.trace.ndjson) et « OpenTelemetry export » (endpoints OTLP HTTP, Test, Save).
 
 public struct OtlpEndpointState: Codable, Sendable, Equatable {
@@ -147,7 +147,7 @@ public struct TraceDiagnostics: Codable, Sendable, Equatable {
     }
 }
 
-/// Résultat du bouton « Test » (T3 `OtlpEndpointCheckResult`).
+/// Résultat du bouton « Test ».
 public enum OtlpCheckResult: Sendable, Equatable {
     case accepted(latencyMs: Double)
     case rejected(status: Int)

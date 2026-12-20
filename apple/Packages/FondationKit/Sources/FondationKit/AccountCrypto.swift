@@ -43,7 +43,7 @@ public enum AccountCerts {
         Data("fondation-pop/1\n\(purpose)\n\(id)\n\(AccountB64.encode(nonce))".utf8)
     }
 
-    /// T3 format: first 40 bits of a SHA-256, Crockford base32, "XXXX-XXXX".
+    /// Format: first 40 bits of a SHA-256, Crockford base32, "XXXX-XXXX".
     public static func approvalCode(signPub: Data, noisePub: Data) -> String {
         var h = SHA256()
         h.update(data: Data("fondation-code/1".utf8))

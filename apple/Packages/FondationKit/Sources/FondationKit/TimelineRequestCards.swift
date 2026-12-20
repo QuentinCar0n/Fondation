@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Cartes de demande de la timeline, libellés repris de T3 (Mac et iOS) :
+// Cartes de demande de la timeline, libellés repris (Mac et iOS) :
 // - FeedbackRequest : "Send this report to the … team?", "Include the conversation", Don't send / Send ;
 // - HandoffRequest : "Move this thread to another machine?", "Machine to continue on", Not now / Move ;
 // - LinkRequest : Decline / "Review link…" puis Back / "Use this link" ;
@@ -94,7 +94,7 @@ struct FeedbackRequestCard: View {
 
 // HandoffRequestCard et LinkRequestCard : voir TimelineMachineCards.swift.
 
-/// Ligne de cycle de vie T3 (`Ph`) : icône, libellé, détail, action à droite.
+/// Ligne de cycle de vie (`Ph`) : icône, libellé, détail, action à droite.
 struct TimelineLifecycleRow: View {
     let icon: String
     let label: String

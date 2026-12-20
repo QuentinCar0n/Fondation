@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import FondationKit
 
-// [ios-misc] Palette de commandes, copie de features/keyboard/CommandPalette.tsx (T3 iOS).
+// [ios-misc] Palette de commandes, copie de features/keyboard/CommandPalette.tsx.
 // Ouverte par ⌘K (clavier matériel, comme HardwareKeyboardCommandProvider) ou FONDATION_PALETTE=1.
 // Fond assombri "Close command palette", carte verre 600 x 520 max (rayon 20), champ loupe
 // "Search commands, projects, and threads…", lignes 44 pt (icône 20, titre, détail, ⌘1 à ⌘9),
@@ -80,12 +80,12 @@ struct MobileCommandPalette: View {
             Item(id: "archive", kind: .action, title: "Archived chats", icon: "archivebox", terms: ["restore", "history"], action: .settings("Archive")),
             Item(id: "workflows", kind: .action, title: "Workflows", icon: "point.3.connected.trianglepath.dotted", terms: ["runs", "questions", "needs you"], action: .settings("Workflows")),
         ]
-        // [w4] T3 toggleBoringSidebar : bascule le réglage Labs « Boring sidebar (group by project) ».
+        // [w4] Bascule le réglage Labs « Boring sidebar (group by project) ».
         actions.append(Item(id: Self.boringSidebarId, kind: .action,
                             title: boringSidebar ? "Stop grouping chats by project" : "Group chats by project", icon: "folder",
                             terms: ["toggle boring sidebar", "boring sidebar", "group by project", "project folders", "Boring sidebar (group by project)"],
                             action: .settings("Labs")))
-        // T3 : "Triage an issue" seulement si l'environnement annonce capabilities.triage ; le sous-titre nomme la machine.
+        // "Triage an issue" seulement si l'environnement annonce capabilities.triage ; le sous-titre nomme la machine.
         if MobileScreensTriage.supported(store) {
             actions.append(Item(id: "triage", kind: .action, title: "Triage an issue", detail: "On \(envLabel)", icon: "stethoscope",
                                 terms: ["triage", "bug", "issue", "report", "broken", "debug", "help", "support"], action: .triage))
@@ -102,7 +102,7 @@ struct MobileCommandPalette: View {
                 ("copyThreadReference", "Copy PR link or thread", "link", ["reference", "clipboard"]),
             ]
             actions += threadActions.map { Item(id: $0.0, kind: .action, title: $0.1, icon: $0.2, terms: $0.3, action: .threadCommand($0.0)) }
-            // [ios-screens] T3 CommandPalette.tsx 455-492 : lien invité, puis passation si le fil ne tourne pas.
+            // [ios-screens] CommandPalette.tsx 455-492 : lien invité, puis passation si le fil ne tourne pas.
             actions.append(Item(id: "shareWithGuest", kind: .action, title: "Share with guest", icon: "person.badge.plus",
                                 terms: ["share", "guest", "invite", "link", "teammate"], action: .threadCommand("shareWithGuest")))
             if let t = activeThread, t.linkOrigin != "subagent", !MobileScreensGuestShare.isRunning(t) {
@@ -163,9 +163,9 @@ struct MobileCommandPalette: View {
             GeometryReader { geo in
                 VStack(spacing: 0) {
                     HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass").font(.scaled(15)).foregroundStyle(T3M.muted)
+                        Image(systemName: "magnifyingglass").font(.scaled(15)).foregroundStyle(MStyle.muted)
                         TextField("Search commands, projects, and threads…", text: $query)
-                            .font(.scaled(16)).foregroundStyle(T3M.fg)
+                            .font(.scaled(16)).foregroundStyle(MStyle.fg)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .submitLabel(.go)
                             .focused($focused)
@@ -182,18 +182,18 @@ struct MobileCommandPalette: View {
                             LazyVStack(alignment: .leading, spacing: 0) {
                                 if results.isEmpty {
                                     Text(searching ? "Searching…" : searchFailed ? "Couldn't search messages" : "No results")
-                                        .font(.scaled(16)).foregroundStyle(T3M.muted)
+                                        .font(.scaled(16)).foregroundStyle(MStyle.muted)
                                         .frame(maxWidth: .infinity).padding(20)
                                 }
                                 ForEach(Array(results.enumerated()), id: \.element.id) { i, item in
                                     if item.fromMessages && !(i > 0 && results[i - 1].fromMessages) {
-                                        Text("In messages").font(.scaled(12)).foregroundStyle(T3M.muted)
+                                        Text("In messages").font(.scaled(12)).foregroundStyle(MStyle.muted)
                                             .frame(minHeight: 26, alignment: .bottomLeading).padding(.horizontal, 20).padding(.top, 8)
                                     }
                                     row(item, index: i, selected: i == sel).id(item.id)
                                 }
                                 if !results.isEmpty && searching && !query.hasPrefix(">") {
-                                    Text("Searching messages…").font(.scaled(12)).foregroundStyle(T3M.muted)
+                                    Text("Searching messages…").font(.scaled(12)).foregroundStyle(MStyle.muted)
                                         .padding(.horizontal, 20).padding(.top, 8)
                                 }
                             }
@@ -206,9 +206,9 @@ struct MobileCommandPalette: View {
                     }
                 }
                 .frame(width: min(600, geo.size.width - 32), height: min(520, geo.size.height - 80))
-                .background(T3M.popover.opacity(0.92), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .background(MStyle.popover.opacity(0.92), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .mobilePaletteGlass()
-                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(T3M.border, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(MStyle.border, lineWidth: 1))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityAddTraits(.isModal)
             }
@@ -229,35 +229,35 @@ struct MobileCommandPalette: View {
                     HStack(spacing: 0) {
                         Group {
                             if let m = item.monogram {
-                                Text(m).font(.scaled(10, weight: .bold)).foregroundStyle(T3M.fg)
-                                    .frame(width: 20, height: 20).background(T3M.overlay.opacity(0.08), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                Text(m).font(.scaled(10, weight: .bold)).foregroundStyle(MStyle.fg)
+                                    .frame(width: 20, height: 20).background(MStyle.overlay.opacity(0.08), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                             } else {
-                                Image(systemName: item.icon).font(.scaled(17)).foregroundStyle(selected ? T3M.fg : T3M.muted)
+                                Image(systemName: item.icon).font(.scaled(17)).foregroundStyle(selected ? MStyle.fg : MStyle.muted)
                             }
                         }
                         .frame(width: 40, alignment: .center).padding(.trailing, 0)
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(item.title).font(.scaled(16)).foregroundStyle(T3M.fg).lineLimit(1)
+                            Text(item.title).font(.scaled(16)).foregroundStyle(MStyle.fg).lineLimit(1)
                             if item.kind != .action, let d = item.detail {
-                                Text(d).font(.scaled(14)).foregroundStyle(T3M.muted).lineLimit(1)
+                                Text(d).font(.scaled(14)).foregroundStyle(MStyle.muted).lineLimit(1)
                             }
                         }
                     }
                     if let s = item.snippet {
                         SearchMatchExcerpt(snippet: s, source: item.snippetSource, query: query, size: 13).padding(.leading, 40)
                     } else if item.kind == .action, let d = item.detail {
-                        Text(d).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1).padding(.leading, 40)
+                        Text(d).font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(1).padding(.leading, 40)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if index < 9 {
-                    Text("⌘\(index + 1)").font(.scaled(14)).monospacedDigit().foregroundStyle(T3M.muted)
+                    Text("⌘\(index + 1)").font(.scaled(14)).monospacedDigit().foregroundStyle(MStyle.muted)
                         .frame(minWidth: 32, alignment: .trailing)
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 4)
             .frame(minHeight: 44)
-            .background(selected ? T3M.overlay.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(selected ? MStyle.overlay.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .padding(.horizontal, 8)
             .contentShape(Rectangle())
         }
@@ -265,7 +265,7 @@ struct MobileCommandPalette: View {
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
-    /// Flèches haut/bas, Échap, ⌘K et ⌘1 à ⌘9 (PALETTE_COMMANDS de T3).
+    /// Flèches haut/bas, Échap, ⌘K et ⌘1 à ⌘9 (PALETTE_COMMANDS).
     private func paletteKeys(results: [Item], sel: Int) -> some View {
         ZStack {
             Button("") { selection = results.isEmpty ? 0 : (sel + 1) % results.count }.keyboardShortcut(.downArrow, modifiers: [])
@@ -316,14 +316,14 @@ extension View {
     @ViewBuilder
     func mobilePaletteGlass() -> some View {
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular.tint(T3M.popover.opacity(0.2)), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            self.glassEffect(.regular.tint(MStyle.popover.opacity(0.2)), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         } else {
             self
         }
     }
 }
 
-/// Copie du presse-papiers pour "Copy PR link or thread" (T3 copie le lien de PR, sinon la référence du thread).
+/// Copie du presse-papiers pour "Copy PR link or thread".
 @MainActor
 enum MobileThreadReference {
     static func copy(store: FondationStoreViewModel, threadId: String) {
@@ -347,7 +347,7 @@ enum MobilePaletteSheet: Identifiable, Equatable {
 }
 
 /// Monte la palette sur la racine : ⌘K (clavier matériel), FONDATION_PALETTE=1, et les feuilles
-/// qu'elle ouvre (pages de réglages en formSheet comme openSettings de T3, Add project, Agents).
+/// qu'elle ouvre (pages de réglages en formSheet comme openSettings, Add project, Agents).
 struct MobilePaletteHost: ViewModifier {
     @Bindable var store: FondationStoreViewModel
     @Binding var show: Bool
@@ -388,11 +388,11 @@ struct MobilePaletteHost: ViewModifier {
                         NotificationCenter.default.post(name: .mobileReplaceThread, object: id)
                     }
                     .presentationDetents([.medium, .large])
-                case .handoff(let tid): // [ios-screens] T3 ThreadHandoffSheet depuis la palette
+                case .handoff(let tid): // [ios-screens] ThreadHandoffSheet depuis la palette
                     if let t = (store.shell?.activeThreads ?? []).first(where: { $0.id == tid }) {
                         MobileThreadHandoffSheet(store: store, thread: t)
                     }
-                case .guestShare(let tid): // [ios-screens] T3 ThreadGuestShareSheet
+                case .guestShare(let tid): // [ios-screens] ThreadGuestShareSheet
                     MobileScreensGuestShareSheet(store: store, threadId: tid)
                         .presentationDetents([.medium, .large])
                 }

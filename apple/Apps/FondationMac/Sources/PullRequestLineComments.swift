@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-// Commentaires de ligne d'une revue (T3 desktop) : « Add to review » ouvre un brouillon sous la
+// Commentaires de ligne d'une revue : « Add to review » ouvre un brouillon sous la
 // ligne (« Add a comment… »), le commentaire reste en attente (« Pending. Sent when you submit the
 // review ») et part avec la revue dans `comments[]` (GitHubPullRequestApi.submitReview).
 
@@ -37,11 +37,11 @@ struct PrLineDraftEditor: View {
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .frame(minHeight: 60, maxHeight: 140)
-                .background(T3.composerBg(scheme))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(T3.composerBorder(scheme), lineWidth: 1))
+                .background(FStyle.composerBg(scheme))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
                 .overlay(alignment: .topLeading) {
                     if text.isEmpty {
-                        Text("Add a comment…").font(.system(size: 12.5)).foregroundStyle(T3.textDim(scheme))
+                        Text("Add a comment…").font(.system(size: 12.5)).foregroundStyle(FStyle.textDim(scheme))
                             .padding(.horizontal, 11).padding(.vertical, 6).allowsHitTesting(false)
                     }
                 }
@@ -65,7 +65,7 @@ struct PrLineDraftEditor: View {
 }
 
 /// Action par défaut d'une ligne du diff (AXPress, VoiceOver) et clic sur la ligne : ouvre le
-/// brouillon de commentaire, comme le clic sur une ligne dans T3 desktop.
+/// brouillon de commentaire, comme le clic sur une ligne desktop.
 struct PrLineReviewAction: ViewModifier {
     let file: String
     let line: DiffLine

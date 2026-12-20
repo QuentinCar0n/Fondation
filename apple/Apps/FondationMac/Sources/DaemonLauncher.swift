@@ -360,7 +360,7 @@ final class DaemonSupervisor {
         return await ensureDaemonRunning()
     }
 
-    /// Command that starts the app's daemon by hand (T3 "Copy relaunch command", shown when the
+    /// Command that starts the app's daemon by hand ("Copy relaunch command", shown when the
     /// server is not back after a restart).
     nonisolated static var relaunchCommand: String {
         #if DEBUG

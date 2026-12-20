@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-/// Ligne T3 « t3 command » (CliCommandSettingsRow), ici pour `fondationd` : Install / Add to PATH / Remove.
+/// Ligne de la commande `fondationd` : Install / Add to PATH / Remove.
 /// Installe un lien ~/.local/bin/fondationd vers le binaire de l'app et ajoute ce dossier au PATH dans ~/.zshrc.
 struct CliCommandRow: View {
     @Environment(\.colorScheme) private var scheme

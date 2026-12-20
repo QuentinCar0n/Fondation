@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [threads-A] Statut d'extension Pi (T3 floating-working-control.tsx + ThreadDetailScreen.tsx:830) :
+// [threads-A] Statut d'extension Pi :
 // « Pi · <texte> · <texte> » ; à côté de la pilule d'objectif c'est un bouton avec l'indice
 // « Shows the full Pi status », seul (fil prêt, sans objectif) c'est le statut flottant avec un chevron.
 // L'appui ouvre l'alerte « Pi » avec chaque statut séparé par une ligne vide.
@@ -42,9 +42,9 @@ struct MobileThreadAPiStatusButton: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Rectangle().fill(T3M.mutedDecor.opacity(0.3)).frame(width: 1, height: 16)
+            Rectangle().fill(MStyle.mutedDecor.opacity(0.3)).frame(width: 1, height: 16)
             Button { MobileThreadAPiStatusStore.shared.showAlert(threadId) } label: {
-                Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
                     .padding(.horizontal, 12).frame(height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -54,7 +54,7 @@ struct MobileThreadAPiStatusButton: View {
     }
 }
 
-/// Statut flottant seul (T3 FloatingStatusLabel kind "extension") : texte + chevron.down.
+/// Statut flottant seul : texte + chevron.down.
 struct MobileThreadAPiStatusPill: View {
     let threadId: String
     let label: String
@@ -62,8 +62,8 @@ struct MobileThreadAPiStatusPill: View {
     var body: some View {
         Button { MobileThreadAPiStatusStore.shared.showAlert(threadId) } label: {
             HStack(spacing: 6) {
-                Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
-                Image(systemName: "chevron.down").font(.scaled(10)).foregroundStyle(T3M.fg)
+                Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
+                Image(systemName: "chevron.down").font(.scaled(10)).foregroundStyle(MStyle.fg)
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, 14).frame(height: 44)
@@ -74,7 +74,7 @@ struct MobileThreadAPiStatusPill: View {
     }
 }
 
-// [threads-A] T3 features/threads/ChatGptSharingStatus.tsx, shown in Thread settings above Options when
+// [threads-A] Features/threads/ChatGptSharingStatus.tsx, shown in Thread settings above Options when
 // the selected provider is signed in with a ChatGPT account (usesChatGptSharing: authenticated and
 // auth.subscriptionSharing). Left: Codex mark + "Using ChatGPT plan" (button "ChatGPT token sharing is
 // active"), which opens "ChatGPT sharing is on" with the account, the plan note and the speed note.
@@ -98,7 +98,7 @@ struct MobileThreadAChatGptSharing: View {
             Button { showInfo = true } label: {
                 HStack(spacing: 8) {
                     MobileProviderLogo(provider: "codex", size: 14)
-                    Text("Using ChatGPT plan").font(.scaled(12)).foregroundStyle(T3M.muted)
+                    Text("Using ChatGPT plan").font(.scaled(12)).foregroundStyle(MStyle.muted)
                 }
                 .frame(minHeight: 44)
             }
@@ -106,7 +106,7 @@ struct MobileThreadAChatGptSharing: View {
             .accessibilityLabel(Text("ChatGPT token sharing is active"))
             Spacer(minLength: 0)
             Button { openURL(Self.usageURL) } label: {
-                Text("Manage usage").font(.scaled(12, weight: .medium)).foregroundStyle(T3M.primary)
+                Text("Manage usage").font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.primary)
                     .frame(minHeight: 44)
             }
             .buttonStyle(.plain)

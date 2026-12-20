@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-// Settings > Thread rows editor (T3 SettingsThreadRowsRouteScreen.tsx + ThreadRowLayoutLanes.tsx):
+// Settings > Thread rows editor:
 // the lines of a row, Row height and how the title and the provider show. The chat rows read the
 // same stored values (MobileThreadRowLanes.swift).
 
@@ -31,7 +31,7 @@ struct MSThreadRowsEditor: View {
         MSSection("Layout", footer: "Touch and hold an item to move it.",
                   info: "Touch and hold an item to drag it to another line, or to Hidden to hide it. Tap the title or the provider to change how it shows. A thread's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line. Environment shows when this device knows several machines.") {
             Button { edit { $0.addSpacer() } } label: {
-                Label("Spacer", systemImage: "plus").font(.scaled(16, weight: .medium)).foregroundStyle(T3M.primary)
+                Label("Spacer", systemImage: "plus").font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.primary)
             }
             .accessibilityLabel("Add spacer")
         } content: {
@@ -88,17 +88,17 @@ private struct MSLaneView: View {
     var body: some View {
         let items = layout[lane]
         HStack(alignment: .top, spacing: 12) {
-            Text(Self.laneCap(lane)).font(MSType.footnote).foregroundStyle(T3M.muted).frame(width: 58, alignment: .leading).padding(.top, 8)
+            Text(Self.laneCap(lane)).font(MSType.footnote).foregroundStyle(MStyle.muted).frame(width: 58, alignment: .leading).padding(.top, 8)
             MSFlow(spacing: 8) {
                 if items.isEmpty {
-                    Text(lane == "hidden" ? "Drag an item here to hide it." : "Drag an item here.").font(MSType.footnote).foregroundStyle(T3M.muted).padding(.vertical, 8)
+                    Text(lane == "hidden" ? "Drag an item here to hide it." : "Drag an item here.").font(MSType.footnote).foregroundStyle(MStyle.muted).padding(.vertical, 8)
                 }
                 ForEach(items, id: \.self) { id in chip(id) }
             }
         }
         .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(targeted ? T3M.overlay.opacity(0.05) : .clear)
+        .background(targeted ? MStyle.overlay.opacity(0.05) : .clear)
         .dropDestination(for: String.self) { ids, _ in
             for id in ids { edit { $0.move(id, to: lane) } }
             return !ids.isEmpty
@@ -107,12 +107,12 @@ private struct MSLaneView: View {
 
     @ViewBuilder private func chipContent(_ id: String) -> some View {
         if ThreadRowLayout.isSpacer(id) {
-            Image(systemName: "arrow.left.arrow.right").font(.scaled(12)).foregroundStyle(T3M.muted)
-            Text("Spacer").font(MSType.footnote).foregroundStyle(T3M.muted)
+            Image(systemName: "arrow.left.arrow.right").font(.scaled(12)).foregroundStyle(MStyle.muted)
+            Text("Spacer").font(MSType.footnote).foregroundStyle(MStyle.muted)
         } else {
             Self.sample(id).frame(maxWidth: id == "title" ? 170 : 150, alignment: .leading).fixedSize(horizontal: true, vertical: false)
         }
-        if Self.formIds.contains(id) { Image(systemName: "chevron.down").font(.scaled(9, weight: .semibold)).foregroundStyle(T3M.muted) }
+        if Self.formIds.contains(id) { Image(systemName: "chevron.down").font(.scaled(9, weight: .semibold)).foregroundStyle(MStyle.muted) }
     }
 
     @ViewBuilder private func chipMenu(_ id: String, label: String, others: [String]) -> some View {
@@ -135,15 +135,15 @@ private struct MSLaneView: View {
         let others = ["top", "middle", "bottom"].filter { $0 != lane }
         let core = HStack(spacing: 5) { chipContent(id) }
             .padding(.horizontal, 12).frame(minWidth: 40, minHeight: 30)
-            .background(isSpacer ? Color.clear : T3M.overlay.opacity(0.07), in: Capsule())
-            .overlay(Capsule().strokeBorder(isSpacer ? T3M.mutedDecor.opacity(0.5) : .clear, style: StrokeStyle(lineWidth: 1, dash: [3])))
+            .background(isSpacer ? Color.clear : MStyle.overlay.opacity(0.07), in: Capsule())
+            .overlay(Capsule().strokeBorder(isSpacer ? MStyle.mutedDecor.opacity(0.5) : .clear, style: StrokeStyle(lineWidth: 1, dash: [3])))
             .onTapGesture { if Self.formIds.contains(id) { onChooseForm(id) } }
             .draggable(id)
             .contextMenu { chipMenu(id, label: label, others: others) }
         return accessible(core, id: id, label: label, others: others)
     }
 
-    /// VoiceOver actions of T3 (ThreadRowLayoutLanes.tsx): earlier, later, the other lines, hide.
+    /// VoiceOver actions (ThreadRowLayoutLanes.tsx): earlier, later, the other lines, hide.
     private func accessible(_ v: some View, id: String, label: String, others: [String]) -> some View {
         let canHide = id != "title" && (lane != "hidden" || ThreadRowLayout.isSpacer(id))
         let hideName = ThreadRowLayout.isSpacer(id) ? "Remove \(label)" : "Hide \(label)"
@@ -163,21 +163,21 @@ private struct MSLaneView: View {
             }
     }
 
-    /// Small copy of what the item shows in a row (T3 LayoutChip).
+    /// Small copy of what the item shows in a row.
     @ViewBuilder static func sample(_ id: String) -> some View {
         switch id {
         case "projectIcon":
-            Text("FD").font(.scaled(9, weight: .bold)).foregroundStyle(T3M.sky)
-                .frame(width: 20, height: 20).background(T3M.sky.opacity(0.18), in: RoundedRectangle(cornerRadius: 5))
+            Text("FD").font(.scaled(9, weight: .bold)).foregroundStyle(MStyle.sky)
+                .frame(width: 20, height: 20).background(MStyle.sky.opacity(0.18), in: RoundedRectangle(cornerRadius: 5))
         case "title": Text("Add dynamic workflows to mobile").font(.scaled(16, weight: .medium)).lineLimit(1).truncationMode(.tail)
-        case "time": Text("3h").font(MSType.footnote).foregroundStyle(T3M.muted)
-        case "environment": Label("Studio Mac", systemImage: "laptopcomputer").font(MSType.footnote).foregroundStyle(T3M.muted).labelStyle(MSTightLabel())
-        case "pullRequest": Label("18642", systemImage: "arrow.triangle.pull").font(.scaled(14, design: .monospaced)).foregroundStyle(T3M.emerald).labelStyle(MSTightLabel())
-        case "provider": Image(systemName: "sparkle").font(.scaled(14)).foregroundStyle(T3M.muted)
-        case "projectName": Text("fondation").font(MSType.footnote).foregroundStyle(T3M.muted)
-        case "branch": Label("fondation/mobile-workflows", systemImage: "arrow.triangle.branch").font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1).labelStyle(MSTightLabel())
-        case "subagents": Label("2", systemImage: "person.2").font(MSType.footnote).foregroundStyle(T3M.muted).labelStyle(MSTightLabel())
-        case "issues": Label("#7", systemImage: "smallcircle.filled.circle").font(MSType.footnote).foregroundStyle(T3M.emerald).labelStyle(MSTightLabel())
+        case "time": Text("3h").font(MSType.footnote).foregroundStyle(MStyle.muted)
+        case "environment": Label("Studio Mac", systemImage: "laptopcomputer").font(MSType.footnote).foregroundStyle(MStyle.muted).labelStyle(MSTightLabel())
+        case "pullRequest": Label("18642", systemImage: "arrow.triangle.pull").font(.scaled(14, design: .monospaced)).foregroundStyle(MStyle.emerald).labelStyle(MSTightLabel())
+        case "provider": Image(systemName: "sparkle").font(.scaled(14)).foregroundStyle(MStyle.muted)
+        case "projectName": Text("fondation").font(MSType.footnote).foregroundStyle(MStyle.muted)
+        case "branch": Label("fondation/mobile-workflows", systemImage: "arrow.triangle.branch").font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1).labelStyle(MSTightLabel())
+        case "subagents": Label("2", systemImage: "person.2").font(MSType.footnote).foregroundStyle(MStyle.muted).labelStyle(MSTightLabel())
+        case "issues": Label("#7", systemImage: "smallcircle.filled.circle").font(MSType.footnote).foregroundStyle(MStyle.emerald).labelStyle(MSTightLabel())
         default: Text(ThreadRowLayout.label(id)).font(MSType.footnote)
         }
     }
@@ -226,30 +226,30 @@ private struct MSPictureChoice: View {
                 VStack(spacing: 4) {
                     ForEach(0..<3, id: \.self) { i in
                         VStack(alignment: .leading, spacing: 3) {
-                            Capsule().fill(T3M.overlay.opacity(0.35)).frame(height: 4)
-                            if i != 1 || sameHeight { Capsule().fill(T3M.overlay.opacity(i == 1 ? 0 : 0.18)).frame(width: 56, height: 3) }
+                            Capsule().fill(MStyle.overlay.opacity(0.35)).frame(height: 4)
+                            if i != 1 || sameHeight { Capsule().fill(MStyle.overlay.opacity(i == 1 ? 0 : 0.18)).frame(width: 56, height: 3) }
                         }
                         .padding(6).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(T3M.overlay.opacity(0.05), in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius - 12, style: .continuous))
+                        .background(MStyle.overlay.opacity(0.05), in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius - 12, style: .continuous))
                     }
                 }
                 HStack(spacing: 8) {
                     ZStack {
                         if selected {
-                            Circle().fill(T3M.primary)
-                            Image(systemName: "checkmark").font(.scaled(10, weight: .bold)).foregroundStyle(T3M.onPrimary)
+                            Circle().fill(MStyle.primary)
+                            Image(systemName: "checkmark").font(.scaled(10, weight: .bold)).foregroundStyle(MStyle.onPrimary)
                         } else {
-                            Circle().stroke(T3M.tertiary, lineWidth: 1.5)
+                            Circle().stroke(MStyle.tertiary, lineWidth: 1.5)
                         }
                     }
                     .frame(width: 20, height: 20)
-                    Text(label).font(.scaled(16, weight: selected ? .bold : .medium)).foregroundStyle(selected ? T3M.fg : T3M.muted)
+                    Text(label).font(.scaled(16, weight: selected ? .bold : .medium)).foregroundStyle(selected ? MStyle.fg : MStyle.muted)
                 }
             }
             .padding(12)
             .frame(maxWidth: .infinity)
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous).stroke(selected ? T3M.primary : .clear, lineWidth: 2))
+            .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous).stroke(selected ? MStyle.primary : .clear, lineWidth: 2))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

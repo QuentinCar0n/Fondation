@@ -3,7 +3,7 @@ import FondationKit
 import SwiftUI
 import AVFoundation
 
-/// Puces de citation au-dessus du composer (T3 : `data-assistant-citation-chip`).
+/// Puces de citation au-dessus du composer.
 struct ComposerCitationChips: View {
     @Bindable var cx: ComposerExtras
 
@@ -55,19 +55,19 @@ private struct CitationChip: View {
                                       onSaveAndSend: { citation.comment = $0; editing = false; onSaveAndSend() },
                                       onCancel: { editing = false })
             }
-            Button(action: onRemove) { T3Icon(name: .x, size: 10, color: T3.fgMuted(scheme)) }
+            Button(action: onRemove) { FIcon(name: .x, size: 10, color: FStyle.fgMuted(scheme)) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove citation")
         }
         .font(.system(size: 12))
-        .foregroundStyle(T3.fg(scheme))
+        .foregroundStyle(FStyle.fg(scheme))
         .padding(.horizontal, 8).padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 7).fill(T3.cardBg(scheme)))
-        .overlay(RoundedRectangle(cornerRadius: 7).stroke(T3.cardBorder(scheme), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 7).fill(FStyle.cardBg(scheme)))
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(FStyle.cardBorder(scheme), lineWidth: 1))
     }
 }
 
-/// Éditeur T3 du commentaire de citation : Entrée enregistre, ⌘Entrée enregistre et envoie,
+/// Éditeur du commentaire de citation : Entrée enregistre, ⌘Entrée enregistre et envoie,
 /// ⇧Entrée insère une ligne ; Cancel, Save ("Shorten comment" au-delà de la limite).
 struct CitationCommentEditor: View {
     @Environment(\.colorScheme) private var scheme
@@ -91,7 +91,7 @@ struct CitationCommentEditor: View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .topLeading) {
                 if draft.isEmpty {
-                    Text("Add an optional comment...").foregroundStyle(T3.fgMuted(scheme)).padding(.top, 1).padding(.leading, 5)
+                    Text("Add an optional comment...").foregroundStyle(FStyle.fgMuted(scheme)).padding(.top, 1).padding(.leading, 5)
                 }
                 TextEditor(text: $draft)
                     .scrollContentBackground(.hidden)
@@ -109,7 +109,7 @@ struct CitationCommentEditor: View {
             .frame(width: 320, height: 84)
             if tooLong {
                 Text("Comments can contain up to \(ComposerCitation.maxComment) characters.")
-                    .font(.system(size: 11)).foregroundStyle(T3.removed)
+                    .font(.system(size: 11)).foregroundStyle(FStyle.removed)
             }
             HStack {
                 Spacer()
@@ -124,7 +124,7 @@ struct CitationCommentEditor: View {
     }
 }
 
-// MARK: - Actions des liens de fichier et des médias (T3 MarkdownFileLink, MediaActions)
+// MARK: - Actions des liens de fichier et des médias
 
 /// Exécute les commandes publiées par FondationKit (`FileLinkCommands.post`) : menu d'un lien de
 /// fichier dans une réponse et menu d'une image. Les commandes qui agissent sur la machine
@@ -144,7 +144,7 @@ struct CitationCommentEditor: View {
         }()
         let relative = !root.isEmpty && full.hasPrefix(root + "/") ? String(full.dropFirst(root.count + 1)) : full
         let pb = NSPasteboard.general
-        // T3 MarkdownFileLink / ChatMarkdown : chaque échec donne un toast titré par l'action.
+        // MarkdownFileLink / ChatMarkdown : chaque échec donne un toast titré par l'action.
         let remote = url?.scheme?.hasPrefix("http") == true
         let exists = remote || FileManager.default.fileExists(atPath: full)
         let machine = Host.current().localizedName ?? "this Mac"

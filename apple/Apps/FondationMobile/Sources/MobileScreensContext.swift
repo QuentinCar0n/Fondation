@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// [ios-screens] T3 iOS ComposerContextSheet.tsx, ComposerContextAttachment.tsx, ComposerEditor.tsx :
+// [ios-screens] iOS ComposerContextSheet.tsx, ComposerContextAttachment.tsx, ComposerEditor.tsx :
 // feuille d'un élément de contexte du brouillon ou d'un message envoyé, section pièce jointe
 // ("Preview <nom>", "Open or share attachment" / "Opening attachment…", erreurs), et collage de
 // contexte copié ("Could not paste context", "Some context is unavailable").
@@ -37,18 +37,18 @@ struct MobileScreensContextSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let r = record, r.kind == "terminal", let a = r.lineStart, let b = r.lineEnd {
-                        Text("Lines \(a)–\(b)").font(.scaled(14)).foregroundStyle(T3M.muted)
+                        Text("Lines \(a)–\(b)").font(.scaled(14)).foregroundStyle(MStyle.muted)
                     }
                     if record == nil {
                         Text("Context unavailable. The reference was copied without its payload. Copy it again from the original message or remove it.")
-                            .foregroundStyle(T3M.fg)
+                            .foregroundStyle(MStyle.fg)
                     } else if let r = record, r.isUnsupported {
                         Text("This context type is not supported by this version of the app. Its payload will be preserved when sent.")
-                            .foregroundStyle(T3M.fg)
+                            .foregroundStyle(MStyle.fg)
                     } else if let r = record {
                         if r.unavailable == true {
                             Text("This reference is unavailable. Reconnect to the source environment and copy it again.")
-                                .font(.scaled(14)).foregroundStyle(T3M.warning)
+                                .font(.scaled(14)).foregroundStyle(MStyle.warning)
                         }
                         fields(r)
                     }
@@ -58,13 +58,13 @@ struct MobileScreensContextSheet: View {
                     }
                     if let r = record, r.kind == "review-comment", let url = r.prUrl, url.lowercased().hasPrefix("http"), let u = URL(string: url) {
                         Button {
-                            // T3 : hors connexion, « Could not open pull request » / « Try again when connected. »
+                            // Hors connexion, « Could not open pull request » / « Try again when connected. »
                             guard store.isConnected else { openFailed = true; return }
                             UIApplication.shared.open(u)
                         } label: {
-                            Text("Open pull request").foregroundStyle(T3M.fg)
+                            Text("Open pull request").foregroundStyle(MStyle.fg)
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                                .background(T3M.card, in: RoundedRectangle(cornerRadius: 12))
+                                .background(MStyle.card, in: RoundedRectangle(cornerRadius: 12))
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(.isLink)
@@ -76,7 +76,7 @@ struct MobileScreensContextSheet: View {
                 }
                 .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)
             }
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -126,7 +126,7 @@ struct MobileScreensContextSheet: View {
         case "skill":
             field("Skill", r.name)
             field("Description", r.skillDescription ?? "No description is available for this skill.")
-            // [wave19] T3 ComposerContextSheet onOpenSkill : « View instructions » quand le skill a un fichier.
+            // [wave19] « View instructions » quand le skill a un fichier.
             if let name = r.name, let path = MarkdownSkillReferences.instructionsPath(name) {
                 secondaryButton("View instructions") {
                     dismiss()
@@ -149,9 +149,9 @@ struct MobileScreensContextSheet: View {
     @ViewBuilder private func field(_ label: String, _ value: String?, code: Bool = false) -> some View {
         if let value, !value.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Text(label).font(.scaled(12)).foregroundStyle(T3M.muted)
+                Text(label).font(.scaled(12)).foregroundStyle(MStyle.muted)
                 Text(value).font(code ? .system(size: 14, design: .monospaced) : .system(size: 16))
-                    .foregroundStyle(T3M.fg).textSelection(.enabled)
+                    .foregroundStyle(MStyle.fg).textSelection(.enabled)
             }
             .accessibilityElement(children: .combine)
         }
@@ -159,9 +159,9 @@ struct MobileScreensContextSheet: View {
 
     private func secondaryButton(_ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
+            Text(label).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
                 .frame(maxWidth: .infinity).frame(height: 44)
-                .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 12))
+                .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
     }
@@ -202,16 +202,16 @@ struct MobileScreensContextAttachment: View {
             if failed {
                 Text(local == nil && record.unavailable != true ? "Attachment unavailable. Reconnect and try again."
                      : "The local file is unavailable. Attach it again.")
-                    .foregroundStyle(T3M.muted)
+                    .foregroundStyle(MStyle.muted)
             }
             Button { Task { await share() } } label: {
                 HStack(spacing: 8) {
                     if sharing { ProgressView().controlSize(.small) }
                     Text(sharing ? "Opening attachment…" : "Open or share attachment")
                 }
-                .font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
+                .font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
                 .frame(maxWidth: .infinity).frame(height: 44)
-                .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 12))
+                .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 12))
             }
             .buttonStyle(.plain)
             .disabled(sharing)
@@ -258,7 +258,7 @@ struct MobileScreensContextAttachment: View {
 /// Collage dans le composer : liens de contexte du texte collé recréés en puces.
 @MainActor
 enum MobileScreensContextPaste {
-    /// Limite T3 PROVIDER_SEND_TURN_MAX_ATTACHMENTS (pièces jointes et contextes du brouillon).
+    /// Limite PROVIDER_SEND_TURN_MAX_ATTACHMENTS (pièces jointes et contextes du brouillon).
     static let limit = 100
 
     struct Outcome {

@@ -149,7 +149,7 @@ struct MobileChatRow: View, Equatable {
                 if selecting {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 18))
-                        .foregroundStyle(selected ? T3M.primary : T3M.tertiary)
+                        .foregroundStyle(selected ? MStyle.primary : MStyle.tertiary)
                 } else {
                     MobileChatStatusGlyph(status: data.status)
                 }
@@ -160,12 +160,12 @@ struct MobileChatRow: View, Equatable {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(t.title)
                         .font(.system(size: 16))
-                        .foregroundStyle(T3M.fg)
+                        .foregroundStyle(MStyle.fg)
                         .lineLimit(selecting ? 2 : data.titleLines)
                         .threadTitleFade(t.title)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if t.pinned == true && context != .flat {
-                        Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(T3M.tertiary)
+                        Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(MStyle.tertiary)
                     }
                     if t.runState.isWorking { MobileThreadHostPressureIcon(threadId: t.id) }
                     if showsProvider { MobileInstanceLogo(instanceId: t.providerInstanceId, size: 14).opacity(0.7) }
@@ -183,8 +183,8 @@ struct MobileChatRow: View, Equatable {
     }
 
     private var statusText: (String, Color)? {
-        if data.shelf == .snoozed { return ("Snoozed \(data.timeLabel)", T3M.sky) }
-        if let e = data.error { return (e, T3M.danger) }
+        if data.shelf == .snoozed { return ("Snoozed \(data.timeLabel)", MStyle.sky) }
+        if let e = data.error { return (e, MStyle.danger) }
         guard let s = data.status else { return nil }
         switch s.label {
         case "Done": return nil // a finished turn is the quiet default: the line keeps the time
@@ -209,11 +209,11 @@ struct MobileChatRow: View, Equatable {
             }
             if data.shelf != .snoozed && data.status?.timerStartMs == nil && shows.shows("time") {
                 if statusText != nil { dot }
-                Text(data.timeLabel).foregroundStyle(T3M.muted).fixedSize()
+                Text(data.timeLabel).foregroundStyle(MStyle.muted).fixedSize()
             }
             if context == .flat, let name = data.projectName, t.projectId != Project.noProjectId {
                 dot
-                Text(name).foregroundStyle(T3M.muted).lineLimit(1)
+                Text(name).foregroundStyle(MStyle.muted).lineLimit(1)
             }
             Spacer(minLength: 0)
             if !data.issues.isEmpty { MobileThreadAIssueChip(links: data.issues, onOpen: onOpenIssues) }
@@ -225,17 +225,17 @@ struct MobileChatRow: View, Equatable {
 
     /// Separator only, drawn as a shape: a "·" text was its own accessibility element, too thin for the
     /// contrast audit to measure, and noise for VoiceOver.
-    private var dot: some View { Circle().fill(T3M.tertiary).frame(width: 3, height: 3).padding(.horizontal, 1) }
+    private var dot: some View { Circle().fill(MStyle.tertiary).frame(width: 3, height: 3).padding(.horizontal, 1) }
 
     private func pullRequestChip(_ pr: UInt64) -> some View {
         HStack(spacing: 3) {
             MobileTabGlyph.pullRequest.resizable().scaledToFit().frame(width: 11, height: 11)
             Text("\(pr)").monospacedDigit()
         }
-        .foregroundStyle(data.pullRequestState == "merged" ? T3M.indigo : data.pullRequestState == "closed" ? T3M.danger : T3M.emerald)
+        .foregroundStyle(data.pullRequestState == "merged" ? MStyle.indigo : data.pullRequestState == "closed" ? MStyle.danger : MStyle.emerald)
         .padding(.vertical, 8).padding(.horizontal, 4)
         .contentShape(Rectangle())
-        // T3 useOpenThreadPullRequests: the chip opens the PR (tap wins over the row).
+        // The chip opens the PR (tap wins over the row).
         .highPriorityGesture(TapGesture().onEnded {
             NotificationCenter.default.post(name: .mobileOpenThreadPR, object: nil,
                                             userInfo: ["number": pr, "projectId": data.thread.projectId])
@@ -255,11 +255,11 @@ struct MobileChatStatusGlyph: View {
         Group {
         switch status?.label {
         case "Working", "Goal", "Setting up":
-            ProgressView().controlSize(.mini).tint(T3M.sky)
+            ProgressView().controlSize(.mini).tint(MStyle.sky)
         case FStatus.needsYou.label, "Limited", "Failed":
-            Circle().fill(status?.color ?? T3M.warning).frame(width: 8, height: 8)
+            Circle().fill(status?.color ?? MStyle.warning).frame(width: 8, height: 8)
         case "Woke":
-            Image(systemName: "alarm").font(.system(size: 10, weight: .semibold)).foregroundStyle(T3M.sky)
+            Image(systemName: "alarm").font(.system(size: 10, weight: .semibold)).foregroundStyle(MStyle.sky)
         default:
             Color.clear.frame(width: 1, height: 1)
         }
@@ -320,7 +320,7 @@ struct MobileChatsSectionHeader: View {
             // list, 2026-12-19): "Projects 5" above five visible projects said nothing new.
             Text(title).modifier(MobileSectionTitleStyle())
             if let collapsed {
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(T3M.tertiary)
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(MStyle.tertiary)
                     .rotationEffect(.degrees(collapsed ? 0 : 90))
             }
             Spacer(minLength: 0)
@@ -348,7 +348,7 @@ struct MobileProjectGroupRow: View {
             Button { onToggle?() } label: {
                 HStack(spacing: 12) {
                     MobileScreensProjectIcon(projectId: p.id, name: p.name, size: 24)
-                    Text(name).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                    Text(name).font(.system(size: 16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
                     if let dot { Circle().fill(dot.color).frame(width: 6, height: 6) }
                     Spacer(minLength: 4)
                 }
@@ -357,13 +357,13 @@ struct MobileProjectGroupRow: View {
             }
             .buttonStyle(.plain)
             .disabled(onToggle == nil)
-            .accessibilityLabel([name, "\(section.rows.count) chats", dot?.label, T3.relative(section.lastActivityMs)].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel([name, "\(section.rows.count) chats", dot?.label, FStyle.relative(section.lastActivityMs)].compactMap { $0 }.joined(separator: ", "))
             .accessibilityValue(onToggle == nil ? "" : (collapsed ? "Collapsed" : "Expanded"))
             .accessibilityAction(named: "Show all chats") { onOpen?() }
             .accessibilityAction(named: "New chat in \(p.name)") { onNewChat() }
             .accessibilityIdentifier("fd.sidebar.project.\(p.id)") // E2E contract
             if onToggle != nil {
-                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.chevron)
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(MStyle.chevron)
                     .rotationEffect(.degrees(collapsed ? 0 : 90))
                     .frame(width: 16)
                     .accessibilityHidden(true)
@@ -389,7 +389,7 @@ struct MobileChatsListChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
             .listRowInsets(EdgeInsets())
-            .listRowBackground(T3M.screen)
+            .listRowBackground(MStyle.screen)
             .listRowSeparator(.hidden)
     }
 }
@@ -401,7 +401,7 @@ struct MobileChatsShowAllRow: View {
 
     var body: some View {
         Button(action: onPress) {
-            Text(label).font(.system(size: 14)).foregroundStyle(T3M.muted)
+            Text(label).font(.system(size: 14)).foregroundStyle(MStyle.muted)
                 .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                 .padding(.leading, indent)
                 .contentShape(Rectangle())

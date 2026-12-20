@@ -35,9 +35,9 @@ struct MobileEffortDot: View {
 
     var body: some View {
         Circle()
-            .fill(T3.hex(0x346BF1).opacity(level))
+            .fill(FStyle.hex(0x346BF1).opacity(level))
             .frame(width: size, height: size)
-            .overlay(Circle().stroke(T3M.screen, lineWidth: 1.5))
+            .overlay(Circle().stroke(MStyle.screen, lineWidth: 1.5))
             .accessibilityHidden(true)
     }
 }

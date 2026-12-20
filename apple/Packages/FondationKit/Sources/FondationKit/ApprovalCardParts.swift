@@ -46,7 +46,7 @@ struct ApprovalCardHeader: View {
                 } else {
                     Image(systemName: systemImage)
                         .font(ApprovalMetrics.symbol)
-                        .foregroundStyle(T3.fgMuted(scheme))
+                        .foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(width: ApprovalMetrics.tile, height: ApprovalMetrics.tile)
                         .background(Color.primary.opacity(scheme == .dark ? 0.08 : 0.05),
                                     in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -57,18 +57,18 @@ struct ApprovalCardHeader: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(headline)
                         .font(ApprovalMetrics.headline)
-                        .foregroundStyle(T3.fg(scheme))
+                        .foregroundStyle(FStyle.fg(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let source {
-                        Text(source).font(ApprovalMetrics.small).foregroundStyle(T3.fgMuted(scheme))
+                        Text(source).font(ApprovalMetrics.small).foregroundStyle(FStyle.fgMuted(scheme))
                             .lineLimit(1).truncationMode(.tail)
                     }
                 }
                 if let subtitle {
                     Text(subtitle)
                         .font(ApprovalMetrics.subtitle)
-                        .foregroundStyle(T3.fgMuted(scheme))
+                        .foregroundStyle(FStyle.fgMuted(scheme))
                         .lineLimit(6)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -133,7 +133,7 @@ struct ApprovalCommandBox: View {
                 }
                 .buttonStyle(.plain)
                 .font(ApprovalMetrics.small.weight(.medium))
-                .foregroundStyle(T3.fgMuted(scheme))
+                .foregroundStyle(FStyle.fgMuted(scheme))
                 #if os(iOS)
                 // 44 pt target around a quiet line.
                 .frame(minHeight: 44)
@@ -159,7 +159,7 @@ struct ApprovalCommandBox: View {
             // font's own design: say monospaced here too.
             .fontDesign(.monospaced)
             .lineSpacing(2)
-            .foregroundStyle(T3.fg(scheme))
+            .foregroundStyle(FStyle.fg(scheme))
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -183,14 +183,14 @@ struct ApprovalCardSurface: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var fill: Color {
-        if FondationThemeStore.shared.palette(scheme) != nil { return T3.cardBg(scheme) }
-        return scheme == .dark ? T3.hex(0x1C1C1E) : T3.hex(0xFFFFFF)
+        if FondationThemeStore.shared.palette(scheme) != nil { return FStyle.cardBg(scheme) }
+        return scheme == .dark ? FStyle.hex(0x1C1C1E) : FStyle.hex(0xFFFFFF)
     }
 
     private var stroke: Color {
         if contrast == .increased { return Color.primary.opacity(0.45) }
-        if FondationThemeStore.shared.palette(scheme) != nil { return T3.cardBorder(scheme) }
-        return scheme == .dark ? Color.white.opacity(0.08) : T3.border(scheme)
+        if FondationThemeStore.shared.palette(scheme) != nil { return FStyle.cardBorder(scheme) }
+        return scheme == .dark ? Color.white.opacity(0.08) : FStyle.border(scheme)
     }
 
     func body(content: Content) -> some View {

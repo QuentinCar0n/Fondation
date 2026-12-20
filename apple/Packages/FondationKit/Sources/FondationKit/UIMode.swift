@@ -3,7 +3,7 @@ import SwiftUI
 // Simple or advanced interface, the same on the Mac and on iOS.
 //
 // Simple (the default) keeps the screens short and easy to read. Advanced turns on every
-// T3-parity setting and control, exactly as before simple mode existed. The choice lives in
+// Parity setting and control, exactly as before simple mode existed. The choice lives in
 // About ("Show advanced settings") and is stored under one defaults key on both platforms.
 //
 // Use:
@@ -27,7 +27,7 @@ public enum UIMode: String, CaseIterable, Sendable {
 
     /// Title and detail of the About toggle, the same on both apps.
     public static let toggleTitle = "Show advanced settings"
-    public static let toggleDetail = "Every setting and control, as in T3 Code. Off keeps Fondation simple."
+    public static let toggleDetail = "Every setting and control. Off keeps Fondation simple."
 }
 
 /// Reads and changes the mode in a view; every view using it updates when it changes.
@@ -60,7 +60,7 @@ private struct UIModeGate: ViewModifier {
 }
 
 public extension View {
-    /// Hidden in simple mode: the control belongs to the full T3-parity interface.
+    /// Hidden in simple mode: the control belongs to the full interface.
     func advancedOnly() -> some View { modifier(UIModeGate(shownIn: .advanced)) }
 
     /// Shown only in simple mode (a short replacement for an advanced control).

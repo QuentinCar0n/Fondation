@@ -3,24 +3,24 @@ import SwiftUI
 import UIKit
 
 // Vague 4E de parité iOS (docs-spec/parity/ios.tsv) : écrans et retours visuels qui manquaient.
-// - Browser : écran « Browser » sans environnement (T3 BrowserUnavailableScreen), alerte « Downloaded <nom> »
+// - Browser : écran « Browser » sans environnement, alerte « Downloaded <nom> »
 //   avec « Not now » / « Save or share » quand la page du navigateur télécharge un fichier
-//   (T3 PreviewStreamWebView offerDownload).
+//.
 
 // MARK: - Browser
 
-/// T3 BrowserUnavailableScreen : en-tête « Browser » et bouton de fermeture, rien d'autre.
+/// En-tête « Browser » et bouton de fermeture, rien d'autre.
 struct W4BrowserUnavailable: View {
     let onClose: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Browser").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text("Browser").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(action: onClose) {
-                    Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
+                    Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
@@ -30,11 +30,11 @@ struct W4BrowserUnavailable: View {
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
     }
 }
 
-/// T3 offerDownload : le fichier téléchargé par la page est proposé au partage.
+/// Le fichier téléchargé par la page est proposé au partage.
 struct W4BrowserDownloadOffer: ViewModifier {
     let remote: PreviewStreamRemote
     @State private var offered: W4Download?
@@ -84,7 +84,7 @@ struct W4BrowserDownloadOffer: ViewModifier {
 
 // MARK: - Timeline
 
-/// T3 EnrichedMarkdownText onCopyThought : appui long sur une réflexion de l'agent, « Copy thought ».
+/// Appui long sur une réflexion de l'agent, « Copy thought ».
 struct W4CopyThought: ViewModifier {
     let item: TurnItem
 
@@ -103,7 +103,7 @@ struct W4CopyThought: ViewModifier {
 
 // MARK: - Issues
 
-/// T3 IssueRouteScreen link.closesIssue : la PR liée ferme l'issue (Closes / Fixes / Resolves #N).
+/// IssueRouteScreen link.closesIssue : la PR liée ferme l'issue (Closes / Fixes / Resolves #N).
 enum W4IssueLinks {
     static let closesWord = "closes"
 
@@ -115,7 +115,7 @@ enum W4IssueLinks {
 
 // MARK: - Files
 
-/// Images d'un fichier Markdown (`![texte](chemin)`), montrées comme liens vers le fichier (T3 FileMarkdownPreview).
+/// Images d'un fichier Markdown (`![texte](chemin)`), montrées comme liens vers le fichier.
 enum W4MarkdownImages {
     struct Link: Hashable { let name: String; let href: String }
     private static let pattern = #"!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)"#
@@ -157,12 +157,12 @@ struct W4MarkdownImageActions: ViewModifier {
     }
 }
 
-/// T3 WorkspaceFilePreviewError / FilePreviewSession : textes de l'aperçu d'un fichier indisponible.
+/// WorkspaceFilePreviewError / FilePreviewSession : textes de l'aperçu d'un fichier indisponible.
 enum W4FilePreview {
     /// Nom de repli d'un environnement sans nom connu.
     static let fallbackEnvironment = "Environment"
 
-    /// T3 assetNotFound : le chemin vérifié par le serveur, sinon le message de reconnexion.
+    /// Le chemin vérifié par le serveur, sinon le message de reconnexion.
     static func notFound(path: String?) -> String {
         guard let path, !path.isEmpty else { return "Reconnect to this environment and try again. The file may have been moved or deleted." }
         return "The file was not found at \(path)."
@@ -172,7 +172,7 @@ enum W4FilePreview {
 // MARK: - Pull requests
 
 enum W4PullRequests {
-    /// T3 changeRequestTermKind « other » : les fournisseurs de Fondation parlent de pull request.
+    /// changeRequestTermKind « other » : les fournisseurs de Fondation parlent de pull request.
     static let term = "pull request"
     /// Réponse d'un fournisseur sans la fonction demandée (501 ou message « not supported »).
     static func isUnsupported(_ message: String) -> Bool {
@@ -183,7 +183,7 @@ enum W4PullRequests {
 
 // MARK: - Pull request du fil
 
-/// T3 ThreadPrBadge (thread-pr-presentation resolveThreadPrBadgeAction) : une PR liée s'ouvre (« Open <PR> »),
+/// ThreadPrBadge (thread-pr-presentation resolveThreadPrBadgeAction) : une PR liée s'ouvre (« Open <PR> »),
 /// plusieurs se listent (« Show <PRs> »).
 struct W4ThreadPRBadge: View {
     let store: FondationStoreViewModel
@@ -208,12 +208,12 @@ struct W4ThreadPRBadge: View {
                     }
                 } label: {
                     HStack(spacing: 5) {
-                        T3Icon(name: .pullRequests, size: 13, color: first.isOpen ? T3M.emerald : T3M.muted, strokeScale: 0.9)
+                        FIcon(name: .pullRequests, size: 13, color: first.isOpen ? MStyle.emerald : MStyle.muted, strokeScale: 0.9)
                         Text(single ? "#\(first.number)" : "\(m.lines.count) PRs").font(.scaled(12, weight: .medium))
-                            .foregroundStyle(T3M.fg).monospacedDigit()
+                            .foregroundStyle(MStyle.fg).monospacedDigit()
                     }
                     .padding(.horizontal, 10).frame(height: 26)
-                    .background(T3M.groupedCard, in: Capsule())
+                    .background(MStyle.groupedCard, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(single ? "Open \(label)" : "Show \(label)")
@@ -224,7 +224,7 @@ struct W4ThreadPRBadge: View {
 
 // MARK: - Liste des fils
 
-/// T3 ThreadListShowMore : « Show N more », lu « Show N more settled threads » par VoiceOver.
+/// « Show N more », lu « Show N more settled threads » par VoiceOver.
 struct W4SettledShowMore: View {
     static let initial = 10
     static let page = 25
@@ -239,21 +239,21 @@ struct W4SettledShowMore: View {
     var body: some View {
         Button(action: onPress) {
             HStack(spacing: 10) {
-                Image(systemName: "chevron.down").font(.scaled(14)).foregroundStyle(T3M.muted)
-                Text("Show \(min(hidden, Self.page)) more").font(.scaled(15)).foregroundStyle(T3M.muted)
+                Image(systemName: "chevron.down").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Text("Show \(min(hidden, Self.page)) more").font(.scaled(15)).foregroundStyle(MStyle.muted)
                 Spacer()
             }
             .padding(.horizontal, 20).frame(minHeight: 36).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowInsets(EdgeInsets()).listRowBackground(T3M.screen).listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets()).listRowBackground(MStyle.screen).listRowSeparator(.hidden)
         .accessibilityLabel(Self.accessibilityText(hidden))
     }
 }
 
 // MARK: - Composer
 
-/// T3 ThreadComposer showResumeAction : bouton lecture « Resume thread » quand la file attend sans tour actif.
+/// Bouton lecture « Resume thread » quand la file attend sans tour actif.
 struct W4ResumeThreadButton: View {
     let store: FondationStoreViewModel
     let threadId: String
@@ -271,11 +271,11 @@ struct W4ResumeThreadButton: View {
             }
         } label: {
             Group {
-                if resuming { ProgressView().controlSize(.small).tint(T3M.onPrimary) }
-                else { Image(systemName: "play.fill").font(.scaled(14, weight: .bold)).foregroundStyle(T3M.onPrimary) }
+                if resuming { ProgressView().controlSize(.small).tint(MStyle.onPrimary) }
+                else { Image(systemName: "play.fill").font(.scaled(14, weight: .bold)).foregroundStyle(MStyle.onPrimary) }
             }
             .frame(width: 36, height: 36)
-            .background(T3M.primary, in: Circle())
+            .background(MStyle.primary, in: Circle())
         }
         .buttonStyle(.plain)
         .disabled(resuming)
@@ -288,7 +288,7 @@ struct W4ResumeThreadButton: View {
 
 // MARK: - Environnements
 
-/// T3 EnvironmentMachineSymbol : type de machine déduit du descripteur de fondationd (système, nom d'hôte, veille).
+/// Type de machine déduit du descripteur de fondationd (système, nom d'hôte, veille).
 enum W4MachineKind {
     case server, cloud, linux, desktop, laptop, macMini, macStudio
 
@@ -339,7 +339,7 @@ enum W4Routes {
 }
 
 enum W4Connect {
-    /// Nom du service de compte (T3 « T3 Connect »).
+    /// Nom du service de compte.
     static let product = "Fondation Connect"
 }
 
@@ -371,7 +371,7 @@ extension Notification.Name {
     static let w4PromptLinkApply = Notification.Name("fondation.mobile.promptLink.apply")
 }
 
-/// T3 features/prompt-links : `fondation://new?prompt=<texte>&repo=<owner/name>&pr=<n>` ouvre un brouillon
+/// Features/prompt-links : `fondation://new?prompt=<texte>&repo=<owner/name>&pr=<n>` ouvre un brouillon
 /// prérempli, jamais envoyé seul. Dépôt absent : « You don't have <dépôt> » (Cancel, Use without project, Clone).
 @MainActor
 enum W4PromptLinks {
@@ -447,7 +447,7 @@ enum W4PromptLinks {
     }
 }
 
-/// T3 projectThreadStartTurn : titre du nouveau fil, « N attachments » quand le message n'a pas de texte.
+/// Titre du nouveau fil, « N attachments » quand le message n'a pas de texte.
 enum W4ThreadTitle {
     static func title(text: String, attachments: Int) -> String {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -75,7 +75,7 @@ struct MobilePermissionNote: View {
             } label: {
                 Image(systemName: display.systemImage)
                     .font(.scaled(13, weight: .semibold))
-                    .foregroundStyle(T3M.warning)
+                    .foregroundStyle(MStyle.warning)
                     .frame(width: 28, height: 44)
                     .contentShape(Rectangle())
             }
@@ -92,8 +92,8 @@ struct MobilePermissionNote: View {
                     Image(systemName: display.systemImage).font(.scaled(12, weight: .medium))
                     Text(display.chipTitle).font(.scaled(13, weight: .medium)).lineLimit(1)
                 }
-                // T3M.warning: darker amber in light mode (FTone.warning failed the contrast audit, E2E G3).
-                .foregroundStyle(T3M.warning)
+                // MStyle.warning: darker amber in light mode (FTone.warning failed the contrast audit, E2E G3).
+                .foregroundStyle(MStyle.warning)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 28)
                 .contentShape(Rectangle())

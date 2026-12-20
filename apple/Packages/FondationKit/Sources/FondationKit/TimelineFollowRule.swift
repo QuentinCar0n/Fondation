@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// When a chat timeline follows its end, like T3: it sticks to the end while a reply streams when the
+/// When a chat timeline follows its end: it sticks to the end while a reply streams when the
 /// reader is at the end (or just sent a message), lets go as soon as the reader scrolls up, and shows
 /// "Scroll to end" only then. Used by the Mac SwiftUI timeline (TimelinePerf.swift, `TimelineFollow`).
 public enum TimelineFollowRule {

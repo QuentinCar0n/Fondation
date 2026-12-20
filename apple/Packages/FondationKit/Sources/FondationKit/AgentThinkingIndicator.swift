@@ -35,13 +35,13 @@ public enum WorkingIndicatorStyle: String, CaseIterable, Sendable, Identifiable,
     /// Styles concrets (sans Auto), pour les aperçus.
     public static let concrete: [WorkingIndicatorStyle] = [.claude, .codex, .conductor, .minimal]
 
-    /// Style effectif. Auto : thème Claude ou Codex d'abord, puis fournisseur du fil, sinon Minimal (T3).
+    /// Style effectif. Auto : thème Claude ou Codex d'abord, puis fournisseur du fil, sinon Minimal.
     public func resolved(theme: FondationThemeID, providerInstanceId: String) -> WorkingIndicatorStyle {
         guard self == .auto else { return self }
         switch theme {
         case .claude: return .claude
         case .codex: return .codex
-        case .t3:
+        case .fondation:
             let id = providerInstanceId.lowercased()
             if id.contains("codex") || id.contains("openai") { return .codex }
             if id.contains("claude") || id.contains("anthropic") { return .claude }
@@ -95,7 +95,7 @@ public struct AgentThinkingIndicator: View {
 
     static func hash(_ s: String) -> Int { s.unicodeScalars.reduce(0) { $0 &+ Int($1.value) } }
 
-    /// T3 threadFeed.ts : isWorking, pas de compactage en cours, dernière ligne pas une réponse en cours d'écriture.
+    /// threadFeed.ts : isWorking, pas de compactage en cours, dernière ligne pas une réponse en cours d'écriture.
     public static func shows(_ page: TimelinePage) -> Bool {
         let rs = page.thread.runState
         guard rs.isWorking, rs.kind != "compacting" else { return false }
@@ -110,7 +110,7 @@ public struct AgentThinkingIndicator: View {
     }
 
     public var body: some View {
-        let style = explicitStyle.map { $0.resolved(theme: T3.theme, providerInstanceId: providerInstanceId) }
+        let style = explicitStyle.map { $0.resolved(theme: FStyle.theme, providerInstanceId: providerInstanceId) }
             ?? Self.style(providerInstanceId: providerInstanceId)
         Group {
             if reduceMotion {

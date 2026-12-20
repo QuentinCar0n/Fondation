@@ -1,6 +1,6 @@
 import Foundation
 
-// "Load skipped turns" (T3 `onLoadGap`) : une fenêtre chargée autour d'un message lointain laisse un trou
+// "Load skipped turns" : une fenêtre chargée autour d'un message lointain laisse un trou
 // entre elle et la page récente. La ligne pointillée charge ce trou par pages de 200.
 
 @MainActor
@@ -62,7 +62,7 @@ public extension FondationStoreViewModel {
 
 @MainActor
 public extension FondationStoreViewModel {
-    /// "Work locally" (carte T3 "Worktree setup") : le thread quitte son worktree pour le checkout du projet.
+    /// "Work locally" (carte "Worktree setup") : le thread quitte son worktree pour le checkout du projet.
     func workLocally(threadId: String) async {
         var req = URLRequest(url: baseURL.appendingPathComponent("api/threads/\(threadId)/work-locally"))
         req.httpMethod = "POST"

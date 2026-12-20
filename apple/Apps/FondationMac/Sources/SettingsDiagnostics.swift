@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-/// Diagnostics de T3 (settings/diagnostics) : « Live Processes » (arbre des descendants du serveur, Kill → SIGINT / SIGKILL)
+/// Diagnostics (settings/diagnostics) : « Live Processes » (arbre des descendants du serveur, Kill → SIGINT / SIGKILL)
 /// et « Resource History » (période, Refresh, CPU et mémoire échantillonnés par le serveur).
 struct DiagnosticsPanels: View {
     @Environment(\.colorScheme) private var scheme
@@ -88,11 +88,11 @@ struct LiveProcessesPanel: View {
                 }
                 .frame(maxHeight: 320)
             }
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171)) }
+            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)) }
         }
         .task { await load() }
         .confirmationDialog("Kill \(killing.map { Self.name($0.command) } ?? "")?", isPresented: Binding(get: { killing != nil }, set: { if !$0 { killing = nil } }), titleVisibility: .visible) {
-            // Agit sur la machine : signal envoyé au processus. SIGKILL demande une seconde confirmation (T3).
+            // Agit sur la machine : signal envoyé au processus. SIGKILL demande une seconde confirmation.
             Button("SIGINT") { send("SIGINT") }
             Button("SIGKILL", role: .destructive) { confirmKill = killing; killing = nil }
         } message: { Text("PID \(killing?.pid ?? 0) · \(killing?.command ?? "")") }
@@ -157,7 +157,7 @@ struct LiveProcessesPanel: View {
         killing = nil
         Task {
             if let e = await store.diagnosticsSignal(pid: p.pid, signal: sig) {
-                // T3 : 404 = le processus n'est plus un enfant du serveur.
+                // 404 = le processus n'est plus un enfant du serveur.
                 error = e.contains("already have exited") ? "Process already exited. \(e)" : (e.isEmpty ? "Failed to send \(sig)." : "Could not send \(sig). \(e)")
             } else {
                 error = nil
@@ -256,13 +256,13 @@ struct ResourceHistoryPanel: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// T3 : temps CPU actif approché sur la fenêtre (somme de CPU % × intervalle).
+    /// Temps CPU actif approché sur la fenêtre (somme de CPU % × intervalle).
     private func cpuTime(_ h: DiagResourceHistory) -> String {
         let secs = h.samples.map(\.cpu).reduce(0, +) / 100 * Double(max(h.intervalSecs, 1))
         return secs < 60 ? String(format: "%.1f s", secs) : String(format: "%.1f min", secs / 60)
     }
 
-    /// T3 ProcessResourceHistoryChart : barres moyenne / pic par tranche (30 s à 5 min selon la fenêtre).
+    /// Barres moyenne / pic par tranche (30 s à 5 min selon la fenêtre).
     private func buckets(_ h: DiagResourceHistory) -> some View {
         let window = Int(period) ?? 900
         let bucketMs: Int64 = window <= 300 ? 30_000 : window <= 900 ? 60_000 : 300_000

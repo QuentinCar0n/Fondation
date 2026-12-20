@@ -2,7 +2,7 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-/// T3 settings/diagnostics « Trace Diagnostics » : lit les spans que le daemon écrit dans
+/// Settings/diagnostics « Trace Diagnostics » : lit les spans que le daemon écrit dans
 /// logs/server.trace.ndjson (`/api/diagnostics/traces`). Failures, slow spans, span logs
 /// (Show full message), top span names, Copy trace ID, Open logs folder, Refresh.
 struct TraceDiagnosticsPanel: View {
@@ -25,7 +25,7 @@ struct TraceDiagnosticsPanel: View {
                 SSmallButton("Refresh", icon: "refresh-cw") { Task { await load() } }
                     .accessibilityLabel("Refresh trace diagnostics")
             }
-            if let openError { Text(openError).font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171)) }
+            if let openError { Text(openError).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)) }
             if let d = diag {
                 if let e = d.error {
                     Text(e.message).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
@@ -33,7 +33,7 @@ struct TraceDiagnosticsPanel: View {
                     stats(d)
                     if d.parseErrorCount > 0 {
                         Text("Some trace files could not be read, so diagnostics may be incomplete. ")
-                            .font(SFont.ui(12)).foregroundStyle(T3.hex(0xF59E0B))
+                            .font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF59E0B))
                     }
                     table("Latest Failures", empty: "No failed spans found.", headers: ["Span", "Cause", "Duration", "Ended", "Trace"],
                           rows: d.latestFailures.map { f in (f.id, [f.name, f.cause, ms(f.durationMs ?? 0), time(f.endedAt)], f.traceId) })
@@ -142,7 +142,7 @@ struct TraceDiagnosticsPanel: View {
                     let open = expanded.contains(l.id)
                     HStack(alignment: .top, spacing: 8) {
                         Text(l.level).font(.system(size: 11, weight: .medium, design: .monospaced))
-                            .foregroundStyle(l.level == "ERROR" ? T3.hex(0xF87171) : T3.hex(0xF59E0B))
+                            .foregroundStyle(l.level == "ERROR" ? FStyle.hex(0xF87171) : FStyle.hex(0xF59E0B))
                             .frame(width: 50, alignment: .leading)
                         Text(l.spanName).font(.system(size: 12, design: .monospaced)).lineLimit(1).frame(width: 170, alignment: .leading)
                         Text(l.message).font(SFont.ui(12)).lineLimit(open ? nil : 1).truncationMode(.tail)
@@ -196,7 +196,7 @@ private extension ISO8601DateFormatter {
     }()
 }
 
-/// T3 « OpenTelemetry export » : Traces / Metrics / Logs endpoint, Test, Discard, Save.
+/// « OpenTelemetry export » : Traces / Metrics / Logs endpoint, Test, Discard, Save.
 struct OpenTelemetryExportPanel: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
@@ -218,7 +218,7 @@ struct OpenTelemetryExportPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(signals, id: \.key) { s in row(s) }
             if let message {
-                Text(message).font(SFont.ui(12)).foregroundStyle(failed ? T3.hex(0xF87171) : SettingsColors.muted(scheme))
+                Text(message).font(SFont.ui(12)).foregroundStyle(failed ? FStyle.hex(0xF87171) : SettingsColors.muted(scheme))
             }
             HStack {
                 Spacer()

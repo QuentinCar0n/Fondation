@@ -2,12 +2,12 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// ── Onglet Code d'une PR, parité T3 PullRequestCodeTab ──
+// ── Onglet Code d'une PR, PullRequestCodeTab ──
 // Case Viewed par fichier (Changed si le fichier a bougé depuis), portée du diff (All commits / un commit),
 // menu Diff options (Hide whitespace changes, Wrap lines, Hide test files, Show file tree,
 // Expand all files / Collapse all files) et disposition Stacked / Split.
 
-/// Réglages persistés comme ceux de T3 (diffLayout, wordWrap, diffIgnoreWhitespace).
+/// Réglages persistés (diffLayout, wordWrap, diffIgnoreWhitespace).
 enum PrCodePrefs {
     static let layout = "activity.pr.code.layout"          // "stacked" | "split"
     static let wrap = "activity.pr.code.wrap"
@@ -37,7 +37,7 @@ func prIsTestFile(_ path: String) -> Bool {
         || name.hasSuffix("tests.swift") || name.hasSuffix("test.swift") || name.hasPrefix("test_")
 }
 
-/// T3 "Viewed" : cases cochées gardées par cet environnement (l'hôte n'en garde pas de trace partagée).
+/// "Viewed" : cases cochées gardées par cet environnement (l'hôte n'en garde pas de trace partagée).
 /// Une case devient "Changed" quand le fichier a été poussé depuis (son empreinte +/- a changé).
 @MainActor
 @Observable
@@ -160,16 +160,16 @@ struct PrCodeToolbar: View {
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(T3.pill(scheme), in: RoundedRectangle(cornerRadius: 6))
+                .background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 6))
                 .accessibilityLabel("Diff scope: \(scopeTitle)")
             }
-            // T3 « viewed in {app} » quand l'hôte ne garde pas les coches ; ici elles restent sur ce Mac.
-            Text("\(viewed)/\(total) viewed in Fondation").font(T3.small).foregroundStyle(T3.textDim(scheme))
+            // « viewed in {app} » quand l'hôte ne garde pas les coches ; ici elles restent sur ce Mac.
+            Text("\(viewed)/\(total) viewed in Fondation").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                 .help("GitHub's own record of viewed files is not read here, so these ticks are kept by Fondation on this Mac. The host's own web UI will not show them.")
                 .help("These ticks are kept here, not on the host")
             if hiddenTests > 0 {
                 Text(hiddenTests == 1 ? "1 test file hidden" : "\(hiddenTests) test files hidden")
-                    .font(T3.small).foregroundStyle(T3.textDim(scheme))
+                    .font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
             }
             Spacer()
             Picker("Diff layout", selection: $layout) {
@@ -238,7 +238,7 @@ func prSplitRows(_ lines: [DiffLine]) -> [PrSplitRow] {
     return rows
 }
 
-// ── Commentaires : identifiants, auteur courant, état masqué (filtre T3 "Resolved or dismissed", "Edit comment") ──
+// ── Commentaires : identifiants, auteur courant, état masqué (filtre "Resolved or dismissed", "Edit comment") ──
 
 struct PrCommentMetaItem: Decodable, Equatable {
     let url: String
@@ -314,7 +314,7 @@ struct PrCommentActions: View {
                     .buttonStyle(.plain).help("Fix in a thread").accessibilityLabel("Fix in a thread")
             }
         }
-        .foregroundStyle(T3.fgMuted(scheme))
+        .foregroundStyle(FStyle.fgMuted(scheme))
     }
 }
 
@@ -330,7 +330,7 @@ struct PrCommentEditor: View {
             TextEditor(text: $text)
                 .font(.system(size: 12.5)).frame(minHeight: 60, maxHeight: 160)
                 .scrollContentBackground(.hidden).padding(6)
-                .background(T3.pill(scheme), in: RoundedRectangle(cornerRadius: 6))
+                .background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 6))
                 .accessibilityLabel("Edit comment")
             HStack(spacing: 6) {
                 Button("Cancel", action: onCancel)
@@ -349,7 +349,7 @@ func prAddCommentToChat(number: UInt64, author: String, body: String) {
     NotificationCenter.default.post(name: .fondationAddToChat, object: "PR #\(number), \(author):\n\(quoted)")
 }
 
-/// Réactions T3 (`vc` : thumbs-up, thumbs-down, laugh, hooray, confused, heart, rocket, eyes).
+/// Réactions (`vc` : thumbs-up, thumbs-down, laugh, hooray, confused, heart, rocket, eyes).
 let prReactions: [(id: String, emoji: String)] = [("thumbs-up", "👍"), ("thumbs-down", "👎"), ("laugh", "😄"), ("hooray", "🎉"),
                                                  ("confused", "😕"), ("heart", "❤️"), ("rocket", "🚀"), ("eyes", "👀")]
 

@@ -1,12 +1,12 @@
 import Foundation
 
-/// T3 AddProjectToMachineDialog : source d'un clone vers une autre machine (remote, fichiers ignorés).
+/// Source d'un clone vers une autre machine (remote, fichiers ignorés).
 public struct CloneSource: Codable, Sendable, Equatable {
     public struct File: Codable, Sendable, Equatable, Hashable, Identifiable {
         public var id: String { path }
         public let path: String
         public let size: UInt64
-        /// T3 : au-delà de 1 Mo, la ligne est marquée "Over 1 MB" et ne se coche pas.
+        /// Au-delà de 1 Mo, la ligne est marquée "Over 1 MB" et ne se coche pas.
         public var overLimit: Bool { size > 1024 * 1024 }
         public init(path: String, size: UInt64) { self.path = path; self.size = size }
     }
@@ -76,7 +76,7 @@ public enum CloneToMachineAPI {
     }
 }
 
-// MARK: - Repositories in the new worktree (T3, projet multi-dépôts)
+// MARK: - Repositories in the new worktree
 
 public struct ProjectRepository: Codable, Sendable, Equatable, Hashable, Identifiable {
     public var id: String { repositoryPath }
@@ -89,7 +89,7 @@ public struct ProjectRepository: Codable, Sendable, Equatable, Hashable, Identif
     enum CodingKeys: String, CodingKey { case name, relativePath = "relative_path", repositoryPath = "repository_path" }
 }
 
-/// Sélection T3 (`RNt`) : sans choix enregistré, tout est coché jusqu'à 8 dépôts ; au-delà, l'utilisateur
+/// Sélection (`RNt`) : sans choix enregistré, tout est coché jusqu'à 8 dépôts ; au-delà, l'utilisateur
 /// doit choisir ("Choose repositories", en orange). Libellés : "No repositories", "All repositories",
 /// "1 repository", "N repositories".
 public enum RepositorySelection {

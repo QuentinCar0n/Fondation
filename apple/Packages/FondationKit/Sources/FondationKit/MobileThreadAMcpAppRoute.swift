@@ -1,4 +1,4 @@
-// [ios-threads A] T3 apps/mobile McpAppFullscreenScreen.tsx : route plein écran d'une app MCP
+// [ios-threads A] Apps/mobile McpAppFullscreenScreen.tsx : route plein écran d'une app MCP
 // (environmentId, threadId, itemId). Sans l'un des trois paramètres, barre "App" avec fermeture
 // "Exit full screen" et "This app cannot be shown." ; sinon l'app est résolue depuis l'appel d'outil
 // enregistré du fil (un lien ne peut pas fournir une app que l'appel n'a pas produite).
@@ -53,7 +53,7 @@ public struct MobileThreadAMcpAppRouteScreen: View {
             } else {
                 Text("This app cannot be shown.")
                     .font(.system(size: 14))
-                    .foregroundStyle(MT3.secondaryFg(scheme))
+                    .foregroundStyle(MThread.secondaryFg(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(24)
                 Spacer()

@@ -2,9 +2,9 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// ── Raccourcis globaux T3 : routeur clavier qui lit les raccourcis effectifs (Settings › Keybindings) ──
+// ── Raccourcis globaux : routeur clavier qui lit les raccourcis effectifs (Settings › Keybindings) ──
 
-/// Contexte des clauses `when` de T3 (`!terminalFocus && rightPanelOpen`, etc.).
+/// Contexte des clauses `when` (`!terminalFocus && rightPanelOpen`, etc.).
 struct ShellKeyContext {
     var flags: [String: Bool]
     func value(_ k: String) -> Bool {
@@ -17,7 +17,7 @@ struct ShellKeyContext {
     }
 }
 
-/// Évalue une clause `when` T3 : identifiants, `!`, `&&`, `||`, parenthèses. Vide = toujours.
+/// Évalue une clause `when` : identifiants, `!`, `&&`, `||`, parenthèses. Vide = toujours.
 enum WhenClause {
     static func eval(_ src: String, _ ctx: ShellKeyContext) -> Bool {
         let tokens = tokenize(src)
@@ -118,7 +118,7 @@ final class ShellKeyRouter {
         return (mods + keys).joined(separator: "+")
     }
 
-    /// Commande T3 liée à l'évènement, en tenant compte des clauses `when` (la dernière liaison gagne, comme T3).
+    /// Commande liée à l'évènement, en tenant compte des clauses `when` (la dernière liaison gagne).
     func command(for e: NSEvent) -> String? {
         guard let sp = Self.spec(e).map(Self.normalize) else { return nil }
         let ctx = context()
@@ -152,7 +152,7 @@ final class ShellKeyRouter {
         return parts.joined(separator: "+")
     }
 
-    /// Toast T3 "Invalid keybindings configuration" si le JSON enregistré est illisible.
+    /// Toast "Invalid keybindings configuration" si le JSON enregistré est illisible.
     func checkConfiguration() {
         // FONDATION_KEYBINDINGS_INVALID=1 : simule un fichier illisible (preuve du toast sans toucher aux réglages partagés).
         let simulated = ProcessInfo.processInfo.environment["FONDATION_KEYBINDINGS_INVALID"] == "1"
@@ -171,7 +171,7 @@ final class ShellKeyRouter {
     }
 }
 
-/// Menus de l'app (barre de menus macOS), libellés T3. Les raccourcis T3 passent par `ShellKeyRouter`
+/// Menus de l'app (barre de menus macOS), libellés. Les raccourcis passent par `ShellKeyRouter`
 /// (ils suivent Settings › Keybindings) ; seuls ⌘, et ⌘Q restent des équivalents de menu natifs.
 /// [menus] Design review NAV-3: "Chat" as the UI says, Find in Edit, Health in Go, Model and
 /// Autonomy in Chat, Welcome and Keyboard Shortcuts in Help. The Bots menu is `BotsCommands`.
@@ -197,7 +197,7 @@ struct FondationCommands: Commands {
             Button("Settings…") { post("settings") }.keyboardShortcut(",", modifiers: .command)
         }
         CommandGroup(replacing: .appTermination) {
-            // T3 : maintenir ⌘Q ou appuyer deux fois pour quitter.
+            // Maintenir ⌘Q ou appuyer deux fois pour quitter.
             Button("Quit Fondation") { QuitGuard.shared.request() }.keyboardShortcut("q", modifiers: .command)
         }
         CommandGroup(after: .textEditing) {

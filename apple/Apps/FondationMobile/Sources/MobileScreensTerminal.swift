@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// [ios-screens] Écran ThreadTerminal de T3 (features/terminal/ThreadTerminalRouteScreen.tsx) :
+// [ios-screens] Écran ThreadTerminal (features/terminal/ThreadTerminalRouteScreen.tsx) :
 // barre "Terminal" + sous-titre, menu "Terminal options" (Text size A- / A+, sessions, Open new terminal,
 // Close terminal), surface du terminal plein écran, barre d'accessoires du clavier (cmd/ctrl, flèches, esc,
 // tab, clear, ~ | / -, Paste, Dismiss keyboard), "Attach visible output" et feuille "Terminal output"
@@ -39,13 +39,13 @@ struct MobileScreensTerminalScreen: View {
     @State private var surfaceSize: CGSize = .zero
     @State private var copiedScreen = false
     @Environment(\.scenePhase) private var scenePhase
-    /// T3 ThreadTerminalRouteScreen : droits terminal de la connexion (terminal:read, terminal:operate).
+    /// Droits terminal de la connexion (terminal:read, terminal:operate).
     @State private var access: MobileTerminalAccess = .checking
-    /// État de chaque terminal (T3 terminalMenu.ts), relu toutes les 2 s tant que l'écran est visible.
+    /// État de chaque terminal, relu toutes les 2 s tant que l'écran est visible.
     @State private var statuses: [String: TerminalSessionStatus] = [:]
     @State private var sessionsError: String?
     @State private var sessionsPending = true
-    /// Ligne saisie dans la surface texte de repli (T3 FallbackTerminalSurface).
+    /// Ligne saisie dans la surface texte de repli.
     @State private var fallbackLine = ""
 
     private var thread: ThreadSummary? {
@@ -71,13 +71,13 @@ struct MobileScreensTerminalScreen: View {
             .navigationTitle("Terminal")
             .navigationBarTitleDisplayMode(.inline)
             // System back button (Liquid Glass, interactive swipe back).
-            .toolbarBackground(T3M.screen, for: .navigationBar)
+            .toolbarBackground(MStyle.screen, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
-                        Text("Terminal").font(.scaled(16, weight: .bold)).foregroundStyle(T3M.fg)
+                        Text("Terminal").font(.scaled(16, weight: .bold)).foregroundStyle(MStyle.fg)
                         if !subtitle.isEmpty {
-                            Text(subtitle).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
+                            Text(subtitle).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
                         }
                     }
                     .accessibilityElement(children: .combine)
@@ -99,7 +99,7 @@ struct MobileScreensTerminalScreen: View {
             .sheet(item: Binding(get: { captured.map { MobileCapturedOutput(text: $0) } }, set: { captured = $0?.text })) { c in
                 MobileTerminalContextSheet(text: c.text, terminalLabel: label(for: terminalId ?? "")) { snippet, a, b, body in
                     captured = nil
-                    // [ios-screens] élément de contexte "terminal" (T3 ComposerContextRecord), même texte pour le fournisseur.
+                    // [ios-screens] élément de contexte "terminal", même texte pour le fournisseur.
                     var r = ComposerContextRecord(kind: "terminal")
                     r.terminalLabel = label(for: terminalId ?? ""); r.lineStart = a; r.lineEnd = b; r.text = body; r.prompt = snippet
                     NotificationCenter.default.post(name: .fondationAddComposerContext, object: r)
@@ -134,7 +134,7 @@ struct MobileScreensTerminalScreen: View {
     @ViewBuilder
     private var content: some View {
         if MobileConnectionPhase.of(store) != .connected {
-            // T3 ThreadTerminalRouteScreen : EnvironmentConnectionNotice si l'environnement n'est pas prêt.
+            // EnvironmentConnectionNotice si l'environnement n'est pas prêt.
             MobileScreensConnectionNotice(store: store, resource: .terminal) { store.retryConnectionNow() }
         } else if workspaceRoot == nil && thread == nil {
             MobileScreensEmptyState(title: "Thread unavailable", detail: "This terminal route needs an active thread and workspace.")
@@ -159,8 +159,8 @@ struct MobileScreensTerminalScreen: View {
                                     detail: "Existing terminals will appear here when another client opens one.")
         } else if loading || terminalId == nil {
             VStack(spacing: 12) {
-                ProgressView().tint(T3M.muted)
-                Text("Opening terminal…").font(.scaled(14)).foregroundStyle(T3M.muted)
+                ProgressView().tint(MStyle.muted)
+                Text("Opening terminal…").font(.scaled(14)).foregroundStyle(MStyle.muted)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let tid = terminalId {
@@ -168,7 +168,7 @@ struct MobileScreensTerminalScreen: View {
                 if sessions.count > 1 { sessionTabs }
                 if let line = surfaceStatusLine(tid) {
                     Text(line)
-                        .font(.scaled(11)).foregroundStyle(T3M.muted)
+                        .font(.scaled(11)).foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10).padding(.top, 6)
                 }
@@ -180,7 +180,7 @@ struct MobileScreensTerminalScreen: View {
                 if statuses[tid].map({ !$0.isRunning }) == true && access.canOperate {
                     Button { Task { await restart(tid) } } label: {
                         Label("Open terminal", systemImage: "arrow.clockwise")
-                            .font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
+                            .font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .mobileScreensGlass(Capsule(), interactive: true)
                     }
@@ -198,13 +198,13 @@ struct MobileScreensTerminalScreen: View {
                                 MobileThreadPRLinks.alert("No terminal output", "There is no visible output to attach.")
                             } else { captured = text }
                         } label: {
-                            Text("Attach visible output").font(.scaled(15)).foregroundStyle(T3M.fg)
+                            Text("Attach visible output").font(.scaled(15)).foregroundStyle(MStyle.fg)
                         }
                         .frame(minHeight: 44)
                         .padding(.horizontal, 16)
                         Spacer()
                         Button { keyboard = true } label: {
-                            Image(systemName: "keyboard").font(.scaled(18)).foregroundStyle(T3M.fg)
+                            Image(systemName: "keyboard").font(.scaled(18)).foregroundStyle(MStyle.fg)
                                 .frame(width: 56, height: 56)
                                 .mobileScreensGlass(Circle(), interactive: true)
                         }
@@ -321,16 +321,16 @@ struct MobileScreensTerminalScreen: View {
                     Button { terminalId = s } label: {
                         Text(label(for: s))
                             .font(.scaled(13, weight: s == terminalId ? .semibold : .regular))
-                            .foregroundStyle(s == terminalId ? T3M.fg : T3M.muted)
+                            .foregroundStyle(s == terminalId ? MStyle.fg : MStyle.muted)
                             .padding(.horizontal, 12).frame(height: 30)
-                            .background(s == terminalId ? T3M.groupedCard : .clear, in: Capsule())
+                            .background(s == terminalId ? MStyle.groupedCard : .clear, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(s == terminalId ? .isSelected : [])
                 }
                 if access.canOperate {
                     Button { Task { await openNew() } } label: {
-                        Image(systemName: "plus").font(.scaled(13, weight: .medium)).foregroundStyle(T3M.muted)
+                        Image(systemName: "plus").font(.scaled(13, weight: .medium)).foregroundStyle(MStyle.muted)
                             .frame(width: 30, height: 30)
                     }
                     .buttonStyle(.plain)
@@ -340,7 +340,7 @@ struct MobileScreensTerminalScreen: View {
             .padding(.horizontal, 10).padding(.vertical, 6)
         }
         .scrollIndicators(.never)
-        .overlay(alignment: .bottom) { Rectangle().fill(T3M.border).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(MStyle.border).frame(height: 1) }
     }
 
     /// [chat-ui] Relit les sessions et l'écran courant (reprise, reconnexion du tunnel).
@@ -385,9 +385,9 @@ struct MobileScreensTerminalScreen: View {
                         Button { press(k, tid: tid) } label: {
                             Text(k.id == "ctrl" || k.id == "clear" ? k.label.uppercased() : k.label)
                                 .font(.scaled(13, weight: .medium))
-                                .foregroundStyle(k.id == "ctrl" && pendingCtrl ? .white : T3M.fg)
+                                .foregroundStyle(k.id == "ctrl" && pendingCtrl ? .white : MStyle.fg)
                                 .frame(minWidth: k.label.count > 1 ? 56 : 44, minHeight: 36)
-                                .background(k.id == "ctrl" && pendingCtrl ? T3M.primary : T3M.groupedCard, in: RoundedRectangle(cornerRadius: 10))
+                                .background(k.id == "ctrl" && pendingCtrl ? MStyle.primary : MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 10))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(k.label)
@@ -406,10 +406,10 @@ struct MobileScreensTerminalScreen: View {
             Button { keyboard = false } label: { Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 36) }
                 .accessibilityLabel("Dismiss keyboard")
         }
-        .foregroundStyle(T3M.fg)
+        .foregroundStyle(MStyle.fg)
         .padding(.horizontal, 8).padding(.vertical, 4)
         .background(Color.black)
-        .overlay(alignment: .top) { Rectangle().fill(T3M.border).frame(height: 1) }
+        .overlay(alignment: .top) { Rectangle().fill(MStyle.border).frame(height: 1) }
     }
 
     private var optionsMenu: some View {
@@ -448,17 +448,17 @@ struct MobileScreensTerminalScreen: View {
                 }
             }
         } label: {
-            Image(systemName: "apple.terminal").foregroundStyle(T3M.fg)
+            Image(systemName: "apple.terminal").foregroundStyle(MStyle.fg)
         }
         .accessibilityLabel("Terminal options")
     }
 
-    /// T3 getTerminalStatusLabel : statut lu sur le démon, « Not started » pour un terminal qu'il ne connaît plus.
+    /// Statut lu sur le démon, « Not started » pour un terminal qu'il ne connaît plus.
     private func statusLabel(_ id: String) -> String {
         (statuses[id] ?? TerminalSessionStatus(terminalId: id, status: statuses.isEmpty ? "running" : "closed")).label
     }
 
-    /// T3 FallbackTerminalSurface statusLabel : lecture seule, repli texte ou shell arrêté.
+    /// Lecture seule, repli texte ou shell arrêté.
     private func surfaceStatusLine(_ tid: String) -> String? {
         if !access.canOperate { return "Viewing terminal output." }
         if let st = statuses[tid], !st.isRunning { return "Open terminal to start a shell." }
@@ -481,7 +481,7 @@ struct MobileScreensTerminalScreen: View {
                     .onSubmit { send(fallbackLine + "\r", to: tid); fallbackLine = "" }
             }
             .padding(10)
-            .overlay(alignment: .top) { Rectangle().fill(T3M.border).frame(height: 1) }
+            .overlay(alignment: .top) { Rectangle().fill(MStyle.border).frame(height: 1) }
         }
         .task(id: tid) { await store.refreshTerminalSnapshot(terminalId: tid) }
     }
@@ -637,7 +637,7 @@ struct MobileTerminalContextSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Tap the first and last line to select a range.")
-                            .font(.scaled(14)).foregroundStyle(T3M.muted).padding(.bottom, 16)
+                            .font(.scaled(14)).foregroundStyle(MStyle.muted).padding(.bottom, 16)
                         VStack(spacing: 0) {
                             ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
                                 let on = i >= start && i <= end
@@ -645,27 +645,27 @@ struct MobileTerminalContextSheet: View {
                                     if let a = anchor { start = min(a, i); end = max(a, i); anchor = nil } else { anchor = i; start = i; end = i }
                                 } label: {
                                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                        Text("\(i + 1)").font(.scaled(14, design: .monospaced)).foregroundStyle(T3M.muted)
+                                        Text("\(i + 1)").font(.scaled(14, design: .monospaced)).foregroundStyle(MStyle.muted)
                                             .frame(width: 32, alignment: .trailing)
-                                        Text(line.isEmpty ? " " : line).font(.scaled(14, design: .monospaced)).foregroundStyle(T3M.fg)
+                                        Text(line.isEmpty ? " " : line).font(.scaled(14, design: .monospaced)).foregroundStyle(MStyle.fg)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                     }
                                     .padding(.horizontal, 12).padding(.vertical, 8)
-                                    .background(on ? T3M.primary.opacity(0.1) : .clear)
+                                    .background(on ? MStyle.primary.opacity(0.1) : .clear)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Line \(i + 1): \(line)")
                                 .accessibilityAddTraits(on ? .isSelected : [])
                             }
                         }
-                        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 12))
+                        .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 12))
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
                     .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 20)
                 }
                 VStack(spacing: 12) {
                     if tooLarge {
-                        Text("Select fewer lines to fit the context limit.").font(.scaled(14)).foregroundStyle(T3M.muted)
+                        Text("Select fewer lines to fit the context limit.").font(.scaled(14)).foregroundStyle(MStyle.muted)
                     }
                     Button {
                         let label = "\(terminalLabel) · visible lines \(start + 1)–\(end + 1)"
@@ -677,9 +677,9 @@ struct MobileTerminalContextSheet: View {
                     .disabled(selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || tooLarge)
                 }
                 .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 16)
-                .overlay(alignment: .top) { Rectangle().fill(T3M.border).frame(height: 1) }
+                .overlay(alignment: .top) { Rectangle().fill(MStyle.border).frame(height: 1) }
             }
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle("Terminal output")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -693,18 +693,18 @@ struct MobileTerminalContextSheet: View {
     }
 }
 
-/// EmptyState de T3 (titre + détail centrés).
+/// EmptyState (titre + détail centrés).
 struct MobileScreensEmptyState: View {
     let title: String
     let detail: String
     var body: some View {
         VStack(spacing: 8) {
-            Text(title).font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
-            Text(detail).font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+            Text(title).font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
+            Text(detail).font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
         }
         .padding(.horizontal, 40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
     }
 }
 
@@ -819,7 +819,7 @@ final class TerminalKeyField: UITextField {
     }
 }
 
-/// Droits terminal de la connexion (T3 canReadTerminal / canOperateTerminal), d'après GET /api/connection/scopes.
+/// Droits terminal de la connexion, d'après GET /api/connection/scopes.
 enum MobileTerminalAccess: Equatable {
     case checking
     case failed(String)

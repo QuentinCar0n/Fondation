@@ -13,9 +13,9 @@ struct MobileBotSettingsIcon: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.scaled(14, weight: .semibold))
-            .foregroundStyle(T3M.fg)
+            .foregroundStyle(MStyle.fg)
             .frame(width: 28, height: 28)
-            .background(T3M.fg.opacity(0.1), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background(MStyle.fg.opacity(0.1), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .accessibilityHidden(true)
     }
 }
@@ -119,20 +119,20 @@ struct MobileBotAccessPage: View {
         List {
             Section("Apps") {
                 if apps.isEmpty {
-                    Text("No apps yet").font(.scaled(15)).foregroundStyle(T3M.muted)
-                        .listRowBackground(T3M.groupedCard)
+                    Text("No apps yet").font(.scaled(15)).foregroundStyle(MStyle.muted)
+                        .listRowBackground(MStyle.groupedCard)
                 }
                 ForEach(apps, id: \.self) { id in
                     let app = MobileBotApp.from(bundleId: id)
                     HStack(spacing: 12) {
                         MobileBotAppTile(app: app, size: 30)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(app.name).font(.scaled(17)).foregroundStyle(T3M.fg).lineLimit(1)
-                            Text(id).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
+                            Text(app.name).font(.scaled(17)).foregroundStyle(MStyle.fg).lineLimit(1)
+                            Text(id).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle)
                         }
                     }
                     .padding(.vertical, 2)
-                    .listRowBackground(T3M.groupedCard)
+                    .listRowBackground(MStyle.groupedCard)
                     .accessibilityElement(children: .combine)
                 }
                 .onDelete { idx in
@@ -143,19 +143,19 @@ struct MobileBotAccessPage: View {
             }
             Section("Folders") {
                 if folders.isEmpty {
-                    Text("No folders yet").font(.scaled(15)).foregroundStyle(T3M.muted)
-                        .listRowBackground(T3M.groupedCard)
+                    Text("No folders yet").font(.scaled(15)).foregroundStyle(MStyle.muted)
+                        .listRowBackground(MStyle.groupedCard)
                 }
                 ForEach(folders, id: \.self) { path in
                     HStack(spacing: 12) {
-                        MobileBotSettingsIcon(symbol: "folder.fill", tint: T3.hex(0x0A84FF))
+                        MobileBotSettingsIcon(symbol: "folder.fill", tint: FStyle.hex(0x0A84FF))
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(Self.folderName(path)).font(.scaled(17)).foregroundStyle(T3M.fg).lineLimit(1)
-                            Text(path).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
+                            Text(Self.folderName(path)).font(.scaled(17)).foregroundStyle(MStyle.fg).lineLimit(1)
+                            Text(path).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle)
                         }
                     }
                     .padding(.vertical, 2)
-                    .listRowBackground(T3M.groupedCard)
+                    .listRowBackground(MStyle.groupedCard)
                     .accessibilityElement(children: .combine)
                 }
                 .onDelete { idx in
@@ -165,10 +165,10 @@ struct MobileBotAccessPage: View {
                 addRow("~/Documents/Invoices", text: $newFolder, field: .folder, label: "Add folder", add: addFolder)
                 Button { choosingFolder = true } label: {
                     Label("Choose a folder on the Mac", systemImage: "folder.badge.plus")
-                        .font(.scaled(17)).foregroundStyle(T3M.primary)
+                        .font(.scaled(17)).foregroundStyle(MStyle.primary)
                         .frame(minHeight: 44)
                 }
-                .listRowBackground(T3M.groupedCard)
+                .listRowBackground(MStyle.groupedCard)
             }
         }
         .listStyle(.insetGrouped)
@@ -201,7 +201,7 @@ struct MobileBotAccessPage: View {
                 .onSubmit(add)
                 .accessibilityLabel(field == .app ? "App bundle ID" : "Folder path")
             Button(action: add) {
-                Image(systemName: "plus.circle.fill").font(.scaled(22)).foregroundStyle(T3M.primary)
+                Image(systemName: "plus.circle.fill").font(.scaled(22)).foregroundStyle(MStyle.primary)
             }
             .buttonStyle(.plain)
             .disabled(empty)
@@ -209,7 +209,7 @@ struct MobileBotAccessPage: View {
             .accessibilityLabel(label)
         }
         .frame(minHeight: 44)
-        .listRowBackground(T3M.groupedCard)
+        .listRowBackground(MStyle.groupedCard)
     }
 
     private func addApp() {

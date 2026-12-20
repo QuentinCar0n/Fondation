@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// [threads-B2] T3 ThreadGitControls.tsx :
+// [threads-B2] ThreadGitControls.tsx :
 // - portée source-control:write absente : « Pull » et les actions Commit / Push / PR restent dans le menu, grisées,
 //   avec l'indice « This connection cannot change source control. » (115-130) ;
 // - « View PR » relit l'état Git à l'appui (openExistingPr) : PR fermée entre-temps -> « No open PR » /
@@ -23,7 +23,7 @@ enum MobileThreadB2Git {
         }
     }
 
-    /// Terme de la forge d'après l'adresse du dépôt (T3 changeRequestTermKind).
+    /// Terme de la forge d'après l'adresse du dépôt.
     static func term(_ store: FondationStoreViewModel) async -> MobileScreensThreadPRModel.Term {
         guard let pid = store.selectedThread?.projectId ?? store.activeProject?.id,
               let (d, r) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/projects/\(pid)/clone-source")),

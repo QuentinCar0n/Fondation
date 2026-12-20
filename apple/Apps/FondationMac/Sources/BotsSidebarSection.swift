@@ -42,7 +42,7 @@ struct BotsSidebarSection: View {
                         .accessibilityLabel("All bots are stopped. Resume all")
                     }
                 }
-                .foregroundStyle(T3.textMuted(scheme))
+                .foregroundStyle(FStyle.textMuted(scheme))
                 .padding(.leading, 18).padding(.trailing, 14)
                 .frame(height: 26)
                 .contentShape(Rectangle())
@@ -147,7 +147,7 @@ struct BotSidebarRow: View {
                 BotAvatar(bot: bot, size: 22)
                 Text(bot.name)
                     .font(.system(size: 13.5, weight: active ? .medium : .regular))
-                    .foregroundStyle(active ? T3.fg(scheme) : T3.text(scheme))
+                    .foregroundStyle(active ? FStyle.fg(scheme) : FStyle.text(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if word == .sleeping && doneToday > 0 {
@@ -155,7 +155,7 @@ struct BotSidebarRow: View {
                         Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
                             .foregroundStyle(DataHue.green.ink(scheme))
                         Text("\(doneToday) today").font(.system(size: 11.5).monospacedDigit())
-                            .foregroundStyle(T3.textMuted(scheme))
+                            .foregroundStyle(FStyle.textMuted(scheme))
                     }
                     .accessibilityHidden(true)
                 } else {
@@ -166,7 +166,7 @@ struct BotSidebarRow: View {
             .frame(height: 32)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(T3.fg(scheme).opacity(active ? (scheme == .dark ? 0.08 : 0.07) : hover ? 0.04 : 0))
+                    .fill(FStyle.fg(scheme).opacity(active ? (scheme == .dark ? 0.08 : 0.07) : hover ? 0.04 : 0))
             )
             .contentShape(Rectangle())
         }
@@ -192,13 +192,13 @@ struct BotSidebarNewRow: View {
             HStack(spacing: 8) {
                 Image(systemName: "plus")
                     .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(T3.textMuted(scheme))
+                    .foregroundStyle(FStyle.textMuted(scheme))
                     .frame(width: 22, height: 22)
-                    .background(Circle().fill(T3.fg(scheme).opacity(scheme == .dark ? 0.08 : 0.06)))
+                    .background(Circle().fill(FStyle.fg(scheme).opacity(scheme == .dark ? 0.08 : 0.06)))
                     .accessibilityHidden(true)
                 Text("New bot")
                     .font(.system(size: 13.5))
-                    .foregroundStyle(T3.textMuted(scheme))
+                    .foregroundStyle(FStyle.textMuted(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 4)
             }
@@ -206,7 +206,7 @@ struct BotSidebarNewRow: View {
             .frame(height: 32)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(T3.fg(scheme).opacity(hover ? 0.04 : 0))
+                    .fill(FStyle.fg(scheme).opacity(hover ? 0.04 : 0))
             )
             .contentShape(Rectangle())
         }

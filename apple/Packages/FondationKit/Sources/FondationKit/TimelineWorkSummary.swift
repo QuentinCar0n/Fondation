@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Chiffres d'un pli "Worked for" : commandes, outils, fichiers touchés, lignes ajoutées et retirées, échecs.
-/// Partagé par le Mac ; l'iPhone a sa propre copie (`WorkedForStats`, T3MobileChrome.swift) avec le même calcul.
+/// Partagé par le Mac ; l'iPhone a sa propre copie (`WorkedForStats`, MobileChrome.swift) avec le même calcul.
 public struct TimelineWorkStats: Equatable, Sendable {
     public var commands = 0
     public var failed = 0
@@ -54,8 +54,8 @@ public struct TimelineWorkSummary: View {
                 HStack(spacing: 4) {
                     Image(systemName: "doc")
                     Text("\(stats.files)")
-                    if stats.added > 0 { Text("+\(stats.added)").foregroundStyle(T3.diffAdded.opacity(0.9)) }
-                    if stats.removed > 0 { Text("\u{2212}\(stats.removed)").foregroundStyle(T3.diffRemoved.opacity(0.9)) }
+                    if stats.added > 0 { Text("+\(stats.added)").foregroundStyle(FStyle.diffAdded.opacity(0.9)) }
+                    if stats.removed > 0 { Text("\u{2212}\(stats.removed)").foregroundStyle(FStyle.diffRemoved.opacity(0.9)) }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(stats.files) \(stats.files == 1 ? "file" : "files"), \(stats.added) added, \(stats.removed) removed")
@@ -68,7 +68,7 @@ public struct TimelineWorkSummary: View {
         }
         .labelStyle(TimelineWorkSummaryLabelStyle())
         .font(.system(size: 12, weight: .regular).monospacedDigit())
-        .foregroundStyle(T3.textDim(scheme))
+        .foregroundStyle(FStyle.textDim(scheme))
         .lineLimit(1)
     }
 }

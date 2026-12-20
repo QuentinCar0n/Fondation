@@ -1,7 +1,7 @@
 import Foundation
 
-// Réponses aux cartes de demande de la timeline (T3 : FeedbackRequest, HandoffRequest,
-// LinkRequest) et "fresh session" du `/clear` de T3.
+// Réponses aux cartes de demande de la timeline (FeedbackRequest, HandoffRequest,
+// LinkRequest) et "fresh session" du `/clear`.
 
 /// Action émise par une carte de demande de la timeline.
 public enum TimelineRequestAction: Sendable, Equatable {
@@ -11,9 +11,9 @@ public enum TimelineRequestAction: Sendable, Equatable {
     case handoff(requestId: String, action: String, targetEnvId: String?)
     /// "Use this link" (accepté) ou "Decline".
     case link(requestId: String, approved: Bool)
-    /// "Decline" d'une demande de secret (SecretRequestCard de T3).
+    /// "Decline" d'une demande de secret (SecretRequestCard).
     case secretDecline(requestId: String)
-    /// "Save securely" d'une carte à plusieurs champs (T3 `answer: { type: "save", values }`).
+    /// "Save securely" d'une carte à plusieurs champs.
     case secretSave(requestId: String, values: [String: String])
     /// EXTRA Fondation : "Prendre la main" (`take`) ou "Rendre la main" sur l'onglet du navigateur.
     case browserControl(tabId: String, take: Bool)
@@ -79,7 +79,7 @@ public extension FondationStoreViewModel {
         return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
-    /// `/clear` de T3 : oublie la session native du provider (la timeline reste intacte).
+    /// `/clear` : oublie la session native du provider (la timeline reste intacte).
     /// Le prochain message démarre une session neuve qui ne voit pas les messages précédents.
     @discardableResult
     func startFreshSession(threadId: String) async -> Bool {
@@ -87,7 +87,7 @@ public extension FondationStoreViewModel {
         return code == 200
     }
 
-    /// "Suggest next prompt" (T3) : texte fantôme du composer vide après une réponse, accepté par Tab.
+    /// "Suggest next prompt" : texte fantôme du composer vide après une réponse, accepté par Tab.
     func promptSuggestion(threadId: String) async -> PromptSuggestion? {
         guard let (data, resp) = try? await DaemonClient.shared.data(from: baseURL.appendingPathComponent("api/threads/\(threadId)/prompt-suggestion")),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }

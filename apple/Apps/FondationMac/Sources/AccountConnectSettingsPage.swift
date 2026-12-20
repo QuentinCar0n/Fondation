@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Settings > Connections > Fondation Connect: the account, this machine on the relay, the
-/// devices of the account and the machines waiting to join (T3 Connect equivalent).
+/// devices of the account and the machines waiting to join.
 struct AccountConnectSettingsPage: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
@@ -64,7 +64,7 @@ struct AccountConnectSettingsPage: View {
             await refreshDaemon()
         }
         .task(id: account.isApproved) {
-            // T3 polls host requests every 10 s; same cadence here while the page is open.
+            // Polls host requests every 10 s; same cadence here while the page is open.
             while account.isApproved && !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(10))
                 await account.reload()
@@ -228,7 +228,7 @@ struct AccountConnectSettingsPage: View {
 
     // MARK: This environment
 
-    // [connect] T3 connection states, with the step that fixes each one.
+    // [connect] Connection states, with the step that fixes each one.
     private enum ConnectState { case unreadable, unlinked, pending, revoked, outOfSync, off, online, preparing, unreachable }
 
     private var connectState: ConnectState {
@@ -680,7 +680,7 @@ struct MacAccountUnavailableRow: View {
 
     private var initials: String {
         guard let p = account.cachedProfile else { return "" }
-        return T3.monogram(p.displayName.isEmpty ? p.email : p.displayName)
+        return FStyle.monogram(p.displayName.isEmpty ? p.email : p.displayName)
     }
 
     var body: some View {

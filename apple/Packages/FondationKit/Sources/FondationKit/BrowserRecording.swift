@@ -8,7 +8,7 @@ import AppKit
 import UIKit
 #endif
 
-/// Recording of the local preview browser (T3 PreviewPanel "Start recording" / "Stop recording",
+/// Recording of the local preview browser (PreviewPanel "Start recording" / "Stop recording",
 /// toast "Recording saved"). Frames come from `WKWebView.takeSnapshot` at a steady rate and go to an
 /// H.264 `.mov` through `AVAssetWriter`, so it needs no screen-recording permission and works the
 /// same on Mac and iPhone.

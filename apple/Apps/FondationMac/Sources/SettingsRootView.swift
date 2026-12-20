@@ -19,7 +19,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     /// Libellé de la barre latérale (carte des réglages façon ChatGPT), le titre de page reste `rawValue`.
-    /// Simple mode uses the unified words (Computers, AI providers, Archived chats); advanced keeps T3's.
+    /// Simple mode uses the unified words (Computers, AI providers, Archived chats); advanced keeps the detailed ones.
     var navTitle: String {
         if !UIMode.isAdvanced {
             switch self {
@@ -86,7 +86,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     /// Pages ouvertes depuis la carte « Customize Fondation ».
     var isCustomize: Bool { [.customize, .providers, .accounts, .tools, .connectors, .memory].contains(self) }
 
-    /// Icône Lucide de T3 (même tracé que la barre latérale web).
+    /// Icône Lucide (même tracé que la barre latérale web).
     var icon: String {
         switch self {
         case .general: "settings-2"
@@ -124,7 +124,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Identifiant d'URL T3 (`/settings/<slug>`), aussi accepté par `FONDATION_SETTINGS_PAGE`.
+    /// Identifiant d'URL (`/settings/<slug>`), aussi accepté par `FONDATION_SETTINGS_PAGE`.
     var slug: String {
         switch self {
         case .general: "general"
@@ -162,7 +162,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Clés `pref.*` propres à la page : T3 n'affiche "Restore device defaults" que si l'une d'elles est modifiée.
+    /// Clés `pref.*` propres à la page : l'app n'affiche "Restore device defaults" que si l'une d'elles est modifiée.
     var deviceKeys: [String] {
         switch self {
         case .general: [Pref.navPRs, Pref.navIssues, Pref.boringSidebar, Pref.projectOrder, Pref.workingSection, Pref.confirmUnpin, Pref.confirmArchive, Pref.confirmDelete, Pref.confirmTerminalClose, QuitShortcutPref.key, Pref.language, Pref.timeFormat]
@@ -296,7 +296,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 /// palette, liens) mènent à la page qui contient le groupe, puis au groupe lui-même.
 ///
 /// Mode simple : 6 sections (Account, General, Notifications, Agents, Projects, About). Mode avancé :
-/// les mêmes 6, avec leurs groupes T3 complets, puis 4 sections sous « Advanced ».
+/// les mêmes 6, avec leurs groupes complets, puis 4 sections sous « Advanced ».
 /// Plan : docs/ui-simplification/PLAN.md, section 3.
 enum SettingsDestination: String, CaseIterable, Identifiable {
     case account, general, notifications, agents, projects, extensions, about
@@ -416,7 +416,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
     }
 }
 
-struct T3SettingsView: View {
+struct SettingsRootView: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
     var onClose: () -> Void = {}
@@ -440,7 +440,7 @@ struct T3SettingsView: View {
     /// Simple or advanced: the sidebar, the groups and their rows follow it live.
     @UIModeSetting private var uiMode
 
-    static var accent: Color { T3.accent(.dark) }
+    static var accent: Color { FStyle.accent(.dark) }
     /// Notification postée par About > Welcome page ; l'app ouvre son écran d'accueil.
     static let openWelcomeNotification = Notification.Name("fondation.settings.openWelcome")
     /// Posted by Account > Usage (simple mode); the app opens its Usage page (observer: lot 4, FondationMacApp).
@@ -532,7 +532,7 @@ struct T3SettingsView: View {
             Button("Restore device and server defaults", role: .destructive) { resetDefaults(includeServer: true) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            // T3 liste les réglages modifiés ; « New thread mode » quand le Workspace par défaut n'est plus « Current checkout ».
+            // Liste les réglages modifiés ; « New thread mode » quand le Workspace par défaut n'est plus « Current checkout ».
             let mixed = ThemeMix.changedLabels() + ((UserDefaults.standard.string(forKey: Pref.defaultWorkspace) ?? "local") != "local" ? ["New thread mode"] : [])
             Text("Resets every preference saved on this device: notifications, sidebar and navigation entries, confirmations, appearance, chat, diffs, keybindings, voice, browser and Labs. Server defaults also reset theme, permissions, checkpoints, reasoning and keep awake for every device." + (mixed.isEmpty ? "" : " Changed: " + mixed.joined(separator: ", ") + "."))
         }
@@ -860,7 +860,7 @@ struct T3SettingsView: View {
     /// et, sur demande, les réglages serveur.
     private func resetDefaults(includeServer: Bool) {
         Pref.resetAllDeviceDefaults()
-        // Thème imposé (profil géré) ou non effacé : T3 « Couldn’t restore theme settings ».
+        // Thème imposé (profil géré) ou non effacé : « Couldn’t restore theme settings ».
         if [Pref.themeName, ThemeMix.lightKey, ThemeMix.darkKey].contains(where: { UserDefaults.standard.object(forKey: $0) != nil }) {
             ToastCenter.shared.show(.error, "Couldn’t restore theme settings", description: "Try again.")
         }
@@ -970,7 +970,7 @@ enum SettingsSnapshots {
                 setenv("FONDATION_SETTINGS_PAGE", d.slug, 1)
                 for scheme in [ColorScheme.light, .dark] {
                     let name = "mac-settings-\(mode.rawValue)-\(d.slug)-\(scheme == .dark ? "dark" : "light").png"
-                    if render(T3SettingsView(store: store), scheme: scheme, size: CGSize(width: 1180, height: 1600), to: out.appendingPathComponent(name)) { written += 1 }
+                    if render(SettingsRootView(store: store), scheme: scheme, size: CGSize(width: 1180, height: 1600), to: out.appendingPathComponent(name)) { written += 1 }
                 }
             }
         }
@@ -980,7 +980,7 @@ enum SettingsSnapshots {
         setenv("FONDATION_SETTINGS_SEARCH", "branch", 1)
         for scheme in [ColorScheme.light, .dark] {
             let name = "mac-settings-simple-search-\(scheme == .dark ? "dark" : "light").png"
-            if render(T3SettingsView(store: store), scheme: scheme, size: CGSize(width: 1180, height: 900), to: out.appendingPathComponent(name)) { written += 1 }
+            if render(SettingsRootView(store: store), scheme: scheme, size: CGSize(width: 1180, height: 900), to: out.appendingPathComponent(name)) { written += 1 }
         }
         unsetenv("FONDATION_SETTINGS_SEARCH")
         if let savedPage { setenv("FONDATION_SETTINGS_PAGE", savedPage, 1) } else { unsetenv("FONDATION_SETTINGS_PAGE") }

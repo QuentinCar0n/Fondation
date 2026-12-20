@@ -1,6 +1,6 @@
 import SwiftUI
 
-// [wave19] T3 ComposerEditor.tsx : pendant l'import d'un contexte collé (pièces jointes relues sur la machine),
+// [wave19] ComposerEditor.tsx : pendant l'import d'un contexte collé (pièces jointes relues sur la machine),
 // le composer montre « Copying context… » sous le champ. Réglage de test : FONDATION_CONTEXT_SLOW (secondes)
 // allonge l'import pour la preuve robot.
 
@@ -26,7 +26,7 @@ struct MobileWave19ContextImportNotice: View {
         if state.importing > 0 {
             Text("Copying context…")
                 .font(.scaled(12))
-                .foregroundStyle(T3M.muted)
+                .foregroundStyle(MStyle.muted)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

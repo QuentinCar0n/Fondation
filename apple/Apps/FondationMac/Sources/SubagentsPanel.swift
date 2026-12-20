@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// Surface "Subagents" du panneau droit de T3 (ThreadSubagentsPanel.tsx + SideThreadPane.tsx) :
+// Surface "Subagents" du panneau droit (ThreadSubagentsPanel.tsx + SideThreadPane.tsx) :
 // - liste des sous-agents du fil courant, groupés par workflow (expand/collapse, "Stop entire workflow"),
 // - par ligne : "Open in main view", "Stop subagent" (en cours), "Retry" (échec),
 // - ouverture d'un sous-agent dans le panneau : en-tête "Back to subagents", "Open in main view",
@@ -70,7 +70,7 @@ struct SubagentsPanelView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(T3.canvas(scheme))
+        .background(FStyle.canvas(scheme))
         // A subagent card clicked in the thread opens here (Settings > Chat > Open subagents in).
         .onChange(of: SubagentPanelRoute.shared.pendingId, initial: true) { _, id in
             guard let id else { return }
@@ -86,7 +86,7 @@ struct SubagentsPanelView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
                 if subagents.isEmpty {
-                    Text("No agents yet").font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
+                    Text("No agents yet").font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(maxWidth: .infinity).padding(.top, 40)
                 }
                 ForEach(groups, id: \.name) { g in
@@ -110,10 +110,10 @@ struct SubagentsPanelView: View {
         return HStack(spacing: 6) {
             Button { if open { collapsed.insert(name) } else { collapsed.remove(name) } } label: {
                 HStack(spacing: 6) {
-                    T3Icon(name: open ? .chevronDown : .chevronRight, size: 13, color: T3.fgMuted(scheme))
-                    T3Icon(name: .bot, size: 15, color: T3.fgMuted(scheme))
-                    Text(name).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
-                    Text(running > 0 ? "\(running) running" : "\(members.count)").font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                    FIcon(name: open ? .chevronDown : .chevronRight, size: 13, color: FStyle.fgMuted(scheme))
+                    FIcon(name: .bot, size: 15, color: FStyle.fgMuted(scheme))
+                    Text(name).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                    Text(running > 0 ? "\(running) running" : "\(members.count)").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
                     Spacer(minLength: 4)
                 }
                 .contentShape(Rectangle())
@@ -127,7 +127,7 @@ struct SubagentsPanelView: View {
             }
         }
         .padding(.horizontal, 8).frame(height: 30)
-        .background(RoundedRectangle(cornerRadius: 6).fill(hovered == "g:" + name ? T3.fg(scheme).opacity(0.05) : .clear))
+        .background(RoundedRectangle(cornerRadius: 6).fill(hovered == "g:" + name ? FStyle.fg(scheme).opacity(0.05) : .clear))
         .onHover { hovered = $0 ? "g:" + name : (hovered == "g:" + name ? nil : hovered) }
     }
 
@@ -136,7 +136,7 @@ struct SubagentsPanelView: View {
             Button { open(t) } label: {
                 HStack(spacing: 8) {
                     statusGlyph(t)
-                    Text(t.title).font(.system(size: 13)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                    Text(t.title).font(.system(size: 13)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                     Spacer(minLength: 4)
                     Text(statusText(t)).font(.system(size: 12)).foregroundStyle(statusColor(t))
                 }
@@ -155,7 +155,7 @@ struct SubagentsPanelView: View {
             }
         }
         .padding(.leading, indent).padding(.trailing, 8).frame(height: 30)
-        .background(RoundedRectangle(cornerRadius: 6).fill(hovered == t.id ? T3.fg(scheme).opacity(0.05) : .clear))
+        .background(RoundedRectangle(cornerRadius: 6).fill(hovered == t.id ? FStyle.fg(scheme).opacity(0.05) : .clear))
         .onHover { hovered = $0 ? t.id : (hovered == t.id ? nil : hovered) }
     }
 
@@ -166,7 +166,7 @@ struct SubagentsPanelView: View {
             HStack(spacing: 4) {
                 iconButton("chevron.left", help: "Back to subagents", label: "Back to subagents") { openId = nil; page = nil }
                 statusGlyph(t)
-                Text(t.title).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                Text(t.title).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                 Spacer(minLength: 4)
                 iconButton("arrow.up.left.and.arrow.down.right", help: "Open in main view", label: "Open in main view") { onOpenInMainView(t) }
                 if isRunning(t) {
@@ -181,7 +181,7 @@ struct SubagentsPanelView: View {
                 iconButton("xmark", help: "Close", label: "Close subagents panel", action: onClose)
             }
             .padding(.leading, 6).padding(.trailing, 4).frame(height: 36)
-            Rectangle().fill(T3.border(scheme)).frame(height: 1)
+            Rectangle().fill(FStyle.border(scheme)).frame(height: 1)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     ForEach(page?.items ?? []) { item in
@@ -191,7 +191,7 @@ struct SubagentsPanelView: View {
                 .padding(16)
             }
             Text("Read only. These subagents cannot take messages.")
-                .font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
                 .frame(maxWidth: .infinity).padding(10)
         }
         .task(id: t.id) { await load(t.id) }
@@ -236,19 +236,19 @@ struct SubagentsPanelView: View {
     }
 
     private func statusColor(_ t: ThreadSummary) -> Color {
-        if isFailed(t) && !isStopped(t) { return T3.stop }
-        return isRunning(t) ? T3.working : T3.fgMuted(scheme)
+        if isFailed(t) && !isStopped(t) { return FStyle.stop }
+        return isRunning(t) ? FStyle.working : FStyle.fgMuted(scheme)
     }
 
     @ViewBuilder private func statusGlyph(_ t: ThreadSummary) -> some View {
         if isRunning(t) {
-            SpinningDots(color: T3.working).frame(width: 14, height: 14)
+            SpinningDots(color: FStyle.working).frame(width: 14, height: 14)
         } else if isFailed(t) && !isStopped(t) {
-            Image(systemName: "exclamationmark.circle").font(.system(size: 12)).foregroundStyle(T3.stop).frame(width: 14)
+            Image(systemName: "exclamationmark.circle").font(.system(size: 12)).foregroundStyle(FStyle.stop).frame(width: 14)
         } else if isStopped(t) {
-            Image(systemName: "stop.circle").font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).frame(width: 14)
+            Image(systemName: "stop.circle").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).frame(width: 14)
         } else {
-            Image(systemName: "checkmark.circle").font(.system(size: 12)).foregroundStyle(T3.done).frame(width: 14)
+            Image(systemName: "checkmark.circle").font(.system(size: 12)).foregroundStyle(FStyle.done).frame(width: 14)
         }
     }
 
@@ -256,10 +256,10 @@ struct SubagentsPanelView: View {
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 11))
-                .foregroundStyle(destructive ? T3.stop : T3.fgMuted(scheme))
+                .foregroundStyle(destructive ? FStyle.stop : FStyle.fgMuted(scheme))
                 .frame(width: 24, height: 24).contentShape(Rectangle())
         }
-        .buttonStyle(T3RowButtonStyle())
+        .buttonStyle(FRowButtonStyle())
         .opacity(visible ? 1 : 0)
         .help(help)
         .accessibilityLabel(label)

@@ -9,7 +9,7 @@ struct SMItem {
     var icon: String? = nil
     /// Détail aligné à droite (heure de réveil des presets de snooze).
     var detail: String? = nil
-    /// Raccourci affiché (glyphes T3, ex. "⇧⌘P").
+    /// Raccourci affiché (glyphes, ex. "⇧⌘P").
     var shortcut: String? = nil
     var enabled = true
     var checked = false
@@ -109,7 +109,7 @@ enum ShellMenu {
     }
 }
 
-/// Item de menu à confirmation T3 ("Archive thread" puis "Click again to archive") : le menu reste ouvert au premier clic.
+/// Item de menu à confirmation ("Archive thread" puis "Click again to archive") : le menu reste ouvert au premier clic.
 final class ConfirmMenuItemView: NSView {
     private var armed = false
     private let title: String
@@ -183,7 +183,7 @@ struct ShellMenuArea: NSViewRepresentable {
     let items: () -> [SMItem]
     var onClick: (() -> Void)? = nil
     var onDoubleClick: (() -> Void)? = nil
-    /// Clic simple : ouvre le menu sous la vue (titre du thread T3).
+    /// Clic simple : ouvre le menu sous la vue (titre du thread).
     var menuOnClick = false
     var accessibilityLabel: String? = nil
 

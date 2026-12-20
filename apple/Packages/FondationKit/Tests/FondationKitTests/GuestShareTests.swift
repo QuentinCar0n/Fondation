@@ -27,7 +27,7 @@ struct GuestShareTests {
         #expect(s.statusLabel(now: now) == "Ada is a guest")
     }
 
-    @Test func formatsTimeLeftLikeT3() throws {
+    @Test func formatsTimeLeft() throws {
         let now = Date()
         #expect(try share(expiresIn: 5 * 3600 + 59 * 60, now: now).timeLeft(now: now) == "5h left")
         #expect(try share(expiresIn: 59 * 60 + 10, now: now).timeLeft(now: now) == "59m left")

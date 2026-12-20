@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [threads-B2] Section « Repositories » de la feuille Git (T3 git/ThreadRepositoryRows.tsx, GitOverviewSheet.tsx 473) :
+// [threads-B2] Section « Repositories » de la feuille Git :
 // - fil en place : dépôts épinglés (MobileThreadARepositoryPins), « Other repositories… » / « Add a tracked
 //   repository to this thread » ; liste ouverte vide -> « No other repositories » ; dossier du fil qui n'est pas un
 //   dépôt et sans dépôt listé -> « Repositories appear here once this thread changes them. » ;
@@ -9,7 +9,7 @@ import SwiftUI
 //   worktrees de dépôts, « This thread has no repository worktrees yet. », « Add a worktree of a tracked
 //   repository », « Adding a worktree of <nom>… », échec « Could not add <nom> » avec la raison du démon ;
 // - au-delà de 4 dépôts : « Show <n> more » / « Show fewer ».
-// Comme T3, l'ajout ne propose que si la connexion lit les fichiers (filesystem:read).
+// Comme, l'ajout ne propose que si la connexion lit les fichiers (filesystem:read).
 
 struct MobileThreadB2TaskFolder: Decodable, Equatable {
     struct Repo: Decodable, Equatable, Identifiable {
@@ -31,7 +31,7 @@ struct MobileThreadB2RepositoryRows: View {
     let store: FondationStoreViewModel
     let threadId: String
     let projectId: String
-    /// T3 explainsEmpty = !isRepo (dossier du fil sans dépôt à sa racine).
+    /// explainsEmpty = !isRepo (dossier du fil sans dépôt à sa racine).
     let threadFolderIsRepo: Bool
     @State private var pins = MobileThreadARepositoryPins.shared
     @State private var scopes = MobileThreadB2Scopes.shared
@@ -41,7 +41,7 @@ struct MobileThreadB2RepositoryRows: View {
     @State private var pickerOpen = false
     @State private var addingName: String?
     @State private var failure: (title: String, message: String)?
-    /// État Git local de chaque ligne (T3 repositoryRowDescription), par dossier.
+    /// État Git local de chaque ligne, par dossier.
     @State private var statuses: [String: RepositoryStatusLoad] = [:]
 
     static let visibleCount = 4
@@ -71,7 +71,7 @@ struct MobileThreadB2RepositoryRows: View {
         return tracked.filter { !taken.contains($0.repositoryPath) }
     }
 
-    /// T3 reachesTracked : le projet suit des dépôts.
+    /// Le projet suit des dépôts.
     private var reachesTracked: Bool { !tracked.isEmpty }
     private var offersPicker: Bool { reachesTracked && scopes.canReadFiles }
     private var explainsEmpty: Bool { rows.isEmpty && reachesTracked && (taskFolder != nil || !threadFolderIsRepo) }
@@ -83,7 +83,7 @@ struct MobileThreadB2RepositoryRows: View {
                     if explainsEmpty {
                         Text(taskFolder == nil ? "Repositories appear here once this thread changes them."
                              : "This thread has no repository worktrees yet.")
-                            .font(.scaled(13)).foregroundStyle(T3M.muted)
+                            .font(.scaled(13)).foregroundStyle(MStyle.muted)
                     }
                     let all = rows
                     let shown = showAll || all.count <= Self.visibleCount ? all : Array(all.prefix(Self.visibleCount))
@@ -100,8 +100,8 @@ struct MobileThreadB2RepositoryRows: View {
                     if hidden > 0 || (showAll && all.count > Self.visibleCount) {
                         Button { showAll.toggle() } label: {
                             Label {
-                                Text(showAll ? "Show fewer" : "Show \(hidden) more").font(.scaled(15)).foregroundStyle(T3M.fg)
-                            } icon: { Image(systemName: showAll ? "chevron.up" : "chevron.down").foregroundStyle(T3M.fg) }
+                                Text(showAll ? "Show fewer" : "Show \(hidden) more").font(.scaled(15)).foregroundStyle(MStyle.fg)
+                            } icon: { Image(systemName: showAll ? "chevron.up" : "chevron.down").foregroundStyle(MStyle.fg) }
                         }
                     }
                     if offersPicker {
@@ -109,25 +109,25 @@ struct MobileThreadB2RepositoryRows: View {
                             Label {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(addingName.map { "Adding a worktree of \($0)…" } ?? "Other repositories…")
-                                        .font(.scaled(15)).foregroundStyle(T3M.fg)
+                                        .font(.scaled(15)).foregroundStyle(MStyle.fg)
                                     if !pickerOpen && addingName == nil {
                                         Text(taskFolder == nil ? "Add a tracked repository to this thread"
                                              : "Add a worktree of a tracked repository")
-                                            .font(.scaled(12)).foregroundStyle(T3M.muted)
+                                            .font(.scaled(12)).foregroundStyle(MStyle.muted)
                                     }
                                 }
-                            } icon: { Image(systemName: "folder.badge.plus").foregroundStyle(T3M.fg) }
+                            } icon: { Image(systemName: "folder.badge.plus").foregroundStyle(MStyle.fg) }
                         }
                         .disabled(addingName != nil)
                         if pickerOpen {
                             if others.isEmpty {
-                                Text("No other repositories").font(.scaled(13)).foregroundStyle(T3M.muted)
+                                Text("No other repositories").font(.scaled(13)).foregroundStyle(MStyle.muted)
                             } else {
                                 ForEach(others) { repo in
                                     Button { pick(repo) } label: {
                                         Label {
-                                            Text(repo.name).font(.scaled(15)).foregroundStyle(T3M.fg)
-                                        } icon: { Image(systemName: "plus").foregroundStyle(T3M.fg) }
+                                            Text(repo.name).font(.scaled(15)).foregroundStyle(MStyle.fg)
+                                        } icon: { Image(systemName: "plus").foregroundStyle(MStyle.fg) }
                                     }
                                 }
                             }
@@ -148,8 +148,8 @@ struct MobileThreadB2RepositoryRows: View {
     private func rowLabel(_ row: Row) -> some View {
         let description = statuses[row.path]?.description ?? RepositoryRowStatus.description(nil)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(row.name).font(.scaled(15)).foregroundStyle(T3M.fg)
-            Text(description).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
+            Text(row.name).font(.scaled(15)).foregroundStyle(MStyle.fg)
+            Text(description).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
         }
         .task(id: row.path) {
             if statuses[row.path] == nil { statuses[row.path] = await store.repositoryStatus(threadId: threadId, path: row.path) }
@@ -168,7 +168,7 @@ struct MobileThreadB2RepositoryRows: View {
 
     private func pick(_ repo: MobileThreadARepository) {
         guard taskFolder != nil else {
-            // Pins au-delà des premiers seraient repliés hors de vue (T3).
+            // Pins au-delà des premiers seraient repliés hors de vue.
             if pins.pinned(threadId).count >= Self.visibleCount { showAll = true }
             pins.pin(threadId, repo)
             pickerOpen = false

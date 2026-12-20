@@ -41,15 +41,15 @@ struct MobileComposerHeader: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Open quote")
             Spacer(minLength: 4)
-            Button(action: onCancelQuote) { T3Icon(name: .x, size: 12, color: T3.fgMuted(scheme)) }
+            Button(action: onCancelQuote) { FIcon(name: .x, size: 12, color: FStyle.fgMuted(scheme)) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Cancel reply")
         }
         .font(.system(size: 12))
-        .foregroundStyle(T3.fgMuted(scheme))
+        .foregroundStyle(FStyle.fgMuted(scheme))
         .padding(.horizontal, 10)
         .frame(height: 28)
-        .background(T3.pill(scheme))
+        .background(FStyle.pill(scheme))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .padding(.horizontal, 12)
         .padding(.top, 12)
@@ -77,7 +77,7 @@ struct MobileComposerPromptField: View {
         TextField(placeholder, text: $text, axis: .vertical)
             .textFieldStyle(.plain)
             .font(.system(size: isPad ? 14 : 17))
-            .foregroundStyle(T3.fg(scheme))
+            .foregroundStyle(FStyle.fg(scheme))
             .lineLimit(1...(isPad ? 8 : 6))
             .focused(focused)
             .frame(minHeight: isPad ? 46 : 26, alignment: .topLeading)
@@ -115,22 +115,22 @@ struct MobileComposerAttachControl: View {
     var body: some View {
         MobileAttachButton(actions: actions, open: $open, extras: extras) {
             if isPad {
-                T3Icon(name: .attach, size: 16, color: T3.fgMuted(scheme)).frame(width: 32, height: 32).contentShape(Rectangle())
+                FIcon(name: .attach, size: 16, color: FStyle.fgMuted(scheme)).frame(width: 32, height: 32).contentShape(Rectangle())
             } else {
-                Image(systemName: "plus").font(.system(size: 19, weight: .medium)).foregroundStyle(T3M.fg)
+                Image(systemName: "plus").font(.system(size: 19, weight: .medium)).foregroundStyle(MStyle.fg)
                     .frame(width: 44, height: 44).contentShape(Circle())
             }
         }
     }
 }
 
-/// Dictée T3 : Speech (micro), pilule d'erreur à la place du bouton en cas d'échec.
+/// Dictée : Speech (micro), pilule d'erreur à la place du bouton en cas d'échec.
 /// Sans dictée disponible (Settings > Voice), après une erreur : engrenage « Voice » (ComposerDictationButton).
 struct MobileComposerVoiceControl: View {
     let store: FondationStoreViewModel
     let dictation: MobileDictation
     let isPad: Bool
-    /// [w4] Voice > Raw audio : le micro joint un enregistrement (T3 attachVoiceRecording).
+    /// [w4] Voice > Raw audio : le micro joint un enregistrement.
     let rawAudioMic: Bool
     let rawAudioCount: Int
     @Binding var rawAudioHint: Bool
@@ -182,7 +182,7 @@ struct MobileComposerMicGlyph: View {
             .frame(width: isPad ? 32 : 44, height: isPad ? 32 : 44)
             .background {
                 if dictation.voiceState != .idle {
-                    DictationPillBackground(state: dictation.voiceState, levels: { dictation.levels }, tint: T3.accent(scheme))
+                    DictationPillBackground(state: dictation.voiceState, levels: { dictation.levels }, tint: FStyle.accent(scheme))
                         .padding(isPad ? 0 : 4)
                 }
             }
@@ -192,11 +192,11 @@ struct MobileComposerMicGlyph: View {
     @ViewBuilder
     private var glyph: some View {
         if dictation.voiceState != .idle {
-            DictationVoiceGlyph(state: dictation.voiceState, levels: { dictation.levels }, tint: T3.accent(scheme),
+            DictationVoiceGlyph(state: dictation.voiceState, levels: { dictation.levels }, tint: FStyle.accent(scheme),
                                 bars: isPad ? 5 : 7, barWidth: isPad ? 2.5 : 3, spacing: 2.5, maxHeight: isPad ? 16 : 18)
         }
-        else if isPad { Image(systemName: "mic").font(.system(size: 14, weight: .medium)).foregroundStyle(T3.fgMuted(scheme)) }
-        else { Image(systemName: "mic").font(.system(size: 18)).foregroundStyle(T3M.muted) }
+        else if isPad { Image(systemName: "mic").font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme)) }
+        else { Image(systemName: "mic").font(.system(size: 18)).foregroundStyle(MStyle.muted) }
     }
 }
 
@@ -216,7 +216,7 @@ struct MobileComposerSendControl: View {
             // Read-only pairing link (no orchestration:operate): nothing to send or stop.
             EmptyView()
         } else if store.selectedThread?.runState.isWorking == true, let tid = store.selectedThreadId {
-            // T3 iOS : "Stop agent" brouillon vide, sinon Queue / Steer now (appui long : le choix).
+            // "Stop agent" brouillon vide, sinon Queue / Steer now (appui long : le choix).
             MobileComposerActionButton(
                 working: true, canSend: canSend,
                 followUp: followUp,
@@ -225,7 +225,7 @@ struct MobileComposerSendControl: View {
                 blockedReason: blockedReason // [threads-B1]
             )
         } else if let t = store.selectedThread, (t.queuedTurns ?? 0) > 0, draftEmpty {
-            // [w4] T3 ThreadComposer : file en pause sans tour actif, le bouton reprend le fil (« Resume thread »).
+            // [w4] File en pause sans tour actif, le bouton reprend le fil (« Resume thread »).
             W4ResumeThreadButton(store: store, threadId: t.id)
         } else {
             sendButton

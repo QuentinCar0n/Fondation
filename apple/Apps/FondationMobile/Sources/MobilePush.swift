@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
-// Push to mobile (T3: T3 Connect sends agent activity to the phone even when the app is closed).
+// Push to mobile.
 // The app asks iOS for its APNs device token and registers it with the Fondation account as the
 // signed-in device (account service push.go). The machine (daemon mobile_push.rs) reads this
 // phone's preferences from its registration (MSNotifier.register) and asks the account service to

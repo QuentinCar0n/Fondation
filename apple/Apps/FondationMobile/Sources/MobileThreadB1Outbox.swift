@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [threads-B1] T3 thread outbox (state/use-thread-outbox.ts, thread-outbox-storage.ts,
+// [threads-B1] Thread outbox (state/use-thread-outbox.ts, thread-outbox-storage.ts,
 // pending-thread-feed.ts): a message sent into an existing thread while the environment does not
 // answer stays on this device. The feed shows it as the user's message with "Will send when connected" in place of
 // its time and a pencil "Edit pending message" (the text returns to the composer and leaves the

@@ -2,7 +2,7 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// ── Palette ⌘K de T3 (CommandPalette.tsx) : groupes, sous-menus, clavier, pied de touches ──
+// ── Palette ⌘K (CommandPalette.tsx) : groupes, sous-menus, clavier, pied de touches ──
 
 struct PaletteEntry: Identifiable {
     enum Kind {
@@ -15,7 +15,7 @@ struct PaletteEntry: Identifiable {
     /// Partie en gras après le titre ("New thread in **projet**").
     var bold: String? = nil
     var description: String? = nil
-    var icon: T3IconName = .zap
+    var icon: FIconName = .zap
     /// SF Symbol drawn in place of `icon` (design review CORE-3 iconography).
     var symbol: String? = nil
     /// Entrée de projet : son icône (FondationKit ProjectIconView) remplace `icon`.
@@ -25,7 +25,7 @@ struct PaletteEntry: Identifiable {
     /// Badge discret ("Remote", "Current", "Archived", nom de page).
     var badge: String? = nil
     var terms: [String] = []
-    /// T3 `keepOpen` : l'action ouvre un autre dialogue, la palette se ferme quand même mais sans animation.
+    /// `keepOpen` : l'action ouvre un autre dialogue, la palette se ferme quand même mais sans animation.
     var keepOpen = false
     let kind: Kind
 
@@ -58,7 +58,7 @@ struct CommandPaletteView: View {
 
     @State private var query = ""
     @State private var stack: [(title: String, sections: () -> [PaletteSection])] = []
-    /// Recherche plein texte des messages en cours (T3 : « Searching messages… »).
+    /// Recherche plein texte des messages en cours.
     @State private var searchingMessages = false
     @State private var highlight = 0
     @State private var keys = PaletteKeys()
@@ -74,7 +74,7 @@ struct CommandPaletteView: View {
         return (root(query) + webSearchSection).filter { !$0.items.isEmpty }
     }
 
-    /// T3 : dernière entrée "Web search" pour la requête tapée. Ouvre le moteur de recherche par défaut
+    /// Dernière entrée "Web search" pour la requête tapée. Ouvre le moteur de recherche par défaut
     /// du Mac (`x-web-search://`, réglage de Safari) dans le navigateur.
     private var webSearchSection: [PaletteSection] {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -100,18 +100,18 @@ struct CommandPaletteView: View {
                             Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
                             Text(top.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
                         }
-                        .foregroundStyle(T3.fgMuted(scheme))
+                        .foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.horizontal, 6).frame(height: 22)
-                        .background(T3.fg(scheme).opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+                        .background(FStyle.fg(scheme).opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
                     }
                     .buttonStyle(.plain).padding(.leading, 8).help("Back").accessibilityLabel("Back")
                 } else {
-                    T3Icon(name: .search, size: 16, color: T3.fgMuted(scheme)).padding(.leading, 9)
+                    FIcon(name: .search, size: 16, color: FStyle.fgMuted(scheme)).padding(.leading, 9)
                 }
-                TextField("", text: $query, prompt: Text(placeholder).foregroundColor(T3.fgMuted(scheme)))
+                TextField("", text: $query, prompt: Text(placeholder).foregroundColor(FStyle.fgMuted(scheme)))
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
-                    .foregroundStyle(T3.fg(scheme))
+                    .foregroundStyle(FStyle.fg(scheme))
                     .padding(.leading, 7)
                     .focused($focused)
                     .accessibilityLabel("Search commands, projects, and threads")
@@ -131,11 +131,11 @@ struct CommandPaletteView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if all.isEmpty && !searchingMessages {
-                            Text("No results").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
+                            Text("No results").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
                                 .frame(maxWidth: .infinity).padding(.vertical, 24)
                         }
                         ForEach(secs) { s in
-                            Text(s.label).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fgMuted(scheme))
+                            Text(s.label).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
                                 .padding(.horizontal, 8)
                                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                             ForEach(s.items) { e in
@@ -148,7 +148,7 @@ struct CommandPaletteView: View {
                         if searchingMessages && stack.isEmpty {
                             HStack(spacing: 8) {
                                 ProgressView().controlSize(.mini)
-                                Text("Searching messages…").font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
+                                Text("Searching messages…").font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
                             }
                             .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                         }
@@ -184,7 +184,7 @@ struct CommandPaletteView: View {
 
     private var placeholder: String { stack.isEmpty ? "Search commands, projects, and threads..." : "Search..." }
 
-    /// Pied T3 : "↑↓ Navigate", "Enter Select", "Backspace Back" (sous-menu), "Esc Close".
+    /// Pied : "↑↓ Navigate", "Enter Select", "Backspace Back" (sous-menu), "Esc Close".
     private var footer: some View {
         HStack(spacing: 12) {
             HStack(spacing: 4) { PaletteKbd(symbol: "arrow.up"); PaletteKbd(symbol: "arrow.down"); foot("Navigate") }
@@ -202,15 +202,15 @@ struct CommandPaletteView: View {
     private func foot(_ s: String) -> some View { Text(s).font(.system(size: 14)).foregroundStyle(PaletteColor.muted(scheme)) }
 
     private func row(_ e: PaletteEntry, highlighted: Bool, action: @escaping () -> Void) -> some View {
-        T3MenuItem(highlighted: highlighted, highlight: 0.04, radius: 8, height: e.description == nil ? 32 : 46, action: action) { _ in
+        FMenuItem(highlighted: highlighted, highlight: 0.04, radius: 8, height: e.description == nil ? 32 : 46, action: action) { _ in
             HStack(spacing: 8) {
                 if let p = e.project {
                     ProjectIconView(projectId: p.id, name: p.name, size: 16)
                 } else if let symbol = e.symbol {
-                    Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
+                    Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(width: 16, height: 16)
                 } else {
-                    T3Icon(name: e.icon, size: 16, color: T3.fgMuted(scheme))
+                    FIcon(name: e.icon, size: 16, color: FStyle.fgMuted(scheme))
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     Group {
@@ -220,20 +220,20 @@ struct CommandPaletteView: View {
                             Text(e.title)
                         }
                     }
-                    .font(.system(size: 14)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                    .font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                     if let d = e.description {
-                        Text(d).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1)
+                        Text(d).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 6)
                 if let b = e.badge {
-                    Text(b).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme).opacity(0.7))
+                    Text(b).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.7))
                 }
                 if case .submenu = e.kind {
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(T3.fgMuted(scheme))
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(FStyle.fgMuted(scheme))
                 }
                 if !e.shortcut.isEmpty {
-                    Text(e.shortcut).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fgMuted(scheme))
+                    Text(e.shortcut).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
                 }
             }
             .padding(.horizontal, 8)
@@ -275,7 +275,7 @@ enum PaletteSettingsIndex {
     }
 }
 
-/// Répertoires (mode chemin de la palette T3 "Directories") : entrées du dossier tapé.
+/// Répertoires (mode chemin de la palette "Directories") : entrées du dossier tapé.
 enum PaletteDirectories {
     static func list(_ q: String) -> (base: String, entries: [String]) {
         // `expandingTildeInPath` retire le "/" final : "~/" doit lister le dossier personnel, pas /Users.
@@ -303,7 +303,7 @@ struct FilePickerView: View {
     let onClose: () -> Void
     @State private var query = ""
     @State private var results: [FileEntry] = []
-    /// Fichiers montrés sans requête (T3 : les premiers fichiers du projet) et leur total.
+    /// Fichiers montrés sans requête et leur total.
     @State private var firstPage: FirstFilesPage?
     @State private var highlight = 0
     @State private var keys = PaletteKeys()
@@ -312,9 +312,9 @@ struct FilePickerView: View {
     var body: some View {
         PaletteFrame(footer: footer) {
             HStack(spacing: 0) {
-                T3Icon(name: .files, size: 16, color: T3.fgMuted(scheme)).padding(.leading, 9)
-                TextField("", text: $query, prompt: Text("Search files…").foregroundColor(T3.fgMuted(scheme)))
-                    .textFieldStyle(.plain).font(.system(size: 14)).foregroundStyle(T3.fg(scheme))
+                FIcon(name: .files, size: 16, color: FStyle.fgMuted(scheme)).padding(.leading, 9)
+                TextField("", text: $query, prompt: Text("Search files…").foregroundColor(FStyle.fgMuted(scheme)))
+                    .textFieldStyle(.plain).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme))
                     .padding(.leading, 7).focused($focused)
                     .accessibilityLabel("Search files")
                     .onChange(of: query) { _, q in
@@ -335,23 +335,23 @@ struct FilePickerView: View {
             .frame(height: 36).padding(.horizontal, 8).padding(.vertical, 6)
         } content: {
             if projectId == nil {
-                Text("Open a thread in a project to search its files.").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
+                Text("Open a thread in a project to search its files.").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
             } else if results.isEmpty {
-                Text(query.isEmpty ? "Type to search files" : "No matching files").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
+                Text(query.isEmpty ? "Type to search files" : "No matching files").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
             }
             if query.isEmpty, let page = firstPage, page.total > page.files.count {
                 Text("Showing the first \(page.files.count) files. Search to find the rest.")
-                    .font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                    .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).padding(.vertical, 6)
             }
             ForEach(Array(results.enumerated()), id: \.element.path) { i, f in
-                T3MenuItem(highlighted: i == highlight, highlight: 0.04, radius: 8, height: 32, action: { open(i) }) { _ in
+                FMenuItem(highlighted: i == highlight, highlight: 0.04, radius: 8, height: 32, action: { open(i) }) { _ in
                     HStack(spacing: 8) {
-                        T3Icon(name: .files, size: 16, color: T3.fgMuted(scheme))
-                        Text((f.path as NSString).lastPathComponent).font(.system(size: 14)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
-                        Text((f.path as NSString).deletingLastPathComponent).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1)
+                        FIcon(name: .files, size: 16, color: FStyle.fgMuted(scheme))
+                        Text((f.path as NSString).lastPathComponent).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                        Text((f.path as NSString).deletingLastPathComponent).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
                         Spacer()
                     }
                     .padding(.horizontal, 8)
@@ -420,9 +420,9 @@ struct ProjectSearchView: View {
     var body: some View {
         PaletteFrame(footer: footer) {
             HStack(spacing: 4) {
-                T3Icon(name: .search, size: 16, color: T3.fgMuted(scheme)).padding(.leading, 9)
-                TextField("", text: $query, prompt: Text("Search project contents").foregroundColor(T3.fgMuted(scheme)))
-                    .textFieldStyle(.plain).font(.system(size: 14)).foregroundStyle(T3.fg(scheme))
+                FIcon(name: .search, size: 16, color: FStyle.fgMuted(scheme)).padding(.leading, 9)
+                TextField("", text: $query, prompt: Text("Search project contents").foregroundColor(FStyle.fgMuted(scheme)))
+                    .textFieldStyle(.plain).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme))
                     .padding(.leading, 3).focused($focused)
                     .accessibilityLabel("Search project contents")
                     .onSubmit { open(highlight) }
@@ -434,24 +434,24 @@ struct ProjectSearchView: View {
             .frame(height: 36).padding(.horizontal, 8).padding(.vertical, 6)
         } content: {
             if let error {
-                Text(error).font(.system(size: 13)).foregroundStyle(T3.removed).frame(maxWidth: .infinity).padding(.vertical, 20)
+                Text(error).font(.system(size: 13)).foregroundStyle(FStyle.removed).frame(maxWidth: .infinity).padding(.vertical, 20)
             } else if projectId == nil {
-                Text("Open a thread in a project to search it.").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
+                Text("Open a thread in a project to search it.").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
             } else if results.isEmpty {
-                Text(query.isEmpty ? "Type to search across your project." : "No results").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
+                Text(query.isEmpty ? "Type to search across your project." : "No results").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
             }
             let grouped = Dictionary(grouping: results, by: \.path)
             ForEach(grouped.keys.sorted(), id: \.self) { path in
-                Text(path).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fgMuted(scheme))
+                Text(path).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
                     .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
                 ForEach(grouped[path] ?? []) { m in
                     let i = results.firstIndex(of: m) ?? 0
-                    T3MenuItem(highlighted: i == highlight, highlight: 0.04, radius: 8, height: 28, action: { open(i) }) { _ in
+                    FMenuItem(highlighted: i == highlight, highlight: 0.04, radius: 8, height: 28, action: { open(i) }) { _ in
                         HStack(spacing: 8) {
-                            Text("\(m.lineNumber)").font(.system(size: 11, design: .monospaced)).foregroundStyle(T3.fgMuted(scheme)).frame(width: 34, alignment: .trailing)
-                            Text(m.lineText).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                            Text("\(m.lineNumber)").font(.system(size: 11, design: .monospaced)).foregroundStyle(FStyle.fgMuted(scheme)).frame(width: 34, alignment: .trailing)
+                            Text(m.lineText).font(.system(size: 12, design: .monospaced)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                             Spacer()
                         }
                         .padding(.horizontal, 8)
@@ -480,9 +480,9 @@ struct ProjectSearchView: View {
         Button { v.wrappedValue.toggle() } label: {
             Text(label).font(.system(size: 12, weight: .semibold, design: label == ".*" ? .monospaced : .default))
                 .underline(underline)
-                .foregroundStyle(v.wrappedValue ? T3.fg(scheme) : T3.fgMuted(scheme))
+                .foregroundStyle(v.wrappedValue ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 .frame(width: 26, height: 24)
-                .background(v.wrappedValue ? T3.accent(scheme).opacity(0.3) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .background(v.wrappedValue ? FStyle.accent(scheme).opacity(0.3) : .clear, in: RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain).help(help).accessibilityLabel(help)
@@ -503,7 +503,7 @@ struct ProjectSearchView: View {
         }
     }
 
-    /// Recherche plafonnée à `Self.limit` correspondances (le démon coupe là) : T3 "200+ results in 12 files".
+    /// Recherche plafonnée à `Self.limit` correspondances (le démon coupe là) : "200+ results in 12 files".
     private static let limit = 200
     private var resultCountLabel: String {
         let files = Set(results.map(\.path)).count

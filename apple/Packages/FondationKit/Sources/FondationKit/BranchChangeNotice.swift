@@ -1,6 +1,6 @@
 import Foundation
 
-/// Avis T3 "Branch changed from <branche du thread>" : la branche enregistrée sur le thread
+/// Avis "Branch changed from <branche du thread>" : la branche enregistrée sur le thread
 /// diffère de la branche réellement extraite dans le checkout du projet.
 ///
 /// L'avis ne s'affiche que sur des données sûres : jamais pendant le chargement, jamais pour un

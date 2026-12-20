@@ -91,7 +91,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
     var focusRequest: Int = 0
     var onFocusAway: (Bool) -> Void = { _ in }
     /// [w4] Réglages > Chat > « Open threads at your last message » : fil ouvert et ligne du dernier message
-    /// de l'utilisateur, posée en haut de l'écran une fois par ouverture (T3 openThreadsAtLastUserMessage).
+    /// de l'utilisateur, posée en haut de l'écran une fois par ouverture.
     var openThreadId: String? = nil
     var openAnchorId: String? = nil
     /// Restauration après un crash ou une éviction (ThreadScrollRestore) : ligne remise en haut de l'écran,

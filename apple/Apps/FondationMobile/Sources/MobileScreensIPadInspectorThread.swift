@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [ios-screens] Fil ouvert dans le volet inspecteur iPad, comme T3 iOS :
+// [ios-screens] Fil ouvert dans le volet inspecteur iPad iOS :
 // - thread-inspector-navigation.ts / useOpenThreadInspector : là où la vue partagée a un inspecteur, un
 //   sous-agent (ou un autre fil ouvert depuis le fil) s'ouvre dans l'inspecteur au lieu de remplacer le fil ;
 // - thread-inspector-header.tsx : dans le volet, AppBar avec le titre, le sous-titre et l'action
@@ -46,9 +46,9 @@ struct MobileScreensThreadInspectorHeader: View {
                 iconButton("chevron.left", label: "Back", action: onBack)
             }
             VStack(alignment: .leading, spacing: 0) {
-                Text(title.isEmpty ? "Thread" : title).font(.scaled(16, weight: .bold)).foregroundStyle(T3M.fg).lineLimit(1)
+                Text(title.isEmpty ? "Thread" : title).font(.scaled(16, weight: .bold)).foregroundStyle(MStyle.fg).lineLimit(1)
                 if !subtitle.isEmpty {
-                    Text(subtitle).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
+                    Text(subtitle).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -67,7 +67,7 @@ struct MobileScreensThreadInspectorHeader: View {
 
     private func iconButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
+            Image(systemName: symbol).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
                 .frame(width: 40, height: 40)
                 .mobileScreensGlass(Circle(), interactive: true)
         }
@@ -87,17 +87,17 @@ struct MobileScreensInspectorThreadView: View {
     var body: some View {
         VStack(spacing: 0) {
             MobileScreensThreadInspectorHeader(title: title, subtitle: subtitle, presentation: presentation)
-            Rectangle().fill(T3M.border).frame(height: 1)
+            Rectangle().fill(MStyle.border).frame(height: 1)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if let page {
                         let rows = page.items.filter(MobileLinkedThreadView.isReadingRow)
                         if rows.isEmpty {
-                            Text("Nothing in this thread yet.").font(.scaled(14)).foregroundStyle(T3M.muted)
+                            Text("Nothing in this thread yet.").font(.scaled(14)).foregroundStyle(MStyle.muted)
                         }
                         ForEach(rows) { row($0) }
                     } else if failed {
-                        Text("Couldn't load this thread.").font(.scaled(14)).foregroundStyle(T3M.muted)
+                        Text("Couldn't load this thread.").font(.scaled(14)).foregroundStyle(MStyle.muted)
                         Button("Try again") { Task { await load() } }.font(.scaled(14, weight: .semibold))
                     } else {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 24)
@@ -106,7 +106,7 @@ struct MobileScreensInspectorThreadView: View {
                 .padding(.horizontal, 16).padding(.vertical, 12)
             }
         }
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
         .task(id: threadId) { await load() }
     }
 
@@ -127,15 +127,15 @@ struct MobileScreensInspectorThreadView: View {
         case "user_message":
             HStack {
                 Spacer(minLength: 32)
-                Text(HealthSummaryAttachment.extract(item.kind.text ?? "").rest).font(.scaled(15)).foregroundStyle(T3M.fg)
+                Text(HealthSummaryAttachment.extract(item.kind.text ?? "").rest).font(.scaled(15)).foregroundStyle(MStyle.fg)
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(T3M.chip, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(MStyle.chip, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
         case "assistant_message":
             MarkdownView(item.kind.text ?? "", fontSize: 15)
         default:
             Text(MobileLinkedThreadView.summary(item))
-                .font(.scaled(12, design: .monospaced)).foregroundStyle(T3M.muted).lineLimit(1)
+                .font(.scaled(12, design: .monospaced)).foregroundStyle(MStyle.muted).lineLimit(1)
         }
     }
 

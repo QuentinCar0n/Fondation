@@ -50,7 +50,7 @@ struct BotProactiveSettingsSection: View {
                 HStack(spacing: 8) {
                     if s.quietHours.enabled {
                         STimeField(minutes: timeBinding(\.quietHours.start))
-                        Text("to").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                        Text("to").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
                         STimeField(minutes: timeBinding(\.quietHours.end))
                     }
                     SSwitch(isOn: bind(\.quietHours.enabled), label: "Quiet hours")
@@ -59,7 +59,7 @@ struct BotProactiveSettingsSection: View {
             SStackRow("Standing instructions", "Read at every check: what matters to you, what never to bother you with.") {
                 STextArea(placeholder: "Tell me when a client mail waits more than 2 hours. Never about newsletters.", text: $instructions, height: 96, label: "Standing instructions")
                 HStack(spacing: 8) {
-                    Text("\(instructions.count) / 4000").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(instructions.count > 4000 ? FondationPalette.diffRed : T3.textMuted(scheme))
+                    Text("\(instructions.count) / 4000").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(instructions.count > 4000 ? FondationPalette.diffRed : FStyle.textMuted(scheme))
                     Spacer()
                     if instructions != s.instructions { SSmallButton("Revert") { instructions = s.instructions } }
                     SSmallButton("Save instructions", prominent: instructions != s.instructions) {
@@ -86,7 +86,7 @@ struct BotProactiveSettingsSection: View {
                         TodayTile(symbol: src.symbol, tint: BotProactiveStyle.blue, size: 26)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(src.label).font(.system(size: 13, weight: .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                            Text(src.detail).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                            Text(src.detail).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                         }
                         Spacer()
                         SSwitch(isOn: sourceBinding(src), label: src.label)
@@ -96,7 +96,7 @@ struct BotProactiveSettingsSection: View {
                         BotLocalDataAccess(store: store).padding(.leading, 38).padding(.bottom, 8)
                     }
                     if i < BotProactiveSource.allCases.count - 1 {
-                        Rectangle().fill(T3.divider(scheme)).frame(height: 1).padding(.leading, 38)
+                        Rectangle().fill(FStyle.divider(scheme)).frame(height: 1).padding(.leading, 38)
                     }
                 }
             }
@@ -210,7 +210,7 @@ struct BotUserFileEditor: View {
             HStack(spacing: 6) {
                 Text("USER.md").font(.system(size: 13, weight: .semibold)).foregroundStyle(SettingsColors.strong(scheme))
                 Text("About you: preferences, people, habits. Accepted suggestions from Today land in MEMORY.md.")
-                    .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme)).lineLimit(1)
+                    .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
             }
             if failed {
                 HStack(spacing: 8) {
@@ -223,7 +223,7 @@ struct BotUserFileEditor: View {
                 if conflict {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(FondationPalette.amber)
-                        Text("USER.md changed while you were editing").font(.system(size: 12.5)).foregroundStyle(T3.textStrong(scheme))
+                        Text("USER.md changed while you were editing").font(.system(size: 12.5)).foregroundStyle(FStyle.textStrong(scheme))
                         Spacer()
                         SSmallButton("Reload") { Task { await load() } }
                         SSmallButton("Overwrite", prominent: true) { save(overwrite: true) }
@@ -232,7 +232,7 @@ struct BotUserFileEditor: View {
                 STextArea(placeholder: "I prefer meetings after 10:00. My partner is Léa.", text: $text, height: 140, label: "USER.md")
                     .font(.system(size: 12.5, design: .monospaced))
                 HStack(spacing: 8) {
-                    Text("\(text.utf8.count.formatted()) bytes").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(T3.textMuted(scheme))
+                    Text("\(text.utf8.count.formatted()) bytes").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(FStyle.textMuted(scheme))
                     Spacer()
                     SSmallButton("Reload") { Task { await load() } }
                     SSmallButton("Save", prominent: text != saved && !conflict) { save(overwrite: false) }
@@ -290,7 +290,7 @@ struct BotLocalDataAccess: View {
                             .font(.system(size: 11.5))
                             .foregroundStyle(line.ok ? BotProactiveStyle.green : BotProactiveStyle.amber)
                         Text(line.label).font(.system(size: 12, weight: .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                        Text(line.detail).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                        Text(line.detail).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                     }
                     .accessibilityElement(children: .combine)
                 }

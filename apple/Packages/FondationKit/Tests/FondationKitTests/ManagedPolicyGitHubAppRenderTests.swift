@@ -41,7 +41,7 @@ struct ManagedPolicyGitHubAppRenderTests {
                 let scheme: ColorScheme = dark ? .dark : .light
                 let view = VStack(alignment: .leading, spacing: 14) {
                     ForEach(states, id: \.0) { _, m in GitHubAppSignInCard(model: m, baseURL: base) }
-                    Text("Managed policy").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3.textStrong(scheme))
+                    Text("Managed policy").font(.system(size: 13, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
                     ManagedLockBadge(organization: "Acme")
                     ForEach(["maxRuntimeMode", "webhookTasks", "worktreeLayoutCommands", "browserCookieImport", "previewTunnel"], id: \.self) { k in
                         ManagedPolicyNote(k, base: base)
@@ -49,7 +49,7 @@ struct ManagedPolicyGitHubAppRenderTests {
                 }
                 .padding(24)
                 .frame(width: 560)
-                .background(T3.canvas(scheme))
+                .background(FStyle.canvas(scheme))
                 .environment(\.colorScheme, scheme)
                 let r = ImageRenderer(content: view)
                 r.scale = 2
@@ -60,6 +60,6 @@ struct ManagedPolicyGitHubAppRenderTests {
                 CGImageDestinationFinalize(dest)
             }
         }
-        FondationThemeStore.shared.theme = .t3
+        FondationThemeStore.shared.theme = .fondation
     }
 }

@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import FondationKit
 
-// [ios-misc] Issues de T3 iOS : IssuesScreen.tsx (puces de filtre, états vides, Load more),
+// [ios-misc] Issues iOS : IssuesScreen.tsx (puces de filtre, états vides, Load more),
 // IssueListRow.tsx (icône d'état, avatar, "<projet> #n", titre 2 lignes, étiquettes, commentaires),
 // IssueRouteScreen.tsx (barre "#n" + projet, menu "Issue actions", état, auteur, étiquettes,
 // assignés, Description, Linked pull requests, Linked threads, Activity, composer),
@@ -46,7 +46,7 @@ struct MobileIssueSavedView: Codable, Identifiable, Equatable {
         UserDefaults.standard.set(data, forKey: key)
         return true
     }
-    /// Filtres actifs gardés sur l'appareil (T3 onApply écrit les préférences).
+    /// Filtres actifs gardés sur l'appareil.
     static func saveFilters(_ f: MobileIssueFilters) -> Bool {
         guard !failing, let data = try? JSONEncoder().encode(f) else { return false }
         UserDefaults.standard.set(data, forKey: filtersKey)
@@ -57,9 +57,9 @@ struct MobileIssueSavedView: Codable, Identifiable, Equatable {
 enum MobileIssueStatus {
     /// issuePresentation.tsx : ouverte verte "git.issue", terminée violette "checkmark.circle", autre fermeture grise.
     static func icon(_ state: String, reason: String? = nil) -> (String, Color, String) {
-        if state.lowercased() == "open" { return ("smallcircle.filled.circle", T3M.emerald, "Open") }
-        if let r = reason?.lowercased(), r != "completed", !r.isEmpty { return ("slash.circle", T3M.muted, "Closed") }
-        return ("checkmark.circle", T3.hex(0xA684FF), "Closed")
+        if state.lowercased() == "open" { return ("smallcircle.filled.circle", MStyle.emerald, "Open") }
+        if let r = reason?.lowercased(), r != "completed", !r.isEmpty { return ("slash.circle", MStyle.muted, "Closed") }
+        return ("checkmark.circle", FStyle.hex(0xA684FF), "Closed")
     }
 }
 
@@ -72,7 +72,7 @@ enum MobileIssueTime {
     }
     static func relative(_ iso: String) -> String {
         guard let d = date(iso) else { return "" }
-        return T3.relative(Int64(d.timeIntervalSince1970 * 1000))
+        return FStyle.relative(Int64(d.timeIntervalSince1970 * 1000))
     }
 }
 
@@ -84,7 +84,7 @@ struct MobileIssueAvatar: View {
         Text(String(l.prefix(1)).uppercased())
             .font(.scaled(size * 0.55, weight: .bold)).foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(Circle().fill(T3.hex(0x3B3B3B)))
+            .background(Circle().fill(FStyle.hex(0x3B3B3B)))
             .accessibilityHidden(true)
     }
 }
@@ -93,7 +93,7 @@ struct MobileIssueLabelPill: View {
     let name: String
     var color: String = ""
     var body: some View {
-        let c = UInt32(color, radix: 16).map { T3.hex($0) }
+        let c = UInt32(color, radix: 16).map { FStyle.hex($0) }
         // [ui-mode] FPill chrome (FondationUI), the label color stays as a dot.
         HStack(spacing: 6) {
             if let c { Circle().fill(c).frame(width: 6, height: 6) }
@@ -188,7 +188,7 @@ struct MobileIssuesListContent: View {
                     guard let p = viewNamePrompt else { return }
                     let name = p.name.trimmingCharacters(in: .whitespaces)
                     viewNamePrompt = nil
-                    // T3 savedViewNameError : nom vide, trop long ou déjà pris (casse ignorée).
+                    // Nom vide, trop long ou déjà pris (casse ignorée).
                     let taken = savedViews.contains { $0.id != p.rename?.id && $0.name.lowercased() == name.lowercased() }
                     let problem: String? = name.isEmpty ? "Enter a name for this view."
                         : name.count > 80 ? "Use 80 characters or fewer."
@@ -213,10 +213,10 @@ struct MobileIssuesListContent: View {
                 LazyVStack(spacing: 0) {
                     chips
                     ForEach(notices, id: \.self) { n in
-                        Text(n).font(.scaled(14)).foregroundStyle(T3M.muted).textSelection(.enabled)
+                        Text(n).font(.scaled(14)).foregroundStyle(MStyle.muted).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 6)
                     }
-                    // [perf] Erreurs par projet repliées en une ligne ; projets sans remote ignorés (T3).
+                    // [perf] Erreurs par projet repliées en une ligne ; projets sans remote ignorés.
                     MobileListErrorsSummary(errors: MobileListErrorsSummary.visible(errors.map { ($0.projectName, $0.message) }))
                         .padding(.horizontal, 16)
                     if rows.isEmpty {
@@ -225,7 +225,7 @@ struct MobileIssuesListContent: View {
                         // Les 8 dernières lignes demandent la page suivante en apparaissant.
                         let prefetchIds = Set(rows.suffix(8).map(\.id))
                         ForEach(rows) { i in
-                            MobileScreensDetailLink(value: MobileIssueRoute.issue(i)) { MobileIssueRow(item: i).mobileZoomSource(.issue(i.id), background: T3M.screen) } // [ios-screens] iPad : détail ; [motion] zoom
+                            MobileScreensDetailLink(value: MobileIssueRoute.issue(i)) { MobileIssueRow(item: i).mobileZoomSource(.issue(i.id), background: MStyle.screen) } // [ios-screens] iPad : détail ; [motion] zoom
                                 .buttonStyle(.plain)
                                 .onAppear { if prefetchIds.contains(i.id) { loadMore() } }
                         }
@@ -262,7 +262,7 @@ struct MobileIssuesListContent: View {
     private var emptyState: some View {
         let (title, detail): (String, String) = {
             if loading && items.isEmpty { return ("", "") }
-            // T3 ne lit pas un environnement hors ligne : l'état de connexion passe avant l'erreur de lecture.
+            // Ne lit pas un environnement hors ligne : l'état de connexion passe avant l'erreur de lecture.
             if !store.isConnected && MobileEnvironmentStore.shared.saved.isEmpty { return ("Connect an environment", "Add an environment in Settings to browse its issues.") }
             if !store.isConnected { return ("Environment offline", "Reconnect to load issues.") }
             if let e = loadError { return ("Couldn't load issues", e) }
@@ -345,9 +345,9 @@ struct MobileIssuesListContent: View {
             Text(title).font(.scaled(14))
             Image(systemName: "chevron.down").font(.scaled(10, weight: .semibold))
         }
-        .foregroundStyle(active ? T3M.fg : T3M.muted)
+        .foregroundStyle(active ? MStyle.fg : MStyle.muted)
         .padding(.horizontal, 12).frame(height: 32)
-        .background(active ? T3M.primary.opacity(0.25) : T3M.groupedCard, in: Capsule())
+        .background(active ? MStyle.primary.opacity(0.25) : MStyle.groupedCard, in: Capsule())
     }
 
     /// [perf] Même chemin que la liste PR : disque, cache du daemon, deuxième passe `fresh` si
@@ -395,7 +395,7 @@ struct MobileIssuesListContent: View {
         moreFailure = nil
     }
 
-    /// Page suivante (une seule à la fois) : un échec garde la liste et propose Retry (T3 `moreFailure`).
+    /// Page suivante (une seule à la fois) : un échec garde la liste et propose Retry.
     /// Les lignes sont remplacées par la liste plus longue (mêmes identifiants, position gardée).
     private func loadMore() {
         guard hasMore, !loadingMore, moreFailure == nil, loadError == nil else { return }
@@ -437,24 +437,24 @@ struct MobileIssueRow: View, Equatable {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     MobileIssueAvatar(login: item.issue.author)
-                    Text("\(item.projectName) #\(item.issue.number)").font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
+                    Text("\(item.projectName) #\(item.issue.number)").font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(MobileIssueTime.relative(item.issue.updatedAt)).font(.scaled(11)).monospacedDigit().foregroundStyle(T3M.muted)
+                    Text(MobileIssueTime.relative(item.issue.updatedAt)).font(.scaled(11)).monospacedDigit().foregroundStyle(MStyle.muted)
                 }
-                Text(item.issue.title).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
+                Text(item.issue.title).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if !item.issue.labels.isEmpty {
                     HStack(spacing: 4) {
                         ForEach(item.issue.labels.prefix(2), id: \.self) { l in
-                            Text(l).font(.scaled(11)).foregroundStyle(T3M.muted)
-                                .padding(.horizontal, 7).padding(.vertical, 2).background(T3M.groupedCard, in: Capsule())
+                            Text(l).font(.scaled(11)).foregroundStyle(MStyle.muted)
+                                .padding(.horizontal, 7).padding(.vertical, 2).background(MStyle.groupedCard, in: Capsule())
                         }
-                        if item.issue.labels.count > 2 { Text("+\(item.issue.labels.count - 2)").font(.scaled(11)).foregroundStyle(T3M.muted) }
+                        if item.issue.labels.count > 2 { Text("+\(item.issue.labels.count - 2)").font(.scaled(11)).foregroundStyle(MStyle.muted) }
                     }
                 }
             }
             .padding(.vertical, 10)
-            .overlay(alignment: .bottom) { Rectangle().fill(T3M.borderSubtle).frame(height: 1) }
+            .overlay(alignment: .bottom) { Rectangle().fill(MStyle.borderSubtle).frame(height: 1) }
         }
         .padding(.horizontal, 16)
         .contentShape(Rectangle())
@@ -522,7 +522,7 @@ struct MobileIssueCandidatesSheet: View {
                     if let e = loadError {
                         VStack(spacing: 8) {
                             Text(people ? "Couldn't load people" : "Couldn't load labels").font(.scaled(17, weight: .semibold))
-                            Text(e).font(.scaled(14)).foregroundStyle(T3M.muted)
+                            Text(e).font(.scaled(14)).foregroundStyle(MStyle.muted)
                             if let onRetry { Button("Retry", action: onRetry).buttonStyle(.bordered) }
                         }
                         .frame(maxWidth: .infinity).padding(.vertical, 40)
@@ -537,9 +537,9 @@ struct MobileIssueCandidatesSheet: View {
                                 Button { if allowed { onToggle(c.0) } } label: {
                                     HStack(spacing: 10) {
                                         if people { MobileIssueAvatar(login: c.0, size: 22) }
-                                        else if let col = UInt32(c.1, radix: 16) { Circle().fill(T3.hex(col)).frame(width: 10, height: 10) }
-                                        Text(c.0).font(.scaled(16)).foregroundStyle(T3M.fg).frame(maxWidth: .infinity, alignment: .leading)
-                                        if selected.contains(c.0) { Image(systemName: "checkmark").foregroundStyle(T3M.primary) }
+                                        else if let col = UInt32(c.1, radix: 16) { Circle().fill(FStyle.hex(col)).frame(width: 10, height: 10) }
+                                        Text(c.0).font(.scaled(16)).foregroundStyle(MStyle.fg).frame(maxWidth: .infinity, alignment: .leading)
+                                        if selected.contains(c.0) { Image(systemName: "checkmark").foregroundStyle(MStyle.primary) }
                                     }
                                     .padding(.horizontal, 16).frame(minHeight: 48).contentShape(Rectangle())
                                 }
@@ -547,19 +547,19 @@ struct MobileIssueCandidatesSheet: View {
                                 .accessibilityAddTraits(selected.contains(c.0) ? .isSelected : [])
                             }
                         }
-                        .background(T3M.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .background(MStyle.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .padding(.horizontal, 16)
-                        // T3 IssueCandidatesSheet truncated : plafonds du démon (gh label list --limit 200,
+                        // IssueCandidatesSheet truncated : plafonds du démon (gh label list --limit 200,
                         // assignableUsers de gh repo view : 100).
                         if candidates.count >= (people ? 100 : 200) {
                             Text(people ? "More people exist than are listed here." : "More labels exist than are listed here.")
-                                .font(.scaled(12)).foregroundStyle(T3M.muted).padding(.horizontal, 20).padding(.vertical, 16)
+                                .font(.scaled(12)).foregroundStyle(MStyle.muted).padding(.horizontal, 20).padding(.vertical, 16)
                         }
                     }
                 }
                 .padding(.top, 8)
             }
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: people ? "Search people" : "Search labels")
@@ -576,7 +576,7 @@ struct MobileIssueCandidatesSheet: View {
     private func empty(_ t: String, _ d: String) -> some View {
         VStack(spacing: 6) {
             Text(t).font(.scaled(17, weight: .semibold))
-            Text(d).font(.scaled(14)).foregroundStyle(T3M.muted)
+            Text(d).font(.scaled(14)).foregroundStyle(MStyle.muted)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 40)
         .accessibilityElement(children: .combine)
@@ -603,7 +603,7 @@ struct MobileIssueDetailScreen: View {
     @State private var labelsError: String?
     @State private var linkedPRs: [AggregatedPullRequest] = []
     @State private var copied = false
-    @State private var audience = "internal"   // T3 emptyCommentDraft
+    @State private var audience = "internal"   // emptyCommentDraft
     @State private var people: [ForgePerson] = []
     @State private var peopleError: String?
     @State private var linkedIssueThreadIds: Set<String> = []
@@ -616,7 +616,7 @@ struct MobileIssueDetailScreen: View {
 
     private var linkedThreads: [ThreadSummary] {
         let all = (store.shell?.activeThreads ?? []) + store.settledThreads
-        // Liens explicites (/api/thread-links?kind=issue, T3 issueEnvironment.linkedThreads), puis titre "#n ".
+        // Liens explicites (/api/thread-links?kind=issue, issueEnvironment.linkedThreads), puis titre "#n ".
         return all.filter { linkedIssueThreadIds.contains($0.id) || ($0.projectId == item.projectId && $0.title.hasPrefix("#\(item.issue.number) ")) }
     }
 
@@ -633,7 +633,7 @@ struct MobileIssueDetailScreen: View {
                 } else if let loadError {
                     VStack(spacing: 8) {
                         Text("Couldn't load this issue").font(.scaled(18, weight: .bold))
-                        Text(loadError).font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                        Text(loadError).font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 48)
                 } else {
@@ -647,7 +647,7 @@ struct MobileIssueDetailScreen: View {
     @ViewBuilder private func loadedContent(_ d: IssueFullDetail) -> some View {
         identity(d)
         if let e = mutationError ?? olderError {
-            Text(e).font(.scaled(14)).foregroundStyle(T3M.danger).textSelection(.enabled)
+            Text(e).font(.scaled(14)).foregroundStyle(MStyle.danger).textSelection(.enabled)
         }
         descriptionSection(d)
         if !linkedPRs.isEmpty {
@@ -671,9 +671,9 @@ struct MobileIssueDetailScreen: View {
         let text: AttributedString = descriptionText(d)
         return section("Description") {
             Text(text)
-                .font(.scaled(15)).foregroundStyle(T3M.fg).textSelection(.enabled)
+                .font(.scaled(15)).foregroundStyle(MStyle.fg).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14).background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(14).background(MStyle.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 
@@ -684,14 +684,14 @@ struct MobileIssueDetailScreen: View {
     }
 
     private func linkedPRRow(_ p: AggregatedPullRequest) -> some View {
-        // [w4] T3 IssueRouteScreen : « · closes » quand la PR ferme l'issue (mot-clé de fermeture devant #N).
+        // [w4] « · closes » quand la PR ferme l'issue (mot-clé de fermeture devant #N).
         let closes = W4IssueLinks.closes(title: p.pr.title, number: item.issue.number)
         let label: String = "\(p.pr.state.capitalized) pull request \(p.pr.number), \(p.pr.title)" + (closes ? ", \(W4IssueLinks.closesWord)" : "")
         return HStack(spacing: 8) {
-            Image(systemName: "arrow.triangle.pull").foregroundStyle(T3M.emerald)
+            Image(systemName: "arrow.triangle.pull").foregroundStyle(MStyle.emerald)
             Text(p.pr.title).font(.scaled(14)).lineLimit(1)
             Spacer()
-            Text(closes ? "#\(p.pr.number) · \(W4IssueLinks.closesWord)" : "#\(p.pr.number)").font(.scaled(13)).foregroundStyle(T3M.muted)
+            Text(closes ? "#\(p.pr.number) · \(W4IssueLinks.closesWord)" : "#\(p.pr.number)").font(.scaled(13)).foregroundStyle(MStyle.muted)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
@@ -708,11 +708,11 @@ struct MobileIssueDetailScreen: View {
         let icon: String = t.settledAtMs != nil ? "archivebox" : "text.bubble"
         return Button { NotificationCenter.default.post(name: .mobileOpenThreadFromIssue, object: t.id) } label: {
             HStack(spacing: 8) {
-                Image(systemName: icon).foregroundStyle(T3M.muted)
+                Image(systemName: icon).foregroundStyle(MStyle.muted)
                 Text(title).font(.scaled(14)).lineLimit(1)
-                if t.settledAtMs != nil { Text("Archived thread").font(.scaled(12)).foregroundStyle(T3M.muted) }
+                if t.settledAtMs != nil { Text("Archived thread").font(.scaled(12)).foregroundStyle(MStyle.muted) }
                 Spacer()
-                Image(systemName: "chevron.right").font(.scaled(11)).foregroundStyle(T3M.muted)
+                Image(systemName: "chevron.right").font(.scaled(11)).foregroundStyle(MStyle.muted)
             }
         }
         .buttonStyle(.plain)
@@ -734,9 +734,9 @@ struct MobileIssueDetailScreen: View {
                     .buttonStyle(.bordered).disabled(loadingOlder)
             }
             if d.commentsUnavailable == true {
-                Text("Comments could not be loaded.").font(.scaled(14)).foregroundStyle(T3M.muted)
+                Text("Comments could not be loaded.").font(.scaled(14)).foregroundStyle(MStyle.muted)
             } else if d.comments.isEmpty && olderComments.isEmpty {
-                Text("Nothing has happened here yet.").font(.scaled(14)).foregroundStyle(T3M.muted)
+                Text("Nothing has happened here yet.").font(.scaled(14)).foregroundStyle(MStyle.muted)
             }
             ForEach(all) { c in commentRow(c) }
         }
@@ -744,8 +744,8 @@ struct MobileIssueDetailScreen: View {
 
     private func commentRow(_ c: ForgeComment) -> some View {
         let isInternal: Bool = c.isInternal == true
-        let fill: Color = isInternal ? T3M.warning.opacity(0.1) : T3M.card
-        let stroke: Color = isInternal ? T3M.warning.opacity(0.4) : Color.clear
+        let fill: Color = isInternal ? MStyle.warning.opacity(0.1) : MStyle.card
+        let stroke: Color = isInternal ? MStyle.warning.opacity(0.4) : Color.clear
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
@@ -753,9 +753,9 @@ struct MobileIssueDetailScreen: View {
                 Text(Self.authorLabel(c.author)).font(.scaled(12, weight: .medium))
                 Spacer()
                 if isInternal {
-                    Text("Internal note").font(.scaled(11, weight: .medium)).foregroundStyle(T3M.warning)
+                    Text("Internal note").font(.scaled(11, weight: .medium)).foregroundStyle(MStyle.warning)
                 }
-                Text(MobileIssueTime.relative(c.createdAt)).font(.scaled(11)).foregroundStyle(T3M.muted)
+                Text(MobileIssueTime.relative(c.createdAt)).font(.scaled(11)).foregroundStyle(MStyle.muted)
             }
             Text(c.body).font(.scaled(15)).textSelection(.enabled)
         }
@@ -766,7 +766,7 @@ struct MobileIssueDetailScreen: View {
 
     private func chrome<V: View>(_ content: V) -> some View {
         content
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .refreshable { await load() }
             .safeAreaInset(edge: .bottom) { bottomInset }
             .navigationBarTitleDisplayMode(.inline)
@@ -780,7 +780,7 @@ struct MobileIssueDetailScreen: View {
         if let d = detail {
             if d.viewerCanComment == false {
                 // IssueCommentComposer `blocked` : la raison remplace l'éditeur.
-                Text("You cannot comment here.").font(.scaled(14)).foregroundStyle(T3M.muted)
+                Text("You cannot comment here.").font(.scaled(14)).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity).padding(.vertical, 14)
                     .mobileGlassCapsule().padding(.horizontal, 12).padding(.bottom, 6)
             } else { composer }
@@ -791,7 +791,7 @@ struct MobileIssueDetailScreen: View {
         let subtitle: String = store.isConnected ? projectName : "\(projectName) · Offline"
         return VStack(spacing: 0) {
             Text("#\(item.issue.number)").font(.scaled(16, weight: .semibold))
-            Text(subtitle).font(.scaled(12)).foregroundStyle(T3M.muted)
+            Text(subtitle).font(.scaled(12)).foregroundStyle(MStyle.muted)
         }
         .accessibilityElement(children: .combine)
     }
@@ -844,7 +844,7 @@ struct MobileIssueDetailScreen: View {
                 HStack(spacing: 6) {
                     Image(systemName: s.0).font(.scaled(13)).foregroundStyle(s.1)
                     Text(d.isOpen ? "Open" : "Closed").font(.scaled(12, weight: .medium)).foregroundStyle(s.1)
-                    Image(systemName: "chevron.down").font(.scaled(9)).foregroundStyle(T3M.muted)
+                    Image(systemName: "chevron.down").font(.scaled(9)).foregroundStyle(MStyle.muted)
                 }
                 .frame(minHeight: 32)
             }
@@ -854,28 +854,28 @@ struct MobileIssueDetailScreen: View {
                 MobileIssueAvatar(login: d.author, size: 20)
                 Text(d.author.isEmpty || d.author == "unknown" ? "Unknown author" : d.author).font(.scaled(12, weight: .medium)).lineLimit(1)
                 Spacer()
-                // T3 IssueRouteScreen : « Closed … ago » quand closedAt existe, sinon « Opened … ago ».
+                // « Closed … ago » quand closedAt existe, sinon « Opened … ago ».
                 Text(d.closedAt.map { "Closed \(MobileIssueTime.relative($0)) ago" } ?? "Opened \(MobileIssueTime.relative(d.createdAt)) ago")
-                    .font(.scaled(11)).foregroundStyle(T3M.muted)
+                    .font(.scaled(11)).foregroundStyle(MStyle.muted)
             }
             FlowRow(spacing: 8) {
                 ForEach(d.labels) { l in MobileIssueLabelPill(name: l.name, color: l.color) }
                 Button { candidates = "labels" } label: {
                     Label(d.labels.isEmpty ? "Add labels" : "Edit", systemImage: "tag").font(.scaled(12))
-                        .padding(.horizontal, 10).padding(.vertical, 4).background(T3M.groupedCard, in: Capsule())
+                        .padding(.horizontal, 10).padding(.vertical, 4).background(MStyle.groupedCard, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Edit labels")
             }
             HStack(spacing: 8) {
-                Text("Assignees").font(.scaled(12)).foregroundStyle(T3M.muted)
-                if d.assignees.isEmpty { Text("none").font(.scaled(12)).foregroundStyle(T3M.muted) }
+                Text("Assignees").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                if d.assignees.isEmpty { Text("none").font(.scaled(12)).foregroundStyle(MStyle.muted) }
                 ForEach(d.assignees, id: \.self) { a in
                     HStack(spacing: 6) { MobileIssueAvatar(login: a, size: 18); Text(a).font(.scaled(12, weight: .medium)) }
                 }
                 Button { candidates = "assignees" } label: {
                     Label(d.assignees.isEmpty ? "Assign" : "Edit", systemImage: "person.badge.plus").font(.scaled(12))
-                        .padding(.horizontal, 10).padding(.vertical, 4).background(T3M.groupedCard, in: Capsule())
+                        .padding(.horizontal, 10).padding(.vertical, 4).background(MStyle.groupedCard, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Edit assignees")
@@ -908,7 +908,7 @@ struct MobileIssueDetailScreen: View {
         }
     }
 
-    /// T3 IssueCommentComposer : avec des audiences, l'éditeur a sa ligne et le menu "Comment audience".
+    /// Avec des audiences, l'éditeur a sa ligne et le menu "Comment audience".
     private var audiences: Bool {
         let a = detail?.commentAudiences ?? []
         return a.contains("internal") && a.contains("public")
@@ -932,9 +932,9 @@ struct MobileIssueDetailScreen: View {
                         Text(audience == "internal" ? "Internal note" : "Reply to customer")
                         Image(systemName: "chevron.up.chevron.down").font(.scaled(10))
                     }
-                    .font(.scaled(13, weight: .medium)).foregroundStyle(audience == "internal" ? T3M.warning : T3M.fg)
+                    .font(.scaled(13, weight: .medium)).foregroundStyle(audience == "internal" ? MStyle.warning : MStyle.fg)
                     .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(T3M.overlay.opacity(0.08), in: Capsule())
+                    .background(MStyle.overlay.opacity(0.08), in: Capsule())
                 }
                 .accessibilityLabel("Comment audience")
                 .accessibilityValue(audience == "internal" ? "Internal note" : "Reply to customer")
@@ -947,8 +947,8 @@ struct MobileIssueDetailScreen: View {
                     if posting { ProgressView() } else { Image(systemName: "arrow.up").font(.scaled(15, weight: .bold)) }
                 }
                 .frame(width: 34, height: 34)
-                .foregroundStyle(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .white : T3M.onPrimary)
-                .background(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? T3M.mutedDecor.opacity(0.4) : T3M.primary, in: Circle())
+                .foregroundStyle(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .white : MStyle.onPrimary)
+                .background(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? MStyle.mutedDecor.opacity(0.4) : MStyle.primary, in: Circle())
             }
             .disabled(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || posting)
             .accessibilityLabel(posting ? "Posting comment" : "Post comment")
@@ -1042,7 +1042,7 @@ struct MobileIssueDetailScreen: View {
 
     private func section<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.muted).accessibilityAddTraits(.isHeader)
+            Text(title).font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted).accessibilityAddTraits(.isHeader)
             content()
         }
     }
@@ -1083,7 +1083,7 @@ struct FlowRow: Layout {
 struct MobileIssueEditScreen: View {
     let field: String
     let initial: String
-    /// Faux sans droit d'édition (T3 `access.edit`) : Save désactivé, raison affichée.
+    /// Faux sans droit d'édition : Save désactivé, raison affichée.
     var allowed = true
     let onSave: (String) async throws -> Void
     @State private var text = ""
@@ -1097,22 +1097,22 @@ struct MobileIssueEditScreen: View {
                 if field == "title" {
                     TextField("Issue title", text: $text, axis: .vertical)
                         .font(.scaled(17)).padding(14)
-                        .background(T3M.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(MStyle.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .accessibilityLabel("Issue title")
                 } else {
                     ZStack(alignment: .topLeading) {
-                        if text.isEmpty { Text("Write in Markdown…").foregroundStyle(T3M.muted).padding(.horizontal, 18).padding(.vertical, 22) }
+                        if text.isEmpty { Text("Write in Markdown…").foregroundStyle(MStyle.muted).padding(.horizontal, 18).padding(.vertical, 22) }
                         TextEditor(text: $text).scrollContentBackground(.hidden).padding(10)
                             .accessibilityLabel("Issue description")
                     }
-                    .background(T3M.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(MStyle.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                if !allowed { Text("You can't edit this issue.").font(.scaled(12)).foregroundStyle(T3M.muted) }
-                if let error { Text(error).font(.scaled(14)).foregroundStyle(T3M.danger).textSelection(.enabled) }
+                if !allowed { Text("You can't edit this issue.").font(.scaled(12)).foregroundStyle(MStyle.muted) }
+                if let error { Text(error).font(.scaled(14)).foregroundStyle(MStyle.danger).textSelection(.enabled) }
                 Spacer()
             }
             .padding(16)
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle(field == "title" ? "Edit title" : "Edit description")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

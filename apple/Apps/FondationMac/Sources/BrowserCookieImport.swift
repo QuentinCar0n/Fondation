@@ -2,7 +2,7 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// Wave 4A, Browser > Browser profiles > Import from (T3 IntegrationsSettings, import de cookies) :
+// Wave 4A, Browser > Browser profiles > Import from :
 // destination « Into » (nouveau profil ou profil existant, limite de profils), navigateur à quitter,
 // Full Disk Access pour Safari, puis « Imported <n> cookies ».
 
@@ -43,7 +43,7 @@ struct BrowserCookieImportSheet: View {
                 SMuted(message)
                 HStack { Spacer(); SButton("Done", prominent: true) { onClose() } }
             case .failed(let message):
-                Text(message).font(SFont.ui(12)).foregroundStyle(T3.removed).fixedSize(horizontal: false, vertical: true)
+                Text(message).font(SFont.ui(12)).foregroundStyle(FStyle.removed).fixedSize(horizontal: false, vertical: true)
                 HStack { Spacer(); SButton("Close") { onClose() }; SButton("Try again", prominent: true) { phase = .choose } }
             }
         }
@@ -129,8 +129,8 @@ struct BrowserCookieImportSheet: View {
             SMuted("To import cookies from \(source.name), Fondation needs Full Disk Access. Turn it on in System Settings, then come back to finish the import. You can revoke it again once the import is done.")
             if settingsError {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Could not open System Settings").font(SFont.ui(12, .medium)).foregroundStyle(T3.removed)
-                    Text("Could not open System Settings. Try Allow again.").font(SFont.ui(12)).foregroundStyle(T3.removed)
+                    Text("Could not open System Settings").font(SFont.ui(12, .medium)).foregroundStyle(FStyle.removed)
+                    Text("Could not open System Settings. Try Allow again.").font(SFont.ui(12)).foregroundStyle(FStyle.removed)
                 }
             }
             HStack {

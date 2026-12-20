@@ -2,12 +2,12 @@ import SwiftUI
 import Security
 import FondationKit
 
-// Source control et issue trackers, parité T3 iOS :
+// Source control et issue trackers, iOS :
 // - SourceControlProvidersSection.tsx : section par environnement (« Source control providers · <env> »
 //   dès qu'il y a plusieurs environnements), ligne SettingsProviderRow appuyable (« Manage <provider> »),
 //   formulaire SourceControlTokenForm (« <provider> token », Host, « Create a token », Remove, Save).
 // - SettingsSourceControlDetailRouteScreens.tsx : page « Provider », section « Credentials » / « Token ».
-//   La section « Sign in » (SourceControlSignInSection.tsx, app GitHub hébergée par T3) n'apparaît que si
+// La section « Sign in » (SourceControlSignInSection.tsx, app GitHub hébergée) n'apparaît que si
 //   le serveur annonce appSignIn : voir MobileSettingsSourceControlStates.swift (app GitHub configurée sur le démon).
 // - IssueTrackerSection.tsx : « Issue trackers · <env> », IssueTrackerCredentialForm (Create one,
 //   Disconnect, Connect / Replace, erreur « The request failed. »), section « Another account ».
@@ -73,7 +73,7 @@ enum MSKeychain {
 
 // MARK: - Fournisseurs
 
-/// Définition T3 des identifiants d'un hôte (source-control-*/definition.ts, credentials).
+/// Définition des identifiants d'un hôte (source-control-*/definition.ts, credentials).
 struct MSHostCredentials {
     let cliName: String, cliLabel: String, tokenEnvVar: String, tokenAccess: String, publicHost: String
     let newTokenPath: String
@@ -114,7 +114,7 @@ struct MSManagedProviderRow<Destination: View>: View {
                         Image(systemName: icon).font(.scaled(17)).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                         Text(label).font(MSType.body).lineLimit(1)
                         Spacer(minLength: 8)
-                        Text(ready ? (detail ?? "") : "Not installed").font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1)
+                        Text(ready ? (detail ?? "") : "Not installed").font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
                         MSChevron()
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -125,16 +125,16 @@ struct MSManagedProviderRow<Destination: View>: View {
                 .accessibilityLabel("Manage \(label)")
                 .accessibilityHint(description)
                 .accessibilityAddTraits(.isButton)
-                Toggle(toggleLabel, isOn: $isOn).labelsHidden().tint(T3M.primary).accessibilityLabel(toggleLabel)
+                Toggle(toggleLabel, isOn: $isOn).labelsHidden().tint(MStyle.primary).accessibilityLabel(toggleLabel)
             }
             .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, 6)
             .frame(minHeight: MSMetrics.hig.minRow)
-            .foregroundStyle(ready ? T3M.fg : T3M.muted)
+            .foregroundStyle(ready ? MStyle.fg : MStyle.muted)
         }
     }
 }
 
-/// T3 SettingsSourceControlProviderRouteScreen : titre « Provider », section « Token » (pas de Sign in).
+/// Titre « Provider », section « Token » (pas de Sign in).
 struct MobileSourceControlProviderPage: View {
     @Bindable var store: FondationStoreViewModel
     let kind: String
@@ -147,7 +147,7 @@ struct MobileSourceControlProviderPage: View {
                 MSNote(msUnavailableText)
             } else if let c = MSHostCredentials.of(kind) {
                 MSSourceControlSignInSection(store: store, kind: kind)
-                // T3 : sous un Sign in d'app (GitHub), la section du jeton devient « Or use your own credentials ».
+                // Sous un Sign in d'app (GitHub), la section du jeton devient « Or use your own credentials ».
                 MSSection(kind == "github" ? "Or use your own credentials" : "Token") {
                     MSSourceControlTokenForm(kind: kind, label: label, credentials: c)
                 }
@@ -159,7 +159,7 @@ struct MobileSourceControlProviderPage: View {
     }
 }
 
-/// T3 SourceControlTokenForm, jeton gardé dans le trousseau par hôte.
+/// SourceControlTokenForm, jeton gardé dans le trousseau par hôte.
 struct MSSourceControlTokenForm: View {
     let kind: String
     let label: String
@@ -177,7 +177,7 @@ struct MSSourceControlTokenForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Host").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
+                Text("Host").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
                 TextField(credentials.publicHost, text: $host)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .padding(.horizontal, 12).frame(minHeight: 44)
@@ -193,13 +193,13 @@ struct MSSourceControlTokenForm: View {
                 .onSubmit { if !draft.trimmingCharacters(in: .whitespaces).isEmpty { save(draft) } }
             if !savedHosts.isEmpty {
                 Text("Saved for \(savedHosts.joined(separator: ", ")).")
-                    .font(MSType.footnote).foregroundStyle(T3M.muted)
+                    .font(MSType.footnote).foregroundStyle(MStyle.muted)
             }
-            if let failure { Text(failure).font(MSType.footnote).foregroundStyle(T3M.danger).textSelection(.enabled) }
+            if let failure { Text(failure).font(MSType.footnote).foregroundStyle(MStyle.danger).textSelection(.enabled) }
             HStack(spacing: 8) {
                 Spacer()
                 if let url = URL(string: "https://\(target.isEmpty ? credentials.publicHost : target)\(credentials.newTokenPath)") {
-                    Link("Create a token", destination: url).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.primary)
+                    Link("Create a token", destination: url).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.primary)
                         .padding(.horizontal, 8).frame(minHeight: 36)
                 }
                 if saved {
@@ -239,7 +239,7 @@ struct MSSourceControlTokenForm: View {
 
 // MARK: - Issue trackers
 
-/// Libellé d'identifiant T3 par traqueur (credential.label, helpUrl).
+/// Libellé d'identifiant par traqueur (credential.label, helpUrl).
 enum MSTrackerCredential {
     static func label(_ kind: String) -> String { kind == "jira" ? "API token" : "Personal API key" }
     static func helpURL(_ kind: String) -> URL? {
@@ -252,7 +252,7 @@ enum MSTrackerCredential {
     static func account(_ kind: String, _ index: Int) -> String { "issueTracker.\(kind).\(index)" }
     static func savedCount(_ kind: String) -> Int { MSKeychain.accounts(prefix: "issueTracker.\(kind).").count }
 
-    /// T3 issueTrackerSummary (non connecté) ; connecté : la clé est seulement gardée sur l'appareil.
+    /// issueTrackerSummary (non connecté) ; connecté : la clé est seulement gardée sur l'appareil.
     static func summary(_ kind: String) -> String {
         let n = savedCount(kind)
         if n == 0 {
@@ -263,7 +263,7 @@ enum MSTrackerCredential {
     }
 }
 
-/// T3 SettingsIssueTrackerRouteScreen.
+/// SettingsIssueTrackerRouteScreen.
 struct MobileIssueTrackerPage: View {
     @Bindable var store: FondationStoreViewModel
     let kind: String
@@ -294,7 +294,7 @@ struct MobileIssueTrackerPage: View {
     }
 }
 
-/// T3 IssueTrackerCredentialForm.
+/// IssueTrackerCredentialForm.
 struct MSIssueTrackerCredentialForm: View {
     let kind: String
     let index: Int
@@ -317,11 +317,11 @@ struct MSIssueTrackerCredentialForm: View {
                 .accessibilityLabel(credential)
                 .onSubmit { if !draft.trimmingCharacters(in: .whitespaces).isEmpty { submit(draft) } }
                 .disabled(busy)
-            if let failure { Text(failure).font(MSType.footnote).foregroundStyle(T3M.danger).textSelection(.enabled) }
+            if let failure { Text(failure).font(MSType.footnote).foregroundStyle(MStyle.danger).textSelection(.enabled) }
             HStack(spacing: 8) {
                 Spacer()
                 if let url = MSTrackerCredential.helpURL(kind) {
-                    Link("Create one", destination: url).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.primary)
+                    Link("Create one", destination: url).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.primary)
                         .padding(.horizontal, 8).frame(minHeight: 36)
                 }
                 if replacing {

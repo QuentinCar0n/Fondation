@@ -1,8 +1,8 @@
 import SwiftUI
 
-// Carte de modèle d'artefact T3 (ChatMarkdown `V1`, collapsible `w7`/`T7`) : directive Codex
+// Carte de modèle d'artefact (ChatMarkdown `V1`, collapsible `w7`/`T7`) : directive Codex
 // `::artifact-template{artifact_kind=document display_name="Board memo" skill_directory=/abs skill_name=artifact-template-board-memo}`.
-// "Use template" ajoute au composer la phrase T3 "Create a document using this $artifact-template-… about…".
+// "Use template" ajoute au composer la phrase "Create a document using this $artifact-template-… about…".
 
 public struct ArtifactTemplate: Hashable, Sendable {
     public let artifactKind: String
@@ -13,7 +13,7 @@ public struct ArtifactTemplate: Hashable, Sendable {
     static let kinds = ["document", "presentation", "spreadsheet", "site", "google-docs", "google-slides",
                         "google-sheets", "image", "email", "slack"]
 
-    /// T3 `v7`.
+    /// `v7`.
     public var kindLabel: String {
         switch artifactKind {
         case "document": "Document template"
@@ -29,7 +29,7 @@ public struct ArtifactTemplate: Hashable, Sendable {
         }
     }
 
-    /// T3 `T7` (avec `$<skill_name>`).
+    /// `T7` (avec `$<skill_name>`).
     public var prompt: String {
         let e = "$\(skillName)"
         switch artifactKind {
@@ -58,7 +58,7 @@ public struct ArtifactTemplate: Hashable, Sendable {
         }
     }
 
-    /// T3 `O7` : ajoute la phrase au brouillon sauf si elle le termine déjà.
+    /// `O7` : ajoute la phrase au brouillon sauf si elle le termine déjà.
     public static func append(_ prompt: String, to draft: String) -> String {
         let trimmed = draft.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
         if trimmed.hasSuffix(prompt) {
@@ -68,7 +68,7 @@ public struct ArtifactTemplate: Hashable, Sendable {
         return draft + (draft.isEmpty || draft.last!.isWhitespace ? "" : " ") + prompt
     }
 
-    /// T3 `w7` : genre connu, nom non vide, dossier absolu, nom de skill `artifact-template-…`.
+    /// `w7` : genre connu, nom non vide, dossier absolu, nom de skill `artifact-template-…`.
     public static func parseDirective(_ line: String) -> ArtifactTemplate? {
         guard line.hasPrefix("::"), let open = line.firstIndex(of: "{"), line.hasSuffix("}") else { return nil }
         let body = line[line.index(after: open)..<line.index(before: line.endIndex)]
@@ -125,7 +125,7 @@ struct ArtifactTemplateCard: View {
                 NotificationCenter.default.post(name: .fondationAddToChat, object: ArtifactTemplate.appendMarker + template.prompt)
             }
             .controlSize(.small)
-            // [threads-B2] T3 ThreadFeed.tsx 1440 : libellé d'accessibilité « Use <nom> template ».
+            // [threads-B2] ThreadFeed.tsx 1440 : libellé d'accessibilité « Use <nom> template ».
             .accessibilityLabel("Use \(template.displayName) template")
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
@@ -137,6 +137,6 @@ struct ArtifactTemplateCard: View {
 }
 
 public extension ArtifactTemplate {
-    /// Préfixe d'un `fondationAddToChat` qui doit suivre la règle T3 `O7` (ajout en fin de brouillon).
+    /// Préfixe d'un `fondationAddToChat` qui doit suivre la règle `O7` (ajout en fin de brouillon).
     static let appendMarker = "\u{1}append:"
 }

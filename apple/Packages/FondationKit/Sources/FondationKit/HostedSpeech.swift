@@ -1,6 +1,6 @@
 import Foundation
 
-/// Lecture à voix haute hébergée (T3 Settings > Voice > Read aloud, fournisseur cloud) :
+/// Lecture à voix haute hébergée :
 /// le texte de la réponse part chez le fournisseur choisi avec la clé de l'utilisateur, l'audio
 /// revient en MP3 et `VoiceController` le joue. La clé reste au trousseau (`KeychainVault`).
 public enum HostedSpeech {

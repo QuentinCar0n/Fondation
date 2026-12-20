@@ -2,8 +2,8 @@ import FondationKit
 import PhotosUI
 import SwiftUI
 
-// Fondation Account on iOS, T3 Connect parity (SPEC docs/account/SPEC.md 1.1).
-// Settings row "Fondation Account", sign-in, profile page (T3ConnectProfilePage), Machines
+// Fondation Account on iOS (SPEC docs/account/SPEC.md 1.1).
+// Settings row "Fondation Account", sign-in, profile page, Machines
 // waiting to join (HostRequestsSection), Registered servers, the "Approve this device?" alert
 // and the Fondation Connect section of Environments (CloudEnvironmentRows).
 
@@ -92,9 +92,9 @@ struct MobileAccountUnavailable: View {
                                        seed: p.id, size: 44)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(p.displayName.isEmpty ? p.email : p.displayName)
-                            .font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+                            .font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
                         if !p.email.isEmpty && !p.displayName.isEmpty {
-                            Text(p.email).font(MSType.footnote).foregroundStyle(T3M.muted)
+                            Text(p.email).font(MSType.footnote).foregroundStyle(MStyle.muted)
                         }
                     }
                 }
@@ -113,7 +113,7 @@ struct MobileAccountUnavailable: View {
                 }
             }
             if let error = account.errorMessage, error != account.unavailable?.explanation {
-                Text(error).font(MSType.footnote).foregroundStyle(T3M.danger).padding(.horizontal, MSMetrics.hig.textInset)
+                Text(error).font(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
             }
         }
         .confirmationDialog("Start over on this iPhone?", isPresented: $confirmStartOver, titleVisibility: .visible) {
@@ -137,22 +137,22 @@ struct MobileAccountSignIn: View {
     var body: some View {
         MSPage(spacing: 20) {
             Text("Sign in once to connect to all your computers.")
-                .font(.scaled(22, weight: .semibold)).foregroundStyle(T3M.fg)
+                .font(.scaled(22, weight: .semibold)).foregroundStyle(MStyle.fg)
                 .padding(.horizontal, MSMetrics.hig.textInset)
             #if DEBUG
             if account.isEphemeralBuild {
                 Text("Dev build: account not persisted. This build keeps the account in memory until it quits.")
-                    .font(MSType.footnote).foregroundStyle(T3M.warning).padding(.horizontal, MSMetrics.hig.textInset)
+                    .font(MSType.footnote).foregroundStyle(MStyle.warning).padding(.horizontal, MSMetrics.hig.textInset)
             }
             #endif
             if let error = account.errorMessage {
-                Text(error).font(MSType.footnote).foregroundStyle(T3M.danger).padding(.horizontal, MSMetrics.hig.textInset)
+                Text(error).font(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
                     .accessibilityIdentifier("account.error")
             }
             MSSection("E-mail", footer: "End-to-end encrypted between this iPhone and your machines.") {
                 if let pending = account.emailPendingAddress {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Code sent to \(pending)").font(MSType.footnote).foregroundStyle(T3M.muted)
+                        Text("Code sent to \(pending)").font(MSType.footnote).foregroundStyle(MStyle.muted)
                         TextField("12345678", text: $code)
                             .keyboardType(.numberPad).textContentType(.oneTimeCode)
                             .font(.scaled(22, weight: .semibold, design: .monospaced))
@@ -216,7 +216,7 @@ struct MobileAccountWaiting: View {
                       info: "Open Settings > Fondation Connect on your Mac, or Fondation Account on another device, and approve this iPhone. It shows this code.") {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(account.approvalCode)
-                        .font(.scaled(28, weight: .semibold, design: .monospaced)).foregroundStyle(T3M.fg)
+                        .font(.scaled(28, weight: .semibold, design: .monospaced)).foregroundStyle(MStyle.fg)
                         .accessibilityIdentifier("account.approvalCode")
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
@@ -235,7 +235,7 @@ struct MobileAccountWaiting: View {
     }
 }
 
-// MARK: - Profile (T3ConnectProfilePage)
+// MARK: - Profile
 
 // Minimal page: centered header (photo, one name line, copyable root key), sign-in methods,
 // one "Machines" list (servers and app installs merged), "Link a machine…" in a sheet,
@@ -251,7 +251,7 @@ struct MobileAccountProfile: View {
     var body: some View {
         MSPage(spacing: 24) {
             if let error = account.errorMessage {
-                Text(error).font(MSType.footnote).foregroundStyle(T3M.danger).padding(.horizontal, MSMetrics.hig.textInset)
+                Text(error).font(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
             }
             if let p = account.profile {
                 MobileAccountHeader(account: account, profile: p)
@@ -279,13 +279,13 @@ struct MobileAccountProfile: View {
             // la liste détaillée reste en mode avancé.
             MobileAccountHostRequests().advancedOnly()
             if let notice = account.connectNotice {
-                Text(notice).font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, MSMetrics.hig.textInset)
+                Text(notice).font(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
                     .onTapGesture { account.connectNotice = nil }
             }
             machines
             Button("Sign out", role: .destructive) { Task { await account.signOut() } }
                 .font(.scaled(15, weight: .medium))
-                .foregroundStyle(T3M.danger)
+                .foregroundStyle(MStyle.danger)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 4)
                 .accessibilityIdentifier("account.signOut")
@@ -313,7 +313,7 @@ struct MobileAccountProfile: View {
             let used = account.hostsUsed ?? account.hosts.count
             Text("\(used) of \(limit)")
                 .font(MSType.caption.monospacedDigit())
-                .foregroundStyle(used >= limit ? T3M.warning : T3M.muted)
+                .foregroundStyle(used >= limit ? MStyle.warning : MStyle.muted)
                 .padding(.trailing, MSMetrics.hig.textInset)
                 .accessibilityLabel("\(used) of \(limit) host spaces used")
         }
@@ -376,9 +376,9 @@ struct MobileAccountHeader: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .minimumScaleFactor(0.8)
-                    .foregroundStyle(T3M.fg)
+                    .foregroundStyle(MStyle.fg)
                 if !profile.displayName.isEmpty && !profile.email.isEmpty {
-                    Text(profile.email).font(MSType.footnote).foregroundStyle(T3M.muted)
+                    Text(profile.email).font(MSType.footnote).foregroundStyle(MStyle.muted)
                         .lineLimit(1).truncationMode(.middle)
                 }
             }
@@ -393,9 +393,9 @@ struct MobileAccountHeader: View {
                         Text(copied ? "Copied" : profile.rootFingerprint)
                             .font(.scaled(12, design: .monospaced))
                     }
-                    .foregroundStyle(copied ? T3M.emerald : T3M.muted)
+                    .foregroundStyle(copied ? MStyle.emerald : MStyle.muted)
                     .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(T3M.groupedCard, in: Capsule())
+                    .background(MStyle.groupedCard, in: Capsule())
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -423,22 +423,22 @@ struct MobileAccountMachineRow: View {
         HStack(spacing: MSMetrics.rowIconGap) {
             Image(systemName: machine.symbol)
                 .font(.scaled(17))
-                .foregroundStyle(T3M.fg)
+                .foregroundStyle(MStyle.fg)
                 .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(machine.name).font(MSType.body).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.middle)
+                    Text(machine.name).font(MSType.body).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
                     if machine.isCurrent {
                         Text("This device")
                             .font(.scaled(11, weight: .medium))
-                            .foregroundStyle(T3M.muted)
+                            .foregroundStyle(MStyle.muted)
                             .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(T3M.fg.opacity(0.08), in: Capsule())
+                            .background(MStyle.fg.opacity(0.08), in: Capsule())
                     }
                 }
                 let detail = machine.detail(phase: phase)
                 if !detail.isEmpty {
-                    Text(detail).font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1)
+                    Text(detail).font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -454,7 +454,7 @@ struct MobileAccountMachineRow: View {
                         Button("Revoke app access", systemImage: "xmark.shield", role: .destructive) { revoke(d) }
                     }
                 } label: {
-                    Image(systemName: "ellipsis").font(.scaled(17)).foregroundStyle(T3M.muted).frame(width: 32, height: 32)
+                    Image(systemName: "ellipsis").font(.scaled(17)).foregroundStyle(MStyle.muted).frame(width: 32, height: 32)
                 }
                 .accessibilityLabel("Actions for \(machine.name)")
             }
@@ -530,15 +530,15 @@ struct MobileAccountHostRequests: View {
     var body: some View {
         if !account.hostRequests.isEmpty || !account.awaitingHosts.isEmpty {
             MSSection("Machines waiting to join") {
-                // T3 : une demande acceptée reste listée tant que la machine ne s'est pas connectée.
+                // Une demande acceptée reste listée tant que la machine ne s'est pas connectée.
                 ForEach(Array(account.awaitingHosts.enumerated()), id: \.element.id) { i, h in
                     if i > 0 { MSSeparator() }
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(h.name).font(MSType.body).foregroundStyle(T3M.fg)
-                        Text(h.code).font(.scaled(22, weight: .semibold, design: .monospaced)).foregroundStyle(T3M.muted)
+                        Text(h.name).font(MSType.body).foregroundStyle(MStyle.fg)
+                        Text(h.code).font(.scaled(22, weight: .semibold, design: .monospaced)).foregroundStyle(MStyle.muted)
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.mini)
-                            Text("Waiting for the machine to connect").font(MSType.footnote).foregroundStyle(T3M.muted)
+                            Text("Waiting for the machine to connect").font(MSType.footnote).foregroundStyle(MStyle.muted)
                         }
                     }
                     .padding(.horizontal, 16).padding(.vertical, 12)
@@ -548,14 +548,14 @@ struct MobileAccountHostRequests: View {
                 ForEach(Array(account.hostRequests.enumerated()), id: \.element.id) { i, h in
                     if i > 0 { MSSeparator() }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(h.name).font(MSType.body).foregroundStyle(T3M.fg)
-                        Text("Reported: \(h.os) \(h.arch), Fondation \(h.version)").font(MSType.footnote).foregroundStyle(T3M.muted)
-                        if let ip = h.requestedIP { Text("Seen from \(ip)").font(MSType.footnote).foregroundStyle(T3M.muted) }
-                        Text("Requested \(h.createdAt.formatted(.relative(presentation: .named)))").font(MSType.footnote).foregroundStyle(T3M.muted)
-                        Text(h.code).font(.scaled(22, weight: .semibold, design: .monospaced)).foregroundStyle(T3M.fg)
-                        Text("Add it only if the machine shows this code.").font(MSType.footnote).foregroundStyle(T3M.muted)
+                        Text(h.name).font(MSType.body).foregroundStyle(MStyle.fg)
+                        Text("Reported: \(h.os) \(h.arch), Fondation \(h.version)").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                        if let ip = h.requestedIP { Text("Seen from \(ip)").font(MSType.footnote).foregroundStyle(MStyle.muted) }
+                        Text("Requested \(h.createdAt.formatted(.relative(presentation: .named)))").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                        Text(h.code).font(.scaled(22, weight: .semibold, design: .monospaced)).foregroundStyle(MStyle.fg)
+                        Text("Add it only if the machine shows this code.").font(MSType.footnote).foregroundStyle(MStyle.muted)
                         HStack {
-                            Button("Reject") { Task { await account.rejectHostRequest(h) } }.foregroundStyle(T3M.danger)
+                            Button("Reject") { Task { await account.rejectHostRequest(h) } }.foregroundStyle(MStyle.danger)
                             Spacer()
                             Button("Add machine") { Task { await account.approveHostRequest(h) } }.fontWeight(.semibold)
                         }
@@ -592,7 +592,7 @@ enum MobileAccountConnect {
         }
     }
 
-    /// T3 opens the account's machine on its own once the device is approved: with no machine
+    /// Opens the account's machine on its own once the device is approved: with no machine
     /// in use yet, connect to the first online host (then any host) of the account.
     static func autoConnect(store: FondationStoreViewModel) async {
         let account = AccountStore.shared
@@ -666,7 +666,7 @@ struct MobileAccountEnvironmentsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("Fondation Connect").font(MSType.footnoteMedium).foregroundStyle(T3M.muted).padding(.horizontal, MSMetrics.hig.textInset)
+            Text("Fondation Connect").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
             VStack(spacing: 0) {
                 if !account.isSignedIn {
                     NavigationLink { MobileAccountScreen(store: store) } label: {
@@ -686,16 +686,16 @@ struct MobileAccountEnvironmentsSection: View {
                     if i > 0 { MSSeparator(icon: true) }
                     Button { MobileAccountConnect.connect(h, store: store) } label: {
                         MSRowLayout(icon: "globe", label: h.name, description: MobileAccountPresentation.hostStatus(h, phase: account.tunnelPhases[h.id])) {
-                            if account.tunnelPhases[h.id] == .online { Image(systemName: "checkmark").foregroundStyle(T3M.emerald) }
+                            if account.tunnelPhases[h.id] == .online { Image(systemName: "checkmark").foregroundStyle(MStyle.emerald) }
                         }
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(MSPressStyle())
                     .accessibilityIdentifier("account.host.\(h.name)")
                     .overlay(alignment: .trailing) {
-                        // T3 CloudEnvironmentRows « Manage <environnement> » : fiche du compte.
+                        // CloudEnvironmentRows « Manage <environnement> » : fiche du compte.
                         NavigationLink { MobileAccountScreen(store: store) } label: {
-                            Image(systemName: "info.circle").font(.scaled(17)).foregroundStyle(T3M.muted)
+                            Image(systemName: "info.circle").font(.scaled(17)).foregroundStyle(MStyle.muted)
                                 .frame(width: 44, height: 44).contentShape(Rectangle())
                         }
                         .accessibilityLabel("Manage \(h.name)")
@@ -708,11 +708,11 @@ struct MobileAccountEnvironmentsSection: View {
                         MSSeparator(icon: true)
                         NavigationLink { MobileAccountScreen(store: store) } label: {
                             MSRowLayout(icon: "globe", label: env.label, description: "Removed from your account") {
-                                Text("Open Fondation Account").font(.scaled(15)).foregroundStyle(T3M.muted)
+                                Text("Open Fondation Account").font(.scaled(15)).foregroundStyle(MStyle.muted)
                             }
                         }
                         .buttonStyle(MSPressStyle())
-                        // T3 : appui long pour oublier l'environnement sur cet appareil.
+                        // Appui long pour oublier l'environnement sur cet appareil.
                         .contextMenu {
                             Button("Remove from this device", systemImage: "trash", role: .destructive) {
                                 MobileEnvironmentStore.shared.remove(env.id)
@@ -725,7 +725,7 @@ struct MobileAccountEnvironmentsSection: View {
                     }
                 }
             }
-            .background(T3M.groupedCard)
+            .background(MStyle.groupedCard)
             .clipShape(RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
         }
         .task { if account.isSignedIn { await account.reload() } }
@@ -737,7 +737,7 @@ struct MobileAccountEnvironmentsSection: View {
 struct MobileAccountRootModifier: ViewModifier {
     @Bindable var store: FondationStoreViewModel
     @State private var account = AccountStore.shared
-    /// T3 « New device signed in to <environnement> » : appareils approuvés depuis la dernière visite.
+    /// « New device signed in to <environnement> » : appareils approuvés depuis la dernière visite.
     @State private var newDevices: [AccountDeviceRecord] = []
     private static let seenKey = "fondation.mobile.connectDevicesSeen"
     @Environment(\.scenePhase) private var scenePhase
@@ -839,10 +839,10 @@ struct MobileAccountPhotoButton: View {
                     }
                 Image(systemName: "camera.fill")
                     .font(.scaled(size * 0.13, weight: .semibold))
-                    .foregroundStyle(T3M.fg)
+                    .foregroundStyle(MStyle.fg)
                     .frame(width: size * 0.32, height: size * 0.32)
-                    .background(T3M.groupedCard, in: Circle())
-                    .overlay(Circle().strokeBorder(T3M.screen, lineWidth: 3))
+                    .background(MStyle.groupedCard, in: Circle())
+                    .overlay(Circle().strokeBorder(MStyle.screen, lineWidth: 3))
                     .offset(x: 2, y: 2)
             }
         }
@@ -876,7 +876,7 @@ struct MobileAccountPhotoButton: View {
                     Task { await account.setAvatar(jpeg: jpeg) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(T3M.screen.ignoresSafeArea())
+                .background(MStyle.screen.ignoresSafeArea())
                 .navigationTitle("Move and Scale")
                 .navigationBarTitleDisplayMode(.inline)
             }
@@ -884,7 +884,7 @@ struct MobileAccountPhotoButton: View {
         }
         .overlay(alignment: .bottom) {
             if let err = account.avatarError {
-                Text(err).font(MSType.caption).foregroundStyle(T3M.danger)
+                Text(err).font(MSType.caption).foregroundStyle(MStyle.danger)
                     .fixedSize().offset(y: 22)
                     .onTapGesture { account.avatarError = nil }
             }

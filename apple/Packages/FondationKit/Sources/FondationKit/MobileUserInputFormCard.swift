@@ -1,4 +1,4 @@
-// Demande à plusieurs questions (T3 apps/mobile PendingUserInputCard.tsx avec `questions` ; Claude
+// Demande à plusieurs questions (Claude
 // `AskUserQuestion`, Codex `requestUserInput`) : en-tête repliable et Stop, puis le questionnaire
 // partagé `QuestionFormCard` (une section par question, options radio ou cases, aperçu, champ
 // "Other", Skip et Submit). Une fois réglée, la carte devient `QuestionFormSummary`.
@@ -47,16 +47,16 @@ struct MobileUserInputFormCard: View {
             Button { withAnimation(.easeOut(duration: 0.2)) { collapsed = false } } label: {
                 HStack(spacing: 8) {
                     Text("USER INPUT NEEDED").font(.caption2.weight(.bold)).tracking(1.1)
-                        .foregroundStyle(MT3.secondaryFg(scheme))
-                    Text(countLabel).font(.footnote).foregroundStyle(MT3.tertiaryFg(scheme))
+                        .foregroundStyle(MThread.secondaryFg(scheme))
+                    Text(countLabel).font(.footnote).foregroundStyle(MThread.tertiaryFg(scheme))
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.up").font(.footnote.weight(.semibold))
-                        .foregroundStyle(MT3.secondaryFg(scheme))
+                        .foregroundStyle(MThread.secondaryFg(scheme))
                 }
                 .frame(minHeight: 40)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(MT3PressStyle())
+            .buttonStyle(MThreadPressStyle())
             .accessibilityLabel("Expand user input, \(countLabel)")
             stopButton
         }
@@ -64,10 +64,10 @@ struct MobileUserInputFormCard: View {
         .padding(.trailing, 6)
         .padding(.vertical, 2)
         .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().stroke(MT3.border(scheme), lineWidth: 1))
+        .overlay(Capsule().stroke(MThread.border(scheme), lineWidth: 1))
     }
 
-    /// T3 `stopButton` (ControlPill danger) : arrête le fil depuis la carte.
+    /// `stopButton` (ControlPill danger) : arrête le fil depuis la carte.
     private var stopButton: some View {
         Button {
             guard let store else { return }
@@ -75,11 +75,11 @@ struct MobileUserInputFormCard: View {
             Task { await store.cancelRun(threadId: tid) }
         } label: {
             Image(systemName: "stop.fill").font(.footnote)
-                .foregroundStyle(MT3.dangerFg(scheme))
+                .foregroundStyle(MThread.dangerFg(scheme))
                 .frame(width: 32, height: 32)
-                .background(MT3.danger(scheme), in: Circle())
+                .background(MThread.danger(scheme), in: Circle())
         }
-        .buttonStyle(MT3PressStyle())
+        .buttonStyle(MThreadPressStyle())
         .disabled(!canOperate)
         .accessibilityLabel("Stop")
     }
@@ -95,19 +95,19 @@ struct MobileUserInputFormCard: View {
                     HStack(alignment: .top, spacing: 8) {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("USER INPUT NEEDED").font(.caption2.weight(.bold)).tracking(1.1)
-                                .foregroundStyle(MT3.secondaryFg(scheme))
+                                .foregroundStyle(MThread.secondaryFg(scheme))
                             Text(questions.count > 1 ? "\(questions.count) questions for you" : "A question for you")
-                                .font(.headline).foregroundStyle(MT3.fg(scheme))
+                                .font(.headline).foregroundStyle(MThread.fg(scheme))
                         }
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.down").font(.footnote.weight(.semibold))
-                            .foregroundStyle(MT3.secondaryFg(scheme))
+                            .foregroundStyle(MThread.secondaryFg(scheme))
                             .frame(width: 32, height: 32)
-                            .background(MT3.grouped(scheme), in: Circle())
+                            .background(MThread.grouped(scheme), in: Circle())
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(MT3PressStyle())
+                .buttonStyle(MThreadPressStyle())
                 .accessibilityLabel("Collapse user input")
                 stopButton
             }
@@ -118,10 +118,10 @@ struct MobileUserInputFormCard: View {
                              onSubmit: { submit($0) }, onDismiss: { dismiss() })
             if !canOperate {
                 Text("This connection cannot submit answers.")
-                    .font(.caption).foregroundStyle(MT3.tertiaryFg(scheme))
+                    .font(.caption).foregroundStyle(MThread.tertiaryFg(scheme))
             }
         }
-        .mt3Card()
+        .mThreadCard()
     }
 
     private func submit(_ answers: [String: UserInputAnswerDTO]) {

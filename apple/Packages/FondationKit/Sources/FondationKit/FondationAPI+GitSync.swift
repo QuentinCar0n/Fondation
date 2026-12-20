@@ -1,6 +1,6 @@
 import Foundation
 
-// Pull avec résultat (T3 GitActionsControl `pullResult`) : route `/api/projects/{id}/git/pull`
+// Pull avec résultat : route `/api/projects/{id}/git/pull`
 // enrichie de `status`, `ref_name`, `upstream_ref` (crate fondation-git, `pull_summary`).
 
 public struct GitPullSummary: Codable, Sendable, Equatable {
@@ -9,7 +9,7 @@ public struct GitPullSummary: Codable, Sendable, Equatable {
     public let upstreamRef: String?
     enum CodingKeys: String, CodingKey { case status, refName = "ref_name", upstreamRef = "upstream_ref" }
 
-    /// Texte T3 : « Updated main from origin/main », « Updated main from upstream », « main is already synchronized. »
+    /// Texte : « Updated main from origin/main », « Updated main from upstream », « main is already synchronized. »
     public var description: String {
         guard status == "pulled" else { return "\(refName) is already synchronized." }
         if let upstreamRef { return "Updated \(refName) from \(upstreamRef)" }
@@ -49,14 +49,14 @@ extension FondationStoreViewModel {
         return (code, code == 0 ? DaemonClient.errorText(data) ?? "" : String(data: data, encoding: .utf8) ?? "")
     }
 
-    /// Change de branche ; renvoie le message de git si le daemon refuse (T3 « Failed to switch ref. »).
+    /// Change de branche ; renvoie le message de git si le daemon refuse.
     public func switchBranchReporting(projectId: String, name: String) async -> String? {
         let (code, text) = await gitPost("api/projects/\(projectId)/git/switch", projectId: projectId, ["name": name])
         await refreshGit(projectId: projectId)
         return code == 200 ? nil : (text.isEmpty ? "git refused the switch" : text)
     }
 
-    /// Crée la branche et passe dessus (T3 « Failed to create and switch ref. » en cas de refus).
+    /// Crée la branche et passe dessus.
     public func createBranchReporting(projectId: String, name: String) async -> String? {
         let (code, text) = await gitPost("api/projects/\(projectId)/git/branch", projectId: projectId, ["name": name])
         await refreshGit(projectId: projectId)

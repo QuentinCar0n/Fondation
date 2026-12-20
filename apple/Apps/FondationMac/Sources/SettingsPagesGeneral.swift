@@ -101,7 +101,7 @@ struct GeneralSettingsPage: View {
 // ── Appearance ──
 
 /// Palettes d'accent intégrées : source unique `AccentPalette.all` (FondationKit), partagée avec iOS.
-/// Les anciens identifiants enregistrés (t3code, t3chat, grove, ocean, ember, iris) restent valides
+/// Les anciens identifiants enregistrés (grove, ocean, ember, iris et ceux des toutes premières versions) restent valides
 /// par `AccentPalette.aliases`.
 struct ThemePreset: Identifiable, Hashable {
     let id: String
@@ -121,14 +121,14 @@ struct CustomTheme: Codable, Hashable, Identifiable {
     var background: UInt32? = nil
     var foreground: UInt32? = nil
     var border: UInt32? = nil
-    /// Custom CSS de T3 : enregistré avec le thème et inclus à l'export (non appliqué aux vues natives).
+    /// Custom CSS : enregistré avec le thème et inclus à l'export (non appliqué aux vues natives).
     var customCSS: String? = nil
 }
 
 struct AppearanceSettingsPage: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
-    @AppStorage(Pref.themeName) private var themeName = "t3code"
+    @AppStorage(Pref.themeName) private var themeName = AccentStore.fallbackID
     @AppStorage(Pref.customThemes) private var customThemesJSON = ""
     @AppStorage(Pref.contrast) private var contrast = 100.0
     @AppStorage(Pref.glassOpacity) private var glassOpacity = 80.0
@@ -349,10 +349,10 @@ struct AppearanceSettingsPage: View {
             SBlock {
                 Text("$ cargo test --workspace\n   Compiling fondation-remote v0.1.0\n    Finished test [unoptimized] in 4.21s")
                     .font(monoFontFamily.isEmpty ? .system(size: CGFloat(codeFontSize), design: .monospaced) : .custom(monoFontFamily, size: CGFloat(codeFontSize)))
-                    .foregroundStyle(T3.text(scheme))
+                    .foregroundStyle(FStyle.text(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
-                    .background(T3.codeBg(scheme))
+                    .background(FStyle.codeBg(scheme))
                     .clipShape(RoundedRectangle(cornerRadius: 7))
                     .accessibilityLabel("Terminal input")
             }
@@ -413,7 +413,7 @@ struct AppearanceSettingsPage: View {
             .padding(8)
             .frame(maxWidth: .infinity)
             .frame(height: 180, alignment: .top)
-            .background(sel ? (scheme == .dark ? T3.hex(0x030303) : T3.hex(0xFCFCFC)) : SettingsColors.themeCard(scheme))
+            .background(sel ? (scheme == .dark ? FStyle.hex(0x030303) : FStyle.hex(0xFCFCFC)) : SettingsColors.themeCard(scheme))
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay {
                 if sel {
@@ -429,12 +429,12 @@ struct AppearanceSettingsPage: View {
     }
 
     private func themeCard(id: String, name: String, accent: UInt32, dark: UInt32, removable: Bool) -> some View {
-        // Les anciens identifiants (iris, t3code...) désignent la palette la plus proche.
+        // Les anciens identifiants (iris, ocean...) désignent la palette la plus proche.
         let lightId = AccentPalette.canonicalID(themeLight.isEmpty ? themeName : themeLight)
         let darkId = AccentPalette.canonicalID(themeDark.isEmpty ? themeName : themeDark)
         return AccentPaletteCard(name: name, light: accent, dark: dark, usedLight: lightId == id, usedDark: darkId == id,
                                  select: { ThemeMix.use(id, light: true, dark: true) }) {
-            // T3 `themeHalves` : un thème pour le clair, un autre pour le sombre.
+            // `themeHalves` : un thème pour le clair, un autre pour le sombre.
             Button("Use for light mode only") {
                 ThemeMix.use(id, light: true, dark: false)
                 ToastCenter.shared.show(.success, name, description: "It’s now your light theme.")
@@ -468,7 +468,7 @@ struct AppearanceSettingsPage: View {
         }
     }
 
-    /// Icône ↺ de T3 à côté du titre quand la valeur diffère du défaut.
+    /// Icône ↺ à côté du titre quand la valeur diffère du défaut.
     @ViewBuilder
     private func resetIcon(_ changed: Bool, label: String, action: @escaping () -> Void) -> some View {
         if changed {
@@ -546,7 +546,7 @@ struct AppearanceSettingsPage: View {
 
     private func removeCustom(_ name: String) {
         customThemesJSON = PrefJSON.encode(customThemes.filter { $0.name != name })
-        if themeName == "custom:\(name)" { themeName = "t3code" }
+        if themeName == "custom:\(name)" { themeName = AccentStore.fallbackID }
         if themeLight == "custom:\(name)" { themeLight = "" }
         if themeDark == "custom:\(name)" { themeDark = "" }
     }
@@ -568,7 +568,7 @@ struct AppearanceSettingsPage: View {
 
     /// Couleur d'accent courante, lisible par l'app.
     static func currentAccent() -> Color {
-        T3.hex(AccentStore.shared.accent(ThemeMix.drawingDark ? .dark : .light))
+        FStyle.hex(AccentStore.shared.accent(ThemeMix.drawingDark ? .dark : .light))
     }
 }
 
@@ -613,7 +613,7 @@ struct ChatSettingsPage: View {
         }
         Group {
         SSection("Follow-ups") {
-            // T3 : la touche d'inversion suit le raccourci d'envoi (⌘ + Enter envoie → ⌘ + Shift + Enter inverse).
+            // La touche d'inversion suit le raccourci d'envoi (⌘ + Enter envoie → ⌘ + Shift + Enter inverse).
             SRow("Follow-up behavior", sendShortcut == "cmdEnter"
                  ? "Queue follow-ups while the agent runs or steer the current run. Press \(SettingsCopy.cmd) + Shift + Enter to do the opposite for one message."
                  : "Queue follow-ups while the agent runs or steer the current run. Press \(SettingsCopy.cmd) + Enter to do the opposite for one message.") {
@@ -671,7 +671,7 @@ struct DiffsSettingsPage: View {
             .titleExtra { SResetIcon(fileState != SharedPrefs.diffFileStateDefault, label: "Reset default diff file state to default") { fileState = SharedPrefs.diffFileStateDefault } }
             SRow("Diff colors", "Choose colors for additions and deletions, including change counts.") {
                 SPicker(value: $colors, options: [("red-green", "Red & green"), ("blue-orange", "Blue & orange")], width: 160, label: "Diff colors",
-                        dots: colors == "blue-orange" ? [T3.hex(0xF97316), T3.hex(0x3B82F6)] : [T3.hex(0xEF4444), T3.hex(0x22C55E)])
+                        dots: colors == "blue-orange" ? [FStyle.hex(0xF97316), FStyle.hex(0x3B82F6)] : [FStyle.hex(0xEF4444), FStyle.hex(0x22C55E)])
             }
         }
         SSection("Pull requests") {
@@ -837,9 +837,9 @@ struct VoiceSettingsPage: View {
             HStack(spacing: 7) {
                 Text(m.name).font(SFont.ui(14)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
                 if i == 0 {
-                    Text("In use").font(SFont.ui(11)).foregroundStyle(T3.hex(0x00D492))
+                    Text("In use").font(SFont.ui(11)).foregroundStyle(FStyle.hex(0x00D492))
                         .padding(.horizontal, 4).frame(height: 16)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(T3.hex(0x00BC7D, 0.12)))
+                        .background(RoundedRectangle(cornerRadius: 4).fill(FStyle.hex(0x00BC7D, 0.12)))
                 }
             }
             Spacer(minLength: 8)
@@ -915,10 +915,10 @@ struct VoiceSettingsPage: View {
 // SnapshotsSettingsPage : SettingsSnapShots.swift (capture native, assistant, raccourci global).
 
 
-/// Aperçu miniature d'un mode (carte "Color scheme" de T3), cotes relevées sur le DOM.
+/// Aperçu miniature d'un mode (carte "Color scheme"), cotes relevées sur le DOM.
 struct SchemePreview: View {
     let dark: Bool
-    private func c(_ l: UInt32, _ d: UInt32) -> Color { T3.hex(dark ? d : l) }
+    private func c(_ l: UInt32, _ d: UInt32) -> Color { FStyle.hex(dark ? d : l) }
     private var line: Color { Color(red: 0.5, green: 0.5, blue: 0.5).opacity(0.25) }
     private func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat, _ fill: Color, border: Bool = false, opacity: Double = 1) -> some View {
         RoundedRectangle(cornerRadius: r, style: .continuous).fill(fill)
@@ -938,11 +938,11 @@ struct SchemePreview: View {
             box(68, 52, 66, 7, 4, line)
             box(66, 106, 173, 21, 6, c(0xFFFFFF, 0x121212), border: true)
             box(70, 114, 56, 5, 2.5, line, opacity: 0.7)
-            Circle().fill(T3.hex(AccentStore.shared.accent(dark ? .dark : .light))).frame(width: 12, height: 12).offset(x: 223, y: 110)
+            Circle().fill(FStyle.hex(AccentStore.shared.accent(dark ? .dark : .light))).frame(width: 12, height: 12).offset(x: 223, y: 110)
             box(191, 11, 51, 63, 8, c(0xFFFFFF, 0x121212), border: true)
                 .shadow(color: .black.opacity(0.14), radius: 2, y: 1)
             ForEach(Array([0x22C55E, 0x8B5CF6, 0xEAB308].enumerated()), id: \.offset) { i, col in
-                Circle().fill(T3.hex(UInt32(col))).frame(width: 3, height: 3).offset(x: 198, y: 22 + CGFloat(i) * 19)
+                Circle().fill(FStyle.hex(UInt32(col))).frame(width: 3, height: 3).offset(x: 198, y: 22 + CGFloat(i) * 19)
                 box(204, 22 + CGFloat(i) * 19, 22, 3, 1.5, line)
             }
         }

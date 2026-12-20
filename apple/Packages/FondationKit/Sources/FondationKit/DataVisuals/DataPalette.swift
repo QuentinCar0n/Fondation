@@ -38,16 +38,16 @@ public enum DataHue: String, CaseIterable, Sendable, Identifiable {
     public func markHex(_ s: ColorScheme) -> UInt32 { s == .dark ? steps.1 : steps.0 }
     public func inkHex(_ s: ColorScheme) -> UInt32 { s == .dark ? steps.3 : steps.2 }
 
-    public func mark(_ s: ColorScheme) -> Color { T3.hex(markHex(s)) }
-    public func ink(_ s: ColorScheme) -> Color { T3.hex(inkHex(s)) }
-    public func wash(_ s: ColorScheme) -> Color { T3.hex(markHex(s), s == .dark ? 0.2 : 0.12) }
-    public func track(_ s: ColorScheme) -> Color { T3.hex(markHex(s), s == .dark ? 0.24 : 0.16) }
+    public func mark(_ s: ColorScheme) -> Color { FStyle.hex(markHex(s)) }
+    public func ink(_ s: ColorScheme) -> Color { FStyle.hex(inkHex(s)) }
+    public func wash(_ s: ColorScheme) -> Color { FStyle.hex(markHex(s), s == .dark ? 0.2 : 0.12) }
+    public func track(_ s: ColorScheme) -> Color { FStyle.hex(markHex(s), s == .dark ? 0.24 : 0.16) }
 
     /// Ring and arc strokes: a slightly deeper start into the mark, so a full ring reads as one
     /// sweep. Bars and lines use the flat mark.
     public func sweep(_ s: ColorScheme) -> [Color] {
         let m = markHex(s)
-        return [T3.hex(AccentMath.mix(m, 0x000000, s == .dark ? 0.18 : 0.12)), T3.hex(m)]
+        return [FStyle.hex(AccentMath.mix(m, 0x000000, s == .dark ? 0.18 : 0.12)), FStyle.hex(m)]
     }
 }
 
@@ -55,24 +55,24 @@ public enum DataHue: String, CaseIterable, Sendable, Identifiable {
 /// hairline border, never from blur or glass.
 public enum DataSurface {
     /// The page under the cards (grouped background).
-    public static func page(_ s: ColorScheme) -> Color { T3.hex(pageHex(s)) }
+    public static func page(_ s: ColorScheme) -> Color { FStyle.hex(pageHex(s)) }
     /// A card.
-    public static func card(_ s: ColorScheme) -> Color { T3.hex(cardHex(s)) }
+    public static func card(_ s: ColorScheme) -> Color { FStyle.hex(cardHex(s)) }
     /// A well inside a card (stat cells, a picker track, a nested list).
-    public static func inset(_ s: ColorScheme) -> Color { T3.hex(insetHex(s)) }
+    public static func inset(_ s: ColorScheme) -> Color { FStyle.hex(insetHex(s)) }
     /// The card's border: 0.5 pt (1 px on Retina).
-    public static func hairline(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xFFFFFF, 0.08) : T3.hex(0x000000, 0.07) }
+    public static func hairline(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xFFFFFF, 0.08) : FStyle.hex(0x000000, 0.07) }
     /// Chart grid lines.
-    public static func grid(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xFFFFFF, 0.1) : T3.hex(0x000000, 0.08) }
+    public static func grid(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xFFFFFF, 0.1) : FStyle.hex(0x000000, 0.08) }
     /// Separator between rows of a card.
-    public static func separator(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xFFFFFF, 0.09) : T3.hex(0x000000, 0.08) }
+    public static func separator(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xFFFFFF, 0.09) : FStyle.hex(0x000000, 0.08) }
 
     /// Big numbers and titles.
-    public static func primary(_ s: ColorScheme) -> Color { T3.hex(primaryHex(s)) }
+    public static func primary(_ s: ColorScheme) -> Color { FStyle.hex(primaryHex(s)) }
     /// Labels, units, captions, axis labels (4.5:1 on the card and the page).
-    public static func secondary(_ s: ColorScheme) -> Color { T3.hex(secondaryHex(s)) }
+    public static func secondary(_ s: ColorScheme) -> Color { FStyle.hex(secondaryHex(s)) }
     /// Chevrons and decoration only, never text that must be read (3:1).
-    public static func tertiary(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x6E6E73) : T3.hex(0xA1A1A6) }
+    public static func tertiary(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x6E6E73) : FStyle.hex(0xA1A1A6) }
 
     // Hex values, also read by the contrast tests.
 

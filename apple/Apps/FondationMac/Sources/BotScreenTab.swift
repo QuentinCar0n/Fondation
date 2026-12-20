@@ -41,10 +41,10 @@ struct BotScreenTab: View {
         let waits = holder != nil && holder != bot.id
         return HStack(spacing: 7) {
             Image(systemName: "display").font(.system(size: 12))
-                .foregroundStyle(waits ? FondationPalette.amber : T3.textMuted(scheme))
+                .foregroundStyle(waits ? FondationPalette.amber : FStyle.textMuted(scheme))
             Text(BotScreenHolderText.line(botName: bot.name, botId: bot.id, holderId: holder, holderName: name))
                 .font(.system(size: 12.5, weight: holder == nil ? .regular : .medium))
-                .foregroundStyle(holder == nil ? T3.textMuted(scheme) : T3.fg(scheme))
+                .foregroundStyle(holder == nil ? FStyle.textMuted(scheme) : FStyle.fg(scheme))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -114,22 +114,22 @@ struct BotScreenTab: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(T3.border(scheme), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(FStyle.border(scheme), lineWidth: 1))
                 .overlay(alignment: .topLeading) { if let updatedAt { freshnessChip(updatedAt) } }
                 .frame(maxWidth: .infinity, alignment: .top)
                 .accessibilityLabel("Latest screenshot taken by \(bot.name)")
         } else {
             VStack(spacing: 8) {
-                Image(systemName: "rectangle.dashed").font(.system(size: 28, weight: .light)).foregroundStyle(T3.textDim(scheme))
-                Text("No screenshot yet").font(.system(size: 14, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                Image(systemName: "rectangle.dashed").font(.system(size: 28, weight: .light)).foregroundStyle(FStyle.textDim(scheme))
+                Text("No screenshot yet").font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
                 Text("When \(bot.name) looks at the screen, its latest capture shows here and updates as it works.")
-                    .font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                    .font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 360)
             }
             .frame(maxWidth: .infinity, minHeight: 260)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(T3.fg(scheme).opacity(0.03)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(T3.border(scheme), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(FStyle.fg(scheme).opacity(0.03)))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(FStyle.border(scheme), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
         }
     }
 

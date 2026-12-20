@@ -1,6 +1,6 @@
 import Foundation
 
-// Connexion OAuth d'un serveur MCP HTTP (T3 mcpGateway.signIn.start / complete / signOut).
+// Connexion OAuth d'un serveur MCP HTTP.
 // Tout se passe dans le daemon : découverte des métadonnées, enregistrement du client (automatique
 // ou « Client registration: Manual »), PKCE, échange du code collé par l'utilisateur ("Address of
 // the page your browser opened"), rafraîchissement et révocation. Le daemon garde les jetons et
@@ -16,7 +16,7 @@ public enum McpSignInError: LocalizedError {
     public var errorDescription: String? { if case .message(let m) = self { return m }; return nil }
 }
 
-/// État de connexion d'un serveur (T3 `McpGatewayServer.signIn` et `unavailable`).
+/// État de connexion d'un serveur.
 public struct McpSignInState: Codable, Sendable, Equatable {
     public let name: String
     /// "signed-in" | "signed-out" | "no-sign-in" | "unreachable"

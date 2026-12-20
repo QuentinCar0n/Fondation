@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-/// En-tête de la timeline iOS (copie de FondationMac/Sources/TimelineThreadHeader.swift) : carte T3 "Worktree setup" (worktree du thread) et puce "Background setup".
+/// En-tête de la timeline iOS (copie de FondationMac/Sources/TimelineThreadHeader.swift) : carte "Worktree setup" (worktree du thread) et puce "Background setup".
 /// `FONDATION_JUMP_ORDINAL=<n>` charge une fenêtre autour du message n (crée un trou "Load skipped turns").
 struct MobileTimelineHeader: View {
     @Bindable var store: FondationStoreViewModel
@@ -12,7 +12,7 @@ struct MobileTimelineHeader: View {
     /// Instantané réel du démon (worktree_setup.rs), relu tant que la préparation tourne.
     @State private var live: WorktreeSetupSnapshot?
     @State private var summaryOpen = false
-    /// T3 MissingWorkspaceCard (MobileThreadWorkspace.swift).
+    /// MissingWorkspaceCard (MobileThreadWorkspace.swift).
     @State private var workspace: MobileThreadWorkspaceInfo?
     @State private var checkingWorkspace = false
     @State private var workspaceSheet: MobileThreadWorkspaceMode?
@@ -27,12 +27,12 @@ struct MobileTimelineHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            W4ThreadPRBadge(store: store, threadId: page.thread.id, projectId: page.thread.projectId) // [w4] T3 thread-pr-presentation
+            W4ThreadPRBadge(store: store, threadId: page.thread.id, projectId: page.thread.projectId) // [w4] Thread-pr-presentation
             if let w = workspace, !w.exists {
                 MobileMissingWorkspaceCard(
                     info: w, checking: checkingWorkspace,
                     canMove: !MobileSubagents.isSubagent(page.thread),
-                    // T3 : pousse ThreadWorkspaceFolder (navigateur de dossiers distant), mode "project-directory" ou "directory".
+                    // Pousse ThreadWorkspaceFolder (navigateur de dossiers distant), mode "project-directory" ou "directory".
                     onChooseFolder: { MobileScreens.push(.workspaceFolder(threadId: page.thread.id, changeProject: w.changeProject)) },
                     onContinueWithout: { workspaceSheet = .scratch },
                     onCheckAgain: { Task { await checkWorkspace() } })
@@ -42,7 +42,7 @@ struct MobileTimelineHeader: View {
                     HStack { Spacer(); BackgroundSetupChip(snapshot: s, onOpenTerminal: onOpenTerminal) }
                 }
                 if let summary = s.summaryLabel, live != nil {
-                    // T3 WorktreeSetupSummaryRow : ligne repliée, l'appui ouvre le détail.
+                    // Ligne repliée, l'appui ouvre le détail.
                     Button { summaryOpen.toggle() } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "xmark").font(.scaled(12, weight: .semibold))
@@ -56,7 +56,7 @@ struct MobileTimelineHeader: View {
                     .accessibilityLabel("\(summary). Show setup details.")
                 }
                 if s.summaryLabel == nil || live == nil || summaryOpen {
-                    // T3 iOS WorktreeSetupHeaderCard : actions dans la feuille Details (MobileThreadWorktreeSetup.swift).
+                    // Actions dans la feuille Details (MobileThreadWorktreeSetup.swift).
                     MobileThreadWorktreeSetupCard(
                         snapshot: s,
                         onCancel: s.phase == "running" ? { Task { await store.cancelRun(threadId: page.thread.id) } } : nil,
@@ -86,7 +86,7 @@ extension MobileTimelineHeader {
         checkingWorkspace = true
         workspace = await MobileThreadWorkspaceAPI.fetch(store, threadId: page.thread.id)
         checkingWorkspace = false
-        // [ios-threads] T3 ThreadDetailScreen sendBlockedReason "Workspace folder missing".
+        // [ios-threads] ThreadDetailScreen sendBlockedReason "Workspace folder missing".
         if let w = workspace, !w.exists { MobileThreadMissingWorkspaces.shared.ids.insert(page.thread.id) }
         else { MobileThreadMissingWorkspaces.shared.ids.remove(page.thread.id) }
     }
@@ -133,7 +133,7 @@ struct MobileTimelineGapRow: View {
         if let it = firstItem, store.timelineGapItemIds.contains(it.id),
            let idx = items.firstIndex(where: { $0.id == it.id }), idx > 0 {
             let after = items[idx - 1].ordinal
-            // T3 iOS ThreadFeedGapControl : bouton secondaire "Load skipped activity" (icône ellipsis).
+            // Bouton secondaire "Load skipped activity" (icône ellipsis).
             MobileFeedHistoryButton(title: "Load skipped activity", loadingTitle: "Loading skipped activity…",
                                     icon: "ellipsis", loading: store.loadingSkippedTurns) {
                 Task { await store.loadSkippedTurns(threadId, beforeItemId: it.id, after: after, before: it.ordinal) }

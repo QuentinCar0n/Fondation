@@ -103,7 +103,7 @@ extension FondationStoreViewModel {
     }
 
     /// Capture saved to Downloads, or the HTTP status of the failed capture
-    /// (T3 "Screenshot capture failed (<status>). Try again.").
+    /// .
     public func captureDeviceScreenshot(_ id: String, name: String) async -> (url: URL?, status: Int?) {
         guard let (d, resp) = try? await session.data(from: deviceLiveBaseURL.appendingPathComponent("api/devices/\(id)/screenshot")),
               let http = resp as? HTTPURLResponse else { return (nil, nil) }
@@ -117,7 +117,7 @@ extension FondationStoreViewModel {
         return (url, nil)
     }
 
-    /// Installe agent-device (npm, version épinglée, comme T3). Renvoie l'erreur éventuelle.
+    /// Installe agent-device (npm, version épinglée). Renvoie l'erreur éventuelle.
     public func installDeviceToolchain() async -> String? {
         var req = URLRequest(url: deviceLiveBaseURL.appendingPathComponent("api/devices/toolchain/install"))
         req.httpMethod = "POST"
@@ -130,7 +130,7 @@ extension FondationStoreViewModel {
         return (obj?["error"] as? String) ?? "Install failed (\(http.statusCode))."
     }
 
-    /// Appareil ouvert par le dernier `device_open` d'un agent (le panneau le suit, comme T3).
+    /// Appareil ouvert par le dernier `device_open` d'un agent (le panneau le suit).
     public func deviceFocus() async -> DeviceFocus? {
         guard let (d, _) = try? await session.data(from: deviceLiveBaseURL.appendingPathComponent("api/devices/focus")) else {
             return nil

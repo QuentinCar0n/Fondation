@@ -4,9 +4,8 @@ import FondationWidgetCore
 import Foundation
 import UIKit
 
-// Local Live Activity of the turn running on the connected machine (T3 "Send activity to
-// mobile notifications and Live Activities"). T3 updates it by push through T3 Connect; here the
-// app follows the threads it already receives over the tunnel or the LAN direct path, so it
+// Local Live Activity of the turn running on the connected machine ("Send activity to
+// mobile notifications and Live Activities"). The app follows the threads it already receives over the tunnel or the LAN direct path, so it
 // needs no APNs key and no relay. While the app is suspended the activity keeps its last state
 // and its timer; it catches up as soon as the app runs again. [push] With push to mobile on, the
 // activity also has a push token (account service push.go): the machine moves it to "Needs your

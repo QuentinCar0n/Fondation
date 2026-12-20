@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import FondationKit
 
-// T3 ProjectIconPickerDialog : « Choose project icon », onglets Icons / Emoji / Monogram, couleur,
+// « Choose project icon », onglets Icons / Emoji / Monogram, couleur,
 // recherche d'icônes, emoji collé, lettres. Le choix est rangé par projet (pref.project.icon.<id>)
 // et recopié par nom (pref.project.iconByName.<nom>) pour les badges, qui ne connaissent que le nom.
 
@@ -38,16 +38,16 @@ enum ProjectIconChoice: Equatable {
 }
 
 enum ProjectIconPalette {
-    /// Couleurs T3 (projectIconColors.ts).
+    /// Couleurs (projectIconColors.ts).
     static let colors: [(value: String, label: String, color: Color)] = [
-        ("gray", "Gray", T3.hex(0x71717A)), ("red", "Red", T3.hex(0xEF4444)), ("orange", "Orange", T3.hex(0xF97316)),
-        ("amber", "Amber", T3.hex(0xF59E0B)), ("yellow", "Yellow", T3.hex(0xEAB308)), ("lime", "Lime", T3.hex(0x84CC16)),
-        ("green", "Green", T3.hex(0x22C55E)), ("teal", "Teal", T3.hex(0x14B8A6)), ("sky", "Sky", T3.hex(0x0EA5E9)),
-        ("blue", "Blue", T3.hex(0x3B82F6)), ("violet", "Violet", T3.hex(0x8B5CF6)), ("pink", "Pink", T3.hex(0xEC4899)),
+        ("gray", "Gray", FStyle.hex(0x71717A)), ("red", "Red", FStyle.hex(0xEF4444)), ("orange", "Orange", FStyle.hex(0xF97316)),
+        ("amber", "Amber", FStyle.hex(0xF59E0B)), ("yellow", "Yellow", FStyle.hex(0xEAB308)), ("lime", "Lime", FStyle.hex(0x84CC16)),
+        ("green", "Green", FStyle.hex(0x22C55E)), ("teal", "Teal", FStyle.hex(0x14B8A6)), ("sky", "Sky", FStyle.hex(0x0EA5E9)),
+        ("blue", "Blue", FStyle.hex(0x3B82F6)), ("violet", "Violet", FStyle.hex(0x8B5CF6)), ("pink", "Pink", FStyle.hex(0xEC4899)),
     ]
     static func color(_ v: String) -> Color { colors.first { $0.value == v }?.color ?? colors[0].color }
 
-    /// Emoji proposés par T3 (projectIconOptions.ts), avec leur nom.
+    /// Emoji proposés (projectIconOptions.ts), avec leur nom.
     static let emojis: [(section: String, items: [(String, String)])] = [
         ("Work and tech", [("💻", "Computer"), ("🖥️", "Desktop"), ("⌨️", "Keyboard"), ("📱", "Mobile"), ("🌐", "Web"), ("🤖", "Robot"),
                            ("🧠", "Brain"), ("⚙️", "Gear"), ("🛠️", "Tools"), ("🧪", "Test tube"), ("🗄️", "Database"), ("☁️", "Cloud"),
@@ -121,7 +121,7 @@ struct ProjectIconPickerSheet: View {
         }
     }
 
-    /// Une ou deux lettres ou chiffres (T3 ProjectMonogramText).
+    /// Une ou deux lettres ou chiffres.
     static func validLetters(_ t: String) -> Bool { (1...2).contains(t.count) && t.allSatisfy { $0.isLetter || $0.isNumber } }
     static func isEmoji(_ s: String) -> Bool { s.count == 1 && s.unicodeScalars.contains { $0.properties.isEmojiPresentation || $0.properties.isEmoji && $0.value > 0x238C } }
 
@@ -173,15 +173,15 @@ struct ProjectIconPickerSheet: View {
         case .lucide(let n, let c): tab = "icons"; iconName = n; color = c
         case .emoji(let e): tab = "emoji"; emoji = e
         case .monogram(let t, let c): tab = "monogram"; letters = t; color = c
-        default: letters = T3.monogram(projectName)
+        default: letters = FStyle.monogram(projectName)
         }
     }
 
     private var preview: some View {
         HStack(spacing: 12) {
-            ProjectIconGlyph(name: projectName, size: 30, choice: draft ?? .monogram(T3.monogram(projectName), color: color))
+            ProjectIconGlyph(name: projectName, size: 30, choice: draft ?? .monogram(FStyle.monogram(projectName), color: color))
                 .frame(width: 44, height: 44)
-                .background(RoundedRectangle(cornerRadius: 10).fill(T3.canvas(scheme)))
+                .background(RoundedRectangle(cornerRadius: 10).fill(FStyle.canvas(scheme)))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(SettingsColors.cardBorder(scheme), lineWidth: 1))
             VStack(alignment: .leading, spacing: 1) {
                 Text(projectName).font(SFont.ui(13, .medium)).lineLimit(1)

@@ -42,7 +42,7 @@ public struct DataEmptyState: View {
                     Text(actionTitle).font(.system(.subheadline, weight: .semibold))
                         .padding(.horizontal, 16)
                         .frame(minHeight: DataMetrics.minTarget)
-                        .foregroundStyle(T3.onAccent(scheme))
+                        .foregroundStyle(FStyle.onAccent(scheme))
                         .background(Capsule().fill(DataHue.accent.mark(scheme)))
                         .contentShape(Capsule())
                 }

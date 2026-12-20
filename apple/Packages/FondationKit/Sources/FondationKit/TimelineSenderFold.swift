@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// T3 iOS ThreadFeed.tsx : `AgentMessageFoldHeader` (message d'un autre agent, libellé = titre du thread
+/// iOS ThreadFeed.tsx : `AgentMessageFoldHeader` (message d'un autre agent, libellé = titre du thread
 /// expéditeur, sinon "Agent") et `ThreadAutomationMessageRow` (message d'une tâche planifiée, "Automation"
 /// puis le titre de la tâche ou la première ligne). Replié par défaut ; le toucher déplie le message, ses
-/// liens ("Open thread", "Open automation") et ses actions. Sur Mac le message reste déplié (T3 web).
+/// liens ("Open thread", "Open automation") et ses actions. Sur Mac le message reste déplié.
 struct TimelineSenderFold: Equatable {
     enum Kind: Equatable { case agent, automation }
     let kind: Kind
@@ -23,7 +23,7 @@ struct TimelineSenderFold: Equatable {
         #endif
     }
 
-    /// T3 : `${label}: ${summary}` (agent), `Automation: ${summary}` (summary = titre de la tâche ou 1re ligne).
+    /// `${label}: ${summary}` (agent), `Automation: ${summary}` (summary = titre de la tâche ou 1re ligne).
     func accessibilityLabel(summary: String) -> String {
         switch kind {
         case .agent: return "\(label): \(summary)"

@@ -1,13 +1,13 @@
 import SwiftUI
 import FondationKit
 
-// Guide tab of a pull request (T3 desktop `PullRequestGuideTab`): the "Review tour" list on the
+// Guide tab of a pull request: the "Review tour" list on the
 // left, one stop in the middle (title, summary, "look closely" callout, excerpts with lettered
 // notes, files, questions, Next), and the empty, writing, failed, stale and rewriting states.
 // The guide comes from the daemon's review guide engine (`review_guide.rs`).
 
 enum ReviewGuidePrefsSync {
-    /// Sends the Source control settings that drive the engine (T3 server settings).
+    /// Sends the Source control settings that drive the engine.
     static func push(_ store: FondationStoreViewModel) async {
         let d = UserDefaults.standard
         func model(_ on: String, _ key: String) -> String? {
@@ -32,7 +32,7 @@ struct PullRequestGuideTab: View {
     let loadDiff: () async -> Void
     var onOpenFile: (String) -> Void = { _ in }
     var onFinish: (() -> Void)?
-    /// T3 `onAskAboutStop` : ouvre un fil sur ce point du guide, avec la question choisie (vide : question libre).
+    /// `onAskAboutStop` : ouvre un fil sur ce point du guide, avec la question choisie (vide : question libre).
     var onAsk: ((ReviewGuideStop, Int, String) -> Void)?
 
     @State private var position = 0
@@ -93,7 +93,7 @@ struct PullRequestGuideTab: View {
         if stale || failure != nil || guide.running {
             HStack(alignment: .top, spacing: 10) {
                 if guide.running { ProgressView().controlSize(.mini) } else {
-                    Image(systemName: "exclamationmark.triangle").foregroundStyle(T3.hex(0xF59E0B))
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(FStyle.hex(0xF59E0B))
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(guide.running ? "Rewriting this guide. You will be told when the new one is ready."
@@ -106,9 +106,9 @@ struct PullRequestGuideTab: View {
             }
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill((guide.running ? AU.blue : T3.hex(0xF59E0B)).opacity(0.08)))
+                .fill((guide.running ? AU.blue : FStyle.hex(0xF59E0B)).opacity(0.08)))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder((guide.running ? AU.blue : T3.hex(0xF59E0B)).opacity(0.3), lineWidth: 1))
+                .strokeBorder((guide.running ? AU.blue : FStyle.hex(0xF59E0B)).opacity(0.3), lineWidth: 1))
         }
     }
 
@@ -174,9 +174,9 @@ struct PullRequestGuideTab: View {
                                 HStack(spacing: 6) {
                                     if stop.attention != nil {
                                         Text("Look closely").font(.system(size: 11, weight: .medium))
-                                            .foregroundStyle(T3.hex(0xB45309))
+                                            .foregroundStyle(FStyle.hex(0xB45309))
                                             .padding(.horizontal, 5).padding(.vertical, 1)
-                                            .background(Capsule().fill(T3.hex(0xF59E0B).opacity(0.15)))
+                                            .background(Capsule().fill(FStyle.hex(0xF59E0B).opacity(0.15)))
                                     }
                                     Text(stop.subline).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
                                 }
@@ -220,7 +220,7 @@ struct PullRequestGuideTab: View {
             .frame(maxWidth: 960, alignment: .leading)
             if let a = stop.attention {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: "eye").foregroundStyle(T3.hex(0xF59E0B))
+                    Image(systemName: "eye").foregroundStyle(FStyle.hex(0xF59E0B))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(a.label).font(.system(size: 13, weight: .medium)).foregroundStyle(AU.fg(scheme))
                         ForgeMarkdown(text: a.note)
@@ -228,8 +228,8 @@ struct PullRequestGuideTab: View {
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(T3.hex(0xF59E0B).opacity(0.08)))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(T3.hex(0xF59E0B).opacity(0.3), lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(FStyle.hex(0xF59E0B).opacity(0.08)))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(FStyle.hex(0xF59E0B).opacity(0.3), lineWidth: 1))
             }
             if !stop.excerpts.isEmpty {
                 VStack(alignment: .leading, spacing: 16) {
@@ -272,8 +272,8 @@ struct PullRequestGuideTab: View {
                                     }
                                     Spacer(minLength: 4)
                                     if let df = diff?.first(where: { $0.path == f.path }) {
-                                        Text("+\(df.added)").font(.system(size: 11)).foregroundStyle(T3.diffAdded)
-                                        Text("-\(df.removed)").font(.system(size: 11)).foregroundStyle(T3.diffRemoved)
+                                        Text("+\(df.added)").font(.system(size: 11)).foregroundStyle(FStyle.diffAdded)
+                                        Text("-\(df.removed)").font(.system(size: 11)).foregroundStyle(FStyle.diffRemoved)
                                     }
                                 }
                                 .padding(.horizontal, 12).padding(.vertical, 8)
@@ -290,7 +290,7 @@ struct PullRequestGuideTab: View {
                     Text("Questions to consider").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
                     ForEach(stop.questions, id: \.self) { q in
                         if let onAsk {
-                            // T3 GuideStop : une question se pose à l'agent d'un clic.
+                            // Une question se pose à l'agent d'un clic.
                             Button { onAsk(stop, index, q) } label: { ForgeMarkdown(text: q) }
                                 .buttonStyle(.plain).help("Ask agent")
                         } else {
@@ -358,9 +358,9 @@ struct GuideExcerptView: View {
     let loading: Bool
     let markers: [UInt32: [String]]
     let onOpen: () -> Void
-    /// Au-delà, l'extrait est coupé (T3 `slice.shown` / `slice.total`).
+    /// Au-delà, l'extrait est coupé.
     static let maxRows = 60
-    /// T3 GuideExcerpt sans droit de commenter : la question part à l'agent (« Ask agent »).
+    /// GuideExcerpt sans droit de commenter : la question part à l'agent (« Ask agent »).
     var onAskLines: ((String) -> Void)?
     @State private var asking = false
     @State private var question = ""
@@ -391,7 +391,7 @@ struct GuideExcerptView: View {
                         .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
                         .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                 } else if rows.isEmpty {
-                    // T3 GuideExcerpt : plage absente du diff chargé, avec « Open in Code ».
+                    // Plage absente du diff chargé, avec « Open in Code ».
                     HStack(spacing: 8) {
                         Text("\(excerpt.path) lines \(excerpt.start)-\(excerpt.end) are not in the loaded diff.")
                             .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
@@ -403,7 +403,7 @@ struct GuideExcerptView: View {
                     VStack(spacing: 0) {
                         ForEach(rows.prefix(Self.maxRows)) { r in row(r) }
                         if rows.count > Self.maxRows {
-                            // T3 : extrait tronqué, « showing N of M diff lines ».
+                            // Extrait tronqué, « showing N of M diff lines ».
                             Text(rows.count == 1 ? "showing \(Self.maxRows) of 1 diff line" : "showing \(Self.maxRows) of \(rows.count) diff lines")
                                 .font(.system(size: 11)).foregroundStyle(AU.muted(scheme))
                                 .padding(.horizontal, 12).padding(.vertical, 4)
@@ -448,7 +448,7 @@ struct GuideExcerptView: View {
     private func row(_ r: ReviewGuideExcerptRow) -> some View {
         let line = excerpt.side == "new" ? r.newLine : r.oldLine
         let marks = line.flatMap { markers[$0] } ?? []
-        let tint: Color = r.kind == "add" ? T3.diffAdded : (r.kind == "del" ? T3.diffRemoved : .clear)
+        let tint: Color = r.kind == "add" ? FStyle.diffAdded : (r.kind == "del" ? FStyle.diffRemoved : .clear)
         return HStack(spacing: 0) {
             Text(r.oldLine.map(String.init) ?? "").frame(width: 36, alignment: .trailing)
             Text(r.newLine.map(String.init) ?? "").frame(width: 36, alignment: .trailing)
@@ -489,7 +489,7 @@ struct KeyHint: View {
     }
 }
 
-/// T3 "Technical details": a disclosure with the raw failure.
+/// "Technical details": a disclosure with the raw failure.
 struct TechnicalDetails: View {
     @Environment(\.colorScheme) private var scheme
     let detail: String
@@ -511,7 +511,7 @@ struct TechnicalDetails: View {
     }
 }
 
-/// J / K step through the tour while the tab is shown (T3 `aria-keyshortcuts="J K"`).
+/// J / K step through the tour while the tab is shown.
 private struct KeyStepper: View {
     let onStep: (Int) -> Void
     var body: some View {

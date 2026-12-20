@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-/// T3 ChatHeader : badge "From <environnement>" après le titre d'un thread démarré par un agent
+/// Badge "From <environnement>" après le titre d'un thread démarré par un agent
 /// à travers un environnement lié (bulle : "Started by an agent on <env> through a linked environment.").
 struct ThreadLinkBadge: View {
     let origin: String

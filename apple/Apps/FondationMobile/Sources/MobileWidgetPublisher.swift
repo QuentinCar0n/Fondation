@@ -4,11 +4,11 @@ import SwiftUI
 import UIKit
 import WidgetKit
 
-// [ios-parity2] Côté app des widgets (T3 publishAgentActivityWidget.ios.ts, publishSubscriptionUsage.ios.ts) :
+// [ios-parity2] Côté app des widgets :
 // - agents : fils actifs de l'environnement (en cours, en attente d'approbation ou de réponse, finis ou en échec
 //   depuis moins de 10 minutes), republiés à chaque changement de la coque ;
-// - limites : GET /api/usage/limits au plus toutes les 5 minutes (T3 WIDGET_REFRESH_INTERVAL) ;
-// - raccourcis de l'icône (T3 appShortcuts.ts) : « New task » et les 3 derniers fils ouverts.
+// - limites : GET /api/usage/limits au plus toutes les 5 minutes ;
+// - raccourcis de l'icône : « New task » et les 3 derniers fils ouverts.
 // Sans groupe d'apps accordé (build signé avec scripts/local/ios-min.entitlements), rien n'est écrit : le widget
 // garde ses états vides. Les raccourcis, eux, ne dépendent d'aucun droit.
 
@@ -93,12 +93,12 @@ final class MobileWidgetPublisher {
     private struct WidgetLimitsReport: Decodable { let pools: [MobileScreensLimitPool] }
 }
 
-/// Raccourcis de l'icône (T3 appShortcuts.ts buildShortcutActions) : « New task » puis les fils récents.
+/// Raccourcis de l'icône : « New task » puis les fils récents.
 enum MobileAppShortcuts {
     static let recentsKey = "fondation.mobile.shortcuts.recentThreads"
     static let maxRecent = 3
 
-    /// Fil ouvert : en tête de la liste des récents (T3 withRecentThreadShortcut).
+    /// Fil ouvert : en tête de la liste des récents.
     static func noteOpened(_ threadId: String) {
         var ids = UserDefaults.standard.stringArray(forKey: recentsKey) ?? []
         ids.removeAll { $0 == threadId }
@@ -114,7 +114,7 @@ enum MobileAppShortcuts {
                                                userInfo: ["href": "fondation://new" as NSString])]
         for t in recents.prefix(maxRecent) {
             let title = t.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            // T3 threadShortcutLabel : un fil sans titre s'appelle « Thread ».
+            // Un fil sans titre s'appelle « Thread ».
             items.append(UIApplicationShortcutItem(type: "thread:\(t.id)", localizedTitle: title.isEmpty ? "Thread" : title,
                                                    localizedSubtitle: nil,
                                                    icon: UIApplicationShortcutIcon(systemImageName: "bubble.left"),
@@ -126,7 +126,7 @@ enum MobileAppShortcuts {
         }
     }
 
-    /// T3 shortcutHref : seules « New task » et les liens de fil sont suivis.
+    /// Seules « New task » et les liens de fil sont suivis.
     @MainActor static func perform(_ item: UIApplicationShortcutItem) {
         guard let href = item.userInfo?["href"] as? String, let url = URL(string: href) else { return }
         _ = open(url)

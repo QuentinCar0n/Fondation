@@ -90,7 +90,7 @@ struct ThreadsSettingsPage: View {
                     store.serverBinding(\.defaultRuntimeMode, fallback: "auto").wrappedValue = "auto"
                 }
             }
-            SRow("Workspace", "Where new threads start. Projects and their t3.json can override it.") {
+            SRow("Workspace", "Where new threads start. Projects and their fondation.json can override it.") {
                 SPicker(value: $defaultWorkspace, options: [("local", "Current checkout"), ("worktree", "New worktree")], width: 160, label: "Default workspace")
             }
             .advancedOnly()
@@ -112,7 +112,7 @@ struct ThreadsSettingsPage: View {
                     SText(text: "Menu now: " + (sortedSnooze.map(\.label) + ["Indefinitely"]).joined(separator: " · "), size: 12, lineHeight: 18)
                         .foregroundStyle(SettingsColors.muted(scheme))
                     Spacer()
-                    // T3 MAX_SNOOZE_PRESETS = 8 : au plafond, le bouton ne fait plus rien et la limite est dite.
+                    // MAX_SNOOZE_PRESETS = 8 : au plafond, le bouton ne fait plus rien et la limite est dite.
                     if snooze.count >= 8 {
                         SText(text: "Up to \(8) options", size: 12, lineHeight: 18).foregroundStyle(SettingsColors.muted(scheme))
                     }
@@ -191,7 +191,7 @@ struct ThreadsSettingsPage: View {
                 }
             }
         }
-        // T3 : section « Text generation » (modèle des titres et textes générés, Advanced ouvert).
+        // Section « Text generation » (modèle des titres et textes générés, Advanced ouvert).
         SSection("Text generation") {
             Color.clear.frame(height: 0)
                 // Réglage du démon (thread_titles.rs) : lu à l'ouverture, renvoyé à chaque changement.
@@ -228,7 +228,7 @@ struct ThreadsSettingsPage: View {
     static let runtimeModes: [(String, String)] = [
         ("supervised", "Supervised"), ("auto_accept_edits", "Auto-accept edits"), ("auto", "Auto"), ("full_access", "Full access"),
     ]
-    /// Descriptions T3 (runtimeModeConfig) affichées sous chaque mode.
+    /// Descriptions (runtimeModeConfig) affichées sous chaque mode.
     static let runtimeModeDetails: [String: String] = [
         "supervised": "Ask before commands and file changes.",
         "auto_accept_edits": "Auto-approve edits, ask before other actions.",
@@ -540,7 +540,7 @@ struct BrowserSettingsPage: View {
                         .accessibilityLabel("Custom search URL")
                 }
             }
-            // T3 desktop : Advanced = viewport, zoom, apparence par défaut (bannière desktop absente, app native).
+            // Desktop : Advanced = viewport, zoom, apparence par défaut (bannière desktop absente, app native).
             SAdvanced {
                 SRow("Default browser viewport", "Tab size for you and agents. Fill fits the panel; other sizes show the device toolbar.") {
                     HStack(spacing: 4) {
@@ -611,7 +611,7 @@ struct BrowserSettingsPage: View {
     }
 
     static let zoomLevels = [".25", ".33", ".5", ".67", ".75", ".8", ".9", "1", "1.1", "1.25", "1.5", "1.75", "2", "2.5", "3", "4", "5"]
-    /// Tailles standard du bundle T3 (main-*.js, table bE).
+    /// Tailles standard du bundle (main-*.js, table bE).
     static let viewportPresets: [(id: String, label: String, w: Int, h: Int)] = [
         ("iphone-se", "iPhone SE", 375, 667), ("iphone-xr", "iPhone XR", 414, 896), ("iphone-12-pro", "iPhone 12 Pro", 390, 844),
         ("iphone-14-pro-max", "iPhone 14 Pro Max", 430, 932), ("pixel-7", "Pixel 7", 412, 915), ("samsung-galaxy-s8-plus", "Samsung Galaxy S8+", 360, 740),
@@ -706,7 +706,7 @@ struct DevicesSettingsPage: View {
                 SRow(s, "Remote device source, listed in the Device panel") {
                     SSHDeviceSourceCheck(source: s)
                     Button { sourcesJSON = PrefJSON.encode(sources.filter { $0 != s }) } label: { Image(systemName: "trash") }
-                        .buttonStyle(.plain).foregroundStyle(T3.removed).accessibilityLabel("Remove \(s)")
+                        .buttonStyle(.plain).foregroundStyle(FStyle.removed).accessibilityLabel("Remove \(s)")
                 }
             }
         }
@@ -726,7 +726,7 @@ struct DevicesSettingsPage: View {
     @State private var hubVersion = ""
     @State private var agentVersion = ""
 
-    /// « Check versions » de T3 : relit la présence et la version des outils de devices.
+    /// « Check versions » : relit la présence et la version des outils de devices.
     private func checkVersions() async {
         checkingVersions = true
         defer { checkingVersions = false }
@@ -757,7 +757,7 @@ struct ScheduledSettingsPage: View {
     @State private var deliveries: ScheduledTask?
     /// Options KV par tâche (mode, horaire) : libellé « Daily at… », prochaine exécution.
     @State private var options: [String: MacScheduleOptions] = [:]
-    /// nil : premier chargement en cours (T3 « Loading scheduled tasks… »).
+    /// nil : premier chargement en cours.
     @State private var loadState: String? = nil
     @State private var loadedOnce = false
     @State private var updateError: String?
@@ -789,7 +789,7 @@ struct ScheduledSettingsPage: View {
             ForEach(tasks) { t in
                 SRow(t.title, rowStatus(t)) {
                     HStack(spacing: 8) {
-                        // T3 : lien vers le thread de destination (titre du thread, sinon « Open thread »).
+                        // Lien vers le thread de destination (titre du thread, sinon « Open thread »).
                         if let tid = t.lastThreadId {
                             Button { NotificationCenter.default.post(name: Self.openThreadNotification, object: tid) } label: {
                                 Text(((store.shell?.activeThreads ?? []) + store.settledThreads).first { $0.id == tid }?.title ?? "Open thread")
@@ -802,7 +802,7 @@ struct ScheduledSettingsPage: View {
                             c.enabled = on
                             Task { await setEnabled(c) }
                         }), label: "Enable \(t.title)")
-                        // T3 : menu « Actions for <titre> » : Edit, Run now (ou Deliveries pour une tâche sur webhook), Delete.
+                        // Menu « Actions for <titre> » : Edit, Run now (ou Deliveries pour une tâche sur webhook), Delete.
                         Menu {
                             Button("Edit") { editing = t; creating = true }
                             if isWebhook(t) {
@@ -841,7 +841,7 @@ struct ScheduledSettingsPage: View {
         (options[t.id]?.mode ?? (t.cronExpr == "webhook" ? "webhook" : "interval")) == "webhook"
     }
 
-    /// T3 : « <horaire> · Paused | Listening | Next run <relatif> | Not scheduled » puis le nombre d'exécutions.
+    /// « <horaire> · Paused | Listening | Next run <relatif> | Not scheduled » puis le nombre d'exécutions.
     private func rowStatus(_ t: ScheduledTask) -> String {
         let o = options[t.id]
         let state: String
@@ -887,7 +887,7 @@ struct ScheduledSettingsPage: View {
         }
     }
 
-    /// T3 : la bascule échoue visiblement (« Could not update scheduled task ») et la ligne garde son état.
+    /// La bascule échoue visiblement (« Could not update scheduled task ») et la ligne garde son état.
     private func setEnabled(_ t: ScheduledTask) async {
         let body = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(t))) ?? [:]
         let (code, data) = await MacSchedule.request(store, "api/schedules", method: "POST", json: body)
@@ -905,9 +905,9 @@ struct ProjectAction: Codable, Hashable, Identifiable {
     var name: String
     var command: String
     var shortcut: String = ""
-    /// t3.json `runOnSettle` : lancée dans le worktree du fil quand il est réglé (SettingsW3Projects.swift).
+    /// fondation.json `runOnSettle` : lancée dans le worktree du fil quand il est réglé (SettingsW3Projects.swift).
     var runOnSettle: Bool? = nil
-    /// t3.json `previewUrl` : ouverte dans le navigateur de l'app quand l'action se lance (app de bureau seulement).
+    /// fondation.json `previewUrl` : ouverte dans le navigateur de l'app quand l'action se lance (app de bureau seulement).
     var previewUrl: String? = nil
 }
 
@@ -1040,10 +1040,10 @@ struct ProjectsSettingsPage: View {
             SRow("Actions", "Commands that run in this project's checkout or its worktree, with optional shortcuts.") {
                 HStack(spacing: 8) {
                     let have = Set(actions.map(\.command))
-                    let importable = project.flatMap { ProjectT3Json.actions(in: $0.rootPath) }?.filter { !have.contains($0.command) } ?? []
+                    let importable = project.flatMap { ProjectConfigActions.actions(in: $0.rootPath) }?.filter { !have.contains($0.command) } ?? []
                     if !importable.isEmpty {
                         Menu {
-                            Section("Import from t3.json") {
+                            Section("Import from fondation.json") {
                                 Text("Add actions declared by this checkout without editing them first.")
                                 ForEach(importable) { a in
                                     Button("\(a.name)  \(a.command)") { actions.append(a); saveActions() }
@@ -1080,12 +1080,12 @@ struct ProjectsSettingsPage: View {
                     STextField(placeholder: "Shortcut", text: $a.shortcut, width: 90, mono: true) { saveActions() }
                     SButton("Run", systemImage: "play") { run(a) }.disabled(a.command.isEmpty)
                     Button { deletingAction = a } label: { LucideIcon(name: "trash-2", size: 16) }
-                        .buttonStyle(.plain).foregroundStyle(T3.hex(0xF87171))
+                        .buttonStyle(.plain).foregroundStyle(FStyle.hex(0xF87171))
                         .accessibilityLabel("Delete action")
                 }
                 .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, a.command.trimmingCharacters(in: .whitespaces).isEmpty ? 2 : 10)
                 if a.command.trimmingCharacters(in: .whitespaces).isEmpty && a.name != "New action" {
-                    Text("Command is required.").font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171))
+                    Text("Command is required.").font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16).padding(.bottom, 8)
                 }
@@ -1174,7 +1174,7 @@ struct ProjectsSettingsPage: View {
         return "Delete action \"\(deleteName)\"?"
     }
 
-    /// Détail des toasts d'échec projet (T3 `reportProjectFailure`).
+    /// Détail des toasts d'échec projet.
     static func failure(_ code: Int) -> String {
         code == 0 ? "Could not reach the server" : code == 403 ? "This connection cannot change projects." : "The server refused the change (\(code))."
     }
@@ -1193,7 +1193,7 @@ struct ProjectsSettingsPage: View {
 
 // ── Agent browser access (daemon KV, shared with iOS) ──
 
-/// T3 `enableAgentBrowserAccess` (default on). The daemon reads `settings.agentBrowserAccess`, or
+/// `enableAgentBrowserAccess` (default on). The daemon reads `settings.agentBrowserAccess`, or
 /// `settings.project.<id>.agentBrowserAccess` for a project override, on every turn
 /// (`crates/fondation-remote/src/agent_browser.rs`); an absent key means on.
 /// Older Mac builds kept the switch in UserDefaults only, where the daemon never saw it.
@@ -1262,13 +1262,13 @@ final class AgentBrowserAccessSetting {
 
 // ── Auto-settle (daemon KV, shared with iOS) ──
 
-/// T3 Settings > Threads > Auto-settle, stored in the daemon's KV under the keys iOS writes and the
+/// Settings > Threads > Auto-settle, stored in the daemon's KV under the keys iOS writes and the
 /// daemon's ticker reads: `settings.autoSettleMerged` (Bool, default true) and
-/// `settings.autoSettleAfterDays` (`"N"` days, `""` = off, absent = T3's 7 days), or
+/// `settings.autoSettleAfterDays` (`"N"` days, `""` = off, absent = 7 days), or
 /// `settings.project.<id>.…` for a project override (absent = inherits the global value).
 @MainActor @Observable
 final class AutoSettleSettings {
-    /// T3 `DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS`.
+    /// `DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS`.
     static let defaultDays = 7
 
     /// Debug builds share the release app's UserDefaults domain: pointed at a test daemon
@@ -1283,7 +1283,7 @@ final class AutoSettleSettings {
     }
 
     var merged = true
-    /// T3 `sidebarAutoSettleKeepPullRequests` (default false): inactivity does not settle a thread
+    /// `sidebarAutoSettleKeepPullRequests` (default false): inactivity does not settle a thread
     /// with a pull request; merge and close still do.
     var keepPullRequests = false
     /// Inactive days, or `nil` when "Auto-settle inactive threads" is off.

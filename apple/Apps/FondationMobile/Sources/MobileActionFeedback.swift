@@ -140,9 +140,9 @@ struct MobileToastView: View {
 
     private var tint: Color {
         switch toast.kind {
-        case .info: return T3M.muted
-        case .success: return T3M.primary
-        case .failure: return T3M.danger
+        case .info: return MStyle.muted
+        case .success: return MStyle.primary
+        case .failure: return MStyle.danger
         }
     }
 
@@ -155,11 +155,11 @@ struct MobileToastView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(toast.title)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(T3M.fg)
+                    .foregroundStyle(MStyle.fg)
                 if let message = toast.message {
                     Text(message)
                         .font(.footnote)
-                        .foregroundStyle(T3M.muted)
+                        .foregroundStyle(MStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -167,14 +167,14 @@ struct MobileToastView: View {
             if let action = toast.action {
                 Button(action.label, action: onAction)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(T3M.primary)
+                    .foregroundStyle(MStyle.primary)
                     .buttonStyle(.plain)
                     .frame(minHeight: 44)
             } else if toast.kind == .failure {
                 Button(action: onClose) {
                     Image(systemName: "xmark")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(T3M.muted)
+                        .foregroundStyle(MStyle.muted)
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
@@ -186,7 +186,7 @@ struct MobileToastView: View {
         .padding(.vertical, toast.message == nil ? 4 : 10)
         .frame(minHeight: 48)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(T3M.overlay.opacity(0.08), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(MStyle.overlay.opacity(0.08), lineWidth: 1))
         .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
         .padding(.horizontal, 16)
         .gesture(DragGesture(minimumDistance: 12).onEnded { if $0.translation.height > 20 { onClose() } })
@@ -223,7 +223,7 @@ extension View {
 
 // MARK: - Copy
 
-/// [ios-parity2] Copie vérifiée : relit le presse-papiers et signale un échec (T3 Dialog.alert après copy).
+/// [ios-parity2] Copie vérifiée : relit le presse-papiers et signale un échec.
 enum MobileCopy {
     @MainActor @discardableResult
     static func copy(_ value: String, failureTitle: String, retry: String) -> Bool {

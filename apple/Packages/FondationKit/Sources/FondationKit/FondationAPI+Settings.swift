@@ -10,7 +10,7 @@ public struct ProviderInstanceConfig: Codable, Identifiable, Sendable, Equatable
     public var args: [String]
     public var defaultModel: String?
     public var enabled: Bool
-    /// T3 `accentColor` (`#rrggbb`), badge label (initials when nil) and typography of the account.
+    /// `accentColor` (`#rrggbb`), badge label (initials when nil) and typography of the account.
     public var accentColor: String? = nil
     public var badgeLabel: String? = nil
     public var fontDesign: String? = nil
@@ -36,7 +36,7 @@ public struct ProviderInstanceConfig: Codable, Identifiable, Sendable, Equatable
         set { accentColor = newValue.accentColor; badgeLabel = newValue.badgeLabel; fontDesign = newValue.fontDesign; fontWeight = newValue.fontWeight }
     }
 
-    /// Dossier `CLAUDE_CONFIG_DIR` (T3 `homePath`), nil pour le dossier par défaut `~/.claude`.
+    /// Dossier `CLAUDE_CONFIG_DIR`, nil pour le dossier par défaut `~/.claude`.
     public var claudeConfigDir: String? {
         get { args.first { $0.hasPrefix("CLAUDE_CONFIG_DIR=") }.map { String($0.dropFirst("CLAUDE_CONFIG_DIR=".count)) }.flatMap { $0.isEmpty ? nil : $0 } }
         set {

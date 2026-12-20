@@ -2,7 +2,7 @@ import SwiftUI
 import FondationKit
 
 /// Browser panel of the Mac: a tab the agent opened in the daemon's headless browser is watched
-/// through `/api/preview-stream` (T3 desktop streams server tabs like other clients,
+/// through `/api/preview-stream` (server tabs stream like any other client tab,
 /// `PreviewSessionSnapshot.headless`). Without such a tab, the local browser preview stays.
 @MainActor
 enum ServerBrowserSelection {
@@ -100,7 +100,7 @@ struct RemoteTabAddressBar: View {
             TextField("Search or enter URL", text: $draft)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
-                .foregroundStyle(focused ? T3.textStrong(scheme) : T3.text(scheme).opacity(0.85))
+                .foregroundStyle(focused ? FStyle.textStrong(scheme) : FStyle.text(scheme).opacity(0.85))
                 .focused($focused)
                 .disabled(!canOperate)
                 .onSubmit {
@@ -112,12 +112,12 @@ struct RemoteTabAddressBar: View {
                 .onExitCommand { draft = tab.url; focused = false }
                 .padding(.horizontal, 8)
                 .frame(height: 28)
-                .background(focused ? T3.pill(scheme).opacity(0.6) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                .background(focused ? FStyle.pill(scheme).opacity(0.6) : .clear, in: RoundedRectangle(cornerRadius: 7))
                 .accessibilityLabel("Search or enter URL")
                 .help(canOperate ? tab.url : "Take control to navigate this tab")
             Button { openHere() } label: {
                 Image(systemName: "arrow.up.right.square").font(.system(size: 13))
-                    .foregroundStyle(T3.textMuted(scheme)).frame(width: 24, height: 24).contentShape(Rectangle())
+                    .foregroundStyle(FStyle.textMuted(scheme)).frame(width: 24, height: 24).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(URL(string: tab.url)?.scheme?.hasPrefix("http") != true)
@@ -128,7 +128,7 @@ struct RemoteTabAddressBar: View {
             if let control = remote.client?.control {
                 Text(control.label)
                     .font(.system(size: 11))
-                    .foregroundStyle(T3.textDim(scheme))
+                    .foregroundStyle(FStyle.textDim(scheme))
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -141,7 +141,7 @@ struct RemoteTabAddressBar: View {
 
     private func openHere() {
         guard let u = URL(string: tab.url), u.scheme?.hasPrefix("http") == true else { return }
-        // T3 : un localhost d'une autre machine ne s'ouvre ici que transféré.
+        // Un localhost d'une autre machine ne s'ouvre ici que transféré.
         if let port = BrowserLocalhost.port(of: tab.url), !BrowserLocalhost.isLocal(base), !LocalPortForwards.shared.isForwarding(port) {
             ToastCenter.shared.show(.error, "Unable to open in browser", description: LocalPortForwards.unavailable(port))
             return
@@ -152,7 +152,7 @@ struct RemoteTabAddressBar: View {
     private func button(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 13))
-                .foregroundStyle(T3.textMuted(scheme))
+                .foregroundStyle(FStyle.textMuted(scheme))
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
         }

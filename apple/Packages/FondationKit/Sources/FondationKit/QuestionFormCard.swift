@@ -64,7 +64,7 @@ public struct QuestionFormCard: View {
             ForEach(Array(questions.enumerated()), id: \.element.id) { i, q in
                 section(i, q)
                 if i < questions.count - 1 {
-                    Rectangle().fill(T3.hairline(scheme)).frame(height: 1)
+                    Rectangle().fill(FStyle.hairline(scheme)).frame(height: 1)
                 }
             }
             if let error {
@@ -87,7 +87,7 @@ public struct QuestionFormCard: View {
                 ForEach(Array(questions.enumerated()), id: \.element.id) { i, q in
                     let done = PendingUserInput.answer(q, drafts[q.id]) != nil
                     Capsule()
-                        .fill(done ? T3.accent(scheme) : T3.fg(scheme).opacity(i == active ? 0.35 : 0.12))
+                        .fill(done ? FStyle.accent(scheme) : FStyle.fg(scheme).opacity(i == active ? 0.35 : 0.12))
                         .frame(width: i == active ? 18 : 8, height: 4)
                 }
             }
@@ -95,7 +95,7 @@ public struct QuestionFormCard: View {
             Text("\(answeredCount) of \(questions.count) answered")
                 .font(phone ? .footnote : .system(size: 11.5))
                 .monospacedDigit()
-                .foregroundStyle(T3.fgMuted(scheme))
+                .foregroundStyle(FStyle.fgMuted(scheme))
             Spacer(minLength: 0)
         }
     }
@@ -111,19 +111,19 @@ public struct QuestionFormCard: View {
                 if q.multiSelect && !q.options.isEmpty {
                     Text(q.minSelections.map { $0 > 1 ? "Select at least \($0)" : "Select all that apply" } ?? "Select all that apply")
                         .font(phone ? .footnote : .system(size: 11.5))
-                        .foregroundStyle(T3.fgMuted(scheme))
+                        .foregroundStyle(FStyle.fgMuted(scheme))
                 }
                 Spacer(minLength: 0)
                 if PendingUserInput.answer(q, draft) != nil {
                     Image(systemName: "checkmark.circle.fill")
                         .font(phone ? .footnote : .system(size: 12))
-                        .foregroundStyle(T3.accent(scheme))
+                        .foregroundStyle(FStyle.accent(scheme))
                         .accessibilityLabel("Answered")
                 }
             }
             Text(markdown(q.question))
                 .font(phone ? .body.weight(.semibold) : .system(size: 14, weight: .medium))
-                .foregroundStyle(T3.fg(scheme))
+                .foregroundStyle(FStyle.fg(scheme))
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             VStack(spacing: phone ? 8 : 2) {
@@ -139,7 +139,7 @@ public struct QuestionFormCard: View {
         .padding(.leading, isActive ? 10 : 0)
         .overlay(alignment: .leading) {
             if isActive {
-                Capsule().fill(T3.accent(scheme)).frame(width: 2).padding(.vertical, 2)
+                Capsule().fill(FStyle.accent(scheme)).frame(width: 2).padding(.vertical, 2)
             }
         }
         .contentShape(Rectangle())
@@ -172,11 +172,11 @@ public struct QuestionFormCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(opt.label)
                         .font(phone ? .callout.weight(.semibold) : .system(size: 13, weight: .medium))
-                        .foregroundStyle(T3.fg(scheme).opacity(on ? 1 : 0.85))
+                        .foregroundStyle(FStyle.fg(scheme).opacity(on ? 1 : 0.85))
                     if let d = opt.shownDescription {
                         Text(d)
                             .font(phone ? .subheadline : .system(size: 12))
-                            .foregroundStyle(T3.fgMuted(scheme))
+                            .foregroundStyle(FStyle.fgMuted(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -184,25 +184,25 @@ public struct QuestionFormCard: View {
                 if opt.preview != nil {
                     Image(systemName: "eye")
                         .font(phone ? .footnote : .system(size: 10.5))
-                        .foregroundStyle(T3.fgMuted(scheme))
+                        .foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.top, phone ? 3 : 2)
                         .accessibilityLabel("Has a preview")
                 }
                 if !phone && keyHint && n < 9 {
                     Text("\(n + 1)")
                         .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                        .foregroundStyle(T3.fgMuted(scheme))
+                        .foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(width: 18, height: 18)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(T3.pill(scheme)))
-                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(T3.border(scheme)))
+                        .background(RoundedRectangle(cornerRadius: 4).fill(FStyle.pill(scheme)))
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(FStyle.border(scheme)))
                 }
             }
             .padding(.horizontal, phone ? 14 : 8)
             .padding(.vertical, phone ? 12 : 6)
             .frame(minHeight: phone ? 48 : nil)
-            .background(shape.fill(on ? T3.accent(scheme).opacity(phone ? 0.12 : 0.10)
-                                   : (phone ? T3.pill(scheme).opacity(0.55) : (hovered == key ? T3.pill(scheme) : .clear))))
-            .overlay(shape.strokeBorder(on ? T3.accent(scheme).opacity(0.7) : (phone ? T3.border(scheme) : .clear), lineWidth: 1))
+            .background(shape.fill(on ? FStyle.accent(scheme).opacity(phone ? 0.12 : 0.10)
+                                   : (phone ? FStyle.pill(scheme).opacity(0.55) : (hovered == key ? FStyle.pill(scheme) : .clear))))
+            .overlay(shape.strokeBorder(on ? FStyle.accent(scheme).opacity(0.7) : (phone ? FStyle.border(scheme) : .clear), lineWidth: 1))
             .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -221,7 +221,7 @@ public struct QuestionFormCard: View {
         return HStack(spacing: phone ? 12 : 10) {
             Image(systemName: "pencil")
                 .font(phone ? .callout : .system(size: 11))
-                .foregroundStyle(typed ? T3.accent(scheme) : T3.fgMuted(scheme))
+                .foregroundStyle(typed ? FStyle.accent(scheme) : FStyle.fgMuted(scheme))
                 .frame(width: phone ? 22 : 16)
             TextField(q.options.isEmpty ? "Your answer" : "Other…", text: Binding(
                 get: { drafts[q.id]?.customAnswer ?? q.initialAnswer ?? "" },
@@ -238,8 +238,8 @@ public struct QuestionFormCard: View {
         .padding(.horizontal, phone ? 14 : 8)
         .padding(.vertical, phone ? 12 : 6)
         .frame(minHeight: phone ? 48 : nil)
-        .background(shape.fill(phone ? T3.pill(scheme).opacity(0.55) : T3.pill(scheme).opacity(0.6)))
-        .overlay(shape.strokeBorder(typed ? T3.accent(scheme).opacity(0.7) : (phone ? T3.border(scheme) : .clear), lineWidth: 1))
+        .background(shape.fill(phone ? FStyle.pill(scheme).opacity(0.55) : FStyle.pill(scheme).opacity(0.6)))
+        .overlay(shape.strokeBorder(typed ? FStyle.accent(scheme).opacity(0.7) : (phone ? FStyle.border(scheme) : .clear), lineWidth: 1))
     }
 
     /// Single choice picked or Other confirmed: the next unanswered question becomes the active one.
@@ -265,7 +265,7 @@ public struct QuestionFormCard: View {
             if !phone, questions.count > 1 {
                 Text("1–9 pick · Tab next question · Return in the composer submits")
                     .font(.system(size: 11))
-                    .foregroundStyle(T3.fgMuted(scheme).opacity(0.8))
+                    .foregroundStyle(FStyle.fgMuted(scheme).opacity(0.8))
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
@@ -314,10 +314,10 @@ struct QuestionHeaderChip: View {
         Text(text.uppercased())
             .font(phone ? .caption2.weight(.bold) : .system(size: 10, weight: .semibold))
             .tracking(0.8)
-            .foregroundStyle(T3.accent(scheme))
+            .foregroundStyle(FStyle.accent(scheme))
             .padding(.horizontal, phone ? 8 : 7)
             .padding(.vertical, phone ? 3 : 2)
-            .background(Capsule().fill(T3.accent(scheme).opacity(0.12)))
+            .background(Capsule().fill(FStyle.accent(scheme).opacity(0.12)))
             .lineLimit(1)
     }
 }
@@ -333,14 +333,14 @@ struct QuestionChoiceMark: View {
         ZStack {
             if multi {
                 RoundedRectangle(cornerRadius: phone ? 5 : 4, style: .continuous)
-                    .strokeBorder(on ? T3.accent(scheme) : T3.fg(scheme).opacity(0.4), lineWidth: 1.2)
+                    .strokeBorder(on ? FStyle.accent(scheme) : FStyle.fg(scheme).opacity(0.4), lineWidth: 1.2)
                 if on {
-                    RoundedRectangle(cornerRadius: phone ? 5 : 4, style: .continuous).fill(T3.accent(scheme))
+                    RoundedRectangle(cornerRadius: phone ? 5 : 4, style: .continuous).fill(FStyle.accent(scheme))
                     Image(systemName: "checkmark").font(.system(size: phone ? 11 : 8.5, weight: .bold)).foregroundStyle(.white)
                 }
             } else {
-                Circle().strokeBorder(on ? T3.accent(scheme) : T3.fg(scheme).opacity(0.4), lineWidth: 1.2)
-                if on { Circle().fill(T3.accent(scheme)).frame(width: size * 0.5, height: size * 0.5) }
+                Circle().strokeBorder(on ? FStyle.accent(scheme) : FStyle.fg(scheme).opacity(0.4), lineWidth: 1.2)
+                if on { Circle().fill(FStyle.accent(scheme)).frame(width: size * 0.5, height: size * 0.5) }
             }
         }
         .frame(width: size, height: size)
@@ -358,17 +358,17 @@ struct QuestionOptionPreview: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Preview")
                 .font(phone ? .caption.weight(.semibold) : .system(size: 10.5, weight: .semibold))
-                .foregroundStyle(T3.fgMuted(scheme))
+                .foregroundStyle(FStyle.fgMuted(scheme))
             Text(text)
                 .font(.system(size: phone ? 13 : 11.5, design: .monospaced))
-                .foregroundStyle(T3.fg(scheme).opacity(0.9))
+                .foregroundStyle(FStyle.fg(scheme).opacity(0.9))
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }
         .padding(phone ? 12 : 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: phone ? 12 : 7, style: .continuous).fill(T3.codeBg(scheme)))
-        .overlay(RoundedRectangle(cornerRadius: phone ? 12 : 7, style: .continuous).strokeBorder(T3.border(scheme)))
+        .background(RoundedRectangle(cornerRadius: phone ? 12 : 7, style: .continuous).fill(FStyle.codeBg(scheme)))
+        .overlay(RoundedRectangle(cornerRadius: phone ? 12 : 7, style: .continuous).strokeBorder(FStyle.border(scheme)))
         .accessibilityElement(children: .combine)
     }
 }
@@ -425,11 +425,11 @@ public struct QuestionFormSummary: View {
             HStack(spacing: 6) {
                 Image(systemName: outcome == nil ? "checkmark.bubble" : "bubble.left")
                     .font(phone ? .footnote : .system(size: 11))
-                    .foregroundStyle(T3.fgMuted(scheme))
+                    .foregroundStyle(FStyle.fgMuted(scheme))
                 Text(outcome == nil ? (questions.count > 1 ? "Answered \(questions.count) questions" : "Answered question")
                      : (questions.count > 1 ? "\(questions.count) questions · \(outcome!)" : "Question · \(outcome!)"))
                     .font(phone ? .footnote.weight(.semibold) : .system(size: 12, weight: .medium))
-                    .foregroundStyle(T3.fgMuted(scheme))
+                    .foregroundStyle(FStyle.fgMuted(scheme))
             }
             ForEach(questions) { q in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -440,16 +440,16 @@ public struct QuestionFormSummary: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(q.question)
                             .font(phone ? .subheadline : .system(size: 12))
-                            .foregroundStyle(T3.fgMuted(scheme))
+                            .foregroundStyle(FStyle.fgMuted(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                         if let a = saved[q.id] {
                             Text(a.display)
                                 .font(phone ? .callout.weight(.semibold) : .system(size: 12.5, weight: .medium))
-                                .foregroundStyle(T3.fg(scheme))
+                                .foregroundStyle(FStyle.fg(scheme))
                                 .fixedSize(horizontal: false, vertical: true)
                                 .textSelection(.enabled)
                         } else if outcome != nil {
-                            Text("—").font(phone ? .callout : .system(size: 12.5)).foregroundStyle(T3.fgMuted(scheme))
+                            Text("—").font(phone ? .callout : .system(size: 12.5)).foregroundStyle(FStyle.fgMuted(scheme))
                         }
                     }
                 }
@@ -458,13 +458,13 @@ public struct QuestionFormSummary: View {
             if outcome == "Answered in the chat", let a = item.kind.answer, !a.isEmpty {
                 Text(a)
                     .font(phone ? .callout : .system(size: 12.5))
-                    .foregroundStyle(T3.fg(scheme))
+                    .foregroundStyle(FStyle.fg(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(phone ? 14 : 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: phone ? 16 : 9, style: .continuous).fill(T3.pill(scheme).opacity(phone ? 0.55 : 0.45)))
+        .background(RoundedRectangle(cornerRadius: phone ? 16 : 9, style: .continuous).fill(FStyle.pill(scheme).opacity(phone ? 0.55 : 0.45)))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Questions")
     }

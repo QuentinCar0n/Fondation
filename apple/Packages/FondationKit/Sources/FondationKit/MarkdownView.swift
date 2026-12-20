@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Rendu Markdown façon T3 : paragraphes, listes à puces / numérotées, cases à cocher, titres,
+/// Rendu Markdown : paragraphes, listes à puces / numérotées, cases à cocher, titres,
 /// blocs de code (Copy code, Wrap lines), tableaux (Copy table ▸ Markdown / CSV),
 /// liens vers des fichiers cliquables et `code` inline sur fond gris arrondi.
 public struct MarkdownView: View {
@@ -22,11 +22,11 @@ public struct MarkdownView: View {
         var text: String
         /// `nil` : élément normal ; sinon case à cocher (`- [ ]` / `- [x]`).
         var checked: Bool?
-        /// [threads-A] Élément indenté sous un autre (T3 « Nested bullet point »).
+        /// [threads-A] Élément indenté sous un autre.
         var nested = false
     }
 
-    /// [threads-A] Élément numéroté : numéro dans son niveau, imbrication (T3 « List item {n} »).
+    /// [threads-A] Élément numéroté : numéro dans son niveau, imbrication.
     struct NumberedItem: Hashable {
         var text: String
         var n: Int
@@ -39,9 +39,9 @@ public struct MarkdownView: View {
         case paragraph(String)
         case bullet([ListItem])
         case numbered([NumberedItem])
-        /// [threads-A] Citation `>` (T3 « Blockquote ») ; `nested` pour `>>`.
+        /// [threads-A] Citation `>` ; `nested` pour `>>`.
         case quote(String, nested: Bool)
-        /// [threads-A] Bloc `$$…$$` (T3 « Math: {speech} »).
+        /// [threads-A] Bloc `$$…$$`.
         case math(String)
         case heading(Int, String)
         case code(language: String, text: String)
@@ -49,7 +49,7 @@ public struct MarkdownView: View {
         case table(header: [String], rows: [[String]], aligns: [MarkdownTableAlign])
         /// Directive Codex `::…{artifact_kind=… display_name=… skill_directory=… skill_name=artifact-template-…}`.
         case template(ArtifactTemplate)
-        /// Ligne faite d'une seule image `![alt](url)` (T3 `ThreadMarkdownImage`).
+        /// Ligne faite d'une seule image `![alt](url)`.
         case image(alt: String, url: String)
     }
 
@@ -266,7 +266,7 @@ struct MarkdownBlocksView: View, Equatable {
         a.fontSize == b.fontSize && a.style == b.style && a.source == b.source
     }
 
-    /// [threads-A] Rotor VoiceOver (T3 : « Headings », « Links », « Images »).
+    /// [threads-A] Rotor VoiceOver.
     @Namespace private var rotorNS
 
     private struct RotorEntry: Identifiable { let id: Int; let label: String }
@@ -327,7 +327,7 @@ struct MarkdownBlocksView: View, Equatable {
         })
     }
 
-    /// [threads-A] T3 : chaque ligne du tableau est lue « Row {n}: {content} ».
+    /// [threads-A] Chaque ligne du tableau est lue « Row {n}: {content} ».
     static func tableRowLabels(header: [String], rows: [[String]]) -> [String] {
         ([header] + rows).enumerated().map { "Row \($0.offset + 1): " + $0.element.joined(separator: ", ") }
     }
@@ -481,7 +481,7 @@ struct MarkdownBlockView: View, Equatable {
     private var textColor: Color { scheme == .dark ? Color(white: 0.886) : Color(white: 0.1) }
 
     #if os(iOS)
-    /// Texte sélectionnable (UITextView) : "Cite" au menu de sélection, menu T3 sur les liens de fichier.
+    /// Texte sélectionnable (UITextView) : "Cite" au menu de sélection, menu sur les liens de fichier.
     @MainActor private func selectable(_ s: String, size: CGFloat, weight: UIFont.Weight = .regular, muted: Bool = false) -> some View {
         SelectableMarkdownTextIOS(text: MarkdownInlineAttributedIOS.cached(style.inline(s), size: size, weight: weight, muted: muted,
                                                                            style: style))
@@ -490,7 +490,7 @@ struct MarkdownBlockView: View, Equatable {
 
     #if os(macOS)
     /// Texte sélectionnable (NSTextView) : la sélection est exposée pour "Cite", les liens de fichier
-    /// ont le menu contextuel T3. Texte attribué mémorisé (couleurs dynamiques, sans clé de thème).
+    /// ont le menu contextuel. Texte attribué mémorisé (couleurs dynamiques, sans clé de thème).
     @MainActor private func selectable(_ s: String, size: CGFloat, weight: NSFont.Weight = .regular, muted: Bool = false) -> some View {
         let key = "ns\(size)|\(weight.rawValue)|\(muted)|\(s)" as NSString
         let attr: NSAttributedString
@@ -534,7 +534,7 @@ struct MarkdownBlockView: View, Equatable {
                         if let checked = it.checked {
                             MarkdownTaskCheckbox(initial: checked, fontSize: fontSize)
                         } else {
-                            // [threads-A] T3 EnrichedMarkdownText : « Bullet point » / « Nested bullet point ».
+                            // [threads-A] « Bullet point » / « Nested bullet point ».
                             Text(it.nested ? "◦" : "•").font(.system(size: fontSize, weight: .bold)).foregroundStyle(textColor).frame(width: 8)
                                 .accessibilityLabel(it.nested ? "Nested bullet point" : "Bullet point")
                         }
@@ -551,7 +551,7 @@ struct MarkdownBlockView: View, Equatable {
                             Text("◦").font(.system(size: fontSize, weight: .bold)).foregroundStyle(textColor).frame(width: 8)
                                 .accessibilityLabel("Nested bullet point")
                         } else {
-                            // [threads-A] T3 : « List item {n} » / « Nested list item {n} ».
+                            // [threads-A] « List item {n} » / « Nested list item {n} ».
                             Text(verbatim: "\(it.n).").font(.system(size: fontSize)).foregroundStyle(textColor)
                                 .monospacedDigit()
                                 .accessibilityElement()
@@ -563,7 +563,7 @@ struct MarkdownBlockView: View, Equatable {
                 }
             }
         case .quote(let text, let nested):
-            // [threads-A] T3 : « Blockquote » / « Nested blockquote », barre à gauche.
+            // [threads-A] « Blockquote » / « Nested blockquote », barre à gauche.
             HStack(alignment: .top, spacing: 10) {
                 if nested { RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.18)).frame(width: 3) }
                 RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.25)).frame(width: 3)
@@ -576,7 +576,7 @@ struct MarkdownBlockView: View, Equatable {
             .accessibilityLabel(nested ? "Nested blockquote" : "Blockquote")
             .fixedSize(horizontal: false, vertical: true)
         case .math(let tex):
-            // [threads-A] T3 : formule lue « Math: {speech} » (source TeX).
+            // [threads-A] Formule lue « Math: {speech} » (source TeX).
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(style.renderMath ? MathText.render(tex) : tex).font(.system(size: fontSize, design: .serif)).italic()
                     .foregroundStyle(textColor)
@@ -612,7 +612,7 @@ struct MarkdownBlockView: View, Equatable {
     }
 }
 
-/// Menu "Copy table" de T3 (ChatMarkdown) : copie du tableau dans cinq formats.
+/// Menu "Copy table" (ChatMarkdown) : copie du tableau dans cinq formats.
 struct MarkdownTableCopyMenu: View {
     let header: [String]
     let rows: [[String]]
@@ -642,7 +642,7 @@ struct MarkdownTableCopyMenu: View {
     }
 }
 
-/// Bloc de code T3 : langue, "Wrap lines" / "Disable line wrap", "Copy code".
+/// Bloc de code : langue, "Wrap lines" / "Disable line wrap", "Copy code".
 struct MarkdownCodeBlock: View {
     @Environment(\.colorScheme) private var scheme
     let language: String

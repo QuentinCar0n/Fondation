@@ -59,7 +59,7 @@ struct NotificationsSettingsPage: View {
             }
             ForEach(peers, id: \.deviceId) { p in
                 SRow(Self.platformName(p.platform), p.active ? "In use now: this Mac stays quiet" : "Away") {
-                    Circle().fill(p.active ? T3.done : T3.fgMuted(scheme).opacity(0.5)).frame(width: 8, height: 8)
+                    Circle().fill(p.active ? FStyle.done : FStyle.fgMuted(scheme).opacity(0.5)).frame(width: 8, height: 8)
                 }
             }
         }

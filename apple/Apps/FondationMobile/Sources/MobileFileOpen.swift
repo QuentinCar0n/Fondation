@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-// [wave19] T3 ThreadFeed.tsx onFileContextMenuAction « open-skill » (View instructions) et « Open in file
+// [wave19] ThreadFeed.tsx onFileContextMenuAction « open-skill » (View instructions) et « Open in file
 // viewer » : ouvre l'écran du fichier (ThreadFile) sur ce chemin. Le panneau Files du fil prend le chemin
 // en attente à son ouverture.
 

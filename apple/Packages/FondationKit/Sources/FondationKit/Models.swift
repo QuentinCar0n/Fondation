@@ -31,7 +31,7 @@ public struct EnvironmentDescriptor: Codable, Sendable, Equatable {
     public let idleRssKb: UInt64
     public let routes: [String]
     public let tailscaleIp: String?
-    /// Fonctions optionnelles annoncées par le démon (T3 `environment.capabilities`), ex. "triage".
+    /// Fonctions optionnelles annoncées par le démon, ex. "triage".
     public var capabilities: [String]? = nil
     /// Extensions installées, chacune avec sa version. Absent chez un démon plus ancien.
     public var extensions: [ExtensionDescriptor]? = nil
@@ -86,11 +86,11 @@ public struct RunStateDTO: Codable, Sendable, Equatable, Hashable {
     public let message: String?
     public let durationMs: UInt64?
     public let resetAtMs: Int64?
-    /// paused_usage_limit : reprise automatique à la réinitialisation (T3 "Resume at reset").
+    /// paused_usage_limit : reprise automatique à la réinitialisation.
     public let autoResume: Bool?
-    /// Start of the current run (running / awaiting_input), for T3's "Working 3m" row timer.
+    /// Start of the current run (running / awaiting_input), for the "Working 3m" row timer.
     public let startedAtMs: Int64?
-    /// failed : provider error code ([threads-B] T3 ChatGPT usage limit codes, UsageLimitRecoveryCard).
+    /// failed : provider error code ([threads-B] ChatGPT usage limit codes, UsageLimitRecoveryCard).
     public var code: String? = nil
 
     enum CodingKeys: String, CodingKey {
@@ -135,12 +135,12 @@ public struct ThreadSummary: Codable, Identifiable, Sendable, Equatable, Hashabl
     public let groupName: String?
     public let isSideChat: Bool?
     public let queuedTurns: UInt32?
-    /// [threads-A] Arrange threads : rang manuel dans Pinned / Active (T3 pinOrderKey / activeOrderKey).
+    /// [threads-A] Arrange threads : rang manuel dans Pinned / Active.
     public let pinOrder: Int64?
     public let activeOrder: Int64?
-    /// [threads-A] T3 autoSettleDisabledAt : « Auto-settle behavior > Never ».
+    /// [threads-A] « Auto-settle behavior > Never ».
     public let autoSettleDisabledAtMs: Int64?
-    /// T3 archivedAt : fil archivé (hors des listes, retrouvé par la recherche).
+    /// Fil archivé (hors des listes, retrouvé par la recherche).
     public let archivedAtMs: Int64?
     public let lastSeq: UInt64
     public let pendingApprovals: UInt32
@@ -249,15 +249,15 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     public let prompt: String?
     public let options: [String]?
     public let answer: String?
-    /// [wave19] `user_input_request` : fichiers joints à la réponse (T3 attachmentsByQuestionId).
+    /// [wave19] `user_input_request` : fichiers joints à la réponse.
     public let answerAttachments: [AssetRef]?
-    /// `user_input_request` : question à choix multiples (T3 `multiSelect`, "Select all that apply").
+    /// `user_input_request` : question à choix multiples.
     public let multiSelect: Bool?
-    /// `user_input_request` à plusieurs questions (T3 `pendingUserInput.questions`), vide sinon.
+    /// `user_input_request` à plusieurs questions, vide sinon.
     public let questions: [UserInputQuestionDTO]?
-    /// Réponses par question une fois envoyées (T3 `answers`).
+    /// Réponses par question une fois envoyées.
     public let answers: [String: UserInputAnswerDTO]?
-    /// T3 `dismissible` : "Dismiss without answering".
+    /// `dismissible` : "Dismiss without answering".
     public let dismissible: Bool?
     public let label: String?
     public let delivery: String?
@@ -271,8 +271,8 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     public let tokensAfter: UInt64?
     public let fromProvider: String?
     public let toProvider: String?
-    /// `handoff` : modèle avant et après (T3 `fromModelSelections` / `toModel`). Deux providers
-    /// égaux : changement de modèle seul (T3 `modelSwitch`).
+    /// `handoff` : modèle avant et après. Deux providers
+    /// égaux : changement de modèle seul.
     public let fromModel: String?
     public let toModel: String?
     public let sourceThreadId: String?
@@ -284,7 +284,7 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     /// `handoff_request` : machine cible ; `link_request` : indice ; `compaction` : fork en arrière-plan.
     public let targetEnvId: String?
     public let hint: String?
-    /// `link_request` : adresse que l'agent demande de lier (T3 `item.url`).
+    /// `link_request` : adresse que l'agent demande de lier.
     public let url: String?
     /// `created_thread` : fil sur un environnement lié (lu en lecture seule via le lien).
     public let environmentId: String?
@@ -305,17 +305,17 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     public let appHtml: String?
     /// `approval_request` : décision rendue (absente tant que la demande est ouverte).
     public let decision: ApprovalDecisionValue?
-    /// `user_message` : expéditeur quand ce n'est pas l'utilisateur (T3 `senderThreadId`,
+    /// `user_message` : expéditeur quand ce n'est pas l'utilisateur (`senderThreadId`,
     /// `scheduledTaskId`) : "Open thread" / "Open automation".
     public let sender: QueuedSenderDTO?
     /// `created_thread` : le fil créé est un side chat.
     public let sideChat: Bool?
-    /// `workflow_opening` : bloc d'ouverture du workflow (T3 `workflowOpening`).
+    /// `workflow_opening` : bloc d'ouverture du workflow.
     public let workflow: WorkflowOpeningDTO?
-    /// `feedback_request` : champs du rapport (T3 `AgentFeedbackPreview`) et plan de la conversation.
+    /// `feedback_request` : champs du rapport et plan de la conversation.
     public let preview: FeedbackPreviewDTO?
     public let trace: FeedbackTraceDTO?
-    /// `secret_request` : plusieurs valeurs dans une carte (T3 `fields`) et texte d'exemple.
+    /// `secret_request` : plusieurs valeurs dans une carte et texte d'exemple.
     public let fields: [SecretRequestFieldDTO]?
     public let placeholder: String?
     /// `browser_intervention` (EXTRA Fondation) : onglet du navigateur et ce que la page demande.
@@ -387,7 +387,7 @@ public extension TurnItemKindDTO {
     }
 }
 
-/// Champs d'un rapport de feedback (T3 `AgentFeedbackPreview` : Kind, About, Expected, Happened, Did instead).
+/// Champs d'un rapport de feedback.
 public struct FeedbackPreviewDTO: Codable, Sendable, Equatable, Hashable {
     public let kind: String
     public let subject: String?
@@ -396,7 +396,7 @@ public struct FeedbackPreviewDTO: Codable, Sendable, Equatable, Hashable {
     public let workaround: String?
 }
 
-/// Plan des derniers tours joint par "Include the conversation" (T3 `conversationTrace`).
+/// Plan des derniers tours joint par "Include the conversation".
 public struct FeedbackTraceDTO: Codable, Sendable, Equatable, Hashable {
     public let turns: UInt32
     public let textTurns: UInt32?
@@ -526,7 +526,7 @@ public struct DiffFile: Codable, Identifiable, Sendable, Equatable {
     public let added: UInt32
     public let removed: UInt32
     public let hunks: [DiffHunk]
-    /// Ancien chemin d'un fichier renommé (T3 `previousPath`, « Renamed from … »).
+    /// Ancien chemin d'un fichier renommé.
     public var previousPath: String? = nil
 
     enum CodingKeys: String, CodingKey {
@@ -588,7 +588,7 @@ public struct GitStatusInfo: Codable, Sendable, Equatable {
     public let ahead: UInt32
     public let behind: UInt32
     public let pushHooks: PushHookInfo?
-    /// T3 `hasUpstream` / `hasPrimaryRemote` (absents d'un démon plus ancien).
+    /// `hasUpstream` / `hasPrimaryRemote` (absents d'un démon plus ancien).
     public var hasUpstream: Bool? = nil
     public var hasRemote: Bool? = nil
 
@@ -608,7 +608,7 @@ public struct GitBranchRef: Codable, Identifiable, Sendable, Equatable {
     public let name: String
     public let isCurrent: Bool
     public let isRemote: Bool
-    /// Worktree où la branche est extraite (T3 `worktreePath`), s'il y en a un.
+    /// Worktree où la branche est extraite, s'il y en a un.
     public var worktreePath: String? = nil
 
     enum CodingKeys: String, CodingKey {
@@ -753,7 +753,7 @@ public struct PreviewTabInfo: Codable, Identifiable, Sendable, Equatable {
     public let width: UInt32
     public let height: UInt32
     public let appearance: String
-    /// T3 `headless` : onglet du navigateur du démon, regardé par `/api/preview-stream`.
+    /// `headless` : onglet du navigateur du démon, regardé par `/api/preview-stream`.
     public var headless: Bool?
     public var threadId: String?
 
@@ -764,7 +764,7 @@ public struct PreviewTabInfo: Codable, Identifiable, Sendable, Equatable {
     }
 }
 
-/// Un champ d'une carte secret à plusieurs valeurs (T3 `OrchestrationV2SecretRequestField`).
+/// Un champ d'une carte secret à plusieurs valeurs.
 public struct SecretRequestFieldDTO: Codable, Sendable, Equatable, Hashable {
     public let name: String
     public let label: String
@@ -795,16 +795,16 @@ public struct ModelDescriptor: Codable, Identifiable, Sendable, Equatable {
     public let label: String
     public let contextWindow: UInt32
     public let supportsReasoning: Bool
-    /// T3 `fastMode` / `serviceTier` "Fast" : le sélecteur montre Standard / Fast seulement si vrai.
+    /// `fastMode` / `serviceTier` "Fast" : le sélecteur montre Standard / Fast seulement si vrai.
     public let supportsFastMode: Bool?
-    /// T3 `agent` (OpenCode : `build`, `plan`) : ligne "Agent" du sélecteur, le premier par défaut.
+    /// `agent` (OpenCode : `build`, `plan`) : ligne "Agent" du sélecteur, le premier par défaut.
     public let agents: [String]?
-    /// [wave19] T3 descripteurs `select` génériques (lignes de la section Options de Thread settings).
+    /// [wave19] Descripteurs `select` génériques (lignes de la section Options de Thread settings).
     public let options: [ModelSelectDescriptor]?
-    /// Niveaux d'effort du modèle (manifeste T3, catalogue Codex), parmi low/medium/high/xhigh/max.
+    /// Niveaux d'effort du modèle (manifeste, catalogue Codex), parmi low/medium/high/xhigh/max.
     /// nil ou vide : liste inconnue (démon ancien) ou modèle sans effort (Haiku 4.5, Thinking seul).
     public let efforts: [String]?
-    /// Effort par défaut du modèle (`isDefault` du manifeste T3, `default_reasoning_level` Codex).
+    /// Effort par défaut du modèle (`isDefault` du manifeste, `default_reasoning_level` Codex).
     public let defaultEffort: String?
     /// Fournisseur amont d'un modèle qu'un agent route ailleurs (OpenCode `azure/...` : « Azure »).
     /// Le sélecteur groupe et sous-titre le nom court avec ; l'id complet reste dans `id`.
@@ -834,7 +834,7 @@ public struct ModelDescriptor: Codable, Identifiable, Sendable, Equatable {
     }
 }
 
-/// [wave19] T3 descripteur d'option `select` d'un modèle : libellé facultatif (écran de choix titré
+/// [wave19] Descripteur d'option `select` d'un modèle : libellé facultatif (écran de choix titré
 /// « Option » sans libellé), choix, choix par défaut (le premier sinon).
 public struct ModelSelectDescriptor: Codable, Sendable, Hashable, Identifiable {
     public struct Choice: Codable, Sendable, Hashable, Identifiable {
@@ -848,7 +848,7 @@ public struct ModelSelectDescriptor: Codable, Sendable, Hashable, Identifiable {
     public var defaultChoice: String? { `default` ?? choices.first?.id }
 }
 
-/// T3 `WorkflowOpening` (ReadOnlyThreadTimeline `z1`).
+/// `WorkflowOpening` (ReadOnlyThreadTimeline `z1`).
 public struct WorkflowOpeningDTO: Codable, Sendable, Equatable {
     public let title: String
     public let description: String?
@@ -866,7 +866,7 @@ public struct WorkflowOpeningDTO: Codable, Sendable, Equatable {
 public struct WorkflowPhaseDTO: Codable, Sendable, Equatable {
     public let title: String
     public let members: [WorkflowMemberDTO]
-    /// T3 `settledCount` : membres ni en attente ni en cours.
+    /// `settledCount` : membres ni en attente ni en cours.
     public var settledCount: Int { members.filter(\.isSettled).count }
 }
 
@@ -896,17 +896,17 @@ public struct ProviderInstanceStatus: Codable, Identifiable, Sendable, Equatable
     public let models: [ModelDescriptor]
     /// `credentials` (Connect to load models) or `external` (setup outside the app) while no model is listed.
     public var authRequired: String? = nil
-    /// T3 `auth.subscriptionSharing`: signed in with a ChatGPT account whose plan pays for eligible usage.
+    /// `auth.subscriptionSharing`: signed in with a ChatGPT account whose plan pays for eligible usage.
     public var subscriptionSharing: Bool? = nil
-    /// T3 `auth.email`: account shown first in "ChatGPT sharing is on".
+    /// `auth.email`: account shown first in "ChatGPT sharing is on".
     public var authEmail: String? = nil
-    /// Couleur (T3 `accentColor`), badge et typographie du compte ; `badgeText` = texte affiché.
+    /// Couleur, badge et typographie du compte ; `badgeText` = texte affiché.
     public var accentColor: String? = nil
     public var badgeLabel: String? = nil
     public var badgeText: String? = nil
     public var fontDesign: String? = nil
     public var fontWeight: String? = nil
-    /// Dossier Claude (`CLAUDE_CONFIG_DIR`, T3 `homePath`), `~` conservé.
+    /// Dossier Claude (`CLAUDE_CONFIG_DIR`, `homePath`), `~` conservé.
     public var configDir: String? = nil
     /// Produit derrière l'instance pour son logo (`opencode`, `gemini`, `kiro`, `pi`...), lu du binaire
     /// ACP (toutes les instances ACP ont le driver `acp`). nil : le driver suffit.
@@ -1005,13 +1005,13 @@ public struct McpServerConfig: Codable, Identifiable, Sendable, Equatable {
     public var commandOrUrl: String
     public var args: [String]
     public var enabled: Bool
-    /// Environment variables for a command server (T3 "Environment variables").
+    /// Environment variables for a command server.
     public var env: [String: String]
-    /// HTTP headers for a URL server (T3 "Headers").
+    /// HTTP headers for a URL server.
     public var headers: [String: String]
     /// Names marked "Secret": the daemon sends their values back empty.
     public var secretKeys: [String]
-    /// T3 "Client registration: Manual". nil = Automatic.
+    /// "Client registration: Manual". nil = Automatic.
     public var oauth: McpServerOAuth?
 
     enum CodingKeys: String, CodingKey {
@@ -1048,7 +1048,7 @@ public struct McpServerConfig: Codable, Identifiable, Sendable, Equatable {
     }
 }
 
-/// Client registered by hand with the server's OAuth provider (T3 `McpServerOAuth`).
+/// Client registered by hand with the server's OAuth provider.
 /// The daemon sends the secret back empty with `clientSecretSaved`; an empty secret keeps it.
 public struct McpServerOAuth: Codable, Sendable, Equatable {
     public var clientId: String
@@ -1181,7 +1181,7 @@ public struct PairingResponse: Codable, Sendable, Equatable {
 
 
 public extension ThreadSummary {
-    /// Badge de liste T3 (thread-list-v2-items) : « Approval » pour une approbation, « Input » pour une
+    /// Badge de liste (thread-list-v2-items) : « Approval » pour une approbation, « Input » pour une
     /// question. Un daemon ancien sans `pending_request_kind` garde « Approval ».
     var waitsOnApproval: Bool { pendingApprovals > 0 && pendingRequestKind != "user_input" }
 }

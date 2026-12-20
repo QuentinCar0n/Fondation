@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 // Pièces jointes du composer Mac : une seule rangée de puces pour les envois en cours et les pièces prêtes.
 // Images en vignettes 64 pt, documents en cartes (icône teintée du type, nom, type et taille), anneau de
 // progression pendant l'envoi, coche verte qui s'efface, échec avec Retry, retrait à ressort et reflux de
-// la rangée, Quick Look au clic (barre d'espace aussi via quickLookPreview). Limites T3 partagées avec iOS
+// la rangée, Quick Look au clic (barre d'espace aussi via quickLookPreview). Limites partagées avec iOS
 // (FondationKit AttachmentLimits), affichées en ligne sous la rangée.
 
 /// Vignettes en mémoire et coches "envoyé" des pièces du brouillon.

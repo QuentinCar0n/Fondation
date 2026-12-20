@@ -1,7 +1,6 @@
 import Foundation
 
-// Local Live Activity of a running turn (T3: "Send activity to mobile notifications and Live
-// Activities"). T3 drives it by push through T3 Connect. Fondation starts and updates it on the
+// Local Live Activity of a running turn. Fondation starts and updates it on the
 // iPhone itself while the app receives the activity over the tunnel or the LAN direct path:
 // no APNs key, no relay. Shared by the app (start, update, end) and the widget extension (UI).
 

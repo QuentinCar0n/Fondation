@@ -106,9 +106,9 @@ struct MobileBotSettingsTab: View {
             }
             MSSeparator()
             VStack(alignment: .leading, spacing: 8) {
-                Text("Persona").font(MSType.body).foregroundStyle(T3M.fg)
+                Text("Persona").font(MSType.body).foregroundStyle(MStyle.fg)
                 Text("Who the bot is and how it works. Sent at the start of every turn.")
-                    .font(MSType.footnote).foregroundStyle(T3M.muted)
+                    .font(MSType.footnote).foregroundStyle(MStyle.muted)
                 TextEditor(text: $persona)
                     .focused($focus, equals: .persona)
                     .font(.scaled(15))
@@ -144,11 +144,11 @@ struct MobileBotSettingsTab: View {
     private func fieldRow<F: View>(_ label: String, detail: String? = nil, @ViewBuilder field: () -> F) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(label).font(MSType.body).foregroundStyle(T3M.fg)
-                if let detail { Text(detail).font(MSType.footnote).foregroundStyle(T3M.muted) }
+                Text(label).font(MSType.body).foregroundStyle(MStyle.fg)
+                if let detail { Text(detail).font(MSType.footnote).foregroundStyle(MStyle.muted) }
             }
             Spacer(minLength: 8)
-            field().font(MSType.body).foregroundStyle(T3M.fg)
+            field().font(MSType.body).foregroundStyle(MStyle.fg)
         }
         .padding(.horizontal, 16).padding(.vertical, 11)
         .frame(minHeight: 44)
@@ -241,7 +241,7 @@ struct MobileBotSettingsTab: View {
                 HStack(spacing: 6) {
                     MobileBotNumberField(shown: BotSettingsPatch.minutesText(bot.policy.approvalTimeoutSecs), range: 1...1440,
                                          label: "Approval timeout in minutes") { m in await applyNow(.approvalTimeoutSecs(m * 60)) }
-                    Text("min").font(MSType.footnote).foregroundStyle(T3M.muted)
+                    Text("min").font(MSType.footnote).foregroundStyle(MStyle.muted)
                 }
             }
             MSSeparator()
@@ -254,15 +254,15 @@ struct MobileBotSettingsTab: View {
     @ViewBuilder
     private func chips(_ items: [String], remove: @escaping (String) -> Void) -> some View {
         if items.isEmpty {
-            Text("None yet").font(MSType.footnote).foregroundStyle(T3M.muted)
+            Text("None yet").font(MSType.footnote).foregroundStyle(MStyle.muted)
                 .padding(.horizontal, 16).padding(.vertical, 12)
         } else {
             MobileBotFlowLayout(spacing: 6) {
                 ForEach(items, id: \.self) { item in
                     HStack(spacing: 5) {
-                        Text(item).font(.scaled(13)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.middle)
+                        Text(item).font(.scaled(13)).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
                         Button { remove(item) } label: {
-                            Image(systemName: "xmark").font(.scaled(10, weight: .bold)).foregroundStyle(T3M.muted)
+                            Image(systemName: "xmark").font(.scaled(10, weight: .bold)).foregroundStyle(MStyle.muted)
                                 .frame(width: 22, height: 22).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -270,7 +270,7 @@ struct MobileBotSettingsTab: View {
                     }
                     .padding(.leading, 10).padding(.trailing, 3)
                     .frame(height: 30)
-                    .background(Capsule().fill(T3M.fg.opacity(0.08)))
+                    .background(Capsule().fill(MStyle.fg.opacity(0.08)))
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 11)
@@ -288,7 +288,7 @@ struct MobileBotSettingsTab: View {
                 .onSubmit(add)
                 .accessibilityLabel(fieldLabel)
             Button(action: add) {
-                Image(systemName: "plus.circle.fill").font(.scaled(22)).foregroundStyle(T3M.primary)
+                Image(systemName: "plus.circle.fill").font(.scaled(22)).foregroundStyle(MStyle.primary)
             }
             .buttonStyle(.plain)
             .disabled(text.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -336,7 +336,7 @@ struct MobileBotSettingsTab: View {
                 HStack(spacing: 6) {
                     MobileBotNumberField(shown: BotSettingsPatch.minutesText(bot.limits.maxTurnSecs), range: 1...1440,
                                          label: "Turn duration in minutes") { m in await applyNow(.maxTurnSecs(m * 60)) }
-                    Text("min").font(MSType.footnote).foregroundStyle(T3M.muted)
+                    Text("min").font(MSType.footnote).foregroundStyle(MStyle.muted)
                 }
             }
             MSSeparator()
@@ -351,7 +351,7 @@ struct MobileBotSettingsTab: View {
                 MSSeparator()
                 fieldRow("Spending per day") {
                     HStack(spacing: 6) {
-                        Text("$").font(MSType.footnote).foregroundStyle(T3M.muted)
+                        Text("$").font(MSType.footnote).foregroundStyle(MStyle.muted)
                         MobileBotNumberField(shown: BotSettingsPatch.dollarsText(bot.limits.maxCostUsdPerDay), range: 1...1000,
                                              label: "Spending per day in whole dollars",
                                              hint: "Enter whole dollars, at least $1.") { d in await applyNow(.maxCostUsdPerDay(Double(d))) }
@@ -396,7 +396,7 @@ struct MobileBotSettingsTab: View {
                         .msInnerField()
                         .accessibilityLabel("MEMORY.md")
                     HStack(spacing: 8) {
-                        Text("\(memory.utf8.count.formatted()) bytes").font(.scaled(12).monospacedDigit()).foregroundStyle(T3M.muted)
+                        Text("\(memory.utf8.count.formatted()) bytes").font(.scaled(12).monospacedDigit()).foregroundStyle(MStyle.muted)
                         Spacer()
                         MobileBotPillButton(title: "Reload") { Task { await loadMemory() } }
                         MobileBotPillButton(title: "Save memory", prominent: memory != memorySaved && !memoryConflict,
@@ -412,7 +412,7 @@ struct MobileBotSettingsTab: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill").font(.scaled(12)).foregroundStyle(FondationPalette.amber)
-                Text("MEMORY.md changed while you were editing").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
+                Text("MEMORY.md changed while you were editing").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
             }
             HStack(spacing: 8) {
                 MobileBotPillButton(title: "Copy my text") {
@@ -474,7 +474,7 @@ struct MobileBotSettingsTab: View {
                     ForEach(Array(schedules.enumerated()), id: \.element.id) { i, t in
                         if i > 0 { MSSeparator() }
                         MSRowLayout(label: t.title.isEmpty ? "Untitled task" : t.title, description: Self.scheduleSummary(t)) {
-                            MobileBotTag(text: t.enabled ? "On" : "Off", color: t.enabled ? FondationPalette.doneGreen : T3M.muted)
+                            MobileBotTag(text: t.enabled ? "On" : "Off", color: t.enabled ? FondationPalette.doneGreen : MStyle.muted)
                         }
                     }
                 }
@@ -494,7 +494,7 @@ struct MobileBotSettingsTab: View {
         } else {
             parts.append("Webhook or manual")
         }
-        if let last = t.lastRunAtMs { parts.append("last run \(T3.relative(last))") }
+        if let last = t.lastRunAtMs { parts.append("last run \(FStyle.relative(last))") }
         parts.append(t.runCount == 1 ? "1 run" : "\(t.runCount) runs")
         return parts.joined(separator: " · ")
     }
@@ -620,7 +620,7 @@ struct MobileBotNumberField: View {
         TextField("", text: $draft)
             .keyboardType(.numberPad)
             .font(.scaled(16).monospacedDigit())
-            .foregroundStyle(T3M.fg)
+            .foregroundStyle(MStyle.fg)
             .multilineTextAlignment(.center)
             .frame(width: 72, height: 34)
             .msInnerField()
@@ -723,20 +723,20 @@ struct MobileBotFolderPicker: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(path.isEmpty ? "Loading folders" : path)
-                        .font(.scaled(14, design: .monospaced)).foregroundStyle(T3M.fg)
+                        .font(.scaled(14, design: .monospaced)).foregroundStyle(MStyle.fg)
                         .lineLimit(2).truncationMode(.middle)
                         .padding(.horizontal, 16)
                         .accessibilityLabel("Selected folder, \(path)")
                     if tooBroad && !path.isEmpty {
                         Text("Open a folder inside it. The whole home folder or disk can't be allowed.")
-                            .font(.scaled(13)).foregroundStyle(T3M.muted)
+                            .font(.scaled(13)).foregroundStyle(MStyle.muted)
                             .padding(.horizontal, 16)
                     }
                     MobileFolderBrowser(base: base, path: $path)
                 }
                 .padding(.vertical, 12).padding(.horizontal, 16)
             }
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle("Choose a folder")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

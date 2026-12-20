@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-// États des fiches source control et issue tracker (T3 iOS SettingsSourceControlDetailRouteScreens.tsx) :
+// États des fiches source control et issue tracker :
 // - « Connect this environment to change its settings. » quand l'environnement n'est pas connecté (Unavailable).
 // - Section « Sign in » (footer « A far higher API rate limit than a personal token or CLI login. ») de GitHub :
 //   app GitHub de Fondation (GET /api/github-app, guide docs/github-app.md). « GitHub App not configured » tant
@@ -52,7 +52,7 @@ enum MSTrackerAPI {
         return URL(string: "https://api.linear.app/graphql")!
     }
 
-    /// Équipes Linear de la clé enregistrée (T3 LinearIssueTracker, scopeNoun « team »).
+    /// Équipes Linear de la clé enregistrée.
     static func scopes(kind: String, key: String) async -> [MSTrackerScope]? {
         guard kind == "linear" else { return nil }
         var req = URLRequest(url: linearURL, timeoutInterval: 15)

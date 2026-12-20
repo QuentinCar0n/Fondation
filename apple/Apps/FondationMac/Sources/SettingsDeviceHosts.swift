@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// Wave 4A, Devices > Device hosts (T3 IntegrationsSettings) :
+// Wave 4A, Devices > Device hosts :
 // - hôte Simlock : passerelle, jeton d'agent, limites de baux (« Up to N devices at once… ») ;
 // - hôte Expo : jeton, vérification du compte, « Expo project », limites de sessions.
 // Rangés dans le KV `deviceHosts` de l'environnement (le jeton reste sur ce serveur).
@@ -105,7 +105,7 @@ struct DeviceHostsSection: View {
     private func save() { MacKV.write(store, DeviceHostW4.kvKey, hosts) }
 }
 
-/// Champ numérique borné (T3 : limites dans les plages affichées).
+/// Champ numérique borné.
 private struct HostLimitField: View {
     let title: String
     @Binding var value: Int
@@ -158,7 +158,7 @@ struct SimlockHostSheet: View {
                 HostLimitField(title: "Lease minutes", value: $host.maxLeaseMinutes, range: 5...480)
             }
             SMuted(host.summary)
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(T3.removed) }
+            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.removed) }
             HStack {
                 Spacer()
                 SButton("Cancel") { onClose() }
@@ -172,7 +172,7 @@ struct SimlockHostSheet: View {
         VStack(alignment: .leading, spacing: 4) { Text(title).font(SFont.ui(12, .medium)); c() }
     }
 
-    /// Mêmes contrôles que T3 : libellé, origine http(s) sans chemin, limites dans les plages.
+    /// Mêmes contrôles que : libellé, origine http(s) sans chemin, limites dans les plages.
     private func save() {
         var h = host
         h.label = h.label.trimmingCharacters(in: .whitespaces)
@@ -240,7 +240,7 @@ struct ExpoHostSheet: View {
                 }
             }
             Text(accountText).font(SFont.ui(12))
-                .foregroundStyle({ if case .failed = account { return T3.removed } else { return SettingsColors.muted(scheme) } }())
+                .foregroundStyle({ if case .failed = account { return FStyle.removed } else { return SettingsColors.muted(scheme) } }())
                 .fixedSize(horizontal: false, vertical: true)
             field("Expo project") {
                 SPicker(value: Binding(get: { host.appId ?? Self.threadProject }, set: { host.appId = $0 == Self.threadProject ? nil : $0 }),
@@ -255,7 +255,7 @@ struct ExpoHostSheet: View {
                 HostLimitField(title: "Idle minutes", value: $host.idleMinutes, range: 1...60)
             }
             SMuted(host.summary)
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(T3.removed) }
+            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.removed) }
             HStack {
                 Spacer()
                 SButton("Cancel") { onClose() }

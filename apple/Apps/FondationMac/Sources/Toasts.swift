@@ -2,7 +2,7 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// ── Toasts globaux (T3 : ui/toast, coin bas droit, empilés) ──
+// ── Toasts globaux ──
 
 @MainActor
 @Observable
@@ -23,12 +23,12 @@ final class ToastCenter {
         var description: String?
         var action: Action?
         var secondary: Action?
-        /// Actions supplémentaires à gauche (T3 `additionalActions`, par exemple Review).
+        /// Actions supplémentaires à gauche.
         var extra: [Action] = []
         /// Contenu repliable ("Show requests" / "Hide requests").
         var expandable: [String] = []
         var expandLabels: (String, String) = ("Show requests", "Hide requests")
-        /// nil = reste affiché jusqu'à fermeture (timeout 0 de T3).
+        /// nil = reste affiché jusqu'à fermeture (timeout 0).
         var duration: TimeInterval? = 5
         /// [notices] Same toast shown again while visible: counted here instead of stacking a copy.
         var repeats = 1
@@ -40,7 +40,7 @@ final class ToastCenter {
     @discardableResult
     func show(_ kind: Kind, _ title: String, description: String? = nil, action: Action? = nil, secondary: Action? = nil,
               expandable: [String] = [], duration: TimeInterval? = 5) -> UUID {
-        // T3 `thrownErrorMessage(error) ?? "An unexpected error occurred."` : une erreur sans message
+        // `thrownErrorMessage(error) ?? "An unexpected error occurred."` : une erreur sans message
         // (localizedDescription vide) garde une explication au lieu d'un toast muet.
         let description = kind == .error && description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
             ? "An unexpected error occurred." : description
@@ -80,7 +80,7 @@ final class ToastCenter {
     func contains(_ id: UUID?) -> Bool { id.map { i in toasts.contains { $0.id == i } } ?? false }
 }
 
-/// Copie avec toast d'erreur T3 ("Could not copy …") si le presse-papiers refuse.
+/// Copie avec toast d'erreur ("Could not copy …") si le presse-papiers refuse.
 @MainActor
 @discardableResult
 func shellCopy(_ text: String, what: String = "") -> Bool {
@@ -123,10 +123,10 @@ private struct ToastCard: View {
 
     private var tint: Color {
         switch toast.kind {
-        case .success: return T3.done
+        case .success: return FStyle.done
         case .warning: return FondationPalette.amber
-        case .error: return T3.removed
-        case .info, .loading: return T3.fgMuted(scheme)
+        case .error: return FStyle.removed
+        case .info, .loading: return FStyle.fgMuted(scheme)
         }
     }
 
@@ -145,24 +145,24 @@ private struct ToastCard: View {
                 .font(.system(size: 13)).foregroundStyle(tint).frame(width: 16, height: 18)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(toast.repeats > 1 ? "\(toast.title) (\(toast.repeats))" : toast.title)
-                        .font(.system(size: 13, weight: .medium)).foregroundStyle(T3.textStrong(scheme))
+                        .font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme))
                     if let d = toast.description {
-                        Text(d).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                        Text(d).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
                     }
                     if !toast.expandable.isEmpty {
                         Button(expanded ? toast.expandLabels.1 : toast.expandLabels.0) { expanded.toggle() }
-                            .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                            .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
                         if expanded {
                             VStack(alignment: .leading, spacing: 2) {
                                 ForEach(toast.expandable, id: \.self) { Text($0).font(.system(size: 11, design: .monospaced)) }
                             }
-                            .foregroundStyle(T3.fgMuted(scheme))
+                            .foregroundStyle(FStyle.fgMuted(scheme))
                         }
                     }
                 }
                 Spacer(minLength: 4)
                 Button(action: onClose) {
-                    Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(T3.fgMuted(scheme))
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(width: 18, height: 18).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).help("Close toast").accessibilityLabel("Close toast")
@@ -184,13 +184,13 @@ private struct ToastCard: View {
         }
         .padding(12)
         .frame(width: 356, alignment: .leading)
-        .t3PopoverChrome(radius: 10)
+        .fPopoverChrome(radius: 10)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Toast: \(toast.title)")
     }
 }
 
-// ── Quit hold overlay (T3 QuitHoldOverlay, desktop) ──
+// ── Quit hold overlay ──
 
 @MainActor
 @Observable
@@ -234,9 +234,9 @@ struct QuitHoldOverlay: View {
             if let h = guardState.hint {
                 Text(h == "hold" ? "Hold ⌘Q or press twice to quit" : "Press ⌘Q again to quit")
                     .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(T3.canvas(scheme))
+                    .foregroundStyle(FStyle.canvas(scheme))
                     .padding(.horizontal, 32).padding(.vertical, 12)
-                    .background(T3.fg(scheme).opacity(0.95), in: Capsule())
+                    .background(FStyle.fg(scheme).opacity(0.95), in: Capsule())
                     .frame(maxWidth: .infinity)
                     .padding(.top, geo.size.height * 0.22)
                     .accessibilityLabel(h == "hold" ? "Hold ⌘Q or press twice to quit" : "Press ⌘Q again to quit")
@@ -246,7 +246,7 @@ struct QuitHoldOverlay: View {
     }
 }
 
-/// T3 "Some requests are slow" : sonde périodique du daemon, toast persistant avec la liste des requêtes lentes.
+/// "Some requests are slow" : sonde périodique du daemon, toast persistant avec la liste des requêtes lentes.
 /// `FONDATION_SLOW_MS` abaisse le seuil (2000 ms par défaut), utile pour la preuve.
 @MainActor
 final class SlowRequestWatch {
@@ -290,7 +290,7 @@ final class SlowRequestWatch {
             if ms >= threshold { slow.append(String(format: "GET /%@  %.0f ms", path, ms)) }
         }
         let center = ToastCenter.shared
-        // T3 : le serveur a reçu la requête mais n'a pas répondu à temps (pas une coupure : la connexion tient).
+        // Le serveur a reçu la requête mais n'a pas répondu à temps (pas une coupure : la connexion tient).
         if timedOut {
             if !center.contains(busyToastId) {
                 busyToastId = center.show(.warning, "Fondation on \(Self.hostLabel(base)) was too busy to answer.",

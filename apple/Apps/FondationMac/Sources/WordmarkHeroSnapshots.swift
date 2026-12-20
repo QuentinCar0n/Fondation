@@ -14,14 +14,14 @@ enum WordmarkHeroSnapshots {
         guard let dir = ProcessInfo.processInfo.environment["FONDATION_RENDER_WORDMARK_HERO"] else { return }
         let out = URL(fileURLWithPath: dir, isDirectory: true)
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        let theme = ProcessInfo.processInfo.environment["FONDATION_THEME"] ?? "t3"
+        let theme = ProcessInfo.processInfo.environment["FONDATION_THEME"] ?? "fondation"
         for scheme in [ColorScheme.dark, .light] {
             let tag = "\(theme)-" + (scheme == .dark ? "dark" : "light")
             let hero = NoProjectsHero(onAdd: {}, onStartWithout: {}, still: true)
                 .frame(width: 750, height: 720)
-                .background(T3.canvas(scheme))
+                .background(FStyle.canvas(scheme))
             write(hero, scheme, out.appendingPathComponent("mac-empty-state-\(tag).png"))
-            let title = FondationWordmark(size: 14).padding(12).background(T3.canvas(scheme))
+            let title = FondationWordmark(size: 14).padding(12).background(FStyle.canvas(scheme))
             write(title, scheme, out.appendingPathComponent("mac-sidebar-wordmark-\(tag).png"))
         }
         print("wordmark hero snapshots written to \(out.path)")

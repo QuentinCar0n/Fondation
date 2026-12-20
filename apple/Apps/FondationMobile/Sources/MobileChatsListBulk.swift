@@ -32,9 +32,9 @@ struct MobileUndoNoticeView: View {
     @UIModeSetting private var uiMode
     var body: some View {
         HStack(spacing: 12) {
-            Text(notice.text(simple: uiMode == .simple)).font(.scaled(15)).foregroundStyle(T3M.fg)
+            Text(notice.text(simple: uiMode == .simple)).font(.scaled(15)).foregroundStyle(MStyle.fg)
             Spacer(minLength: 8)
-            Button("Undo", action: onUndo).font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.primary)
+            Button("Undo", action: onUndo).font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.primary)
         }
         .padding(.horizontal, 18)
         .frame(height: 48)
@@ -63,7 +63,7 @@ struct MobileBulkPlan: Equatable {
 
     init() {}
 
-    /// T3 canSnooze : pas d'approbation ni de demande autre qu'une question en attente, pas de tour en file.
+    /// Pas d'approbation ni de demande autre qu'une question en attente, pas de tour en file.
     static func canSnooze(_ t: ThreadSummary) -> Bool {
         t.pendingApprovals == 0 && (t.pendingRequestKind == nil || t.pendingRequestKind == "user_input")
             && (t.queuedTurns ?? 0) == 0
@@ -112,25 +112,25 @@ struct MobileThreadSelectionBar: View {
                 Button(action: onCancel) {
                     Image(systemName: "xmark").font(.scaled(16, weight: .semibold)).frame(width: 40, height: 40)
                 }
-                .foregroundStyle(T3M.fg)
+                .foregroundStyle(MStyle.fg)
                 .accessibilityLabel("Cancel selection")
                 Text(count == 0 ? "Select threads" : "\(count) selected")
-                    .font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1)
+                    .font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.fg).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.updatesFrequently)
                 Button(allSelected ? "Deselect all" : "Select all", action: onToggleAll)
-                    .font(.scaled(13, weight: .medium)).foregroundStyle(T3M.primary)
+                    .font(.scaled(13, weight: .medium)).foregroundStyle(MStyle.primary)
                     .padding(.horizontal, 10).frame(minHeight: 40)
             }
-            Rectangle().fill(T3M.border).frame(height: 1).padding(.top, 4).padding(.bottom, 10)
+            Rectangle().fill(MStyle.border).frame(height: 1).padding(.top, 4).padding(.bottom, 10)
             HStack(spacing: 8) {
                 let primaryIds = plan.primaryIsUnsettle ? plan.unsettle : plan.settle
                 Button { onAction(plan.primaryIsUnsettle ? .unsettle : .settle) } label: {
                     Label(plan.primaryIsUnsettle ? plan.label("Un-settle", plan.unsettle.count) : plan.label("Settle", plan.settle.count),
                           systemImage: plan.primaryIsUnsettle ? "arrow.uturn.backward" : "checkmark")
                         .font(.scaled(13, weight: .medium)).frame(maxWidth: .infinity, minHeight: 44)
-                        .foregroundStyle(primaryIds.isEmpty ? T3M.muted : T3M.onPrimary)
-                        .background(primaryIds.isEmpty ? T3M.border : T3M.primary, in: Capsule())
+                        .foregroundStyle(primaryIds.isEmpty ? MStyle.muted : MStyle.onPrimary)
+                        .background(primaryIds.isEmpty ? MStyle.border : MStyle.primary, in: Capsule())
                 }
                 .disabled(primaryIds.isEmpty)
                 if plan.secondaryIsWake {
@@ -147,8 +147,8 @@ struct MobileThreadSelectionBar: View {
                 Menu { moreMenu } label: {
                     Image(systemName: "ellipsis").font(.scaled(18, weight: .semibold))
                         .frame(width: 44, height: 44)
-                        .foregroundStyle(count == 0 ? T3M.muted : T3M.fg)
-                        .background(Circle().fill(T3M.screen).overlay(Circle().stroke(T3M.border)))
+                        .foregroundStyle(count == 0 ? MStyle.muted : MStyle.fg)
+                        .background(Circle().fill(MStyle.screen).overlay(Circle().stroke(MStyle.border)))
                 }
                 .disabled(count == 0)
                 .accessibilityLabel("More actions")
@@ -163,8 +163,8 @@ struct MobileThreadSelectionBar: View {
     private func pill(_ title: String, icon: String, enabled: Bool) -> some View {
         Label(title, systemImage: icon)
             .font(.scaled(13, weight: .medium)).frame(maxWidth: .infinity, minHeight: 44)
-            .foregroundStyle(enabled ? T3M.fg : T3M.muted)
-            .background(Capsule().fill(T3M.screen).overlay(Capsule().stroke(T3M.border)))
+            .foregroundStyle(enabled ? MStyle.fg : MStyle.muted)
+            .background(Capsule().fill(MStyle.screen).overlay(Capsule().stroke(MStyle.border)))
     }
 
     @ViewBuilder
@@ -175,7 +175,7 @@ struct MobileThreadSelectionBar: View {
         Button("Custom…", action: onCustomSnooze)
     }
 
-    /// moreMenuActions, same order as T3.
+    /// moreMenuActions, same order.
     @ViewBuilder
     private var moreMenu: some View {
         if !plan.primaryIsUnsettle && !plan.unsettle.isEmpty {

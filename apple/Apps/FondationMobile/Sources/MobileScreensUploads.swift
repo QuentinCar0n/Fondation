@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [ios-screens] T3 iOS ComposerAttachmentStrip.tsx : pièce jointe en cours d'envoi dans la bande du composer.
+// [ios-screens] iOS ComposerAttachmentStrip.tsx : pièce jointe en cours d'envoi dans la bande du composer.
 // Pastille "↑ <n>%" (libellé "Uploading <nom>, <n>%"), échec = bord rouge + "↻ Retry" (libellé
 // "Retry uploading <nom>", indice = cause), et "Preparing pasted image" pendant qu'une image collée
 // est lue. Une fois envoyée, la pièce jointe rejoint les puces "Open <nom>" / "Remove <nom>".
@@ -19,7 +19,7 @@ final class MobileScreensUploadQueue {
     }
 
     private(set) var items: [Item] = []
-    /// Images collées en cours de lecture (T3 pendingImageCount).
+    /// Images collées en cours de lecture.
     var preparing = 0
 
     /// Lance l'envoi ; `onDone` reçoit la référence quand le démon l'a acceptée.
@@ -91,7 +91,7 @@ struct MobileScreensUploadChips: View {
     var body: some View {
         ForEach(queue.items) { item in
             HStack(spacing: 4) {
-                Text(item.filename).font(.scaled(12)).lineLimit(1).foregroundStyle(T3M.fg)
+                Text(item.filename).font(.scaled(12)).lineLimit(1).foregroundStyle(MStyle.fg)
                 Button { if item.failed != nil { onRetry(item.id) } } label: {
                     HStack(spacing: 2) {
                         Image(systemName: item.failed != nil ? "arrow.clockwise" : "arrow.up").font(.scaled(9, weight: .bold))
@@ -109,13 +109,13 @@ struct MobileScreensUploadChips: View {
             }
             .padding(.horizontal, 8)
             .frame(height: 24)
-            .background(T3M.chip, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(item.failed != nil ? T3M.danger : .clear, lineWidth: 2))
+            .background(MStyle.chip, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(item.failed != nil ? MStyle.danger : .clear, lineWidth: 2))
         }
         ForEach(0..<queue.preparing, id: \.self) { _ in
             ProgressView().controlSize(.mini)
                 .frame(width: 24, height: 24)
-                .background(T3M.chip, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(MStyle.chip, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .accessibilityElement()
                 .accessibilityLabel("Preparing pasted image")
         }

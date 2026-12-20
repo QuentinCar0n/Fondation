@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [threads-B2] T3 ProjectCloneBanner.tsx (NewTaskDraftScreen draftControls) : clone en arrière-plan du projet
+// [threads-B2] ProjectCloneBanner.tsx (NewTaskDraftScreen draftControls) : clone en arrière-plan du projet
 // choisi dans le brouillon. Démon : GET /api/projects/{id}/clone (phase cloning | failed | cancelled | done),
 // POST …/clone/cancel et …/clone/retry (project_clone.rs).
 // - en cours : « Cloning <nom> », bouton Cancel ;
@@ -30,22 +30,22 @@ struct MobileThreadB2CloneBanner: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Cloning \(name)").font(.scaled(14, weight: .medium)).lineLimit(1)
                             Text(status.message ?? "Cloning repository").font(.scaled(12))
-                                .foregroundStyle(T3M.muted).lineLimit(1)
+                                .foregroundStyle(MStyle.muted).lineLimit(1)
                         }
                         Spacer(minLength: 8)
                         action("Cancel") { await run("Failed to cancel clone", "cancel") }
                     }
                     .padding(.horizontal, 14).padding(.vertical, 12)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(T3M.card))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(T3M.border, lineWidth: 1))
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(MStyle.card))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(MStyle.border, lineWidth: 1))
                 } else {
                     let cancelled = status.phase == "cancelled"
-                    let fg: Color = cancelled ? T3M.warning : T3M.danger
+                    let fg: Color = cancelled ? MStyle.warning : MStyle.danger
                     VStack(alignment: .leading, spacing: 2) {
                         Text(cancelled ? "Cancelled cloning \(name)" : "Failed to clone \(name)")
                             .font(.scaled(14, weight: .medium)).foregroundStyle(fg).lineLimit(1)
                         if let m = status.message, !m.isEmpty {
-                            Text(m).font(.scaled(12)).foregroundStyle(T3M.danger).lineLimit(3)
+                            Text(m).font(.scaled(12)).foregroundStyle(MStyle.danger).lineLimit(3)
                         }
                         HStack(spacing: 8) {
                             Spacer()
@@ -69,9 +69,9 @@ struct MobileThreadB2CloneBanner: View {
 
     private func action(_ label: String, _ run: @escaping () async -> Void) -> some View {
         Button { Task { await run() } } label: {
-            Text(label).font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
+            Text(label).font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
                 .padding(.horizontal, 12).frame(minHeight: 32)
-                .background(Capsule().fill(T3M.fg.opacity(0.08)))
+                .background(Capsule().fill(MStyle.fg.opacity(0.08)))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

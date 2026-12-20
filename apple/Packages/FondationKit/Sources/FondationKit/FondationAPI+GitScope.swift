@@ -1,6 +1,6 @@
 import Foundation
 
-// Thread scope of the project git routes (daemon `git_scope.rs`, T3 runs git in the thread's
+// Thread scope of the project git routes (daemon `git_scope.rs`, the app runs git in the thread's
 // own working directory). `/api/projects/{id}/git/*` and the pull request routes take
 // `?thread_id=`: the daemon then works in that thread's worktree, on its branch, instead of the
 // project's main checkout. Without it, a commit from a worktree thread would land on the main

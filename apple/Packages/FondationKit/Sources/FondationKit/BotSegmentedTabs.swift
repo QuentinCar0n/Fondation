@@ -90,7 +90,7 @@ public struct BotSegmentedTabs<ID: Hashable>: View {
                 if on {
                     // Raised above the track: the card in light, one solid step lighter in dark.
                     Capsule(style: .continuous)
-                        .fill(scheme == .dark ? T3.hex(0x48484C) : DataSurface.card(scheme))
+                        .fill(scheme == .dark ? FStyle.hex(0x48484C) : DataSurface.card(scheme))
                         .overlay(Capsule(style: .continuous).strokeBorder(DataSurface.hairline(scheme), lineWidth: 0.5))
                         .matchedGeometryEffect(id: "thumb", in: thumb)
                 }

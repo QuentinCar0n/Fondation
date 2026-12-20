@@ -1,7 +1,7 @@
 import AppKit
 import FondationKit
 
-/// Clone de projet en arrière-plan avec les toasts T3 (ProjectCloneToasts) :
+/// Clone de projet en arrière-plan avec les toasts (ProjectCloneToasts) :
 /// "Cloning <name>" (Cancel) puis "Cloned <name>" (Open project), ou "Failed to clone <name>" /
 /// "Cancelled cloning <name>" avec Retry et Remove project.
 @MainActor

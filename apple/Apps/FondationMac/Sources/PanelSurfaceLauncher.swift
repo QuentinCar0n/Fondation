@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-/// T3 RightPanelTabs `SurfaceLauncher` : panneau ouvert sans onglet. « Open a surface », une ligne par
+/// Panneau ouvert sans onglet. « Open a surface », une ligne par
 /// surface (icône, nom, lettre), lettre au clavier pour ouvrir, flèches + Entrée, raison en bulle
 /// pour une surface indisponible.
 struct PanelSurfaceLauncher: View {
@@ -24,7 +24,7 @@ struct PanelSurfaceLauncher: View {
         VStack(spacing: 0) {
             Spacer(minLength: 24)
             VStack(spacing: 12) {
-                Text("Open a surface").font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                Text("Open a surface").font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
                 VStack(spacing: 2) {
                     ForEach(listed) { s in row(s) }
                 }
@@ -77,17 +77,17 @@ struct PanelSurfaceLauncher: View {
         let on = reason == nil
         return Button { onOpen(s) } label: {
             HStack(spacing: 10) {
-                T3Icon(name: s.t3Icon, size: 16, color: T3.fgMuted(scheme)).frame(width: 16, height: 16)
-                Text(s.displayTitle).font(.system(size: 13)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                FIcon(name: s.fIcon, size: 16, color: FStyle.fgMuted(scheme)).frame(width: 16, height: 16)
+                Text(s.displayTitle).font(.system(size: 13)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                 Spacer(minLength: 8)
                 // Raccourci aligné à droite, chiffres et glyphes à chasse fixe pour une colonne nette.
                 Text(shortcut(s)).font(.system(size: 12)).monospacedDigit().tracking(1)
-                    .foregroundStyle(T3.fgMuted(scheme).opacity(0.8))
+                    .foregroundStyle(FStyle.fgMuted(scheme).opacity(0.8))
                     .fixedSize()
             }
             .padding(.horizontal, 10)
             .frame(height: 32)
-            .background(RoundedRectangle(cornerRadius: 7).fill(highlight == s && on ? T3.fg(scheme).opacity(0.07) : .clear))
+            .background(RoundedRectangle(cornerRadius: 7).fill(highlight == s && on ? FStyle.fg(scheme).opacity(0.07) : .clear))
             .contentShape(Rectangle())
             .opacity(on ? 1 : 0.5)
         }

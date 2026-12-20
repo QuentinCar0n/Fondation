@@ -1,6 +1,6 @@
 import AppKit
 
-/// Confirmations natives de la sidebar (T3 `requestThreadUnpinConfirmation` : `localApi.dialogs.confirm`).
+/// Confirmations natives de la sidebar.
 @MainActor
 enum SidebarConfirmations {
     /// Réglage General → « Confirm thread unpinning ». Vrai si l'on peut désépingler.

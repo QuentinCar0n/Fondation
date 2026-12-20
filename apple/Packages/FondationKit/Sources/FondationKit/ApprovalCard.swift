@@ -142,7 +142,7 @@ public struct ApprovalCard: View {
                     if let newAppLine { Text(newAppLine).fixedSize(horizontal: false, vertical: true) }
                 }
                 .font(ApprovalMetrics.small)
-                .foregroundStyle(T3.fgMuted(scheme))
+                .foregroundStyle(FStyle.fgMuted(scheme))
             }
             if let previewPath {
                 BotApprovalPreview(path: previewPath, target: previewTarget, maxHeight: 200)
@@ -150,13 +150,13 @@ public struct ApprovalCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             if let notice {
-                Text(notice).font(ApprovalMetrics.subtitle).lineSpacing(2).foregroundStyle(T3.fgMuted(scheme))
+                Text(notice).font(ApprovalMetrics.subtitle).lineSpacing(2).foregroundStyle(FStyle.fgMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
             ApprovalActions(subject: subject, appName: appName, allowsNote: allowsNote, disabled: disabled, onAnswer: onAnswer)
                 .padding(.top, 2)
             if let footnote {
-                Text(footnote).font(ApprovalMetrics.small).foregroundStyle(T3.fgMuted(scheme))
+                Text(footnote).font(ApprovalMetrics.small).foregroundStyle(FStyle.fgMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -203,23 +203,23 @@ public struct ApprovalTraceLine: View {
             HStack(spacing: 4) {
                 Image(systemName: ApprovalTraceLine.symbol(for: decision))
                     .font(.system(size: fontSize - 2, weight: .semibold))
-                    .foregroundStyle(T3.fgMuted(scheme))
+                    .foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(width: fontSize + 2)
                     .accessibilityHidden(true)
                 // Theme muted grey, not .secondary: in light mode .secondary is 3.4:1 on white and
                 // .secondary at 75 % is under 3:1 (E2E G2 light audit, 12 pt text). fgMuted is
                 // 4.5:1 or more on every theme background.
-                Text(decision?.outcomeWord ?? ApprovalWords.expired).foregroundStyle(T3.fgMuted(scheme))
+                Text(decision?.outcomeWord ?? ApprovalWords.expired).foregroundStyle(FStyle.fgMuted(scheme))
                 if !action.isEmpty {
                     Text("· \(action)")
-                        .foregroundStyle(T3.fgMuted(scheme))
+                        .foregroundStyle(FStyle.fgMuted(scheme))
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
                 if detail != nil {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: fontSize - 3, weight: .semibold))
-                        .foregroundStyle(T3.fgMuted(scheme))
+                        .foregroundStyle(FStyle.fgMuted(scheme))
                 }
                 Spacer(minLength: 0)
             }

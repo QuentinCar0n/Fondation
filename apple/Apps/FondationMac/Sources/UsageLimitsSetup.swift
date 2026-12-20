@@ -1,9 +1,9 @@
 import FondationKit
 import SwiftUI
 
-// Bloc "Usage limits" de la carte environnement de T3 : ligne "Limits" avec le bouton "Set up"
+// Bloc "Usage limits" de la carte environnement : ligne "Limits" avec le bouton "Set up"
 // quand l'agent n'a pas l'accès à l'usage, puis le dialogue "Allow usage access to show this agent's limits."
-// (mêmes descriptions par agent que T3). L'accès est la préférence par agent de Settings > Providers.
+// (mêmes descriptions par agent que). L'accès est la préférence par agent de Settings > Providers.
 
 struct EnvUsageLimitsBlock: View {
     @Environment(\.colorScheme) private var scheme
@@ -19,7 +19,7 @@ struct EnvUsageLimitsBlock: View {
         return UserDefaults.standard.object(forKey: Pref.providerUsageAccess(providerId)) as? Bool ?? true
     }
 
-    /// Libellés T3 selon l'agent.
+    /// Libellés selon l'agent.
     static func accessDescription(_ providerId: String) -> String {
         let id = providerId.lowercased()
         if id.contains("claude") { return "Reads its session history, and its sign-in to match limits to your account and ask Anthropic for your reset credits." }
@@ -28,7 +28,7 @@ struct EnvUsageLimitsBlock: View {
         return "Reads its sign-in to check limits."
     }
 
-    /// Lowest window left, the card's bar (T3 environment card).
+    /// Lowest window left, the card's bar.
     private var tightest: MacLimitWindow? { pool?.accounts.first?.windows.min { $0.remaining < $1.remaining } }
     private var summary: String { tightest.map { "\($0.remaining)% left" } ?? "No limits reported" }
     private var fill: Double? { tightest.map { Double($0.remaining) / 100 } }
@@ -41,12 +41,12 @@ struct EnvUsageLimitsBlock: View {
             }
             if !hasAccess {
                 HStack {
-                    Text("Limits").font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                    Text("Limits").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
                     Spacer()
                     Button { asking = true } label: {
-                        Text("Set up").font(.system(size: 11, weight: .medium)).foregroundStyle(T3.controlFg(scheme))
+                        Text("Set up").font(.system(size: 11, weight: .medium)).foregroundStyle(FStyle.controlFg(scheme))
                             .padding(.horizontal, 7).frame(height: 20)
-                            .overlay(RoundedRectangle(cornerRadius: 5).stroke(T3.fg(scheme).opacity(0.18), lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: 5).stroke(FStyle.fg(scheme).opacity(0.18), lineWidth: 1))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -77,7 +77,7 @@ struct EnvUsageLimitsBlock: View {
     }
 }
 
-// MARK: - Onglet Limits de la page Usage (T3 UsageLimitsPooled, version bureau)
+// MARK: - Onglet Limits de la page Usage
 
 /// Une fenêtre de limite telle que GET /api/usage/limits la renvoie.
 struct MacLimitWindow: Decodable, Identifiable, Equatable {
@@ -115,7 +115,7 @@ struct MacLimitAccount: Decodable, Identifiable, Equatable {
     let windows: [MacLimitWindow]
     var email: String? = nil
     var error: String? = nil
-    /// Banked resets of the account (T3 `resetCredits`).
+    /// Banked resets of the account.
     var resetCredits: MacResetCredits? = nil
     var id: String { key }
     enum CodingKeys: String, CodingKey { case key, label, plan, windows, email, error, resetCredits = "reset_credits" }
@@ -126,7 +126,7 @@ struct MacLimitPool: Decodable, Identifiable, Equatable {
     var key: String? = nil
     let label: String
     let accounts: [MacLimitAccount]
-    /// Instance du compte : couleur (T3 accentColor), badge et typographie.
+    /// Instance du compte : couleur, badge et typographie.
     var accentColor: String? = nil
     var badgeText: String? = nil
     var fontDesign: String? = nil
@@ -175,10 +175,10 @@ struct UsageLimitsList: View {
                 }
             } else if pools != nil || failed != nil {
                 VStack(spacing: 4) {
-                    // Démon injoignable : aucun environnement à lire (T3 "No environments connected.").
-                    Text(failed != nil ? "No environments connected." : "No limits to show").font(.system(size: 20, weight: .semibold)).foregroundStyle(T3.fg(scheme)).frame(height: 28)
+                    // Démon injoignable : aucun environnement à lire.
+                    Text(failed != nil ? "No environments connected." : "No limits to show").font(.system(size: 20, weight: .semibold)).foregroundStyle(FStyle.fg(scheme)).frame(height: 28)
                     Text(failed != nil ? "Connect an environment to see limits." : "Rate limits appear here when an allowed agent reports them.")
-                        .font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
+                        .font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
                         .multilineTextAlignment(.center).frame(maxWidth: 384)
                 }
                 .frame(maxWidth: .infinity).frame(height: 544)
@@ -189,7 +189,7 @@ struct UsageLimitsList: View {
         .task(id: "\(store.baseURL.absoluteString)#\(revision)") { await load(fresh: revision > 0) }
     }
 
-    /// T3 UsageAccessDialog : "<label>: <n>% left, <t>% of the window left, <resets in>".
+    /// "<label>: <n>% left, <t>% of the window left, <resets in>".
     static func axLabel(_ w: MacLimitWindow, timeLeft: Int?, reset: String?) -> String {
         switch (timeLeft, reset) {
         case let (t?, r?): "\(w.label): \(w.remaining)% left, \(t)% of the window left, \(r)"
@@ -291,12 +291,12 @@ struct UsageLimitsList: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 ProviderLogo(provider: g.driver, size: 16).frame(width: 16, height: 16).accessibilityHidden(true)
-                Text(g.label).font(.system(size: 14, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                Text(g.label).font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
             }
             ForEach(g.windows) { LimitWindowCard(window: $0, slots: barSlots) }
             ForEach(Array(g.notes.enumerated()), id: \.offset) { _, n in
                 Text(g.windows.isEmpty && g.notes.count == 1 ? n.1 : "\(n.0): \(n.1)")
-                    .font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
+                    .font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -315,8 +315,8 @@ struct LimitCardChrome: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         content
-            .background(shape.fill(T3.fg(scheme).opacity(0.02)))
-            .overlay(shape.strokeBorder(T3.fg(scheme).opacity(0.09), lineWidth: 1))
+            .background(shape.fill(FStyle.fg(scheme).opacity(0.02)))
+            .overlay(shape.strokeBorder(FStyle.fg(scheme).opacity(0.09), lineWidth: 1))
     }
 }
 
@@ -340,27 +340,27 @@ struct LimitWindowCard: View {
             let gain = next.map { Double(100 - $0.window.remaining) / Double(max(1, es.count)) } ?? 0
             HStack(alignment: .center, spacing: 24) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(window.label).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                    Text(window.label).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("\(Int(left.rounded()))%").font(.system(size: 30, weight: .medium).monospacedDigit())
-                            .foregroundStyle(T3.fg(scheme))
+                            .foregroundStyle(FStyle.fg(scheme))
                             .contentTransition(.numericText(value: left))
                             .animation(.spring(duration: 0.25), value: left)
-                        Text("left").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
+                        Text("left").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
                         if let avgPace {
                             // Au-dessus du rythme régulier : la consommation monte.
                             Image(systemName: left < avgPace ? "arrow.up.right" : "arrow.down.right")
-                                .font(.system(size: 10, weight: .semibold)).foregroundStyle(T3.fgMuted(scheme))
+                                .font(.system(size: 10, weight: .semibold)).foregroundStyle(FStyle.fgMuted(scheme))
                                 .help(left < avgPace ? "Using faster than an even pace" : "Using slower than an even pace")
                         }
                     }
                     if let next, gain >= 0.5, let reset = LimitBar.countdown(next.window, now: now) {
                         HStack(spacing: 4) {
                             Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold))
-                            Text("+\(Int(gain.rounded()))%").fontWeight(.medium).foregroundStyle(T3.fg(scheme))
+                            Text("+\(Int(gain.rounded()))%").fontWeight(.medium).foregroundStyle(FStyle.fg(scheme))
                             Text("in \(reset)")
                         }
-                        .font(.system(size: 12).monospacedDigit()).foregroundStyle(T3.fgMuted(scheme))
+                        .font(.system(size: 12).monospacedDigit()).foregroundStyle(FStyle.fgMuted(scheme))
                     }
                 }
                 .frame(width: 176, alignment: .leading)
@@ -402,12 +402,12 @@ struct LimitBar: View {
     private var accent: Color {
         if let c = entry.pool.accentColor.flatMap(Color.init(providerHex:)) { return c }
         switch entry.pool.driver {
-        case "claude": return T3.hex(0xD97757)
-        case "codex": return T3.hex(0x8B8B8B)
-        case "antigravity": return T3.hex(0x4C8BF5)
+        case "claude": return FStyle.hex(0xD97757)
+        case "codex": return FStyle.hex(0x8B8B8B)
+        case "antigravity": return FStyle.hex(0x4C8BF5)
         // Bots are not a vendor: a neutral gray (not Codex's), whatever vendor the bot calls.
-        case "fondation-bot": return T3.hex(0xA1A1AA)
-        default: return T3.hex(0x10B981)
+        case "fondation-bot": return FStyle.hex(0xA1A1AA)
+        default: return FStyle.hex(0x10B981)
         }
     }
 
@@ -420,20 +420,20 @@ struct LimitBar: View {
         GeometryReader { geo in
             let width = geo.size.width
             ZStack(alignment: .leading) {
-                shape.fill(T3.fg(scheme).opacity(0.035))
-                LimitHatch().stroke(T3.fg(scheme).opacity(0.07), lineWidth: 1).clipShape(shape)
+                shape.fill(FStyle.fg(scheme).opacity(0.035))
+                LimitHatch().stroke(FStyle.fg(scheme).opacity(0.07), lineWidth: 1).clipShape(shape)
                 // Part restante pleine : un fond opaque masque les hachures dessous.
-                shape.fill(T3.canvas(scheme))
+                shape.fill(FStyle.canvas(scheme))
                     .overlay(shape.fill(accent.opacity(scheme == .dark ? 0.34 : 0.3)))
                     .frame(width: width * remaining * (shown ? 1 : 0))
                 if let pace {
-                    Rectangle().fill(T3.fg(scheme)).frame(width: 2, height: 22)
+                    Rectangle().fill(FStyle.fg(scheme)).frame(width: 2, height: 22)
                         .offset(x: min(width - 2, max(0, width * pace - 1)))
                         .help("Even pace")
                 }
                 HStack(spacing: 6) {
-                    Text(entry.pool.label).font(.system(size: 12)).foregroundStyle(T3.fg(scheme).opacity(0.9)).lineLimit(1)
-                    Text("\(w.remaining)%").font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(T3.fg(scheme))
+                    Text(entry.pool.label).font(.system(size: 12)).foregroundStyle(FStyle.fg(scheme).opacity(0.9)).lineLimit(1)
+                    Text("\(w.remaining)%").font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(FStyle.fg(scheme))
                         .contentTransition(.numericText(value: Double(w.remaining)))
                     Spacer(minLength: 6)
                     if let reset {
@@ -441,9 +441,9 @@ struct LimitBar: View {
                             Image(systemName: "arrow.clockwise").font(.system(size: 9, weight: .semibold))
                             Text(reset).font(.system(size: 11).monospacedDigit())
                         }
-                        .foregroundStyle(T3.fg(scheme).opacity(0.85))
+                        .foregroundStyle(FStyle.fg(scheme).opacity(0.85))
                         .padding(.horizontal, 6).frame(height: 20)
-                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(T3.canvas(scheme).opacity(0.55)))
+                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(FStyle.canvas(scheme).opacity(0.55)))
                     }
                 }
                 .padding(.leading, 8).padding(.trailing, 6)
@@ -499,10 +499,10 @@ struct MacLimitsSkeleton: View {
                 }
             }
         }
-        .foregroundStyle(T3.fg(scheme).opacity(0.07))
+        .foregroundStyle(FStyle.fg(scheme).opacity(0.07))
         .overlay {
             GeometryReader { geo in
-                LinearGradient(colors: [.clear, T3.fg(scheme).opacity(0.06), .clear], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: [.clear, FStyle.fg(scheme).opacity(0.06), .clear], startPoint: .leading, endPoint: .trailing)
                     .frame(width: geo.size.width * 0.5)
                     .offset(x: phase * geo.size.width * 1.4)
             }
@@ -532,8 +532,8 @@ struct MacLimitsSkeleton: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(T3.fg(scheme).opacity(0.03)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(T3.fg(scheme).opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(FStyle.fg(scheme).opacity(0.03)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(FStyle.fg(scheme).opacity(0.06)))
     }
 
     private func bone(width: CGFloat, height: CGFloat) -> some View {

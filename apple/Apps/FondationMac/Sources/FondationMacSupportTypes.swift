@@ -63,7 +63,7 @@ struct PaletteRowStyle: ButtonStyle {
     }
 }
 
-/// Snooze et non-lu : état local par appareil (T3 les garde aussi côté client pour les presets).
+/// Snooze et non-lu : état local par appareil.
 @MainActor
 @Observable
 final class ThreadSnoozeStore {

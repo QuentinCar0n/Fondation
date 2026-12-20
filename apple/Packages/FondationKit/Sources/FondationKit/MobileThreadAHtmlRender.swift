@@ -1,4 +1,4 @@
-// [ios-threads A] Rendu HTML de l'app iOS, copié de T3 apps/mobile HtmlRenderWebView.tsx
+// [ios-threads A] Rendu HTML de l'app iOS, copié apps/mobile HtmlRenderWebView.tsx
 // (ThreadHtmlRender) : rangée d'action de 32 pt avec "Open <title>" en haut à droite, cadre
 // WKWebView natif ; si le document ne se charge pas (après un nouvel essai), "Page unavailable",
 // et l'appui sur la zone ("Reload <title>") recharge.
@@ -27,13 +27,13 @@ struct MobileHtmlRenderBlock: View {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                             .accessibilityHidden(true)
                             .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(MT3.secondaryFg(scheme))
+                            .foregroundStyle(MThread.secondaryFg(scheme))
                             .frame(width: 28, height: 28)
-                            .background(MT3.cardAlt(scheme).opacity(0.8), in: Circle())
-                            .overlay(Circle().stroke(MT3.border(scheme).opacity(0.6), lineWidth: 1))
+                            .background(MThread.cardAlt(scheme).opacity(0.8), in: Circle())
+                            .overlay(Circle().stroke(MThread.border(scheme).opacity(0.6), lineWidth: 1))
                             .contentShape(Circle())
                     }
-                    .buttonStyle(MT3PressStyle())
+                    .buttonStyle(MThreadPressStyle())
                     .accessibilityLabel(Text("Open \(title)"))
                 }
             }
@@ -46,11 +46,11 @@ struct MobileHtmlRenderBlock: View {
                     } label: {
                         Text("Page unavailable")
                             .font(.system(size: 14))
-                            .foregroundStyle(MT3.secondaryFg(scheme))
+                            .foregroundStyle(MThread.secondaryFg(scheme))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(MT3PressStyle())
+                    .buttonStyle(MThreadPressStyle())
                     .accessibilityLabel("Reload \(title)")
                 } else {
                     MobileHtmlRenderWebView(html: html, onLoadError: { failed = true })
@@ -82,7 +82,7 @@ struct MobileHtmlRenderBlock: View {
     }
 }
 
-/// WKWebView du rendu : un échec de chargement est réessayé une fois, puis signalé (T3 `onLoadError`).
+/// WKWebView du rendu : un échec de chargement est réessayé une fois, puis signalé.
 struct MobileHtmlRenderWebView: UIViewRepresentable {
     let html: String
     let onLoadError: () -> Void

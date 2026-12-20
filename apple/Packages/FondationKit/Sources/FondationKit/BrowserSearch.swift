@@ -19,7 +19,7 @@ public enum BrowserSearch {
         case "kagi": return "https://kagi.com/search?q=" + q
         case "custom":
             let t = defaults.string(forKey: customKey) ?? ""
-            // T3 : tant que le modèle est invalide, les recherches passent par DuckDuckGo.
+            // Tant que le modèle est invalide, les recherches passent par DuckDuckGo.
             return isValidTemplate(t) ? t.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "%s", with: q) : "https://duckduckgo.com/?q=" + q
         default: return "https://duckduckgo.com/?q=" + q
         }

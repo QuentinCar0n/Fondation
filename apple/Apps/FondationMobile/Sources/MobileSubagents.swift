@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-// Area ios-lists: T3 iOS subagent surfaces.
+// Area ios-lists: iOS subagent surfaces.
 // - ThreadStatusLine "background" (ThreadDetailScreen.tsx backgroundLine): "Running · <title>" /
 //   "Running 2 subagents" at the end of the feed, tap opens Background work, "Stop" stops them.
 // - ThreadBackgroundWorkSheet.tsx: "Background work" sheet, one row per subagent ("Open subagent <label>").
@@ -9,11 +9,11 @@ import FondationKit
 // Fondation subagents are child threads (`parent_thread_id`, `link_origin` "delegate").
 
 enum MobileSubagents {
-    /// Running subagents of `threadId` (T3 pendingBackgroundTasks of kind subagent).
+    /// Running subagents of `threadId`.
     @MainActor
     static func running(_ store: FondationStoreViewModel, of threadId: String) -> [ThreadSummary] {
         (store.shell?.activeThreads ?? []).filter {
-            // [w4] T3 needsUserAction : un sous-agent qui attend une réponse reste dans le travail de fond.
+            // [w4] Un sous-agent qui attend une réponse reste dans le travail de fond.
             $0.parentThreadId == threadId && $0.isSideChat != true && isSubagent($0)
                 && ($0.runState.isWorking || $0.runState.isAwaitingInput || $0.pendingApprovals > 0)
         }
@@ -50,7 +50,7 @@ enum MobileSubagents {
 /// Suivi du défilement du fil. Sur iOS, un appui qui arrête l'inertie d'une ScrollView SwiftUI déclenche
 /// quand même le bouton touché : pendant un défilement vers le bas, un tel appui sur une carte de sous-agent
 /// ou "Open thread" remplaçait le thread affiché. Les ouvertures de thread depuis le fil sont ignorées tant
-/// que le fil bouge et pendant 0,35 s après son arrêt (T3 : le FlatList annule l'appui qui stoppe le défilement).
+/// que le fil bouge et pendant 0,35 s après son arrêt.
 @MainActor
 final class MobileScrollTapGuard {
     static let shared = MobileScrollTapGuard()
@@ -99,13 +99,13 @@ struct MobileBackgroundWorkLine: View {
                         Image(systemName: "terminal").font(.scaled(12))
                         Text(title).font(.scaled(12, weight: .medium)).lineLimit(1)
                     }
-                    .foregroundStyle(T3M.muted)
+                    .foregroundStyle(MStyle.muted)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(title): \(items.map(\.title).joined(separator: ", "))")
-                Text("·").font(.scaled(12)).foregroundStyle(T3M.muted).accessibilityHidden(true)
+                Text("·").font(.scaled(12)).foregroundStyle(MStyle.muted).accessibilityHidden(true)
                 Button { stop(items) } label: {
-                    Text(stopping ? "Stopping..." : "Stop").font(.scaled(12, weight: .medium)).foregroundStyle(T3M.fg)
+                    Text(stopping ? "Stopping..." : "Stop").font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.fg)
                 }
                 .buttonStyle(.plain)
                 .disabled(stopping)
@@ -146,34 +146,34 @@ struct MobileBackgroundWorkSheet: View {
                 VStack(spacing: 0) {
                     if items.isEmpty {
                         Text("Nothing running in the background.")
-                            .font(.scaled(14)).foregroundStyle(T3M.muted)
+                            .font(.scaled(14)).foregroundStyle(MStyle.muted)
                             .frame(maxWidth: .infinity).padding(.top, 24)
                     }
                     if !items.isEmpty {
-                        // [w4] T3 ThreadBackgroundWorkSheet : section « Subagents ».
-                        Text("Subagents").font(.scaled(14, weight: .bold)).foregroundStyle(T3M.fg)
+                        // [w4] Section « Subagents ».
+                        Text("Subagents").font(.scaled(14, weight: .bold)).foregroundStyle(MStyle.fg)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
                             .accessibilityAddTraits(.isHeader)
                     }
                     ForEach(items) { t in
-                        // [w4] T3 : demande ouverte dans le sous-agent (« Open approval » / « Open question »),
+                        // [w4] Demande ouverte dans le sous-agent (« Open approval » / « Open question »),
                         // titre « Waiting on you · <demande> ».
                         let request: String? = t.pendingApprovals > 0 ? "Open approval" : t.runState.isAwaitingInput ? "Open question" : nil
                         Button { onOpen(t.id) } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: request != nil ? "person.crop.circle.badge.exclamationmark" : "person.2")
-                                    .font(.scaled(15)).foregroundStyle(request != nil ? T3M.warning : T3M.muted)
+                                    .font(.scaled(15)).foregroundStyle(request != nil ? MStyle.warning : MStyle.muted)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(request.map { "Waiting on you · \($0)" } ?? t.title)
-                                        .font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
-                                    Text(request ?? "Subagent").font(.scaled(12)).foregroundStyle(request != nil ? T3M.warning : T3M.muted)
+                                        .font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
+                                    Text(request ?? "Subagent").font(.scaled(12)).foregroundStyle(request != nil ? MStyle.warning : MStyle.muted)
                                 }
                                 Spacer(minLength: 8)
-                                Image(systemName: "chevron.right").font(.scaled(12)).foregroundStyle(T3M.chevron)
+                                Image(systemName: "chevron.right").font(.scaled(12)).foregroundStyle(MStyle.chevron)
                             }
                             .padding(.vertical, 14)
                             .contentShape(Rectangle())
-                            .overlay(alignment: .bottom) { Rectangle().fill(T3M.border).frame(height: 1) }
+                            .overlay(alignment: .bottom) { Rectangle().fill(MStyle.border).frame(height: 1) }
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Open subagent \(t.title)")
@@ -207,11 +207,11 @@ struct MobileSubagentBar: View {
 
     private func status(now: Date) -> String {
         let s = thread.runState
-        let elapsed: String? = s.startedAtMs.map { T3.duration(max(1000, Int64(now.timeIntervalSince1970 * 1000) - $0)) }
+        let elapsed: String? = s.startedAtMs.map { FStyle.duration(max(1000, Int64(now.timeIntervalSince1970 * 1000) - $0)) }
         switch s.kind {
         case "starting", "running", "compacting", "awaiting_checkpoint": return elapsed.map { "Working \($0)" } ?? "Working"
         case "awaiting_input", "awaiting_approval": return "Waiting"
-        case "completed": return s.durationMs.map { "Completed in \(T3.duration(Int64($0)))" } ?? "Completed"
+        case "completed": return s.durationMs.map { "Completed in \(FStyle.duration(Int64($0)))" } ?? "Completed"
         case "failed", "error": return "Failed"
         case "cancelled", "interrupted": return "Cancelled"
         default: return "Idle"
@@ -226,18 +226,18 @@ struct MobileSubagentBar: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         MobileProviderLogo(provider: thread.providerInstanceId, size: 16)
-                        Text(modelLabel).font(.scaled(14, weight: .bold)).foregroundStyle(T3M.fg).lineLimit(1)
+                        Text(modelLabel).font(.scaled(14, weight: .bold)).foregroundStyle(MStyle.fg).lineLimit(1)
                     }
-                    Text(statusText).font(.scaled(12)).monospacedDigit().foregroundStyle(T3M.muted).lineLimit(1)
+                    Text(statusText).font(.scaled(12)).monospacedDigit().foregroundStyle(MStyle.muted).lineLimit(1)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(modelLabel) subagent, \(statusLabel). It runs on its own and cannot take messages.")
                 Spacer(minLength: 8)
                 // [threads-B] ProviderSubagentBar "Work": NativeChildWorkSheet (read-only work of this agent's subagents).
                 Button { inspecting = true } label: {
-                    Text("Work").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
+                    Text("Work").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
                         .padding(.horizontal, 16).frame(height: 44)
-                        .background(Capsule().fill(T3M.overlay.opacity(0.08)))
+                        .background(Capsule().fill(MStyle.overlay.opacity(0.08)))
                 }
                 .buttonStyle(.plain)
                 .sheet(isPresented: $inspecting) {
@@ -245,16 +245,16 @@ struct MobileSubagentBar: View {
                 }
                 if let pid = thread.parentThreadId {
                     Button { MobileSubagents.open(pid, store: store, embedded: embedded) } label: {
-                        Text("Open parent").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
+                        Text("Open parent").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
                             .padding(.horizontal, 16).frame(height: 44)
-                            .background(Capsule().fill(T3M.overlay.opacity(0.08)))
+                            .background(Capsule().fill(MStyle.overlay.opacity(0.08)))
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 31, style: .continuous).fill(T3M.groupedCard))
-            .overlay(RoundedRectangle(cornerRadius: 31, style: .continuous).stroke(T3M.borderSubtle, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 31, style: .continuous).fill(MStyle.groupedCard))
+            .overlay(RoundedRectangle(cornerRadius: 31, style: .continuous).stroke(MStyle.borderSubtle, lineWidth: 1))
         }
     }
 }

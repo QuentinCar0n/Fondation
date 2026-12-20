@@ -1,7 +1,7 @@
 import AVFoundation
 import SwiftUI
 
-/// Aperçus de fichiers Office, EPUB, archive et SQLite, alignés sur filePreview de T3 :
+/// Aperçus de fichiers Office, EPUB, archive et SQLite, fixe :
 /// Previous / Next sheet, page ou slide, Fit to width ; EPUB : Previous / Next chapter, Read aloud,
 /// tailles de lecture ; archive : Archive contents, Parent folder, entrées ouvrables (texte UTF-8, images) ;
 /// SQLite : Table, lignes par page, Previous / Next page, lecture seule.
@@ -44,7 +44,7 @@ struct DocPager<Trailing: View>: View {
         HStack(spacing: 2) {
             PanelIconButton(symbol: "chevron.left") { index = max(0, index - 1) }
                 .help(previous).accessibilityLabel(previous).disabled(index <= 0)
-            Text(counter).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(T3.textMuted(scheme))
+            Text(counter).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme))
                 .lineLimit(1).frame(minWidth: 52)
             PanelIconButton(symbol: "chevron.right") { index = min(count - 1, index + 1) }
                 .help(next).accessibilityLabel(next).disabled(index >= count - 1)
@@ -60,7 +60,7 @@ struct DocMessage: View {
     @Environment(\.colorScheme) private var scheme
     let text: String
     var body: some View {
-        Text(text).font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme)).multilineTextAlignment(.center)
+        Text(text).font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme)).multilineTextAlignment(.center)
             .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -85,16 +85,16 @@ struct SpreadsheetPreview: View {
                     }
                     .labelsHidden().fixedSize().controlSize(.small).accessibilityLabel("Sheet")
                 }
-                Rectangle().fill(T3.divider(scheme)).frame(height: 1)
+                Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
                 Text("Cell values only. Charts, images, and formatting are not shown. Limited to 500 rows and 50 columns.")
-                    .font(.system(size: 11)).foregroundStyle(T3.textMuted(scheme)).padding(.horizontal, 10).padding(.vertical, 4)
+                    .font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme)).padding(.horizontal, 10).padding(.vertical, 4)
                 if s.rows.isEmpty {
                     DocMessage(text: "This sheet is empty.")
                 } else {
                     grid(s)
                     if s.truncatedColumns {
                         Text("This sheet has values beyond the previewed columns.").font(.system(size: 11))
-                            .foregroundStyle(T3.textMuted(scheme)).padding(6)
+                            .foregroundStyle(FStyle.textMuted(scheme)).padding(6)
                     }
                 }
             } else if failed || sheets != nil {
@@ -115,17 +115,17 @@ struct SpreadsheetPreview: View {
                 GridRow {
                     Text("").frame(width: 36)
                     ForEach(0..<(s.rows.first?.count ?? 0), id: \.self) { c in
-                        Text(columnName(c)).font(.system(size: 10.5, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
+                        Text(columnName(c)).font(.system(size: 10.5, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
                             .frame(width: 110, alignment: .center).padding(.vertical, 3)
                     }
                 }
                 ForEach(Array(s.rows.enumerated()), id: \.offset) { r, row in
                     GridRow {
-                        Text("\(r + 1)").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(T3.textMuted(scheme)).frame(width: 36)
+                        Text("\(r + 1)").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme)).frame(width: 36)
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                            Text(cell).font(.system(size: 12)).foregroundStyle(T3.text(scheme)).lineLimit(1)
+                            Text(cell).font(.system(size: 12)).foregroundStyle(FStyle.text(scheme)).lineLimit(1)
                                 .frame(width: 110, alignment: .leading).padding(.horizontal, 4).padding(.vertical, 3)
-                                .overlay(Rectangle().stroke(T3.divider(scheme), lineWidth: 0.5))
+                                .overlay(Rectangle().stroke(FStyle.divider(scheme), lineWidth: 0.5))
                         }
                     }
                 }
@@ -161,18 +161,18 @@ struct WordPreview: View {
                     PanelIconButton(symbol: "arrow.left.and.right", active: fitWidth) { fitWidth.toggle() }
                         .help("Fit to width").accessibilityLabel("Fit to width")
                 }
-                Rectangle().fill(T3.divider(scheme)).frame(height: 1)
+                Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(Array(pages[min(index, pages.count - 1)].enumerated()), id: \.offset) { _, p in
                             Text(p.text).font(.system(size: p.heading ? 17 : 13.5, weight: p.heading ? .semibold : .regular))
-                                .foregroundStyle(T3.text(scheme)).frame(maxWidth: .infinity, alignment: .leading)
+                                .foregroundStyle(FStyle.text(scheme)).frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                     .textSelection(.enabled)
                     .padding(28)
                     .frame(maxWidth: fitWidth ? .infinity : 640, alignment: .leading)
-                    .background(T3.pill(scheme).opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
+                    .background(FStyle.pill(scheme).opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
                     .padding(12)
                     .frame(maxWidth: .infinity)
                 }
@@ -207,22 +207,22 @@ struct SlidesPreview: View {
                     PanelIconButton(symbol: "arrow.left.and.right", active: fitWidth) { fitWidth.toggle() }
                         .help("Fit to width").accessibilityLabel("Fit to width")
                 }
-                Rectangle().fill(T3.divider(scheme)).frame(height: 1)
+                Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         if s.hidden {
                             Label("Hidden slide", systemImage: "eye.slash")
-                                .font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+                                .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
                         }
-                        if !s.title.isEmpty { Text(s.title).font(.system(size: 20, weight: .semibold)).foregroundStyle(T3.text(scheme)) }
+                        if !s.title.isEmpty { Text(s.title).font(.system(size: 20, weight: .semibold)).foregroundStyle(FStyle.text(scheme)) }
                         ForEach(Array(s.lines.enumerated()), id: \.offset) { _, l in
-                            Text(l).font(.system(size: 14)).foregroundStyle(T3.text(scheme))
+                            Text(l).font(.system(size: 14)).foregroundStyle(FStyle.text(scheme))
                         }
                     }
                     .padding(28)
                     .frame(maxWidth: fitWidth ? .infinity : 640, minHeight: 240, alignment: .topLeading)
                     .aspectRatio(16 / 9, contentMode: .fit)
-                    .background(T3.pill(scheme).opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
+                    .background(FStyle.pill(scheme).opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
                     .padding(12)
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .contain)
@@ -289,12 +289,12 @@ struct EpubPreview: View {
                     PanelIconButton(symbol: "arrow.counterclockwise") { size = 15 }
                         .help("Reset reading size").accessibilityLabel("Reset reading size")
                 }
-                Rectangle().fill(T3.divider(scheme)).frame(height: 1)
+                Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
                 ScrollView {
                     VStack(alignment: .leading, spacing: size * 0.7) {
                         ForEach(Array(c.blocks.enumerated()), id: \.offset) { _, b in
                             Text(b.text).font(.system(size: b.heading ? size * 1.35 : size, weight: b.heading ? .semibold : .regular, design: .serif))
-                                .foregroundStyle(T3.text(scheme)).frame(maxWidth: .infinity, alignment: .leading)
+                                .foregroundStyle(FStyle.text(scheme)).frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                     .textSelection(.enabled)
@@ -340,7 +340,7 @@ struct ArchivePreview: View {
         VStack(spacing: 0) {
             if let entries {
                 header(entries)
-                Rectangle().fill(T3.divider(scheme)).frame(height: 1)
+                Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
                 if let opened { entryView(opened) } else { list(entries) }
             } else if let error {
                 DocMessage(text: error)
@@ -374,10 +374,10 @@ struct ArchivePreview: View {
                 .help("Parent folder").accessibilityLabel("Parent folder")
             }
             Text(opened?.path ?? (folder.isEmpty ? "Archive contents" : folder))
-                .font(.system(size: 12, weight: .medium)).foregroundStyle(T3.text(scheme)).lineLimit(1).truncationMode(.middle)
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.text(scheme)).lineLimit(1).truncationMode(.middle)
             Spacer()
             let files = all.filter { !$0.isDirectory }.count
-            Text("\(files.formatted()) \(files == 1 ? "entry" : "entries")").font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+            Text("\(files.formatted()) \(files == 1 ? "entry" : "entries")").font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
         }
         .padding(.horizontal, 10).frame(height: 30)
     }
@@ -400,20 +400,20 @@ struct ArchivePreview: View {
                     Text("Size").frame(width: 80, alignment: .trailing)
                     Text("Modified").frame(width: 130, alignment: .trailing)
                 }
-                .font(.system(size: 11, weight: .medium)).foregroundStyle(T3.textMuted(scheme)).padding(.horizontal, 10).padding(.vertical, 4)
+                .font(.system(size: 11, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme)).padding(.horizontal, 10).padding(.vertical, 4)
                 ForEach(children(all), id: \.name) { c in
                     Button {
                         if c.isDir { folder += c.name + "/" } else if let e = c.entry { open(e) }
                     } label: {
                         HStack {
-                            Image(systemName: c.isDir ? "folder" : "doc").font(.system(size: 11)).foregroundStyle(T3.textMuted(scheme))
-                            Text(c.name).foregroundStyle(T3.text(scheme)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: c.isDir ? "folder" : "doc").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
+                            Text(c.name).foregroundStyle(FStyle.text(scheme)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                             Text(c.entry.map { ByteCountFormatter.string(fromByteCount: Int64($0.size), countStyle: .file) } ?? "")
                                 .frame(width: 80, alignment: .trailing)
                             Text(c.entry?.modified.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "")
                                 .frame(width: 130, alignment: .trailing)
                         }
-                        .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                        .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                         .padding(.horizontal, 10).padding(.vertical, 4).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -447,7 +447,7 @@ struct ArchivePreview: View {
     @ViewBuilder private func entryView(_ e: ArchiveEntry) -> some View {
         if let openedText {
             ScrollView([.vertical, .horizontal]) {
-                Text(openedText).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3.text(scheme))
+                Text(openedText).font(.system(size: 12, design: .monospaced)).foregroundStyle(FStyle.text(scheme))
                     .textSelection(.enabled).padding(10).frame(maxWidth: .infinity, alignment: .leading)
             }
         } else if let openedImage, let img = platformImage(openedImage) {
@@ -490,21 +490,21 @@ struct SQLitePreview: View {
                         ForEach(tables.prefix(SQLiteLimits.tables), id: \.self) { Text($0).tag($0) }
                     }
                     .labelsHidden().fixedSize().controlSize(.small).accessibilityLabel("Table")
-                    Text("\(total.formatted()) \(total == 1 ? "row" : "rows")").font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+                    Text("\(total.formatted()) \(total == 1 ? "row" : "rows")").font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
                     Spacer()
                     PanelIconButton(symbol: "chevron.left") { offset = max(0, offset - SQLiteLimits.pageRows); reload() }
                         .help("Previous page").accessibilityLabel("Previous page").disabled(offset == 0)
                     Text(total == 0 ? "0" : "\(offset + 1)–\(min(total, offset + SQLiteLimits.pageRows))")
-                        .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(T3.textMuted(scheme))
+                        .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme))
                     PanelIconButton(symbol: "chevron.right") { offset += SQLiteLimits.pageRows; reload() }
                         .help("Next page").accessibilityLabel("Next page").disabled(offset + SQLiteLimits.pageRows >= total)
                 }
                 .padding(.horizontal, 10).frame(height: 30)
-                Rectangle().fill(T3.divider(scheme)).frame(height: 1)
+                Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
                 Text("Read-only. Up to 50 columns and 1,024 characters per cell. Blob contents are omitted.")
-                    .font(.system(size: 11)).foregroundStyle(T3.textMuted(scheme)).padding(.horizontal, 10).padding(.vertical, 4)
+                    .font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme)).padding(.horizontal, 10).padding(.vertical, 4)
                 if tables.count > SQLiteLimits.tables {
-                    Text("Database previews are limited to 100 tables.").font(.system(size: 11)).foregroundStyle(T3.textMuted(scheme))
+                    Text("Database previews are limited to 100 tables.").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 if rows.isEmpty {
                     DocMessage(text: "This table is empty.")
@@ -513,7 +513,7 @@ struct SQLitePreview: View {
                         Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                             GridRow {
                                 ForEach(Array(columns.enumerated()), id: \.offset) { _, c in
-                                    Text(c).font(.system(size: 11, weight: .semibold)).foregroundStyle(T3.text(scheme))
+                                    Text(c).font(.system(size: 11, weight: .semibold)).foregroundStyle(FStyle.text(scheme))
                                         .frame(width: 130, alignment: .leading).padding(4)
                                 }
                             }
@@ -521,9 +521,9 @@ struct SQLitePreview: View {
                                 GridRow {
                                     ForEach(Array(r.enumerated()), id: \.offset) { _, v in
                                         Text(v).font(.system(size: 12, design: .monospaced)).lineLimit(1)
-                                            .foregroundStyle(v == "NULL" || v == "BLOB" ? T3.textMuted(scheme) : T3.text(scheme))
+                                            .foregroundStyle(v == "NULL" || v == "BLOB" ? FStyle.textMuted(scheme) : FStyle.text(scheme))
                                             .frame(width: 130, alignment: .leading).padding(4)
-                                            .overlay(Rectangle().stroke(T3.divider(scheme), lineWidth: 0.5))
+                                            .overlay(Rectangle().stroke(FStyle.divider(scheme), lineWidth: 0.5))
                                     }
                                 }
                             }

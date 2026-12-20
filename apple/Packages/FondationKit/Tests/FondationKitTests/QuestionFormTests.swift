@@ -111,16 +111,16 @@ struct QuestionFormTests {
             // Mac: the drawer above the composer (header row of the drawer drawn for context).
             let mac = VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text("Question").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
+                    Text("Question").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
                     Spacer()
-                    Image(systemName: "chevron.down").font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme))
-                    Image(systemName: "xmark").font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme)).padding(.leading, 12)
+                    Image(systemName: "chevron.down").font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Image(systemName: "xmark").font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme)).padding(.leading, 12)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 10)
                 card(drafts, active: 1, layout: .mac).padding(.leading, 24).padding(.trailing, 16).padding(.bottom, 12)
             }
-            .background(RoundedRectangle(cornerRadius: 16).fill(T3.composerBg(scheme)))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(T3.composerBorder(scheme)))
+            .background(RoundedRectangle(cornerRadius: 16).fill(FStyle.composerBg(scheme)))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(FStyle.composerBorder(scheme)))
             #if os(macOS)
             try save(mac, width: 720, scheme: scheme, dir: dir, name: "mac-card-\(suffix)")
             try save(card(half, active: 1, layout: .mac), width: 720, scheme: scheme, dir: dir, name: "mac-card-partial-\(suffix)")
@@ -131,13 +131,13 @@ struct QuestionFormTests {
             try save(MobileUserInputFormCard(item: open), width: 393, scheme: scheme, dir: dir, name: "ios-card-empty-\(suffix)")
             let phone = VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("USER INPUT NEEDED").font(.caption2.weight(.bold)).tracking(1.1).foregroundStyle(T3.fgMuted(scheme))
-                    Text("2 questions for you").font(.headline).foregroundStyle(T3.fg(scheme))
+                    Text("USER INPUT NEEDED").font(.caption2.weight(.bold)).tracking(1.1).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text("2 questions for you").font(.headline).foregroundStyle(FStyle.fg(scheme))
                 }
                 card(drafts, active: 0, layout: .phone)
             }
             .padding(16)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(T3.cardBg(scheme)))
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(FStyle.cardBg(scheme)))
             try save(phone, width: 393, scheme: scheme, dir: dir, name: "ios-card-\(suffix)")
             try save(MobileUserInputFormCard(item: answered), width: 393, scheme: scheme, dir: dir, name: "ios-summary-\(suffix)")
             #endif
@@ -151,7 +151,7 @@ struct QuestionFormTests {
         let framed = view
             .padding(16)
             .frame(width: width)
-            .background(T3.canvas(scheme))
+            .background(FStyle.canvas(scheme))
             .environment(\.colorScheme, scheme)
         let host = NSHostingView(rootView: framed)
         host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
@@ -179,7 +179,7 @@ struct QuestionFormTests {
         let framed = view
             .padding(16)
             .frame(width: width)
-            .background(T3.canvas(scheme))
+            .background(FStyle.canvas(scheme))
             .environment(\.colorScheme, scheme)
         let host = UIHostingController(rootView: framed)
         host.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light

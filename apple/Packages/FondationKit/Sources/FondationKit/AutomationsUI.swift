@@ -15,7 +15,7 @@ public enum AutomationColors {
     public static func hex(_ s: String) -> Color {
         let h = s.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
         guard h.count == 6, let v = UInt32(h, radix: 16) else { return .gray }
-        return T3.hex(v)
+        return FStyle.hex(v)
     }
 
     public static func status(_ s: AutomationItemStatus) -> (label: String, color: Color) {

@@ -14,7 +14,7 @@ struct MobileSectionTitleStyle: ViewModifier {
     func body(content: Content) -> some View {
         content
             .font(.scaled(FMetrics.headerSize, weight: .semibold))
-            .foregroundStyle(T3M.muted)
+            .foregroundStyle(MStyle.muted)
             .accessibilityAddTraits(.isHeader)
     }
 }

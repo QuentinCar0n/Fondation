@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Sélection de texte dans une réponse (T3 `AssistantSelectionToolbar`) : la vue texte qui porte la
+/// Sélection de texte dans une réponse : la vue texte qui porte la
 /// sélection la publie ici, avec sa plage, au lieu de la deviner par une copie du presse-papiers.
 @MainActor public final class TimelineTextSelection {
     public static let shared = TimelineTextSelection()
@@ -90,7 +90,7 @@ enum MarkdownInlineAttributed {
 
 #if os(macOS)
 /// Texte d'une réponse rendu par un `NSTextView` non éditable : sélection exposée (plage et texte,
-/// pour "Cite"), clic sur les liens (même routage que `MarkdownView`), et menu contextuel T3 sur un
+/// pour "Cite"), clic sur les liens (même routage que `MarkdownView`), et menu contextuel sur un
 /// lien de fichier (Preview media, Open, Open diff, Open in integrated browser, Reveal in Finder,
 /// Download, Copy relative path, Copy full path).
 struct SelectableMarkdownText: NSViewRepresentable {
@@ -167,7 +167,7 @@ struct SelectableMarkdownText: NSViewRepresentable {
     }
 }
 
-/// `NSTextView` dont le menu contextuel, sur un lien de fichier, est celui de T3.
+/// `NSTextView` dont le menu contextuel, sur un lien de fichier, est celui.
 final class LinkMenuTextView: NSTextView {
     override var acceptsFirstResponder: Bool { true }
 

@@ -1,14 +1,14 @@
 import SwiftUI
 import FondationKit
 
-// T3 SettingsProjectOverridesSection.tsx + SettingsServerControlsRouteScreen.tsx (props.page threads | worktrees) :
+// SettingsProjectOverridesSection.tsx + SettingsServerControlsRouteScreen.tsx (props.page threads | worktrees) :
 // quand le filtre choisit un projet, la page commence par la section « Project » avec son nom
 // (« Unavailable project » s'il n'existe plus) et un bouton « Use defaults » si le projet a ses propres valeurs.
 // Les valeurs propres au projet sont les clés KV « settings.project.<id>.<clé> » (msScopedKey).
 
 struct MSProjectOverridesSection: View {
     @Bindable var store: FondationStoreViewModel
-    /// Clés non préfixées que la page peut surcharger pour un projet (PAGE_PROJECT_KEYS de T3).
+    /// Clés non préfixées que la page peut surcharger pour un projet (PAGE_PROJECT_KEYS).
     let keys: [String]
     /// Appelé après l'effacement, pour que la page relise ses valeurs.
     var onCleared: () -> Void = {}
@@ -22,11 +22,11 @@ struct MSProjectOverridesSection: View {
             let label = store.shell?.projects.first { $0.id == pid }?.name ?? "Unavailable project"
             MSSection("Project") {
                 HStack(spacing: 12) {
-                    Text(label).font(MSType.body).foregroundStyle(T3M.fg).lineLimit(2)
+                    Text(label).font(MSType.body).foregroundStyle(MStyle.fg).lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !pending && !overridden.isEmpty {
                         Button("Use defaults") { Task { await clear(pid) } }
-                            .font(.scaled(16, weight: .medium)).foregroundStyle(T3M.primary)
+                            .font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.primary)
                             .buttonStyle(.plain)
                             .accessibilityHint("Use environment defaults for this project")
                     }

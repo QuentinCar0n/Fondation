@@ -2,14 +2,14 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// Réglages > Voice (T3 VoiceSettingsPanel, ReadAloudSettingsSection, ReadAloudKeyDialog) :
+// Réglages > Voice :
 // consignes de nettoyage Built-in / Custom, dictionnaire du projet, lecture à voix haute hébergée.
 
 enum VoiceW3 {
-    /// T3 `speechPostProcessingPrompt` (réglage client) : "default" | "custom" et le texte.
+    /// `speechPostProcessingPrompt` (réglage client) : "default" | "custom" et le texte.
     static let cleanupModeKey = "pref.voice.cleanupPromptMode"
     static let cleanupCustomKey = "pref.voice.cleanupPromptCustom"
-    /// T3 DEFAULT_SPEECH_POST_PROCESSING_PROMPT, résumé : ce que fait la consigne intégrée.
+    /// DEFAULT_SPEECH_POST_PROCESSING_PROMPT, résumé : ce que fait la consigne intégrée.
     static let builtInPrompt = "Fix punctuation, numbers, lists, and spoken corrections. Keep the speaker's words and meaning; do not answer or add content."
 
     /// Miroirs locaux des dictionnaires du démon, lus par la dictée (MacDictation) sans réseau.
@@ -115,7 +115,7 @@ struct ReadAloudHostedRows: View {
                             Text(m.label).font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
                             Text(m.id).font(.system(size: 11, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme))
                             Spacer()
-                            if m.id == model { Text("Selected").font(SFont.ui(12, .medium)).foregroundStyle(T3SettingsView.accent) }
+                            if m.id == model { Text("Selected").font(SFont.ui(12, .medium)).foregroundStyle(SettingsRootView.accent) }
                         }
                         .padding(.horizontal, 10).frame(height: 32).contentShape(Rectangle())
                     }
@@ -154,7 +154,7 @@ struct ReadAloudHostedRows: View {
     }
 }
 
-/// Clé de lecture à voix haute (T3 ReadAloudKeyDialog), gardée au trousseau.
+/// Clé de lecture à voix haute, gardée au trousseau.
 struct ReadAloudKeySheet: View {
     @Environment(\.colorScheme) private var scheme
     @Binding var hasKey: Bool
@@ -180,7 +180,7 @@ struct ReadAloudKeySheet: View {
                     .padding(.horizontal, 8).frame(height: 28).sField()
                     .accessibilityLabel("OpenAI API key")
                 if key.contains("://") || key.hasPrefix("op:") {
-                    Text("Enter an API key, not a URL or secret reference.").font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171))
+                    Text("Enter an API key, not a URL or secret reference.").font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
                 }
                 if active { Text("Updating the key keeps read aloud on.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)) }
             }

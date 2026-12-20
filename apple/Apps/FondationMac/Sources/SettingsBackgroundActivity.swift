@@ -4,13 +4,13 @@ import IOKit.ps
 import UniformTypeIdentifiers
 import FondationKit
 
-// Parité des pages General / Appearance / About / Archive / Labs de T3 :
+// Parité des pages General / Appearance / About / Archive / Labs :
 // activité en arrière-plan (profil + intervalles + moniteur d'alimentation de l'hôte),
 // mélange de thèmes clair/sombre, import de thème, sélecteur de police, avis open source.
 
 // ── Background activity ──
 
-/// Politique partagée de T3 (`backgroundActivity`) : un profil (balanced, performance,
+/// Politique partagée (`backgroundActivity`) : un profil (balanced, performance,
 /// battery-saver) ou « advanced » (intervalles personnalisés + politique partagée).
 /// Le moniteur interroge l'état d'alimentation de l'hôte (écran verrouillé, Low Power Mode,
 /// batterie) à l'intervalle actif ou inactif, et `allowsProbes()` dit si une sonde peut partir.
@@ -100,7 +100,7 @@ final class BackgroundActivity {
     }
 }
 
-/// Ligne « Background activity » de T3 (Maintenance) : profil, description, ↺, ⓘ et ⚙ en mode advanced.
+/// Ligne « Background activity » (Maintenance) : profil, description, ↺, ⓘ et ⚙ en mode advanced.
 struct BackgroundActivityRow: View {
     @Environment(\.colorScheme) private var scheme
     /// Projet de la barre de portée : la politique vaut pour tout l'environnement.
@@ -166,7 +166,7 @@ struct BackgroundActivityRow: View {
     }
 }
 
-/// Dialogue T3 « Background Activity » (mode advanced).
+/// Dialogue « Background Activity » (mode advanced).
 struct BackgroundActivityAdvancedSheet: View {
     @Environment(\.colorScheme) private var scheme
     let onDone: () -> Void
@@ -219,7 +219,7 @@ struct BackgroundActivityAdvancedSheet: View {
     }
 }
 
-// ── Theme mix (T3 `themeHalves`) ──
+// ── Theme mix ──
 
 /// Un thème peut servir au clair seulement, au sombre seulement ou aux deux.
 enum ThemeMix {
@@ -228,7 +228,7 @@ enum ThemeMix {
 
     static func id(dark: Bool) -> String {
         let d = UserDefaults.standard
-        let base = d.string(forKey: Pref.themeName) ?? "t3code"
+        let base = d.string(forKey: Pref.themeName) ?? AccentStore.fallbackID
         let half = d.string(forKey: dark ? darkKey : lightKey) ?? ""
         return half.isEmpty ? base : half
     }
@@ -258,7 +258,7 @@ enum ThemeMix {
     static func changedLabels() -> [String] { isMixed ? ["Theme mix"] : [] }
 }
 
-// ── Import d'un thème (T3 `ThemeImportDialog`) ──
+// ── Import d'un thème ──
 
 struct ThemeImportSheet: View {
     @Environment(\.colorScheme) private var scheme
@@ -286,7 +286,7 @@ struct ThemeImportSheet: View {
             }
             .frame(maxWidth: .infinity).padding(.vertical, 18)
             .background(RoundedRectangle(cornerRadius: 10).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4]))
-                .foregroundStyle(dropping ? T3SettingsView.accent : SettingsColors.fieldBorder(scheme)))
+                .foregroundStyle(dropping ? SettingsRootView.accent : SettingsColors.fieldBorder(scheme)))
             .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
                 guard let p = providers.first else { return false }
                 _ = p.loadObject(ofClass: URL.self) { url, _ in
@@ -304,7 +304,7 @@ struct ThemeImportSheet: View {
             if conflict {
                 Toggle("Update existing", isOn: $updateExisting).toggleStyle(.switch).controlSize(.small).font(SFont.ui(13))
             }
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171)).fixedSize(horizontal: false, vertical: true) }
+            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Spacer()
                 SButton("Cancel") { onClose() }
@@ -379,7 +379,7 @@ struct ThemeImportSheet: View {
     }
 }
 
-// ── Sélecteur de police (T3 `FontFamilyPicker`) ──
+// ── Sélecteur de police ──
 
 struct FontFamilyPicker: View {
     @Binding var family: String
@@ -449,7 +449,7 @@ struct FontFamilyPicker: View {
     }
 }
 
-// ── Avis open source (T3 `OpenSourceLicenses`) ──
+// ── Avis open source ──
 
 struct OpenSourceLicensesSheet: View {
     @Environment(\.colorScheme) private var scheme
@@ -524,7 +524,7 @@ struct OpenSourceLicensesSheet: View {
     """#
 }
 
-// ── Organisation (T3 About : « Organization » + « Get help ») ──
+// ── Organisation ──
 
 /// Chargée par la page About (`ManagedPolicyModel.shared.load`).
 struct ManagedOrganizationRow: View {

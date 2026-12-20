@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [ios-screens] T3 `features/home/HomeScreen.tsx` (useThreadListSearchMatches) et
+// [ios-screens] `features/home/HomeScreen.tsx` (useThreadListSearchMatches) et
 // `features/home/useThreadSearchHistory.ts` :
 // - la recherche de l'accueil filtre les titres ET cherche dans les messages des fils (serveur) ;
 // - états : "Searching thread messages…" / Looking for "<q>" in messages., "Search failed" /
@@ -21,7 +21,7 @@ final class MobileThreadSearchHistory {
         queries = UserDefaults.standard.stringArray(forKey: key) ?? []
     }
 
-    /// rememberSearchQuery de T3 : requête en tête, sans doublon, 10 au plus.
+    /// rememberSearchQuery : requête en tête, sans doublon, 10 au plus.
     static func remembering(_ history: [String], _ value: String) -> [String] {
         let q = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return history }
@@ -112,7 +112,7 @@ struct MobileRecentSearchesMenu: View {
                     Button("Clear search history") { history.clear(); onClear() }
                 }
             } label: {
-                Image(systemName: "clock").foregroundStyle(T3M.fg)
+                Image(systemName: "clock").foregroundStyle(MStyle.fg)
             }
             .accessibilityLabel("Recent searches")
         }

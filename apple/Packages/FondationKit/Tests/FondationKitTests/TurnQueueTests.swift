@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import FondationKit
 
-/// File d'attente iOS (T3 ThreadQueueSheet) : décodage de la route du daemon et Move up / Move down.
+/// File d'attente iOS : décodage de la route du daemon et Move up / Move down.
 struct TurnQueueTests {
     private let q = ["a", "b", "c"].map { QueuedTurnDTO(runId: $0, text: $0) }
 

@@ -63,7 +63,7 @@ struct MobileBotTeamSection: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(MSType.footnote).foregroundStyle(T3M.muted)
+        Text(text).font(MSType.footnote).foregroundStyle(MStyle.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16).padding(.vertical, 12)
     }
@@ -108,7 +108,7 @@ struct MobileBotsRoomSheet: View {
                     }
                     MSSection("Members") {
                         if store.bots.isEmpty {
-                            Text("No bot yet.").font(MSType.footnote).foregroundStyle(T3M.muted)
+                            Text("No bot yet.").font(MSType.footnote).foregroundStyle(MStyle.muted)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 16).padding(.vertical, 12)
                         }
@@ -179,7 +179,7 @@ struct MobileBotsRoomCard: View {
                 showSettings = true
             }
         }
-        .background(T3M.groupedCard)
+        .background(MStyle.groupedCard)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .sheet(isPresented: $showSettings, onDismiss: {
             guard let tid = openAfterDismiss else { return }
@@ -198,18 +198,18 @@ struct MobileBotsRoomBar: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "lock")
                 .font(.scaled(14, weight: .medium))
-                .foregroundStyle(T3M.muted)
+                .foregroundStyle(MStyle.muted)
                 .padding(.top, 1)
                 .accessibilityHidden(true)
             Text(BotRoom.readOnlyBarText)
                 .font(.scaled(14))
-                .foregroundStyle(T3M.muted)
+                .foregroundStyle(MStyle.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(T3M.groupedCard))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(T3M.borderSubtle, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(MStyle.groupedCard))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(MStyle.borderSubtle, lineWidth: 1))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Read-only. \(BotRoom.readOnlyBarText)")
     }

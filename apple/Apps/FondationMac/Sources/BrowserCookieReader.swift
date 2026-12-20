@@ -4,7 +4,7 @@ import Foundation
 import Security
 import SQLite3
 
-// Wave 4A, import de cookies d'un navigateur installé (T3 IntegrationsSettings, « Import from »).
+// Wave 4A, import de cookies d'un navigateur installé.
 // Lecture seule des fichiers du navigateur : Safari (Cookies.binarycookies, Full Disk Access),
 // Firefox (cookies.sqlite), Chromium (Cookies, valeurs déchiffrées avec la clé « Safe Storage » du trousseau).
 

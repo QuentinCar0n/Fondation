@@ -80,19 +80,19 @@ private struct MobileOutboxBubble: View {
 
     private func bubble(dashed: Bool, opacity: Double) -> some View {
         Text(message.text)
-            .font(.scaled(16)).foregroundStyle(T3M.fg)
+            .font(.scaled(16)).foregroundStyle(MStyle.fg)
             .padding(.horizontal, 14).padding(.vertical, 10)
-            .background(T3M.chipStrong, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(MStyle.chipStrong, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay {
                 if dashed {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(T3M.mutedDecor.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        .strokeBorder(MStyle.mutedDecor.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 }
             }
             .opacity(opacity)
     }
 
-    private func foot(_ text: String, color: Color = T3M.muted) -> some View {
+    private func foot(_ text: String, color: Color = MStyle.muted) -> some View {
         Text(text)
             .font(.scaled(11, weight: .medium)).foregroundStyle(color)
             .contentTransition(.opacity)
@@ -107,17 +107,17 @@ private struct MobileOutboxBubble: View {
                 if sending {
                     ProgressView().controlSize(.mini).scaleEffect(0.8).frame(width: 10, height: 10)
                 } else {
-                    Image(systemName: "clock").font(.scaled(11, weight: .medium)).foregroundStyle(T3M.muted)
+                    Image(systemName: "clock").font(.scaled(11, weight: .medium)).foregroundStyle(MStyle.muted)
                 }
                 foot(state.footnote)
                 if !sending {
                     Button(action: onEdit) {
-                        Image(systemName: "pencil").font(.scaled(13)).foregroundStyle(T3M.muted).frame(width: 30, height: 30)
+                        Image(systemName: "pencil").font(.scaled(13)).foregroundStyle(MStyle.muted).frame(width: 30, height: 30)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Edit pending message")
                     Button(action: onDelete) {
-                        Image(systemName: "xmark.circle").font(.scaled(13)).foregroundStyle(T3M.muted).frame(width: 30, height: 30)
+                        Image(systemName: "xmark.circle").font(.scaled(13)).foregroundStyle(MStyle.muted).frame(width: 30, height: 30)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Cancel pending message")
@@ -141,10 +141,10 @@ private struct MobileOutboxBubble: View {
                 HStack(alignment: .center, spacing: 8) {
                     bubble(dashed: false, opacity: 1)
                     Image(systemName: "exclamationmark.circle.fill")
-                        .font(.scaled(20)).foregroundStyle(T3M.danger)
+                        .font(.scaled(20)).foregroundStyle(MStyle.danger)
                         .symbolRenderingMode(.hierarchical)
                 }
-                foot(MessageSendState.failed.footnote, color: T3M.danger)
+                foot(MessageSendState.failed.footnote, color: MStyle.danger)
                     .padding(.trailing, 28)
             }
             .contentShape(Rectangle())

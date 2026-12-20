@@ -1,34 +1,34 @@
-// Cartes du fil propres à l'app iOS, copiées de l'app native T3 (apps/mobile) :
+// Cartes du fil propres à l'app iOS, copiées de l'app native (apps/mobile) :
 // PendingApprovalCard, PendingUserInputCard, ProposedPlanCard, ligne de commande du journal
-// (thread-work-log + thread-command-output). Le Mac garde ses cartes T3 web (SharedViews.swift).
+// (thread-work-log + thread-command-output). Le Mac garde ses cartes (SharedViews.swift).
 #if os(iOS)
 import SwiftUI
 import FondationWidgetCore
 import UIKit
 
-// MARK: - Jetons de couleur T3 mobile (generated-uniwind-default-theme-variables.json)
+// MARK: - Jetons de couleur (generated-uniwind-default-theme-variables.json)
 
-enum MT3 {
-    static func cardAlt(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x111111) : T3.hex(0xFCFCFC) }
-    static func grouped(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x1A1B1B) : T3.hex(0xF4F4F5) }
-    static func border(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x191919) : T3.hex(0xE4E4E7) }
-    static func borderSubtle(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x191919, 0.7) : T3.hex(0xE4E4E7, 0.7) }
-    static func fg(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xF5F5F5) : T3.hex(0x27272A) }
-    static func secondaryFg(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x838383) : T3.hex(0x6F6F79) }
-    static func tertiaryFg(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x818181) : T3.hex(0x6F6F79) }
-    static func primary(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x346BF1) : T3.hex(0x1B4ED8) }
-    static func primaryText(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x4B7CF3) : T3.hex(0x1B4ED8) }
-    static func secondary(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x111111) : T3.hex(0xFAFAFA) }
-    static func secondaryLabel(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xF5F5F5) : T3.hex(0x27272A) }
-    static func danger(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x301214) : T3.hex(0xFCEBEC) }
-    static func dangerFg(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xFF6467) : T3.hex(0xC10007) }
-    static func warningFg(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xFFB900) : T3.hex(0xBB4D00) }
-    static func subtleStrong(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x111111) : T3.hex(0xFAFAFA) }
+enum MThread {
+    static func cardAlt(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x111111) : FStyle.hex(0xFCFCFC) }
+    static func grouped(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x1A1B1B) : FStyle.hex(0xF4F4F5) }
+    static func border(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x191919) : FStyle.hex(0xE4E4E7) }
+    static func borderSubtle(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x191919, 0.7) : FStyle.hex(0xE4E4E7, 0.7) }
+    static func fg(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xF5F5F5) : FStyle.hex(0x27272A) }
+    static func secondaryFg(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x838383) : FStyle.hex(0x6F6F79) }
+    static func tertiaryFg(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x818181) : FStyle.hex(0x6F6F79) }
+    static func primary(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x346BF1) : FStyle.hex(0x1B4ED8) }
+    static func primaryText(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x4B7CF3) : FStyle.hex(0x1B4ED8) }
+    static func secondary(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x111111) : FStyle.hex(0xFAFAFA) }
+    static func secondaryLabel(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xF5F5F5) : FStyle.hex(0x27272A) }
+    static func danger(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x301214) : FStyle.hex(0xFCEBEC) }
+    static func dangerFg(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xFF6467) : FStyle.hex(0xC10007) }
+    static func warningFg(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xFFB900) : FStyle.hex(0xBB4D00) }
+    static func subtleStrong(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x111111) : FStyle.hex(0xFAFAFA) }
 }
 
 // MARK: - Button (components/ui/Button.tsx)
 
-struct MT3Button: View {
+struct MThreadButton: View {
     enum Tone { case primary, secondary, danger, text }
     @Environment(\.colorScheme) private var scheme
     let label: String
@@ -42,13 +42,13 @@ struct MT3Button: View {
             Text(label)
                 .font(.system(size: 16, weight: .medium))
                 .multilineTextAlignment(.center)
-                .foregroundStyle(disabled ? MT3.secondaryFg(scheme) : labelColor)
+                .foregroundStyle(disabled ? MThread.secondaryFg(scheme) : labelColor)
                 .padding(.horizontal, 24)
                 .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 44)
-                .background(disabled ? MT3.subtleStrong(scheme) : fill, in: Capsule())
+                .background(disabled ? MThread.subtleStrong(scheme) : fill, in: Capsule())
                 .contentShape(Capsule())
         }
-        .buttonStyle(MT3PressStyle())
+        .buttonStyle(MThreadPressStyle())
         .disabled(disabled)
         .opacity(disabled ? 0.5 : 1)
         .accessibilityLabel(label)
@@ -56,43 +56,43 @@ struct MT3Button: View {
 
     private var fill: Color {
         switch tone {
-        case .primary: MT3.primary(scheme)
-        case .secondary: MT3.secondary(scheme)
-        case .danger: MT3.danger(scheme)
+        case .primary: MThread.primary(scheme)
+        case .secondary: MThread.secondary(scheme)
+        case .danger: MThread.danger(scheme)
         case .text: .clear
         }
     }
     private var labelColor: Color {
         switch tone {
         case .primary: .white
-        case .secondary: MT3.secondaryLabel(scheme)
-        case .danger: MT3.dangerFg(scheme)
-        case .text: MT3.primaryText(scheme)
+        case .secondary: MThread.secondaryLabel(scheme)
+        case .danger: MThread.dangerFg(scheme)
+        case .text: MThread.primaryText(scheme)
         }
     }
 }
 
-/// `active:opacity-70` de T3.
-struct MT3PressStyle: ButtonStyle {
+/// `active:opacity-70`.
+struct MThreadPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 
-/// Carte T3 : `rounded-[20px] border border-border bg-card-alt p-4`.
-private struct MT3Card: ViewModifier {
+/// Carte : `rounded-[20px] border border-border bg-card-alt p-4`.
+private struct MThreadCard: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
         content
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(MT3.cardAlt(scheme), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(MT3.border(scheme), lineWidth: 1))
+            .background(MThread.cardAlt(scheme), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(MThread.border(scheme), lineWidth: 1))
     }
 }
 
 extension View {
-    func mt3Card() -> some View { modifier(MT3Card()) }
+    func mThreadCard() -> some View { modifier(MThreadCard()) }
 }
 
 // MARK: - PendingApprovalCard.tsx
@@ -152,13 +152,13 @@ struct MobileApprovalCard: View {
             previewTarget: item.kind.previewTarget,
             notice: live ? nil : "The provider process for this request is no longer available. Interrupt or restart the run to continue.",
             disabled: responding || !live || !canOperate || item.kind.requestId == nil,
-            footnote: canOperate ? nil : ApprovalWords.cannotRespond // [threads-B2] T3 !canOperateThread
+            footnote: canOperate ? nil : ApprovalWords.cannotRespond // [threads-B2] !canOperateThread
         ) { answer in
             guard let reqId = item.kind.requestId, !responding else { return }
             responding = true
             callbacks.onApprove(reqId, answer.scope.mode, answer.feedback)
         }
-        .modifier(MT3RespondingUnlock(responding: $responding, requestId: item.kind.requestId, store: store))
+        .modifier(MThreadRespondingUnlock(responding: $responding, requestId: item.kind.requestId, store: store))
         // E2E contract (scripts/e2e-user/CONTRACT.md): the pending card and its request id.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("fd.approval.card")
@@ -172,12 +172,12 @@ struct MobileUserInputCard: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.timelineStore) private var store
     @Environment(\.timelineCanOperateThread) private var canOperate
-    @Environment(\.questionAnswerField) private var answerField // [wave19] T3 QuestionAttachments
+    @Environment(\.questionAnswerField) private var answerField // [wave19] QuestionAttachments
     let item: TurnItem
     let callbacks: TurnItemCallbacks
     @State private var collapsed = false
     @State private var selected: String?
-    /// Choix d'une question à choix multiples (T3 `multiSelect`), dans l'ordre des options.
+    /// Choix d'une question à choix multiples, dans l'ordre des options.
     @State private var picked: Set<String> = []
     @State private var custom = ""
     @State private var responding = false
@@ -194,26 +194,26 @@ struct MobileUserInputCard: View {
 
     var body: some View {
         if !(item.kind.questions ?? []).isEmpty {
-            // Plusieurs questions d'un coup (T3 `pendingUserInput.questions`).
+            // Plusieurs questions d'un coup.
             MobileUserInputFormCard(item: item)
         } else if let ans = item.kind.answer {
             // Question déjà réglée : question puis réponse (QuestionAnswerHistory).
             VStack(alignment: .leading, spacing: 6) {
                 Text(item.kind.prompt ?? "")
                     .font(.system(size: 14))
-                    .foregroundStyle(MT3.secondaryFg(scheme))
+                    .foregroundStyle(MThread.secondaryFg(scheme))
                 Text(ans.isEmpty ? "Dismissed" : ans)
                     .font(.system(size: 16))
-                    .foregroundStyle(MT3.fg(scheme))
-                // [wave19] Fichiers joints à la réponse (T3 attachmentsByQuestionId).
+                    .foregroundStyle(MThread.fg(scheme))
+                // [wave19] Fichiers joints à la réponse.
                 ForEach(item.kind.answerAttachments ?? [], id: \.hashBlake3) { file in
                     Label(file.filename, systemImage: file.mime.hasPrefix("image/") ? "photo" : "doc")
                         .font(.system(size: 14))
-                        .foregroundStyle(MT3.secondaryFg(scheme))
+                        .foregroundStyle(MThread.secondaryFg(scheme))
                         .accessibilityLabel("Attachment \(file.filename)")
                 }
             }
-            .mt3Card()
+            .mThreadCard()
         } else if collapsed {
             HStack {
                 Spacer()
@@ -222,15 +222,15 @@ struct MobileUserInputCard: View {
                         Text("1 question").font(.system(size: 14, weight: .medium))
                         Image(systemName: "chevron.up").font(.system(size: 12, weight: .semibold))
                     }
-                    .foregroundStyle(MT3.fg(scheme))
+                    .foregroundStyle(MThread.fg(scheme))
                     .padding(.horizontal, 14)
                     .frame(minHeight: 32)
                     .background(.regularMaterial, in: Capsule())
-                    .overlay(Capsule().stroke(MT3.border(scheme), lineWidth: 1))
+                    .overlay(Capsule().stroke(MThread.border(scheme), lineWidth: 1))
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(MT3PressStyle())
+                .buttonStyle(MThreadPressStyle())
                 .accessibilityLabel("Expand user input, 1 question")
                 Spacer()
             }
@@ -249,16 +249,16 @@ struct MobileUserInputCard: View {
                     // PendingUserInputCard.tsx : indice des questions à choix multiples.
                     Text("Select all that apply")
                         .font(.system(size: 13))
-                        .foregroundStyle(MT3.secondaryFg(scheme))
+                        .foregroundStyle(MThread.secondaryFg(scheme))
                 }
                 if let opts = item.kind.options, !opts.isEmpty {
                     VStack(spacing: 0) {
                         ForEach(Array(opts.enumerated()), id: \.element) { idx, opt in
-                            if idx > 0 { Rectangle().fill(MT3.borderSubtle(scheme)).frame(height: 1) }
+                            if idx > 0 { Rectangle().fill(MThread.borderSubtle(scheme)).frame(height: 1) }
                             optionRow(opt)
                         }
                     }
-                    .background(MT3.grouped(scheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(MThread.grouped(scheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 // QuestionAttachments.tsx : champ de réponse libre (avec pièces jointes quand l'app le fournit).
@@ -270,7 +270,7 @@ struct MobileUserInputCard: View {
                         .lineLimit(1...5)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
-                        .background(MT3.grouped(scheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .background(MThread.grouped(scheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .disabled(responding)
                         .accessibilityLabel("Or type a custom answer")
                 }
@@ -280,32 +280,32 @@ struct MobileUserInputCard: View {
                 Button { withAnimation(.easeOut(duration: 0.2)) { collapsed = true } } label: {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(MT3.fg(scheme))
+                        .foregroundStyle(MThread.fg(scheme))
                         .frame(width: 44, height: 44)
-                        .background(MT3.grouped(scheme), in: Circle())
+                        .background(MThread.grouped(scheme), in: Circle())
                 }
-                .buttonStyle(MT3PressStyle())
+                .buttonStyle(MThreadPressStyle())
                 .accessibilityLabel("Collapse user input")
-                MT3Button(label: "Submit answers", tone: answer != nil ? .primary : .secondary,
+                MThreadButton(label: "Submit answers", tone: answer != nil ? .primary : .secondary,
                           disabled: responding || answer == nil || !live || !canOperate) {
                     guard let reqId = item.kind.requestId, let a = answer else { return }
                     responding = true
                     callbacks.onAnswerQuestion(reqId, a)
                 }
             }
-            MT3Button(label: "Dismiss without answering", tone: .text, disabled: responding) {
+            MThreadButton(label: "Dismiss without answering", tone: .text, disabled: responding) {
                 guard let reqId = item.kind.requestId else { return }
                 responding = true
                 callbacks.onAnswerQuestion(reqId, "")
             }
-            if !canOperate { // [threads-B2] T3 !canOperateThread
+            if !canOperate { // [threads-B2] !canOperateThread
                 Text("This connection cannot submit answers.")
                     .font(.system(size: 12))
-                    .foregroundStyle(MT3.tertiaryFg(scheme))
+                    .foregroundStyle(MThread.tertiaryFg(scheme))
             }
         }
-        .modifier(MT3RespondingUnlock(responding: $responding, requestId: item.kind.requestId, store: store))
-        .mt3Card()
+        .modifier(MThreadRespondingUnlock(responding: $responding, requestId: item.kind.requestId, store: store))
+        .mThreadCard()
         // E2E contract: pending question card.
         .accessibilityElement(children: .contain)
         .e2eMarker("fd.question.card", value: item.kind.requestId ?? "")
@@ -324,13 +324,13 @@ struct MobileUserInputCard: View {
             HStack(spacing: 12) {
                 Text(opt)
                     .font(.system(size: 16))
-                    .foregroundStyle(MT3.fg(scheme))
+                    .foregroundStyle(MThread.fg(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 ZStack {
                     if on {
                         Image(systemName: "checkmark")
                             .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(MT3.primaryText(scheme))
+                            .foregroundStyle(MThread.primaryText(scheme))
                     }
                 }
                 .frame(width: 24, height: 24)
@@ -341,10 +341,10 @@ struct MobileUserInputCard: View {
             .frame(minHeight: 56)
             .contentShape(Rectangle())
         }
-        .buttonStyle(MT3PressStyle())
+        .buttonStyle(MThreadPressStyle())
         .disabled(responding)
         .accessibilityLabel(opt)
-        // T3 : rôle "checkbox" en choix multiples, "radio" sinon ; l'état coché est annoncé.
+        // Rôle "checkbox" en choix multiples, "radio" sinon ; l'état coché est annoncé.
         .accessibilityValue(multi ? (on ? "checked" : "unchecked") : "")
         .accessibilityAddTraits(on ? [.isSelected] : [])
     }
@@ -375,14 +375,14 @@ struct MobileProposedPlanCard: View {
             HStack(spacing: 8) {
                 Text(MobilePlanText.title(markdown) ?? item.kind.title ?? "Proposed plan")
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(MT3.fg(scheme))
+                    .foregroundStyle(MThread.fg(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
-                MT3CopyButton(accessibilityLabel: "Copy plan", text: contents)
+                MThreadCopyButton(accessibilityLabel: "Copy plan", text: contents)
             }
             MarkdownView(MobilePlanText.stripTitle(markdown), fontSize: 15, onOpenFile: callbacks.onOpenFile)
             HStack {
-                MT3Button(label: saving ? "Saving..." : "Save to workspace", tone: .secondary, fullWidth: false,
+                MThreadButton(label: saving ? "Saving..." : "Save to workspace", tone: .secondary, fullWidth: false,
                           disabled: saving || store?.activeProject == nil) {
                     path = lastPath
                     prompting = true
@@ -390,7 +390,7 @@ struct MobileProposedPlanCard: View {
                 Spacer(minLength: 0)
             }
         }
-        .mt3Card()
+        .mThreadCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("fd.plan.card") // E2E contract
         .padding(.bottom, 12)
@@ -460,7 +460,7 @@ enum MobilePlanText {
 }
 
 /// CopyTextButton.tsx : 30 x 30, "Copied" pendant 1,2 s.
-struct MT3CopyButton: View {
+struct MThreadCopyButton: View {
     @Environment(\.colorScheme) private var scheme
     let accessibilityLabel: String
     let text: String
@@ -479,11 +479,11 @@ struct MT3CopyButton: View {
         } label: {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
                 .font(.system(size: 14))
-                .foregroundStyle(MT3.secondaryFg(scheme))
+                .foregroundStyle(MThread.secondaryFg(scheme))
                 .frame(width: 30, height: 30)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(MT3PressStyle())
+        .buttonStyle(MThreadPressStyle())
         .disabled(text.isEmpty)
         .accessibilityLabel(copied ? "Copied" : accessibilityLabel)
     }
@@ -515,19 +515,19 @@ struct MobileCommandRow: View {
                 HStack(spacing: 8) {
                     Image(systemName: failed ? "xmark.circle" : "terminal")
                         .font(.system(size: 12))
-                        .foregroundStyle(failed ? MT3.dangerFg(scheme).opacity(0.7) : MT3.tertiaryFg(scheme))
+                        .foregroundStyle(failed ? MThread.dangerFg(scheme).opacity(0.7) : MThread.tertiaryFg(scheme))
                         .frame(width: 18)
                     // [chat-ui] Commande en monospace, une ligne repliée ; durée discrète à droite.
                     Text(command)
                         .font(.system(size: 13, design: .monospaced))
-                        .foregroundStyle(MT3.secondaryFg(scheme))
+                        .foregroundStyle(MThread.secondaryFg(scheme))
                         .lineLimit(expanded ? nil : 1)
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let ms = item.kind.durationMs, ms >= 1000 || expanded {
                         Text(ms < 1000 ? "\(ms) ms" : String(format: "%.1fs", Double(ms) / 1000))
                             .font(.system(size: 11).monospacedDigit())
-                            .foregroundStyle(MT3.tertiaryFg(scheme))
+                            .foregroundStyle(MThread.tertiaryFg(scheme))
                     }
                 }
                 .padding(.vertical, 5)
@@ -538,7 +538,7 @@ struct MobileCommandRow: View {
             .accessibilityHint(expanded ? "Double tap to hide full details. Long press to copy."
                                         : "Double tap to show full details. Long press to copy.")
             .accessibilityAddTraits(.isButton)
-            // T3 : l'appui long copie directement la ligne (pas de menu). Moins coûteux qu'un contextMenu par ligne.
+            // L'appui long copie directement la ligne (pas de menu). Moins coûteux qu'un contextMenu par ligne.
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
                 UIPasteboard.general.string = command
                 Haptics.tap()
@@ -554,7 +554,7 @@ struct MobileCommandRow: View {
             if text.utf8.count >= Self.ringBytes - 4 {
                 Text("Earlier output not shown")
                     .font(.system(size: 10))
-                    .foregroundStyle(MT3.secondaryFg(scheme))
+                    .foregroundStyle(MThread.secondaryFg(scheme))
                     .padding(.top, 6)
             }
             // [chat-ui] Sortie dans un panneau arrondi : hauteur plafonnée (ancrée en bas), copie en haut à droite,
@@ -564,7 +564,7 @@ struct MobileCommandRow: View {
                     Text(text)
                         .font(.system(size: 11.5, design: .monospaced))
                         .lineSpacing(2)
-                        .foregroundStyle(MT3.secondaryFg(scheme))
+                        .foregroundStyle(MThread.secondaryFg(scheme))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -574,7 +574,7 @@ struct MobileCommandRow: View {
                 if failed, let code = item.kind.exitCode {
                     Text("Exit code \(code)")
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(MT3.dangerFg(scheme).opacity(0.8))
+                        .foregroundStyle(MThread.dangerFg(scheme).opacity(0.8))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10)
                         .padding(.bottom, 10)
@@ -585,18 +585,18 @@ struct MobileCommandRow: View {
             .fixedSize(horizontal: false, vertical: true)
             .background(Color.primary.opacity(scheme == .dark ? 0.06 : 0.04))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(alignment: .topTrailing) { MT3CopyButton(accessibilityLabel: "Copy output", text: text).padding(2) }
+            .overlay(alignment: .topTrailing) { MThreadCopyButton(accessibilityLabel: "Copy output", text: text).padding(2) }
             .padding(.top, 6)
         } else {
             // null = pas encore reçu ; vide = commande finie sans sortie.
             let err = item.kind.commandId.flatMap { outputError($0) }
-            // [ios-parity2] T3 « Output is no longer available. » : sortie perdue au redémarrage du daemon.
+            // [ios-parity2] « Output is no longer available. » : sortie perdue au redémarrage du daemon.
             let gone = err.flatMap { e in e.hasPrefix(FondationStoreViewModel.commandOutputGonePrefix)
                 ? Int64(e.dropFirst(FondationStoreViewModel.commandOutputGonePrefix.count)) : nil }
             Text(gone.map { item.createdAtMs < $0 ? "Output is no longer available." : "No output." }
                  ?? err.map { "Couldn't load output: \($0)" } ?? (output == nil ? "Loading output…" : "No output."))
                 .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(MT3.secondaryFg(scheme))
+                .foregroundStyle(MThread.secondaryFg(scheme))
                 .padding(.top, 6)
         }
     }
@@ -628,14 +628,14 @@ extension FondationStoreViewModel {
 
 // MARK: - Aiguillage depuis TurnItemRow
 
-/// Requête dont le processus fournisseur n'attend plus de réponse (T3 `responseCapability !== "live"`).
+/// Requête dont le processus fournisseur n'attend plus de réponse.
 struct MobileRequestGoneNotice: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         Text("The provider process for this request is no longer available. Interrupt or restart the run to continue.")
             .font(.system(size: 14))
             .lineSpacing(3)
-            .foregroundStyle(MT3.secondaryFg(scheme))
+            .foregroundStyle(MThread.secondaryFg(scheme))
     }
 }
 
@@ -668,7 +668,7 @@ enum MobileThreadCards {
 /// Gives a card its buttons back when its answer did not land: at once when the store reports the
 /// failure for this request (with the reason under the buttons), else after a while without news,
 /// so a lost reply never leaves the card greyed out and the agent stuck.
-struct MT3RespondingUnlock: ViewModifier {
+struct MThreadRespondingUnlock: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     @Binding var responding: Bool
     let requestId: String?
@@ -681,7 +681,7 @@ struct MT3RespondingUnlock: ViewModifier {
             if let failure {
                 Label(failure, systemImage: "exclamationmark.triangle")
                     .font(.system(size: 12))
-                    .foregroundStyle(MT3.dangerFg(scheme))
+                    .foregroundStyle(MThread.dangerFg(scheme))
                     .transition(.opacity)
                     .accessibilityAddTraits(.updatesFrequently)
             }

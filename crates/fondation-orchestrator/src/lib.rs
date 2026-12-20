@@ -15,6 +15,12 @@ pub use thread_runs::{
     note_thread_run, superseded_new_row,
 };
 
+/// Product of a provider instance id: `claude` for `claude-default` and `claude-work`, `replay`
+/// for `replay`. Accounts of one product share their models.
+pub fn instance_family(instance_id: &str) -> &str {
+    instance_id.split('-').next().unwrap_or(instance_id)
+}
+
 /// `QueuedSender::attribution` of a `SendTurn` that retries the last failed turn: the turn runs
 /// with the text of the user message already in the timeline and adds no new user message, so a
 /// "Retry" never duplicates the message (sent by `POST /api/threads/{id}/retry-turn`).
@@ -829,6 +835,13 @@ fn decide_inner(
                     "Portable context handoff from {from} to {new_prov} on thread '{}'",
                     thread.title
                 );
+                // The old model belongs to the old product: `replay-v1` or `gpt-6-luna` means
+                // nothing to Claude. Another account of the same product keeps it (issue #6).
+                let same_family = instance_family(&from) == instance_family(&new_prov);
+                let explicit_model = model_id
+                    .as_deref()
+                    .is_some_and(|m| m != "Default" && !m.is_empty());
+                let to_model = next_model.clone().filter(|_| same_family || explicit_model);
                 d.events.push(DomainEvent::ContextHandoffCreated {
                     thread_id: thread_id.clone(),
                     from_provider: from.clone(),
@@ -847,11 +860,14 @@ fn decide_inner(
                         to_provider: new_prov.clone(),
                         summary: summary.clone(),
                         from_model: previous_model.clone(),
-                        to_model: next_model.clone(),
+                        to_model,
                     },
                 }));
                 ordinal += 1;
                 handoff_context = Some(summary);
+                if !same_family {
+                    thread.model_id = None;
+                }
                 thread.provider_instance_id = new_prov;
                 thread.provider_session_id = None;
             }

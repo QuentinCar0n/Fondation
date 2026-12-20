@@ -49,6 +49,75 @@ pub fn retried_message(items: &[TurnItem]) -> Option<(String, Vec<AssetRef>)> {
     })
 }
 
+/// Failed attempts of one message after which Retry stops: the first send and four retries.
+pub const MAX_ATTEMPTS: usize = 5;
+
+/// Failure codes a retry cannot fix while the thread's account is missing (issue #6: "Unknown
+/// provider instance: replay" retried 18 times in a minute).
+pub const NON_RETRYABLE_CODES: &[&str] = &["provider_not_found", "account_not_found"];
+
+/// Wait before the retry that follows `failures` failed attempts: 1 s, 2 s, 4 s ... at most 30 s.
+pub fn backoff_ms(failures: usize) -> i64 {
+    let shift = failures.saturating_sub(1).min(5) as u32;
+    (1000_i64 << shift).min(30_000)
+}
+
+/// Why a retry is refused now, or `None`. `items`: the thread's timeline. `provider_available`:
+/// a turn can start on the thread's account or on the one it would fall back to.
+/// - a failure retries cannot fix (no account at all): 422, once, with what to do;
+/// - [`MAX_ATTEMPTS`] failures of the same message: 429, stop and say what to do;
+/// - sooner than [`backoff_ms`] after the last failure: 429 with the wait.
+pub fn retry_refusal(
+    items: &[TurnItem],
+    now_ms: i64,
+    provider_available: bool,
+) -> Option<(StatusCode, String)> {
+    let prompt = items
+        .iter()
+        .rev()
+        .find(|i| {
+            matches!(
+                &i.kind,
+                TurnItemKind::UserMessage {
+                    is_steer: false,
+                    ..
+                }
+            )
+        })
+        .map_or(0, |i| i.ordinal);
+    let failures: Vec<(&str, i64)> = items
+        .iter()
+        .filter(|i| i.ordinal > prompt)
+        .filter_map(|i| match &i.kind {
+            TurnItemKind::Error { code, .. } => Some((code.as_str(), i.created_at_ms)),
+            _ => None,
+        })
+        .collect();
+    let &(code, at) = failures.last()?;
+    if NON_RETRYABLE_CODES.contains(&code) && !provider_available {
+        return Some((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "This chat's account is not available. Choose another account or reconnect it.".into(),
+        ));
+    }
+    if failures.len() >= MAX_ATTEMPTS {
+        return Some((
+            StatusCode::TOO_MANY_REQUESTS,
+            format!(
+                "Stopped after {} failed attempts. Choose another account or send a new message.",
+                failures.len()
+            ),
+        ));
+    }
+    let wait = backoff_ms(failures.len()) - (now_ms - at);
+    (wait > 0).then(|| {
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            format!("Retrying too fast. Try again in {} s.", (wait + 999) / 1000),
+        )
+    })
+}
+
 /// Starts the retry of the thread's failed last turn. Errors: (status, reason).
 pub fn retry(rt: &Arc<CoreRuntime>, thread_id: &str) -> Result<String, (StatusCode, String)> {
     let state = rt
@@ -74,6 +143,12 @@ pub fn retry(rt: &Arc<CoreRuntime>, thread_id: &str) -> Result<String, (StatusCo
         StatusCode::CONFLICT,
         "There is no message to retry.".to_string(),
     ))?;
+    let provider_available = rt.providers.get(&thread.provider_instance_id).is_some()
+        || crate::thread::provider_route::fallback_instance(&rt.providers, &[]).is_some();
+    if let Some(refusal) = retry_refusal(&items, crate::sys::now_ms(), provider_available) {
+        tracing::info!(thread_id, failed_run = %failed_run, status = refusal.0.as_u16(), "turn_retry_refused");
+        return Err(refusal);
+    }
     let run_id = format!("run_{}", uuid::Uuid::now_v7().simple());
     rt.dispatch(CommandEnvelope {
         idempotency_key: retry_key(failed_run),
@@ -284,6 +359,95 @@ mod tests {
         let (status, _) = post_retry(&rt).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(user_messages(&rt), vec!["Look at my steps"]);
+    }
+
+    fn item(ordinal: u64, at: i64, kind: TurnItemKind) -> TurnItem {
+        TurnItem {
+            id: format!("itm_{ordinal}"),
+            thread_id: "t1".into(),
+            run_id: format!("r{ordinal}"),
+            ordinal,
+            created_at_ms: at,
+            updated_at_ms: at,
+            kind,
+        }
+    }
+
+    fn user(ordinal: u64) -> TurnItem {
+        item(
+            ordinal,
+            0,
+            TurnItemKind::UserMessage {
+                text: "Show the plan".into(),
+                attachments: vec![],
+                is_steer: false,
+                sender: None,
+            },
+        )
+    }
+
+    fn error(ordinal: u64, at: i64, code: &str) -> TurnItem {
+        item(
+            ordinal,
+            at,
+            TurnItemKind::Error {
+                code: code.into(),
+                message: "Unknown provider instance: replay".into(),
+                detail: None,
+                provider_instance_id: None,
+                reset_at_ms: None,
+                verification_url: None,
+            },
+        )
+    }
+
+    #[test]
+    fn retries_back_off_then_stop_after_five_attempts() {
+        assert_eq!(
+            [1, 2, 3, 4, 5, 9].map(backoff_ms),
+            [1000, 2000, 4000, 8000, 16000, 30000]
+        );
+        let mut items = vec![user(2), error(3, 10_000, "provider_error")];
+        assert_eq!(
+            retry_refusal(&items, 10_500, true).map(|r| r.0),
+            Some(StatusCode::TOO_MANY_REQUESTS),
+            "too soon after the first failure"
+        );
+        assert_eq!(retry_refusal(&items, 11_000, true), None);
+        items.push(error(4, 20_000, "provider_error"));
+        assert!(
+            retry_refusal(&items, 21_000, true).is_some(),
+            "2 s after the 2nd"
+        );
+        assert_eq!(retry_refusal(&items, 22_000, true), None);
+        for (o, at) in [(5, 30_000), (6, 40_000), (7, 50_000)] {
+            items.push(error(o, at, "provider_error"));
+        }
+        let (status, why) = retry_refusal(&items, 999_999, true).unwrap();
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert!(why.starts_with("Stopped after 5 failed attempts"), "{why}");
+        // A new message starts a new count.
+        items.push(user(8));
+        items.push(error(9, 60_000, "provider_error"));
+        assert_eq!(retry_refusal(&items, 999_999, true), None);
+    }
+
+    #[test]
+    fn a_missing_account_fails_once_with_what_to_do() {
+        let items = vec![user(2), error(3, 0, "provider_not_found")];
+        let (status, why) = retry_refusal(&items, 999_999, false).unwrap();
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(
+            why.contains("Choose another account or reconnect it"),
+            "{why}"
+        );
+        // With an account to fall back to, the retry runs there (provider_route).
+        assert_eq!(retry_refusal(&items, 999_999, true), None);
+    }
+
+    #[test]
+    fn nothing_failed_since_the_message_means_no_refusal() {
+        assert_eq!(retry_refusal(&[user(2)], 0, false), None);
     }
 
     #[tokio::test]

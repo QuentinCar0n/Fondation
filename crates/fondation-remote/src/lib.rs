@@ -129,6 +129,7 @@ mod wire_frames;
 pub(crate) mod widgets;
 // Health: daily Apple Health summaries synced from the phone, `fondation-health` MCP tools.
 pub(crate) mod health;
+pub mod provider_route;
 pub(crate) mod workflows_labs;
 pub(crate) mod workspace_folder;
 pub(crate) mod worktree_layout;

@@ -16,7 +16,7 @@ use fondation_store::ForkCopy;
 use crate::core::CoreRuntime;
 use crate::server::managed_policy;
 use crate::sys::now_ms;
-use crate::thread::{branch, item_ordinal};
+use crate::thread::{branch, item_ordinal, provider_route};
 
 /// Notes the executor takes from a command before it is decided and gets back once its
 /// effects may run (for example the title to generate after a first message).
@@ -189,6 +189,20 @@ impl CoreRuntime {
             let mut command = envelope.command;
             item_ordinal::normalize(&self.store, &state, &mut command);
             branch::fill_initial_branch(&state, &mut command);
+            // Issue #6: a turn for a provider instance that is not registered (a removed account,
+            // a test agent) runs on one that is, with a handoff line, instead of failing forever.
+            if matches!(command, OrchestrationCommand::SendTurn { .. }) {
+                let default = self
+                    .store
+                    .get_settings()
+                    .map(|s| s.default_provider_instance_id)
+                    .unwrap_or_default();
+                if let Some(r) =
+                    provider_route::reroute_unknown(&self.providers, &default, &state, &mut command)
+                {
+                    tracing::warn!(thread_id = %r.thread_id, from = %r.from, to = %r.to, "provider_instance_unknown_rerouted");
+                }
+            }
             // B7: a run the thread is no longer on (Stop then the next turn, "Edit from here")
             // adds no row; it may only close a row it already has. One indexed lookup, only for
             // such a run's rows.

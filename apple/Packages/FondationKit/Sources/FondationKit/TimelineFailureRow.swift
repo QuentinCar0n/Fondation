@@ -222,10 +222,12 @@ public struct TimelineFailureRow: View {
         return human.cause
     }
 
-    /// Switching account or model helps for these causes (sign-in, limits, unknown model).
+    /// Switching account or model helps for these causes (sign-in, limits, unknown model, an
+    /// account that no longer exists).
     static func suggestsSwitch(code: String) -> Bool {
         ["auth", "provider_auth", "usage_limit", "rate_limit", "overloaded", "model_not_found", "unauthorized",
-         "forbidden", "quota", "subscription_sharing_usage_limit_exceeded"].contains(code)
+         "forbidden", "quota", "subscription_sharing_usage_limit_exceeded", "provider_not_found",
+         "account_not_found"].contains(code)
     }
 
     /// Muted amber: a failure is worth a look, not an alarm.

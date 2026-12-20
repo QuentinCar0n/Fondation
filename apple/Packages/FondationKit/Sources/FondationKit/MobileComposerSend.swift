@@ -26,7 +26,7 @@ public enum MobileComposerSend {
     public static func draftProvider(projectDefault: String?, providers: [ProviderInstanceStatus]) -> String {
         let live = providers.filter(\.available)
         if let p = projectDefault, live.contains(where: { $0.instanceId == p }) { return p }
-        return live.first?.instanceId ?? projectDefault ?? providers.first?.instanceId ?? "replay"
+        return live.first?.instanceId ?? projectDefault ?? providers.first?.instanceId ?? "claude-default"
     }
 
     /// - Parameters:

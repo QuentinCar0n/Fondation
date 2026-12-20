@@ -54,4 +54,28 @@ struct ComposerSendTargetTests {
         #expect(ComposerSendTarget.displayModel(picked: "claude-opus-5-5", pickedExplicitly: false, threadProvider: nil,
                                                 threadModel: nil, providers: p) == "claude-opus-5-5")
     }
+
+    /// Issue #6: a thread left on `replay` by a test daemon, on a daemon without it. The send
+    /// follows the picker (or the default provider), never the missing instance.
+    @Test func threadOnAMissingInstanceSendsWhatThePickerShows() throws {
+        let claudeOnly = try providers(both).filter { $0.instanceId == "claude-default" }
+        #expect(ComposerSendTarget.resolve(threadProvider: "replay", pickedModel: "claude-sonnet-4-6", pickedExplicitly: false,
+                                           providers: claudeOnly, draftProvider: "claude-default")
+                == .init(provider: "claude-default", model: "claude-sonnet-4-6"))
+        #expect(ComposerSendTarget.resolve(threadProvider: "replay", pickedModel: nil, pickedExplicitly: false,
+                                           providers: claudeOnly, draftProvider: "claude-default")
+                == .init(provider: "claude-default", model: nil))
+        // A model nobody serves is not sent to the fallback.
+        #expect(ComposerSendTarget.resolve(threadProvider: "replay", pickedModel: "replay-v1", pickedExplicitly: false,
+                                           providers: claudeOnly, draftProvider: "claude-default")
+                == .init(provider: "claude-default", model: nil))
+        #expect(ComposerSendTarget.displayModel(picked: "claude-sonnet-4-6", pickedExplicitly: false, threadProvider: "replay",
+                                                threadModel: "replay-v1", providers: claudeOnly) == "claude-sonnet-4-6")
+        // Providers not loaded yet: keep the thread's own.
+        #expect(ComposerSendTarget.resolve(threadProvider: "replay", pickedModel: nil, pickedExplicitly: false,
+                                           providers: [], draftProvider: "claude-default") == .init(provider: "replay", model: nil))
+        let plan = MobileComposerSend.plan(threadId: "t1", threadProvider: "replay", preferredModel: "",
+                                           pickedFor: nil, projectDefaultProvider: nil, providers: claudeOnly)
+        #expect(plan.provider == "claude-default")
+    }
 }

@@ -163,6 +163,8 @@ struct BotEmojiBadge: View {
             .frame(width: diameter, height: diameter)
             .background(Circle().fill(Self.background))
             .overlay(Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1.5))
+            // Decoration: the bot's name says who it is (the audit read the glyph as clipped text).
+            .accessibilityHidden(true)
     }
 }
 

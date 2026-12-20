@@ -64,3 +64,8 @@ steps:
   - sleep: 2000
   - ios: { screenshot: "BOT1-list-ax5" }
   - simulator: { content_size: "large" }
+teardown:
+  # Leave no bot behind: a retry starts from the empty page again (it timed out on "Create a bot"
+  # with the first try's three bots still there), and later scenarios see no bot either.
+  - daemon: { delete_bot: ["${scout.json.id}", "${ops.json.id}", "${atlas.json.id}"] }
+  - simulator: { appearance: "dark", content_size: "large" }

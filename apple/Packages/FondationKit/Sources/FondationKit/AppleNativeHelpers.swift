@@ -32,7 +32,7 @@ public final class VoiceController {
     public var speed: Double = 1
     /// Incrémenté par "Jump to current" : la timeline défile jusqu'au message lu.
     public var jumpRequest = 0
-    /// "Preparing to read" : entre speak et le premier mot prononcé.
+    /// "Preparing to read" : entre speak() et le premier mot prononcé.
     public var preparing = false
     /// Vrai quand le message lu est hors de l'écran ("Jump to current" remplace l'état).
     public var awayFromCurrent = false

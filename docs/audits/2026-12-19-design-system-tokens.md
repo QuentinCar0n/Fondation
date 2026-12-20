@@ -57,7 +57,7 @@ Method: source reading, a literal scanner over every `.swift` file (Tests and To
 | Grouped card | palette `groupedCard`, `MStyle.groupedCard` 1A1B1B/F2F2F3, `MThread.grouped` 1A1B1B/F4F4F5 |
 | Field | `FStyle.composerBg` = `FStyle.newComposerBg` (identical bodies), `FStyle.fieldBg`, `SettingsColors.field` 262626/F2F2F2 |
 | Hairline / border | `FStyle.border`, `divider`, `hairline`, `panelDivider`, `cardDivider`, `cardBorder`, `composerBorder`, `newComposerBorder`, `fieldBorder`; `MStyle.border`, `borderSubtle` (both read palette `divider`); `MThread.border/borderSubtle`; `FondationPalette.hairline/strongBorder`; `SettingsColors.hairline/rowDivider/divider/headerDivider/cardBorder/navBorder/panelBorder/fieldBorder/fieldBorderTop`; `AU.hairline/controlBorder`; `ComposerDrawerStyle.outline`; `FGroupBackground` stroke `primary@0.07` |
-| Accent | `FStyle.accent`, `MStyle.primary`, `SettingsColors.switchOn` (fixed blue on the default theme), `OnbColor.accent` (356AF4 on the default theme), `MThread.primary/primaryText`, `AU.blue`, `FTone.accent` (`.accentColor`), `ThemePalette.t3*.accent` 346BF1 |
+| Accent | `FStyle.accent`, `MStyle.primary`, `SettingsColors.switchOn` (fixed blue on the default theme), `OnbColor.accent` (356AF4 on the default theme), `MThread.primary/primaryText`, `AU.blue`, `FTone.accent` (`.accentColor`), `ThemePalette.fondation*.accent` 346BF1 |
 | Accent soft | `FStyle.accentSoft` and `MStyle.primarySoft`: same formula copied |
 | On accent | `FStyle.onAccent`, `MStyle.onPrimary`, `OnbColor.onAccent`, `SettingsColors.switchThumbOn` |
 | Danger | `FStyle.removed` E5646B, `FStyle.stop` D9453F, `MStyle.danger` FF6467/E7000B, `FondationPalette.diffRed` E55A5E, `FTone.danger` `.red`, `FStatus` `.red` |

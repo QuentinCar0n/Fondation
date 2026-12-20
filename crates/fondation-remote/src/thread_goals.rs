@@ -541,7 +541,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_goal_commands_like_t3() {
+    fn parses_goal_commands() {
         assert_eq!(parse_goal_command("/goal", 0), Some(GoalCommand::Show));
         assert_eq!(
             parse_goal_command("  /goal edit ", 0),
@@ -573,7 +573,7 @@ mod tests {
     }
 
     #[test]
-    fn presents_titles_and_usage_like_t3() {
+    fn presents_titles_and_usage() {
         let mut g = ThreadGoal {
             objective: "x".into(),
             status: GoalStatus::Active,

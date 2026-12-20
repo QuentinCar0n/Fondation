@@ -830,7 +830,7 @@ mod tests {
     }
 
     #[test]
-    fn interval_tasks_need_one_minute_like_t3() {
+    fn interval_tasks_need_one_minute() {
         assert_eq!(
             interval_error("interval", None, 0),
             Some("Intervals must be at least 1 minute.")

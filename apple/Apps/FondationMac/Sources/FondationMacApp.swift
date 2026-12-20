@@ -389,6 +389,8 @@ struct FondationMacRootView: View {
     @State private var floatingComposerInset: CGFloat = 0
     /// SwiftUI timeline: the reader is at the end, so a growing reply keeps the view there (TimelineFollow).
     @State private var timelineFollowsEnd = true
+    /// The reader is scrolling the timeline: only then does a move up stop following the end.
+    @State private var timelineUserScrolling = false
     @State private var minimapState = TimelineMinimapState()
     /// Jumps into the AppKit timeline and its "Scroll to end" state (TimelineAppKit.swift).
     @State private var timelineController = MacTimelineController()
@@ -2418,7 +2420,8 @@ struct FondationMacRootView: View {
         .id(ChatPerfFlags.legacy ? nil : shownPage?.thread.id)
         .onScrollGeometryChange(for: TimelineFollow.Geometry.self) { TimelineFollow.geometry($0) } action: { old, new in
             guard !ChatPerfFlags.legacy else { return }
-            let step = TimelineFollow.next(following: timelineFollowsEnd, old: old, new: new)
+            let step = TimelineFollow.next(following: timelineFollowsEnd, old: old, new: new,
+                                           userScrolling: timelineUserScrolling)
             if timelineFollowsEnd != step.follow {
                 timelineFollowsEnd = step.follow
                 if !step.follow, let id = shownPage?.thread.id {
@@ -2427,6 +2430,7 @@ struct FondationMacRootView: View {
             }
             if step.repin { proxy.scrollTo("bottom", anchor: .bottom) }
         }
+        .onScrollPhaseChange { _, phase in timelineUserScrolling = TimelineFollow.isUserScrolling(phase) }
         .onChange(of: shownPage?.thread.id) { _, _ in timelineFollowsEnd = true }
         // A message sent from here: back to the end and follow the reply.
         .onChange(of: store.lastLocalSend) { _, send in

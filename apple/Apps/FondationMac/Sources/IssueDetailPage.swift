@@ -346,7 +346,7 @@ struct IssueDetailPage: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// `is` : « NOT_PLANNED » devient « Not planned ».
+    /// État lisible : « NOT_PLANNED » devient « Not planned ».
     static func closedText(_ reason: String?) -> String {
         guard let r = reason?.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
             .trimmingCharacters(in: .whitespaces).lowercased(), !r.isEmpty else { return "closed this" }

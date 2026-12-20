@@ -840,7 +840,7 @@ mod tests {
     }
 
     #[test]
-    fn prompt_follows_t3() {
+    fn prompt_is_stable() {
         let p = input("");
         assert!(p.starts_with("You prepare a guided tour of change request #42 for a maintainer deciding whether it should land."));
         assert!(p.contains("It is measured against `main` at commit abc123; only the range abc123...HEAD belongs to it."));

@@ -1844,7 +1844,7 @@ mod tests {
     }
 
     #[test]
-    fn stale_ref_message_matches_t3() {
+    fn stale_ref_message_is_stable() {
         assert!(locator_error("stale:e3").starts_with("This element ref is stale."));
     }
 }

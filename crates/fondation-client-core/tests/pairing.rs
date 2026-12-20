@@ -104,6 +104,11 @@ async fn pair_then_read() {
     assert!(c.shell().is_some());
 }
 
+/// Events reach the observer on a thread of its own: give them a moment.
+async fn settle() {
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+}
+
 fn revoked_count(events: &Events) -> usize {
     events
         .0
@@ -140,6 +145,7 @@ async fn second_revoke_after_repair_emits_again() {
         revoke(&base, &token, &client_id).await;
         let err = c.refresh_shell().await.unwrap_err();
         assert!(matches!(err, ClientError::Revoked), "{err:?}");
+        settle().await;
         assert_eq!(revoked_count(&events), round);
     }
 }
@@ -244,6 +250,7 @@ async fn revoked_clears_token() {
     }
     assert!(store.keys_with_prefix("client_token:").is_empty());
     assert_eq!(c.connection_state(), ConnectionState::Revoked);
+    settle().await;
     let n = events
         .0
         .lock()
@@ -295,4 +302,23 @@ async fn denied_clears_pending() {
     let err = c.resume_pairing(request_id).await.unwrap_err();
     assert!(matches!(err, ClientError::Network { .. }), "{err:?}");
     assert!(store.keys_with_prefix("client_token:").is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn network_error_keeps_pending() {
+    let mut d = support::TestDaemon::start().await;
+    set_approval(d.runtime(), fondation_protocol::DeviceApproval::Always);
+    let base = d.url();
+    let uri = mint_link(&base, &d.api_token).await;
+    let data = tempfile::tempdir().unwrap();
+    let (c, _store, _) = client(data.path());
+    let PairOutcome::PendingApproval { request_id, .. } = c.pair(uri).await.unwrap() else {
+        panic!("not pending")
+    };
+    d.stop().await;
+    for _ in 0..2 {
+        let err = c.resume_pairing(request_id.clone()).await.unwrap_err();
+        let ClientError::Network { detail } = err else { panic!("{err:?}") };
+        assert!(!detail.contains("no pending pairing"), "pending was dropped: {detail}");
+    }
 }

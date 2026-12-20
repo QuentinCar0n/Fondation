@@ -4,6 +4,7 @@ use crate::error::ClientError;
 use crate::ffi_types::ShellView;
 use crate::transport::{Credential, HttpTransport};
 use crate::pairing::{CURRENT_ENDPOINT_KEY, CURRENT_ENV_KEY, token_key};
+use crate::observer_queue::ObserverQueue;
 use crate::platform::{ClientObserver, Logger, Platform, SecureStore};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -26,12 +27,14 @@ pub enum ClientEvent {
 
 #[derive(uniffi::Object)]
 pub struct FondationClient {
-    #[allow(dead_code)]
-    runtime: Option<tokio::runtime::Runtime>,
+    pub(crate) runtime: Option<tokio::runtime::Runtime>,
     #[allow(dead_code)]
     data_dir: String,
     pub(crate) platform: Platform,
     pub(crate) state: Mutex<ConnectionState>,
+    pub(crate) me: std::sync::Weak<FondationClient>,
+    pub(crate) events: Arc<ObserverQueue>,
+    pub(crate) stream_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     pub(crate) transport: Mutex<Option<Arc<HttpTransport>>>,
     shell: Mutex<Option<ShellView>>,
     pub(crate) pending_pairing: Mutex<Option<crate::pairing::PendingPairing>>,
@@ -59,9 +62,12 @@ impl FondationClient {
             })?;
         crate::logging::register(&logger);
         tracing::info!("client created");
-        Ok(Arc::new(Self {
+        Ok(Arc::new_cyclic(|me| Self {
+            me: me.clone(),
             runtime: Some(runtime),
             data_dir,
+            events: ObserverQueue::spawn(Arc::clone(&observer)),
+            stream_task: Mutex::new(None),
             platform: Platform {
                 secure_store,
                 observer,
@@ -94,7 +100,15 @@ impl FondationClient {
         // A new attachment starts over: `Revoked` must not stick, or a later revoke goes unannounced.
         *lock(&self.state) = ConnectionState::Connecting;
         tracing::info!("attached to daemon");
-        self.refresh_shell().await
+        let result = self.refresh_shell().await;
+        if let Err(e) = &result {
+            // Never stay at `Connecting` without a loop to move on: `start()` takes it from here.
+            // A revoked token keeps its `Revoked` state.
+            if !matches!(e, ClientError::Revoked) {
+                *lock(&self.state) = ConnectionState::Offline;
+            }
+        }
+        result
     }
 
     /// GET `/api/shell` and keeps the result for `shell()`.
@@ -170,15 +184,37 @@ impl FondationClient {
             store.remove(token_key(&env));
         }
         tracing::warn!("device revoked");
-        self.platform.observer.on_event(ClientEvent::ConnectionStateChanged {
+        self.emit(ClientEvent::ConnectionStateChanged {
             state: ConnectionState::Revoked,
         });
+    }
+
+    /// Hands an event to the observer queue (delivered on a thread of its own).
+    pub(crate) fn emit(&self, event: ClientEvent) {
+        self.events.push(event);
+    }
+
+    /// Moves to `next` and announces it, unless the state is final (`Revoked`, `Incompatible`)
+    /// or already `next`. Returns whether it changed.
+    pub(crate) fn set_state_live(&self, next: ConnectionState) -> bool {
+        {
+            let mut state = lock(&self.state);
+            if *state == next
+                || matches!(*state, ConnectionState::Revoked | ConnectionState::Incompatible)
+            {
+                return false;
+            }
+            *state = next;
+        }
+        self.emit(ClientEvent::ConnectionStateChanged { state: next });
+        true
     }
 }
 
 impl Drop for FondationClient {
     fn drop(&mut self) {
         // Dropping a Runtime from inside a runtime worker panics; shut it down without blocking.
+        self.events.close();
         if let Some(rt) = self.runtime.take() {
             rt.shutdown_background();
         }

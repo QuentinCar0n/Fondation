@@ -93,15 +93,16 @@ enum PadEntry: Equatable {
         }
     }
 
-    /// Onglets affichés, dans l'ordre de `PadTab.allCases` ; Bots et Réglages restent toujours visibles.
-    /// Pull requests and Issues share one tab with a toggle (MobilePullRequestsTab): it shows while
-    /// either list is on, and `.issues` is never a tab of its own.
+    /// Tabs shown, in `PadTab.allCases` order (navigation flow 2026-12-19): Chats, PR / Issues, Usage, and
+    /// Settings, always shown. Pull requests and Issues share one tab with a toggle (MobilePullRequestsTab):
+    /// it shows while either list is on, and `.issues` is never a tab of its own. Bots is no longer a tab:
+    /// it is a page of Chats (the sidebar's Bots section, the More menu on iPhone).
     func visibleTabs(hiddenTabsRaw: String) -> [PadTab] {
         let enabled = Set(MobileScreensNavigationSections.enabled(hiddenTabsRaw))
         let named: [PadTab: String] = [.chats: "Chats", .usage: "Usage"]
         return PadTab.allCases.filter { tab in
             switch tab {
-            case .issues: false
+            case .issues, .bots: false
             case .pullRequests: enabled.contains("PRs") || enabled.contains("Issues")
             default: named[tab].map(enabled.contains) ?? true
             }
@@ -111,6 +112,7 @@ enum PadEntry: Equatable {
     /// Choisit un onglet ; un onglet masqué donne Chats (la sélection ne vise jamais un onglet absent).
     /// `.issues` opens the shared tab on its Issues list.
     func setTab(_ tab: PadTab, hiddenTabsRaw: String) {
+        if tab == .bots { route(.screen(.bots())); return }
         var tab = tab
         if tab == .issues {
             UserDefaults.standard.set("issues", forKey: MobilePullRequestsTab.reviewSectionKey)

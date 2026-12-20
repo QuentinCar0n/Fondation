@@ -20,14 +20,68 @@ public final class HealthModel {
     /// The phone's collector, set by the iOS app: connects Apple Health and syncs now.
     public var phoneSync: (@MainActor () async -> Void)?
     public var syncing = false
+    /// The Mac did not answer (or none is paired): the page shows the last known state with a
+    /// quiet "Updated" note, never a full-page error (owner review 2026-12-20).
+    public var macUnreachable = false
+    /// When `snapshot` was last confirmed, by the Mac or by Apple Health on this iPhone.
+    public var updatedAtMs: Int64?
     @ObservationIgnored private var baseURL: URL?
+    /// The cached copy of the last snapshot (the iOS app passes a file; nil keeps nothing).
+    @ObservationIgnored public var cacheURL: URL?
 
-    public init(demo: Bool = HealthModel.demoRequested) {
+    public init(demo: Bool = HealthModel.demoRequested, cacheURL: URL? = nil) {
         self.demo = demo
+        self.cacheURL = cacheURL
         if demo {
             snapshot = HealthSampleData.snapshot()
             loaded = true
+        } else {
+            restoreCache()
         }
+    }
+
+    private struct Cached: Codable {
+        var snapshot: HealthSnapshot
+        var updatedAtMs: Int64
+    }
+
+    /// Sets the cache file once and restores it (the iOS app, before the page first renders).
+    public func configureCache(_ url: URL) {
+        guard cacheURL == nil, !demo else { return }
+        cacheURL = url
+        if !loaded { restoreCache() }
+    }
+
+    /// Restores the last snapshot from `cacheURL`: the page renders at once, Mac or not.
+    public func restoreCache() {
+        guard let cacheURL, let data = try? Data(contentsOf: cacheURL),
+              let c = try? JSONDecoder().decode(Cached.self, from: data) else { return }
+        snapshot = c.snapshot
+        updatedAtMs = c.updatedAtMs
+        loaded = true
+    }
+
+    private func saveCache() {
+        guard let cacheURL, !demo else { return }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        updatedAtMs = now
+        if let data = try? JSONEncoder().encode(Cached(snapshot: snapshot, updatedAtMs: now)) {
+            try? FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: cacheURL, options: [.atomic, .completeFileProtection])
+        }
+    }
+
+    /// Daily summaries read on this iPhone: they show at once, before (or without) the Mac.
+    public func applyLocal(_ days: [HealthMetric: [HealthDaySummary]]) {
+        for (m, list) in days {
+            if let i = snapshot.categories.firstIndex(where: { $0.id == m.rawValue }) {
+                snapshot.categories[i].days = list
+            } else {
+                snapshot.categories.append(HealthCategoryState(id: m.rawValue, allowed: false, days: list))
+            }
+        }
+        loaded = true
+        saveCache()
     }
 
     public var client: HealthClient? { baseURL.map(HealthClient.init(baseURL:)) }
@@ -36,7 +90,12 @@ public final class HealthModel {
     public func load(_ base: URL?) async {
         guard !demo else { return }
         if let base { baseURL = base }
-        guard let client else { return }
+        guard let client else {
+            // No Mac: what this iPhone knows (the cache, or the opt-in) instead of a spinner.
+            macUnreachable = true
+            loaded = true
+            return
+        }
         loading = !loaded
         defer { loading = false }
         do {
@@ -44,18 +103,27 @@ public final class HealthModel {
             if s != snapshot { snapshot = s }
             loaded = true
             error = nil
+            macUnreachable = false
+            saveCache()
         } catch {
-            self.error = error.localizedDescription
+            // The Mac is away: keep the last state, say when it was updated.
+            macUnreachable = true
+            loaded = true
+            self.error = nil
         }
     }
 
     private func apply(_ op: @escaping (HealthClient) async throws -> HealthSnapshot) async {
-        guard let client else { return }
+        guard let client else { macUnreachable = true; saveCache(); return }
         do {
             snapshot = try await op(client)
             error = nil
+            macUnreachable = false
+            saveCache()
         } catch {
-            self.error = error.localizedDescription
+            // Kept on this iPhone; the Mac gets it with the next sync.
+            macUnreachable = true
+            saveCache()
         }
     }
 
@@ -68,6 +136,15 @@ public final class HealthModel {
                 snapshot.categories[i].allowed = HealthMetric(rawValue: snapshot.categories[i].id).map(allowed.contains) ?? false
             }
             return
+        }
+        // On here first: the page works on this iPhone alone, the Mac learns it when it answers.
+        snapshot.enabled = true
+        for m in HealthMetric.allCases {
+            if let i = snapshot.categories.firstIndex(where: { $0.id == m.rawValue }) {
+                snapshot.categories[i].allowed = allowed.contains(m)
+            } else {
+                snapshot.categories.append(HealthCategoryState(id: m.rawValue, allowed: allowed.contains(m), days: []))
+            }
         }
         await apply { try await $0.setEnabled(true, access: access) }
         await syncNow()

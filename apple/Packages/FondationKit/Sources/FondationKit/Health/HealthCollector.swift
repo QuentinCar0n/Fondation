@@ -197,15 +197,27 @@ extension HealthModel {
     /// summaries of the last 13 months (the first time) or the last 14 days to the Mac.
     public func attachPhoneCollector(device: String) {
         phoneSync = { [weak self] in
-            guard let self, let client = self.client, HealthCollector.isAvailable else {
-                self?.error = HealthCollector.isAvailable ? nil : "Apple Health is not available in this build of Fondation."
+            guard let self else { return }
+            guard HealthCollector.isAvailable else {
+                self.error = "Apple Health is not available in this build of Fondation."
                 return
             }
             do {
                 try await HealthCollector.shared.requestAccess()
                 let firstSync = self.snapshot.lastSyncMs == 0
                 let days = await HealthCollector.shared.collect(days: firstSync ? 400 : 14)
-                try await client.sync(device: device, days: days)
+                // The page shows this iPhone's own data at once, Mac or not (owner review 2026-12-20).
+                if firstSync || self.macUnreachable || self.client == nil {
+                    self.applyLocal(firstSync ? days : await HealthCollector.shared.collect(days: 400))
+                }
+                guard let client = self.client else { self.macUnreachable = true; return }
+                do {
+                    try await client.sync(device: device, days: days)
+                    self.macUnreachable = false
+                } catch {
+                    // The Mac is away: the summaries wait on this iPhone for the next sync.
+                    self.macUnreachable = true
+                }
                 self.error = nil
             } catch {
                 self.error = error.localizedDescription

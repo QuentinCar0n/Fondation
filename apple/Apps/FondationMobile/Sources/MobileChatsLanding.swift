@@ -65,22 +65,37 @@ struct MobileLandingAccountButton: View {
             taps += 1
             action()
         } label: {
+            // The wordmark keeps its full width: on a narrow bar (iPhone Duo layout) it was squeezed
+            // to a clipped "Fondation" (accessibility audit, E2E G3).
             HStack(spacing: 10) {
                 MobileAccountPicture(size: 34)
-                Text(MobileBrandTitle.product)
-                    .font(.scaled(22, weight: .semibold))
-                    .kerning(-0.6)
-                    .foregroundStyle(MStyle.fg)
-                    .lineLimit(1)
-                    .fixedSize()
+                if !typeSize.isAccessibilitySize {
+                    Text(MobileBrandTitle.product)
+                        .font(.scaled(22, weight: .semibold))
+                        .kerning(-0.6)
+                        .foregroundStyle(MStyle.fg)
+                        .fixedSize()
+                }
+                chatsLabel.fixedSize()
             }
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(MobileBrandTitle.product), chats")
+        .accessibilityLabel("Chats")
         .accessibilityHint("Opens your chats, projects, bots and settings.")
         .accessibilityIdentifier("fd.chats.avatar")
         .haptic(.tap, trigger: taps)
+    }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var chatsLabel: some View {
+        HStack(spacing: 4) {
+            Text("Chats").font(.scaled(16, weight: .medium))
+            Image(systemName: "chevron.forward").font(.scaled(12, weight: .semibold))
+        }
+        .foregroundStyle(MStyle.fg.opacity(0.75))
     }
 }
 
@@ -148,14 +163,24 @@ struct MobileHomeRecentRow: View {
     private var needsYou: Bool { thread.runState.isAwaitingInput || thread.pendingApprovals > 0 }
     private var working: Bool { thread.runState.isWorking }
 
+    /// The title's first line, trimmed: a title that still holds the prompt's later lines would
+    /// otherwise draw a cut second line.
+    private var title: String {
+        let first = thread.title.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        let t = first.trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? "New chat" : t
+    }
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 14) {
                 glyph.frame(width: 18)
-                Text(thread.title.isEmpty ? "New chat" : thread.title)
+                // Two lines at most: a long title wraps once instead of reading as clipped text
+                // (accessibility audit, E2E G3).
+                Text(title)
                     .font(.scaled(17))
                     .foregroundStyle(MStyle.fg)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .truncationMode(.tail)
                     // Never squeezed by the greeting above: the audit read a compressed row as clipped text.
                     .fixedSize(horizontal: false, vertical: true)
@@ -168,7 +193,7 @@ struct MobileHomeRecentRow: View {
             .mobileZoomSource(.thread(thread.id), cornerRadius: 12)
         }
         .buttonStyle(MobileRowPressStyle())
-        .accessibilityLabel(thread.title.isEmpty ? "New chat" : thread.title)
+        .accessibilityLabel(title)
         .accessibilityValue(needsYou ? "Needs you" : (working ? "Working" : ""))
         .accessibilityHint("Opens the chat")
         .accessibilityIdentifier("fd.home.recent.\(thread.id)")
@@ -190,7 +215,7 @@ struct MobileHomeRecentRow: View {
 // MARK: - Full list page
 
 /// Header of the full list page: Settings and Notifications on the left, the account name in the
-/// middle, a round arrow on the right that returns to the new chat.
+/// middle, the same New chat button as in a thread on the right.
 struct MobileChatsPageToolbar: ToolbarContent {
     let onSettings: () -> Void
     let onClose: () -> Void
@@ -216,7 +241,7 @@ struct MobileChatsPageToolbar: ToolbarContent {
                 .accessibilityAddTraits(.isHeader)
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button(action: onClose) { MobileRoundGlyph(symbol: "arrow.right") }
+            Button(action: onClose) { MobileRoundGlyph.compose() }
                 .buttonStyle(.plain)
                 .accessibilityLabel("New chat")
                 .accessibilityHint("Returns to the new chat screen.")

@@ -5,34 +5,50 @@
 use super::noise::MAX_PLAINTEXT;
 use crate::error::ClientError;
 
-/// Kind codes (daemon: `FRAME_*`; `FRAME_CONTROL` is 4 on the Apple side).
+/// Kind codes (daemon: `FRAME_*`; `FRAME_CONTROL` is 4 on the Apple side). A code this client
+/// does not know decodes as `Unknown`: the mux layer ignores such frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FrameKind {
-    Open = 1,
-    Data = 2,
-    Close = 3,
-    Control = 4,
-    Ack = 5,
+    Open,
+    Data,
+    Close,
+    Control,
+    Ack,
+    Unknown(u8),
 }
 
 impl FrameKind {
-    fn from_byte(b: u8) -> Option<Self> {
-        Some(match b {
+    fn from_byte(b: u8) -> Self {
+        match b {
             1 => Self::Open,
             2 => Self::Data,
             3 => Self::Close,
             4 => Self::Control,
             5 => Self::Ack,
-            _ => return None,
-        })
+            other => Self::Unknown(other),
+        }
+    }
+
+    fn code(self) -> u8 {
+        match self {
+            Self::Open => 1,
+            Self::Data => 2,
+            Self::Close => 3,
+            Self::Control => 4,
+            Self::Ack => 5,
+            Self::Unknown(b) => b,
+        }
     }
 }
 
 const HEADER: usize = 5;
+/// Largest body one frame can carry: a Noise plaintext minus the frame header. Callers cut
+/// larger DATA payloads into frames of at most this size.
+pub(crate) const MAX_DATA_BODY: usize = MAX_PLAINTEXT - HEADER;
 
 pub(crate) fn encode_frame(stream_id: u32, kind: FrameKind, body: &[u8]) -> Vec<u8> {
     let mut v = Vec::with_capacity(HEADER + body.len());
-    v.push(kind as u8);
+    v.push(kind.code());
     v.extend_from_slice(&stream_id.to_be_bytes());
     v.extend_from_slice(body);
     v
@@ -51,7 +67,7 @@ pub(crate) fn decode_frame(bytes: &[u8]) -> Result<(u32, FrameKind, Vec<u8>), Cl
     if bytes.len() > MAX_PLAINTEXT {
         return Err(bad("mux frame too large"));
     }
-    let kind = FrameKind::from_byte(bytes[0]).ok_or_else(|| bad("unknown mux frame kind"))?;
+    let kind = FrameKind::from_byte(bytes[0]);
     let sid = u32::from_be_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]);
     Ok((sid, kind, bytes[HEADER..].to_vec()))
 }
@@ -88,8 +104,17 @@ mod tests {
     fn bad_frames_are_rejected() {
         assert!(decode_frame(&[]).is_err());
         assert!(decode_frame(&[2, 0, 0, 0]).is_err());
-        assert!(decode_frame(&[9, 0, 0, 0, 1]).is_err());
-        assert!(decode_frame(&[0, 0, 0, 0, 1]).is_err());
+        assert_eq!(
+            decode_frame(&[9, 0, 0, 0, 1, 7]).unwrap(),
+            (1, FrameKind::Unknown(9), vec![7])
+        );
+        assert_eq!(
+            decode_frame(&[0, 0, 0, 0, 1]).unwrap().1,
+            FrameKind::Unknown(0)
+        );
+        let max = encode_frame(1, FrameKind::Data, &vec![0u8; MAX_DATA_BODY]);
+        assert_eq!(max.len(), MAX_PLAINTEXT);
+        assert!(decode_frame(&max).is_ok());
         assert!(decode_frame(&vec![2u8; MAX_PLAINTEXT + 1]).is_err());
         assert_eq!(
             decode_frame(&[3, 0, 0, 0, 1]).unwrap(),

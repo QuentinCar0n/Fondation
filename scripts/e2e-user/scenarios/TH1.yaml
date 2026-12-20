@@ -1,0 +1,29 @@
+id: TH1
+title: iPhone thread header stays full contrast while a turn runs, no turn dot
+persona: P2
+lane: [nightly]
+devices: [ios]
+simulators: [iPhone]
+# Owner review 2026-12-20 (WK1 shot): the header title and subtitle looked faded. They sit above
+# the header fade (the fade goes behind them), and the green turn dot after the project is gone:
+# Working shows once, inline (issue #5). Shot once the push settles, light and dark, audited.
+# hitRegion is debt here: the inline thinking row (b2-thinking-row, 32 pt) is reported apart.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { create_thread: { title: "TH1 header contrast" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - ios: { type: "fd.composer.field", text: "please run /hang" }
+  - ios: { tap: "fd.composer.send" }
+  - wait: { daemon: "run.state == 'running'", timeout_ms: 8000 }
+  - ios: { visible: "#b2-thinking-row", timeout_ms: 8000 }
+  - sleep: 2500
+  - ios: { screenshot: "TH1-working-light" }
+  - audit: { screen: "thread-working-light", debt: [dynamicType, hitRegion] }
+  - simulator: { appearance: "dark" }
+  - sleep: 1500
+  - ios: { screenshot: "TH1-working-dark" }
+  - audit: { screen: "thread-working-dark", debt: [dynamicType, hitRegion] }
+  - ios: { tap: "fd.composer.stop", optional: true }
+teardown:
+  - simulator: { appearance: "dark", content_size: "large" }

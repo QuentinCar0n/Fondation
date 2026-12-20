@@ -940,16 +940,8 @@ struct MobileThreadHeaderTitle: View {
                     Text(subtitle).lineLimit(1)
                 }
                 if let account { Text("· \(account)").lineLimit(1) }
-                // A steady green dot while a turn runs and the Mac answers (minimal thread, 2026-12-19).
-                // Offline is said once, by the capsule above the composer; a breathing amber dot here
-                // repeated it and moved for nothing.
-                if working && connected {
-                    Circle()
-                        .fill(MStyle.emerald)
-                        .frame(width: 6, height: 6)
-                        .padding(.leading, 2)
-                        .transition(.scale.combined(with: .opacity))
-                }
+                // No turn dot here (owner review 2026-12-20): Working shows once, inline in the
+                // thread (issue #5); the subtitle stays project · account.
             }
             .font(.scaled(12, weight: .medium))
             // fg at 70 %: muted nearly failed the contrast audit over the glass header (E2E G3).

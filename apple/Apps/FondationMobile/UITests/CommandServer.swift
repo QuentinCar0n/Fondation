@@ -483,10 +483,14 @@ final class CommandServer: XCTestCase {
             }
             do {
                 try app.performAccessibilityAudit(for: .all, handler)
-            } catch let e as NSError where e.domain == "com.apple.accessibilityAudit" && e.code == -902 {
+            } catch let e as NSError where e.code == -902 || e.localizedDescription.contains("Invalid target app") {
                 // "Invalid target app <pid>": openURL relaunched the app and the audit still aimed
                 // at the old process (NT1 failed its first audit after the debug link every time).
-                app.activate()
+                let fresh = XCUIApplication()
+                fresh.launchArguments = app.launchArguments
+                fresh.launchEnvironment = app.launchEnvironment
+                fresh.activate()
+                app = fresh
                 issues.removeAll()
                 try app.performAccessibilityAudit(for: .all, handler)
             }

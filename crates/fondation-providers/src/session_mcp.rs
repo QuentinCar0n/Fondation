@@ -16,12 +16,18 @@ pub const COMPUTER_SERVER_NAME: &str = "fondation-computer";
 /// rather than as a Codex timeout.
 pub const COMPUTER_TOOL_TIMEOUT_SECS: u64 = 150;
 
+/// The Apple Mail server (`fondation_remote::apple_mail`).
+pub const MAIL_SERVER_NAME: &str = "fondation-mail";
+/// Codex tool timeout of [`MAIL_SERVER_NAME`]: `mail_send` waits up to 10 minutes for the
+/// person's answer on the approval card.
+pub const MAIL_TOOL_TIMEOUT_SECS: u64 = 11 * 60;
+
 /// Codex tool timeout of the HTTP MCP server `name`.
 pub fn http_tool_timeout_secs(name: &str) -> u64 {
-    if name == COMPUTER_SERVER_NAME {
-        COMPUTER_TOOL_TIMEOUT_SECS
-    } else {
-        HTTP_TOOL_TIMEOUT_SECS
+    match name {
+        COMPUTER_SERVER_NAME => COMPUTER_TOOL_TIMEOUT_SECS,
+        MAIL_SERVER_NAME => MAIL_TOOL_TIMEOUT_SECS,
+        _ => HTTP_TOOL_TIMEOUT_SECS,
     }
 }
 

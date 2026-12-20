@@ -3,6 +3,7 @@ pub(crate) mod activity;
 pub(crate) mod agent_browser;
 pub(crate) mod agent_devices;
 pub(crate) mod agent_tokens;
+pub mod apple_mail;
 pub mod assembly;
 pub(crate) mod auto_settle;
 pub(crate) mod automations_glue;
@@ -1111,6 +1112,11 @@ impl FondationRuntime {
                 text,
                 answers,
             } => {
+                // An Apple Mail send card goes back to the waiting `mail_send` call.
+                if request_id.starts_with(apple_mail::REQUEST_PREFIX) {
+                    apple_mail::resolve(&request_id, approved);
+                    return;
+                }
                 // A bot card is answered to the waiting `fondation-computer` call, never to the
                 // provider adapter (bots_glue.rs).
                 if request_id.starts_with(fondation_bots::BOT_REQUEST_PREFIX) {
@@ -1322,6 +1328,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let memory_backup_routes = memory_backup::memory_backup_router(Arc::clone(&rt));
     let widgets_routes = widgets::widgets_router(Arc::clone(&rt));
     let health_routes = health::health_router(Arc::clone(&rt));
+    let apple_mail_routes = apple_mail::apple_mail_router(Arc::clone(&rt));
     let media_routes = media::media_router(Arc::clone(&rt));
     // `/api/extensions` and each extension's routes (`/ext/{id}`, legacy routes).
     let extension_routes = rt.extensions.routes();
@@ -1606,6 +1613,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(memory_backup_routes)
         .merge(widgets_routes)
         .merge(health_routes)
+        .merge(apple_mail_routes)
         .merge(media_routes)
         .merge(managed_policy::policy_router())
         .merge(extension_routes)

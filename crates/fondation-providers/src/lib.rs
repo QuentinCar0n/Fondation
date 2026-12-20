@@ -14,7 +14,7 @@ pub mod review_guide_replay;
 pub mod session_mcp;
 pub mod turn_usage;
 
-pub use session_mcp::{SessionMcp, SessionMcpServer, SessionMcpStdio};
+pub use session_mcp::{MAIL_SERVER_NAME, SessionMcp, SessionMcpServer, SessionMcpStdio};
 pub use turn_usage::TurnUsage;
 
 /// 96x54 PNG (four colour bands) used by the replay agent's `/image` answer.

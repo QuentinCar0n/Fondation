@@ -3,7 +3,7 @@ title: Composer with four resting controls (+, model, mic, send), the + menu, an
 persona: P6
 lane: [nightly]
 devices: [ios, mac]
-# UI reference audit 2026-12-19, items 1 and 7. Permissions, the thread's devices and browser tabs, and
+# UI reference audit 2026-12-19, items 1 and 7. The project of a new chat left + for the header (2026-12-20). Permissions, the thread's devices and browser tabs, and
 # compaction live behind + (the + control carries the fd.composer.mode marker). Archived and Bots are
 # rows at the top of the full chats list on iPhone. Shots at the default text size and at AX5, in light and dark.
 # The launch argument sets Color scheme to System, so the simulator's appearance applies (see G2).
@@ -45,6 +45,15 @@ steps:
   - ios: { visible: "fd.chats.more.archived", timeout_ms: 15000 }
   - ios: { visible: "fd.chats.more.bots" }
   - ios: { screenshot: "G6-chats-light" }
+  # The project of a new chat is the icon in the landing's header (owner review 2026-12-20), not in +:
+  # its picker lists "No project" once, at the top, then every project with its icon.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.newchat.project", timeout_ms: 15000 }
+  - sleep: 1000
+  - ios: { screenshot: "G6-landing-project-light" }
+  - ios: { tap: "fd.newchat.project" }
+  - sleep: 1000
+  - ios: { screenshot: "G6-project-picker-light" }
   # Mac: the + panel holds Permissions and compaction; the row keeps +, model, mic and send.
   - mac: { launch: true }
   - mac: { tap: "fd.sidebar.thread.${thread}" }

@@ -279,6 +279,8 @@ struct MobileChatsSectionHeader: View {
     var onToggle: (() -> Void)?
     var onNew: (() -> Void)?
     var newLabel = "New chat"
+    /// A control at the end of the header (iPhone "Recent": select and recent searches).
+    var trailing: AnyView? = nil
 
     var body: some View {
         HStack(spacing: 6) {
@@ -295,6 +297,7 @@ struct MobileChatsSectionHeader: View {
                     .accessibilityLabel(accessibilityTitle)
                     .accessibilityAddTraits(.isHeader)
             }
+            if let trailing { trailing }
         }
         .padding(.leading, 20).padding(.trailing, 12)
         .padding(.top, 16)

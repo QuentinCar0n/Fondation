@@ -2,33 +2,34 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// Opening screen of the app. On iPhone the root of the Chats stack is always the chats list, with the
-// "Ask anything" bar docked at its bottom (navigation flow, 2026-12-19); the new chat screen (`.home`)
-// is pushed over it. At a cold launch, and on return after more than 10 minutes in the background:
-// Settings > General > « Open on launch »: Chats (default, the list and its ask bar) / Last chat (the last
-// thread, else the list). An unsent new chat draft always comes back on the new chat screen. Deep links,
-// notifications, Live Activities, Handoff and shortcuts push their screen over the list.
+// Opening screen of the app. On iPhone the root of the Chats stack is the new chat screen (home redesign,
+// 2026-12-19), with the recent chats above its composer; the full list (`.chatsList`) is pushed from its
+// account button. At a cold launch, and on return after more than 10 minutes in the background:
+// Settings > General > « Open on launch »: New chat (default) / Chats list / Last chat (the last thread,
+// else the new chat). An unsent new chat draft always comes back on the new chat screen. Deep links,
+// notifications, Live Activities, Handoff and shortcuts push their screen over the root.
 
 enum MobileOpenOnLaunch: String, CaseIterable {
-    /// `chatList` is read from older settings and behaves as `newChat`: both open on the chats list,
-    /// whose ask bar is the new chat.
+    /// `chatList` opens the full list over the new chat.
     case newChat = "new-chat", lastChat = "last-chat", chatList = "chat-list"
 
     /// The choices Settings shows.
-    static let shown: [MobileOpenOnLaunch] = [.newChat, .lastChat]
+    static let shown: [MobileOpenOnLaunch] = [.newChat, .chatList, .lastChat]
 
     static let key = "fondation.mobile.openOnLaunch"
 
     var label: String {
         switch self {
-        case .newChat, .chatList: "Chats"
+        case .newChat: "New chat"
+        case .chatList: "Chats list"
         case .lastChat: "Last chat"
         }
     }
 
     var hint: String {
         switch self {
-        case .newChat, .chatList: "Start on your chats, ready to ask."
+        case .newChat: "Start on a new chat, your recent chats above it."
+        case .chatList: "Start on the list of your chats and projects."
         case .lastChat: "Reopen the chat you were in."
         }
     }
@@ -126,9 +127,11 @@ enum MobileLaunchRoute {
     /// lancement à froid après un crash, un kill ou une éviction, le dernier chat revient à sa position.
     static func launchPath(restoring: Bool = false) -> [MobileRoute] {
         let d = UserDefaults.standard
-        if hasUnsentDraft { return [.home(homeProjectId)] }
-        guard restoring || MobileOpenOnLaunch.current == .lastChat, !hasUnsentDraft,
-              d.string(forKey: kindKey) == "thread", let t = d.string(forKey: threadKey), !t.isEmpty else { return [] }
+        // An unsent draft comes back on the root new chat screen (its project is `homeProjectId`).
+        if hasUnsentDraft { return [] }
+        let list: [MobileRoute] = MobileOpenOnLaunch.current == .chatList ? [.chatsList] : []
+        guard restoring || MobileOpenOnLaunch.current == .lastChat,
+              d.string(forKey: kindKey) == "thread", let t = d.string(forKey: threadKey), !t.isEmpty else { return list }
         if restoring { ThreadScrollPositions.shared.arm(threadId: t) }
         return [.thread(t)]
     }
@@ -159,7 +162,7 @@ enum MobileLaunchRoute {
     }
 
     /// Mémorise l'écran courant de la pile Chats (appelé à chaque changement de pile ou de la liste des chats).
-    /// `homeIsRoot`: iPad, where the empty stack shows the new chat screen instead of the list.
+    /// `homeIsRoot`: kept for the iPad call; the empty stack is the new chat screen on iPhone and iPad.
     static func record(path: [MobileRoute], homeIsRoot: Bool = false, homeProjectId: String?, store: FondationStoreViewModel) {
         if let auto = autoPath, auto != path { autoPath = nil }
         pushedWithoutSource.formIntersection(path)
@@ -174,11 +177,11 @@ enum MobileLaunchRoute {
             d.set("draft", forKey: kindKey)
             d.set(pid ?? "", forKey: draftProjectKey)
             d.set(pid ?? "", forKey: lastProjectKey)
-        case nil where homeIsRoot:
-            // The new chat draft of the iPad detail: its text comes back at the next launch.
+        case nil:
+            // The root new chat draft (iPhone root, iPad detail): its text comes back at the next launch.
             if d.string(forKey: kindKey) != "draft" { d.set(homeProjectId ?? "", forKey: draftProjectKey) }
             d.set("draft", forKey: kindKey)
-        case nil:
+        case .chatsList?:
             d.set("list", forKey: kindKey)
         default:
             break // écrans annexes : la dernière route de chat reste la référence

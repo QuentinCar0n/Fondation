@@ -3,11 +3,11 @@ import FondationJumpspace
 import SwiftUI
 import UIKit
 
-// iPhone Chats list header (navigation flow, 2026-12-19): the list is the root of the Chats tab, its header
-// carries the bell (only while something waits), a "More" menu, New chat and the account bubble that opens
-// Settings. Search, Notifications, Health, the Mac screen, Bots, Archived chats, Select chats and recent
-// searches live in the menu. The usage ring becomes a badge on the Usage tab when a limit passes the alert
-// threshold. The iPad sidebar keeps its own header.
+// iPhone chats list (home redesign, 2026-12-19): a page pushed from the account button of the new chat.
+// Its header has Settings and Notifications on the left, the account in the middle and an arrow back to
+// the new chat (MobileChatsLanding.swift). Bots, Health, the Mac screen, Archived chats and Search are
+// rows at its top; Select chats and recent searches sit in the menu of the "Recent" header. The iPad
+// sidebar keeps its own header.
 
 /// Section title of the chats list: one style for every group (15 pt semibold, secondary, sentence case).
 struct MobileSectionTitleStyle: ViewModifier {
@@ -19,69 +19,14 @@ struct MobileSectionTitleStyle: ViewModifier {
     }
 }
 
-/// "More" menu of the iPhone chats list header.
-struct MobileChatsMoreMenu: View {
+/// Hosts of the iPhone full list page: the Mac screen state and its full-screen view (the Mac screen
+/// row opens it), as the old More menu did.
+struct MobileChatsPageHost: ViewModifier {
+    let enabled: Bool
     @Bindable var store: FondationStoreViewModel
-    let selecting: Bool
-    let onSearch: () -> Void
-    let onToggleSelect: () -> Void
-    let onArchived: () -> Void
-    let history: MobileThreadSearchHistory
-    let showRecentSearches: Bool
-    let onRecall: (String) -> Void
-    let onClearHistory: () -> Void
-    @State private var desktop = MobileRemoteDesktop.shared
 
-    var body: some View {
-        Menu {
-            // Search and Notifications left the header (minimal list, 2026-12-19): both stay here.
-            Section {
-                Button(action: onSearch) { Label("Search", systemImage: "magnifyingglass") }
-                    .accessibilityIdentifier("fd.sidebar.search")
-                Button { NoticeCenter.shared.toggleInbox() } label: {
-                    let n = NoticeCenter.shared.needsYouCount
-                    Label(n > 0 ? "Notifications (\(n))" : "Notifications", systemImage: "bell")
-                }
-            }
-            Section {
-                Button { MobileScreens.push(.health) } label: { Label("Health", systemImage: "heart.text.square") }
-                    .accessibilityIdentifier("fd.chats.more.health")
-                if let s = desktop.status(for: store), s.enabled {
-                    Button { desktop.open = true } label: { Label("Mac screen", systemImage: "display") }
-                        .accessibilityLabel("Connect to \(MobileRemoteDesktop.name(s))")
-                        .accessibilityIdentifier("fd.jumpspace.entry")
-                }
-            }
-            // Bots: the strip of the list shows them once one exists; the way in stays here too.
-            Section {
-                Button { MobileScreens.push(.bots()) } label: { Label("Bots", systemImage: "sparkles") }
-                    .accessibilityIdentifier("fd.chats.more.bots")
-                if store.bots.isEmpty {
-                    Button { MobileScreens.push(.bots(newBot: true)) } label: { Label("New bot", systemImage: "plus") }
-                }
-            }
-            Section {
-                Button(action: onArchived) {
-                    Label(store.archivedThreadIds.isEmpty ? "Archived chats" : "Archived chats (\(store.archivedThreadIds.count))",
-                          systemImage: "archivebox")
-                }
-                .accessibilityIdentifier("fd.chats.more.archived")
-                Button(action: onToggleSelect) {
-                    Label(selecting ? "Cancel selection" : "Select chats", systemImage: "checkmark.circle")
-                }
-            }
-            if showRecentSearches && !history.queries.isEmpty {
-                Menu {
-                    ForEach(history.queries, id: \.self) { q in Button(q) { onRecall(q) } }
-                    Button("Clear search history", role: .destructive) { history.clear(); onClearHistory() }
-                } label: { Label("Recent searches", systemImage: "clock") }
-            }
-        } label: {
-            Image(systemName: "ellipsis.circle").foregroundStyle(T3M.fg)
-        }
-        .accessibilityLabel("More")
-        .accessibilityIdentifier("fd.chats.more")
-        .modifier(MobileRemoteDesktopHost(store: store))
+    func body(content: Content) -> some View {
+        if enabled { content.modifier(MobileRemoteDesktopHost(store: store)) } else { content }
     }
 }
 
@@ -106,43 +51,6 @@ struct MobileRemoteDesktopHost: ViewModifier {
             .fullScreenCover(isPresented: $model.open, onDismiss: { Task { await model.reload(store) } }) {
                 RemoteDesktopView(store: store) { model.open = false }.accessibilityIdentifier("fd.jumpspace.view")
             }
-    }
-}
-
-/// New chat button of the iPhone chats list header: opens the home (new chat).
-struct MobileChatsComposeButton: View {
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "square.and.pencil").foregroundStyle(T3M.fg)
-        }
-        .accessibilityLabel("New chat")
-        .accessibilityIdentifier("fd.sidebar.newThread") // E2E contract
-    }
-}
-
-/// Last row of the iPhone chats list: Archived chats and their count, opens the archive.
-struct MobileChatsArchivedRow: View {
-    let count: Int
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Text("Archived chats").font(.scaled(15)).foregroundStyle(T3M.fg)
-                Text("\(count)").font(.scaled(15).monospacedDigit()).foregroundStyle(T3M.fg)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 20)
-            .frame(minHeight: 44)
-            .padding(.top, 8)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .listRowInsets(EdgeInsets())
-        .listRowBackground(T3M.screen)
-        .listRowSeparator(.hidden)
-        .accessibilityLabel("Archived chats, \(count)")
-        .accessibilityIdentifier("fd.chats.archived")
     }
 }
 

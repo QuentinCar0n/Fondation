@@ -443,7 +443,7 @@ struct MobileAccountMachineRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let d = machine.device, machine.isPending {
-                Button("Approve") { approve(d) }.font(.scaled(15, weight: .medium))
+                Button(ApprovalVerb.allow.title()) { approve(d) }.font(.scaled(15, weight: .medium))
             } else if hasActions {
                 Menu {
                     if let h = machine.host {

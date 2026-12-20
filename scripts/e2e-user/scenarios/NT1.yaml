@@ -9,7 +9,7 @@ devices: [ios]
 # Requests and the sheet come from the Debug link fondation://debug/notices-inbox (sample pairing,
 # device and remote desktop requests, one answered). XCUITest accessibility audit
 # (contrast, clipping, Dynamic Type) on each state, G3 style. Tracked debt: the audit reports the
-# outcome line "Denied" as partly without Dynamic Type although it scales like its neighbours. Run after A2 in the nightly lane.
+# outcome line "Declined" as partly without Dynamic Type although it scales like its neighbours. Run after A2 in the nightly lane.
 simulators: [iPhone]
 steps:
   - simulator: { appearance: "light" }
@@ -32,12 +32,12 @@ steps:
   - ios: { openURL: "fondation://debug/notices-inbox" }
   - sleep: 1500
   - ios: { screenshot: "NT1-items-light" }
-  - audit: { screen: "notices-items-light", debt_items: [{ type: dynamicType, element: "^Denied$" }] }
+  - audit: { screen: "notices-items-light", debt_items: [{ type: dynamicType, element: "^Declined$" }] }
   # Dark.
   - simulator: { appearance: "dark" }
   - sleep: 1000
   - ios: { screenshot: "NT1-items-dark" }
-  - audit: { screen: "notices-items-dark", debt_items: [{ type: dynamicType, element: "^Denied$" }] }
+  - audit: { screen: "notices-items-dark", debt_items: [{ type: dynamicType, element: "^Declined$" }] }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
   - ios: { tap: "fd.chats.avatar" }

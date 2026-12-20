@@ -117,7 +117,7 @@ final class DesktopConsentPanel: NSObject {
         countdown.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         countdown.textColor = .tertiaryLabelColor
 
-        let deny = ConsentButton(title: "Deny", target: self, action: #selector(denyPressed))
+        let deny = ConsentButton(title: "Not now", target: self, action: #selector(denyPressed))
         deny.bezelStyle = .rounded
         let once = ConsentButton(title: "Allow once", target: self, action: #selector(oncePressed))
         once.bezelStyle = .rounded

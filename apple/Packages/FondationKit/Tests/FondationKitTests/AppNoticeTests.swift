@@ -32,7 +32,7 @@ import Testing
         let resolved = b.resolve("a", outcome: AppNoticeAction.approve.id, at: t0)
         #expect(resolved)
         #expect(b.pending.isEmpty)
-        #expect(b.recent.first?.outcomeLabel == "Approved")
+        #expect(b.recent.first?.outcomeLabel == "Allowed")
         #expect(b.banners.isEmpty)
         // A late read of the source does not bring it back.
         let late = b.post(notice("a"))

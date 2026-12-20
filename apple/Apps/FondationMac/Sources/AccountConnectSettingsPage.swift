@@ -445,11 +445,11 @@ struct AccountConnectSettingsPage: View {
             HStack(spacing: 8) {
                 SMuted(d.approvalCode, mono: true)
                 // [notices] Answered through the notice center: banner, bell and notification follow.
-                SSmallButton("Deny", destructive: true) {
+                SSmallButton(ApprovalVerb.notNow.title(), destructive: true) {
                     guard !HelperEventGuard.ignoresCurrentEvent() else { return }
                     Task { await NoticeCenter.shared.answer(AppNoticeID.accountDevice(d.id), action: AppNoticeAction.deny.id) { await account.deny(d) } }
                 }
-                SSmallButton("Approve", prominent: true) {
+                SSmallButton(ApprovalVerb.allow.title(), prominent: true) {
                     // Helper or remote desktop click: nothing. Otherwise Touch ID first (NoticeCenter.confirmOwner).
                     guard !HelperEventGuard.ignoresCurrentEvent() else { return }
                     Task {

@@ -94,8 +94,9 @@ public struct AppNoticeAction: Codable, Hashable, Sendable, Identifiable {
         self.role = role
     }
 
-    public static let approve = AppNoticeAction(id: "approve", title: "Approve", role: .primary)
-    public static let deny = AppNoticeAction(id: "deny", title: "Deny", role: .destructive)
+    // [CORE-1] Approval words: Allow and Not now, as on approval cards (ids stay for the wire).
+    public static let approve = AppNoticeAction(id: "approve", title: ApprovalVerb.allow.title(), role: .primary)
+    public static let deny = AppNoticeAction(id: "deny", title: ApprovalVerb.notNow.title(), role: .destructive)
     public static let allowOnce = AppNoticeAction(id: "allowOnce", title: "Allow once", role: .primary)
     public static let alwaysAllow = AppNoticeAction(id: "alwaysAllow", title: "Always allow", role: .secondary)
     public static let retry = AppNoticeAction(id: "retry", title: "Retry", role: .secondary)
@@ -158,15 +159,15 @@ public struct AppNotice: Codable, Equatable, Identifiable, Sendable {
     /// Waits for the user: pending with at least one button.
     public var needsAnswer: Bool { state == .pending && !actions.isEmpty }
 
-    /// "Approved", "Denied", "Expired" under a notice in Recent.
+    /// "Allowed", "Declined", "Expired" under a notice in Recent.
     public var outcomeLabel: String? {
         switch state {
         case .pending: return nil
         case .expired: return "Expired"
         case .resolved:
             switch outcome {
-            case AppNoticeAction.approve.id: return "Approved"
-            case AppNoticeAction.deny.id: return "Denied"
+            case AppNoticeAction.approve.id: return ApprovalWords.outcome(.once)
+            case AppNoticeAction.deny.id: return ApprovalWords.outcome(.decline)
             case AppNoticeAction.allowOnce.id: return "Allowed once"
             case AppNoticeAction.alwaysAllow.id: return "Always allowed"
             case nil: return kind == .connection ? "Back online" : "Answered elsewhere"

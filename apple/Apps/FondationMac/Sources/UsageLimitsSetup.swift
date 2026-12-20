@@ -387,7 +387,6 @@ struct LimitBar: View {
     @Environment(\.colorScheme) private var scheme
     let entry: UsageLimitsList.Entry
     let now: Date
-    @State private var shown = false
 
     static func countdown(_ w: MacLimitWindow, now: Date) -> String? {
         guard let r = w.resetsAtMs else { return nil }
@@ -425,7 +424,7 @@ struct LimitBar: View {
                 // Part restante pleine : un fond opaque masque les hachures dessous.
                 shape.fill(FStyle.canvas(scheme))
                     .overlay(shape.fill(accent.opacity(scheme == .dark ? 0.34 : 0.3)))
-                    .frame(width: width * remaining * (shown ? 1 : 0))
+                    .frame(width: width * remaining)
                 if let pace {
                     Rectangle().fill(FStyle.fg(scheme)).frame(width: 2, height: 22)
                         .offset(x: min(width - 2, max(0, width * pace - 1)))
@@ -451,9 +450,8 @@ struct LimitBar: View {
             .clipShape(shape)
         }
         .frame(height: 32)
-        .animation(.spring(duration: 0.6, bounce: 0.1), value: shown)
-        .animation(.spring(duration: 0.25), value: w.remaining)
-        .onAppear { shown = true }
+        // At its value on the first frame (no refill from zero on each visit); real changes ease in.
+        .animation(FMotion.pick(FMotion.reduced, .spring(duration: 0.25)), value: w.remaining)
         .help(entry.sameAccountLabel.map { "Same account as \($0)" } ?? "")
         .accessibilityElement(children: .ignore)
         .accessibilityHint(entry.sameAccountLabel.map { "Same account as \($0)" } ?? "")

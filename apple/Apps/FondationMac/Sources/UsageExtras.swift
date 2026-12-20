@@ -63,16 +63,14 @@ enum UsageFormat {
 }
 
 /// Graphique en aires et lignes par provider (UsageProviderChart).
-/// Axe X en dates (quelques graduations espacées), animé à l'entrée et à chaque
-/// changement de période ou de mesure.
+/// Axe X en dates (quelques graduations espacées). Dessiné à sa valeur dès la première image
+/// (aucune montée depuis l'axe à chaque visite), animé à chaque changement de période ou de mesure.
 struct UsageProviderChart: View {
     @Environment(\.colorScheme) private var scheme
     let points: [UsagePoint]
     let providers: [String]
     let metric: String
     let hourly: Bool
-    /// 0 au premier affichage puis 1 : les courbes montent depuis l'axe.
-    @State private var grow: Double = 0
 
     private struct Dated: Identifiable {
         var id: String { "\(provider)|\(date.timeIntervalSince1970)" }
@@ -82,7 +80,7 @@ struct UsageProviderChart: View {
     }
 
     private var dated: [Dated] {
-        points.compactMap { p in UsageFormat.date(p.period).map { Dated(date: $0, provider: p.provider, value: p.value * grow) } }
+        points.compactMap { p in UsageFormat.date(p.period).map { Dated(date: $0, provider: p.provider, value: p.value) } }
     }
 
     /// Signature des données : relance l'animation quand la série change.
@@ -120,9 +118,7 @@ struct UsageProviderChart: View {
             }
         }
         .frame(height: 220)
-        .animation(.spring(duration: 0.25), value: signature)
-        .animation(.easeOut(duration: 0.35), value: grow)
-        .onAppear { grow = 1 }
+        .animation(FMotion.pick(FMotion.reduced, .spring(duration: 0.25)), value: signature)
         .accessibilityLabel(hourly ? (metric == "tokens" ? "Hourly processed tokens by provider" : "Hourly cost by provider")
                                    : (metric == "tokens" ? "Daily processed tokens by provider" : "Daily cost by provider"))
     }

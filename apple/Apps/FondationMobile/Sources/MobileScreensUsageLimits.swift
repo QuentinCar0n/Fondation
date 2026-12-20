@@ -229,6 +229,16 @@ struct MobileScreensUsageLimits: View {
         var id: String { "\(pool)|\(account)|\(window)" }
     }
 
+    /// Starts from the last values of this environment (memory, then the device cache), so the first
+    /// frame already shows the cards: no placeholder flash and no cards sliding in on each visit.
+    init(store: FondationStoreViewModel) {
+        _store = Bindable(store)
+        let last = Self.lastKnown(for: store.baseURL)
+        _pools = State(initialValue: last?.pools)
+        _canManage = State(initialValue: last?.canManage ?? true)
+        _loadedURL = State(initialValue: last == nil ? nil : store.baseURL)
+    }
+
     var body: some View {
         VStack(spacing: 16) {
             if store.shell == nil && pools == nil {
@@ -267,12 +277,17 @@ struct MobileScreensUsageLimits: View {
                 MobileLimitsSkeleton().transition(.opacity)
             }
         }
+        // Only the placeholder (or an error) giving way to the first values fades. A new answer over
+        // values already on screen never moves the cards: a different set of accounts swaps in place,
+        // and each figure or bar that keeps its identity eases to its new value on its own.
+        .animation(MobileMotion.snappy, value: pools == nil)
         // Reloads on reconnect as well: an error shown while offline clears once the daemon answers.
         .task(id: "\(store.baseURL.absoluteString)-\(store.isConnected)") {
             // Another environment: drop the previous one's values. A reconnect keeps them.
             if loadedURL != store.baseURL {
                 // Last values seen on this device for this environment: shown at once, refreshed below.
-                pools = Self.cachedPools(for: store.baseURL); loadedURL = store.baseURL
+                let last = Self.lastKnown(for: store.baseURL)
+                pools = last?.pools; canManage = last?.canManage ?? true; loadedURL = store.baseURL
             }
             staleFrom = nil; error = nil
             // Rafraîchit chaque minute : un échec garde les dernières valeurs connues.
@@ -297,6 +312,16 @@ struct MobileScreensUsageLimits: View {
 
     private func load() async {
         do {
+            #if DEBUG
+            // Simulator captures: the fixture answers after a network-like delay.
+            if let d = MobileUsageStore.fixtureData() {
+                try await Task.sleep(for: .milliseconds(700))
+                let report = try JSONDecoder().decode(MobileScreensLimitsReport.self, from: d)
+                try? d.write(to: Self.cacheURL(for: store.baseURL), options: .atomic)
+                apply(report)
+                return
+            }
+            #endif
             let (d, r) = try await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/usage/limits"))
             let status = (r as? HTTPURLResponse)?.statusCode ?? 0
             guard status == 200 else {
@@ -306,8 +331,7 @@ struct MobileScreensUsageLimits: View {
             }
             let report = try JSONDecoder().decode(MobileScreensLimitsReport.self, from: d)
             try? d.write(to: Self.cacheURL(for: store.baseURL), options: .atomic)
-            canManage = report.canManageProviders ?? true
-            withAnimation(MobileMotion.snappy) { pools = report.pools }
+            apply(report)
             staleFrom = nil
         } catch {
             if pools != nil {
@@ -318,18 +342,33 @@ struct MobileScreensUsageLimits: View {
         }
     }
 
+    /// New answer: kept in memory for the next visit; an identical answer changes nothing on screen.
+    private func apply(_ report: MobileScreensLimitsReport) {
+        let manage = report.canManageProviders ?? true
+        Self.memory[store.baseURL.absoluteString] = Remembered(pools: report.pools, canManage: manage)
+        canManage = manage
+        if pools != report.pools { pools = report.pools }
+    }
+
     // MARK: Cache local (dernière réponse par environnement)
+
+    private struct Remembered { let pools: [MobileScreensLimitPool]; let canManage: Bool }
+    /// Last answer per environment for this launch: a visit to the tab reads no file.
+    @MainActor private static var memory: [String: Remembered] = [:]
+
+    @MainActor private static func lastKnown(for base: URL) -> Remembered? {
+        if let m = memory[base.absoluteString] { return m }
+        guard let d = try? Data(contentsOf: cacheURL(for: base)),
+              let r = try? JSONDecoder().decode(MobileScreensLimitsReport.self, from: d), !r.pools.isEmpty else { return nil }
+        let m = Remembered(pools: r.pools, canManage: r.canManageProviders ?? true)
+        memory[base.absoluteString] = m
+        return m
+    }
 
     static func cacheURL(for base: URL) -> URL {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
         let key = base.absoluteString.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "_" }
         return dir.appendingPathComponent("usage-limits-\(String(key)).json")
-    }
-
-    private static func cachedPools(for base: URL) -> [MobileScreensLimitPool]? {
-        guard let d = try? Data(contentsOf: cacheURL(for: base)),
-              let r = try? JSONDecoder().decode(MobileScreensLimitsReport.self, from: d), !r.pools.isEmpty else { return nil }
-        return r.pools
     }
 
     // MARK: Groupes par fournisseur, une carte par fenêtre, une barre par compte (parité Mac)
@@ -410,7 +449,9 @@ struct MobileScreensUsageLimits: View {
             }
             .padding(.horizontal, 4)
             .accessibilityAddTraits(.isHeader)
-            ForEach(g.windows) { windowCard($0) }
+            // A card is the same card only while it shows the same accounts: its figures then roll to
+            // new values. Another set of accounts (an older cache replaced) draws a new card in place.
+            ForEach(g.windows) { w in windowCard(w).id(g.driver + "|" + w.entries.map(\.id).joined(separator: ",")) }
             ForEach(Array(g.notes.enumerated()), id: \.offset) { _, n in
                 Text(g.windows.isEmpty && g.notes.count == 1 ? n.1 : "\(n.0): \(n.1)")
                     .font(.scaled(14)).foregroundStyle(MStyle.muted)
@@ -420,7 +461,7 @@ struct MobileScreensUsageLimits: View {
                     .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
             }
         }
-        .transition(.opacity.combined(with: .move(edge: .bottom)))
+        .transition(.opacity)
     }
 
     /// Carte d'une fenêtre : moyenne des comptes ("N% left", tendance face au rythme régulier),
@@ -506,12 +547,12 @@ struct MobileScreensUsageLimits: View {
 
 /// Barre d'un compte (parité Mac LimitBar) : part restante à la couleur du compte, part consommée
 /// hachurée, repère du rythme régulier, nom et pourcentage dans la barre, compte à rebours à droite.
-/// La barre se remplit à l'apparition puis suit chaque nouvelle valeur.
+/// La barre est à sa valeur dès la première image (aucun remplissage depuis zéro à chaque visite)
+/// puis glisse vers chaque nouvelle valeur.
 struct MobileLimitBar: View {
     let entry: MobileScreensUsageLimits.Entry
     let now: Date
     let showUsed: Bool
-    @State private var shown = false
 
     static func accent(_ pool: MobileScreensLimitPool) -> Color {
         if let c = pool.accentColor.flatMap(Color.init(providerHex:)) { return c }
@@ -549,7 +590,7 @@ struct MobileLimitBar: View {
                 MobileLimitHatch().stroke(MStyle.fg.opacity(0.08), lineWidth: 1).clipShape(shape)
                 shape.fill(MStyle.screen)
                     .overlay(shape.fill(LinearGradient(colors: [accent.opacity(0.55), accent.opacity(0.38)], startPoint: .leading, endPoint: .trailing)))
-                    .frame(width: width * fill * (shown ? 1 : 0))
+                    .frame(width: width * fill)
                 if let pace {
                     Capsule().fill(MStyle.fg.opacity(0.9)).frame(width: 2, height: 20)
                         .offset(x: min(width - 2, max(0, width * pace - 1)))
@@ -577,9 +618,7 @@ struct MobileLimitBar: View {
         }
         .frame(height: 34)
         .contentShape(shape)
-        .animation(MobileMotion.pick(MobileMotion.reduced, .spring(duration: 0.7, bounce: 0.12)), value: shown)
         .animation(MobileMotion.spring, value: value)
-        .onAppear { shown = true }
     }
 }
 

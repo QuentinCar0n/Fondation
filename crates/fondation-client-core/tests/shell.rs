@@ -77,3 +77,19 @@ async fn unreachable_is_network() {
     let err = c.refresh_shell().await.unwrap_err();
     assert!(matches!(err, ClientError::Network { .. }), "{err:?}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn attaching_elsewhere_drops_the_old_shell() {
+    let (addr, _rt, _dir, token) = support::spawn().await;
+    let data = tempfile::tempdir().unwrap();
+    let c = client(data.path());
+    c.attach(format!("http://{addr}"), Some(token.clone()))
+        .await
+        .unwrap();
+    assert!(c.shell().is_some());
+    let _ = c.attach("http://127.0.0.1:1".into(), None).await;
+    assert!(
+        c.shell().is_none(),
+        "another daemon must not show the old shell"
+    );
+}

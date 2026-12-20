@@ -56,6 +56,10 @@ impl HttpTransport {
         self.send(self.http.post(self.url(path)).json(body)).await
     }
 
+    pub fn same_base(&self, other: &HttpTransport) -> bool {
+        self.base == other.base
+    }
+
     /// Opens `/ws-json?stream_deltas=1` with the same credential as the HTTP calls.
     pub async fn connect_ws(&self) -> Result<WsStream, ClientError> {
         use tokio_tungstenite::tungstenite::{Error as WsError, client::IntoClientRequest};

@@ -904,6 +904,22 @@ async fn stop_ends_every_session() {
 }
 
 #[tokio::test]
+async fn show_setup_on_the_mac_is_in_the_status_once_per_burst() {
+    let h = harness(Opts::default()).await;
+    let (_, before) = h.http("GET", "/api/desktop/status", None).await;
+    assert_eq!(before["setup_asked_ms"], 0);
+    let (code, v) = h.http("POST", "/api/desktop/setup/show", None).await;
+    assert_eq!(code, StatusCode::OK);
+    let at = v["setup_asked_ms"].as_u64().unwrap();
+    assert!(at > 0);
+    // A double tap within 5 s keeps the first time: the Mac opens the page once.
+    let (_, again) = h.http("POST", "/api/desktop/setup/show", None).await;
+    assert_eq!(again["setup_asked_ms"].as_u64(), Some(at));
+    let (_, status) = h.http("GET", "/api/desktop/status", None).await;
+    assert_eq!(status["setup_asked_ms"].as_u64(), Some(at));
+}
+
+#[tokio::test]
 async fn stop_all_on_the_mac_ends_every_session() {
     let h = harness(Opts::default()).await;
     let mut helper = h.helper(Consent::Grant);

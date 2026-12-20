@@ -32,6 +32,10 @@
 //!   it to the allowed list without asking again. Nobody answering in `consent_timeout`
 //!   (120 s) closes with `denied` and `reason: "timeout"`.
 //! - `POST /api/desktop/stop`: ends every session.
+//! - `POST /api/desktop/setup/show`: "Show on Mac" from a device whose stream lacks the helper's
+//!   permissions. Answers `{"setup_asked_ms"}`; the Mac app sees the new value in the status
+//!   and opens Settings > Remote desktop with the guided setup. It grants nothing, so the
+//!   tunnel and paired clients may call it; repeats within 5 s count once.
 //! - `GET /api/desktop/stream?display=&fps=&bitrate=&scale=&codec=&device=&presence=`
 //!   (WebSocket).
 //!   Binary messages are `[u8 kind]` plus the helper payload: `1` format, `2` frame, `4`
@@ -116,6 +120,7 @@ fn routes_at(prefix: &str, desk: Arc<Desktop>) -> Router {
         .route(&format!("{prefix}/status"), get(api_status))
         .route(&format!("{prefix}/settings"), put(api_settings))
         .route(&format!("{prefix}/stop"), post(api_stop))
+        .route(&format!("{prefix}/setup/show"), post(api_setup_show))
         .route(&format!("{prefix}/requests/answer"), post(api_answer))
         .route(&format!("{prefix}/stream"), get(ws_stream))
         .with_state(desk)
@@ -221,6 +226,15 @@ async fn api_answer(
 async fn api_stop(State(desk): State<Arc<Desktop>>) -> Response {
     let n = desk.stop_all("api");
     axum::Json(json!({ "stopped": n })).into_response()
+}
+
+async fn api_setup_show(State(desk): State<Arc<Desktop>>) -> Response {
+    let at = desk.ask_setup();
+    tracing::info!(
+        via = Via::from_auth(current_request_auth()).as_str(),
+        "desktop_setup_show_asked"
+    );
+    axum::Json(json!({ "setup_asked_ms": at })).into_response()
 }
 
 #[derive(Debug, Default, Deserialize)]

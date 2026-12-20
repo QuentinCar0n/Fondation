@@ -471,6 +471,12 @@ final class CommandServer: XCTestCase {
             // edge is cut by the list, not drawn on the bar; text inside the bar is still audited.
             let dock = app.otherElements["fd.chats.ask"]
             let dockTop: CGFloat? = dock.exists ? dock.frame.minY : nil
+            // The iPhone Settings search field docks at the bottom of the sheet over a fade, and
+            // rows scroll under it: text at or below its top edge is hidden by design, and the
+            // audit measures it through the glass (G3 on iPhone Duo, "General" and "Chats &
+            // projects" under the field). The field itself is still audited.
+            let search = app.textFields["fd.settings.search"]
+            let searchTop: CGFloat? = search.exists ? search.frame.minY : nil
             let handler: (XCUIAccessibilityAuditIssue) throws -> Bool = { issue in
                 let el = issue.element
                 if issue.auditType == .contrast, let f = el?.frame, f.width > 0, f.height > 0,
@@ -478,6 +484,10 @@ final class CommandServer: XCTestCase {
                     return true
                 }
                 if issue.auditType == .contrast, let top = dockTop, let f = el?.frame, f.minY < top, f.maxY > top {
+                    return true
+                }
+                if issue.auditType == .contrast, let top = searchTop, let e = el, e.elementType != .textField,
+                   e.frame.maxY > top - 8 {
                     return true
                 }
                 // The system search bar of the iPhone chats list (.searchable, navigation bar

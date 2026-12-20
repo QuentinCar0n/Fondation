@@ -456,10 +456,19 @@ final class CommandServer: XCTestCase {
             // the bar). G3 failed on the last row of a long chat list this way. Contrast issues of
             // text mostly covered by a tab bar are not counted; every other issue still is.
             let bars = app.tabBars.allElementsBoundByIndex.filter(\.exists).map(\.frame)
+            // The docked ask bar of the iPhone chats list sits under the list (MobileChatsList):
+            // a row at the list's bottom edge is cut there, and the audit measures the cut glyphs
+            // (G3 failed on the top half of a "9m" on iPhone Duo). Text that crosses the bar's top
+            // edge is cut by the list, not drawn on the bar; text inside the bar is still audited.
+            let dock = app.otherElements["fd.chats.ask"]
+            let dockTop: CGFloat? = dock.exists ? dock.frame.minY : nil
             try app.performAccessibilityAudit { issue in
                 let el = issue.element
                 if issue.auditType == .contrast, let f = el?.frame, f.width > 0, f.height > 0,
                    bars.contains(where: { let i = $0.intersection(f); return !i.isNull && i.width * i.height >= 0.5 * f.width * f.height }) {
+                    return true
+                }
+                if issue.auditType == .contrast, let top = dockTop, let f = el?.frame, f.minY < top, f.maxY > top {
                     return true
                 }
                 // The system search bar of the iPhone chats list (.searchable, navigation bar

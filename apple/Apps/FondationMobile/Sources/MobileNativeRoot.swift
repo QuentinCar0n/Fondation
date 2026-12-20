@@ -11,7 +11,8 @@ import UIKit
 enum MobileTab: Hashable { case chats, pullRequests, usage, settings, compose }
 
 /// Écrans poussés dans la pile "Chats" (Stack.tsx : Thread, NewTask, NewTaskDraft).
-enum MobileRoute: Hashable { case thread(String), chooseProject, draft(String?), screen(MobileScreensRoute) }
+/// `home`: the new chat screen (greeting and composer) pushed over the chats list on iPhone, from ✎ or the ask bar.
+enum MobileRoute: Hashable { case thread(String), chooseProject, draft(String?), home(String?), screen(MobileScreensRoute) }
 
 struct MobileNativeRoot: View {
     @Bindable var store: FondationStoreViewModel
@@ -21,15 +22,11 @@ struct MobileNativeRoot: View {
     @State private var phoneSettingsOpen = false
     // Écran d'ouverture fixé avant la première image (MobileLaunchRoute.swift) : l'accueil par défaut.
     @State private var path: [MobileRoute] = MobileLaunchRoute.initialPath()
-    /// iPhone (NAV-7): the chats list is the root of the Chats stack; false shows the home (new chat) there instead.
-    /// A pushed screen always has the list under it, so going back lands on the list.
-    @State private var chatsOpen = MobileLaunchRoute.initialChatsOpen(path: MobileLaunchRoute.initialPath())
-        || !MobileLaunchRoute.initialPath().isEmpty
-    /// Projet du brouillon de l'accueil, et génération : l'accueil repart neuf à chaque retour sur lui.
+    // iPhone (navigation flow 2026-12-19): the chats list is always the root of the Chats stack, with the
+    // ask bar docked at its bottom; the new chat screen (`.home`) is pushed over it, so Back lands on the list.
+    /// iPad: project of the new chat screen in the detail column, and its generation (fresh on each return).
     @State private var homeProjectId: String? = MobileLaunchRoute.homeProjectId
     @State private var homeGeneration = 0
-    /// « New chat » demandé depuis un autre onglet : l'accueil, pas la liste.
-    @State private var composing = false
     @State private var keyboard = MobileKeyboard.shared
     @State private var showWelcome = false // [ios-misc] MobileMiscWelcome.swift
     @State private var showPalette = false // [ios-misc] MobileMiscCommandPalette.swift
@@ -43,19 +40,8 @@ struct MobileNativeRoot: View {
     var body: some View {
         tabs
         .onChange(of: path) { old, new in
-            // A pushed screen sits on the list (NAV-7): the home under it becomes the list, unseen.
-            if !new.isEmpty, !chatsOpen {
-                var t = Transaction()
-                t.disablesAnimations = true
-                withTransaction(t) { chatsOpen = true }
-            }
-            // Retour sur l'accueil : brouillon neuf (fil sélectionné remis à zéro, dernier projet).
+            // iPad: back on the new chat screen of the detail column, a fresh draft (last project).
             if new.isEmpty, !old.isEmpty { homeProjectId = MobileLaunchRoute.homeProjectId; homeGeneration += 1 }
-        }
-        .onChange(of: tab) { old, new in
-            // iPhone : l'onglet Chats de la barre ramène à la liste des chats (là où vit la barre), sauf « New chat ».
-            if composing { composing = false; return }
-            if phone, new == .chats, old != .chats, path.isEmpty { chatsOpen = true }
         }
         .tint(T3M.primary)
         .mobileActionFailures(store)
@@ -69,8 +55,7 @@ struct MobileNativeRoot: View {
             await store.pullTheme() // thème partagé avec le Mac
             await T3ClientPrefs.sync(store, platform: "ios") // préférences importées de T3
         }
-        .modifier(MobileLaunchRouteTracker(store: store, path: $path, tab: $tab, chatsOpen: $chatsOpen,
-                                           homeProjectId: homeProjectId)) // écran d'ouverture
+        .modifier(MobileLaunchRouteTracker(store: store, path: $path, tab: $tab, homeProjectId: homeProjectId)) // écran d'ouverture
         // Promos (widgets) only on the Chats list, never over a thread opened or restored at launch.
         .onChange(of: tab == .chats && path.isEmpty && MobileDockState.shared.pushed == 0, initial: true) { _, home in
             MobileDockState.shared.atChatsHome = home
@@ -83,7 +68,7 @@ struct MobileNativeRoot: View {
             if !MobileWelcomeGate.forced { try? await Task.sleep(for: .seconds(2)) }
             showWelcome = MobileWelcomeGate.shouldShow(store: store)
         }
-        .fullScreenCover(isPresented: $phoneSettingsOpen) { MobileSettingsTab(store: store, onClose: { phoneSettingsOpen = false }) }
+        .sheet(isPresented: $phoneSettingsOpen) { MobileSettingsTab(store: store, onClose: { phoneSettingsOpen = false }) } // the one Settings (avatar)
         .fullScreenCover(isPresented: $showWelcome) { MobileWelcomeScreen(store: store) { showWelcome = false } }
         .sheet(item: Binding(get: { screenSheet.map(MobileScreensSheetItem.init) }, set: { screenSheet = $0?.route })) { item in
             MobileScreensDestination(store: store, route: item.route) { screenSheet = nil; path = [] }
@@ -95,7 +80,6 @@ struct MobileNativeRoot: View {
         .onReceive(NotificationCenter.default.publisher(for: .mobilePairedMac)) { _ in // MobilePairing.swift
             tab = .chats
             path = []
-            if phone { chatsOpen = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: .mobileOpenThreadFromIssue)) { n in // [ios-misc] Linked threads
             if let id = n.object as? String { tab = .chats; path = [.thread(id)] }
@@ -109,22 +93,9 @@ struct MobileNativeRoot: View {
         }
     }
 
-    /// Barre d'onglets dans la pile Chats : liste des chats, et pages de premier niveau (Bots, Health,
-    /// Automations, Usage, Environments…). Jamais sur l'accueil, un fil, un brouillon ou un détail.
-    private var showsTabBarInChats: Bool {
-        if path.isEmpty { return chatsOpen }
-        return topLevelScreenOnTop
-    }
-
-    /// Page de premier niveau en haut de la pile Chats (Bots, Health, Automations, Usage…) : la barre reste.
-    private var topLevelScreenOnTop: Bool {
-        guard case .screen(let r)? = path.last else { return false }
-        switch r {
-        // [bots] Not a bot's page: on iPhone it is a chat, with its composer where the bar would be.
-        case .bots, .automations, .automation, .health, .usage, .environments, .repositories: return true
-        default: return false
-        }
-    }
+    /// iPhone tab bar, one rule: shown on the three top-level screens (Chats list, PR / Issues, Usage),
+    /// hidden on every screen pushed over them (thread, new chat, Bots, Health...).
+    private var showsTabBarInChats: Bool { path.isEmpty }
 
     /// iPhone (et fenêtre étroite) : accueil Claude avec liste des chats plein écran et barre d'onglets ; iPad : barre latérale.
     private var phone: Bool { !MobileScreensIPad.split(sizeClass) }
@@ -137,7 +108,6 @@ struct MobileNativeRoot: View {
                 AnyView(chatsColumn // [ios-screens] vue partagée iPad (MobileScreensIPad.swift)
                 // iPhone : barre d'onglets système (Liquid Glass) dans la liste des chats, jamais sur l'accueil ni dans un fil.
                 .toolbar(phone && showsTabBarInChats ? .visible : .hidden, for: .tabBar)
-                .animation(MobileMotion.snappy, value: chatsOpen)
                 .modifier(MobileDockInset(visible: dockVisible && !phone))
                 .onReceive(NotificationCenter.default.publisher(for: MobileScreensIPadEvents.openSettingsName)) { _ in showSettings() }
                 // Thread inconnu du démon (ex. FONDATION_THREAD resté dans les préférences) : retour à la liste.
@@ -193,7 +163,7 @@ struct MobileNativeRoot: View {
             Tab(value: MobileTab.pullRequests) {
                 MobilePullRequestsTab(store: store).toolbar(phone ? .visible : .hidden, for: .tabBar).modifier(MobileDockInset(visible: dockVisible && !phone))
             } label: {
-                if phone { Label("Pull requests", systemImage: "arrow.triangle.pull") }
+                if phone { Label("PR / Issues", systemImage: "arrow.triangle.pull") }
                 else { MobileTabGlyph.pullRequest.accessibilityLabel("Pull requests") }
             }
             Tab(value: MobileTab.usage) {
@@ -261,21 +231,10 @@ struct MobileNativeRoot: View {
                             // iPad : même accueil que l'iPhone dans le détail, la barre latérale garde la liste.
                             MobileHomeScreen(store: store, voice: voice, projectId: homeProjectId)
                                 .id(homeGeneration)
-                        } else if chatsOpen {
-                            // iPhone (NAV-7): the chats list is the root of the Chats tab, no close button.
-                            MobileChatsListScreen(store: store, onOpen: { tab = .chats; path = [.thread($0)] }, onCompose: compose)
-                                .transition(.opacity)
                         } else {
-                            // Home (new chat), opened by New chat in the list header; its menu button goes back to the list.
-                            MobileHomeScreen(store: store, voice: voice, projectId: homeProjectId,
-                                             onMenu: { withAnimation(MobileMotion.spring) { chatsOpen = true } },
-                                             bottomInset: 0)
-                                .id(homeGeneration)
-                                // Swipe from the left screen edge goes back to the chats list (kept from the old page).
-                                .modifier(MobileHomeEdgeSwipeToChats(enabled: tab == .chats && path.isEmpty) {
-                                    withAnimation(MobileMotion.spring) { chatsOpen = true }
-                                })
-                                .transition(MobileHomeReveal.transition)
+                            // iPhone: the chats list is the root of the Chats tab, its ask bar docked at the bottom.
+                            MobileChatsListScreen(store: store, onOpen: { tab = .chats; path = [.thread($0)] }, onCompose: compose,
+                                                  onAsk: ask)
                         }
                     }
                         .navigationDestination(for: MobileRoute.self) { route in
@@ -297,6 +256,9 @@ struct MobileNativeRoot: View {
                                 MobileChooseProjectScreen(store: store) { path.append(.draft($0)) }
                             case .draft(let pid):
                                 MobileShellView(store: store, voice: voice, embeddedProjectId: pid, embedded: true)
+                            case .home(let pid):
+                                // New chat (✎ or the ask bar): greeting and composer, Back returns to the list.
+                                MobileHomeScreen(store: store, voice: voice, projectId: pid, showsAccount: false)
                             case .screen(let r): // [ios-screens] MobileScreensRouter.swift
                                 MobileScreensDestination(store: store, route: r) { path = [] }
                             }
@@ -329,7 +291,7 @@ struct MobileNativeRoot: View {
     /// T3 cache la barre d'onglets sur les écrans poussés de Chats (thread, Choose project, brouillon).
     // T3 : le dock disparaît sur un écran poussé (thread, page de réglages).
     private var dockVisible: Bool {
-        tab != .settings && !(tab == .chats && !path.isEmpty && !topLevelScreenOnTop) && MobileDockState.shared.pushed == 0
+        tab != .settings && !(tab == .chats && !path.isEmpty) && MobileDockState.shared.pushed == 0
     }
 
     /// iPhone hides the Settings tab (`.hidden(phone)`). Selecting a hidden tab trips a UIKit assertion
@@ -388,7 +350,9 @@ struct MobileNativeRoot: View {
             path = [.thread(id)]
             return
         }
-        if instant { guard case .draft? = path.last else { return } }
+        if instant {
+            switch path.last { case .draft?, .home?: break; default: return }
+        }
         var t = Transaction()
         t.disablesAnimations = instant
         if let top = path.last { MobileLaunchRoute.inheritTransition(from: top, to: .thread(id)) }
@@ -401,14 +365,23 @@ struct MobileNativeRoot: View {
         MobileLaunchRoute.push(route, onto: &path)
     }
 
-    /// Nouveau chat : l'accueil lui-même (il porte la pastille du projet). Un partage entrant garde
-    /// « Choose project », qui réserve le partage au projet choisi.
+    /// New chat (✎ always means this): iPhone pushes the new chat screen over the list, keyboard up;
+    /// iPad shows it in the detail column. An incoming share keeps « Choose project », which reserves
+    /// the share for the chosen project.
     private func compose() {
-        if tab != .chats { composing = true }
-        withAnimation(MobileMotion.spring) { chatsOpen = false }
         tab = .chats
         if MobileThreadB1ShareInbox.shared.current != nil { path = [.chooseProject]; return }
-        if !path.isEmpty { path = [] }
+        guard phone else { if !path.isEmpty { path = [] }; return }
+        MobileNewChat.focusComposer = true
+        path = [.home(MobileNewChat.projectId)]
+    }
+
+    /// The Chats ask bar: its text (and the control it asked for) goes to a new chat screen, which sends it
+    /// through the one draft send path; the thread then takes that screen's place.
+    private func ask(_ text: String, projectId: String?, action: MobileComposerInbox.Action) {
+        MobileComposerInbox.deliver(text, threadId: nil, projectId: projectId, action: action)
+        tab = .chats
+        path = [.home(projectId)]
     }
 
     /// FONDATION_THREAD ouvre directement le thread ; FONDATION_TAB=prs|usage|settings|new choisit l'écran.

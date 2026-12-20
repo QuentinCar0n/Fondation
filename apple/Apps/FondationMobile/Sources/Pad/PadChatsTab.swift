@@ -88,7 +88,7 @@ struct PadChatsTab: View {
             thread(id)
         case .draft(let pid)?:
             PadThreadDetail(store: store, voice: voice, route: .draft(pid))
-        case nil, .chooseProject?, .screen?:
+        case nil, .chooseProject?, .screen?, .home?:
             home
         }
     }
@@ -177,7 +177,7 @@ struct PadThreadDetail: View {
             // Identité par projet : passer d'un brouillon à un autre recrée le composer.
             MobileShellView(store: store, voice: voice, embeddedProjectId: pid, embedded: true)
                 .id(PadNavigationModel.draftKey(pid))
-        case .chooseProject, .screen:
+        case .chooseProject, .screen, .home:
             EmptyView()
         }
     }
@@ -206,7 +206,7 @@ struct PadLaunchRouteTracker: ViewModifier {
                 if phase == .background { MobileLaunchRoute.didEnterBackground(path: path) }
                 guard phase == .active, let r = MobileLaunchRoute.resumeState(current: path, isLive: { MobileLaunchRoute.isLive($0, store: store) }) else { return }
                 // Même écran qu'un lancement à froid (comme le retour d'arrière-plan de l'iPhone).
-                switch r.path.last {
+                switch r.last {
                 case .thread(let id)?: nav.route(.openThread(id))
                 case .draft(let pid)?: nav.route(.draft(projectId: pid))
                 default: nav.route(.compose)
@@ -215,7 +215,7 @@ struct PadLaunchRouteTracker: ViewModifier {
     }
 
     private func record(_ selection: MobileRoute?) {
-        MobileLaunchRoute.record(path: selection.map { [$0] } ?? [], chatsOpen: false,
+        MobileLaunchRoute.record(path: selection.map { [$0] } ?? [], homeIsRoot: true,
                                  homeProjectId: PadChatsTab.homeProjectId(filter: nav.chatsProjectFilter), store: store)
     }
 }

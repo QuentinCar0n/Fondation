@@ -292,6 +292,8 @@ struct MobileChatsListScreen: View {
     /// [iPad] Projet choisi dans la barre latérale (filtre de la liste) et retour du filtre de la liste.
     var projectFilter: String? = nil
     var onProjectScope: ((String?) -> Void)? = nil
+    /// iPhone: the "Ask anything" bar docked at the bottom of the list (MobileChatsAskBar.swift); nil hides it.
+    var onAsk: ((String, String?, MobileComposerInbox.Action) -> Void)? = nil
     @State private var query = ""
     @State private var searching = false
     @State private var projectScope = "all"
@@ -361,6 +363,15 @@ struct MobileChatsListScreen: View {
                                          scopeProjects: projectScope == "all" ? nil : projectGrouping.groups(store.shell).scope(projectScope))
         // Chaîne découpée en étapes : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
         return threadDialogs(groupAlerts(bottomOverlay(chrome(list(model)), model: model)))
+            .safeAreaInset(edge: .bottom, spacing: 0) { askBar }
+    }
+
+    /// The docked ask bar: on the iPhone list, out of the way while selecting chats or searching.
+    @ViewBuilder private var askBar: some View {
+        if let onAsk, !sidebar, !selecting, !searching {
+            MobileChatsAskBar(store: store, onAsk: onAsk)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
     }
 
     private func list(_ model: MobileChatsListModel) -> some View {
@@ -439,6 +450,10 @@ struct MobileChatsListScreen: View {
         if model.active.isEmpty && model.working.isEmpty && model.snoozed.isEmpty && model.settledCount == 0 && archivedHits.isEmpty {
             emptyState
         }
+        // iPhone: Archived chats closes the list (the iPad sidebar keeps its chip).
+        if !sidebar && query.isEmpty && !store.archivedThreadIds.isEmpty {
+            MobileChatsArchivedRow(count: store.archivedThreadIds.count) { showArchived = true }
+        }
     }
 
     private var archivedMatches: [ThreadSummary] {
@@ -483,7 +498,7 @@ struct MobileChatsListScreen: View {
             HStack(spacing: 12) {
                 Button("Retry now") { store.retryConnectionNow() }
                     .fAccentProminentButton(glass: false)
-                Button("Add environment") { addEnvironment = true }
+                Button("Add computer") { addEnvironment = true }
                     .buttonStyle(.bordered)
             }
             .padding(.top, 12)
@@ -519,7 +534,7 @@ struct MobileChatsListScreen: View {
             .background(T3M.screen.ignoresSafeArea())
             .environment(\.defaultMinListRowHeight, 1)
             .environment(\.mobileDefaultProviders, store.defaultProvidersByProject)
-            .modifier(MobileChatsSearch(phone: !sidebar, query: $query, searching: $searching, prompt: sidebar ? "Search" : "Search threads"))
+            .modifier(MobileChatsSearch(phone: !sidebar, query: $query, searching: $searching, prompt: sidebar ? "Search" : "Search chats"))
             .sheet(isPresented: $addEnvironment) { MobileAddEnvironmentSheet(store: store) }
             .sheet(isPresented: $showEnvironments) { environmentsSheet }
             .onSubmit(of: .search) { searchHistory.remember(query) }
@@ -596,7 +611,7 @@ struct MobileChatsListScreen: View {
     private var environmentsSheet: some View {
         NavigationStack {
             MobileEnvironmentsScreen(store: store)
-                .navigationTitle("Environments").navigationBarTitleDisplayMode(.inline)
+                .navigationTitle("Computers").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showEnvironments = false } } }
         }
     }
@@ -665,7 +680,7 @@ struct MobileChatsListScreen: View {
                 let collapsed = folderState.collapsed.contains(key)
                 let showAll = folderState.showAll.contains(key)
                 let preview = MobileChatsSections.chatsPreview
-                MobileChatsSectionHeader(title: "Chats", collapsed: collapsed,
+                MobileChatsSectionHeader(title: sidebar ? "Chats" : "Recent", collapsed: collapsed, // iPhone: the page is already "Chats"
                                          onToggle: { withAnimation(MobileMotion.snappy) { folderState.toggle(key) } },
                                          onNew: { newChat(in: Project.noProjectId) })
                     .modifier(MobileChatsListChrome())
@@ -797,7 +812,7 @@ struct MobileChatsListScreen: View {
                     MobileRemoteDesktopButton(store: store)
                     MobileUsageRingButton(store: store)
                 } else {
-                    // iPhone (NAV-7): Health, Mac screen, Archived, Select, Settings in one menu (MobileChatsHeader.swift).
+                    // iPhone: Search, Notifications, Health, Mac screen, Bots, Archived chats, Select in one menu (MobileChatsHeader.swift).
                     MobileChatsMoreMenu(store: store, selecting: selecting,
                                         onSearch: { searchTaps += 1; searching = true },
                                         onToggleSelect: { withAnimation(MobileMotion.snappy) { selecting.toggle(); selection = [] } },
@@ -814,10 +829,14 @@ struct MobileChatsListScreen: View {
                     .accessibilityLabel("New chat")
                     .accessibilityIdentifier("fd.sidebar.newThread") // E2E contract
             } else {
-                MobileChatsComposeButton(action: onCompose) // iPhone: the home (new chat) opens over the list
+                MobileChatsComposeButton(action: onCompose) // iPhone: the new chat screen opens over the list
             }
         }
-        // iPhone: Settings is in the "More" menu; the home keeps the account bubble.
+        if !sidebar {
+            // iPhone: the account bubble is the one door to Settings, on its own glass.
+            MobileToolbarGap()
+            ToolbarItem(placement: .topBarTrailing) { MobileSettingsAvatarButton() }
+        }
     }
 
     private func bottomOverlay<V: View>(_ content: V, model: MobileChatsListModel) -> some View {
@@ -1080,7 +1099,7 @@ struct MobileChatsListScreen: View {
                 // (UI reference audit 2026-12-19, item 7). The iPad sidebar has no More menu: it keeps the chip.
                 if sidebar {
                     Button { showArchived = true } label: {
-                        chip(store.archivedThreadIds.isEmpty ? "Archived" : "Archived \(store.archivedThreadIds.count)", icon: "archivebox")
+                        chip(store.archivedThreadIds.isEmpty ? "Archived chats" : "Archived chats \(store.archivedThreadIds.count)", icon: "archivebox")
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Archived chats")

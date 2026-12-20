@@ -17,14 +17,39 @@ param sshPublicKey string
 param windowsAdminPassword string
 
 @secure()
-@description('Tailscale auth key used by the Linux VM on first boot (from request_secret).')
-param tailscaleAuthKey string
+@description('Tailscale auth key used by the Linux VM on first boot. Empty: Tailscale is installed but not joined.')
+param tailscaleAuthKey string = ''
+
+@description('Entra object id of the operator (az ad signed-in-user show --query id -o tsv): gets Key Vault Secrets Officer.')
+param operatorObjectId string
 
 var vmSize = 'Standard_D8s_v4'
 var linuxVmName = 'fondev-linux'
 var windowsVmName = 'fondev-win'
 var vmNames = [ linuxVmName, windowsVmName ]
 var cloudInit = replace(loadTextContent('cloud-init-linux.yaml'), '__TS_AUTHKEY__', tailscaleAuthKey)
+
+// Key Vault holding the Windows admin password (secret windows-admin-password, stored after deploy).
+resource kv 'Microsoft.KeyVault/vaults@2023-07-01' = {
+  name: 'fondev-kv-${substring(uniqueString(resourceGroup().id), 0, 6)}'
+  location: location
+  properties: {
+    tenantId: subscription().tenantId
+    sku: { family: 'A', name: 'standard' }
+    enableRbacAuthorization: true
+  }
+}
+
+// Key Vault Secrets Officer
+resource kvOfficer 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: kv
+  name: guid(kv.id, operatorObjectId, 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7')
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7')
+    principalId: operatorObjectId
+    principalType: 'User'
+  }
+}
 
 resource nsg 'Microsoft.Network/networkSecurityGroups@2024-01-01' = {
   name: 'fondev-nsg'
@@ -177,3 +202,4 @@ resource shutdowns 'Microsoft.DevTestLab/schedules@2018-09-15' = [for (name, i) 
 
 output linuxVmName string = linuxVm.name
 output windowsVmName string = windowsVm.name
+output keyVaultName string = kv.name

@@ -908,6 +908,11 @@ async function ensureIosPaired(id, attempt) {
     if (!o.ok) return `auto pairing: openURL failed (${o.error})`;
     const found = await waitFor(async () => ((await ctx.daemon.get("/api/pair/clients")).json?.clients ?? []).find((c) => c.label === label), 15_000, 200);
     if (!found) return "auto pairing: the app did not redeem the pairing link within 15 s";
+    // Each thread route keeps the computer it was first opened on. The seeds of a second daemon
+    // (E6) reuse the bench's thread ids, so a thread restored there was saved as the other Mac's
+    // and showed "<Mac> is paused in Fondation" in every later scenario: forget those routes.
+    await ctx.ios.terminate();
+    ctx.ios.deleteDefault("fondation.mobile.threadEnvironments");
     await ctx.ios.launch([]);
     const up = await ctx.ios.wait("fd.chats.avatar", 15_000);
     if (!up.ok) return `auto pairing: paired, but no chat screen after the relaunch (${up.error ?? "timeout"})`;

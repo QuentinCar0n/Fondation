@@ -86,6 +86,12 @@ export class IOSDriver {
     try { simctl("uninstall", SIMULATOR, IOS_BUNDLE); } catch { /* not installed */ }
   }
 
+  /// Deletes one of the app's saved defaults (simulator only, app terminated first by the caller).
+  deleteDefault(key) {
+    if (this.device) return false;
+    try { simctl("spawn", SIMULATOR, "defaults", "delete", IOS_BUNDLE, key); return true; } catch { return false; }
+  }
+
   /// The app's connection diagnostics (relay-tunnel.log: stream drops, pings, reconnects), simulator only.
   appLog() {
     if (this.device) return null;

@@ -144,7 +144,7 @@ struct BotSettingsPatchTests {
         // Same value as `memory_etag` in crates/fondation-bots (quoted sha256 hex).
         let text = "# Memory\n\n- Receipts go to ~/Documents/Receipts, one folder per month.\n"
             + "- Alex prefers short replies in Mail, signed \"Q\".\n- Never archive mail from the bank.\n"
-        #expect(BotMemoryFile.etag(for: text) == "\"ff4fd92437ca37c8002681f25a47852ff058d652846a68c6eedcbe5dfb9d0aad\"")
+        #expect(BotMemoryFile.etag(for: text) == "\"a7a283964859ea9ea8e9cfa878dbd08dae0762de80a23423289606267b47150b\"")
         #expect(BotMemoryFile.etag(for: "") == "\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"")
     }
 

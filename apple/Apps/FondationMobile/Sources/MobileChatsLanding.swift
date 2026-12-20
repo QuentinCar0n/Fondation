@@ -26,7 +26,7 @@ struct MobileAccountPicture: View {
 
     private var initials: String {
         guard account.isSignedIn, let p = account.profile else { return "" }
-        return T3.monogram(p.displayName.isEmpty ? p.email : p.displayName)
+        return FStyle.monogram(p.displayName.isEmpty ? p.email : p.displayName)
     }
 
     var body: some View {
@@ -34,21 +34,21 @@ struct MobileAccountPicture: View {
             if account.isSignedIn, let photo = account.avatarImage {
                 Image(decorative: photo, scale: 1).resizable().interpolation(.high).scaledToFill()
             } else if initials.isEmpty {
-                Circle().fill(T3M.fg.opacity(0.08))
+                Circle().fill(MStyle.fg.opacity(0.08))
                 Image(systemName: "person.fill")
                     .font(.system(size: size * 0.42, weight: .medium))
-                    .foregroundStyle(T3M.fg.opacity(0.75))
+                    .foregroundStyle(MStyle.fg.opacity(0.75))
             } else {
-                Circle().fill(T3M.primary)
+                Circle().fill(MStyle.primary)
                 Text(initials)
                     .font(.system(size: size * 0.38, weight: .semibold))
-                    .foregroundStyle(T3M.onPrimary)
+                    .foregroundStyle(MStyle.onPrimary)
                     .minimumScaleFactor(0.6).lineLimit(1)
             }
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .overlay(Circle().strokeBorder(T3M.fg.opacity(0.08), lineWidth: 0.5))
+        .overlay(Circle().strokeBorder(MStyle.fg.opacity(0.08), lineWidth: 0.5))
         .accessibilityHidden(true)
     }
 }
@@ -70,7 +70,7 @@ struct MobileLandingAccountButton: View {
                 Text(MobileBrandTitle.product)
                     .font(.scaled(22, weight: .semibold))
                     .kerning(-0.6)
-                    .foregroundStyle(T3M.fg)
+                    .foregroundStyle(MStyle.fg)
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -93,10 +93,9 @@ struct MobileLandingToolbar: ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             MobileLandingAccountButton(action: onOpenList)
         }.withoutGlass()
-        ToolbarItem(placement: .topBarTrailing) {
-            if NoticeCenter.shared.needsYouCount > 0 {
+        if NoticeCenter.shared.needsYouCount > 0 {
+            ToolbarItem(placement: .topBarTrailing) {
                 NoticeInboxButton(size: 17)
-                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }
         }
     }
@@ -155,14 +154,18 @@ struct MobileHomeRecentRow: View {
                 glyph.frame(width: 18)
                 Text(thread.title.isEmpty ? "New chat" : thread.title)
                     .font(.scaled(17))
-                    .foregroundStyle(T3M.fg)
+                    .foregroundStyle(MStyle.fg)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Spacer(minLength: 0)
+                    // Never squeezed by the greeting above: the audit read a compressed row as clipped text.
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 26)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            // [motion] The chat grows from its row, and its Back swipe has a source to return to.
+            .mobileZoomSource(.thread(thread.id), cornerRadius: 12)
         }
         .buttonStyle(MobileRowPressStyle())
         .accessibilityLabel(thread.title.isEmpty ? "New chat" : thread.title)
@@ -173,13 +176,13 @@ struct MobileHomeRecentRow: View {
 
     @ViewBuilder private var glyph: some View {
         if needsYou {
-            Circle().fill(T3M.warning).frame(width: 8, height: 8)
+            Circle().fill(MStyle.warning).frame(width: 8, height: 8)
         } else if working {
-            Circle().fill(T3M.primary).frame(width: 8, height: 8)
+            Circle().fill(MStyle.primary).frame(width: 8, height: 8)
         } else {
             Image(systemName: "bubble.left")
                 .font(.scaled(14, weight: .regular))
-                .foregroundStyle(T3M.fg.opacity(0.55))
+                .foregroundStyle(MStyle.fg.opacity(0.55))
         }
     }
 }
@@ -195,7 +198,7 @@ struct MobileChatsPageToolbar: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Button(action: onSettings) {
-                Image(systemName: "gearshape").font(.scaled(17, weight: .regular)).foregroundStyle(T3M.fg)
+                Image(systemName: "gearshape").font(.scaled(17, weight: .regular)).foregroundStyle(MStyle.fg)
             }
             .accessibilityLabel("Settings")
             .accessibilityHint("Opens settings and your Fondation account.")
@@ -209,13 +212,13 @@ struct MobileChatsPageToolbar: ToolbarContent {
         ToolbarItem(placement: .principal) {
             Text(MobileAccountName.current)
                 .font(.scaled(17, weight: .semibold))
-                .foregroundStyle(T3M.fg)
+                .foregroundStyle(MStyle.fg)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
         }
         ToolbarItem(placement: .topBarTrailing) {
             Button(action: onClose) {
-                Image(systemName: "arrow.right").font(.scaled(17, weight: .medium)).foregroundStyle(T3M.fg)
+                Image(systemName: "arrow.right").font(.scaled(17, weight: .medium)).foregroundStyle(MStyle.fg)
             }
             .accessibilityLabel("New chat")
             .accessibilityHint("Returns to the new chat screen.")
@@ -237,11 +240,11 @@ struct MobileChatsDestinationRow: View {
             HStack(spacing: 14) {
                 Image(systemName: icon)
                     .font(.scaled(18, weight: .regular))
-                    .foregroundStyle(T3M.fg)
+                    .foregroundStyle(MStyle.fg)
                     .frame(width: 24)
-                Text(title).font(.scaled(17)).foregroundStyle(T3M.fg).lineLimit(1)
+                Text(title).font(.scaled(17)).foregroundStyle(MStyle.fg).lineLimit(1)
                 if let value {
-                    Text(value).font(.scaled(15).monospacedDigit()).foregroundStyle(T3M.fg.opacity(0.7))
+                    Text(value).font(.scaled(15).monospacedDigit()).foregroundStyle(MStyle.fg.opacity(0.7))
                 }
                 Spacer(minLength: 0)
             }
@@ -251,7 +254,7 @@ struct MobileChatsDestinationRow: View {
         }
         .buttonStyle(MobileRowPressStyle())
         .listRowInsets(EdgeInsets())
-        .listRowBackground(T3M.screen)
+        .listRowBackground(MStyle.screen)
         .listRowSeparator(.hidden)
         .accessibilityLabel(value.map { "\(title), \($0)" } ?? title)
         .accessibilityIdentifier(identifier)
@@ -310,9 +313,9 @@ struct MobileChatsRecentMenu: View {
         } label: {
             Image(systemName: "line.3.horizontal.decrease")
                 .font(.scaled(14, weight: .medium))
-                .foregroundStyle(T3M.fg)
+                .foregroundStyle(MStyle.fg)
                 .frame(width: 32, height: 32)
-                .background(T3M.fg.opacity(0.06), in: Circle())
+                .background(MStyle.fg.opacity(0.06), in: Circle())
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }

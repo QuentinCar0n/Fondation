@@ -2,9 +2,8 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// Coque native calquée sur l'app iOS de T3 (apps/mobile, WorkspaceNativeTabs.ios.tsx) :
-// barre d'onglets système (icônes seules, teinte primary), pile de navigation par onglet,
-// liste "Chats" (thread-list-v2-items.tsx) et écran de thread poussé (ThreadRouteScreen).
+// Native iPhone and iPad shell: system tab bar (icons only, primary tint), one navigation stack per tab,
+// the "Chats" list and the pushed thread screen.
 // Tout est SwiftUI natif : List (UICollectionView) pour la liste, lignes Equatable,
 // aucun travail lourd dans body.
 
@@ -46,7 +45,7 @@ struct MobileNativeRoot: View {
             guard new.isEmpty, !old.isEmpty, !phone || old.contains(where: \.leavesHome) else { return }
             homeProjectId = MobileLaunchRoute.homeProjectId; homeGeneration += 1
         }
-        .tint(T3M.primary)
+        .tint(MStyle.primary)
         .mobileActionFailures(store)
         .modifier(MobileUsageBadgeRefresh(store: store, enabled: phone)) // keeps the Usage screen figures fresh
         .mobileTurnHaptics(store)
@@ -56,7 +55,7 @@ struct MobileNativeRoot: View {
         .task(id: store.isConnected) {
             guard store.isConnected else { return }
             await store.pullTheme() // thème partagé avec le Mac
-            await T3ClientPrefs.sync(store, platform: "ios") // préférences importées de T3
+            await ImportedClientPrefs.sync(store, platform: "ios") // imported client preferences
         }
         .modifier(MobileLaunchRouteTracker(store: store, path: $path, tab: $tab, homeProjectId: homeProjectId)) // écran d'ouverture
         // Promos (widgets) only on the Chats list, never over a thread opened or restored at launch.
@@ -67,7 +66,7 @@ struct MobileNativeRoot: View {
             applyDebugEnvironment()
             MobileFrameProbe.shared.startIfRequested()
         }
-        .task { // [ios-misc] Welcome au premier lancement (T3 App.tsx)
+        .task { // [ios-misc] Welcome on first launch
             if !MobileWelcomeGate.forced { try? await Task.sleep(for: .seconds(2)) }
             showWelcome = MobileWelcomeGate.shouldShow(store: store)
         }
@@ -77,7 +76,7 @@ struct MobileNativeRoot: View {
             MobileScreensDestination(store: store, route: item.route) { screenSheet = nil; path = [] }
         }
         .modifier(MobilePaletteHost(store: store, show: $showPalette, sheet: $paletteSheet, activeThreadId: activeThreadId) { runPalette($0) })
-        .modifier(MobileLinkedThreadHost(store: store)) // [ios-threads] T3 LinkedThreadSheet
+        .modifier(MobileLinkedThreadHost(store: store)) // [ios-threads] linked thread sheet
         .task(id: store.baseURL) { MobileScreensFavicons.shared.base = store.baseURL } // [ios-screens] favicons de projet
         .task { MobileConnectionPresence.shared.attach(store) } // one connection model (MobileConnectionPresence.swift)
         .onReceive(NotificationCenter.default.publisher(for: .mobilePairedMac)) { _ in // MobilePairing.swift
@@ -96,9 +95,10 @@ struct MobileNativeRoot: View {
         }
     }
 
-    /// iPhone tab bar, one rule: shown on the three top-level screens (new chat, PR / Issues, Usage),
-    /// hidden on every screen pushed over them (full list, thread, Bots, Health...).
-    private var showsTabBarInChats: Bool { path.isEmpty }
+    /// iPhone tab bar, one rule: shown on the full chats list (the Chats tab content), PR / Issues and
+    /// Usage; hidden on the new chat root (the start screen, its composer on the bottom edge) and on every
+    /// screen pushed over the list (thread, Bots, Health...).
+    private var showsTabBarInChats: Bool { path == [.chatsList] }
 
     /// iPhone (et fenêtre étroite) : accueil Claude avec liste des chats plein écran et barre d'onglets ; iPad : barre latérale.
     private var phone: Bool { !MobileScreensIPad.split(sizeClass) }
@@ -116,7 +116,7 @@ struct MobileNativeRoot: View {
                 // Thread inconnu du démon (ex. FONDATION_THREAD resté dans les préférences) : retour à la liste.
                 .onReceive(NotificationCenter.default.publisher(for: .fondationThreadNotFound)) { n in
                     guard let id = n.object as? String, case .thread(let top)? = path.last, top == id else { return }
-                    // [threads-B] T3 ThreadUnavailableScreen "Thread not found" instead of popping the route.
+                    // [threads-B] "Thread not found" screen instead of popping the route.
                     MobileThreadBRouteState.shared.notFound.insert(id)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .mobileB2PushThread)) { n in // [threads-B2] lien de fil "Open thread"
@@ -185,7 +185,7 @@ struct MobileNativeRoot: View {
         // Barre système masquée (sur chaque onglet) : iPhone, barre d'onglets de l'accueil (MobileHomeTabBar) ;
         // iPad, MobileTabDock (onglets + pastille "New chat").
         .modifier(MobileStandardTabBar(enabled: phone)) // iPhone : barre Liquid Glass standard, réduite au défilement
-        .overlay { MSGlobalVoicePill() } // [ios-settings] dictée globale (T3 GlobalVoiceInputControl)
+        .overlay { MSGlobalVoicePill() } // [ios-settings] global dictation
         .overlay(alignment: .bottom) {
             if phone {
                 EmptyView() // barre système Liquid Glass (onglets ci-dessus)
@@ -233,7 +233,7 @@ struct MobileNativeRoot: View {
                             MobileHomeScreen(store: store, voice: voice, projectId: homeProjectId)
                                 .id(homeGeneration)
                         } else {
-                            // iPhone: the new chat is the root of the Chats tab (Perplexity style), the tab bar under it.
+                            // iPhone: the new chat is the root of the Chats tab (Perplexity style), without the tab bar.
                             MobileHomeScreen(store: store, voice: voice, projectId: homeProjectId,
                                              onOpenList: { tab = .chats; path = [.chatsList] },
                                              onOpenThread: { tab = .chats; path = [.thread($0)] })
@@ -279,7 +279,7 @@ struct MobileNativeRoot: View {
                 // [threads-B1] partage entrant (fichier ouvert dans Fondation, fondation://share?text=) : « Start a task ».
                 .onOpenURL { url in
                     if MobileAppShortcuts.open(url) { return } // [ios-parity2] widgets et raccourcis de l'icône
-                    // [w4] T3 prompt-links : brouillon prérempli depuis un lien (jamais envoyé seul).
+                    // [w4] Prompt links: a draft prefilled from a link (never sent on its own).
                     if let r = W4PromptLinks.parse(url) {
                         Task {
                             await W4PromptLinks.open(r, store: store, openDraft: { pid in tab = .chats; path = [.draft(pid)] },
@@ -295,8 +295,7 @@ struct MobileNativeRoot: View {
                 }
     }
 
-    /// T3 cache la barre d'onglets sur les écrans poussés de Chats (thread, Choose project, brouillon).
-    // T3 : le dock disparaît sur un écran poussé (thread, page de réglages).
+    /// The tab bar hides on screens pushed in Chats (thread, Choose project, draft) and on any pushed page.
     private var dockVisible: Bool {
         tab != .settings && !(tab == .chats && !path.isEmpty) && MobileDockState.shared.pushed == 0
     }
@@ -327,7 +326,7 @@ struct MobileNativeRoot: View {
         switch action {
         case .compose: compose()
         case .newThread(let pid): tab = .chats; path = [.draft(pid)]
-        case .addProject: tab = .chats; path.append(.screen(.addProject)) // [ios-screens] route poussée comme T3
+        case .addProject: tab = .chats; path.append(.screen(.addProject)) // [ios-screens] pushed route
         case .tab(let t): if t == "usage" { tab = .usage } else { showSettings() }
         case .settings(let title): paletteSheet = .settings(title)
         case .openThread(let id):
@@ -339,8 +338,8 @@ struct MobileNativeRoot: View {
             guard let tid = activeThreadId else { return }
             switch c {
             case "agents": paletteSheet = .agents(tid)
-            case "continueElsewhere": paletteSheet = .handoff(tid) // [ios-screens] T3 ThreadHandoff
-            case "shareWithGuest": paletteSheet = .guestShare(tid) // [ios-screens] T3 ThreadGuestShare
+            case "continueElsewhere": paletteSheet = .handoff(tid) // [ios-screens] thread handoff
+            case "shareWithGuest": paletteSheet = .guestShare(tid) // [ios-screens] guest share
             case "copyThreadReference": MobileThreadReference.copy(store: store, threadId: tid)
             default: NotificationCenter.default.post(name: .mobilePaletteCommand, object: c)
             }
@@ -355,6 +354,7 @@ struct MobileNativeRoot: View {
         // Premier message envoyé depuis l'accueil : le fil s'ouvre par-dessus (l'accueil reste dessous).
         if instant, path.isEmpty {
             guard tab == .chats else { return }
+            MobileLaunchRoute.markOpenedWithoutSource(.thread(id)) // no row was tapped: standard push
             path = [.thread(id)]
             return
         }
@@ -423,7 +423,7 @@ struct MobileAccountBubble: View {
 
     private var initials: String {
         guard account.isSignedIn, let p = account.profile else { return "" }
-        return T3.monogram(p.displayName.isEmpty ? p.email : p.displayName)
+        return FStyle.monogram(p.displayName.isEmpty ? p.email : p.displayName)
     }
 
     var body: some View {
@@ -433,10 +433,10 @@ struct MobileAccountBubble: View {
                 Image(decorative: photo, scale: 1).resizable().interpolation(.high).scaledToFill()
                     .frame(width: 28, height: 28).clipShape(Circle())
             } else if initials.isEmpty {
-                Image(systemName: "person.crop.circle").font(.scaled(19, weight: .regular)).foregroundStyle(T3M.fg)
+                Image(systemName: "person.crop.circle").font(.scaled(19, weight: .regular)).foregroundStyle(MStyle.fg)
             } else {
-                Circle().fill(T3M.primary.opacity(0.9)).frame(width: 28, height: 28)
-                Text(initials).font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.onPrimary)
+                Circle().fill(MStyle.primary.opacity(0.9)).frame(width: 28, height: 28)
+                Text(initials).font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.onPrimary)
                     .minimumScaleFactor(0.7).lineLimit(1)
             }
         }
@@ -447,19 +447,19 @@ struct MobileAccountBubble: View {
 
 /// Titre de marque (CompactBrandTitle.tsx) : mot-symbole, suffixe 21 pt moyen, badge de stade.
 struct MobileBrandTitle: View {
-    /// [w4] T3 CompactBrandTitle : « <produit>, <onglet> », l'onglet affiché suit la navigation.
+    /// [w4] "<product>, <tab>": the tab shown follows the navigation.
     var tabTitle = "Threads"
     var body: some View {
         HStack(spacing: 5) {
-            // T3 : mot-symbole "T3" plein + "Code" 21 pt moyen atténué ; version production sans badge de stade.
+            // Wordmark in full weight, the tab name lighter beside it; no stage badge in production.
             Text("Fondation")
                 .font(.scaled(20, weight: .heavy))
                 .kerning(-0.6)
-                .foregroundStyle(T3M.fg)
+                .foregroundStyle(MStyle.fg)
             Text("Ultra")
                 .font(.scaled(21, weight: .medium))
                 .kerning(-0.5)
-                .foregroundStyle(T3M.muted)
+                .foregroundStyle(MStyle.muted)
         }
         .fixedSize()
         .accessibilityElement(children: .ignore)
@@ -472,14 +472,14 @@ struct MobileBrandTitle: View {
 struct MobileRowPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed ? T3M.card : Color.clear)
+            .background(configuration.isPressed ? MStyle.card : Color.clear)
     }
 }
 
 // MARK: - En-tête de l'écran de thread (ThreadHeader / capture App Store "chat")
 
 /// Barre native : retour système, titre + sous-titre "<projet> · <machine>", groupe terminal / fichiers / git.
-/// La barre d'onglets se cache sur l'écran poussé, comme dans T3.
+/// La barre d'onglets se cache sur l'écran poussé, comme dans FStyle.
 struct MobileEmbeddedChrome: ViewModifier {
     let enabled: Bool
     let title: String
@@ -501,8 +501,6 @@ struct MobileEmbeddedChrome: ViewModifier {
     /// Écran « New chat » du téléphone : retour seul, sans titre (la salutation fait office de titre)
     /// ni terminal / Git / fichiers, qui reviennent une fois le fil lancé.
     var minimal = false
-    /// iPhone Chats root (home redesign, 2026-12-19): the new chat is a top-level screen, the tab bar stays.
-    var keepsTabBar = false
     /// Offline-first: a thread whose title is not known yet (nothing cached) shows a placeholder, never "New chat".
     var titleLoading = false
     /// E2E contract: run state kind of the open thread (`fd.thread.status` value).
@@ -546,7 +544,7 @@ struct MobileEmbeddedChrome: ViewModifier {
                     Button("OK", role: .cancel) {}
                 } message: { Text("This action needs a saved thread.") }
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar(keepsTabBar ? .visible : .hidden, for: .tabBar)
+                .toolbar(.hidden, for: .tabBar)
                 .modifier(MobileGlassNavBar(translucent: !minimal)) // thread: clear header, the chat scrolls under it
                 .toolbar {
                     if !minimal { ToolbarItem(placement: .principal) {
@@ -591,7 +589,7 @@ struct MobileEmbeddedChrome: ViewModifier {
                                     // (XCUITest audit, E2E G3).
                                     Image(systemName: "ellipsis")
                                         .font(.scaled(16, weight: .regular))
-                                        .foregroundStyle(T3M.fg)
+                                        .foregroundStyle(MStyle.fg)
                                 }
                                     .accessibilityLabel("Thread actions")
                                     .accessibilityIdentifier("fd.thread.menu") // E2E contract
@@ -626,7 +624,7 @@ struct MobileThreadToolbarGlyph: View {
         Image(systemName: symbol)
             .font(.scaled(16, weight: .regular))
             .imageScale(.medium)
-            .foregroundStyle(T3M.fg)
+            .foregroundStyle(MStyle.fg)
             .frame(width: 28, height: 28)
             .contentShape(Rectangle())
     }
@@ -644,19 +642,19 @@ struct MobileBarTextGlyph: View {
     var body: some View {
         Text(Image(systemName: symbol))
             .font(.scaled(size, weight: weight))
-            .foregroundStyle(T3M.fg)
+            .foregroundStyle(MStyle.fg)
     }
 }
 
 extension ToolbarContent {
-    /// Pas de fond Liquid Glass partagé (titre de marque T3 posé à nu dans la barre).
+    /// No shared Liquid Glass background (a brand title or avatar sits bare in the bar).
     @ToolbarContentBuilder
     func withoutGlass() -> some ToolbarContent {
         if #available(iOS 26.0, *) { self.sharedBackgroundVisibility(.hidden) } else { self }
     }
 }
 
-/// T3 sépare le bouton "New chat" (separateBackground) du menu de filtre.
+/// Keeps the "New chat" button apart from the filter menu (separate background).
 struct MobileToolbarGap: ToolbarContent {
     var body: some ToolbarContent {
         if #available(iOS 26.0, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
@@ -664,7 +662,7 @@ struct MobileToolbarGap: ToolbarContent {
 }
 
 extension View {
-    /// Recherche T3 : champ masqué tant que le bouton loupe n'est pas touché (pas de tiroir permanent).
+    /// Search field hidden until the magnifier button is tapped (no permanent drawer).
     @ViewBuilder
     func mobileSearch(text: Binding<String>, isPresented: Binding<Bool>, prompt: String = "Search") -> some View {
         if isPresented.wrappedValue || !text.wrappedValue.isEmpty {
@@ -675,11 +673,11 @@ extension View {
     }
 }
 
-/// Glyphe "pull request" de T3 (PULL_REQUEST_ICON) rendu une fois en image modèle pour la barre d'onglets.
+/// The "pull request" glyph, rendered once as a template image for the tab bar.
 @MainActor
 enum MobileTabGlyph {
     private static var cache: [String: Image] = [:]
-    /// Symbole SF figé en image modèle : la barre d'onglets ne lui applique pas la variante pleine (T3 garde le trait).
+    /// Symbole SF figé en image modèle : la barre d'onglets ne lui applique pas la variante pleine (the outline stays).
     static func symbol(_ name: String) -> Image {
         if let i = cache[name] { return i }
         let cfg = UIImage.SymbolConfiguration(pointSize: 19, weight: .regular)
@@ -688,7 +686,7 @@ enum MobileTabGlyph {
         return img
     }
     static let pullRequest: Image = {
-        let renderer = ImageRenderer(content: T3Icon(name: .pullRequests, size: 24, color: .black, strokeScale: 0.85).frame(width: 26, height: 26))
+        let renderer = ImageRenderer(content: FIcon(name: .pullRequests, size: 24, color: .black, strokeScale: 0.85).frame(width: 26, height: 26))
         renderer.scale = 3
         if let ui = renderer.uiImage { return Image(uiImage: ui.withRenderingMode(.alwaysTemplate)) }
         return Image(systemName: "arrow.triangle.pull")
@@ -716,12 +714,12 @@ enum MobileNewChat {
 }
 
 
-// MARK: - Barre d'onglets T3 avec pastille "New chat" (WorkspaceTabDock.ios.tsx)
+// MARK: - Tab bar with the "New chat" button
 
-/// T3 dessine une UITabBar autonome (flottante, Liquid Glass) réduite à droite de 64 pt, et pose à côté
-/// un bouton verre "New chat" (plus) aligné sur la rangée d'onglets. SwiftUI ne sait pas
-/// placer ce bouton à côté de la barre de TabView : la TabView garde la navigation, sa barre est masquée,
-/// et cette vue UIKit native la remplace.
+/// A standalone UITabBar (floating, Liquid Glass) shortened by 64 pt on the right, with a glass
+/// "New chat" (plus) button beside it, aligned on the row of tabs. SwiftUI cannot place that button
+/// next to the TabView bar: the TabView keeps the navigation, its bar is hidden, and this native
+/// UIKit view replaces it.
 struct MobileTabDock: UIViewRepresentable {
     @Binding var selection: MobileTab
     let onCompose: () -> Void
@@ -772,7 +770,7 @@ final class MobileTabDockView: UIView, UITabBarDelegate {
         super.init(frame: frame)
         tabBar.itemPositioning = .fill
         tabBar.delegate = self
-        tabBar.tintColor = UIColor(T3M.primary)
+        tabBar.tintColor = UIColor(MStyle.primary)
         tabBar.translatesAutoresizingMaskIntoConstraints = false
         addSubview(tabBar)
         NSLayoutConstraint.activate([
@@ -845,7 +843,7 @@ final class MobileTabDockView: UIView, UITabBarDelegate {
     }
 
     @MainActor private static let pullRequestImage: UIImage? = {
-        let r = ImageRenderer(content: T3Icon(name: .pullRequests, size: 24, color: .black, strokeScale: 0.85).frame(width: 26, height: 26))
+        let r = ImageRenderer(content: FIcon(name: .pullRequests, size: 24, color: .black, strokeScale: 0.85).frame(width: 26, height: 26))
         r.scale = 3
         return r.uiImage
     }()
@@ -896,7 +894,7 @@ struct MobileGlassNavBar: ViewModifier {
         } else if #available(iOS 26.0, *) {
             content.toolbarBackgroundVisibility(.automatic, for: .navigationBar)
         } else {
-            content.toolbarBackground(T3M.screen, for: .navigationBar)
+            content.toolbarBackground(MStyle.screen, for: .navigationBar)
         }
     }
 }
@@ -916,13 +914,13 @@ struct MobileThreadHeaderTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             if title.isEmpty && titleLoading {
-                Capsule().fill(T3M.fg.opacity(0.1)).frame(width: 140, height: 12).padding(.vertical, 4)
+                Capsule().fill(MStyle.fg.opacity(0.1)).frame(width: 140, height: 12).padding(.vertical, 4)
                     .accessibilityLabel("Loading thread title")
             } else {
             Text(title.isEmpty ? "New chat" : title)
                 .font(.scaled(16, weight: .semibold))
                 .kerning(-0.2)
-                .foregroundStyle(T3M.fg)
+                .foregroundStyle(MStyle.fg)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .contentTransition(.opacity)
@@ -943,7 +941,7 @@ struct MobileThreadHeaderTitle: View {
                 // repeated it and moved for nothing.
                 if working && connected {
                     Circle()
-                        .fill(T3M.emerald)
+                        .fill(MStyle.emerald)
                         .frame(width: 6, height: 6)
                         .padding(.leading, 2)
                         .transition(.scale.combined(with: .opacity))
@@ -951,7 +949,7 @@ struct MobileThreadHeaderTitle: View {
             }
             .font(.scaled(12, weight: .medium))
             // fg at 70 %: muted nearly failed the contrast audit over the glass header (E2E G3).
-            .foregroundStyle(T3M.fg.opacity(0.7))
+            .foregroundStyle(MStyle.fg.opacity(0.7))
             .animation(MobileMotion.snappy, value: working)
             .animation(MobileMotion.snappy, value: connected)
         }

@@ -23,8 +23,8 @@ struct MobileShellView: View {
     /// Accueil (racine de la pile Chats, MobileHome.swift) : reste l'écran « New chat » même quand un fil
     /// poussé par-dessus devient le fil sélectionné du store (retour par balayage sans flash du fil).
     var homeDraft = false
-    /// iPhone Chats root (home redesign, 2026-12-19): the recent chats sit above the composer and the
-    /// tab bar stays visible. `onOpenRecent` opens one of them.
+    /// iPhone Chats root (home redesign, 2026-12-19): the recent chats sit above the composer, no tab bar
+    /// (the full list shows it). `onOpenRecent` opens one of them.
     var landing = false
     var onOpenRecent: ((String) -> Void)? = nil
 
@@ -334,7 +334,6 @@ struct MobileShellView: View {
                                        machine: store.shell?.environment.name ?? (embeddedThreadId != nil ? store.environmentLabel : nil),
                                        working: store.selectedThread?.runState.isWorking == true, connected: store.isConnected,
                                        minimal: !isPad && embeddedThreadId == nil && (homeDraft || store.selectedThreadId == nil),
-                                       keepsTabBar: landing,
                                        titleLoading: embeddedThreadId != nil,
                                        runStateKind: store.selectedThread?.runState.kind ?? "",
                                        account: embeddedThreadId == nil ? nil : threadAccountLabel,

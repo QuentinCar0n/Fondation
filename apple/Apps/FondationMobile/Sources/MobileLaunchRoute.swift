@@ -71,6 +71,9 @@ enum MobileLaunchRoute {
         pushedWithoutSource.contains(route) ? nil : route.zoomID
     }
 
+    /// A route the app pushes by itself (the chat a root new chat just started): standard push, no zoom.
+    static func markOpenedWithoutSource(_ route: MobileRoute) { pushedWithoutSource.insert(route) }
+
     /// The draft `old` becomes the thread `new` in place: the thread keeps the draft's transition.
     static func inheritTransition(from old: MobileRoute, to new: MobileRoute) {
         if pushedWithoutSource.contains(old) { pushedWithoutSource.insert(new) }
@@ -127,9 +130,9 @@ enum MobileLaunchRoute {
     /// lancement à froid après un crash, un kill ou une éviction, le dernier chat revient à sa position.
     static func launchPath(restoring: Bool = false) -> [MobileRoute] {
         let d = UserDefaults.standard
-        // An unsent draft comes back on the root new chat screen (its project is `homeProjectId`).
-        if hasUnsentDraft { return [] }
         let list: [MobileRoute] = MobileOpenOnLaunch.current == .chatList ? [.chatsList] : []
+        // An unsent draft stays on the root new chat screen (its project is `homeProjectId`), under the list if asked.
+        if hasUnsentDraft { return list }
         guard restoring || MobileOpenOnLaunch.current == .lastChat,
               d.string(forKey: kindKey) == "thread", let t = d.string(forKey: threadKey), !t.isEmpty else { return list }
         if restoring { ThreadScrollPositions.shared.arm(threadId: t) }

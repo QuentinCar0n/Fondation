@@ -29,7 +29,7 @@ Severity: **P0** crash, data loss or blocking. **P1** visible broken behavior. *
 ## Systemic issues (all parts)
 
 - **Settings written but never read**, keys as scattered string literals declared in 2 to 5 views with defaults that must stay in sync. Add a typed prefs enum and a CI test that fails when a key has no reader.
-- **Two color systems plus raw hex** (`T3M` dark-only statics and `T3.x(scheme)`), about 100 `T3.hex(0x...)`, `.white` on accent instead of `T3M.onPrimary`, `.preferredColorScheme(.dark)` in 10 places.
+- **Two color systems plus raw hex** (`MStyle` dark-only statics and `FStyle.x(scheme)`), about 100 `FStyle.hex(0x...)`, `.white` on accent instead of `MStyle.onPrimary`, `.preferredColorScheme(.dark)` in 10 places.
 - **Networking in views**: about 140 `URLSession.shared` calls bypass the store client, daemon token retry, timeouts and environment-switch guards; errors swallowed with `try?`.
 - **NotificationCenter as navigation bus** plus `asyncAfter` and `Task.sleep` chains (350 ms to 1.5 s) to sequence sheets and pushes.
 - **Unstructured `Task {}`** (150 vs 65 `.task`), fire-and-forget actions without UI feedback.
@@ -43,7 +43,7 @@ Detailed findings follow, by part. Each part ends with its own cross-cutting pat
 
 ## Part 1: shell, chat list, thread, composer
 
-Scope: `apple/Apps/FondationMobile/Sources/` (FondationMobileApp, MobileShell, MobileNativeRoot, MobileNativeTabs, MobileHome, MobileChatsList, MobileChatsOrganized, MobileChatUI, MobileComposer*, MobileTimeline*, MobileThread*, MobileTurnActivity, MobileStopStatus, MobileBanners, MobileNoticeCenter, T3MobileChrome, MobileZoomTransitions, MobileLaunchRoute, MobileListsExtras, MobileSubagents, MobileDictationLive).
+Scope: `apple/Apps/FondationMobile/Sources/` (FondationMobileApp, MobileShell, MobileNativeRoot, MobileNativeTabs, MobileHome, MobileChatsList, MobileChatsOrganized, MobileChatUI, MobileComposer*, MobileTimeline*, MobileThread*, MobileTurnActivity, MobileStopStatus, MobileBanners, MobileNoticeCenter, MobileChrome, MobileZoomTransitions, MobileLaunchRoute, MobileListsExtras, MobileSubagents, MobileDictationLive).
 
 Note: `MobileShell.swift` and `MobileChatsList.swift` were being edited by someone else during the audit (both changed at 08:20). Line numbers were checked again just before writing, but they may move.
 
@@ -115,7 +115,7 @@ Note: `MobileShell.swift` and `MobileChatsList.swift` were being edited by someo
 - Confidence: medium
 
 #### [P2] Expanded "Worked for" folds collapse again after scrolling far away
-- File: `apple/Apps/FondationMobile/Sources/T3MobileChrome.swift:211`, `MobileTimelineCollection.swift:311-313`
+- File: `apple/Apps/FondationMobile/Sources/MobileChrome.swift:211`, `MobileTimelineCollection.swift:311-313`
 - Evidence: `@State private var expanded = false` lives in the row view. The collection keeps at most `maxHosts = 160` hosts and recycles them through a `pool`, so a released host loses its SwiftUI state.
 - Impact: in a long thread, the user expands a tool-call fold, scrolls far away and comes back. The fold is collapsed and the content height jumps.
 - Fix: keep the expanded state outside the row (a `Set<String>` of block ids in an observable owned by the screen) and pass it in.
@@ -231,14 +231,14 @@ Note: `MobileShell.swift` and `MobileChatsList.swift` were being edited by someo
 - File: `apple/Apps/FondationMobile/Sources/MobileShell.swift:2567` (composer `.font(.system(size: isPad ? 14 : 17))`), `MobileNativeRoot.swift:1266` (thread title 16 pt), `:1294` (subtitle 12 pt), `MobileChatsList.swift:1488` (row title 17 pt)
 - Evidence: 488 `.system(size:)` calls in the slice, 0 `@ScaledMetric`, 0 `relativeTo:`, 0 `dynamicTypeSize` reads.
 - Impact: users with larger text settings get no change anywhere in the chat, list or composer. This is an accessibility failure and an App Review risk for a chat app.
-- Fix: map the scale onto text styles (`.body`, `.subheadline`, `.caption`) or `Font.custom(..., relativeTo:)` for the T3 sizes. Use `@ScaledMetric` for icon frames. Start with the composer, message text, list titles and the header.
+- Fix: map the scale onto text styles (`.body`, `.subheadline`, `.caption`) or `Font.custom(..., relativeTo:)` for the fixed sizes. Use `@ScaledMetric` for icon frames. Start with the composer, message text, list titles and the header.
 - Confidence: high
 
 #### [P2] Dark mode is forced app-wide and the palette is hard-wired to `.dark`
 - File: `apple/Apps/FondationMobile/Sources/MobileNativeRoot.swift:20-41`, `:83`. `MobileShell.swift:205`. `MobileComposerViews.swift:1298`
-- Evidence: `.preferredColorScheme(.dark)`, `T3M` reads `FondationThemeStore.shared.palette(.dark)`, and `MobileTabDockView` sets `overrideUserInterfaceStyle = .dark`. Many views still branch on `@Environment(\.colorScheme)` (`T3.fg(scheme)`).
-- Impact: light mode is impossible and the system setting is ignored. Two color systems coexist (T3M dark constants and T3(scheme)), so removing the override would produce mixed light and dark surfaces. 44 raw `T3.hex(0x...)` literals in the slice also bypass the theme.
-- Fix: decide explicitly. Either document dark-only and remove the `scheme` branches, or make `T3M` scheme-aware and drop the forced scheme. Replace the hex literals with palette tokens.
+- Evidence: `.preferredColorScheme(.dark)`, `MStyle` reads `FondationThemeStore.shared.palette(.dark)`, and `MobileTabDockView` sets `overrideUserInterfaceStyle = .dark`. Many views still branch on `@Environment(\.colorScheme)` (`FStyle.fg(scheme)`).
+- Impact: light mode is impossible and the system setting is ignored. Two color systems coexist (MStyle dark constants and FStyle(scheme)), so removing the override would produce mixed light and dark surfaces. 44 raw `FStyle.hex(0x...)` literals in the slice also bypass the theme.
+- Fix: decide explicitly. Either document dark-only and remove the `scheme` branches, or make `MStyle` scheme-aware and drop the forced scheme. Replace the hex literals with palette tokens.
 - Confidence: high
 
 #### [P2] Many tap targets are under 44 pt
@@ -250,16 +250,16 @@ Note: `MobileShell.swift` and `MobileChatsList.swift` were being edited by someo
 
 #### [P2] Settled, snoozed and working rows are drawn at 55 % opacity over already-tertiary text
 - File: `apple/Apps/FondationMobile/Sources/MobileChatsList.swift:1511`
-- Evidence: `.opacity(data.shelf == .active ? 1 : 0.55)` on the whole row. Secondary lines already use `T3M.tertiary` (#818181 on #0A0A0A).
+- Evidence: `.opacity(data.shelf == .active ? 1 : 0.55)` on the whole row. Secondary lines already use `MStyle.tertiary` (#818181 on #0A0A0A).
 - Impact: the secondary text drops to about #4A4A4A on near-black, well below 4.5:1. Hard to read even without low-vision settings.
-- Fix: dim the title only (for example `T3M.muted`) and keep metadata at its token color, or honor `accessibilityDifferentiateWithoutColor` / Increase Contrast.
+- Fix: dim the title only (for example `MStyle.muted`) and keep metadata at its token color, or honor `accessibilityDifferentiateWithoutColor` / Increase Contrast.
 - Confidence: high
 
 #### [P2] Hard-coded "Opus 5.5" fallback label, and the effort always says "Medium"
 - File: `apple/Apps/FondationMobile/Sources/MobileShell.swift:838-857`
 - Evidence: `return "Opus 5.5"` when no provider is known, and `return (words.isEmpty ? raw : ..., "Medium")`.
 - Impact: before providers load (offline-first launch), the model chip and the "unavailable model" option show a model the user never picked. `modelLabel.effort` is always "Medium".
-- Fix: show "Choose model" (already the T3 label in `modelControlLabel`) and derive the effort from `effort`.
+- Fix: show "Choose model" (already the label in `modelControlLabel`) and derive the effort from `effort`.
 - Confidence: high
 
 #### [P3] Magic numbers for layout
@@ -271,9 +271,9 @@ Note: `MobileShell.swift` and `MobileChatsList.swift` were being edited by someo
 
 #### [P3] Hard-coded colors outside the token set
 - File: `apple/Apps/FondationMobile/Sources/MobileChatsList.swift:417`. `MobileNativeRoot.swift:549-550`. `MobileThreadComposerControls.swift:166`, `:170`. `MobileThreadConnectionStatus.swift:168-172`. `MobileBanners.swift:30`
-- Evidence: `T3.hex(0x1F1F1F)`, `T3.hex(0x2A2A2A)`, `T3.hex(0x3A3A3A)`, `T3.hex(0x301214)`, `.foregroundStyle(.black)` on `Capsule().fill(Color.white)`, `T3.hex(0xF87171)`.
-- Impact: these surfaces ignore the Claude and Codex themes (`FondationThemeStore`), so chips and buttons keep T3 grey on a themed background.
-- Fix: route them through `T3M.groupedCard` / `T3M.danger` / `T3M.onPrimary`, or new tokens.
+- Evidence: `FStyle.hex(0x1F1F1F)`, `FStyle.hex(0x2A2A2A)`, `FStyle.hex(0x3A3A3A)`, `FStyle.hex(0x301214)`, `.foregroundStyle(.black)` on `Capsule().fill(Color.white)`, `FStyle.hex(0xF87171)`.
+- Impact: these surfaces ignore the Claude and Codex themes (`FondationThemeStore`), so chips and buttons keep the default grey on a themed background.
+- Fix: route them through `MStyle.groupedCard` / `MStyle.danger` / `MStyle.onPrimary`, or new tokens.
 - Confidence: high
 
 #### [P3] Dead branch in the right-panel width
@@ -334,7 +334,7 @@ Note: `MobileShell.swift` and `MobileChatsList.swift` were being edited by someo
 ### Accessibility
 
 #### [P2] Reduce Motion is mostly ignored
-- File: `apple/Apps/FondationMobile/Sources/MobileNativeRoot.swift:1288` (repeatForever pulse), `MobileShell.swift:710`, `:718`, `:742`, `:1156` (spring and snappy composer animations), `T3MobileChrome.swift:271-282` (move transitions on each new command), `MobileThreadConnectionStatus.swift:65`
+- File: `apple/Apps/FondationMobile/Sources/MobileNativeRoot.swift:1288` (repeatForever pulse), `MobileShell.swift:710`, `:718`, `:742`, `:1156` (spring and snappy composer animations), `MobileChrome.swift:271-282` (move transitions on each new command), `MobileThreadConnectionStatus.swift:65`
 - Evidence: 47 `withAnimation` calls and many `.animation` modifiers in the slice against 4 `accessibilityReduceMotion` reads (home page, zoom, skeleton).
 - Impact: with Reduce Motion on, the header dot still pulses forever, the running command still slides in from the bottom on each update and the pills still spring.
 - Fix: add a shared `MobileMotion.animation(_:)` that returns nil or a crossfade when Reduce Motion is on, and use it everywhere.
@@ -352,7 +352,7 @@ Note: `MobileShell.swift` and `MobileChatsList.swift` were being edited by someo
 ### Cross-cutting patterns
 
 - **Fixed font sizes everywhere**: 488 `.system(size:)` and 0 `@ScaledMetric` / `relativeTo:` in the slice. Dynamic Type is effectively off app-wide (see Layout P2).
-- **Two color systems plus raw hex**: `T3M` (dark-only statics) and `T3.x(scheme)` are mixed in the same screens, with 44 `T3.hex(0x...)` literals and 45 `Color.white` / `.black` uses. `.preferredColorScheme(.dark)` appears 10 times in the slice.
+- **Two color systems plus raw hex**: `MStyle` (dark-only statics) and `FStyle.x(scheme)` are mixed in the same screens, with 44 `FStyle.hex(0x...)` literals and 45 `Color.white` / `.black` uses. `.preferredColorScheme(.dark)` appears 10 times in the slice.
 - **Networking in the view layer**: 137 `URLSession.shared` calls across `FondationMobile/Sources` (for example `MobileShell.swift:658`, `MobileStopStatus.swift:22`, `MobileListsExtras.swift:50`). They bypass the store's client, give no shared error surface, and failures are swallowed with `try?`.
 - **NotificationCenter as the navigation and composer bus**: 21 `NotificationCenter.default.publisher` receivers in the slice. Global posts (`fondation.command`, `.fondationAddToChat`, `.mobileReplaceThread`, `.mobileScreensPush`) mean every live screen reacts, and ordering depends on timers (`asyncAfter` 0.45 / 0.8 / 1.5 s, 5 occurrences).
 - **AnyView as a type-depth workaround**: 29 uses (`MobileShell.swift:1177`, `:1203`, `:1592`, `:1643`, `:1815`, `MobileNativeRoot.swift:147`, `MobileChatsList.swift:1090`, `:1093`, `MobileTimelineCollection.swift:50-67`). This is a symptom of giant view bodies rather than a fix.
@@ -373,7 +373,7 @@ Note: `MobileShell.swift` and `MobileChatsList.swift` were being edited by someo
 
 ## Part 2: settings, usage, widgets
 
-Scope: `apple/Apps/FondationMobile/Sources` (MobileSettings*, W4MobileSettingsParity, MobileAccountScreens, MobileUsage*, MobileScreensUsage*, MobileConnectors, MobileEnvironments, MobileScreensEnvironmentPicker, MobileScreensConnection*, MobileThemePicker, MobileWorkingIndicatorPicker, MobileCustomWidgets, MobileWidgetPublisher, MobileWidgetRenders, MobileWhatsNew, MobilePush, MobileHealthScreen, MobileHost*, MobileModelPickerPrefs, QRScannerView) plus `apple/Apps/FondationMobile/{Shared,Widgets}`. Static read only; "no reader" claims were checked with greps over `Apps/FondationMobile` and `Packages` (exact key strings, constructed keys such as `MobileNotificationPrefs.key(_:)`, `AccentStore`, `T3ClientPrefs`). The `*.orig` backup files are ignored.
+Scope: `apple/Apps/FondationMobile/Sources` (MobileSettings*, W4MobileSettingsParity, MobileAccountScreens, MobileUsage*, MobileScreensUsage*, MobileConnectors, MobileEnvironments, MobileScreensEnvironmentPicker, MobileScreensConnection*, MobileThemePicker, MobileWorkingIndicatorPicker, MobileCustomWidgets, MobileWidgetPublisher, MobileWidgetRenders, MobileWhatsNew, MobilePush, MobileHealthScreen, MobileHost*, MobileModelPickerPrefs, QRScannerView) plus `apple/Apps/FondationMobile/{Shared,Widgets}`. Static read only; "no reader" claims were checked with greps over `Apps/FondationMobile` and `Packages` (exact key strings, constructed keys such as `MobileNotificationPrefs.key(_:)`, `AccentStore`, `ImportedClientPrefs`). The `*.orig` backup files are ignored.
 
 Note: the most impactful theme of this slice is that a large number of settings are persisted but never read by the app (see Bug and UI malfunction sections and Cross-cutting patterns).
 
@@ -616,21 +616,21 @@ Note: the most impactful theme of this slice is that a large number of settings 
 
 #### [P2] Settings-adjacent screens use their own cards and headers instead of MSSection
 - File: `apple/Apps/FondationMobile/Sources/MobileScreensEnvironmentPicker.swift:70-83`; `apple/Apps/FondationMobile/Sources/MobileEnvironments.swift:173-178`; `apple/Apps/FondationMobile/Sources/MobileUsage.swift:212`; `apple/Apps/FondationMobile/Sources/MobileAccountScreens.swift:668-729`
-- Evidence: picker uses `Text(title.uppercased()).font(.system(size: 12, weight: .bold))` and `T3M.card` with radius 16 and `Divider()`; Environments uses `MSType.footnoteMedium` headings; Usage cards use radius 24; MSSection uses `FSectionHeader.titleFont`, `T3M.groupedCard`, radius `FMetrics.cornerRadius` (19) and inset `MSSeparator`. Radius literals 10-29 appear in 14 files.
+- Evidence: picker uses `Text(title.uppercased()).font(.system(size: 12, weight: .bold))` and `MStyle.card` with radius 16 and `Divider()`; Environments uses `MSType.footnoteMedium` headings; Usage cards use radius 24; MSSection uses `FSectionHeader.titleFont`, `MStyle.groupedCard`, radius `FMetrics.cornerRadius` (19) and inset `MSSeparator`. Radius literals 10-29 appear in 14 files.
 - Impact: visibly different header case/weight, card color, corner radius and separator insets when moving between Settings, Computers, Environment picker and Usage.
 - Fix: build these screens from MSSection/MSSeparator/MSRowLayout; replace literal radii with `MSMetrics.hig.radius`.
 - Confidence: high
 
 #### [P2] Hardcoded colors instead of theme tokens, white text on accent
 - File: `apple/Apps/FondationMobile/Sources/MobileScreensEnvironmentPicker.swift:144`, `apple/Apps/FondationMobile/Sources/W4MobileSettingsParity.swift:43`, `apple/Apps/FondationMobile/Sources/MobileUsage.swift:220`, `apple/Apps/FondationMobile/Sources/MobileEnvironments.swift:191` and `:462`, `apple/Apps/FondationMobile/Sources/MobileSettingsPages.swift:273-281`
-- Evidence: `.foregroundStyle(.white)` on `T3M.primary` backgrounds (11 sites in the slice); `T3.hex(0x1A1A1A)`, `T3.hex(0x1F1F1F)`, `Color.white.opacity(0.08)`; 44 `T3.hex(0x...)` / `Color.white` literals overall.
-- Impact: `T3M.onPrimary` exists precisely because light accent palettes (and Codex monochrome) need dark glyphs; white-on-accent loses contrast there. Literal greys do not follow the Claude/Codex theme palettes.
-- Fix: use `T3M.onPrimary`, `T3M.card`, `T3M.border`, `T3M.fg.opacity(...)`.
+- Evidence: `.foregroundStyle(.white)` on `MStyle.primary` backgrounds (11 sites in the slice); `FStyle.hex(0x1A1A1A)`, `FStyle.hex(0x1F1F1F)`, `Color.white.opacity(0.08)`; 44 `FStyle.hex(0x...)` / `Color.white` literals overall.
+- Impact: `MStyle.onPrimary` exists precisely because light accent palettes (and Codex monochrome) need dark glyphs; white-on-accent loses contrast there. Literal greys do not follow the Claude/Codex theme palettes.
+- Fix: use `MStyle.onPrimary`, `MStyle.card`, `MStyle.border`, `MStyle.fg.opacity(...)`.
 - Confidence: high
 
 #### [P2] Accent palette "Use for light mode only" in a dark-only app
 - File: `apple/Apps/FondationMobile/Sources/MobileSettingsPages.swift:180-183` and `:174-176`
-- Evidence: context menu writes `themeLight`; the app is locked to `.preferredColorScheme(.dark)` (`MobileNativeRoot.swift:83`) and `T3M.primary` is `T3.accent(.dark)`.
+- Evidence: context menu writes `themeLight`; the app is locked to `.preferredColorScheme(.dark)` (`MobileNativeRoot.swift:83`) and `MStyle.primary` is `FStyle.accent(.dark)`.
 - Impact: the light-only choice never shows, while the card shows a "Light" badge suggesting it is active.
 - Fix: hide light/dark split options until light mode exists.
 - Confidence: high
@@ -765,7 +765,7 @@ Note: the most impactful theme of this slice is that a large number of settings 
 - Fixed typography: 380 `.font(.system(size:` vs 14 Dynamic Type aware fonts in the slice; MSType itself is fixed size.
 - Fire-and-forget `Task {}` from bindings and buttons (dozens of sites) with `try?` swallowing (80 `try? await`): errors disappear, writes race, loops outlive views. Prefer `.task(id:)`, stored cancellable Tasks, and surfaced errors.
 - Polling loops: account root (3-10 s), usage limits (60 s), usage ring (120 s), widgets sync (60 s), usage report (0.4-1.2 s), password source install (3 s), waiting-for-approval (4 s). Consider a single scheduler tied to scene phase.
-- Visual tokens: 14 files use literal corner radii (10-29) and 44 literal colors (`T3.hex(0x...)`, `Color.white`), 11 `.white` on accent instead of `T3M.onPrimary`.
+- Visual tokens: 14 files use literal corner radii (10-29) and 44 literal colors (`FStyle.hex(0x...)`, `Color.white`), 11 `.white` on accent instead of `MStyle.onPrimary`.
 - Row components: 4 near-identical label-row implementations plus 22 ad-hoc rows.
 - Dead code: 10+ unreferenced view types in the slice.
 
@@ -786,7 +786,7 @@ Scope: 68 files under `apple/Apps/FondationMobile/Sources/` (MobileBot*, MobileB
 
 Note: `MobileBotTodayTab.swift` changed on disk during the audit (420 lines, then 669 lines with an Undo bar). Findings on that file quote the 669-line working copy.
 
-Tokens used as reference: `T3M` (MobileNativeRoot.swift:19, theme-driven surfaces, `primary` and `onPrimary`), `FondationPalette`, `MSType` (settings type scale), `BotProactiveStyle`.
+Tokens used as reference: `MStyle` (MobileNativeRoot.swift:19, theme-driven surfaces, `primary` and `onPrimary`), `FondationPalette`, `MSType` (settings type scale), `BotProactiveStyle`.
 
 ### Bug
 
@@ -948,11 +948,11 @@ Tokens used as reference: `T3M` (MobileNativeRoot.swift:19, theme-driven surface
 
 ### Layout
 
-#### [P2] White label on the accent instead of `T3M.onPrimary`
+#### [P2] White label on the accent instead of `MStyle.onPrimary`
 - File: `apple/Apps/FondationMobile/Sources/MobilePRFiles.swift:145`
-- Evidence: `.foregroundStyle(.white) ... .background(T3M.primary, in: Capsule())`. Same at MobilePRDetail.swift:542, MobileScreensIPad.swift:86, 102, 292, 333, 436, MobileScreensGuestShare.swift:111 and 141, MobileScreensReview.swift:379, MobileBotsList.swift:508 (`MobileBotWideButton`). `T3M.onPrimary` exists for exactly this ("blanc ou encre selon le contraste", MobileNativeRoot.swift:33) and is used in only 8 places.
+- Evidence: `.foregroundStyle(.white) ... .background(MStyle.primary, in: Capsule())`. Same at MobilePRDetail.swift:542, MobileScreensIPad.swift:86, 102, 292, 333, 436, MobileScreensGuestShare.swift:111 and 141, MobileScreensReview.swift:379, MobileBotsList.swift:508 (`MobileBotWideButton`). `MStyle.onPrimary` exists for exactly this ("blanc ou encre selon le contraste", MobileNativeRoot.swift:33) and is used in only 8 places.
 - Impact: with a light accent from the theme store (Claude/Codex palettes or a user accent) the primary buttons become white on pale yellow/green: unreadable.
-- Fix: replace `.white` on accent fills with `T3M.onPrimary`; add a `PrimaryCapsuleButtonStyle` so it cannot drift.
+- Fix: replace `.white` on accent fills with `MStyle.onPrimary`; add a `PrimaryCapsuleButtonStyle` so it cannot drift.
 - Confidence: high
 
 #### [P2] Tap targets under 44 pt on frequent controls
@@ -978,9 +978,9 @@ Tokens used as reference: `T3M` (MobileNativeRoot.swift:19, theme-driven surface
 
 #### [P2] Hardcoded hex colors bypass the theme tokens
 - File: `apple/Apps/FondationMobile/Sources/MobileScreensIPad.swift:37`
-- Evidence: `T3.hex(0x2A2A2A)` divider, `T3.hex(0x222222)` sidebar border (line 167), `T3.hex(0x5A5A5A)` icon (95), `T3.hex(0x1F1F1F)` button (447); `T3.hex(0x1F1F1F)` user bubble (MobileScreensIPadInspectorThread.swift:132); `T3.hex(0x161616)` palette (MobileMiscCommandPalette.swift:209); `T3.hex(0xF472B6)` instead of `BotProactiveStyle.pink` (MobileBotTodayTab.swift:664); `Color(red: 0xAA/255...)` (MobileMiscWelcome.swift:27, 42-43); `Color(red: 0.2, green: 0.78, blue: 0.35)` instead of `FondationPalette.doneGreen` (MobileBotIssue.swift:245). 55 `T3.hex(0x` literals in scope.
-- Impact: `T3M` surfaces follow the selected theme (FondationThemeStore), these do not: dividers and bubbles keep the T3 grays on the Claude/Codex themes.
-- Fix: use `T3M.border`, `T3M.card`, `T3M.tertiary`, `BotProactiveStyle.pink`, `FondationPalette.doneGreen`.
+- Evidence: `FStyle.hex(0x2A2A2A)` divider, `FStyle.hex(0x222222)` sidebar border (line 167), `FStyle.hex(0x5A5A5A)` icon (95), `FStyle.hex(0x1F1F1F)` button (447); `FStyle.hex(0x1F1F1F)` user bubble (MobileScreensIPadInspectorThread.swift:132); `FStyle.hex(0x161616)` palette (MobileMiscCommandPalette.swift:209); `FStyle.hex(0xF472B6)` instead of `BotProactiveStyle.pink` (MobileBotTodayTab.swift:664); `Color(red: 0xAA/255...)` (MobileMiscWelcome.swift:27, 42-43); `Color(red: 0.2, green: 0.78, blue: 0.35)` instead of `FondationPalette.doneGreen` (MobileBotIssue.swift:245). 55 `FStyle.hex(0x` literals in scope.
+- Impact: `MStyle` surfaces follow the selected theme (FondationThemeStore), these do not: dividers and bubbles keep the default grays on the Claude/Codex themes.
+- Fix: use `MStyle.border`, `MStyle.card`, `MStyle.tertiary`, `BotProactiveStyle.pink`, `FondationPalette.doneGreen`.
 - Confidence: high
 
 #### [P2] Browser dialog sheets use fixed heights
@@ -1103,8 +1103,8 @@ Tokens used as reference: `T3M` (MobileNativeRoot.swift:19, theme-driven surface
 
 - **Fixed font sizes**: 908 `.font(.system(size:` in the 68 files, 0 `relativeTo:` / `@ScaledMetric` / `dynamicTypeSize`. `MSType` exists and is used only by the settings-style pages (MobileNewBotSheet, MobileBotSettingsTab, the new Today tab). Dynamic Type is effectively unsupported in this slice.
 - **Networking outside the store**: 54 `URLSession.shared` calls in scope (MobileMiscFiles, MobileScreensAddProject, MobileScreensThreadPullRequests, MobileParityW3, MobileScreensBrowser, PiP, Terminal, Review...). They skip the store's session, the local daemon token retry (`daemonData`), timeouts and environment switching guards. Several also ignore the HTTP status (MobileMiscCommandPalette.swift:304).
-- **Accent contrast**: 28 `.foregroundStyle(.white)` in scope, at least 14 on `T3M.primary` fills, versus 8 uses of `T3M.onPrimary`.
-- **Hardcoded colors**: 55 `T3.hex(0x...)` literals plus raw `Color(red:...)`, many for surfaces that the theme store should own.
+- **Accent contrast**: 28 `.foregroundStyle(.white)` in scope, at least 14 on `MStyle.primary` fills, versus 8 uses of `MStyle.onPrimary`.
+- **Hardcoded colors**: 55 `FStyle.hex(0x...)` literals plus raw `Color(red:...)`, many for surfaces that the theme store should own.
 - **Sleep-based sequencing**: 9 `Task.sleep(350 to 450 ms)` plus 11 `DispatchQueue.main.asyncAfter` to chain sheet dismissal and navigation.
 - **Test hooks in release**: 29 `UserDefaults.standard.(bool|string)(forKey: "FONDATION_...")` reads in production code paths.
 - **String-typed state**: PR state, review events, decisions and checks are compared as raw strings ("open", "OPEN", "APPROVED", "failure"); the "OPEN" bug above is a direct result.

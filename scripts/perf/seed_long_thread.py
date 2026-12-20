@@ -215,7 +215,7 @@ def main():
     ap.add_argument("--data-dir", required=True, help="the daemon's data directory (api-token)")
     args = ap.parse_args()
     if args.port in FORBIDDEN_PORTS:
-        sys.exit(f"refusing port {args.port}: reserved for a real Fondation or T3 instance")
+        sys.exit(f"refusing port {args.port}: reserved for a real Fondation instance")
 
     root = tempfile.mkdtemp(prefix="fondation-perf-project-")
     subprocess.run(["git", "init", "-q", root], check=True)

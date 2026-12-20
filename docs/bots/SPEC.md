@@ -483,7 +483,7 @@ Mesurées sur le Mac de Quentin, publiées dans la preuve de phase :
 - `screenshot` 1280 px : objectif sous 300 ms au 95e centile ;
 - surcoût du superviseur par tour : sous 20 ms.
 
-Captures de chaque écran (Mac, iPhone, iPad) pour la preuve, comme pour la parité T3.
+Captures de chaque écran (Mac, iPhone, iPad) pour la preuve, comme pour la parité FStyle.
 
 ## 12. Sécurité
 
@@ -508,9 +508,9 @@ Captures de chaque écran (Mac, iPhone, iPad) pour la preuve, comme pour la pari
   « never capture » protège la vie privée : un processus local sans jeton ne peut pas la vider.
   Les apps Mac envoient le jeton sur ces écritures ; l'iPhone passe par le tunnel. La lecture
   exige aussi le jeton (SEC1).
-- `/api/kv` refuse aussi toujours (403) les clés `import.t3.*` : seul l'import des réglages T3
-  les écrit. L'import réel (`POST /api/import/t3-settings` sans `dry_run`) et son annulation
-  (`POST /api/import/t3-settings/undo`) exigent le jeton sous la même règle. L'annulation ne
+- `/api/kv` refuse aussi toujours (403) les clés `import.source.*` : seul l'import des réglages
+  les écrit. L'import réel (`POST /api/import/settings` sans `dry_run`) et son annulation
+  (`POST /api/import/settings/undo`) exigent le jeton sous la même règle. L'annulation ne
   restaure jamais une clé que `/api/kv` garde (registre du coût, `bots.stopped`, prix, réglages
   des bots, clés de l'import) : un seul prédicat, `kv_key_guarded`, sert aux deux chemins.
 - Tant que l'hôte des bots n'est pas installé au démarrage du démon, ces écritures gardées sont

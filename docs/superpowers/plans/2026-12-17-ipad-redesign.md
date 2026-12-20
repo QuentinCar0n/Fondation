@@ -20,7 +20,7 @@
 - Drapeau `fondation.pad.newShell` : vrai par défaut, modifiable en `#if DEBUG` seulement, retiré à la tâche 11.
 - Fichiers source sous 1 500 lignes (`scripts/check-file-size.sh`) ; un fichier déjà au-dessus ne grossit pas.
 - Hooks de test (`FONDATION_*` lus dans `UserDefaults`) dans `#if DEBUG` (`scripts/check-debug-hooks.sh`).
-- Couleurs : jetons `T3M` / `T3` existants, pas de nouveau `T3.hex(0x...)`. Texte sur `T3M.primary` : `T3M.onPrimary`.
+- Couleurs : jetons `MStyle` / `FStyle` existants, pas de nouveau `FStyle.hex(0x...)`. Texte sur `MStyle.primary` : `MStyle.onPrimary`.
 - Simulateurs : réutiliser `iPad` et `iPhone` par leur nom, jamais `simctl create` ; `simctl shutdown` en fin de test. Pilotage par les outils device (`device_open`), pas `simctl` pour les gestes.
 - Commits : pas de ligne d'attribution, pas de tiret cadratin. La signature lit `~/.ssh/github_signing` : lancer `git commit` hors sandbox.
 - Pas de git worktree.
@@ -165,7 +165,7 @@ enum PadEntry: Equatable {
 - Consumes : `nav.chatsSelection`, `nav.chatsPath`, `nav.route(.openThread / .compose)`.
 - Produces :
   - `struct PadChatsTab: View { init(store: FondationStoreViewModel, voice: VoiceController) }`.
-  - `EnvironmentValues.mobileScreensSelectedDetail: AnyHashable?` : `MobileScreensDetailLink` affiche un fond de sélection (`T3M.primary.opacity(0.18)`, coins 10) et le trait `.isSelected` quand `AnyHashable(value) == selected`. Utilisé aussi par les tâches 8 et 9.
+  - `EnvironmentValues.mobileScreensSelectedDetail: AnyHashable?` : `MobileScreensDetailLink` affiche un fond de sélection (`MStyle.primary.opacity(0.18)`, coins 10) et le trait `.isSelected` quand `AnyHashable(value) == selected`. Utilisé aussi par les tâches 8 et 9.
   - `struct PadThreadDetail: View { init(store:voice:route: MobileRoute) }` : provisoire ici (affiche `MobileShellView(... embedded: true)` comme aujourd'hui), remplacé par `PadThreadScreen` à la tâche 5.
 
 - [ ] **Step 1 :** `PadChatsTab` = `NavigationSplitView` : colonne `MobileChatsListScreen(store:onOpen:onCompose:sidebar: true)` avec `onOpen` = `nav.route(.openThread($0))`, `onCompose` = `nav.route(.compose)`, environnement `mobileScreensSelectedDetail` = id du fil sélectionné. La ligne ouverte doit être surlignée : si `MobileChatsListScreen` dessine ses lignes sans `MobileScreensDetailLink`, lui ajouter un paramètre `selectedThreadId: String?` et le même fond de sélection.

@@ -2,7 +2,7 @@ import FondationKit
 import PhotosUI
 import SwiftUI
 
-// Fondation Account on iOS (SPEC docs/account/SPEC.md 1.1).
+// Fondation Account on iOS (SPEC docs/account/SPEC.md, section 1).
 // Settings row "Fondation Account", sign-in, profile page, Machines
 // waiting to join (HostRequestsSection), Registered servers, the "Approve this device?" alert
 // and the Fondation Connect section of Environments (CloudEnvironmentRows).

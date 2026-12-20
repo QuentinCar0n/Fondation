@@ -81,7 +81,7 @@ func ProofOfPossession(purpose, id string, nonce []byte) []byte {
 	return []byte("fondation-pop/1\n" + purpose + "\n" + id + "\n" + B64(nonce))
 }
 
-// ApprovalCode is the code both sides show before an approval, in T3's format
+// ApprovalCode is the code both sides show before an approval
 // (first 40 bits of a SHA-256, Crockford base32, "XXXX-XXXX"). A cloud that swaps a key
 // changes the code, so the person sees a mismatch.
 func ApprovalCode(signPub, noisePub []byte) string {

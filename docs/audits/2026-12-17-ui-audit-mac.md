@@ -41,11 +41,11 @@ Still open: Preview tunnel (Sharing & access page, left to the pairing work), br
 
 ## Systemic issues (all parts)
 
-- **No design tokens in practice.** About 880 `.font(.system(size:))` with 20+ distinct sizes (8.5, 9.5, 10.5...), 11+ corner radius values, about 150 `T3.hex(0x...)` literals, three different error reds. `FMetrics` and `SFont.ui` exist but are mostly bypassed (72 `.padding(.horizontal, 16)` vs 7 `FMetrics.hPadding`).
+- **No design tokens in practice.** About 880 `.font(.system(size:))` with 20+ distinct sizes (8.5, 9.5, 10.5...), 11+ corner radius values, about 150 `FStyle.hex(0x...)` literals, three different error reds. `FMetrics` and `SFont.ui` exist but are mostly bypassed (72 `.padding(.horizontal, 16)` vs 7 `FMetrics.hPadding`).
 - **Fire-and-forget `Task {}` with `try?`**: failures never reach the UI. Root cause of the stuck approval panel, false push success, toggles that do not revert.
 - **Two keyboard systems** (`ShellKeyRouter` catalog plus 45 hard-coded `.keyboardShortcut` plus 3 local monitors) with collisions and bare-letter shortcuts.
 - **Hover-only affordances and `onTapGesture` used as buttons**: not reachable by keyboard or VoiceOver.
-- **Custom popovers and dialogs** re-implementing dismissal and focus (`t3Popover` 16 sites, hidden `Button("")` for Escape).
+- **Custom popovers and dialogs** re-implementing dismissal and focus (`fPopover` 16 sites, hidden `Button("")` for Escape).
 - **Timing hacks**: 21 `asyncAfter` for focus and layout sequencing.
 - **Duplication**: 5 settings row primitives, 3 sidebar row copies, about 6 bot helpers copied byte for byte between Mac and iOS instead of FondationKit.
 - **Test hooks in production views**: dozens of `FONDATION_*` environment reads in view bodies.
@@ -56,7 +56,7 @@ Detailed findings follow, by part. Each part ends with its own cross-cutting pat
 
 ## Part 1: shell, sidebar, timeline, composer
 
-Scope: `apple/Apps/FondationMac/Sources/` (FondationMacApp, Shell*, T3Chrome, Timeline*, Composer*, Sidebar*, Palette, Toasts, Welcome, FirstRunGate, Panel*, W4Panels*, ActivityPages, ActivityListChrome, MacAttachmentTray, SubagentsPanel, ServerBrowserPanel, ThreadLinkBadge, ThreadNotifier, ThreadDrafts, ExpandableErrorText, ModelPickerMinimal, W4ShellConnectOnboarding). About 29.5k lines. Static read only.
+Scope: `apple/Apps/FondationMac/Sources/` (FondationMacApp, Shell*, MacChrome, Timeline*, Composer*, Sidebar*, Palette, Toasts, Welcome, FirstRunGate, Panel*, W4Panels*, ActivityPages, ActivityListChrome, MacAttachmentTray, SubagentsPanel, ServerBrowserPanel, ThreadLinkBadge, ThreadNotifier, ThreadDrafts, ExpandableErrorText, ModelPickerMinimal, W4ShellConnectOnboarding). About 29.5k lines. Static read only.
 
 Note: the working tree is being edited while this audit ran; line numbers in `FondationMacApp.swift` were re-checked at the end but can drift by a few lines.
 
@@ -293,18 +293,18 @@ Note: the working tree is being edited while this audit ran; line numbers in `Fo
 - File: `apple/Apps/FondationMac/Sources/FondationMacApp.swift:513,530` (0.8), `:542,565,3627` (0.64); `apple/Apps/FondationMac/Sources/WelcomeView.swift:126` (0.78); `apple/Apps/FondationMac/Sources/ActivityPages.swift:2641,2649` (0.45); `apple/Apps/FondationMac/Sources/Palette.swift:162` (radius 16) vs `apple/Apps/FondationMac/Sources/ShellNoProject.swift:167` (12, documented as "Ligne de la palette")
 - Evidence: five scrim opacities for the same "centered dialog" pattern; palette-family panels use 16, 12 and 8 pt corners.
 - Impact: dialogs feel unrelated; dimming jumps when one dialog opens another (Usage to Prices).
-- Fix: `T3.scrim` and `T3.radius.dialog/popover/row` tokens; one `CenteredDialog` container.
+- Fix: `FStyle.scrim` and `FStyle.radius.dialog/popover/row` tokens; one `CenteredDialog` container.
 - Confidence: high
 
 #### [P2] Hard-coded shortcut hints, some wrong
-- File: `apple/Apps/FondationMac/Sources/T3Chrome.swift:1430`, `:94-98`; `apple/Apps/FondationMac/Sources/FondationMacApp.swift:799`, `:2060`, `:3099-3100`
+- File: `apple/Apps/FondationMac/Sources/MacChrome.swift:1430`, `:94-98`; `apple/Apps/FondationMac/Sources/FondationMacApp.swift:799`, `:2060`, `:3099-3100`
 - Evidence: project pin button `.help("\(pinned ? "Unpin" : "Pin") \(title) (⇧⌘P)")` but ⇧⌘P is `thread.pin`; the right-panel button shows "(⌘⌥B)" while also binding `.keyboardShortcut("\\", modifiers: .command)`; "Toggle sidebar (⌘B)", "(⌘⇧B)" ignore Settings > Keybindings, while other spots use `shortcutGlyph(...)`.
 - Impact: tooltips advertise shortcuts that do something else or that the user has rebound.
 - Fix: build every hint with `shortcutGlyph(id)`; remove the undocumented ⌘\ binding or add it to the catalog.
 - Confidence: high
 
 #### [P3] In-window popovers and AU menus are not clamped to the window
-- File: `apple/Apps/FondationMac/Sources/T3Chrome.swift:686`, `apple/Apps/FondationMac/Sources/ActivityPages.swift:458-459`
+- File: `apple/Apps/FondationMac/Sources/MacChrome.swift:686`, `apple/Apps/FondationMac/Sources/ActivityPages.swift:458-459`
 - Evidence: `.position(pt)` from the anchor with no bounds check; AU menus use alignment guides from the anchor; submenus always open to the right (`offset(x: g.size.width - 5, ...)`).
 - Impact: popovers anchored near the right or bottom edge (narrow window, maximized right panel) are cut off.
 - Fix: clamp `pt` against `geo.size` minus the measured content size; flip submenus when they overflow.
@@ -322,17 +322,17 @@ Note: the working tree is being edited while this audit ran; line numbers in `Fo
 - Confidence: high
 
 #### [P2] Project scope rows and their hover actions are inaccessible
-- File: `apple/Apps/FondationMac/Sources/T3Chrome.swift:1404-1438`
+- File: `apple/Apps/FondationMac/Sources/MacChrome.swift:1404-1438`
 - Evidence: `ScopeRow` is `.onTapGesture(perform: action)`; gear and pin buttons appear only `if hover` and have `.help` but no `.accessibilityLabel`.
 - Impact: keyboard users cannot pick a scope, pin a project or open its settings; VoiceOver reads "gearshape" / "pin".
 - Fix: make the row a `Button`; always render the actions (opacity 0 with `.accessibilityHidden(false)`) or add `.accessibilityActions`.
 - Confidence: high
 
 #### [P2] `ChromeIcon` has no label; header sidebar toggles are unlabeled
-- File: `apple/Apps/FondationMac/Sources/T3Chrome.swift:27-45`; uses at `apple/Apps/FondationMac/Sources/FondationMacApp.swift:1954`, `:1971`
+- File: `apple/Apps/FondationMac/Sources/MacChrome.swift:27-45`; uses at `apple/Apps/FondationMac/Sources/FondationMacApp.swift:1954`, `:1971`
 - Evidence: `ChromeIcon` builds `Image(systemName:)` in a plain `Button` without `.help`/`.accessibilityLabel`; the header uses `ChromeIcon(symbol: "sidebar.left", size: 13) { showSidebar.toggle() }` with neither.
 - Impact: no tooltip; VoiceOver announces the symbol name.
-- Fix: give `ChromeIcon` a required `label` used for both `.help` and `.accessibilityLabel` (as `T3IconButton` does), or replace it with `T3IconButton`.
+- Fix: give `ChromeIcon` a required `label` used for both `.help` and `.accessibilityLabel` (as `FIconButton` does), or replace it with `FIconButton`.
 - Confidence: high
 
 #### [P3] Thread title button hides the title from VoiceOver
@@ -375,15 +375,15 @@ Note: the working tree is being edited while this audit ran; line numbers in `Fo
 - Confidence: high
 
 #### [P3] Parallel color-token systems and raw hex
-- File: `apple/Apps/FondationMac/Sources/ActivityPages.swift:19-23` (`AU`), `apple/Apps/FondationMac/Sources/ComposerTriggers.swift:617-619`, `PaletteColor`, `OnbColor`; 69 `T3.hex(0x...)` literals in scope
-- Evidence: `AU.controlBg`, `AU.hairline`, `PaletteColor.panel`, `OnbColor.muted` duplicate `T3.*` roles with their own `Color.white/black.opacity(...)` values; dead ternaries `.padding(.leading, item.glyphSize > 14 ? 6 : 6)` (ActivityPages.swift:530-531, 539).
+- File: `apple/Apps/FondationMac/Sources/ActivityPages.swift:19-23` (`AU`), `apple/Apps/FondationMac/Sources/ComposerTriggers.swift:617-619`, `PaletteColor`, `OnbColor`; 69 `FStyle.hex(0x...)` literals in scope
+- Evidence: `AU.controlBg`, `AU.hairline`, `PaletteColor.panel`, `OnbColor.muted` duplicate `FStyle.*` roles with their own `Color.white/black.opacity(...)` values; dead ternaries `.padding(.leading, item.glyphSize > 14 ? 6 : 6)` (ActivityPages.swift:530-531, 539).
 - Impact: theme changes (custom themes, accent palettes) do not reach these surfaces; light/dark drift between pages.
-- Fix: fold into `T3` semantic tokens; delete the dead ternaries.
+- Fix: fold into `FStyle` semantic tokens; delete the dead ternaries.
 - Confidence: high
 
 #### [P3] Uncached SVG parsing in view bodies
-- File: `apple/Apps/FondationMac/Sources/T3Chrome.swift:771`, `:786-788`
-- Evidence: `SVGPathParser.parse(...)` called inside `GeometryReader` bodies, while `T3Icons.path` caches.
+- File: `apple/Apps/FondationMac/Sources/MacChrome.swift:771`, `:786-788`
+- Evidence: `SVGPathParser.parse(...)` called inside `GeometryReader` bodies, while `FIcons.path` caches.
 - Impact: re-parsing on every redraw of the VS Code and Finder logos.
 - Fix: `static let` paths like `mask` at line 759.
 - Confidence: medium
@@ -407,8 +407,8 @@ Note: the working tree is being edited while this audit ran; line numbers in `Fo
 ### Cross-cutting patterns
 
 - **Two keyboard systems fight.** `ShellKeyRouter` (catalog-driven local monitor, consumes events) plus 45 hard-coded `.keyboardShortcut` calls in scope plus 3 more local `keyDown` monitors (`PaletteKeys`, the question drawer, `QuitGuard`). Result: dead shortcuts (⌘⌥B, ⌘⌥A, ⇧⌘E), unimplemented catalog ids, bare-letter shortcuts eating text. One registry with collision tests would fix the whole class.
-- **Hover-only affordances.** 52 `.onHover` in scope; row actions (sidebar Snooze/Settle/Archive, subagents, scope rows) appear only on hover, several with opacity 0 hit targets. 23 `.onTapGesture` used as buttons (FondationMacApp 12, ActivityPages 6, T3Chrome 3, WelcomeView 3, ComposerTimelineExtras 1), not keyboard or VoiceOver reachable.
-- **Custom chrome instead of system controls.** In-window popovers (`t3Popover`, 16 call sites), AU menus, palette, dialogs as overlays with `Color.black.opacity(0.001)` tap catchers and hidden `Button("")` for Escape (6 instances). Each re-implements dismissal, focus and keyboard and none clamps to the window.
+- **Hover-only affordances.** 52 `.onHover` in scope; row actions (sidebar Snooze/Settle/Archive, subagents, scope rows) appear only on hover, several with opacity 0 hit targets. 23 `.onTapGesture` used as buttons (FondationMacApp 12, ActivityPages 6, MacChrome 3, WelcomeView 3, ComposerTimelineExtras 1), not keyboard or VoiceOver reachable.
+- **Custom chrome instead of system controls.** In-window popovers (`fPopover`, 16 call sites), AU menus, palette, dialogs as overlays with `Color.black.opacity(0.001)` tap catchers and hidden `Button("")` for Escape (6 instances). Each re-implements dismissal, focus and keyboard and none clamps to the window.
 - **Magic numbers.** 675 `font(.system(size:))` calls with 20 distinct sizes (incl. 8.5, 9.5, 10.5, 11.5, 12.5, 13.5); corner radii 2.5, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16 (8 is most common: 67); four scrim opacities. No spacing or radius tokens.
 - **Timing hacks.** 21 `DispatchQueue.main.asyncAfter`, 49 `DispatchQueue.main.async` in scope; focus and layout sequencing depend on delays (0.05, 0.3, 0.35, 0.8, 2 s).
 - **AnyView.** 42 uses; the timeline's AppKit hosting needs some, but the sidebar card row wraps 4 AnyViews per row (`SidebarRowLayout.swift:138-148`) and the header slots are AnyView.
@@ -419,7 +419,7 @@ Note: the working tree is being edited while this audit ran; line numbers in `Fo
 
 - The AppKit timeline (`TimelineAppKit.swift`) is careful: weak coordinator captures, observers removed in `dismantleNSView`/`teardown`, `sizeThatFits` override to avoid Auto Layout cost, live-scroll aware prewarm and position saving.
 - Long-running loops mostly use `.task` / `.task(id:)` with `Task.isCancelled` (banner clock in `ShellViews.swift:182`, usage scan, limits refresh), and the 1 s banner clock only runs when a time-dependent banner exists.
-- `T3IconButton`, `GlyphIcon`, `EnvCardRow`, toast close buttons and most composer controls set both `.help` and `.accessibilityLabel` (277 labels in scope); palette rows expose `.isSelected`.
+- `FIconButton`, `GlyphIcon`, `EnvCardRow`, toast close buttons and most composer controls set both `.help` and `.accessibilityLabel` (277 labels in scope); palette rows expose `.isSelected`.
 - Keystroke isolation was considered: `ComposerDraftModel` and `SidebarClockModel` keep typing and ticks out of the root body.
 - Empty and error states exist in many places (palette "No results", FirstRunGate, Welcome catalog errors, SlowRequestWatch busy toast, attachment retry).
 
@@ -427,9 +427,9 @@ Note: the working tree is being edited while this audit ran; line numbers in `Fo
 
 ## Part 2: settings and account
 
-Scope: `Settings*.swift`, `T3SettingsView.swift`, `W4Settings*.swift`, `AccountConnectSettingsPage.swift`, `SidebarAccountBar.swift`, `Usage*.swift`, theme pickers and sheets, `MacConnectors.swift`, `MacHealthPage.swift`, `MacSettingsSync.swift`, `UseInAnotherAppSheet.swift`, `EnvironmentLinkMap.swift`, `SourceHostDetails.swift` (63 files, about 24.8k lines). Static read only, nothing built or run.
+Scope: `Settings*.swift`, `SettingsRootView.swift`, `W4Settings*.swift`, `AccountConnectSettingsPage.swift`, `SidebarAccountBar.swift`, `Usage*.swift`, theme pickers and sheets, `MacConnectors.swift`, `MacHealthPage.swift`, `MacSettingsSync.swift`, `UseInAnotherAppSheet.swift`, `EnvironmentLinkMap.swift`, `SourceHostDetails.swift` (63 files, about 24.8k lines). Static read only, nothing built or run.
 
-Method note for the "setting never read" findings: every `static let x = "pref..."` key in `SettingsPrefs.swift` was searched (as `Pref.x` and as the raw string) in all Swift sources of `Apps/FondationMac`, `Apps/FondationMobile` and `Packages/FondationKit`, excluding `Settings*.swift`, `T3SettingsView.swift` and `W4Settings*.swift`. About 110 keys have no reader outside the settings UI. Some may be consumed by the Rust daemon through another path, but none are pushed to the daemon from the views quoted below (those that are, such as `settings.worktreeSubmodules` and `settings.fallbackModel`, are written explicitly with `MacKV.write` / `SettingSave.put`, and those were left out).
+Method note for the "setting never read" findings: every `static let x = "pref..."` key in `SettingsPrefs.swift` was searched (as `Pref.x` and as the raw string) in all Swift sources of `Apps/FondationMac`, `Apps/FondationMobile` and `Packages/FondationKit`, excluding `Settings*.swift`, `SettingsRootView.swift` and `W4Settings*.swift`. About 110 keys have no reader outside the settings UI. Some may be consumed by the Rust daemon through another path, but none are pushed to the daemon from the views quoted below (those that are, such as `settings.worktreeSubmodules` and `settings.fallbackModel`, are written explicitly with `MacKV.write` / `SettingSave.put`, and those were left out).
 
 ### Bug
 
@@ -632,14 +632,14 @@ Method note for the "setting never read" findings: every `static let x = "pref..
 - Confidence: high
 
 #### [P2] Settings search misses many rows, and row jump fails when the keyword is not the exact row title
-- File: `apple/Apps/FondationMac/Sources/T3SettingsView.swift:188-219` and `:484`
+- File: `apple/Apps/FondationMac/Sources/SettingsRootView.swift:188-219` and `:484`
 - Evidence: keywords are hand-written. Not listed: "Model picker", "Model label in composer", "Show skills in slash menu", "Panel animations", "Environment identification", "Composer context", "Separate fonts", "Text generation model", "Response streaming", "Permission ceiling", "Keep threads with a PR". Scroll targets use `SettingsAnchor.id(row)` and only match exact `SRow` titles, but keywords like "Boring sidebar" (row: "Boring sidebar (group by project)"), "Subagents", "Screen reader", "Auto-settle" match no row.
 - Impact: searching for existing settings returns "No settings found", or opens the page without scrolling to the row.
 - Fix: register row titles at render time (preference key collected from `SRow`) instead of a static list, or add a test that each keyword equals an `SRow` title.
 - Confidence: high
 
 #### [P2] "Restore device defaults" detection misses some pages
-- File: `apple/Apps/FondationMac/Sources/T3SettingsView.swift:161` and `:173`
+- File: `apple/Apps/FondationMac/Sources/SettingsRootView.swift:161` and `:173`
 - Evidence: Voice uses prefix `"pref.voice."` but read-aloud keys are `"pref.readAloud.*"`; `.environments` returns `[]` although it owns `pref.access.*`, `pref.env.*`, `pref.localEnvironment`.
 - Impact: Restore button does not appear after changing read-aloud speed or environment access settings, yet Restore would wipe them.
 - Fix: derive `deviceKeys` from the same table as the page's `@AppStorage` keys.
@@ -648,7 +648,7 @@ Method note for the "setting never read" findings: every `static let x = "pref..
 ### Layout
 
 #### [P2] Two horizontal insets on every page: 12 pt rows vs 16 pt custom blocks
-- File: `apple/Apps/FondationMac/Sources/SettingsComponents.swift:651` vs `:1381`, `:1445`; `T3SettingsView.swift:768`; `MacThemePicker.swift:16`; `ProviderEnvVarRow.swift:65`
+- File: `apple/Apps/FondationMac/Sources/SettingsComponents.swift:651` vs `:1381`, `:1445`; `SettingsRootView.swift:768`; `MacThemePicker.swift:16`; `ProviderEnvVarRow.swift:65`
 - Evidence: `SRow`/`SSection` use `FMetrics.hPadding` (12). 72 hardcoded `.padding(.horizontal, 16)` in this slice (SAdvanced header, scope bar, group titles, theme headers, snooze block, provider rows, env var rows) against 7 uses of `FMetrics.hPadding`.
 - Impact: left edges of text step by 4 pt between section headers, rows, "Advanced" disclosures and custom blocks on the same page; visible on Appearance, Threads and Providers.
 - Fix: replace literal 16 with `FMetrics.hPadding` (or a second named token if the wider inset is intentional).
@@ -662,7 +662,7 @@ Method note for the "setting never read" findings: every `static let x = "pref..
 - Confidence: high
 
 #### [P2] Three section-header styles, two of them on the Appearance page
-- File: `apple/Apps/FondationMac/Sources/MacThemePicker.swift:14`, `SettingsPagesGeneral.swift:190`, `:205`; `SettingsProviders.swift:109`; `T3SettingsView.swift:763`
+- File: `apple/Apps/FondationMac/Sources/MacThemePicker.swift:14`, `SettingsPagesGeneral.swift:190`, `:205`; `SettingsProviders.swift:109`; `SettingsRootView.swift:763`
 - Evidence: `SSection` headers are `FSectionHeader.titleFont` in `.secondary`; "Theme", "Color scheme", "Accent palettes", "Providers" are `SText(size: 15, .semibold)` in `strong`; grouped page titles are `SFont.ui(19, .semibold)`.
 - Impact: on Appearance, "Theme / Color scheme / Accent palettes" are bold primary while "Text / Interface / Typography" right below are small secondary: hierarchy reads inverted.
 - Fix: route all through `SSection` (with an accessory slot for the buttons) or add an `SSection` style for card grids.
@@ -677,7 +677,7 @@ Method note for the "setting never read" findings: every `static let x = "pref..
 
 #### [P2] Selected-card ring uses two different colors
 - File: `apple/Apps/FondationMac/Sources/MacThemePicker.swift:62` vs `SettingsPagesGeneral.swift:420`
-- Evidence: theme cards `strokeBorder(T3.accent(scheme), lineWidth: 2)`; scheme cards `strokeBorder(SettingsColors.switchOn, lineWidth: 2)`; UseInAnotherApp uses `T3.accent` at 1 pt with radius 10.
+- Evidence: theme cards `strokeBorder(FStyle.accent(scheme), lineWidth: 2)`; scheme cards `strokeBorder(SettingsColors.switchOn, lineWidth: 2)`; UseInAnotherApp uses `FStyle.accent` at 1 pt with radius 10.
 - Impact: two adjacent card pickers on Appearance highlight selection in different colors when a palette accent differs from the settings blue.
 - Fix: one `SettingsColors.selectionRing` token.
 - Confidence: high
@@ -691,16 +691,16 @@ Method note for the "setting never read" findings: every `static let x = "pref..
 
 #### [P2] "Advanced" disclosure draws different dividers than its section
 - File: `apple/Apps/FondationMac/Sources/SettingsComponents.swift:1376-1390`
-- Evidence: SAdvanced: `Rectangle()...frame(height: 1)` full width, label `.font(.system(size: 13, weight: .medium))`, `T3.textMuted`, padding 16. SSection: dividers 0.5 pt inset by `FMetrics.hPadding`, `SFont`.
+- Evidence: SAdvanced: `Rectangle()...frame(height: 1)` full width, label `.font(.system(size: 13, weight: .medium))`, `FStyle.textMuted`, padding 16. SSection: dividers 0.5 pt inset by `FMetrics.hPadding`, `SFont`.
 - Impact: rows inside "Advanced" look like a different list (thicker edge-to-edge lines, different font) in every section that uses it.
 - Fix: reuse the `SSection` divider logic and fonts in `SAdvanced`.
 - Confidence: high
 
 #### [P2] Hardcoded colors instead of theme tokens
 - File: `apple/Apps/FondationMac/Sources/SidebarAccountBar.swift:466`, `:549`; `SettingsPagesSystem.swift:1214`; `SettingsProviders.swift:293`
-- Evidence: 100 `T3.hex(0x...)` literals in the slice; `0xF87171` alone 23 times although `T3.removed` exists; status dots `0x00C950`/`0xFB2C36`; account menu surface `scheme == .dark ? T3.hex(0x161616) : T3.hex(0xFFFFFF)`.
+- Evidence: 100 `FStyle.hex(0x...)` literals in the slice; `0xF87171` alone 23 times although `FStyle.removed` exists; status dots `0x00C950`/`0xFB2C36`; account menu surface `scheme == .dark ? FStyle.hex(0x161616) : FStyle.hex(0xFFFFFF)`.
 - Impact: the account menu ignores the Claude/Codex theme canvas; error red differs between screens (`F87171` vs `E5646B`).
-- Fix: semantic tokens (`danger`, `success`, `menuSurface`) in `SettingsColors`/`T3`.
+- Fix: semantic tokens (`danger`, `success`, `menuSurface`) in `SettingsColors`/`FStyle`.
 - Confidence: high
 
 ### Accessibility
@@ -729,7 +729,7 @@ Method note for the "setting never read" findings: every `static let x = "pref..
 ### Bad practice
 
 #### [P2] Restore-button check rebuilds the whole defaults dictionary on every defaults change
-- File: `apple/Apps/FondationMac/Sources/T3SettingsView.swift:178` and `:555`
+- File: `apple/Apps/FondationMac/Sources/SettingsRootView.swift:178` and `:555`
 - Evidence: `hasDeviceOverrides` calls `UserDefaults.standard.dictionaryRepresentation()` for each member page, run on every `UserDefaults.didChangeNotification`.
 - Impact: any write anywhere in the app (MacKV caches store whole dictionaries of Data in defaults) copies the full defaults domain several times on the main thread while Settings is open; slider drags write continuously.
 - Fix: compute once per page open and on explicit changes, or check `object(forKey:)` for concrete keys.
@@ -771,7 +771,7 @@ Method note for the "setting never read" findings: every `static let x = "pref..
 - Confidence: high
 
 #### [P3] Scroll-to-search-result relies on a magic delay
-- File: `apple/Apps/FondationMac/Sources/T3SettingsView.swift:481`
+- File: `apple/Apps/FondationMac/Sources/SettingsRootView.swift:481`
 - Evidence: `DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { ... proxy.scrollTo(...) }`
 - Impact: on a slow first render of a heavy page (Providers, Keybindings) the target row is not laid out yet and the jump misses.
 - Fix: scroll in `.onAppear` of the target anchor, or `.scrollPosition(id:)`.
@@ -790,7 +790,7 @@ Method note for the "setting never read" findings: every `static let x = "pref..
 - **Scope bar on pages whose rows are not scope-aware** (14 pages list `hasScopeBar`; only a handful of rows include `scopeProject` in their key).
 - **Spacing tokens bypassed:** 72 `.padding(.horizontal, 16)` vs 7 `FMetrics.hPadding`; 250 fixed `frame(width:)`; corner radii 2/4/5/6/7/8/9/10/12/16 all in use.
 - **Typography bypassed:** 206 `.font(.system(size:))` vs 487 `SFont.ui`; sheet titles use `.system(size: 16, .semibold)` (22) or `SFont.ui(15, .semibold)` (12).
-- **Hardcoded colors:** 100 `T3.hex(0x...)` literals, `0xF87171` repeated 23 times instead of a danger token.
+- **Hardcoded colors:** 100 `FStyle.hex(0x...)` literals, `0xF87171` repeated 23 times instead of a danger token.
 - **Silent failures:** `try? await` in 20+ places and `Task { ... }` fire-and-forget (Account page alone has 32) with no error surfaced; toggles that call the server do not revert on failure.
 - **Keyboard:** 36 sheets, 3 default-action and 1 cancel-action shortcuts.
 - **`Timer.publish` in body** in 3 views.
@@ -809,7 +809,7 @@ Method note for the "setting never read" findings: every `static let x = "pref..
 
 ## Part 3: bots, pull requests, issues, automations
 
-Scope: `apple/Apps/FondationMac/Sources/` Bot*.swift, Bots*.swift, NewBotSheet.swift, PullRequest*.swift, W4DiffPRSheets.swift, IssueDetailPage.swift, GitActionsT3.swift, Automation*.swift, AddProjectSheet.swift, ProjectIconPicker.swift, ThreadGoalMergeWorkspace.swift, WorktreeLayoutApproval.swift, PreviousWorktreeChoice.swift, RemoteDesktopRequests.swift, KeybindingExtras.swift, QuitShortcutGuard.swift, HealthSnapshots.swift, WordmarkHeroSnapshots.swift. Static read only, nothing built or run.
+Scope: `apple/Apps/FondationMac/Sources/` Bot*.swift, Bots*.swift, NewBotSheet.swift, PullRequest*.swift, W4DiffPRSheets.swift, IssueDetailPage.swift, GitActions.swift, Automation*.swift, AddProjectSheet.swift, ProjectIconPicker.swift, ThreadGoalMergeWorkspace.swift, WorktreeLayoutApproval.swift, PreviousWorktreeChoice.swift, RemoteDesktopRequests.swift, KeybindingExtras.swift, QuitShortcutGuard.swift, HealthSnapshots.swift, WordmarkHeroSnapshots.swift. Static read only, nothing built or run.
 
 ### Bug
 
@@ -835,7 +835,7 @@ Scope: `apple/Apps/FondationMac/Sources/` Bot*.swift, Bots*.swift, NewBotSheet.s
 - Confidence: high
 
 #### [P1] Commit & push reports success when the push failed
-- File: `apple/Apps/FondationMac/Sources/GitActionsT3.swift:361`
+- File: `apple/Apps/FondationMac/Sources/GitActions.swift:361`
 - Evidence: `if e == nil && push { await store.gitPush(projectId: pid) }`. `gitPush` returns `Void` and ignores every non-428 failure (FondationAPI.swift:1453). The menu's `.push` (line 211) also gives no feedback at all.
 - Impact: a rejected push (auth, non-fast-forward, offline) closes the dialog as a success. With "Commit, push & create PR", PR creation then runs against a branch that was never pushed and fails with a confusing message ("Committed and pushed. The pull request was not created..."). When hooks need approval (428), PR creation runs before the push has happened.
 - Fix: make `gitPush` return a result (`.ok`, `.needsHookApproval`, `.failed(msg)`). Stop the flow and show the error. Wait for hook approval before creating the PR.
@@ -891,7 +891,7 @@ Scope: `apple/Apps/FondationMac/Sources/` Bot*.swift, Bots*.swift, NewBotSheet.s
 - Confidence: high
 
 #### [P2] Git state defaults to "main" before status loads, blocking Create PR with a wrong reason
-- File: `apple/Apps/FondationMac/Sources/GitActionsT3.swift:36`, `:48`
+- File: `apple/Apps/FondationMac/Sources/GitActions.swift:36`, `:48`
 - Evidence: `branch = s?.branch ?? store.selectedThread?.branch ?? "main"` and `isDefaultBranch { ["main","master","trunk","develop"].contains(branch) }`
 - Impact: until `gitStatus` arrives (or for a thread without a branch), the menu says "main is the default branch" and disables Create PR. Repos whose default branch is not in this list (for example `dev`, `release`) are never protected by the "Run action on default branch?" guard.
 - Fix: treat an unknown status as "loading" (disable actions with a "Reading git status" reason). Read the default branch from the remote HEAD the daemon knows.
@@ -928,14 +928,14 @@ Scope: `apple/Apps/FondationMac/Sources/` Bot*.swift, Bots*.swift, NewBotSheet.s
 - Confidence: high
 
 #### [P1] Publish dialog: the Protocol (SSH/HTTPS) picker is never sent
-- File: `apple/Apps/FondationMac/Sources/GitActionsT3.swift:389,435,449-458`
+- File: `apple/Apps/FondationMac/Sources/GitActions.swift:389,435,449-458`
 - Evidence: `@State private var proto = "ssh"` is bound to a segmented picker, but `store.gitPublish(projectId:repository:remote:provider:name:isPublic:)` has no protocol parameter and `proto` is never read.
 - Impact: a user who picks HTTPS (for example, without SSH keys) still gets whatever the daemon defaults to, and the push may fail.
 - Fix: pass `protocol` through `gitPublish` to the daemon, or remove the control.
 - Confidence: high
 
 #### [P2] Publish dialog: final button says "Next", and the success text mis-cases the host
-- File: `apple/Apps/FondationMac/Sources/GitActionsT3.swift:446`, `:462`
+- File: `apple/Apps/FondationMac/Sources/GitActions.swift:446`, `:462`
 - Evidence: `Button("Next") { publish() }` on the last step. `publishedURL = looksLikeURL ? repository : provider.capitalized` produces "is now live on Github" / "Gitlab" / "Other".
 - Impact: the user does not know that "Next" will create a remote repo (possibly public). The success copy is wrong and shows no link.
 - Fix: label the button "Publish" (or "Create & push"). Show the real repo URL returned by the daemon.
@@ -1000,24 +1000,24 @@ Scope: `apple/Apps/FondationMac/Sources/` Bot*.swift, Bots*.swift, NewBotSheet.s
 - Confidence: medium
 
 #### [P2] Error text colors use three different tokens
-- File: across the slice, for example `NewBotSheet.swift:235` (`T3.removed`), `BotsRoomSheet.swift:51` (`FondationPalette.diffRed`), `GitActionsT3.swift:339` (`T3.stop`)
-- Evidence: grep for `foregroundStyle(...)` on error text gives 16 `FondationPalette.diffRed`, 10 `T3.removed`, 10 `T3.stop`.
+- File: across the slice, for example `NewBotSheet.swift:235` (`FStyle.removed`), `BotsRoomSheet.swift:51` (`FondationPalette.diffRed`), `GitActions.swift:339` (`FStyle.stop`)
+- Evidence: grep for `foregroundStyle(...)` on error text gives 16 `FondationPalette.diffRed`, 10 `FStyle.removed`, 10 `FStyle.stop`.
 - Impact: error messages are different reds from one sheet to the next, and "removed" is a diff token, not an error token.
-- Fix: add one `T3.error(scheme)` (or `FondationPalette.error`) token and use it for all error copy.
+- Fix: add one `FStyle.error(scheme)` (or `FondationPalette.error`) token and use it for all error copy.
 - Confidence: high
 
 #### [P2] Hardcoded hex colors instead of theme tokens
-- File: `apple/Apps/FondationMac/Sources/BotProfile.swift:225-232` (`BotRowTint`), `BotEngineSection.swift:293` (`T3.hex(0x10B981)`), `PullRequestDetailPage.swift:1087,1095` and `GitActionsT3.swift:141-143` (`T3.hex(0xD97706)`), `IssueDetailPage.swift:137` (`T3.hex(0xA371F7)`), `AddProjectSheet.swift` `PaletteColor` (about 10 hex values)
-- Evidence: 52 `T3.hex(0x...)` literals in this slice. `0xD97706` duplicates `FondationPalette.amber` and `0x10B981` duplicates `FondationPalette.doneGreen`.
+- File: `apple/Apps/FondationMac/Sources/BotProfile.swift:225-232` (`BotRowTint`), `BotEngineSection.swift:293` (`FStyle.hex(0x10B981)`), `PullRequestDetailPage.swift:1087,1095` and `GitActions.swift:141-143` (`FStyle.hex(0xD97706)`), `IssueDetailPage.swift:137` (`FStyle.hex(0xA371F7)`), `AddProjectSheet.swift` `PaletteColor` (about 10 hex values)
+- Evidence: 52 `FStyle.hex(0x...)` literals in this slice. `0xD97706` duplicates `FondationPalette.amber` and `0x10B981` duplicates `FondationPalette.doneGreen`.
 - Impact: the same semantic color (warning amber, success green) renders as different shades. The palette cannot be themed or tuned in one place.
-- Fix: map these to `FondationPalette` / `T3` tokens, and add tokens (for example `T3.mergedPurple`, `T3.rowTint.*`) where none exist.
+- Fix: map these to `FondationPalette` / `FStyle` tokens, and add tokens (for example `FStyle.mergedPurple`, `FStyle.rowTint.*`) where none exist.
 - Confidence: high
 
 #### [P3] Font size and corner radius scales are not standardized
 - File: whole slice
 - Evidence: 22 distinct `.system(size:)` values (106 × 12, 85 × 11, 60 × 12.5, 52 × 13, 43 × 11.5, plus 9, 9.5, 10, 10.5, 13.5, 17 and others). Corner radii are 4, 5, 6, 7, 8, 9, 10, 12, 16 and 18 (39 × 8, 22 × 10, 14 × 12). Some use `.continuous` and some do not. 46 `SFont.ui` calls sit next to raw `.system`.
 - Impact: cards in neighbouring sheets look subtly different. The redesigned bot pages use 12 pt groups and 18 pt panels while the PR page uses 8 pt without `.continuous`.
-- Fix: define a type scale (caption / footnote / body / title) and a radius scale (small 6, card 10, panel 14) in FondationKit `T3`, and migrate gradually.
+- Fix: define a type scale (caption / footnote / body / title) and a radius scale (small 6, card 10, panel 14) in FondationKit `FStyle`, and migrate gradually.
 - Confidence: high
 
 ### Bad practice
@@ -1107,7 +1107,7 @@ Scope: `apple/Apps/FondationMac/Sources/` Bot*.swift, Bots*.swift, NewBotSheet.s
 - Confidence: high
 
 #### [P3] Release builds keep test launch hooks outside `#if DEBUG`
-- File: `GitActionsT3.swift:41-45,90-93` (`FONDATION_GIT_TEST`, `FONDATION_OPEN_MENU`, `FONDATION_GIT_DIALOG`), `PullRequestDetailPage.swift:229` (`FONDATION_PR_TAB`), `BotPage.swift:105` (`FONDATION_BOT_PAGE`), `NewBotSheet.swift:101` (`FONDATION_BOTS_SHEET`), `WorktreeLayoutApproval.swift:22` (`FONDATION_EPHEMERAL_APPROVALS`)
+- File: `GitActions.swift:41-45,90-93` (`FONDATION_GIT_TEST`, `FONDATION_OPEN_MENU`, `FONDATION_GIT_DIALOG`), `PullRequestDetailPage.swift:229` (`FONDATION_PR_TAB`), `BotPage.swift:105` (`FONDATION_BOT_PAGE`), `NewBotSheet.swift:101` (`FONDATION_BOTS_SHEET`), `WorktreeLayoutApproval.swift:22` (`FONDATION_EPHEMERAL_APPROVALS`)
 - Evidence: `ProcessInfo.processInfo.environment[...]` reads in production code paths. `BotEngineSection.swift` and the snapshot files wrap theirs in `#if DEBUG`.
 - Impact: `FONDATION_GIT_TEST=norepo` or `FONDATION_EPHEMERAL_APPROVALS=1` changes real behavior in shipped builds (approvals not persisted, fake git state).
 - Fix: wrap them in `#if DEBUG`, like `BotEngineSection`.
@@ -1177,7 +1177,7 @@ Scope: `apple/Apps/FondationMac/Sources/` Bot*.swift, Bots*.swift, NewBotSheet.s
 - **`busy` set inside the Task.** `PullRequestDetailPage.run`, `BotProfile` / `BotThreadIssueBar` "Resume all" and `BotTodayTab.enable` set `busy = true` inside the Task, which leaves a one-runloop double-submit window. `MacBotApprovalPanel`, `BotsRoomSheet.save` and `BotTeamSettingsContent.set` do it correctly (synchronous guard).
 - **Inconsistent helper-input guard.** `HelperEventGuard.ignoresCurrentEvent()` is checked once in this slice (`BotPage.swift:378`), but approval-like actions exist in the Today tab, the menu bar ("Resume") and Settings. It should be part of one shared "answer approval" function in FondationKit.
 - **Uncoordinated polling.** At least 10 independent sleep loops or timers in this slice (2 s, 4 s, 5-20 s, 20 s, 30 s, 60 s), with no app-active or window-key throttling.
-- **Theme drift.** 52 `T3.hex(0x…)` literals, 3 different error-red tokens (16 / 10 / 10 uses), 22 font sizes, 11 corner radius values, and a mix of `SFont.ui` (46) with `.system(size:)`. The new Bots pages add their own palette (`BotRowTint`, `BotProactiveStyle.pink`, `BotPanelButtonStyle`) rather than extending `T3`.
+- **Theme drift.** 52 `FStyle.hex(0x…)` literals, 3 different error-red tokens (16 / 10 / 10 uses), 22 font sizes, 11 corner radius values, and a mix of `SFont.ui` (46) with `.system(size:)`. The new Bots pages add their own palette (`BotRowTint`, `BotProactiveStyle.pink`, `BotPanelButtonStyle`) rather than extending `FStyle`.
 - **Duplicated sidebar row chrome.** `BotSidebarRow`, `TeamRoomSidebarRow` and `AutomationSidebarRow` repeat the same 30 pt height, 8 pt radius, `0.08/0.07/0.04` fill, hover state and padding. They should share one `SidebarNavRowStyle`.
 - **Mac and iOS logic duplication.** About 6 pure bot formatting and policy functions are copied byte for byte between `FondationMac` and `FondationMobile`. FondationKit already hosts the sibling helpers.
 - **Body-time computation.** Filesystem listing, image decoding, diff filtering and JSON round-trips all run inside view bodies (AddProjectSheet, ProjectIconGlyph, PrDiffFileView, `lineAnnotations`).

@@ -153,7 +153,7 @@
 - [ ] **Step 4: verify.**
   - The FondationKit tests are green.
   - The iOS simulator build and the Mac Debug build both report BUILD SUCCEEDED.
-  - Simulator check on the existing "iPhone" device, never a new one, driven with the T3 device tools: enroll Face ID, then send a non-matching face. The screen must show "Not connected". Shut the simulator down at the end.
+  - Simulator check on the existing "iPhone" device, never a new one, driven with the device tools: enroll Face ID, then send a non-matching face. The screen must show "Not connected". Shut the simulator down at the end.
 - [ ] **Step 5: commit** with the message `Remote desktop: Face ID on the device instead of Allow on the Mac`.
 - [ ] **Step 6: write a manual proof checklist** for Quentin in `docs/superpowers/plans/2026-12-17-trusted-device-biometric-proof.md`, following spec section 5:
   - over the LAN and over the relay;

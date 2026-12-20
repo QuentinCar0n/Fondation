@@ -18,7 +18,7 @@
   as many times as the height needs, so iPhone, iPad and split view are all filled. It centers in the
   reading column (`colWidth`, max 736 pt) like the real rows.
 - The visible "Opening thread..." label is gone. VoiceOver reads "Opening thread, Loading conversation".
-- Colors come from `T3M.fg` at low alpha, so T3, Claude and Codex palettes all work. The iOS app forces
+- Colors come from `MStyle.fg` at low alpha, so the default, Claude and Codex palettes all work. The iOS app forces
   dark mode (`MobileNativeRoot.swift`, `.preferredColorScheme(.dark)`), so there is no light iOS variant
   to capture.
 - Shimmer: one wide, soft gradient (no hard edge) that crosses the screen in 2.2 s, under the same mask
@@ -44,7 +44,7 @@ change once the page is loaded (the overlay is removed).
 ## Screenshots
 
 - `before-device-iphone-opening-thread.png`: the user's device screenshot (old skeleton, top half only).
-- `after-ios-iphone-t3-dark.png`, `after-ios-iphone-claude-dark.png`, `after-ios-iphone-codex-dark.png`:
+- `after-ios-iphone-default-dark.png`, `after-ios-iphone-claude-dark.png`, `after-ios-iphone-codex-dark.png`:
   iPhone simulator, test copy with its own bundle id (`com.ultra.fondation.mobile.skeletontest`), daemon
   URL `http://127.0.0.1:47819` (nothing listens there), `-FONDATION_THREAD thr_skeletondemo`,
   `-FONDATION_TEST_THREAD_LOAD_DELAY_MS 600000`, theme via `-fondation.theme <id>`. The "Can't reach Mac"

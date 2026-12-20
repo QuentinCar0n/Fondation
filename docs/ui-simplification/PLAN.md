@@ -1,6 +1,6 @@
 # Simplification et unification de l'interface (Mac + iOS)
 
-Décision de Quentin, 2026-12-17. Mode simple par défaut. Un interrupteur **Advanced settings** dans About rend toute l'interface T3. Goût : minimal, Apple natif, Liquid Glass. Mac et iOS : mêmes noms, mêmes groupes, mêmes composants, même texte.
+Décision de Quentin, 2026-12-17. Mode simple par défaut. Un interrupteur **Advanced settings** dans About rend toute l'interface FStyle. Goût : minimal, Apple natif, Liquid Glass. Mac et iOS : mêmes noms, mêmes groupes, mêmes composants, même texte.
 
 Dépendances posées par d'autres agents (ne pas réécrire ici) :
 - `UIMode` (simple / advanced) et le modificateur `.advancedOnly()` : un seul drapeau partagé, lu sur les deux plateformes.
@@ -21,9 +21,9 @@ Comptes obtenus par grep sur les constructeurs de contrôles (Button, Toggle, Pi
 
 ### 1.1 Réglages Mac
 
-29 groupes (`SettingsPage`, `apple/Apps/FondationMac/Sources/T3SettingsView.swift:6`) rangés dans 11 pages (`SettingsDestination`, `T3SettingsView.swift:234`). Environ 540 contrôles, environ 250 réglages nommés (`keywords`, `T3SettingsView.swift:167`).
+29 groupes (`SettingsPage`, `apple/Apps/FondationMac/Sources/SettingsRootView.swift:6`) rangés dans 11 pages (`SettingsDestination`, `SettingsRootView.swift:234`). Environ 540 contrôles, environ 250 réglages nommés (`keywords`, `SettingsRootView.swift:167`).
 
-| Page actuelle (Mac) | Groupes | Fichiers principaux | Contrôles |
+| Page actuelle (Mac) | Groupes avancés | Fichiers principaux | Contrôles |
 |---|---|---|---|
 | Account | connect, environments, sharing, secrets | AccountConnectSettingsPage.swift, SettingsPagesSystem.swift:351 et :661, SettingsEnvironmentsExtras.swift, EnvironmentLinkMap.swift, SettingsW3Secrets.swift | ~85 |
 | General | general, labs, keybindings | SettingsPagesGeneral.swift:22, SettingsPagesSystem.swift:957, SettingsKeybindings.swift, SettingsBackgroundActivity.swift | ~45 |
@@ -62,9 +62,9 @@ Accueil `MobileSettingsHome.swift:100` : carte compte, carte Customize, onglets 
 |---|---|---|
 | Accueil, premier lancement | WelcomeView.swift (47), FirstRunGate.swift, WelcomeConnectSection.swift | MobileMiscWelcome.swift (2), MobileWhatsNew.swift |
 | Navigation principale | FondationMacApp.swift sidebar (~108 dans le fichier), SidebarAccountBar.swift (18), Sidebar*.swift | MobileNativeRoot.swift (40, onglets `MobileTab` :11), MobileNativeTabs.swift (21), MobileScreensIPad.swift (13, onglets :72) |
-| Liste des fils | FondationMacApp.swift, ShellViews.swift (33), T3Chrome.swift | MobileChatsList.swift (111), MobileChatsOrganized.swift (9), MobileShell.swift (57) |
+| Liste des fils | FondationMacApp.swift, ShellViews.swift (33), MacChrome.swift | MobileChatsList.swift (111), MobileChatsOrganized.swift (9), MobileShell.swift (57) |
 | Aucun projet | ShellNoProject.swift (5) | MobileHome.swift (5), MobileScreensIPad.swift:71 |
-| Fil + timeline | TimelineAppKit.swift, TimelineThreadHeader.swift (4), GitActionsT3.swift (24) | MobileTimelineCollection.swift, MobileThreadGit.swift (29) |
+| Fil + timeline | TimelineAppKit.swift, TimelineThreadHeader.swift (4), GitActions.swift (24) | MobileTimelineCollection.swift, MobileThreadGit.swift (29) |
 | Composer | ComposerControls.swift (37), ComposerTriggers.swift (31), ComposerTimelineExtras.swift (49), ModelPickerMinimal.swift (12) | MobileComposerViews.swift (42), MobileThreadComposerControls.swift (8), MobileThreadB1NewTask.swift |
 | Panneaux | 9 surfaces (`RightSurface`, FondationMacApp.swift:18), PanelTabStrip.swift (10), PanelExtras.swift (38) | MobilePanels.swift (31), MobileScreensTerminal.swift (22), MobileScreensBrowser.swift (71), MobileMiscFiles.swift (52) |
 | Pull requests, Issues | ActivityPages.swift (95), PullRequestDetailPage.swift (122), IssueDetailPage.swift (46) | MobilePRList.swift (34), MobilePRDetail.swift (62), MobileMiscIssues.swift (36) |
@@ -90,7 +90,7 @@ Notation : **S** = visible en mode simple. **A** = `.advancedOnly()`. **F** = fu
 | Onglet Issues | icône pied de sidebar | iPad seulement | **A** sur les deux, même position (après Pull requests) |
 | Menu compte (`SidebarAccountBar.swift:505`) | Account settings, Machines, Usage, Settings, Sign out | carte compte + Log out | **S** : Account, Usage, Settings, Sign out. **F** Machines dans Account (Computers). **R** « Sign out » partout (iOS dit « Log out ») |
 | Témoin de santé (`ShellViews.swift:642`) | ligne d'alerte + point | `MobileConnectionFailedPill` (`MobileShell.swift:2539`) | Alertes : centre de notifications (autre agent). Le point de santé : **A** |
-| Pilule d'annulation (`T3Chrome.swift:1444`) | oui | `MobileUndoNotice` | **S** sur les deux, même texte (« Archived. Undo ») |
+| Pilule d'annulation (`MacChrome.swift:1444`) | oui | `MobileUndoNotice` | **S** sur les deux, même texte (« Archived. Undo ») |
 
 ### 2.2 Liste des fils
 
@@ -98,7 +98,7 @@ Notation : **S** = visible en mode simple. **A** = `.advancedOnly()`. **F** = fu
 |---|---|
 | Recherche, New chat, groupes par projet, fil sélectionné, état (en cours, terminé, erreur) | **S** |
 | Section « Working » en tête | **S** (réglage `Pref.workingSection` reste en **A**) |
-| Snooze, groupes de fils, réordonner les projets, multi-sélection, aperçu au survol (`ShellViews.swift:874`), filtres de portée projet (`T3Chrome.swift:1335`) | **A** |
+| Snooze, groupes de fils, réordonner les projets, multi-sélection, aperçu au survol (`ShellViews.swift:874`), filtres de portée projet (`MacChrome.swift:1335`) | **A** |
 | Actions de ligne (balayage iOS, menu contextuel Mac) | **S** : Pin, Rename, Archive, Delete. **A** : Settle, Snooze, Move, Fork, Link, Copy ID |
 | Libellé « Settle » | **A**. En simple, l'action visible est « Archive » |
 
@@ -107,8 +107,8 @@ Notation : **S** = visible en mode simple. **A** = `.advancedOnly()`. **F** = fu
 | Élément | Choix |
 |---|---|
 | Titre du fil, projet, bouton Stop, messages, pièces jointes, lien de PR créé | **S** |
-| Appels d'outils | **S** replié dans la ligne « Worked for… » (`T3Chrome.swift:311`, `T3MobileChrome.swift:196`). Détail déplié au toucher |
-| Minimap (`T3Chrome.swift:1568`), raisonnement en flux, points de contrôle, badges d'environnement liés (`ThreadLinkBadge.swift:6`), menu Git du titre (`GitActionsT3.swift`) | **A** |
+| Appels d'outils | **S** replié dans la ligne « Worked for… » (`MacChrome.swift:311`, `MobileChrome.swift:196`). Détail déplié au toucher |
+| Minimap (`MacChrome.swift:1568`), raisonnement en flux, points de contrôle, badges d'environnement liés (`ThreadLinkBadge.swift:6`), menu Git du titre (`GitActions.swift`) | **A** |
 | Composer **S** | champ, pièce jointe, micro, modèle (sélecteur minimal `ModelPickerMinimal.swift`), envoyer / arrêter |
 | Composer **A** | effort, mode de permission, choix workspace / worktree, environnement, menu slash des skills, citations, file d'attente, side chat |
 | Jauge d'usage dans le composer | **S** seulement quand le seuil d'alerte est dépassé |
@@ -134,7 +134,7 @@ Même ordre sur les deux : Changes, Files, Terminal, Preview, puis les surfaces 
 | Usage | **S** via Settings > Account > Usage, contenu réduit : jauge, réinitialisation, plan. Graphiques par modèle et réglages de limites : **A** |
 | Workflows, Health, Bots, Automations, barre de menus Bots (`BotsMenuBar.swift`) | **A** |
 | Palette (⌘K, iOS) | **S**. Les commandes avancées n'apparaissent qu'en mode avancé |
-| Accueil premier lancement | **S** en 3 étapes identiques Mac et iOS : 1 Sign in, 2 Connect an AI provider, 3 Add a project (ou Pair this iPhone sur iOS). Import T3, téléphone, bots : **A** ou plus tard |
+| Accueil premier lancement | **S** en 3 étapes identiques Mac et iOS : 1 Sign in, 2 Connect an AI provider, 3 Add a project (ou Pair this iPhone sur iOS). Import des réglages, téléphone, bots : **A** ou plus tard |
 | Ajouter un projet | **S** : Choose folder, Clone from GitHub. Options de clone (hôtes, dossiers) : **A** |
 
 ---
@@ -158,7 +158,7 @@ Mac : une seule colonne de 6 entrées dans la barre latérale des réglages. iOS
 
 Les 6 sections gardent leur nom et leur place. Chacune gagne ses lignes **A**. Sous un séparateur « Advanced » :
 
-| # | Section | Icône SF | Groupes T3 |
+| # | Section | Icône SF | Groupes avancés |
 |---|---|---|---|
 | 7 | Git & pull requests | `arrow.triangle.branch` | sourceControl, diffs, worktrees |
 | 8 | Browser & devices | `globe` | browser, devices, snapshots (remote desktop : fichiers exclus, inchangés) |
@@ -167,11 +167,11 @@ Les 6 sections gardent leur nom et leur place. Chacune gagne ses lignes **A**. S
 
 Labs passe dans About (bloc **A**). Keybindings passe dans General (bloc **A**, Mac seulement).
 
-### 3.3 Correspondance de chaque groupe T3
+### 3.3 Correspondance de chaque groupe avancé
 
 Toute ligne non citée en **S** est **A** dans la section indiquée.
 
-| Groupe T3 (Mac `SettingsPage` / iOS page) | Section | Lignes **S** | Lignes **A** (résumé) |
+| Groupe avancé (Mac `SettingsPage` / iOS page) | Section | Lignes **S** | Lignes **A** (résumé) |
 |---|---|---|---|
 | connect / Fondation Account | 1 Account | Sign in (Apple, GitHub, passkey), profil, Sign out | Enable Fondation Connect, relay, Require approval for new devices, Connect devices, Machines waiting to join, Registered servers, Passkey management. Approve / Revoke : centre de notifications |
 | environments / Remote control | 1 Account | Computers : liste avec état, Add computer | Map, Load balancing, Pull request sharing, détails SSH, mise à jour d'environnement |
@@ -246,14 +246,14 @@ Règles d'écriture : majuscule au premier mot seulement, verbe d'action sur les
 | Icône Archive | `tablecells` | `archivebox` | `archivebox` |
 | Icône Git | `arrow.branch` (page) et `arrow.triangle.branch` | `arrow.triangle.branch` | `arrow.triangle.branch` |
 | Icône Computers | `dot.radiowaves.left.and.right` | idem | `desktopcomputer`. Bots passe à `cpu` |
-| Jeu d'icônes | SF + Lucide (`SettingsPage.icon`) | SF + Lucide (`T3Icon`) | SF Symbols en simple. Lucide seulement là où la parité T3 l'exige, en avancé |
-| Interrupteur | `T3SwitchStyle` maison (`T3SettingsView.swift:732`) | `Toggle` natif teinté (`MobileSettingsKit.swift:330`) | `Toggle` natif `.switch`, teinte = accent du thème, sur les deux |
+| Jeu d'icônes | SF + Lucide (`SettingsPage.icon`) | SF + Lucide (`FIcon`) | SF Symbols en simple. Lucide seulement là où une icône dédiée manque, en avancé |
+| Interrupteur | `FSwitchStyle` maison (`SettingsRootView.swift:732`) | `Toggle` natif teinté (`MobileSettingsKit.swift:330`) | `Toggle` natif `.switch`, teinte = accent du thème, sur les deux |
 | Bloc « Advanced » | `SAdvanced` replié (`SettingsComponents.swift:1370`), 3 fichiers | lien « Advanced » vers une sous-page (`MobileSettingsVoice.swift:83`, `MobileSettingsPages.swift:526`) | Supprimer les deux. Remplacer par `.advancedOnly()` sur chaque ligne |
 | Carte d'accueil | Customize card Mac | carte compte capsule 58 pt + carte Customize | Carte compte seule, en tête, sur les deux |
-| Rangées | hauteur 40, carte T3 (`SCardChrome`, `SettingsComponents.swift:556`) | `MSRowLayout` (`MobileSettingsKit.swift:215`), capsule sur l'accueil | Groupes à coins arrondis façon Réglages système : Mac 10 pt de rayon, lignes 36 pt mini ; iOS `List` insetGrouped natif. Mêmes séparateurs alignés sur le texte |
+| Rangées | hauteur 40, carte (`SCardChrome`, `SettingsComponents.swift:556`) | `MSRowLayout` (`MobileSettingsKit.swift:215`), capsule sur l'accueil | Groupes à coins arrondis façon Réglages système : Mac 10 pt de rayon, lignes 36 pt mini ; iOS `List` insetGrouped natif. Mêmes séparateurs alignés sur le texte |
 | En-tête de section | `SSection` titre 13 medium | `MSSection` titre majuscule | Titre de groupe en casse normale, `.secondary`, 13 pt Mac et 15 pt iOS (style natif) |
-| Couleurs | `SettingsColors` (`SettingsComponents.swift:7`), `T3.hex(0x8B8B8B)` en dur | `T3M` (`MobileNativeRoot.swift:19`) | Couleurs sémantiques système (`.primary`, `.secondary`, `.tint`, `.red`) en simple. Plus de gris en dur |
-| Surfaces | fond plat | fond plat `T3M.screen` | `fondationGlass` (`GlassSurface.swift:6`) pour barres, composer, bannières et feuilles. Contenu des réglages : fond système, pas de verre |
+| Couleurs | `SettingsColors` (`SettingsComponents.swift:7`), `FStyle.hex(0x8B8B8B)` en dur | `MStyle` (`MobileNativeRoot.swift:19`) | Couleurs sémantiques système (`.primary`, `.secondary`, `.tint`, `.red`) en simple. Plus de gris en dur |
+| Surfaces | fond plat | fond plat `MStyle.screen` | `fondationGlass` (`GlassSurface.swift:6`) pour barres, composer, bannières et feuilles. Contenu des réglages : fond système, pas de verre |
 | Langue | Language dans General | Language dans General | identique, garder |
 | Send shortcut / Return key | Chat > Send shortcut | Keyboard > Return key | une ligne « Send with » dans General |
 
@@ -275,7 +275,7 @@ public enum   FMetrics                // rowMinHeight, cornerRadius, hPadding, g
 | Famille | Garder | Retirer ou remplacer |
 |---|---|---|
 | Rangée de réglage | Mac `SRow` (`SettingsComponents.swift:621`), `SStackRow` (:708). iOS `MSRowLayout` (`MobileSettingsKit.swift:215`), `MSLinkRow` (:368), `MSActionRow` (:396) | `SDetailsRow` (:1313) et `SDisclosureRow` (:1340) fusionnés dans `SStackRow` ; `MSIndexRow` (:703) remplacé par `MSLinkRow` |
-| Interrupteur | `SSwitch` (:751) avec corps natif ; `MSSwitch` (`MobileSettingsKit.swift:330`) | `T3SwitchStyle` (`T3SettingsView.swift:732`) : plus utilisé en simple, supprimé quand plus aucun appel |
+| Interrupteur | `SSwitch` (:751) avec corps natif ; `MSSwitch` (`MobileSettingsKit.swift:330`) | `FSwitchStyle` (`SettingsRootView.swift:732`) : plus utilisé en simple, supprimé quand plus aucun appel |
 | Choix | `SPicker` (:832) en `Picker` natif menu ; `MSChoiceGroup` (:317), `MSChoicePage` (:455) | `SSegmented` (:456) gardé seulement pour 2 ou 3 options ; `SIntPicker` (:885) remplacé par `SPicker` ; `MSMenuRow` (`MobileSettingsPages.swift:336`) remplacé par `Picker` natif |
 | En-tête de section | `SSection` (:496), `MSSection` (`MobileSettingsKit.swift:120`), stylés comme `FSectionHeader` | `MSHeader` (:95) si doublon |
 | Bloc avancé | `.advancedOnly()` (autre agent) | `SAdvanced` (:1370) et les liens « Advanced » iOS |
@@ -303,7 +303,7 @@ API finale dans `FondationKit/FondationUI.swift` (résumé en tête du fichier) 
 Côté apps (signatures inchangées) :
 - Mac `SettingsComponents.swift` : `SSection` en groupe arrondi (`fGroupBackground`, sauf à plat) avec titre `FSectionHeader` ; `SRow` et `SStackRow` sur `FMetrics`. Corps natifs : `SSwitch` (`Toggle` `.switch`, petite taille, teinte accent), `SSegmented` (`Picker` segmenté), `SPicker` (`Picker` menu ; segmenté pour 2 ou 3 choix courts ; menu natif à sous-titres quand `details`, `icon` ou `dots`), `SButton` (`.bordered` / `.borderedProminent`, taille selon `height`), `SGhostButton` (`.borderless` petit). Fusions : `SSmallButton` = `SButton` petit ; `SConfirmGhost` et `SConfirmSmall` = `SConfirmButton(style: .ghost / .small)` ; `SDetailsRow` et `SDisclosureRow` = `SStackRow(collapsible: true, insetContent:)` ; `SBadge` = `FPill` ; `SChip` sur `fPillChrome`.
 - iOS `MobileSettingsKit.swift` : `MSMetrics.hig` lit `FMetrics` ; `MSSection` et `MSHeader` titrés comme `FSectionHeader` ; `MSSwitch` en `.switch` explicite ; appui `MSPressStyle` en couleur sémantique.
-- Restes pour les lots suivants : `T3SwitchStyle` (`T3SettingsView.swift`, lot 2) n'a plus d'appel et peut être supprimé ; `SDropdownLabel` reste utilisé hors de ce fichier (menus maison des lots 2 et 4) ; `MSIndexRow` reste (accueil iPad, lot 3) ; `SAdvanced` et `SScopeBar` inchangés (lot 2).
+- Restes pour les lots suivants : `FSwitchStyle` (`SettingsRootView.swift`, lot 2) n'a plus d'appel et peut être supprimé ; `SDropdownLabel` reste utilisé hors de ce fichier (menus maison des lots 2 et 4) ; `MSIndexRow` reste (accueil iPad, lot 3) ; `SAdvanced` et `SScopeBar` inchangés (lot 2).
 
 ---
 
@@ -316,7 +316,7 @@ Fichiers exclus de tous les lots :
 
 Fichiers avec modifications non commitées au 2026-12-17 (autre agent, dictée) : `ComposerControls.swift`, `MobileComposerViews.swift`, `MobileThreadComposerControls.swift`, `MobileNativeRoot.swift`, `MobileShell.swift`. Les lots 5 et 6 attendent le commit de ces fichiers avant de les toucher.
 
-Chaque lot : branche du checkout principal (pas de worktree), commits petits, build Mac et iOS verts, captures simple + avancé (clair et sombre), mise à jour des lignes concernées dans `docs-spec/parity/mac.tsv` et `ios.tsv` (note « advanced-only » quand une ligne passe en **A**, la preuve reste valable en mode avancé).
+Chaque lot : branche du checkout principal (pas de worktree), commits petits, build Mac et iOS verts, captures simple + avancé (clair et sombre).
 
 ### Lot 1 : composants communs
 
@@ -325,7 +325,7 @@ Travail : livrer l'API de la section 6 dans le **premier commit** (les lots 2 à
 
 ### Lot 2 : réglages Mac
 
-Fichiers : `T3SettingsView.swift`, `SettingsView.swift`, `SettingsNavCards.swift`, `SettingsPagesGeneral.swift`, `SettingsPagesSystem.swift`, `SettingsPagesAgents.swift`, `AccountConnectSettingsPage.swift`, `SettingsProviders.swift`, `SettingsProviderEditors.swift`, `SettingsProviderAccountRow.swift`, `AddProviderSheet.swift`, `ProviderEnvVarRow.swift`, `SettingsPageTools.swift`, `MacConnectors.swift`, `SettingsMemory.swift`, `SettingsVoiceMicTest.swift`, `SettingsVoiceExtras.swift`, `SettingsReadAloud.swift`, `SettingsAccountVoiceExtras.swift`, `SettingsW3*.swift`, `W4Settings*.swift`, `SettingsBackgroundActivity.swift`, `SettingsAppearanceExtras.swift`, `SettingsAboutExtras.swift`, `SettingsEnvironmentsExtras.swift`, `EnvironmentLinkMap.swift`, `SettingsKeybindings.swift`, `KeybindingExtras.swift`, `SettingsSnapShots.swift`, `SettingsScheduledEditor.swift`, `SettingsBots.swift`, `SettingsDiagnostics.swift`, `SettingsTraceDiagnostics.swift`, `SettingsTelemetry.swift`, `SettingsT3Import.swift`, `SettingsProjectsExtras.swift`, `SettingsWidgets.swift`, `SettingsPrefs.swift`, `AccentPaletteCards.swift`, `MacThemePicker.swift`, `MacWorkingIndicatorPicker.swift`, `ThemeEditorSheet.swift`, `RestartResumeSetting.swift`, `MacSettingsSync.swift`.
+Fichiers : `SettingsRootView.swift`, `SettingsView.swift`, `SettingsNavCards.swift`, `SettingsPagesGeneral.swift`, `SettingsPagesSystem.swift`, `SettingsPagesAgents.swift`, `AccountConnectSettingsPage.swift`, `SettingsProviders.swift`, `SettingsProviderEditors.swift`, `SettingsProviderAccountRow.swift`, `AddProviderSheet.swift`, `ProviderEnvVarRow.swift`, `SettingsPageTools.swift`, `MacConnectors.swift`, `SettingsMemory.swift`, `SettingsVoiceMicTest.swift`, `SettingsVoiceExtras.swift`, `SettingsReadAloud.swift`, `SettingsAccountVoiceExtras.swift`, `SettingsW3*.swift`, `W4Settings*.swift`, `SettingsBackgroundActivity.swift`, `SettingsAppearanceExtras.swift`, `SettingsAboutExtras.swift`, `SettingsEnvironmentsExtras.swift`, `EnvironmentLinkMap.swift`, `SettingsKeybindings.swift`, `KeybindingExtras.swift`, `SettingsSnapShots.swift`, `SettingsScheduledEditor.swift`, `SettingsBots.swift`, `SettingsDiagnostics.swift`, `SettingsTraceDiagnostics.swift`, `SettingsTelemetry.swift`, `SettingsImportSection.swift`, `SettingsProjectsExtras.swift`, `SettingsWidgets.swift`, `SettingsPrefs.swift`, `AccentPaletteCards.swift`, `MacThemePicker.swift`, `MacWorkingIndicatorPicker.swift`, `ThemeEditorSheet.swift`, `RestartResumeSetting.swift`, `MacSettingsSync.swift`.
 Travail : `SettingsDestination` passe à 6 + 4 sections (section 3), groupes et ordre, icônes SF, renommages, `.advancedOnly()` ligne par ligne selon 3.3, interrupteur Advanced settings dans About, recherche qui signale les réglages avancés, suppression de `SAdvanced` aux 3 appels, fusions « Ask before deleting or archiving » et « Send with ». Garder les anciens slugs dans `SettingsDestination.from(slug:)`.
 
 ### Lot 3 : réglages iOS
@@ -335,7 +335,7 @@ Travail : même IA que le lot 2 (mêmes noms, ordre, icônes). Suppression des h
 
 ### Lot 4 : coque et pages Mac
 
-Fichiers : `FondationMacApp.swift`, `SidebarAccountBar.swift`, `SidebarConfirmations.swift`, `SidebarDropInject.swift`, `SidebarIsolation.swift`, `SidebarLimitRing.swift`, `SidebarProjectOrder.swift`, `SidebarRowLayout.swift`, `SidebarRowLayoutSheet.swift`, `ShellViews.swift` (hors 10-426), `ShellNoProject.swift`, `ShellMenu.swift`, `ShellCommands.swift`, `T3Chrome.swift`, `Palette.swift`, `WelcomeView.swift`, `FirstRunGate.swift`, `WelcomeConnectSection.swift`, `WordmarkHeroSnapshots.swift`, `AddProjectSheet.swift`, `ProjectIconPicker.swift`, `AutomationsSidebarSection.swift`, `BotsSidebarSection.swift`, `BotsMenuBar.swift`, `ActivityPages.swift`, `ActivityListChrome.swift`, `UsageExtras.swift`, `UsageLimitsSetup.swift`, `MacHealthPage.swift`, `AutomationPage.swift`.
+Fichiers : `FondationMacApp.swift`, `SidebarAccountBar.swift`, `SidebarConfirmations.swift`, `SidebarDropInject.swift`, `SidebarIsolation.swift`, `SidebarLimitRing.swift`, `SidebarProjectOrder.swift`, `SidebarRowLayout.swift`, `SidebarRowLayoutSheet.swift`, `ShellViews.swift` (hors 10-426), `ShellNoProject.swift`, `ShellMenu.swift`, `ShellCommands.swift`, `MacChrome.swift`, `Palette.swift`, `WelcomeView.swift`, `FirstRunGate.swift`, `WelcomeConnectSection.swift`, `WordmarkHeroSnapshots.swift`, `AddProjectSheet.swift`, `ProjectIconPicker.swift`, `AutomationsSidebarSection.swift`, `BotsSidebarSection.swift`, `BotsMenuBar.swift`, `ActivityPages.swift`, `ActivityListChrome.swift`, `UsageExtras.swift`, `UsageLimitsSetup.swift`, `MacHealthPage.swift`, `AutomationPage.swift`.
 Travail : sections 2.1, 2.2, 2.5 côté Mac. Pied de sidebar et menu compte simplifiés, entrées avancées masquées, actions de ligne réduites, accueil en 3 étapes, palette filtrée, adoption de `FEmptyState` et `FPill` dans ces fichiers.
 
 ### Lot 5 : coque et pages iOS
@@ -345,8 +345,8 @@ Travail : sections 2.1, 2.2, 2.5 côté iOS. Onglets iPhone et iPad : Chats + Se
 
 ### Lot 6 : fil, composer, panneaux (Mac + iOS)
 
-Fichiers Mac : `ComposerControls.swift`, `ComposerTriggers.swift`, `ComposerTimelineExtras.swift` (hors `ProviderStatusBanner` :1044), `ComposerDraftModel.swift`, `ComposerNewlineKey.swift`, `ModelPickerMinimal.swift`, `TimelineThreadHeader.swift`, `TimelineRowActions.swift`, `GitActionsT3.swift`, `ThreadLinkBadge.swift`, `PanelTabStrip.swift`, `PanelSurfaceLauncher.swift`, `PanelExtras.swift`, `BrowserLocalhost.swift`, `TimelineSubagentStatus.swift`, `UsageLimitRefill.swift`, `WorkflowLinks.swift`, `SubagentsPanel.swift`, `MacAttachmentTray.swift`, `ExpandableErrorText.swift`.
-Fichiers iOS : `MobileComposerViews.swift`, `MobileComposerLogic.swift`, `MobileThreadComposerControls.swift`, `MobileThreadB1Composer.swift`, `MobileThreadB1NewTask.swift`, `MobileThreadAComposerNotices.swift`, `MobileThreadFeedControls.swift`, `MobileThreadGit.swift`, `MobilePanels.swift`, `MobileTurnActivity.swift`, `T3MobileChrome.swift`.
+Fichiers Mac : `ComposerControls.swift`, `ComposerTriggers.swift`, `ComposerTimelineExtras.swift` (hors `ProviderStatusBanner` :1044), `ComposerDraftModel.swift`, `ComposerNewlineKey.swift`, `ModelPickerMinimal.swift`, `TimelineThreadHeader.swift`, `TimelineRowActions.swift`, `GitActions.swift`, `ThreadLinkBadge.swift`, `PanelTabStrip.swift`, `PanelSurfaceLauncher.swift`, `PanelExtras.swift`, `BrowserLocalhost.swift`, `TimelineSubagentStatus.swift`, `UsageLimitRefill.swift`, `WorkflowLinks.swift`, `SubagentsPanel.swift`, `MacAttachmentTray.swift`, `ExpandableErrorText.swift`.
+Fichiers iOS : `MobileComposerViews.swift`, `MobileComposerLogic.swift`, `MobileThreadComposerControls.swift`, `MobileThreadB1Composer.swift`, `MobileThreadB1NewTask.swift`, `MobileThreadAComposerNotices.swift`, `MobileThreadFeedControls.swift`, `MobileThreadGit.swift`, `MobilePanels.swift`, `MobileTurnActivity.swift`, `MobileChrome.swift`.
 Travail : section 2.3 et 2.4. Filtre des surfaces avancées par `extension RightSurface { var isAdvanced: Bool }` posée dans `PanelSurfaceLauncher.swift` (l'enum reste dans `FondationMacApp.swift`, lot 4, non modifié ici). Renommages Changes et Preview. Composer réduit. « New chat ». `FInlineError` remplace `ExpandableErrorText` et `MobileVoiceErrorPill`.
 
 ### Ordre et contrôle

@@ -111,7 +111,7 @@ Plus gros fichiers suivis :
 
 - `fondation-bots` : 52 072 lignes dont `engine_native/` 18 540, `channels/` 10 452, `proactive/` 6 398, `team.rs` 2 273, `vm.rs` 1 337. 871 tests, contre 56 pour l'orchestrateur, qui est le cœur.
 - App iPhone (69 542 lignes) aussi grosse que l'app Mac (68 503).
-- 60 fichiers de `fondation-remote` citent encore T3 comme référence ; `scripts/t3-watch` et `docs-spec/parity/*.tsv` sont toujours là.
+- 60 fichiers de `fondation-remote` citent encore le produit amont comme référence ; le script de veille amont et les registres de parité sont toujours là (supprimés depuis).
 - Ce n'est pas un bug, mais c'est le premier levier sur le coût de maintenance, de CI et de revue. Les questions de la section "Décisions qui reviennent à Quentin" de l'audit en cinq étapes restent posées.
 
 ## 2. Fiabilité
@@ -251,7 +251,7 @@ Points forts : liste d'hôtes contre le DNS rebinding, contrôle d'`Origin`, jet
 25 `nonisolated(unsafe)` en production, dont des dictionnaires et variables mutables sans verrou :
 
 - `MarkdownView.swift:405` (`sizes`), `MarkdownThreadB2Links.swift:18-19`, `:56`, `MarkdownModelReferences.swift:17`, écrits depuis `FondationAPI.swift:1708` et `MobileThreadB2Support.swift:23`.
-- `MobileChatsList.swift:1811-1812`, `T3Chrome.swift:568`, `:623`, `T3MobileChrome.swift:512`, `AccountKeychain.swift:52`, `FondationAPI.swift:180`, `DaemonLauncher.swift:625`.
+- `MobileChatsList.swift:1811-1812`, `MacChrome.swift:568`, `:623`, `MobileChrome.swift:512`, `AccountKeychain.swift:52`, `FondationAPI.swift:180`, `DaemonLauncher.swift:625`.
 
 Le commentaire "Layout runs on the main thread" suffit aujourd'hui, mais `MarkdownView.parse` est déjà `nonisolated` (`MarkdownView.swift:79`) : le jour où le rendu ou la mesure part en arrière-plan (D17), la course devient un plantage. Proposition : `@MainActor static` ou `Mutex` (Synchronization) ; le compilateur fera alors le contrôle.
 
@@ -341,8 +341,8 @@ Le commentaire "Layout runs on the main thread" suffit aujourd'hui, mais `Markdo
 
 ### OPS5 (P3, S) : poids du dépôt et du poste
 
-- Pack git : 529 Mo ; 202 références `refs/t3/*` toujours présentes ; `FondationClientCoreFFI` 163 Mo non suivi ; `target/` 374 Go.
-- Proposition : élaguer `refs/t3`, `git gc`, supprimer le paquet FFI, `cargo clean -p` des profils inutilisés.
+- Pack git : 529 Mo ; 202 références importées du dépôt amont toujours présentes ; `FondationClientCoreFFI` 163 Mo non suivi ; `target/` 374 Go.
+- Proposition : élaguer ces références, `git gc`, supprimer le paquet FFI, `cargo clean -p` des profils inutilisés.
 
 ## 8. Cohérence produit Mac et iOS
 
@@ -396,8 +396,8 @@ Vérifié dans le code ou l'historique :
 - **C13** : types recopiés, `[String: Any]`. Voir ARC4.
 - **C15** : polling Swift. Voir PERF4.
 - **Section 5 de l'audit cœur** : extraire `fondation-runtime`, trait `Extension`, découpage du store Swift, registres à la place des enums fermés (`RightSurface`, `SettingsPage`, `MainPage`). Rien n'a commencé. Voir ARC1, ARC2.
-- **Audit en cinq étapes, étape 1** : décisions produit (parité T3, moteur natif, VM, équipes, canaux, périmètre iPhone, un seul mode d'UI). Voir ARC7, UX3.
-- **Étape 2** : `FondationClientCoreFFI` (163 Mo) toujours sur le disque, `refs/t3` toujours là. Fonctions mortes de `fondation-auth`. Voir ARC6, OPS5.
+- **Audit en cinq étapes, étape 1** : décisions produit (parité, moteur natif, VM, équipes, canaux, périmètre iPhone, un seul mode d'UI). Voir ARC7, UX3.
+- **Étape 2** : `FondationClientCoreFFI` (163 Mo) toujours sur le disque, les références importées toujours là. Fonctions mortes de `fondation-auth`. Voir ARC6, OPS5.
 - **Étape 3** : `W3HTTP` (20 références) et 244 `URLSession.shared`. `MobileComposerLogic` recopié. Voir ARC3, ARC5.
 - **Étape 4** : `fondation-remote` en une seule unité de compilation (114 241 lignes). Un seul `#Preview` dans tout le code Swift.
 - **Étape 5** : 0 tag, release jamais exécutée ; app Mac sans cible de test ; `fondation-mcp` avec 1 test. Voir OPS1, CI2, CI3.

@@ -345,8 +345,6 @@ jobs:
           {
             scripts/release/extract-changelog.sh "$VERSION"
             echo
-            echo "Fondation is an independent project, not affiliated with or endorsed by T3 Tools Inc."
-            echo
             echo "Verify downloads with \`shasum -a 256 -c SHA256SUMS\`."
           } > notes.md
           cat notes.md

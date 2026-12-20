@@ -21,7 +21,7 @@ Constat : `TurnItemKind`, `OrchestrationCommand`, `DomainEvent`, `OutboxEffect` 
 Fait en partie le 2026-12-17 (commité). Points 1 à 3 : `MIN_PROTOCOL_VERSION = 1`, `negotiate_protocol`, erreurs `protocol_too_old` / `protocol_too_new`, `WireFrame.protocol_version` de la réponse = version négociée. Les apps Swift n'envoient pas de `Hello` : elles comparent `environment.protocol_version` et affichent déjà leur bandeau.
 Reportés :
 - point 4 (scope du `Welcome`) : aucun scope n'est vérifié nulle part aujourd'hui (`require_scope` n'a aucun appelant). Le changer seul ne protège rien. À faire avec le fil sécurité, qui doit d'abord rattacher un jeton à chaque connexion `/ws`.
-- point 5 (`capabilities` structurées) : changer la forme du champ casse les clients compatibles T3. À faire en phase 2, sous forme d'un nouveau champ additif `extensions: [{ id, version }]`, quand une extension existera.
+- point 5 (`capabilities` structurées) : changer la forme du champ casse les clients compatibles FStyle. À faire en phase 2, sous forme d'un nouveau champ additif `extensions: [{ id, version }]`, quand une extension existera.
 
 Constat : la version envoyée par le client est ignorée (`crates/fondation-remote/src/wire_frames.rs:13`) et le `Welcome` accorde toujours `AuthScope::ALL`.
 

@@ -1,6 +1,6 @@
 package app
 
-// Push to mobile (T3 parity: T3 Connect sends agent activity to the phone).
+// Push to mobile: agent activity reaches the phone.
 //
 // - The iOS app registers its APNs device token (`POST /v1/devices/push-token`), with the
 //   environment of its build (`sandbox`: development builds use Apple's sandbox gateway).

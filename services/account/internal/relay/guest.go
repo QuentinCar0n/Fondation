@@ -1,4 +1,4 @@
-// Guest links (T3 "Share with guest"): a person without the app opens /g/<token> in a browser,
+// Guest links ("Share with guest"): a person without the app opens /g/<token> in a browser,
 // types a name, watches one thread and proposes messages the owner approves one by one.
 //
 // The relay only serves the page and forwards each call to the owner's machine over its host

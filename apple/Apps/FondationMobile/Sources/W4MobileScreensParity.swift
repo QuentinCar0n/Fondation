@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// Vague 4E de parité iOS (docs-spec/parity/ios.tsv) : écrans et retours visuels qui manquaient.
+// Vague 4E iOS : écrans et retours visuels qui manquaient.
 // - Browser : écran « Browser » sans environnement, alerte « Downloaded <nom> »
 //   avec « Not now » / « Save or share » quand la page du navigateur télécharge un fichier
 //.

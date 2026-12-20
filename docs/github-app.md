@@ -1,6 +1,6 @@
 # GitHub App de Fondation (connexion par code d'appareil)
 
-Fondation peut se connecter à GitHub avec sa propre GitHub App, l'équivalent de « T3 Code for GitHub ».
+Fondation peut se connecter à GitHub avec sa propre GitHub App.
 Les requêtes GitHub passent alors par le jeton de l'app dans les dépôts où elle est installée, avec un
 quota bien plus élevé qu'un jeton personnel ou que `gh auth login`.
 

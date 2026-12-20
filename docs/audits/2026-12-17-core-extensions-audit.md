@@ -112,7 +112,7 @@ Ce découpage a un avantage : si les fonctionnalités de frontière passent par 
 | Terminal | `fondation-pty` | `LiveTerminalView` | Utile mais pas indispensable à un tour d'agent |
 | Diff et revue des changements | `fondation-git` | `DiffInspectorView` | Vue sur des données du cœur |
 | Arbre de fichiers + aperçu texte et code | `remote` | `FilesExplorerView` | Le lecteur riche devient un système de previewers (section 7) |
-| Actions git (commit, push, branches, conflits) | `git_actions`, `merge_conflicts` | `GitActionsT3`, `MergeConflicts` | Pratique, pas essentiel |
+| Actions git (commit, push, branches, conflits) | `git_actions`, `merge_conflicts` | `GitActions`, `MergeConflicts` | Pratique, pas essentiel |
 | Relais Connect (téléphone vers Mac à distance), push | `cloud_*`, `mobile_push`, `device_approval` | `Account*`, `RelayMux` | Le cœur parle en local. Le relais est un transport |
 | Aperçu du navigateur (localhost) | `fondation-browser`, `preview_*` | `BrowserPreviewView` | Très utilisé, déjà isolé |
 | Usage et limites (alerte + détail : graphiques, coûts) | `usage_limit*`, `usage_summary`, `usage_prices`, ledger du store (3 700) | anneau dans la barre latérale, `UsagePage`, `MobileUsage` | Décision du 2026-12-17 : frontière. Le ledger doit quitter la transaction du cœur (passer par `on_effect`) |
@@ -140,7 +140,7 @@ Ce découpage a un avantage : si les fonctionnalités de frontière passent par 
 | **Connecteurs d'appareil** (calendrier, contacts, localisation) | `device_connectors` 3 583 | `DeviceConnectors` | Moyenne (le coffre doit d'abord rejoindre le cœur) |
 | **Partage invité** | `guest_share` | `GuestShareViews` | Faible |
 | **Workflows (Labs)** | `workflows_labs` | page Workflows | Remplacé par le moteur d'automatisation |
-| **Import T3** | `t3_import` 2 123 | `SettingsT3Import` | Très faible. Migration ponctuelle |
+| **Import des réglages** | `settings_import` 2 123 | `SettingsImportSection` | Très faible. Migration ponctuelle |
 | **Previewers riches** | | `DocumentPreviews`, `DocumentParsers`, `PDFPreview` | Section 7 |
 
 Note : le nom `activity.rs` (1 986 lignes) prête à confusion. Ce n'est pas un moniteur d'activité. Il sert les écrans PR, issues et usage.

@@ -126,8 +126,4 @@ In Debug builds the macOS app connects to a daemon on `127.0.0.1:7433`. Set `FON
 
 ## License
 
-Fondation is source available under the [Functional Source License, Version 1.1, MIT Future License](LICENSE) (FSL-1.1-MIT). You may use, modify and redistribute it for any purpose other than a competing commercial offering. Each version becomes MIT licensed two years after its release.
-
-## Relationship to T3 Code
-
-Fondation is an independent, unofficial project. It is not affiliated with or endorsed by T3 Tools, Inc. Parts are based on the MIT-licensed T3 Code source. Third-party notices, including the MIT license of T3 Code, are in [NOTICE](NOTICE).
+Fondation is source available under the [Functional Source License, Version 1.1, MIT Future License](LICENSE) (FSL-1.1-MIT). You may use, modify and redistribute it for any purpose other than a competing commercial offering. Each version becomes MIT licensed two years after its release. Third-party notices are in [NOTICE](NOTICE).

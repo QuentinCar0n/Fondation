@@ -43,16 +43,34 @@ public struct ThreadWorkingIndicator: View {
         self.fontSize = fontSize
     }
 
+    /// The open page as the store has it now: the timeline may hold a copy of an older page.
+    private var livePage: TimelinePage {
+        if let current = store.currentPage, current.thread.id == page.thread.id { return current }
+        return page
+    }
+
     public var body: some View {
-        if FActivity.usesActivityRow(mode) {
+        let page = livePage
+        if !store.isConnected {
+            // The only Working signal of the thread (issue #5): offline it says "last seen".
+            InlineLastSeenWorking(color: palette.muted, fontSize: fontSize)
+        } else if FActivity.usesActivityRow(mode) {
             // Simple mode, "Auto" indicator: "Running a command 29s" (FondationTimelineStyle.swift).
             FPageActivityRow(page: page, fontSize: fontSize - 1)
         } else {
-            AgentThinkingIndicator(providerInstanceId: page.thread.providerInstanceId,
-                                   startedAtMs: page.thread.runState.startedAtMs,
-                                   seed: page.thread.id,
-                                   palette: palette,
-                                   fontSize: fontSize)
+            HStack(spacing: 6) {
+                AgentThinkingIndicator(providerInstanceId: page.thread.providerInstanceId,
+                                       startedAtMs: page.thread.runState.startedAtMs,
+                                       seed: page.thread.id,
+                                       palette: palette,
+                                       fontSize: fontSize)
+                    .layoutPriority(1)
+                // The step the floating pill used to show ("Running tests"), issue #5.
+                if let detail = InlineWorking.detail(thread: page.thread, items: page.items) {
+                    InlineWorkingDetail(text: detail, color: palette.tertiary, fontSize: fontSize)
+                }
+            }
+            .accessibilityElement(children: .combine)
         }
     }
 }

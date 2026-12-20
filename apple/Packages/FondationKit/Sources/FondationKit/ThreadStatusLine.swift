@@ -101,6 +101,9 @@ public struct ThreadStatusLine: Equatable, Sendable {
     public static func strip(thread: ThreadSummary?, items: [TurnItem], readOnly: Bool = false,
                              now: Date = .now) -> ThreadStatusLine? {
         guard let line = of(thread: thread, items: items, readOnly: readOnly, now: now) else { return nil }
+        // A running turn shows once, inline at the end of the thread, with its timer and its step
+        // (InlineWorking): a second "Working" pill above the composer only repeated it (issue #5).
+        if line.kind == .working { return nil }
         if line.kind == .needsApproval, openApproval(items) != nil { return nil }
         // Same for an open question: its card above the composer asks it, the strip would only
         // repeat it (status said three times on the Mac question screen, nightly E2E 2026-12-19).

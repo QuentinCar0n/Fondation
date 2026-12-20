@@ -226,6 +226,30 @@ Create: `crates/fondation-remote/src/assembly.rs`.
 - [ ] **Step 2:** passes before the move. **Step 3:** move. **Step 4:** test passes; Gate R; Gate E nightly lane (all scenarios: the turn path is under every one).
 - [ ] **Step 5:** Commit `Runtime: thread lifecycle moves out, extensions plug in through hooks (phase 1)`.
 
+**Reste (2026-12-19, stopped here for v1 by decision: moving effect execution and the turn core right before production is high risk for no user-visible gain):**
+
+- Done. The characterization tests `session_mcp_order` (f38aaa61) and `route_table` (5cc98e0f) pass after every step. The steps were:
+  - Session MCP from hooks (14578c24, `session_hooks.rs`).
+  - Bot guards as hooks (1b19970f, task 1.6).
+  - Leaf modules (cbb25650).
+  - Dispatch in the core (30880b16). `CoreRuntime::dispatch_command`: interceptors, then under the core `dispatch_lock` the managed policy, guards, decide, commit and event publish. The assembly's `DispatchExecutor` is `RemoteDispatch` in `dispatch_hooks.rs`. `MessageInterceptor::intercept_command` carries the room refusal and the bot inbox.
+  - Moved to `fondation_runtime::thread`, as `CoreRuntime` methods or with `CoreRuntime` routers. Remote keeps one-line shims.
+    - dc905cd0: timeline, retry, links, secret requests, child approvals, native child work.
+    - 41afe027: `commit_projection`, `report`, requests, force stop, watchdog.
+    - 555226a6: no-project, worktree setup and layout, workspace folder.
+    - c8588a95: worktree gates, project and worktree repositories, task folder, worktree migration.
+- Still in `fondation-remote`. These files depend on each other and on `FondationRuntime::execute_effect` (lib.rs):
+  - `turn_effects.rs`, `turn_queue.rs`, `restart_resume.rs` (the `lifecycle` field), `boot_recovery.rs`.
+  - `thread_goals.rs` (`bots_team_host`), `thread_merge_back.rs`, `thread_titles.rs` (`secret_providers` reads `device_connectors`), `thread_handoff.rs` (`peer_tokens`), `thread_bulk.rs`.
+  - `checkpoint_revert.rs` (`git_scope` calls the `api_git_*` handlers of lib.rs), `composer.rs` (its test merges the activity router), `agent_tokens.rs`, `mcp_bridge.rs`, `mcp_tools_threads.rs`, `turn_options.rs` (tests only).
+  - In lib.rs: the turn start, `execute_effect`, `wire_frames`, the WS handlers, `serve_http` and the core `api_*` handlers.
+  - `assembly::install` was not created. Hooks are registered from `FondationRuntime::new` through `ExtensionRegistry::add_hooks`: `session_hooks::install`, `fondation_bots::guard::install`, `dispatch_hooks::install`.
+- Next step: effect execution moves to the core, and `RemoteDispatch::after` shrinks to the post-hooks. It needs these hooks (ext-api, additive):
+  - **Native bot turn.** A `TurnRunner` hook (`fn runs(&self, provider_instance_id) -> bool`, `async fn run(&self, effect)`) lets `bots_native` own `StartProviderTurn` for `NATIVE_INSTANCE_ID`. The core then skips its panic guard and orphaned-run end for those turns, as `RemoteDispatch::after` does today.
+  - **Linked threads.** An item hook on provider reports (`fn on_provider_item(&self, item: &TurnItem)`, called before `report_provider_item` dispatches) for `linked_threads::ensure_link_targets`.
+  - The settle, closed-run rows and title post-hooks move with `auto_settle`, `boot_recovery` and `thread_titles`. `restart_resume::Lifecycle` becomes a core field.
+  - Gate per moved file: the grep above stays empty. Before the commit: `route_table`, `session_mcp_order`, the runtime, remote and fondationd suites, then the Gate E nightly lane.
+
 ### Task 1.8: Bounded provider events (C3)
 
 **Files:** `crates/fondation-providers/src/{lib.rs,acp.rs,claude.rs,codex.rs,replay.rs}` (`mpsc::UnboundedSender<ProviderEvent>` to `mpsc::Sender<ProviderEvent>`), the channel creation site (`grep -rn "unbounded_channel" crates/fondation-remote/src`).

@@ -1,0 +1,31 @@
+id: SK1
+title: Pull requests skeleton gives way to the rows in place, cached rows show at once
+persona: P1
+lane: [nightly]
+devices: [ios]
+simulators: [iPhone]
+# Owner review 2026-12-20: the skeleton rows crossfade into the real rows in place (same geometry,
+# about 180 ms, 18 ms stagger on the first screen, a 4 pt settle), cached rows show with no
+# animation, the Pull requests / Issues toggle crossfades. The bench workspace has no GitHub
+# remote, so the rows are a debug fixture (MobilePRFixture: 1.6 s of skeleton, then 8 rows).
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - ios: { launch: ["-FONDATION_TAB", "prs", "-FONDATION_PR_SECTION", "prs", "-FONDATION_PR_FIXTURE", "8", "-fondation.mobile.colorScheme", "system"] }
+  # The skeleton (its rows are one hidden element, not found by label): shot shortly after launch.
+  - sleep: 1200
+  - ios: { screenshot: "SK1-skeleton-light" }
+  - ios: { visible: "Fade the header under the title", timeout_ms: 8000 }
+  - sleep: 600
+  - ios: { screenshot: "SK1-rows-light" }
+  - ios: { tap: "fd.activity.kind.issues" }
+  - sleep: 120
+  - ios: { screenshot: "SK1-toggle-mid-light" }
+  - sleep: 1200
+  - ios: { screenshot: "SK1-issues-light" }
+  - simulator: { appearance: "dark" }
+  - ios: { launch: ["-FONDATION_TAB", "prs", "-FONDATION_PR_SECTION", "prs", "-FONDATION_PR_FIXTURE", "8", "-FONDATION_PR_FIXTURE_CACHED", "1", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Fade the header under the title", timeout_ms: 15000 }
+  - ios: { count: "Loading pull requests", equals: 0 }
+  - ios: { screenshot: "SK1-cached-dark" }
+teardown:
+  - simulator: { appearance: "dark", content_size: "large" }

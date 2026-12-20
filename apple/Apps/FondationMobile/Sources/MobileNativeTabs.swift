@@ -237,8 +237,13 @@ struct MobilePullRequestsTab: View {
     private var listStack: some View {
         NavigationStack(path: $prPath) {
             VStack(spacing: 0) {
-                if showIssues { MobileIssuesListContent(store: store, query: query) /* [ios-misc] */ } else { MobilePRListContent(store: store, query: query) } // [ios-pr]
+                // The toggle crossfades the two lists, quick (MobileSkeletonReveal.swift).
+                Group {
+                    if showIssues { MobileIssuesListContent(store: store, query: query) /* [ios-misc] */ } else { MobilePRListContent(store: store, query: query) } // [ios-pr]
+                }
+                .transition(.opacity)
             }
+            .animation(.mobileContentSwap, value: showIssues)
             // Pastille PR d'un fil (liste des fils) : ouverture du détail.
             .onAppear { consumePendingPR() }
             .onChange(of: router.pending) { consumePendingPR() }

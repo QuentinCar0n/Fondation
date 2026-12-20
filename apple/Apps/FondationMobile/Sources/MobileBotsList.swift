@@ -16,6 +16,7 @@ struct MobileBotsList: View {
     @State private var confirmStopAll = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var loaded = false
+    @State private var reveal = MobileRevealGate() // skeleton to rows, in place (MobileSkeletonReveal.swift)
     /// The Mac did not answer the last load: the list is unknown, not empty.
     @State private var loadFailed = false
     @State private var notices = MobileBotNotices.shared
@@ -43,6 +44,7 @@ struct MobileBotsList: View {
                             }
                             Button { MobileScreens.push(.bot(id: bot.id)) } label: {
                                 MobileBotRow(store: store, bot: bot, waiting: MobileBotsData.waiting(bot, store: store))
+                                    .mobileSkeletonReveal(index: index, gate: reveal) { MobileBotSkeletonRow() }
                             }
                             .buttonStyle(MobileRowPressStyle())
                             .mobileZoomSource(.bot(bot.id), cornerRadius: 0) // [motion]
@@ -213,7 +215,17 @@ struct MobileBotsList: View {
     @ViewBuilder
     private var emptyState: some View {
         if !loaded {
-            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 48)
+            // Rows of the list's geometry until the first answer: the bots then crossfade in place.
+            VStack(spacing: 0) {
+                ForEach(0..<3, id: \.self) { i in
+                    if i > 0 { Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5).padding(.leading, 66) }
+                    MobileBotSkeletonRow()
+                }
+            }
+            .background(DataSurface.card(scheme), in: RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Loading bots")
+            .onAppear { reveal.skeletonShown() }
         } else if loadFailed {
             // The app's one failure state (MobileConnectionStatus.swift).
             MobileFailureState(store: store, context: "Your bots live on your Mac.") {
@@ -231,6 +243,23 @@ struct MobileBotsList: View {
 
 /// One bot in the Bots list: its face, name, one status line (the status word, then why it is
 /// blocked or what it did last) and a chevron. One accessibility element.
+/// A bot row while the list loads: the avatar, the name and the status line as soft bars.
+struct MobileBotSkeletonRow: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            Circle().fill(MobilePR.subtleStrong).frame(width: 38, height: 38)
+            VStack(alignment: .leading, spacing: 6) {
+                MobilePRSkeleton(width: 120, height: 12)
+                MobilePRSkeleton(width: 180, height: 10)
+            }
+            Spacer(minLength: 8)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .frame(minHeight: 60)
+    }
+}
+
 struct MobileBotRow: View {
     @Bindable var store: FondationStoreViewModel
     let bot: Bot

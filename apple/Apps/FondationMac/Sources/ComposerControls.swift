@@ -202,7 +202,7 @@ struct ModelOption: Identifiable, Hashable, Sendable {
     var upstream: String? = nil
     var modelId: String = ""
 
-    /// Groupe du rail : un par compte (« Claude », « Claude Augura »...).
+    /// Groupe du rail : un par compte (« Claude », « Claude Work »...).
     var groupName: String { group.isEmpty ? provider : group }
 
     /// Niveaux proposés dans la colonne "Reasoning" : ceux du modèle, sinon les cinq.

@@ -98,34 +98,34 @@ struct TimelineFailureRowTests {
 
     @Test func differentAccountsAreDifferentFailures() {
         let items = [user("u1", 1), failure("e1", 2, provider: "claude-default"),
-                     user("u2", 3), failure("e2", 4, provider: "claude-augura")]
+                     user("u2", 3), failure("e2", 4, provider: "claude-work")]
         #expect(TimelineFailureStreaks(items).hidden.isEmpty)
     }
 
     @Test func olderFailuresTakeTheAccountTheThreadLeftAtTheNextHandoff() {
-        let handoff = item("h1", 5, ["type": "handoff", "from_provider": "claude-default", "to_provider": "claude-augura",
+        let handoff = item("h1", 5, ["type": "handoff", "from_provider": "claude-default", "to_provider": "claude-work",
                                      "summary": "x"])
         let items = [user("u1", 1), failure("e1", 2), user("u2", 3), handoff, user("u3", 6)]
-        #expect(TimelineFailureStreaks.failedProvider(items[1], in: items, current: "claude-augura") == "claude-default")
+        #expect(TimelineFailureStreaks.failedProvider(items[1], in: items, current: "claude-work") == "claude-default")
         // Without a handoff after it, the thread's current account; the item's own field wins.
-        #expect(TimelineFailureStreaks.failedProvider(items[1], in: Array(items.prefix(3)), current: "claude-augura")
-            == "claude-augura")
-        let tagged = failure("e9", 9, provider: "claude-ska")
-        #expect(TimelineFailureStreaks.failedProvider(tagged, in: items, current: "claude-augura") == "claude-ska")
+        #expect(TimelineFailureStreaks.failedProvider(items[1], in: Array(items.prefix(3)), current: "claude-work")
+            == "claude-work")
+        let tagged = failure("e9", 9, provider: "claude-personal")
+        #expect(TimelineFailureStreaks.failedProvider(tagged, in: items, current: "claude-work") == "claude-personal")
     }
 
     @MainActor @Test func rowReadsAsOneSentenceWithDetails() {
         var k: [String: Any] = ["type": "error", "code": "auth",
-                                "message": "Not signed in for the account in ~/.claude-augura.",
+                                "message": "Not signed in for the account in ~/.claude-work.",
                                 "detail": "Exit code: 1\nstderr (last lines):\nNot logged in"]
-        k["provider_instance_id"] = "claude-augura"
-        let row = TimelineFailureRow(item: item("e1", 2, k), providerName: "Claude Augura", modelId: "claude-opus-5-5",
+        k["provider_instance_id"] = "claude-work"
+        let row = TimelineFailureRow(item: item("e1", 2, k), providerName: "Claude Work", modelId: "claude-opus-5-5",
                                      repeatCount: 3)
-        #expect(row.title == "Sign in to Claude Augura")
-        #expect(row.reason == "Not signed in for the account in ~/.claude-augura.")
+        #expect(row.title == "Sign in to Claude Work")
+        #expect(row.reason == "Not signed in for the account in ~/.claude-work.")
         #expect(row.details.contains("Exit code: 1"))
         #expect(row.details.contains("Happened 3 times in a row."))
-        #expect(row.details.contains("Provider: claude-augura"))
+        #expect(row.details.contains("Provider: claude-work"))
         #expect(TimelineFailureRow.suggestsSwitch(code: "auth"))
         #expect(!TimelineFailureRow.suggestsSwitch(code: "cli_option"))
     }

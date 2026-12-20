@@ -6,9 +6,9 @@ import Testing
 /// qualifiée envoie sur l'autre compte avec son `provider_instance_id`.
 struct ProviderAccountsTests {
     private let twoClaude = """
-    [{"instance_id":"claude-augura","label":"Pro","driver_kind":"claude","available":true,"version":null,
+    [{"instance_id":"claude-work","label":"Pro","driver_kind":"claude","available":true,"version":null,
       "default_model":"claude-sonnet-4-6","models":[{"id":"claude-sonnet-4-6","label":"Sonnet","context_window":1,"supports_reasoning":true}],
-      "accent_color":"#05980c","badge_text":"PR","font_design":"rounded","config_dir":"~/.claude-augura"},
+      "accent_color":"#05980c","badge_text":"PR","font_design":"rounded","config_dir":"~/.claude-work"},
      {"instance_id":"claude-default","label":"Perso","driver_kind":"claude","available":true,"version":null,
       "default_model":"claude-sonnet-4-6","models":[{"id":"claude-sonnet-4-6","label":"Sonnet","context_window":1,"supports_reasoning":true}],
       "badge_text":"PE","config_dir":"~/.claude"}]
@@ -22,39 +22,39 @@ struct ProviderAccountsTests {
         let p = try providers()
         #expect(ComposerSendTarget.provider(of: "claude-sonnet-4-6", in: p) == "claude-default")
         #expect(ComposerSendTarget.key(instance: "claude-default", model: "claude-sonnet-4-6", providers: p) == "claude-sonnet-4-6")
-        #expect(ComposerSendTarget.key(instance: "claude-augura", model: "claude-sonnet-4-6", providers: p) == "claude-augura|claude-sonnet-4-6")
+        #expect(ComposerSendTarget.key(instance: "claude-work", model: "claude-sonnet-4-6", providers: p) == "claude-work|claude-sonnet-4-6")
     }
 
     @Test func qualifiedPickSendsToThatAccount() throws {
         let p = try providers()
-        let draft = ComposerSendTarget.resolve(threadProvider: nil, pickedModel: "claude-augura|claude-sonnet-4-6",
+        let draft = ComposerSendTarget.resolve(threadProvider: nil, pickedModel: "claude-work|claude-sonnet-4-6",
                                                pickedExplicitly: true, providers: p, draftProvider: "claude-default")
-        #expect(draft == .init(provider: "claude-augura", model: "claude-sonnet-4-6"))
-        let plan = MobileComposerSend.plan(threadId: nil, threadProvider: nil, preferredModel: "claude-augura|claude-sonnet-4-6",
+        #expect(draft == .init(provider: "claude-work", model: "claude-sonnet-4-6"))
+        let plan = MobileComposerSend.plan(threadId: nil, threadProvider: nil, preferredModel: "claude-work|claude-sonnet-4-6",
                                            pickedFor: nil, projectDefaultProvider: nil, providers: p)
-        #expect(plan == .init(provider: "claude-augura", model: "claude-sonnet-4-6"))
-        let inThread = ComposerSendTarget.resolve(threadProvider: "claude-default", pickedModel: "claude-augura|claude-sonnet-4-6",
+        #expect(plan == .init(provider: "claude-work", model: "claude-sonnet-4-6"))
+        let inThread = ComposerSendTarget.resolve(threadProvider: "claude-default", pickedModel: "claude-work|claude-sonnet-4-6",
                                                   pickedExplicitly: true, providers: p, draftProvider: "claude-default")
-        #expect(inThread == .init(provider: "claude-augura", model: "claude-sonnet-4-6"))
+        #expect(inThread == .init(provider: "claude-work", model: "claude-sonnet-4-6"))
     }
 
     @Test func threadOnSecondAccountShowsItsQualifiedModel() throws {
         let p = try providers()
-        let shown = ComposerSendTarget.displayModel(picked: nil, pickedExplicitly: false, threadProvider: "claude-augura",
+        let shown = ComposerSendTarget.displayModel(picked: nil, pickedExplicitly: false, threadProvider: "claude-work",
                                                     threadModel: "claude-sonnet-4-6", providers: p)
-        #expect(shown == "claude-augura|claude-sonnet-4-6")
+        #expect(shown == "claude-work|claude-sonnet-4-6")
     }
 
     @Test func appearanceDecodesAndBadges() throws {
         let p = try providers()
-        let pro = try #require(p.first { $0.instanceId == "claude-augura" })
+        let pro = try #require(p.first { $0.instanceId == "claude-work" })
         #expect(pro.appearance.accentColor == "#05980c")
         #expect(pro.appearance.showsBadge)
         #expect(pro.appearance.badgeText(for: pro.label) == "PR")
         #expect(pro.appearance.swiftUIDesign == .rounded)
-        #expect(pro.configDir == "~/.claude-augura")
+        #expect(pro.configDir == "~/.claude-work")
         #expect(!(p.first { $0.instanceId == "claude-default" }!.appearance.showsBadge))
-        #expect(ProviderAppearance.initials("Claude Augura") == "CA")
+        #expect(ProviderAppearance.initials("Claude Work") == "CW")
         #expect(ProviderAppearance.initials("Perso") == "PE")
     }
 

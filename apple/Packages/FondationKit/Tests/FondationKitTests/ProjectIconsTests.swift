@@ -14,7 +14,7 @@ import Testing
         #expect(ProjectIconStyle.fnv1a("a") == 0xaf63_dc4c_8601_ec8c)
         #expect(ProjectIconStyle.gradients.indices.contains(a.paletteIndex))
         // Douze noms ordinaires : au moins huit teintes différentes.
-        let names = ["Project_Ultra", "Longevity Salon", "Soma Food", "Karla", "OnePass", "Posture", "Augura", "Jumpspace", "ViaForm", "MultiClaude", "Larkpost", "Temple"]
+        let names = ["Project_Ultra", "Longevity Salon", "Soma Food", "Karla", "OnePass", "Posture", "Atlas", "Jumpspace", "ViaForm", "MultiClaude", "Larkpost", "Temple"]
         #expect(Set(names.map { ProjectIconStyle(name: $0).paletteIndex }).count >= 8)
     }
 

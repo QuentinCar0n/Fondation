@@ -14,8 +14,8 @@ struct ProviderAccountListTests {
       "instance_id":"acc_x","created_at_ms":1,"last_used_at_ms":null,"signed_in":true,"plan":"Max",
       "limited_until_ms":null,"usage":[{"id":"five_hour","label":"Session","used_percent":42.0,"window_minutes":300,"resets_at_ms":2}],
       "same_account_as":null,"problems":[{"item":"skills","path":"skills","issue":"real_file_kept"}]},
-     {"id":"claude-augura","provider":"claude","label":"Augura","kind":"external","config_dir":"~/.claude-augura",
-      "shared":[],"instance_id":"claude-augura","created_at_ms":2,"signed_in":false}]
+     {"id":"claude-team","provider":"claude","label":"Team","kind":"external","config_dir":"~/.claude-team",
+      "shared":[],"instance_id":"claude-team","created_at_ms":2,"signed_in":false}]
     """
 
     private func accounts() throws -> [ProviderAccount] {
@@ -78,7 +78,7 @@ struct ProviderAccountListTests {
     @MainActor @Test func pickersReadTheStoreListWithoutAStore() throws {
         let store = FondationStoreViewModel(baseURL: URL(string: "http://127.0.0.1:7482")!)
         store.providerAccounts = try accounts()
-        #expect(ProviderAccountBook.shared.accounts.map(\.id) == ["main-claude", "acc_x", "claude-augura"])
+        #expect(ProviderAccountBook.shared.accounts.map(\.id) == ["main-claude", "acc_x", "claude-team"])
         store.providerAccounts = []
         #expect(ProviderAccountBook.shared.accounts.isEmpty)
     }

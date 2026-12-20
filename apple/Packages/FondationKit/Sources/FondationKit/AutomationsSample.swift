@@ -44,7 +44,7 @@ public enum AutomationsSample {
                                 stopReason: "queue_empty", manual: false, spentUsd: 3.40, digestSeen: true)
         let nightly = AutomationSummary(id: id, name: "Nightly issue fixer", scope: .projects(["fondation"]),
                                         queued: 3, needsReview: 3, nextRunAt: tonightAt1(), lastRun: run)
-        let weekend = AutomationSummary(id: "aut_weekend", name: "Weekend fixer · augura", enabled: false,
+        let weekend = AutomationSummary(id: "aut_weekend", name: "Weekend fixer · atlas", enabled: false,
                                         trigger: .init(timeOfDay: "02:00", endTime: "07:00", weekdays: [0, 6]),
                                         settings: .init(label: "night-shift"))
         let review: [AutomationRunItem] = [
@@ -76,7 +76,7 @@ public enum AutomationsSample {
             automation: nightly, queue: queue, review: review, lastRun: run, lastRunItems: review,
             stats: AutomationStats(fixedThisWeek: 9, successRate: 0.75, avgMinutes: 22, costLastNight: 3.40),
             projects: [.init(id: "fondation", name: "fondation-ultra", repo: "o/fondation"),
-                       .init(id: "augura", name: "augura-app", repo: "o/augura")],
+                       .init(id: "atlas", name: "atlas-app", repo: "o/atlas")],
             stopped: false)
         let weekendDetail = AutomationDetail(
             automation: weekend, queue: [], review: [], lastRun: nil, lastRunItems: [],

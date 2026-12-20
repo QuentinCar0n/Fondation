@@ -62,8 +62,8 @@ final class UsageRingMathTests: XCTestCase {
     }
 
     func testAccessibilityLabel() {
-        XCTAssertEqual(UsageRingMath.accessibilityLabel(usedPercent: 61.6, account: "Claude SKA", window: "5-hour"),
-                       "Usage, 62% of Claude SKA 5-hour limit used")
+        XCTAssertEqual(UsageRingMath.accessibilityLabel(usedPercent: 61.6, account: "Claude Personal", window: "5-hour"),
+                       "Usage, 62% of Claude Personal 5-hour limit used")
         XCTAssertEqual(UsageRingMath.accessibilityLabel(usedPercent: nil, account: nil, window: nil),
                        "Usage, no limits reported")
     }

@@ -54,7 +54,7 @@ enum ProviderRecipes {
 }
 
 extension ProviderRecipes {
-    /// Variables d'environnement de l'instance (`CLAUDE_CONFIG_DIR=~/.claude-ska`, …) placées
+    /// Variables d'environnement de l'instance (`CLAUDE_CONFIG_DIR=~/.claude-personal`, …) placées
     /// devant une commande, pour que connexion et déconnexion visent le bon compte.
     static func withInstanceEnv(_ command: String, args: [String]) -> String {
         // Account folders live under Application Support: a value with spaces is single-quoted.

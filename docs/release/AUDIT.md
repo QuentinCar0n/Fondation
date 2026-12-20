@@ -32,14 +32,28 @@ Kept on purpose:
 - The GitHub owner in URLs (`QuentinCar0n/Fondation`, Homebrew tap, `install.sh`).
 - `RELEASING.md` now shows `Developer ID Application: Your Name (TEAMID)`.
 
+Done in the CI pass (2026-12-19):
+
+- Claude account seed (`crates/fondation-remote/src/provider_accounts.rs`): no folder name is
+  hardcoded any more. Besides `~/.claude`, the one-time seed adds each `~/.claude-<name>` folder
+  that holds a `.claude.json` (the file Claude Code writes there), named from the suffix
+  (`~/.claude-work` gives "Claude Work", id `claude-work`), eight at most. Other tools'
+  `~/.claude-*` folders are skipped. The seed still runs once, so accounts already saved keep
+  their id, folder and look.
+- OnePass relay (`crates/fondation-remote/src/device_connectors/password_sources.rs`): the default
+  socket path with a personal container id is gone. Without a `mcpServers.onepass` entry in
+  `~/.claude.json`, Fondation starts OnePass's helper with no argument and the helper finds its
+  own socket.
+- Tests, fixtures, samples and mockups: `Work`, `Personal`, `Team`, `Atlas`, `Acme` replace the
+  owner's account and project names. One sample is left in
+  `apple/Apps/FondationMobile/Sources/MobileUsageRing.swift` (a preview), which another change
+  in progress holds.
+
 Still to decide (functional, not changed tonight):
 
 | Where | What | Suggestion |
 | --- | --- | --- |
 | `apple/Apps/*/project.yml`, `FondationAccount.entitlements`, `DaemonAppChild.swift` (`AppParentPolicy.fondationApp`), `archive-ios.sh` default | Apple team id `M968YV4J8W` | Keep: a team id is public in every signed binary. Forks change it. |
-| `crates/fondation-remote/src/device_connectors/password_sources.rs:35` | Container path of a password manager app with the owner's personal bundle id prefix | Fine if that app is public; otherwise move the path to a setting. |
-| `crates/fondation-remote/src/provider_accounts.rs:98-145`, `crates/fondationd/src/main.rs:529` | Special case that seeds a "Claude Augura" account when `~/.claude-augura` exists | Generalize (any `~/.claude-*` folder) or remove before many users install. Harmless for others (the folder does not exist), but it names a private setup. |
-| Tests and fixtures (`claude-augura`, `claude-ska`, `augura-app`, `ska-robotics`, "Augura Health") | Account and project names from the owner's machine | Optional rename to neutral samples. |
 
 ## Product names (T3)
 

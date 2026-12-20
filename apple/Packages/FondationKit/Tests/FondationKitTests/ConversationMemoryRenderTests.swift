@@ -10,7 +10,7 @@ struct ConversationMemoryRenderTests {
     private func projects() throws -> [Project] {
         try JSONDecoder().decode([Project].self, from: Data(#"""
         [{"id":"p1","name":"Fondation Ultra","monogram":"FU","root_path":"/x","default_branch":"main","default_runtime_mode":"auto","default_provider_instance_id":"replay","default_model_id":null,"setup_script":null,"auto_pull":false,"updated_at_ms":0},
-         {"id":"p2","name":"Augura Health","monogram":"AH","root_path":"/y","default_branch":"main","default_runtime_mode":"auto","default_provider_instance_id":"replay","default_model_id":null,"setup_script":null,"auto_pull":false,"updated_at_ms":0}]
+         {"id":"p2","name":"Atlas Health","monogram":"AH","root_path":"/y","default_branch":"main","default_runtime_mode":"auto","default_provider_instance_id":"replay","default_model_id":null,"setup_script":null,"auto_pull":false,"updated_at_ms":0}]
         """#.utf8))
     }
 

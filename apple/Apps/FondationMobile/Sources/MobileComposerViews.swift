@@ -181,7 +181,7 @@ struct MobileModelOption: Identifiable, Hashable {
     /// Fournisseur amont d'un modèle d'agent (OpenCode `azure/...` : « Azure »), affiché à côté du nom court.
     var upstream: String? = nil
 
-    /// Groupe du sélecteur : un groupe par compte (« Claude », « Claude Augura »...).
+    /// Groupe du sélecteur : un groupe par compte (« Claude », « Claude Work »...).
     var groupName: String { group.isEmpty ? provider : group }
 
     /// Niveaux de "Reasoning" proposés pour ce modèle.

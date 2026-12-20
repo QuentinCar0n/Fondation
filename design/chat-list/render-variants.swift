@@ -181,7 +181,7 @@ struct VariantA: View {
                 Row(c: Chat(title: "Newsletter layout v2", time: "3h", st: .none, pr: 128), indent: 30)
                 ShowAll(n: 7, indent: 52)
                 ProjectRow(name: "Jumpspace", color: .cyan, count: 3, time: "1h", expanded: false, dot: sky)
-                ProjectRow(name: "Augura", color: .purple, count: 12, time: "1d", expanded: false)
+                ProjectRow(name: "Atlas", color: .purple, count: 12, time: "1d", expanded: false)
                 ProjectRow(name: "Karla", color: .pink, count: 2, time: "3d", expanded: false, dot: red)
                 Spacer(minLength: 0)
             }

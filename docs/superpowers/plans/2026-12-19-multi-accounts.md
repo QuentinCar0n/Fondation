@@ -34,7 +34,7 @@ These follow from code facts the spec did not know. Each is flagged again under 
 2. **Codex usage limits list instances, not only `~/.fondation/codex-accounts.json`.** Writing that file from a daemon with another data dir (the E2E bench) would touch the user's real home. The limits reader adds every Codex instance with a `CODEX_HOME` argument instead; the profiles file stays readable.
 3. **Sign in opens Terminal on the Mac.** `POST /api/accounts/{id}/login` returns the exact command (env quoted); the Mac runs it with `SettingsShell.runInTerminal`, the path today's provider rows use. The CLIs' login flows are interactive.
 4. **Codex `usage_limit` failures pause the thread.** Today the Codex adapter reports `TurnFailed { code: "usage_limit" }`, so a Codex thread never reaches "Limited". It now sends `ProviderEvent::UsageLimited` with a reset one hour ahead.
-5. **Existing extra accounts stay as they are.** Instances seeded by the settings import (`claude-augura` on `~/.claude-augura`) or added by hand appear in the list as `external` accounts: usable, renamable, deletable (instance only), but their folder and sharing are never managed.
+5. **Existing extra accounts stay as they are.** Instances seeded by the settings import (`claude-work` on `~/.claude-work`) or added by hand appear in the list as `external` accounts: usable, renamable, deletable (instance only), but their folder and sharing are never managed.
 6. **The per-turn account record already exists**: `usage_ledger.provider_instance_id` per turn and `provider_instance_id` on error rows. No new column.
 7. **Account deletion runs the provider logout first** (best effort, `provider_sign_out::sign_out_command`), so the Claude Keychain entry of the deleted folder does not linger.
 
@@ -728,7 +728,7 @@ git commit -m "FondationKit: provider account models and API client"
     assert_eq!(a["color"], "#3b82f6");
 }
 #[tokio::test] async fn claude_accounts_get_their_config_dir_arg() { /* replay-only off in this test: provider "claude", cfg.args == ["CLAUDE_CONFIG_DIR=<dir>"] ; no real CLI is run */ }
-#[tokio::test] async fn existing_extra_instances_are_listed_as_external() { /* stored claude-augura with CLAUDE_CONFIG_DIR=~/.claude-augura -> kind external, folder untouched */ }
+#[tokio::test] async fn existing_extra_instances_are_listed_as_external() { /* stored claude-work with CLAUDE_CONFIG_DIR=~/.claude-work -> kind external, folder untouched */ }
 #[tokio::test] async fn unshare_then_reshare_needs_confirmation() { /* PATCH shared without memory -> real dir; PATCH with memory -> 409; with confirm_reshare -> link */ }
 #[tokio::test] async fn main_accepts_rename_and_color_only() { /* PATCH main-replay {shared: []} -> 400 ; {label:"Home"} -> 200 */ }
 ```
@@ -1085,5 +1085,5 @@ git commit -m "E2E bench: accounts, continue with another account, limit setting
 2. **Credentials rule versus usage limits.** Spec section 7 says Fondation never reads credentials, but `usage_limits.rs` already reads each Claude account's OAuth token from the Keychain to show usage. The plan keeps that reader as is, and the accounts code itself never reads credentials. OK?
 3. **`codex-accounts.json`.** The plan reads Codex instances directly instead of writing that file (decision 2), so a bench daemon never writes the real home.
 4. **Sign in from the daemon.** The plan returns the command and the Mac opens Terminal (decision 3), as provider rows do today. A headless login run by the daemon would need a pseudo-terminal for Claude.
-5. **Existing extra accounts** (`claude-augura` seeded by the settings import): listed as `external`, not moved into `<data_dir>/accounts`, no sharing management (decision 5). Should they be adoptable later?
+5. **Existing extra accounts** (`claude-work` seeded by the settings import): listed as `external`, not moved into `<data_dir>/accounts`, no sharing management (decision 5). Should they be adoptable later?
 6. **Codex history sharing.** Codex keeps more than `sessions/` in `CODEX_HOME` in recent versions (for example a local state database). If resume on a second account fails with shared `sessions/` only, the continue-with falls back to a new session with a summary; the plan's tests use the replay provider and cannot prove real Codex resume.

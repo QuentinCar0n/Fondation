@@ -18,13 +18,13 @@ let feedJSON = """
 {"botId":"bot_a","generatedAt":\(nowMs),
  "proactive":{"enabled":true,"heartbeatMinutes":30,"quietNow":false,"nextCheckAt":\(nowMs + 12 * 60_000 + 20_000)},
  "needsYou":[
-  {"kind":"approval","requestId":"req_1","threadId":"thr_a","title":"Send reply to Marc (Augura)?","detail":"“Thursday 14:00 works, I'll bring the updated deck.” Drafted from his mail of 09:12.","openedAt":\(ms(9, 14))},
+  {"kind":"approval","requestId":"req_1","threadId":"thr_a","title":"Send reply to Marc (Atlas)?","detail":"“Thursday 14:00 works, I'll bring the updated deck.” Drafted from his mail of 09:12.","openedAt":\(ms(9, 14))},
   {"kind":"memory","id":"sug_1","text":"You prefer meetings after 10:00 and never on Friday afternoon.","reason":"you declined 3 invites like this.","createdAt":\(ms(10, 2))},
   {"kind":"loop","id":"loop_1","title":"Follow up with the landlord — Mora Dr","dueAt":\(ms(17, 0)),"status":"open","sourceRef":"mail","createdAt":\(ms(8, 0, dayOffset: -5))}
  ],
  "done":[
   {"id":"pro_2","kind":"proactive","at":\(ms(10, 42)),"title":"Ops la nuit finished the iOS build — 2 tests flaky, nothing blocking.","text":"Ops la nuit finished the iOS build — 2 tests flaky, nothing blocking.","inboxId":"inb_2","deliveredVia":"imessage"},
-  {"id":"pro_1","kind":"briefing","at":\(ms(8, 0)),"title":"Morning briefing","text":"3 meetings, 1 conflict at 15:00 (SKA sync ↔ dentist). 2 mails need a reply. Package arrives today.","inboxId":"inb_1","deliveredVia":"app"}
+  {"id":"pro_1","kind":"briefing","at":\(ms(8, 0)),"title":"Morning briefing","text":"3 meetings, 1 conflict at 15:00 (Acme sync ↔ dentist). 2 mails need a reply. Package arrives today.","inboxId":"inb_1","deliveredVia":"app"}
  ],
  "quietChecks":{"count":6,"since":\(ms(8, 30))},
  "upcoming":{"nextCheckAt":\(nowMs + 12 * 60_000 + 20_000),"morningBriefingAt":\(ms(8, 0, dayOffset: 1)),"eveningBriefingAt":\(ms(18, 0)),
@@ -68,7 +68,7 @@ struct ProofScreen: View {
                 BotSidebarRow(item: .make(bot: bot("bot_c", "Opérateur CAD", "🎛️", status: "paused"), homeThread: nil), active: false) {}
                 Text("Projects").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
                     .padding(.leading, 18).frame(height: 26).padding(.top, 12)
-                ForEach(["fondation-ultra", "augura-app", "ska-robotics"], id: \.self) { p in
+                ForEach(["fondation-ultra", "atlas-app", "acme-robotics"], id: \.self) { p in
                     Text(p).font(.system(size: 13.5)).foregroundStyle(FStyle.text(scheme)).padding(.leading, 18).frame(height: 30)
                 }
                 Spacer()

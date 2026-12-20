@@ -43,7 +43,7 @@ public enum ComposerSendTarget {
     /// `"<instance_id>|<model>"`. L'envoi part alors avec `provider_instance_id` = ce compte.
     public static let instanceSeparator: Character = "|"
 
-    /// `"claude-augura|claude-opus-5-5"` donne (`claude-augura`, `claude-opus-5-5`) ; un id nu donne (nil, id).
+    /// `"claude-work|claude-opus-5-5"` donne (`claude-work`, `claude-opus-5-5`) ; un id nu donne (nil, id).
     public static func split(_ key: String) -> (instance: String?, model: String) {
         guard let i = key.firstIndex(of: instanceSeparator) else { return (nil, key) }
         let inst = String(key[..<i]), model = String(key[key.index(after: i)...])

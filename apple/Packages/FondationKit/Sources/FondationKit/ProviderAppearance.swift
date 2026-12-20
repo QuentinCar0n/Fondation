@@ -38,7 +38,7 @@ public struct ProviderAppearance: Sendable, Equatable, Hashable {
     public static let fontWeights: [(id: String, label: String)] = [("regular", "Regular"), ("bold", "Bold")]
 
     /// Initiales du badge : première lettre du premier et du dernier mot, ou deux premières lettres
-    /// d'un mot seul (« Claude Augura » donne « CA », « Perso » donne « PE »). Même règle que fondationd.
+    /// d'un mot seul (« Claude Work » donne « CW », « Perso » donne « PE »). Même règle que fondationd.
     public static func initials(_ label: String) -> String {
         let words = label.split { !($0.isLetter || $0.isNumber) }.map(String.init)
         guard let first = words.first else { return "?" }

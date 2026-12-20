@@ -10,7 +10,7 @@ steps:
   - mac: { tap: "fd.sidebar.thread.${thread}" }
   - mac: { visible: "fd.message.assistant", timeout_ms: 5000 }
   # Right panel open (Diff), then the details card opens under its toolbar button.
-  - mac: { tap: "Toggle right panel", optional: true }
+  - mac: { tap: "Toggle right panel", unless_visible: "fd.panel.newTab" }
   - mac: { visible: "fd.panel.newTab", timeout_ms: 3000 }
   - mac: { key: "esc" }
   - mac: { gone: "Run context", timeout_ms: 2000 }

@@ -548,6 +548,13 @@ async function runStep(step, vars, state) {
   switch (kind) {
     case "mac": case "ios": {
       if (skipOptional(kind, vars)) return { value: `skipped: no ${kind} driver (optional_devices)` };
+      // `unless_visible: <target>`: the action only runs when that target is not already on screen
+      // (toggles whose start state depends on the previous attempt).
+      if (a.unless_visible !== undefined) {
+        const drv = kind === "mac" ? ctx.mac : ctx.ios;
+        const seen = await drv.wait(a.unless_visible, 400).catch(() => null);
+        if (seen?.ok) return { value: `skipped: ${a.unless_visible} already visible` };
+      }
       const r = await uiAction(kind, kind === "mac" ? ctx.mac : ctx.ios, a, vars, Date.now());
       if (!isObservation(a)) state.lastAction = Date.now();
       return r;

@@ -49,7 +49,8 @@ import Testing
     @Test func gatedConnectorsAreHonest() async {
         let p = await DeviceConnectorProviders()
         let email = await p.availability(.email)
-        if case .comingSoon = email {} else { Issue.record("Email must be Coming soon") }
+        // Apple Mail is served by the daemon and its helper (AppleMailConnector).
+        if case .available = email {} else { Issue.record("Apple Mail must be available") }
         #if os(macOS)
         let health = await p.availability(.health)
         if case .unavailable = health {} else { Issue.record("Health is unavailable on Mac") }

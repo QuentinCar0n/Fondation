@@ -86,3 +86,19 @@ the plan for the gaps. It stays short on purpose.
 
 Attachments to send, moving or deleting mail, marking read, full-text search of bodies that
 Mail has not indexed in its preview, accounts not set up in Mail.app.
+
+## 4. Where it lives (implementation)
+
+- Helper: `MailIndexReader.search(_:)` (`MailFilter`), `accounts(allowed:)` (names from
+  Internet Accounts, else the Sent mailbox's sender), `read(id:maxChars:allowed:)`;
+  `MailSender.swift` (Mail.app through `osascript`, constant script, values as `argv`);
+  requests `local_mail_accounts`, `local_mail_send`, and `accounts` on list and read.
+- Daemon: `crates/fondation-remote/src/apple_mail/` (`mod.rs` settings, route, send cards,
+  session provider; `tools.rs` schemas, allow list, reply builder; `mcp.rs` JSON-RPC).
+  Send cards use request ids `mailreq_...`, answered in `OutboxEffect::ResolveProviderRequest`.
+  Codex waits 11 minutes on `fondation-mail` (`MAIL_TOOL_TIMEOUT_SECS`).
+- Apps: `AppleMailConnector.swift` (FondationKit), the Apple Mail section and its Full Disk
+  Access sheet at the end of `MacConnectors.swift`, the read-only page in
+  `MobileConnectors.swift`.
+- E2E: not added. The bench drives the real apps against the real helper, which reads the
+  real `~/Library/Mail`; faking a store needs a test-only mail root in the helper first.

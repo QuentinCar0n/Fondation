@@ -70,7 +70,8 @@ public final class DeviceConnectorProviders {
         case .calendar, .reminders, .contacts, .location, .passwords:
             return .available
         case .email:
-            return .comingSoon("No system API reads Apple Mail. Until a mail connector ships, add a Gmail or IMAP MCP server in Settings > MCP servers: agents use it directly.")
+            // Served by the daemon through Fondation Computer Helper (AppleMailConnector).
+            return .available
         case .health:
             #if os(iOS)
             guard HKHealthStore.isHealthDataAvailable() else {

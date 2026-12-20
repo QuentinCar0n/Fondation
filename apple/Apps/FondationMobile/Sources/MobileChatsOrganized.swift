@@ -58,8 +58,9 @@ struct MobileChatsSections {
             }
             return
         }
-        // Pinned rows keep the manual pin order from the model.
-        pinned = all.filter { $0.thread.pinned == true }.map { MobileChatRowMetrics.sized($0, .flat) }
+        // Pinned rows in the shared pin order (ThreadListOrder.pinned, same as the Mac sidebar): `all`
+        // puts working threads after the others, so the model order alone moved a working pin down.
+        pinned = rows(ThreadListOrder.pinned(all.map(\.thread).filter { $0.pinned == true }), .flat)
         let organized = ThreadListOrder.organize(all.filter { $0.thread.pinned != true }.map(\.thread), projects: projects)
         chats = rows(organized.chats, .chats)
         // Project grouping: the projects of one repository show as one section.

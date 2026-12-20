@@ -945,7 +945,7 @@ pub(crate) fn with_lost_session_replay(req: &mut TurnRequest) {
 /// `--model` of a Claude turn: the turn's model, else the instance default; `Default` and empty
 /// mean none; aliases (`opus`) and display names (`Claude Opus 5.5`) become manifest slugs.
 pub fn claude_turn_model(turn: Option<&str>, instance_default: Option<&str>) -> Option<String> {
-    // A picker key `claude-augura|claude-opus-5-5` names the account and the model: keep the model.
+    // A picker key `claude-work|claude-opus-5-5` names the account and the model: keep the model.
     let pick = |m: Option<&str>| {
         m.map(|m| m.rsplit('|').next().unwrap_or(m).trim())
             .filter(|m| !m.is_empty() && *m != "Default")

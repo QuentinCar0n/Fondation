@@ -4074,27 +4074,27 @@ mod tests {
         s.threads.get_mut("t1").unwrap().provider_session_id = Some("sess-default".into());
         let d = decide(
             &s,
-            update_provider("claude-ska", Some("claude-opus-5-5")),
+            update_provider("claude-personal", Some("claude-opus-5-5")),
             3000,
         )
         .unwrap();
         assert!(d.events.iter().any(|e| matches!(e,
             DomainEvent::ContextHandoffCreated { from_provider, to_provider, .. }
-                if from_provider == "claude-default" && to_provider == "claude-ska")));
+                if from_provider == "claude-default" && to_provider == "claude-personal")));
         assert!(d.events.iter().any(|e| matches!(e,
             DomainEvent::TurnItemUpserted(TurnItem { kind: TurnItemKind::Handoff { from_provider, to_provider, to_model, .. }, .. })
-                if from_provider == "claude-default" && to_provider == "claude-ska"
+                if from_provider == "claude-default" && to_provider == "claude-personal"
                     && to_model.as_deref() == Some("claude-opus-5-5"))));
         apply(&mut s, &d);
         let t = &s.threads["t1"];
-        assert_eq!(t.provider_instance_id, "claude-ska");
+        assert_eq!(t.provider_instance_id, "claude-personal");
         assert_eq!(t.provider_session_id, None);
 
         // The next turn starts a fresh session on the new account.
         let d = decide(&s, send_to("r_after", None, None), 3010).unwrap();
         assert!(d.effects.iter().any(|e| matches!(e,
             OutboxEffect::StartProviderTurn { provider_instance_id, provider_session_id: None, .. }
-                if provider_instance_id == "claude-ska")));
+                if provider_instance_id == "claude-personal")));
 
         // Same provider: no handoff, session kept.
         let mut s = base_state();
@@ -4122,7 +4122,7 @@ mod tests {
     /// provider and model; when the turn ends it starts there with the handoff.
     #[test]
     fn send_to_another_provider_while_running_is_queued_with_its_provider() {
-        for target in ["claude-ska", "codex-default"] {
+        for target in ["claude-personal", "codex-default"] {
             let mut s = base_state();
             send_and_start(&mut s, "r1", 4000);
             let d = decide(&s, send_to("r2", Some(target), Some("Default")), 4010).unwrap();

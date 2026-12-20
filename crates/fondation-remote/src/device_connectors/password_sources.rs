@@ -32,7 +32,6 @@ pub const ONEPASSWORD: &str = "onepassword";
 pub const ONEPASS_SERVER_NAME: &str = "onepass";
 
 const ONEPASS_HELPER: &str = "/Applications/OnePass.app/Contents/Helpers/onepass-mcp";
-const ONEPASS_SOCKET: &str = "Library/Containers/me.quentincaron.onepass/Data/.onepass/mcp.sock";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 const OP_TIMEOUT: Duration = Duration::from_secs(60);
 const OP_STATUS_TIMEOUT: Duration = Duration::from_secs(8);
@@ -123,7 +122,8 @@ impl OnePassLaunch {
 }
 
 /// The relay as the user configured it for Claude Code (`~/.claude.json` `mcpServers.onepass`),
-/// or OnePass's default. `FONDATION_ONEPASS_MCP` / `FONDATION_ONEPASS_SOCKET` override (tests).
+/// or OnePass's helper with no argument: the helper finds its own app's socket, so Fondation never
+/// names OnePass's container. `FONDATION_ONEPASS_MCP` / `FONDATION_ONEPASS_SOCKET` override (tests).
 pub fn onepass_launch() -> OnePassLaunch {
     static CACHED: OnceLock<OnePassLaunch> = OnceLock::new();
     if let Some(cmd) = std::env::var_os("FONDATION_ONEPASS_MCP") {
@@ -142,10 +142,7 @@ pub fn onepass_launch() -> OnePassLaunch {
                 .and_then(|v| launch_from_claude_config(&v))
                 .unwrap_or_else(|| OnePassLaunch {
                     command: PathBuf::from(ONEPASS_HELPER),
-                    args: vec![
-                        "--socket".into(),
-                        home.join(ONEPASS_SOCKET).display().to_string(),
-                    ],
+                    args: Vec::new(),
                 })
         })
         .clone()

@@ -70,8 +70,8 @@ fn start_turn(dir: &tempfile::TempDir, script: &str) -> (Arc<FondationRuntime>, 
     store
         .upsert_provider_config(
             &ProviderInstanceConfig {
-                instance_id: "claude-ska".into(),
-                label: "Claude SKA".into(),
+                instance_id: "claude-personal".into(),
+                label: "Claude Personal".into(),
                 driver_kind: "claude".into(),
                 // The runtime builds its adapters from these configs: without the path it would
                 // start the real `claude` on PATH.
@@ -86,7 +86,10 @@ fn start_turn(dir: &tempfile::TempDir, script: &str) -> (Arc<FondationRuntime>, 
         .unwrap();
     let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
     let reg = Arc::new(ProviderRegistry::default());
-    reg.register(Arc::new(ClaudeCliAdapter::new("claude-ska", Some(bin))));
+    reg.register(Arc::new(ClaudeCliAdapter::new(
+        "claude-personal",
+        Some(bin),
+    )));
     let rt = FondationRuntime::new(id, store, assets, reg, 0);
 
     dispatch(
@@ -105,7 +108,7 @@ fn start_turn(dir: &tempfile::TempDir, script: &str) -> (Arc<FondationRuntime>, 
             thread_id: "t".into(),
             project_id: "p".into(),
             title: "Silent".into(),
-            provider_instance_id: "claude-ska".into(),
+            provider_instance_id: "claude-personal".into(),
             model_id: None,
             runtime_mode: RuntimeMode::FullAccess,
             interaction_mode: InteractionMode::Default,
@@ -158,7 +161,10 @@ async fn silent_provider_turn_fails_with_a_reason_instead_of_working_forever() {
         "not before the limit: {code}: {message}"
     );
     assert_eq!(code, "provider_no_output");
-    assert!(message.contains("No response from Claude SKA"), "{message}");
+    assert!(
+        message.contains("No response from Claude Personal"),
+        "{message}"
+    );
 
     // One failure row, even after the stopped CLI exits.
     tokio::time::sleep(Duration::from_millis(800)).await;

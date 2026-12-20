@@ -323,7 +323,7 @@ pub fn normalize_hex_color(raw: &str) -> Option<String> {
 }
 
 /// Badge initials: first letters of the first and last words, or the first
-/// two letters of a single word. "Claude Augura" gives "CA", "Perso" gives "PE".
+/// two letters of a single word. "Claude Work" gives "CW", "Perso" gives "PE".
 pub fn provider_initials(label: &str) -> String {
     let words: Vec<&str> = label
         .split(|c: char| !c.is_alphanumeric())
@@ -2392,7 +2392,7 @@ mod tests {
         assert_eq!(a.font_weight, None);
         assert_eq!(normalize_hex_color("#abc").as_deref(), Some("#aabbcc"));
         assert_eq!(normalize_hex_color("#12345g"), None);
-        assert_eq!(provider_initials("Claude Augura"), "CA");
+        assert_eq!(provider_initials("Claude Work"), "CW");
         assert_eq!(provider_initials("Perso"), "PE");
         assert_eq!(provider_initials(""), "?");
         // Old rows without appearance still parse; the fields sit flat in the JSON.

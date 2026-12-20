@@ -53,7 +53,7 @@ fn source_dir() -> tempfile::TempDir {
         serde_json::to_vec(&json!({
             "defaultAutoPull": true,
             "removeAgentCreditsOnMerge": true,
-            "favorites": [{"provider": "claudeAgent_claude_augura", "model": "claude-opus-5-5"},
+            "favorites": [{"provider": "claudeAgent_claude_work", "model": "claude-opus-5-5"},
                           {"provider": "claudeAgent", "model": "claude-opus-5-5"}],
             "textGenerationModelSelection": {"instanceId": "antigravity", "model": "m", "options": [{"id": "thought_level", "value": "low"}]},
             "githubToken": "s3cr3t",
@@ -99,7 +99,7 @@ fn plan_maps_values_and_never_exposes_secrets() {
     );
     assert_eq!(
         find(&p, "favorites", "fu.modelFavorites").value,
-        json!("claude-augura|claude-opus-5-5,claude-opus-5-5")
+        json!("claude-work|claude-opus-5-5,claude-opus-5-5")
     );
     assert_eq!(
         find(

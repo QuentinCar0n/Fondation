@@ -8,8 +8,8 @@ devices: [ios]
 # Duo lane reports G7 BLOCKED instead of shots that do not show the user's phone.
 simulators: [iPhone]
 # Home redesign 2026-12-19: the Chats root is the new chat (account button and wordmark, greeting,
-# recent chats, composer with +, model, mic, send, the tab bar under it); "chat-list" opens the full
-# list over it (Settings and Notifications, account name, arrow back; Bots, Health, Archived chats and
+# recent chats, composer with +, model, mic, send, no tab bar); "chat-list" opens the full list over
+# it, with the tab bar (Settings and Notifications, account name, arrow back; Bots, Health, Archived chats and
 # Search rows, Projects, Recent). Search is the field under the list header;
 # the offline state is one slim capsule with Retry (tap opens Computers) and a running thread reads
 # "Last seen working" with no timer. Shots in light, dark and AX5, then offline.

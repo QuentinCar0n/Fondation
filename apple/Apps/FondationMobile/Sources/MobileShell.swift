@@ -1249,8 +1249,16 @@ struct MobileShellView: View {
         }
     }
 
-    /// What the + menu holds after the attachments: permissions, the thread's surfaces, compaction.
+    /// What the + menu holds after the attachments: the project of a new chat, permissions, the
+    /// thread's surfaces, compaction.
     @ViewBuilder private var composerPlusExtras: some View {
+        if store.selectedThreadId == nil, !store.userProjects.isEmpty {
+            Picker(selection: Binding(get: { currentProject?.id ?? "" }, set: { b1PickProject($0.isEmpty ? nil : $0) })) {
+                Text("No project").tag("")
+                ForEach(store.userProjects) { p in Text(p.name).tag(p.id) }
+            } label: { Label("Project", systemImage: "folder") }
+            .pickerStyle(.menu)
+        }
         Section { MobilePermissionMenuItems(permission: $permission) }
         if let tid = store.selectedThreadId {
             MobileThreadSurfacesMenuItems(store: store)

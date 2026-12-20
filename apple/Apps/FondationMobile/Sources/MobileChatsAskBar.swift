@@ -15,7 +15,6 @@ struct MobileChatsAskBar: View {
     @State private var projectId: String? = MobileNewChat.projectId
     @FocusState private var focused: Bool
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("fondation.mobile.model") private var selectedModelRaw = ""
     @AppStorage("fondation.mobile.effort") private var effort = "medium"
     @AppStorage("fondation.mobile.fastMode") private var fastModeOn = false
@@ -25,10 +24,6 @@ struct MobileChatsAskBar: View {
 
     private var projects: [Project] { (store.shell?.projects ?? []).filter { !$0.isNoProject } }
 
-    private var projectName: String? {
-        guard let projectId else { return nil }
-        return projects.first { $0.id == projectId }?.name
-    }
 
     /// The model the next new chat uses: the one picked last on this device, else the project's default.
     private var modelRaw: String {
@@ -53,16 +48,7 @@ struct MobileChatsAskBar: View {
             HStack(spacing: 0) {
                 plusMenu
                 modelChip
-                // Large accessibility sizes: the project stays in the + menu, the row keeps its four controls.
-                if let projectName, !typeSize.isAccessibilitySize {
-                    Text(projectName)
-                        .font(.scaled(13, weight: .medium))
-                        .foregroundStyle(T3M.muted)
-                        .lineLimit(1)
-                        .frame(maxWidth: 112, alignment: .leading)
-                        .padding(.leading, 4)
-                        .accessibilityLabel("Project, \(projectName)")
-                }
+                // The bar holds only +, model, mic and send: the project is chosen in the + menu.
                 Spacer(minLength: 4)
                 micButton
                 sendButton

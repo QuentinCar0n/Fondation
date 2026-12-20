@@ -1,0 +1,22 @@
+[package]
+name = "fondation-client-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+
+[dependencies]
+fondation-protocol = { path = "../fondation-protocol" }
+fondation-auth = { path = "../fondation-auth" }
+uniffi.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

@@ -1,0 +1,75 @@
+use serde_json::Value;
+
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum ClientError {
+    #[error("network error: {detail}")]
+    Network { detail: String },
+    #[error("unauthorized")]
+    Unauthorized,
+    #[error("this device was revoked")]
+    Revoked,
+    #[error("protocol version {got} is not supported")]
+    ProtocolMismatch { got: u32 },
+    #[error("server error {code}: {message}")]
+    Server { code: u16, message: String },
+}
+
+/// Maps an HTTP error response to a `ClientError`.
+///
+/// The daemon's local guard answers `{"error": "<text>", "code": "client_revoked"}`;
+/// other handlers answer `{"error": {"kind": .., "message": ..}}`. Both are read.
+#[allow(dead_code)] // used by the transport (next task)
+pub(crate) fn error_from_response(status: u16, body: &Value) -> ClientError {
+    let code = body
+        .get("code")
+        .and_then(Value::as_str)
+        .or_else(|| body.pointer("/error/code").and_then(Value::as_str));
+    if status == 401 {
+        return if code == Some("client_revoked") {
+            ClientError::Revoked
+        } else {
+            ClientError::Unauthorized
+        };
+    }
+    let message = body
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .or_else(|| body.get("error").and_then(Value::as_str))
+        .unwrap_or_default()
+        .to_string();
+    ClientError::Server {
+        code: status,
+        message,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn revoked_401() {
+        let body = json!({"error":"This device was removed from the Mac. Pair it again.","code":"client_revoked"});
+        assert!(matches!(error_from_response(401, &body), ClientError::Revoked));
+    }
+    #[test]
+    fn revoked_401_nested_code() {
+        assert!(matches!(
+            error_from_response(401, &json!({"error":{"code":"client_revoked"}})),
+            ClientError::Revoked
+        ));
+    }
+    #[test]
+    fn plain_401() {
+        assert!(matches!(error_from_response(401, &json!({})), ClientError::Unauthorized));
+    }
+    #[test]
+    fn server_500() {
+        assert!(matches!(error_from_response(500, &json!({"error":{"message":"boom"}})), ClientError::Server { code: 500, ref message } if message == "boom"));
+    }
+    #[test]
+    fn server_string_error() {
+        assert!(matches!(error_from_response(403, &json!({"error":"nope"})), ClientError::Server { code: 403, ref message } if message == "nope"));
+    }
+}

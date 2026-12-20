@@ -1077,11 +1077,15 @@ async function references() {
     const before = (await ctx.daemon.get("/api/settings")).json?.theme;
     for (const appearance of ["light", "dark"]) {
       await ctx.daemon.setSettings({ theme: appearance });
+      let firstOfTheme = true;
       for (const sc of screens) {
         const thread = sc.thread ?? await freshThread(sc);
         await ctx.mac.quit();
         ctx.mac.env = { FONDATION_THREAD: thread };
         await ctx.mac.launch();
+        // The first launch after a theme change opens in the theme it last saw and applies the
+        // daemon's a moment later: mac-ref-markdown-dark was a light picture (gate-1).
+        if (firstOfTheme) { await sleep(2500); firstOfTheme = false; }
         await capture("mac", ctx.mac, { ...sc, thread }, path.join(SHOTS, `mac-ref-${sc.name}-${appearance}.png`), `${sc.name} ${appearance}`);
       }
       for (const page of ["general", "about", "access"]) {

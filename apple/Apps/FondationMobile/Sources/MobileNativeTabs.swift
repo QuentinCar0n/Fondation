@@ -667,9 +667,10 @@ struct MobileSettingsSearch: ViewModifier {
     /// The page fades out under the field: a row left behind the glass read through it, its title
     /// over "Search settings" (G3 contrast audit, short screens).
     private var fade: some View {
-        LinearGradient(stops: [.init(color: MStyle.screen.opacity(0), location: 0), .init(color: MStyle.screen, location: 0.45)],
+        // Short: opaque from the field's top edge, so a row is either clear or hidden, never half faded.
+        LinearGradient(stops: [.init(color: MStyle.screen.opacity(0), location: 0), .init(color: MStyle.screen, location: 0.12)],
                        startPoint: .top, endPoint: .bottom)
-            .padding(.top, -24)
+            .padding(.top, -8)
             .ignoresSafeArea(edges: .bottom)
             .allowsHitTesting(false)
             .accessibilityHidden(true)

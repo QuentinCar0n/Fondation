@@ -98,10 +98,7 @@ enum Fail {
 
 fn classify(e: &rusqlite::Error) -> Fail {
     match e.sqlite_error_code() {
-        // `Unknown` is a plain SQL error here: a table of the schema is missing.
-        Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt | ErrorCode::Unknown) => {
-            Fail::Reset
-        }
+        Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt) => Fail::Reset,
         _ => Fail::Keep,
     }
 }
@@ -127,7 +124,17 @@ fn open_existing(path: &Path, busy: std::time::Duration) -> Result<Connection, F
         if version != SCHEMA_VERSION {
             return Ok(false);
         }
-        // Reads both tables: a damaged page or a missing table shows here.
+        // A missing table is decided here, not guessed from an SQL error code.
+        let present: i64 = conn.query_row(
+            "SELECT count(*) FROM sqlite_master
+             WHERE type = 'table' AND name IN ('shell', 'thread_page')",
+            [],
+            |r| r.get(0),
+        )?;
+        if present != 2 {
+            return Ok(false);
+        }
+        // Reads both tables: a damaged page shows here.
         for table in ["shell", "thread_page"] {
             conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| {
                 r.get::<_, i64>(0)
@@ -376,11 +383,17 @@ fn write_loop(
 ) {
     use std::sync::atomic::Ordering::SeqCst;
     let mut recreated = false;
+    // Set when a mid-session rebuild failed: the connection has no tables, so every further
+    // write would fail and log. One warning, then the queue is drained and dropped.
+    let mut disabled = false;
     while let Ok(first) = rx.recv() {
         let mut batch: HashMap<Key, Op> = HashMap::new();
         batch.insert(first.key(), first);
         while let Ok(op) = rx.try_recv() {
             batch.insert(op.key(), op);
+        }
+        if disabled {
+            continue;
         }
         for op in batch.into_values() {
             writes.fetch_add(1, SeqCst);
@@ -395,9 +408,18 @@ fn write_loop(
                 }
                 match rebuild(&path, busy) {
                     Ok(fresh) => *guard = fresh,
-                    Err(e) => tracing::warn!("cache rebuild failed: {:?}", e.sqlite_error_code()),
+                    Err(e) => {
+                        tracing::warn!(
+                            "cache rebuild failed, cache writes disabled: {:?}",
+                            e.sqlite_error_code()
+                        );
+                        disabled = true;
+                    }
                 }
                 drop(guard);
+                if disabled {
+                    break;
+                }
                 tracing::warn!("cache damaged while running: recreated");
                 result = run();
             }
@@ -579,5 +601,74 @@ mod tests {
         drop(cache);
         let cache = Cache::open(dir.path()).unwrap();
         assert_eq!(cache.load_shell(Some("e")).unwrap().1.environment_name, "b");
+    }
+
+    #[test]
+    fn a_version_1_file_without_tables_is_rebuilt() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        {
+            let c = Connection::open(&path).unwrap();
+            c.pragma_update(None, "user_version", SCHEMA_VERSION)
+                .unwrap();
+            c.execute_batch("CREATE TABLE other(x)").unwrap();
+        }
+        assert!(matches!(
+            open_existing(&path, std::time::Duration::from_millis(50)),
+            Err(Fail::Reset)
+        ));
+        let cache = Cache::open(dir.path()).expect("rebuilt");
+        cache.put_shell("e", shell("x"), 3);
+        drop(cache);
+        let cache = Cache::open(dir.path()).unwrap();
+        assert_eq!(cache.load_shell(Some("e")).unwrap().2, 3);
+    }
+
+    #[test]
+    fn other_sql_errors_keep_the_file() {
+        let e = rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),
+            None,
+        );
+        assert!(matches!(classify(&e), Fail::Keep));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_rebuild_disables_further_writes() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let cache = Cache::open(dir.path()).unwrap();
+        cache.put_shell("e", shell("a"), 1);
+        // Wait until the first write is really on disk (the counter moves before the write).
+        while cache.load_shell(Some("e")).is_none() {
+            std::thread::yield_now();
+        }
+        // Damage the file, and make the directory read-only so the rebuild cannot delete it.
+        std::fs::write(&path, vec![0x5Au8; 8192]).unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o500)).unwrap();
+        let probe = std::fs::File::create(dir.path().join("probe"));
+        if probe.is_ok() {
+            // Running as root: permissions do not apply, nothing to prove here.
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+            return;
+        }
+        cache.put_shell("e", shell("b"), 2);
+        while cache.writes.load(SeqCst) < 2 {
+            std::thread::yield_now();
+        }
+        // Give the writer time to finish the failed rebuild, then queue more.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        for n in 3..6 {
+            cache.put_shell("e", shell("c"), n);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_eq!(
+            cache.writes.load(SeqCst),
+            2,
+            "writes are skipped once disabled"
+        );
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     }
 }

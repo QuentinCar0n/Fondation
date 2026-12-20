@@ -27,6 +27,8 @@ serde.workspace = true
 uuid.workspace = true
 futures-util.workspace = true
 tokio-tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }
+snow = "0.10"
+zeroize = "1"
 
 [dev-dependencies]
 fondation-remote = { path = "../fondation-remote" }

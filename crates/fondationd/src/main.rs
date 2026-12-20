@@ -269,11 +269,38 @@ fn launchd_plist_path() -> PathBuf {
         .join("Library/LaunchAgents/com.ultra.fondationd.plist")
 }
 
-/// The scripted `replay` provider is a test and demo tool. The daemon embedded in the macOS
-/// app (`FONDATION_EMBEDDED=1`, release build) leaves it out unless `FONDATION_ENABLE_REPLAY=1`.
+/// Whether this process registers the scripted `replay` agent, decided once from the data
+/// directory (`try_init_runtime`).
+static REPLAY_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The scripted `replay` provider is a test and demo tool (see [`replay_policy`]).
 fn replay_enabled() -> bool {
-    let flag = |k: &str| std::env::var(k).is_ok_and(|v| v == "1");
-    cfg!(debug_assertions) || flag("FONDATION_ENABLE_REPLAY") || !flag("FONDATION_EMBEDDED")
+    REPLAY_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The user's own data directories: the Mac app's and the CLI default.
+fn user_data_dirs() -> Vec<PathBuf> {
+    let mut dirs = vec![default_data_dir()];
+    if let Some(home) = dirs::home_dir() {
+        dirs.push(home.join("Library/Application Support/Fondation"));
+    }
+    dirs
+}
+
+/// Whether the scripted `replay` agent runs on `data_dir`. `FONDATION_ENABLE_REPLAY=1` (the E2E
+/// bench and the test scripts) always turns it on. Otherwise a debug or standalone daemon gets
+/// it on a throwaway directory only: on the user's own data (the Mac app's folder, the CLI
+/// default) a dev daemon once created a "replay" thread that the user's app could never run
+/// (issue #6). The app's embedded release daemon never gets it.
+fn replay_policy(data_dir: &Path, enable_flag: bool, embedded: bool, debug: bool) -> bool {
+    if enable_flag {
+        return true;
+    }
+    let same = |a: &Path, b: &Path| {
+        a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
+    };
+    let user_data = user_data_dirs().iter().any(|d| same(d, data_dir));
+    !user_data && (debug || !embedded)
 }
 
 /// Test configuration only: scripted agents and nothing else. The E2E user bench sets it so a
@@ -596,6 +623,14 @@ fn try_init_runtime(data_dir: &Path, port: u16) -> Result<Arc<FondationRuntime>,
     fondation_providers::claude_permissions::protect_files(
         fondation_remote::local_guard::credential_files(data_dir),
     );
+    let flag = |k: &str| std::env::var(k).is_ok_and(|v| v == "1");
+    let replay = replay_policy(
+        data_dir,
+        flag("FONDATION_ENABLE_REPLAY"),
+        flag("FONDATION_EMBEDDED"),
+        cfg!(debug_assertions),
+    );
+    REPLAY_ENABLED.store(replay, std::sync::atomic::Ordering::Relaxed);
     let reg = Arc::new(ProviderRegistry::default());
     if replay_enabled() {
         reg.register(Arc::new(ReplayAdapter::new("replay")));
@@ -768,6 +803,11 @@ async fn async_main() {
             // just-moved folder and the turn failed ("Can't access working directory").
             fondation_remote::worktree_migration::migrate_legacy_worktrees(rt.core());
             fondation_remote::boot_recovery::reconcile_interrupted_runs(&rt);
+            // Threads a test daemon left on its scripted agent move to a real account (issue #6).
+            let moved = fondation_remote::provider_route::migrate_test_instance_threads(rt.core());
+            if moved > 0 {
+                tracing::info!(count = moved, "test_instance_threads_migrated");
+            }
             // SIGTERM and SIGINT run the clean shutdown below, not the browser's exit handler.
             fondation_remote::restart_resume::claim_exit_signals();
             let boot_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -1092,7 +1132,36 @@ async fn async_main() {
 
 #[cfg(test)]
 mod tests {
-    use super::bind_addr;
+    use super::{bind_addr, default_data_dir, replay_policy};
+
+    #[test]
+    fn replay_never_runs_on_the_users_data_unless_asked() {
+        let app_dir = dirs::home_dir()
+            .unwrap()
+            .join("Library/Application Support/Fondation");
+        for user_dir in [app_dir, default_data_dir()] {
+            for (embedded, debug) in [(false, false), (false, true), (true, false), (true, true)] {
+                assert!(
+                    !replay_policy(&user_dir, false, embedded, debug),
+                    "{user_dir:?} embedded={embedded} debug={debug}"
+                );
+            }
+            assert!(replay_policy(&user_dir, true, true, false), "the flag wins");
+        }
+        let scratch = tempfile::tempdir().unwrap();
+        assert!(
+            replay_policy(scratch.path(), false, false, false),
+            "standalone test daemon"
+        );
+        assert!(
+            replay_policy(scratch.path(), false, true, true),
+            "debug build"
+        );
+        assert!(
+            !replay_policy(scratch.path(), false, true, false),
+            "embedded release"
+        );
+    }
 
     #[test]
     fn bind_addr_accepts_ipv4_ipv6_and_localhost() {

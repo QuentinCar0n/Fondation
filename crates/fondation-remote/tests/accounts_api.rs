@@ -521,7 +521,8 @@ async fn replay_accounts_have_no_sign_in() {
 }
 
 #[tokio::test]
-async fn a_thread_on_a_deleted_account_fails_readably() {
+async fn a_thread_on_a_deleted_account_runs_on_another_account_with_a_handoff_line() {
+    // Issue #6: the turn used to fail with "Unknown provider instance", and every Retry with it.
     let s = server(true).await;
     let a = s.create(json!({"provider":"replay","label":"B"})).await;
     let id = a["id"].as_str().unwrap().to_string();
@@ -535,12 +536,28 @@ async fn a_thread_on_a_deleted_account_fails_readably() {
         .await;
     assert_eq!(code, 200);
     s.send("thr_gone", "run_gone", "hello");
-    wait_for(|| matches!(s.run_state("thr_gone"), RunState::Failed { .. }).then_some(())).await;
+    wait_for(|| {
+        let st = s.rt.store.load_orchestrator_state().unwrap();
+        let t = &st.threads["thr_gone"];
+        (t.provider_instance_id != id).then_some(())
+    })
+    .await;
+    let st = s.rt.store.load_orchestrator_state().unwrap();
+    let now_on = st.threads["thr_gone"].provider_instance_id.clone();
+    assert!(
+        s.rt.providers.get(&now_on).is_some(),
+        "{now_on} is registered"
+    );
     let page = s.rt.store.get_thread_page("thr_gone", None, 50).unwrap();
     assert!(
+        page.items.iter().any(|i| matches!(&i.kind,
+            TurnItemKind::Handoff { from_provider, .. } if *from_provider == id)),
+        "{:?}",
         page.items
-            .iter()
-            .any(|i| matches!(&i.kind, TurnItemKind::Error { .. })),
+    );
+    assert!(
+        !page.items.iter().any(|i| matches!(&i.kind,
+            TurnItemKind::Error { code, .. } if code == "provider_not_found")),
         "{:?}",
         page.items
     );

@@ -40,7 +40,7 @@ const (
 	// guestMaxRequest bounds a guest message with its files (base64 included).
 	guestMaxRequest = 12 << 20
 	// guestMaxPending bounds concurrent guest calls per host (long polls included).
-	guestMaxPending = 64
+	guestMaxPending  = 64
 	guestCallTimeout = 20 * time.Second
 	guestViewWait    = 25 * time.Second
 	guestCookie      = "fg"

@@ -52,7 +52,7 @@ var (
 
 const (
 	// pushNotConfigured is the clear message the daemon and the apps show.
-	pushNotConfigured = "Push to mobile is off: the account service has no APNs key. Set APNS_KEY_ID, APNS_TEAM_ID and APNS_KEY_P8 (iOS) or FCM_SERVICE_ACCOUNT_JSON (Android). Until then the apps notify locally while they are connected to the machine."
+	pushNotConfigured = "Push to mobile is off: push is not configured on this service. Set APNS_KEY_ID, APNS_TEAM_ID and APNS_KEY_P8 (iOS) or FCM_SERVICE_ACCOUNT_JSON (Android). Until then the apps notify locally while they are connected to the machine."
 	// activityTokenTTL: iOS ends a Live Activity after 8 h and removes it 4 h later.
 	activityTokenTTL = 12 * time.Hour
 	maxPushDevices   = 32
@@ -60,7 +60,7 @@ const (
 )
 
 // pushKinds maps a request kind to its notification category (the actions on the
-// notification) and how long Apple keeps trying an offline phone.
+// notification) and how long APNs and FCM keep trying an offline phone.
 var pushKinds = map[string]struct {
 	category string
 	ttl      time.Duration
@@ -119,7 +119,7 @@ func clip(s string, n int) string {
 	return s[:n]
 }
 
-// collapseID fits a notice key in APNs' 64-byte collapse id.
+// collapseID fits a notice key in APNs' 64-byte collapse id (also the FCM collapse key and tag).
 func collapseID(key string) string {
 	if len(key) <= 64 {
 		return key
@@ -357,7 +357,7 @@ func (s *Server) hostPush(w http.ResponseWriter, r *http.Request) {
 			s.internalErr(w, r, err, "host_push_failed")
 			return
 		}
-		sent, removed := s.sendAll(ctx, targets, s.alertNotification(h.ID, req, kind.category, kind.ttl), alertMessage(req), false)
+		sent, removed := s.sendAll(ctx, targets, s.alertNotification(h.ID, req, kind.category, kind.ttl), alertMessage(h.ID, req, kind.ttl), false)
 		out["sent"], out["devices"], out["removed"] = sent, len(targets), removed
 	}
 	if req.Activity != nil {
@@ -433,21 +433,41 @@ func (s *Server) alertNotification(hostID string, req hostPushRequest, category 
 	return n
 }
 
-// alertMessage is the FCM form of the same alert. The app reads thread_id and kind.
-func alertMessage(req hostPushRequest) fcm.Message {
-	data := map[string]string{"kind": req.Kind}
+// alertMessage is the FCM form of the same alert, with the same expiry (ttl, from pushKinds)
+// and collapse key. The app reads thread_id, kind, notice_key and host_id. A silent alert
+// (quiet hours) does not ring and does not wake the phone.
+func alertMessage(hostID string, req hostPushRequest, ttl time.Duration) fcm.Message {
+	data := map[string]string{"kind": req.Kind, "host_id": hostID}
 	if req.Thread != "" {
 		data["thread_id"] = req.Thread
 	}
+	if req.NoticeKey != "" {
+		data["notice_key"] = req.NoticeKey
+	}
+	if req.Occurrence != "" {
+		data["occurrence"] = clip(req.Occurrence, 120)
+	}
+	if req.Silent {
+		data["silent"] = "1"
+	}
 	needsAnswer := req.Kind == "approval" || req.Kind == "question"
+	// Android 8+ lets the channel, not the message, decide sound: quiet hours use the app's
+	// low-importance "quiet" channel.
 	channel := "activity"
-	if needsAnswer {
+	switch {
+	case req.Silent:
+		channel = "quiet"
+	case needsAnswer:
 		channel = "approvals"
 	}
-	return fcm.Message{
+	m := fcm.Message{
 		Title: clip(req.Title, 120), Body: clip(req.Body, 240), Data: data,
-		HighPriority: needsAnswer, ChannelID: channel,
+		HighPriority: needsAnswer && !req.Silent, ChannelID: channel, TTL: ttl, Silent: req.Silent,
 	}
+	if req.NoticeKey != "" {
+		m.CollapseKey = collapseID(req.NoticeKey)
+	}
+	return m
 }
 
 func activityNotification(a activityUpdate) apns.Notification {
@@ -476,7 +496,7 @@ func (s *Server) sendAll(ctx context.Context, targets []pushTarget, tmpl apns.No
 			m := fm
 			m.Token = t.token
 			res, err := s.connect.fcm.Send(ctx, m)
-			s.obs.pushSent(false, fcmOutcome(res, err), time.Since(start))
+			s.obs.pushSent("fcm", false, fcmOutcome(res, err), time.Since(start))
 			switch {
 			case err != nil:
 				log.Warn().Err(err).Str("device_id", t.device).Msg("fcm_unreachable")
@@ -497,7 +517,7 @@ func (s *Server) sendAll(ctx context.Context, targets []pushTarget, tmpl apns.No
 		n := tmpl
 		n.Token, n.Sandbox = t.token, t.sandbox
 		res, err := s.connect.apns.Send(ctx, n)
-		s.obs.pushSent(activity, pushOutcome(res, err), time.Since(start))
+		s.obs.pushSent("apns", activity, pushOutcome(res, err), time.Since(start))
 		switch {
 		case err != nil:
 			log.Warn().Err(err).Str("device_id", t.device).Bool("activity", activity).Msg("apns_unreachable")

@@ -22,23 +22,59 @@ import (
 
 const metricsPrefix = "fondation_account"
 
-// apnsBuckets are the upper bounds, in seconds, of the APNs send latency histogram.
-var apnsBuckets = []float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}
+// sendBuckets are the upper bounds, in seconds, of the push send latency histograms.
+var sendBuckets = []float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}
 
-// pushResults are the outcomes of one APNs send, as labels.
+// pushResults are the outcomes of one push send, as labels.
 var pushResults = []string{"sent", "token_removed", "refused", "unreachable"}
+
+// pushPlatforms are the push gateways, as labels (index of observability.push).
+var pushPlatforms = []string{"apns", "fcm"}
+
+// latency is one send latency histogram over sendBuckets.
+type latency struct {
+	mu     sync.Mutex
+	counts [8]uint64
+	count  uint64
+	sum    float64
+}
+
+func (l *latency) observe(d time.Duration) {
+	s := d.Seconds()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i, le := range sendBuckets {
+		if s <= le {
+			l.counts[i]++
+			break
+		}
+	}
+	l.count++
+	l.sum += s
+}
+
+func (l *latency) write(w io.Writer, name, help string) {
+	fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s histogram\n", name, help, name)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var cum uint64
+	for i, le := range sendBuckets {
+		cum += l.counts[i]
+		fmt.Fprintf(w, "%s_bucket{le=%q} %d\n", name, strconv.FormatFloat(le, 'g', -1, 64), cum)
+	}
+	fmt.Fprintf(w, "%s_bucket{le=\"+Inf\"} %d\n%s_sum %s\n%s_count %d\n", name, l.count, name,
+		strconv.FormatFloat(l.sum, 'g', -1, 64), name, l.count)
+}
 
 // observability holds the collectors the handlers feed.
 type observability struct {
 	started time.Time
 	http    *httplog.Metrics
 
-	// push[kind][result]: kind 0 alert, 1 live activity.
-	push       [2][4]atomic.Int64
-	apnsMu     sync.Mutex
-	apnsCounts []uint64
-	apnsCount  uint64
-	apnsSum    float64
+	// push[platform][kind][result]: platform as pushPlatforms, kind 0 alert, 1 live activity.
+	push [2][2][4]atomic.Int64
+	// sendLatency[platform]: how long the gateway took to answer one send.
+	sendLatency [2]latency
 
 	readyFailures atomic.Int64
 
@@ -60,31 +96,31 @@ func (o *observability) diagnosticsRejected(reason string) {
 }
 
 func newObservability() *observability {
-	return &observability{started: time.Now(), http: httplog.NewMetrics(), apnsCounts: make([]uint64, len(apnsBuckets))}
+	return &observability{started: time.Now(), http: httplog.NewMetrics()}
 }
 
-// pushSent records one APNs send: its outcome (one of pushResults) and how long Apple took.
-func (o *observability) pushSent(activity bool, result string, d time.Duration) {
+// pushSent records one send through platform ("apns" or "fcm"): its outcome (one of
+// pushResults) and how long the gateway took.
+func (o *observability) pushSent(platform string, activity bool, result string, d time.Duration) {
+	p := -1
+	for i, name := range pushPlatforms {
+		if name == platform {
+			p = i
+		}
+	}
+	if p < 0 {
+		return
+	}
 	kind := 0
 	if activity {
 		kind = 1
 	}
 	for i, r := range pushResults {
 		if r == result {
-			o.push[kind][i].Add(1)
+			o.push[p][kind][i].Add(1)
 		}
 	}
-	s := d.Seconds()
-	o.apnsMu.Lock()
-	for i, le := range apnsBuckets {
-		if s <= le {
-			o.apnsCounts[i]++
-			break
-		}
-	}
-	o.apnsCount++
-	o.apnsSum += s
-	o.apnsMu.Unlock()
+	o.sendLatency[p].observe(d)
 }
 
 // readyz is the readiness probe: 503 while the relay drains (shutdown began) or when the
@@ -148,23 +184,19 @@ func (s *Server) writeMetrics(w io.Writer) {
 
 	// Push.
 	name := "fondation_account_push_sends_total"
-	fmt.Fprintf(w, "# HELP %s APNs sends by kind and outcome.\n# TYPE %s counter\n", name, name)
-	for k, kind := range []string{"alert", "live_activity"} {
-		for i, res := range pushResults {
-			fmt.Fprintf(w, "%s{kind=%q,result=%q} %d\n", name, kind, res, s.obs.push[k][i].Load())
+	fmt.Fprintf(w, "# HELP %s Push sends by platform (apns, fcm), kind and outcome.\n# TYPE %s counter\n", name, name)
+	for p, platform := range pushPlatforms {
+		for k, kind := range []string{"alert", "live_activity"} {
+			if platform == "fcm" && kind == "live_activity" {
+				continue // Live Activities are APNs only.
+			}
+			for i, res := range pushResults {
+				fmt.Fprintf(w, "%s{platform=%q,kind=%q,result=%q} %d\n", name, platform, kind, res, s.obs.push[p][k][i].Load())
+			}
 		}
 	}
-	name = "fondation_account_apns_send_duration_seconds"
-	fmt.Fprintf(w, "# HELP %s Time APNs took to answer one send.\n# TYPE %s histogram\n", name, name)
-	s.obs.apnsMu.Lock()
-	var cum uint64
-	for i, le := range apnsBuckets {
-		cum += s.obs.apnsCounts[i]
-		fmt.Fprintf(w, "%s_bucket{le=%q} %d\n", name, strconv.FormatFloat(le, 'g', -1, 64), cum)
-	}
-	fmt.Fprintf(w, "%s_bucket{le=\"+Inf\"} %d\n%s_sum %s\n%s_count %d\n", name, s.obs.apnsCount, name,
-		strconv.FormatFloat(s.obs.apnsSum, 'g', -1, 64), name, s.obs.apnsCount)
-	s.obs.apnsMu.Unlock()
+	s.obs.sendLatency[0].write(w, "fondation_account_apns_send_duration_seconds", "Time APNs took to answer one send.")
+	s.obs.sendLatency[1].write(w, "fondation_account_fcm_send_duration_seconds", "Time FCM took to answer one send.")
 	configured := 0.0
 	if s.connect != nil && s.connect.apns != nil {
 		configured = 1

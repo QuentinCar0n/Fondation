@@ -290,7 +290,8 @@ func TestPushStaysOffWithoutAPNsKey(t *testing.T) {
 		t.Fatalf("push token: %d %v", st, b)
 	}
 	st, b := e.do("POST", "/v1/hosts/me/push", "Host "+token, map[string]string{"title": "Turn finished"})
-	if st != 503 || b["error"].(map[string]any)["code"] != "push_not_configured" || !strings.Contains(b["error"].(map[string]any)["message"].(string), "APNS_KEY_ID") {
+	if st != 503 || b["error"].(map[string]any)["code"] != "push_not_configured" || !strings.Contains(b["error"].(map[string]any)["message"].(string), "push is not configured on this service") ||
+		!strings.Contains(b["error"].(map[string]any)["message"].(string), "FCM_SERVICE_ACCOUNT_JSON") {
 		t.Fatalf("push: %d %v", st, b)
 	}
 }

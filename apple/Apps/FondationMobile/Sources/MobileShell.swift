@@ -1327,16 +1327,8 @@ struct MobileShellView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Stop voice input")
             Button {
-                let before = promptText
-                dictation.stop()
-                Task {
-                    // Le texte dicté arrive après l'arrêt : envoi dès qu'il est écrit (3 s au plus).
-                    for _ in 0..<30 {
-                        if !dictation.recording && !dictation.preparing && promptText != before { break }
-                        try? await Task.sleep(for: .milliseconds(100))
-                    }
-                    submit()
-                }
+                // submit() waits for the take to end and its text to reach the field (issue #16).
+                submit()
             } label: {
                 Image(systemName: "arrow.up").font(.system(size: 16, weight: .semibold)).foregroundStyle(MStyle.onPrimary)
                     .frame(width: 36, height: 36)
@@ -1381,6 +1373,21 @@ struct MobileShellView: View {
 
     /// `followUp` : choix du menu "Choose how to send this message" ; nil = réglage Follow-up.
     private func submit(_ followUp: MobileFollowUp?) {
+        // Sent while dictating or while the take is still being transcribed: the field only shows the live
+        // text. Stop, wait for the take to end (the slowest engine gives up after 20 s) and for its text to
+        // reach the field, then send that. Sending at once, or after a fixed 3 s, sent a field the final
+        // text then rewrote, or an empty one: the message was lost (issue #16).
+        if dictation.recording || dictation.session.phase == .finishing {
+            dictation.stop()
+            Task {
+                for _ in 0..<250 where dictation.recording || dictation.preparing {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                try? await Task.sleep(for: .milliseconds(150)) // MSGlobalVoiceOwner writes it on the next update
+                submit(followUp)
+            }
+            return
+        }
         // [threads-B1] Contrôles du brouillon avant tout envoi.
         if store.selectedThreadId == nil,
            let f = MobileThreadB1Draft.sendBlock(attachments: pendingAttachments.count, context: contextRefs,

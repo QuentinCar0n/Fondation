@@ -279,7 +279,7 @@ struct DictationJournalTests {
         #expect(abs(n - 32_000) < 400, "samples=\(n)")   // 2 s à 16 kHz, à la latence du convertisseur près
     }
 
-    /// Annuler jette la dictée ; un texte confirmé supprime l'audio.
+    /// Annuler jette la dictée ; un texte prêt garde l'audio jusqu'à ce que l'app l'ait mis dans un brouillon.
     @Test func cancelRemovesAudio() async throws {
         let root = tempRoot(); defer { try? FileManager.default.removeItem(at: root) }
         let s = DictationSession(hardware: DictationHardware(makeSource: { ScriptedAudioSource.sine(seconds: 1) }, microphoneAllowed: { true }, speechAuthorized: { true }))
@@ -291,7 +291,7 @@ struct DictationJournalTests {
         #expect(s.journal!.pending().isEmpty)
     }
 
-    @Test func confirmedTextRemovesAudio() async throws {
+    @Test func finalTextKeepsTheAudioUntilTheDraftHasIt() async throws {
         guard AppleSpeech.modernAvailable else { return }
         let root = tempRoot(); defer { try? FileManager.default.removeItem(at: root) }
         let speech = try spokenSamples("Please remember to buy milk and eggs tomorrow morning.")
@@ -304,6 +304,13 @@ struct DictationJournalTests {
         s.stop()
         try await waitFor("idle") { s.phase == .idle }
         #expect(final.lowercased().contains("milk"))
+        // Issue #18: the text is only handed over, not yet in a draft. The take stays, with its text,
+        // until the app confirms it (MSGlobalVoice removes it once the field's text is sent).
+        let kept = try #require(s.journal!.pending().first)
+        #expect(kept.state == .transcribed)
+        #expect(kept.text == final)
+        #expect(s.lastTranscribedId == kept.id)
+        s.journal!.remove(kept.id)
         #expect(s.journal!.pending().isEmpty)
     }
 

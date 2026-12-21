@@ -43,12 +43,34 @@ final class MSGlobalVoice {
         d.start(onText: { [weak self] text in self?.deliver(text) }, onPartial: { [weak self] in self?.setLive($0) })
     }
 
+    /// Journal takes whose text waits in `pending`, then sits in the field, by draft. A field lives in
+    /// memory only, so the audio goes once its text leaves the field (sent, or cleared by the user);
+    /// after a kill the take comes back as "text ready" in Saved dictations (issue #18).
+    var pendingTakes: [String: [UUID]] = [:]
+    var fieldTakes: [String: [UUID]] = [:]
+    var inFlightTakes: Set<UUID> { Set(pendingTakes.values.joined()).union(fieldTakes.values.joined()) }
+
     func deliver(_ text: String) {
         guard let key = ownerKey else { return }
         let prior = pending[key] ?? ""
         pending[key] = prior.isEmpty ? text : prior + " " + text
+        if let id = MobileDictation.shared.deliveredTakeId { pendingTakes[key, default: []].append(id) }
         live[key] = nil
         revision += 1
+    }
+
+    /// The field of `key` now holds the dictated text.
+    func confirmTaken(_ key: String) {
+        guard let ids = pendingTakes.removeValue(forKey: key), !ids.isEmpty else { return }
+        fieldTakes[key, default: []] += ids
+    }
+
+    /// The field of `key` was emptied (the message went to the outbox, or the user cleared it): the audio
+    /// of the takes it held can go.
+    func fieldCleared(_ key: String) {
+        guard let ids = fieldTakes.removeValue(forKey: key), !ids.isEmpty else { return }
+        let journal = DictationJournal(root: DictationJournal.defaultRoot())
+        for id in ids { journal.remove(id) }
     }
 
     /// Texte d'une dictée récupérée (journal audio) : va au brouillon d'origine, pas au brouillon courant.
@@ -110,11 +132,17 @@ struct MSGlobalVoiceOwner: ViewModifier {
             }
             .onChange(of: voice.revision) { _, _ in apply() }
             .onChange(of: voice.pending[key]) { _, v in if v != nil { apply() } }
+            .onChange(of: text) { old, new in
+                if !old.isEmpty, new.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { voice.fieldCleared(key) }
+            }
     }
 
     private func apply() {
         if let base { text = base }
-        if let t = voice.take(key) { text += (text.isEmpty || text.hasSuffix(" ") ? "" : " ") + t }
+        if let t = voice.take(key) {
+            text += (text.isEmpty || text.hasSuffix(" ") ? "" : " ") + t
+            voice.confirmTaken(key)
+        }
         if let live = voice.live[key], !live.isEmpty {
             base = text
             text += (text.isEmpty || text.hasSuffix(" ") ? "" : " ") + live

@@ -117,7 +117,8 @@ final class MSDictationLive {
     }
 
     private func endActivity(_ s: DictationSession) {
-        let kept = s.recordingId.map { id in journal.pending().contains { $0.id == id } } ?? false
+        // A take whose text is ready (`transcribed`) is done: its audio only waits for the draft to take it.
+        let kept = s.recordingId.map { id in journal.pending().contains { $0.id == id && $0.state != .transcribed } } ?? false
         let final = FondationDictationAttributes.ContentState(status: kept ? "saved" : "done", startedAt: lastState?.startedAt ?? .now)
         let id = activity?.id
         activity = nil
@@ -134,7 +135,9 @@ final class MSDictationLive {
 
     func refreshSaved() {
         let current = MobileDictation.shared.session.phase == .idle ? nil : MobileDictation.shared.session.recordingId
-        saved = journal.pending().filter { $0.id != current && $0.seconds > 0.3 }
+        // A transcribed take on its way to the field is not "saved" (no banner flash); after a kill it is.
+        let inFlight = MSGlobalVoice.shared.inFlightTakes
+        saved = journal.pending().filter { $0.id != current && $0.seconds > 0.3 && !inFlight.contains($0.id) }
     }
 
     /// Transcrit une dictée enregistrée et insère le texte dans son brouillon d'origine.
@@ -147,7 +150,10 @@ final class MSDictationLive {
             defer { transcribing.remove(id); refreshSaved() }
             let rec = journal.recording(id)
             do {
-                let text = try await DictationRecovery.transcribe(id, journal: journal, settings: DictationSettings.load(), backends: backends)
+                // Text already written (app killed before the draft took it): no second transcription.
+                let text: String
+                if rec?.state == .transcribed, let ready = rec?.text, !ready.isEmpty { text = ready }
+                else { text = try await DictationRecovery.transcribe(id, journal: journal, settings: DictationSettings.load(), backends: backends) }
                 if let key = rec?.originKey {
                     MSGlobalVoice.shared.deliver(text, to: key)
                     lastMessage = "Added to \(rec?.originLabel ?? "the draft")"
@@ -171,7 +177,8 @@ final class MSDictationLive {
 
     private func retryFailed() {
         refreshSaved()
-        for r in saved where r.state == .failed && r.attempts < 6 { transcribe(r.id) }
+        // A partial take already put its text in the draft: retried only on request, never twice on its own.
+        for r in saved where r.state == .failed && r.lastError != "partial" && r.attempts < 6 { transcribe(r.id) }
     }
 
     func dismissMessage() { lastMessage = nil }
@@ -254,7 +261,7 @@ struct MSSavedDictationsSheet: View {
                         if live.transcribing.contains(r.id) {
                             ProgressView()
                         } else {
-                            Button(r.state == .failed ? "Retry" : "Transcribe") { live.transcribe(r.id) }
+                            Button(r.state == .transcribed ? "Add to draft" : r.state == .failed ? "Retry" : "Transcribe") { live.transcribe(r.id) }
                                 .buttonStyle(.bordered)
                         }
                     }
@@ -283,7 +290,9 @@ struct MSSavedDictationsSheet: View {
         let when = r.createdAt.formatted(date: .abbreviated, time: .shortened)
         switch r.state {
         case .recording: return "\(len) · \(when) · interrupted"
+        case .failed where r.lastError == "partial": return "\(len) · \(when) · partly transcribed, text in the draft"
         case .failed: return "\(len) · \(when) · failed\(r.attempts > 1 ? " \(r.attempts)×" : "")"
+        case .transcribed: return "\(len) · \(when) · text ready"
         case .stopped: return "\(len) · \(when)"
         }
     }

@@ -20,6 +20,8 @@ public struct DictationRecording: Codable, Equatable, Sendable, Identifiable {
         case stopped
         /// Transcription essayée sans texte : à relancer.
         case failed
+        /// Texte prêt (`text`), pas encore confirmé dans un brouillon : l'audio reste jusque-là (issue #18).
+        case transcribed
     }
 
     public var id: UUID
@@ -34,6 +36,8 @@ public struct DictationRecording: Codable, Equatable, Sendable, Identifiable {
     public var lastError: String?
     /// Durée de l'audio écrit (s), mise à jour à chaque morceau et à la fermeture.
     public var seconds: Double
+    /// Texte de la prise (état `transcribed`, ou partiel avec `lastError` = "partial").
+    public var text: String?
 
     public init(id: UUID = UUID(), createdAt: Date = .now, originKey: String?, originLabel: String?, language: DictationLanguage) {
         self.id = id; self.createdAt = createdAt; self.updatedAt = createdAt

@@ -88,6 +88,9 @@ public final class DictationSession {
     public private(set) var recordingStartedAt: Date?
     /// Dictée en cours dans le journal audio (nil sans journal).
     public private(set) var recordingId: UUID?
+    /// Prise de la dernière dictée gardée dans le journal avec son texte (état `transcribed`) : l'app la
+    /// retire une fois le texte inséré dans le brouillon (issue #18). Nil sans journal ou sans texte.
+    public private(set) var lastTranscribedId: UUID?
     /// Segments envoyés au moteur et pas encore revenus (« Transcribing… n segments »).
     public var pendingSegments: Int { max(0, chunkEnds.count - confirmed.count) }
 
@@ -125,6 +128,8 @@ public final class DictationSession {
     @ObservationIgnored private var onText: ((String, Bool) -> Void)?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var heard = false
+    /// Segments avec de la parole qu'aucun moteur n'a transcrits : leur audio doit rester (issue #18).
+    @ObservationIgnored private var missedChunks = 0
     @ObservationIgnored private var stickyLanguage: DictationLanguage?
     @ObservationIgnored private var stopRequestedAt: Date?
 
@@ -144,7 +149,8 @@ public final class DictationSession {
         let gen = generation
         self.settings = settings
         self.onText = onText
-        error = nil; notice = nil; text = ""; preview = []; confirmed = [:]; chunkEnds = [:]; heard = false
+        error = nil; notice = nil; text = ""; preview = []; confirmed = [:]; chunkEnds = [:]; heard = false; missedChunks = 0
+        lastTranscribedId = nil
         isPaused = false; pendingInterruption = nil; micConfirmed = false; micWarning = nil
         recordingStartedAt = nil; recordingId = nil
         chunker = AudioChunker()
@@ -326,6 +332,7 @@ public final class DictationSession {
             guard let self else { return }
             let text = await self.transcribe(chunk, settings: settings, gen: gen)
             guard gen == self.generation else { return }
+            if text.isEmpty, settings.sends(chunk) { self.missedChunks += 1 }
             self.confirmed[chunk.index] = text
             self.publish(final: false)
         }
@@ -418,6 +425,13 @@ public final class DictationSession {
             for i in confirmed.keys.sorted() { parts.append(confirmed[i] ?? "") }
             final = TranscriptText.join(parts)
         }
+        // No engine gave text, but the live preview heard words: keep them rather than wipe what the
+        // user saw in the field (issue #18). The audio stays in the journal for a better pass.
+        let fromPreview = final.isEmpty && !preview.isEmpty
+        if fromPreview {
+            final = TranscriptText.finish(TranscriptText.join(preview.map(\.text)), language: detectedLanguage ?? settings.language,
+                                          vocabulary: vocabulary, removeFillers: settings.removeFillers)
+        }
         if let at = stopRequestedAt { lastLatencyMs = Int(Date().timeIntervalSince(at) * 1000) }
         text = final
         live = nil
@@ -430,13 +444,19 @@ public final class DictationSession {
         if final.isEmpty {
             if !heard { error = .noSpeech } else if engine != .apple { error = .transcriptionFailed } else { error = .noSpeech }
         }
-        // Journal : l'audio reste tant qu'aucun texte n'est confirmé (Retry plus tard, Mac revenu en ligne…).
+        // Journal : l'audio reste tant qu'aucun texte n'est confirmé dans un brouillon (Retry plus tard, Mac
+        // revenu en ligne…). Un texte complet attend l'app (`lastTranscribedId`), qui retire la prise une fois
+        // le texte inséré ; un texte partiel ou repris de l'aperçu garde l'audio pour un nouvel essai (issue #18).
         if let w = writer {
+            let complete = !final.isEmpty && missedChunks == 0 && !fromPreview
             if final.isEmpty {
                 let err = error?.rawValue
                 w.journal.update(w.id) { $0.state = .failed; $0.attempts += 1; $0.lastError = err }
+            } else if complete {
+                w.journal.update(w.id) { $0.state = .transcribed; $0.text = final }
+                lastTranscribedId = w.id
             } else {
-                w.journal.remove(w.id)
+                w.journal.update(w.id) { $0.state = .failed; $0.attempts += 1; $0.lastError = "partial"; $0.text = final }
             }
             writer = nil
         }

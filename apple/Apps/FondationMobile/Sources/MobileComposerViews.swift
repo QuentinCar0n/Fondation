@@ -735,6 +735,9 @@ final class MobileDictation {
     }
     @ObservationIgnored private var onText: ((String) -> Void)?
     @ObservationIgnored private var onPartial: ((String) -> Void)?
+    /// Last live text (kept if the final comes back empty), journal take being delivered (MSGlobalVoice).
+    @ObservationIgnored private var lastPartial = ""
+    @ObservationIgnored private(set) var deliveredTakeId: UUID?
     @ObservationIgnored private weak var store: FondationStoreViewModel?
 
     init() {
@@ -768,14 +771,15 @@ final class MobileDictation {
         session.originKey = MSGlobalVoice.shared.ownerKey
         session.originLabel = MSGlobalVoice.shared.label
         MSDictationLive.shared.willStart()
+        lastPartial = ""
         session.start(settings: settings, backends: DictationBackends(environment: env, isMac: false)) { [weak self] text, final in
             guard let self else { return }
-            if final {
-                if !text.isEmpty { self.onText?(text) }
+            if final { // an empty final never wipes what the field showed (issue #16)
+                self.deliveredTakeId = text.isEmpty ? nil : self.session.lastTranscribedId
+                if let kept = [text, self.lastPartial].first(where: { !$0.isEmpty }) { self.onText?(kept) }
+                self.deliveredTakeId = nil; self.lastPartial = ""
                 self.onPartial?("")
-            } else {
-                self.onPartial?(text)
-            }
+            } else { if !text.isEmpty { self.lastPartial = text }; self.onPartial?(text) }
         }
     }
 

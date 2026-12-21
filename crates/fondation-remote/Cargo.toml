@@ -19,6 +19,7 @@ fondation-automations = { path = "../fondation-automations" }
 fondation-pty = { path = "../fondation-pty" }
 fondation-providers = { path = "../fondation-providers" }
 fondation-mcp = { path = "../fondation-mcp" }
+fondation-memory = { path = "../fondation-memory" }
 fondation-browser = { path = "../fondation-browser" }
 fondation-update = { path = "../fondation-update" }
 # Video packets and Jumpspace's encoder rules, shared by sim_stream.rs and desktop/.

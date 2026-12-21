@@ -16,6 +16,7 @@ members = [
     "crates/fondation-automations",
     "crates/fondation-ext-api",
     "crates/fondation-usage",
+    "crates/fondation-memory",
     "crates/fondation-runtime",
     "crates/fondation-stream",
     "crates/fondation-ext-echo",

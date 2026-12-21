@@ -1,0 +1,284 @@
+//! HTTP API of the central memory (Memory page on Mac, iPhone and iPad):
+//!
+//! - `GET /api/memories` (filters `scope`, `status`, `kind`, `history`, `q`, `limit`),
+//!   `POST /api/memories` (the user's write), `DELETE /api/memories?scope=` (forget a scope)
+//! - `PATCH`, `DELETE /api/memories/{id}`, `POST /api/memories/{id}/approve|reject`,
+//!   `GET /api/memories/{id}/history`
+//! - `GET /api/memories/search` (hybrid recall), `GET /api/memories/export`
+//! - `GET`, `PUT /api/memories/config`, `POST /api/memories/model/download`
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use fondation_memory::{Kind, ListFilter, MemoryError, MemoryPatch, NewMemory, Status};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{Central, CentralConfig, shared};
+use crate::FondationRuntime;
+
+type ApiResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
+
+fn err(code: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<Value>) {
+    (code, Json(json!({ "error": msg.into() })))
+}
+
+fn mem_err(e: MemoryError) -> (StatusCode, Json<Value>) {
+    match e {
+        MemoryError::NotFound => err(StatusCode::NOT_FOUND, e.to_string()),
+        MemoryError::Invalid(m) => err(StatusCode::BAD_REQUEST, m),
+        MemoryError::Sql(m) => err(StatusCode::INTERNAL_SERVER_ERROR, m),
+    }
+}
+
+#[derive(Clone)]
+struct Ctx {
+    rt: Arc<FondationRuntime>,
+}
+
+impl Ctx {
+    fn central(&self) -> Result<Arc<Central>, (StatusCode, Json<Value>)> {
+        shared(&self.rt).ok_or_else(|| {
+            err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "The memory store could not open.",
+            )
+        })
+    }
+}
+
+/// Runs a store call off the async threads.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, (StatusCode, Json<Value>)> + Send + 'static,
+) -> Result<T, (StatusCode, Json<Value>)> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+}
+
+/// Project names by id, so the page can label `project:<id>` scopes.
+fn project_names(rt: &FondationRuntime) -> HashMap<String, String> {
+    rt.store
+        .load_orchestrator_state()
+        .map(|st| {
+            st.projects
+                .values()
+                .map(|p| (p.id.clone(), p.name.clone()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct ListQuery {
+    scope: Option<String>,
+    status: Option<String>,
+    kind: Option<String>,
+    history: Option<bool>,
+    q: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn api_list(State(ctx): State<Ctx>, Query(q): Query<ListQuery>) -> ApiResult {
+    let c = ctx.central()?;
+    let names = project_names(&ctx.rt);
+    let filter = ListFilter {
+        scope: q.scope,
+        status: q.status.as_deref().and_then(Status::parse),
+        kind: q.kind.as_deref().and_then(Kind::parse),
+        include_history: q.history.unwrap_or(false),
+        query: q.q.filter(|s| !s.trim().is_empty()),
+        limit: q.limit,
+    };
+    let c2 = Arc::clone(&c);
+    let (list, counts) = blocking(move || {
+        let list = c2.store.list(&filter).map_err(mem_err)?;
+        let counts = c2.store.counts().map_err(mem_err)?;
+        Ok((list, counts))
+    })
+    .await?;
+    Ok(Json(json!({
+        "memories": list,
+        "counts": { "active": counts.0, "pending": counts.1 },
+        "projects": names,
+        "model": c.model_status(),
+        "config": c.config(),
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateBody {
+    scope: String,
+    #[serde(default)]
+    kind: Option<String>,
+    text: String,
+    #[serde(default)]
+    subject: Option<String>,
+    #[serde(default)]
+    pinned: bool,
+}
+
+async fn api_create(State(ctx): State<Ctx>, Json(b): Json<CreateBody>) -> ApiResult {
+    let c = ctx.central()?;
+    let kind = b
+        .kind
+        .as_deref()
+        .and_then(Kind::parse)
+        .unwrap_or(Kind::Semantic);
+    let m = NewMemory::new(b.scope, kind, b.text)
+        .subject(b.subject.unwrap_or_default())
+        .pinned(b.pinned);
+    let out = blocking(move || c.write(m).map_err(|e| err(StatusCode::BAD_REQUEST, e))).await?;
+    Ok(Json(json!(out)))
+}
+
+async fn api_patch(
+    State(ctx): State<Ctx>,
+    Path(id): Path<String>,
+    Json(p): Json<MemoryPatch>,
+) -> ApiResult {
+    let c = ctx.central()?;
+    let m = blocking(move || {
+        let m = c.store.update(&id, &p, crate::now_ms()).map_err(mem_err)?;
+        if p.text.is_some() {
+            c.spawn_backfill();
+        }
+        Ok(m)
+    })
+    .await?;
+    Ok(Json(json!({ "memory": m })))
+}
+
+async fn api_delete(State(ctx): State<Ctx>, Path(id): Path<String>) -> ApiResult {
+    let c = ctx.central()?;
+    blocking(move || c.store.delete(&id).map_err(mem_err)).await?;
+    tracing::info!("memory_deleted");
+    Ok(Json(json!({ "deleted": true })))
+}
+
+#[derive(Deserialize)]
+struct ScopeQuery {
+    scope: String,
+}
+
+async fn api_delete_scope(State(ctx): State<Ctx>, Query(q): Query<ScopeQuery>) -> ApiResult {
+    let c = ctx.central()?;
+    let n = blocking(move || c.store.delete_scope(&q.scope).map_err(mem_err)).await?;
+    tracing::info!(memories = n, "memory_scope_forgotten");
+    Ok(Json(json!({ "deleted": n })))
+}
+
+async fn api_approve(State(ctx): State<Ctx>, Path(id): Path<String>) -> ApiResult {
+    let c = ctx.central()?;
+    let out = blocking(move || c.store.approve(&id, crate::now_ms()).map_err(mem_err)).await?;
+    Ok(Json(json!(out)))
+}
+
+async fn api_reject(State(ctx): State<Ctx>, Path(id): Path<String>) -> ApiResult {
+    let c = ctx.central()?;
+    let m = blocking(move || c.store.reject(&id, crate::now_ms()).map_err(mem_err)).await?;
+    Ok(Json(json!({ "memory": m })))
+}
+
+async fn api_history(State(ctx): State<Ctx>, Path(id): Path<String>) -> ApiResult {
+    let c = ctx.central()?;
+    let list = blocking(move || c.store.history(&id).map_err(mem_err)).await?;
+    Ok(Json(json!({ "memories": list })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SearchQuery {
+    q: String,
+    project_id: Option<String>,
+    thread_id: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn api_search(State(ctx): State<Ctx>, Query(q): Query<SearchQuery>) -> ApiResult {
+    let c = ctx.central()?;
+    let scopes = match (&q.project_id, &q.thread_id) {
+        (None, None) => {
+            let c2 = Arc::clone(&c);
+            blocking(move || c2.store.scopes().map_err(mem_err)).await?
+        }
+        (p, t) => {
+            fondation_memory::recall::scopes_for(p.as_deref(), None, t.as_deref().unwrap_or(""))
+        }
+    };
+    let limit = q.limit.unwrap_or(20);
+    let hits = blocking(move || Ok(c.recall(&q.q, scopes, limit))).await?;
+    Ok(Json(json!({ "hits": hits })))
+}
+
+async fn api_export(State(ctx): State<Ctx>) -> ApiResult {
+    let c = ctx.central()?;
+    let all = blocking(move || c.store.export_all().map_err(mem_err)).await?;
+    Ok(Json(json!({ "version": 1, "memories": all })))
+}
+
+async fn api_get_config(State(ctx): State<Ctx>) -> ApiResult {
+    let c = ctx.central()?;
+    Ok(Json(
+        json!({ "config": c.config(), "model": c.model_status() }),
+    ))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct ConfigPatch {
+    inject: Option<bool>,
+    budget_tokens: Option<usize>,
+    extract: Option<bool>,
+}
+
+async fn api_put_config(State(ctx): State<Ctx>, Json(p): Json<ConfigPatch>) -> ApiResult {
+    let c = ctx.central()?;
+    let mut cfg: CentralConfig = c.config();
+    if let Some(v) = p.inject {
+        cfg.inject = v;
+    }
+    if let Some(v) = p.budget_tokens {
+        cfg.budget_tokens = v.clamp(200, 8000);
+    }
+    if let Some(v) = p.extract {
+        cfg.extract = v;
+    }
+    c.save_config(&cfg);
+    Ok(Json(json!({ "config": cfg, "model": c.model_status() })))
+}
+
+async fn api_download(State(ctx): State<Ctx>) -> ApiResult {
+    let c = ctx.central()?;
+    c.ensure_model();
+    Ok(Json(json!({ "model": c.model_status() })))
+}
+
+pub fn router(rt: Arc<FondationRuntime>) -> Router {
+    Router::new()
+        .route(
+            "/api/memories",
+            get(api_list).post(api_create).delete(api_delete_scope),
+        )
+        .route("/api/memories/search", get(api_search))
+        .route("/api/memories/export", get(api_export))
+        .route(
+            "/api/memories/config",
+            get(api_get_config).put(api_put_config),
+        )
+        .route("/api/memories/model/download", post(api_download))
+        .route(
+            "/api/memories/{id}",
+            axum::routing::patch(api_patch).delete(api_delete),
+        )
+        .route("/api/memories/{id}/approve", post(api_approve))
+        .route("/api/memories/{id}/reject", post(api_reject))
+        .route("/api/memories/{id}/history", get(api_history))
+        .with_state(Ctx { rt })
+}

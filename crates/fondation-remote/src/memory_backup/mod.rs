@@ -17,6 +17,7 @@
 //!
 //! Settings and state live in the daemon KV (`memory_backup.*`). Routes: `/api/memory/*`.
 
+pub mod central;
 pub mod git;
 pub mod mcp;
 pub mod redact;
@@ -1462,6 +1463,7 @@ async fn no_stream() -> StatusCode {
 
 pub fn memory_backup_router(rt: Arc<FondationRuntime>) -> Router {
     let svc = global(&rt);
+    let central = central::api::router(Arc::clone(&rt));
     let ctx = Ctx { rt, svc };
     Router::new()
         .route("/api/memory", get(api_status))
@@ -1490,6 +1492,7 @@ pub fn memory_backup_router(rt: Arc<FondationRuntime>) -> Router {
             post(mcp_post).get(no_stream).delete(no_stream),
         )
         .with_state(ctx)
+        .merge(central)
 }
 
 #[cfg(test)]

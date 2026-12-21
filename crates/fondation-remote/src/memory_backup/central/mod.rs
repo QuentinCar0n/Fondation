@@ -1,0 +1,368 @@
+//! Central memory in the daemon (#15): the `fondation-memory` store of this data directory,
+//! its embedding model (downloaded on first use, with progress), the guarded write path shared
+//! by agents and extraction, and recall for a turn.
+//!
+//! Every write that is not the user's goes through the same guards: known secrets masked
+//! (`redact`), anything that still looks like a credential or is about health refused
+//! (`fondation_memory::guard`), near duplicates (cosine above [`DUPLICATE_SIMILARITY`] in the
+//! same scope) dropped. Logs carry counts, scopes and durations, never memory text.
+
+pub mod api;
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock, Weak};
+use std::time::Instant;
+
+use fondation_memory::embed::{self, EmbedPhase, Embedder};
+use fondation_memory::recall::{self, RecallQuery};
+use fondation_memory::store::AddOutcome;
+use fondation_memory::{Memory, MemoryStore, NewMemory, RecallHit, Status, guard};
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::FondationRuntime;
+
+pub const KV_CONFIG: &str = "central_memory.config";
+/// Same scope, cosine above this: the same fact said differently.
+pub const DUPLICATE_SIMILARITY: f32 = 0.92;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CentralConfig {
+    /// Memories reach every provider at the start of a turn (owner decision 4: on).
+    pub inject: bool,
+    /// Injection budget, in tokens (owner decision 4: 1500).
+    pub budget_tokens: usize,
+    /// Automatic extraction at the end of turns, into Pending (owner decision 2).
+    pub extract: bool,
+}
+
+impl Default for CentralConfig {
+    fn default() -> Self {
+        Self {
+            inject: true,
+            budget_tokens: fondation_memory::DEFAULT_INJECTION_TOKENS,
+            extract: true,
+        }
+    }
+}
+
+pub struct Central {
+    pub store: MemoryStore,
+    pub embedder: Embedder,
+    rt: Weak<FondationRuntime>,
+    downloading: AtomicBool,
+    backfilling: AtomicBool,
+}
+
+fn now_ms() -> i64 {
+    crate::now_ms()
+}
+
+fn services() -> &'static Mutex<HashMap<PathBuf, Arc<Central>>> {
+    static M: OnceLock<Mutex<HashMap<PathBuf, Arc<Central>>>> = OnceLock::new();
+    M.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The runtime's central memory (one per data directory), `None` when its file cannot open.
+pub fn shared(rt: &Arc<FondationRuntime>) -> Option<Arc<Central>> {
+    let dir = rt.store.data_dir().to_path_buf();
+    let mut map = services().lock();
+    if let Some(c) = map.get(&dir) {
+        return Some(Arc::clone(c));
+    }
+    let store = match MemoryStore::open(&dir.join("memory.sqlite")) {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::error!(error = %e, "memory_store_open_failed");
+            return None;
+        }
+    };
+    let c = Arc::new(Central {
+        store,
+        embedder: Embedder::new(&dir.join("models")),
+        rt: Arc::downgrade(rt),
+        downloading: AtomicBool::new(false),
+        backfilling: AtomicBool::new(false),
+    });
+    map.insert(dir, Arc::clone(&c));
+    drop(map);
+    // Files already there: vectors for memories written before (or edited since).
+    if c.embedder.available() {
+        c.spawn_backfill();
+    }
+    Some(c)
+}
+
+impl Central {
+    fn rt(&self) -> Option<Arc<FondationRuntime>> {
+        self.rt.upgrade()
+    }
+
+    pub fn config(&self) -> CentralConfig {
+        self.rt()
+            .and_then(|rt| rt.store.get_kv(KV_CONFIG).ok().flatten())
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_config(&self, c: &CentralConfig) {
+        if let Some(rt) = self.rt() {
+            let _ = rt.store.put_kv(KV_CONFIG, &json!(c), now_ms());
+        }
+    }
+
+    fn known_secrets(&self) -> Vec<String> {
+        let mut v = super::redact::env_secrets();
+        if let Some(rt) = self.rt() {
+            v.extend(rt.secret_values_in_memory());
+        }
+        v
+    }
+
+    /// Writes a memory. The user's own writes skip the guards (they chose the text); agents'
+    /// and extraction's are masked, refused when secret or health, and deduplicated.
+    pub fn write(&self, mut m: NewMemory) -> Result<AddOutcome, String> {
+        let started = Instant::now();
+        let by_user = m.source == "user";
+        if !by_user {
+            m.text = super::redact::redact(&m.text, &self.known_secrets());
+            if let Some(why) = guard::refusal(&m.text) {
+                tracing::info!(reason = why, "memory_write_refused");
+                return Err(why.into());
+            }
+        }
+        let vector = self
+            .embedder
+            .passages(&[m.text.as_str()])
+            .and_then(|mut v| v.pop());
+        if !by_user
+            && let Some(v) = &vector
+            && let Some(dup) = self.near_duplicate(v, &m.scope)
+        {
+            return Ok(AddOutcome {
+                memory: dup,
+                superseded: None,
+                duplicate: true,
+            });
+        }
+        let out = self.store.add(m, now_ms()).map_err(|e| e.to_string())?;
+        if !out.duplicate {
+            if let Some(v) = vector {
+                let _ = self.store.set_embedding(&out.memory.id, &v);
+            } else {
+                self.ensure_model();
+            }
+        }
+        tracing::info!(
+            scope_kind = scope_kind(&out.memory.scope),
+            status = out.memory.status.as_str(),
+            duplicate = out.duplicate,
+            superseded = out.superseded.is_some(),
+            duration_ms = started.elapsed().as_millis() as u64,
+            "memory_written"
+        );
+        Ok(out)
+    }
+
+    /// A live memory of the same scope that says the same thing (pending or active).
+    fn near_duplicate(&self, v: &[f32], scope: &str) -> Option<Memory> {
+        let near = self.store.nearest(v, 8).ok()?;
+        for (id, distance) in near {
+            if 1.0 - distance < DUPLICATE_SIMILARITY {
+                break;
+            }
+            let Ok(m) = self.store.get(&id) else { continue };
+            if m.scope == scope && m.is_live() && m.status != Status::Rejected {
+                return Some(m);
+            }
+        }
+        None
+    }
+
+    /// Hybrid recall over these scopes; keyword only while the model is not ready.
+    /// Never waits for the model: until it is loaded (the backfill loads it), keyword only.
+    pub fn recall(
+        self: &Arc<Self>,
+        text: &str,
+        scopes: Vec<String>,
+        limit: usize,
+    ) -> Vec<RecallHit> {
+        let started = Instant::now();
+        let phase = self.embedder.phase();
+        let emb = (phase == EmbedPhase::Ready).then_some(&self.embedder);
+        match phase {
+            EmbedPhase::Downloaded => self.spawn_backfill(),
+            EmbedPhase::Missing | EmbedPhase::Failed { .. } => self.ensure_model(),
+            _ => {}
+        }
+        let hits = recall::recall(
+            &self.store,
+            emb,
+            &RecallQuery {
+                text: text.into(),
+                scopes,
+                limit,
+            },
+        )
+        .unwrap_or_default();
+        tracing::info!(
+            hits = hits.len(),
+            hybrid = emb.is_some(),
+            duration_ms = started.elapsed().as_millis() as u64,
+            "memory_recalled"
+        );
+        hits
+    }
+
+    /// The embedding model: starts the download (once) when it is missing or failed.
+    pub fn ensure_model(&self) {
+        // Unit tests never download 135 MB.
+        if cfg!(test) {
+            return;
+        }
+        if !matches!(
+            self.embedder.phase(),
+            EmbedPhase::Missing | EmbedPhase::Failed { .. }
+        ) {
+            return;
+        }
+        if self.downloading.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let Some(rt) = self.rt() else {
+            self.downloading.store(false, Ordering::SeqCst);
+            return;
+        };
+        if tokio::runtime::Handle::try_current().is_err() {
+            self.downloading.store(false, Ordering::SeqCst);
+            return;
+        }
+        let Some(me) = shared(&rt) else {
+            self.downloading.store(false, Ordering::SeqCst);
+            return;
+        };
+        tokio::spawn(async move {
+            let r = download_model(&me).await;
+            me.downloading.store(false, Ordering::SeqCst);
+            match r {
+                Ok(()) => {
+                    me.embedder.set_phase(EmbedPhase::Downloaded);
+                    tracing::info!("memory_model_downloaded");
+                    me.spawn_backfill();
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "memory_model_download_failed");
+                    me.embedder.set_phase(EmbedPhase::Failed { error: e });
+                }
+            }
+        });
+    }
+
+    /// Vectors for memories that have none, in small batches, off the async threads.
+    pub fn spawn_backfill(self: &Arc<Self>) {
+        if self.backfilling.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if tokio::runtime::Handle::try_current().is_err() {
+            self.backfilling.store(false, Ordering::SeqCst);
+            return;
+        }
+        let me = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            let mut done = 0usize;
+            loop {
+                let Ok(batch) = me.store.unembedded(32) else {
+                    break;
+                };
+                if batch.is_empty() {
+                    break;
+                }
+                let texts: Vec<&str> = batch.iter().map(|(_, t)| t.as_str()).collect();
+                let Some(vectors) = me.embedder.passages(&texts) else {
+                    break;
+                };
+                for ((id, _), v) in batch.iter().zip(vectors) {
+                    let _ = me.store.set_embedding(id, &v);
+                }
+                done += batch.len();
+            }
+            if done > 0 {
+                tracing::info!(memories = done, "memory_backfill_done");
+            }
+            me.backfilling.store(false, Ordering::SeqCst);
+        });
+    }
+
+    /// Model state for the Memory page: phase, bytes, total.
+    pub fn model_status(&self) -> serde_json::Value {
+        json!({ "phase": self.embedder.phase(), "totalBytes": embed::total_bytes() })
+    }
+}
+
+/// `user`, `project`, `agent`, `thread`: what logs may say about a scope.
+pub fn scope_kind(scope: &str) -> &str {
+    scope.split(':').next().unwrap_or("")
+}
+
+async fn download_model(c: &Central) -> Result<(), String> {
+    let dir = c.embedder.dir().to_path_buf();
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| e.to_string())?;
+    let total = embed::total_bytes();
+    let mut done: u64 = 0;
+    c.embedder
+        .set_phase(EmbedPhase::Downloading { done, total });
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|e| e.to_string())?;
+    for f in embed::MODEL_FILES {
+        if embed::file_ok(&dir, f) {
+            done += f.size;
+            continue;
+        }
+        let part = dir.join(format!("{}.part", f.name));
+        let mut resp = client
+            .get(embed::file_url(f))
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|e| format!("{}: {e}", f.name))?;
+        let mut file = tokio::fs::File::create(&part)
+            .await
+            .map_err(|e| e.to_string())?;
+        use tokio::io::AsyncWriteExt;
+        while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+            file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+            done += chunk.len() as u64;
+            c.embedder.set_phase(EmbedPhase::Downloading {
+                done: done.min(total),
+                total,
+            });
+        }
+        file.flush().await.map_err(|e| e.to_string())?;
+        drop(file);
+        let (p2, ok) = {
+            let p = part.clone();
+            let ok = tokio::task::spawn_blocking(move || embed::checksum_ok(&p, f))
+                .await
+                .unwrap_or(false);
+            (part, ok)
+        };
+        if !ok {
+            let _ = tokio::fs::remove_file(&p2).await;
+            return Err(format!("{}: checksum mismatch", f.name));
+        }
+        tokio::fs::rename(&p2, dir.join(f.name))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}

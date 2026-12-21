@@ -496,6 +496,18 @@ pub fn runtime(dir: &Path) -> TestRuntime {
     }
 }
 
+/// Stands in for the daemon's keep-awake guard: kills its process when dropped.
+#[cfg(unix)]
+pub(crate) struct ChildGuard(pub(crate) std::process::Child);
+
+#[cfg(unix)]
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

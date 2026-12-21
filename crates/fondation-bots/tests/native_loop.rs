@@ -12,9 +12,7 @@ use fondation_bots::engine_native::agent_loop::{
     ACTION_LIMIT_LABEL, COST_LIMIT_LABEL, DENIED_TEXT, LoopConfig, LoopDeps,
     MAX_MODEL_REQUESTS_PER_TURN, REQUEST_LIMIT_LABEL, first_user_message, run_loop,
 };
-use fondation_bots::engine_native::cost::{
-    CostLedger, ModelRates, Usage, cost_key, local_day, rates_for,
-};
+use fondation_bots::engine_native::cost::{CostLedger, ModelRates, cost_key, local_day, rates_for};
 use fondation_bots::engine_native::gate::{
     ActionGrant, GateOutcome, NativeJournal, NativeTurnRef, ToolGate,
 };
@@ -23,7 +21,7 @@ use fondation_bots::engine_native::prompt::{DATA_RULE, system_prompt};
 use fondation_bots::engine_native::redact::Redactor;
 use fondation_bots::engine_native::tools::{NOT_EXECUTED_TEXT, catalog_for};
 use fondation_bots::engine_native::wire::{
-    ConvItem, ModelClient, ModelError, ModelReply, ModelRequest, ReplyBlock, StopKind, ToolCall,
+    ConvItem, ModelClient, ModelError, ModelReply, ModelRequest, StopKind,
 };
 use fondation_bots::{
     Bot, BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotWorkspace, InboxEntry,
@@ -205,52 +203,8 @@ impl ToolGate for FakeGate {
 
 // ---- builders ----
 
-fn text(t: &str) -> ReplyBlock {
-    ReplyBlock::Text(t.into())
-}
-
-fn member(id: &str, name: &str, input: Value) -> ReplyBlock {
-    ReplyBlock::ToolUse(ToolCall {
-        id: id.into(),
-        name: name.into(),
-        input,
-        toolset: Some("computer".into()),
-    })
-}
-
-fn custom(id: &str, name: &str, input: Value) -> ReplyBlock {
-    ReplyBlock::ToolUse(ToolCall {
-        id: id.into(),
-        name: name.into(),
-        input,
-        toolset: None,
-    })
-}
-
-fn reply_with(blocks: Vec<ReplyBlock>, stop: StopKind, input_tokens: u64) -> ModelReply {
-    ModelReply {
-        blocks,
-        stop,
-        usage: Usage {
-            input: input_tokens,
-            output: 10,
-            ..Usage::default()
-        },
-        assistant: json!({ "role": "assistant", "content": "..." }),
-    }
-}
-
-fn reply(blocks: Vec<ReplyBlock>, stop: StopKind) -> ModelReply {
-    reply_with(blocks, stop, 100)
-}
-
-fn tool_reply(blocks: Vec<ReplyBlock>) -> Result<ModelReply, ModelError> {
-    Ok(reply(blocks, StopKind::ToolUse))
-}
-
-fn end_reply(t: &str) -> Result<ModelReply, ModelError> {
-    Ok(reply(vec![text(t)], StopKind::EndTurn))
-}
+mod support;
+use support::native_replies::{custom, end_reply, member, reply, reply_with, text, tool_reply};
 
 fn bot(mode: BotMode) -> Bot {
     Bot {

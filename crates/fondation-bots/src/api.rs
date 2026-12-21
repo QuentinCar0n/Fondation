@@ -29,7 +29,7 @@ use crate::inbox::{InboxEntry, InboxOrigin, InboxSource, NewInboxEntry, PushOutc
 use crate::model::{
     Bot, BotEngine, BotLimits, BotPatch, BotPolicy, BotStatus, BotWorkspace, NewBot,
 };
-use crate::paths::valid_bot_id;
+use crate::paths::{valid_bot_id, write_private};
 use crate::store::BotStore;
 use crate::supervisor::{BotSupervisor, PauseReason};
 use crate::templates::template_defaults;
@@ -889,28 +889,6 @@ pub(crate) async fn write_bot_file(
         return Err(internal("bot_memory_write_failed", e));
     }
     Ok(())
-}
-
-/// Writes a file only the user can read (0600 on Unix, M15; an owner-only ACL through a
-/// temporary file and a rename on Windows), replacing any content.
-pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
-        opts.mode(0o600);
-        let mut f = opts.open(path)?;
-        // `mode` applies to a new file only.
-        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        f.write_all(bytes)?;
-        f.sync_all()
-    }
-    #[cfg(not(unix))]
-    {
-        fondation_platform::secret_file::write_private(path, bytes)
-    }
 }
 
 fn control_request(tool: &str, args: Value) -> HelperRequest {

@@ -2,11 +2,15 @@ package app.fondation.android.e2e
 
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.rules.ActivityScenarioRule
@@ -37,7 +41,9 @@ import org.junit.runner.RunWith
  * from the instrumentation arguments: the runner may log its argument bundle. The file is read
  * and deleted through the shell user (UiAutomation), and neither value is ever logged.
  *
- * Each method expects a freshly installed app (the script reinstalls it between the two).
+ * [pairSendAndSeeLiveThenFinalReply] and [connectSignInListsMachines] expect a freshly installed
+ * app (the script reinstalls it before each); [relaunchReattachesWithoutPairing] runs right after
+ * the first one, on the same install, in a new process.
  */
 @RunWith(AndroidJUnit4::class)
 class FullTurnTest {
@@ -69,6 +75,51 @@ class FullTurnTest {
         compose.waitUntil(REPLY_TIMEOUT_MS) {
             compose.onAllNodes(hasText(STREAM_CURSOR, substring = true), useUnmergedTree = true)
                 .fetchSemanticsNodes().isEmpty()
+        }
+
+        // Approval: the replay agent opens an approval card for a message holding "/approve" and
+        // ends the turn with a fixed note once it is answered.
+        compose.onNode(hasSetTextAction()).performTextInput(APPROVE_PROMPT)
+        sendUntilAccepted { hasText("Allow") and hasClickAction() }
+        compose.onNode(hasText("Allow") and hasClickAction()).performClick()
+        compose.waitFor("approval answered", REPLY_TIMEOUT_MS) { hasText(APPROVED_NOTE) }
+        compose.waitFor("card settled") { hasText("Answer sent") }
+    }
+
+    /**
+     * Run after [pairSendAndSeeLiveThenFinalReply] in a new process, same install (the script
+     * force-stops the app first): the app attaches again by itself, comes online and lists the
+     * thread, without pairing again.
+     */
+    @Test
+    fun relaunchReattachesWithoutPairing() {
+        compose.waitFor("home", PAIRING_TIMEOUT_MS) { hasText("What should we work on?") }
+        compose.waitFor("online after relaunch", PAIRING_TIMEOUT_MS) { hasText("Connected") }
+        assertTrue(
+            "pairing screen shown after relaunch",
+            compose.onAllNodes(hasText("Or paste the pairing link")).fetchSemanticsNodes().isEmpty(),
+        )
+        compose.onNodeWithText("F").performClick()
+        compose.waitFor("thread list") { hasText(PROMPT) }
+        compose.onNodeWithText(PROMPT).performClick()
+        compose.waitFor("thread timeline from the machine", REPLY_TIMEOUT_MS) { hasText(APPROVED_NOTE) }
+    }
+
+    /**
+     * Taps Send until the daemon takes the message: the run of the previous turn closes a moment
+     * after its last item, and a message sent in between is refused as busy.
+     */
+    private fun sendUntilAccepted(accepted: () -> SemanticsMatcher) {
+        val end = System.currentTimeMillis() + REPLY_TIMEOUT_MS
+        while (true) {
+            try {
+                compose.waitFor("send button") { hasText("Send") and hasClickAction() and isEnabled() }
+                compose.onNode(hasText("Send") and hasClickAction()).performClick()
+                compose.waitFor("message accepted", 5_000L, accepted)
+                return
+            } catch (e: AssertionError) {
+                if (System.currentTimeMillis() > end) throw e
+            }
         }
     }
 
@@ -147,6 +198,9 @@ class FullTurnTest {
                 }
             }
         } catch (e: Throwable) {
+            // What was on screen, for the script's saved logcat (the tree holds no secret: the
+            // account settings are never typed into the UI).
+            runCatching { onRoot(useUnmergedTree = true).printToLog("FullTurnTest") }
             throw AssertionError("timed out waiting for $what", e)
         }
     }
@@ -157,6 +211,9 @@ class FullTurnTest {
         const val PROMPT = "Réponds juste OK"
         const val REPLY_END = "rejoué en direct."
         const val STREAM_CURSOR = "\u258C"
+        /** Replay agent trigger and its note once the card is approved (fondation-providers replay.rs). */
+        const val APPROVE_PROMPT = "/approve"
+        const val APPROVED_NOTE = "Commande approuvée et exécutée."
 
         /** Same path as scripts/android/e2e.sh: account URL on line 1, mail test key on line 2. */
         const val ACCOUNT_FILE = "/data/local/tmp/fondation-e2e-account"

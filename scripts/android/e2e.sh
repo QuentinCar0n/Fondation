@@ -14,7 +14,9 @@
 # 3. Creates a project, gets a pairing link from /api/pair/scoped, rewrites its host to 10.0.2.2
 #    (the emulator's address for the VM's loopback), starts the emulator, installs the app and runs
 #    FullTurnTest with the instrumentation argument pairLink while approving the pairing request
-#    through /api/pair/requests/{id}/approve.
+#    through /api/pair/requests/{id}/approve. The turn ends with an approval card ("/approve", a
+#    replay agent trigger) answered on the phone. Then force-stops the app and runs
+#    FullTurnTest#relaunchReattachesWithoutPairing in a new process on the same install.
 # 4. When ~/.config/fondev/e2e.env holds FONDATION_E2E_ACCOUNT_URL and FONDATION_E2E_MAIL_TEST_KEY,
 #    also runs FullTurnTest#connectSignInListsMachines on a fresh install. Those values are never
 #    printed and never passed as instrumentation arguments (the runner may log them): they are
@@ -177,6 +179,13 @@ run_test pairSendAndSeeLiveThenFinalReply "$work/full-turn.txt" "-e pairLink '$l
 kill "$approver_pid" 2>/dev/null || true
 approver_pid=""
 cat "$work/approver.log"
+
+# Same install, new process: the app must attach again by itself (no pairing) and come online.
+log "running FullTurnTest#relaunchReattachesWithoutPairing (force-stop, then a new process)"
+"$ADB" -s "$SERIAL" shell am force-stop "$APP_ID" || true
+"$ADB" -s "$SERIAL" logcat -c || true
+run_test relaunchReattachesWithoutPairing "$work/relaunch.txt" || status=1
+"$ADB" -s "$SERIAL" logcat -d >"$work/logcat-relaunch.txt" 2>&1 || true
 
 # --- Fondation Connect sign-in (optional) ------------------------------------------------------
 secrets="$HOME/.config/fondev/e2e.env"

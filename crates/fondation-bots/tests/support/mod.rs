@@ -4,3 +4,4 @@
 pub mod fake_helper;
 pub mod fake_telegram;
 pub mod fake_vendor;
+pub mod native_replies;

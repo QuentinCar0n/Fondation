@@ -2362,21 +2362,12 @@ mod tests {
         InboxEntry, InboxSource, InboxState, NewInboxEntry, PushOutcome, RESTART_NOTE,
     };
     use crate::journal::{JournalDecision, JournalEntry, JournalOutcome};
-    /// Stands in for the daemon's keep-awake guard: kills its process when dropped.
-    #[cfg(unix)]
-    struct ChildGuard(std::process::Child);
-
-    #[cfg(unix)]
-    impl Drop for ChildGuard {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
     use crate::limits::limit_report;
     use crate::model::{Bot, BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotWorkspace};
     use crate::paths::BotPaths;
     use crate::store::BotStore;
+    #[cfg(unix)]
+    use crate::test_support::ChildGuard;
     use crate::test_support::{FakeEngine, FakeHelper, FakeHost, FakeStep};
     use fondation_store::FondationStore;
     use serde_json::json;

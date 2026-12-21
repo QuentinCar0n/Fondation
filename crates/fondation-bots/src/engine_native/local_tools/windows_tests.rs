@@ -1,0 +1,204 @@
+use super::*;
+use std::fs;
+use std::path::PathBuf;
+
+const KEY: &str = "sk-ant-api03-Zx9Qw7Lm2Pa5Tr8-0123456789abcdef";
+
+fn temp_dir() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_path_buf();
+    (dir, path)
+}
+
+async fn sh(command: &str, cwd: &Path, timeout: Duration) -> ShellResult {
+    let r = Redactor::new([KEY]);
+    run_shell_with_env(
+        command,
+        cwd,
+        timeout,
+        &CancellationToken::new(),
+        &r,
+        &mut |_| {},
+        std::env::vars_os().collect::<Vec<_>>(),
+    )
+    .await
+    .unwrap()
+}
+
+fn pid_alive(pid: u32) -> bool {
+    let out = std::process::Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""))
+}
+
+#[test]
+fn write_preserves_crlf() {
+    let (_d, dir) = temp_dir();
+    let path = dir.join("notes").join("a.txt");
+    let w = write_file(&path, "one\r\ntwo\r\n", false).unwrap();
+    assert_eq!((w.created, w.added, w.removed), (true, 2, 0));
+    assert_eq!(fs::read(&path).unwrap(), b"one\r\ntwo\r\n");
+    assert_eq!(read_file(&path).unwrap(), "one\r\ntwo\r\n");
+    let w = write_file(&path, "one\r\ntwo\r\nthree\r\n", false).unwrap();
+    assert_eq!((w.created, w.added, w.removed), (false, 3, 2));
+    assert_eq!(fs::read(&path).unwrap(), b"one\r\ntwo\r\nthree\r\n");
+}
+
+#[test]
+fn write_readonly_reports_error() {
+    let (_d, dir) = temp_dir();
+    let path = dir.join("ro.txt");
+    fs::write(&path, "old\r\n").unwrap();
+    let mut perms = fs::metadata(&path).unwrap().permissions();
+    perms.set_readonly(true);
+    fs::set_permissions(&path, perms).unwrap();
+    let err = write_file(&path, "new\r\n", false).unwrap_err();
+    assert!(err.contains("read-only"), "{err}");
+    assert_eq!(fs::read(&path).unwrap(), b"old\r\n");
+    // Full access may replace it; the file stays read-only.
+    let w = write_file(&path, "new\r\n", true).unwrap();
+    assert_eq!((w.created, w.added, w.removed), (false, 1, 1));
+    assert_eq!(fs::read(&path).unwrap(), b"new\r\n");
+    assert!(fs::metadata(&path).unwrap().permissions().readonly());
+    let left: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn write_through_junction_is_refused() {
+    let (_d, dir) = temp_dir();
+    let (_o, outside) = temp_dir();
+    fs::write(outside.join("target.txt"), "outside").unwrap();
+    let link = dir.join("link");
+    let status = std::process::Command::new("cmd")
+        .arg("/C")
+        .arg("mklink")
+        .arg("/J")
+        .arg(&link)
+        .arg(&outside)
+        .stdout(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let through = link.join("target.txt");
+    let err = write_file(&through, "pwned", true).unwrap_err();
+    assert!(err.contains("symbolic link"), "{err}");
+    let err = write_file(&link.join("new.txt"), "pwned", true).unwrap_err();
+    assert!(err.contains("symbolic link"), "{err}");
+    let err = read_file(&through).unwrap_err();
+    assert!(err.contains("symbolic link"), "{err}");
+    // The junction itself as the target is refused too.
+    let err = write_file(&link, "pwned", true).unwrap_err();
+    assert!(err.contains("symbolic link"), "{err}");
+    assert_eq!(
+        fs::read_to_string(outside.join("target.txt")).unwrap(),
+        "outside"
+    );
+    assert!(!outside.join("new.txt").exists());
+}
+
+#[test]
+fn read_and_write_refuse_relative_and_parent_paths() {
+    assert!(read_file(Path::new("rel.txt")).is_err());
+    let (_d, dir) = temp_dir();
+    let err = write_file(&dir.join("a").join("..").join("b.txt"), "x", false).unwrap_err();
+    assert!(err.contains(".."), "{err}");
+}
+
+#[test]
+fn read_file_limits() {
+    let (_d, dir) = temp_dir();
+    fs::write(dir.join("big.txt"), vec![b'a'; READ_FILE_MAX as usize + 1]).unwrap();
+    assert!(read_file(&dir.join("big.txt")).unwrap_err().contains("KiB"));
+    fs::write(dir.join("bin"), [0xff, 0xfe]).unwrap();
+    assert!(read_file(&dir.join("bin")).unwrap_err().contains("UTF-8"));
+    fs::create_dir(dir.join("sub")).unwrap();
+    assert!(read_file(&dir.join("sub")).is_err());
+    assert!(write_file(&dir.join("sub"), "x", true).is_err());
+}
+
+#[tokio::test]
+async fn shell_tool_runs_powershell() {
+    let (_d, dir) = temp_dir();
+    let r = sh("Write-Output ok", &dir, SHELL_DEFAULT_TIMEOUT).await;
+    assert_eq!(r.exit_code, Some(0), "{}", r.output);
+    assert_eq!(r.output.trim(), "ok");
+    assert!(!r.timed_out && !r.cancelled);
+    let r = sh(
+        "Write-Output one; [Console]::Error.WriteLine('two'); exit 3",
+        &dir,
+        SHELL_DEFAULT_TIMEOUT,
+    )
+    .await;
+    assert_eq!(r.exit_code, Some(3));
+    assert!(
+        r.output.contains("one") && r.output.contains("two"),
+        "{}",
+        r.output
+    );
+    let r = sh("(Get-Location).Path", &dir, SHELL_DEFAULT_TIMEOUT).await;
+    assert_eq!(
+        fs::canonicalize(r.output.trim()).unwrap(),
+        fs::canonicalize(&dir).unwrap()
+    );
+}
+
+#[tokio::test]
+async fn shell_tool_redacts_and_filters_env() {
+    let (_d, dir) = temp_dir();
+    let r = Redactor::new([KEY]);
+    let mut env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+    env.push(("ANTHROPIC_API_KEY".into(), "sk-env-leak-anthropic".into()));
+    let res = run_shell_with_env(
+        &format!(
+            "Write-Output '{KEY}'; Get-ChildItem env: | ForEach-Object {{ $_.Name + '=' + $_.Value }}"
+        ),
+        &dir,
+        SHELL_DEFAULT_TIMEOUT,
+        &CancellationToken::new(),
+        &r,
+        &mut |_| {},
+        env,
+    )
+    .await
+    .unwrap();
+    assert!(!res.output.contains(KEY), "{}", res.output);
+    assert!(!res.output.contains("sk-env-leak"), "{}", res.output);
+    assert!(
+        res.output.to_ascii_lowercase().contains("systemroot="),
+        "{}",
+        res.output
+    );
+}
+
+#[tokio::test]
+async fn shell_tool_timeout_kills_tree() {
+    let (_d, dir) = temp_dir();
+    let script = "$p = Start-Process -FilePath powershell.exe \
+        -ArgumentList '-NoProfile','-Command','Start-Sleep 120' -PassThru -WindowStyle Hidden; \
+        Set-Content -Path child.pid -Value $p.Id; Start-Sleep 120";
+    let started = Instant::now();
+    let r = sh(script, &dir, Duration::from_secs(8)).await;
+    assert!(r.timed_out);
+    assert!(
+        started.elapsed() < Duration::from_secs(15),
+        "{:?}",
+        started.elapsed()
+    );
+    let pid: u32 = fs::read_to_string(dir.join("child.pid"))
+        .expect("the child pid was written before the time-out")
+        .trim()
+        .parse()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while pid_alive(pid) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!pid_alive(pid), "grandchild {pid} outlived the call");
+}

@@ -2,6 +2,7 @@ package app.fondation.android.data
 
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,7 +29,8 @@ import uniffi.fondation_client_core.TimelineItemView
 class FondationRepository(
     private val clientFactory: (ClientObserver) -> CoreClient,
     private val scope: CoroutineScope,
-    private val secureStore: SecureStore? = null,
+    private val secureStore: SecureStore,
+    private val log: (String) -> Unit = {},
 ) {
     private val _connection = MutableStateFlow(ConnectionState.OFFLINE)
     val connection: StateFlow<ConnectionState> = _connection.asStateFlow()
@@ -47,15 +49,22 @@ class FondationRepository(
     private val clientLock = Mutex()
     @Volatile private var client: CoreClient? = null
 
+    // One conflated trigger and one consumer per flow: reads of the same flow never overlap, so the
+    // last write always comes from the latest read, and bursts of events coalesce into one re-read.
+    private val shellTrigger = Channel<Unit>(Channel.CONFLATED)
+    private val timelineTriggers = ConcurrentHashMap<String, Channel<Unit>>()
+
+    init {
+        scope.launch(Dispatchers.IO) { for (u in shellTrigger) readShell() }
+    }
+
     private val observer = object : ClientObserver {
         override fun onEvent(event: ClientEvent) {
             when (event) {
                 is ClientEvent.ConnectionStateChanged -> _connection.value = event.state
-                ClientEvent.ShellChanged -> scope.launch(Dispatchers.IO) { readShell() }
+                ClientEvent.ShellChanged -> shellTrigger.trySend(Unit)
                 is ClientEvent.TimelineDelta -> {
-                    if (timelines.containsKey(event.threadId)) {
-                        scope.launch(Dispatchers.IO) { readTimeline(event.threadId) }
-                    }
+                    timelineTriggers[event.threadId]?.trySend(Unit)
                 }
                 is ClientEvent.ApprovalRequested -> _approvals.tryEmit(event.threadId to event.requestId)
                 is ClientEvent.NoticePosted -> _notices.tryEmit(event.message)
@@ -77,12 +86,27 @@ class FondationRepository(
     }
 
     private suspend fun readShell() {
-        runCatching { _shell.value = client().shell() }.onFailure { it.rethrowIfCancelled() }
+        try {
+            _shell.value = client().shell()
+        } catch (e: Throwable) {
+            reportReadFailure("shell", e)
+        }
     }
 
     private suspend fun readTimeline(threadId: String) {
         val flow = timelines[threadId] ?: return
-        runCatching { flow.value = client().timeline(threadId) }.onFailure { it.rethrowIfCancelled() }
+        try {
+            flow.value = client().timeline(threadId)
+        } catch (e: Throwable) {
+            reportReadFailure("timeline", e)
+        }
+    }
+
+    /** Keeps the last good value; the failure is logged and surfaced as a notice. */
+    private fun reportReadFailure(what: String, e: Throwable) {
+        e.rethrowIfCancelled()
+        log("re-read of $what failed: ${e.javaClass.simpleName}")
+        _notices.tryEmit("Could not refresh $what")
     }
 
     /** One flow per thread, filled on first use and refreshed on every delta of that thread. */
@@ -92,7 +116,12 @@ class FondationRepository(
             created = true
             MutableStateFlow(emptyList())
         }
-        if (created) scope.launch(Dispatchers.IO) { readTimeline(threadId) }
+        if (created) {
+            val trigger = Channel<Unit>(Channel.CONFLATED)
+            timelineTriggers[threadId] = trigger
+            trigger.trySend(Unit)
+            scope.launch(Dispatchers.IO) { for (u in trigger) readTimeline(threadId) }
+        }
         return flow.asStateFlow()
     }
 
@@ -104,11 +133,16 @@ class FondationRepository(
         Result.failure(UiException(e.toUiError(), e))
     }
 
-    /** Starts the core (reconnect loop) when an endpoint is already registered. */
+    /** Starts the core (reconnect loop) when an endpoint is already registered. Never throws. */
     fun ensureStarted() {
-        val store = secureStore ?: return
         scope.launch(Dispatchers.IO) {
-            if (store.get(CURRENT_ENDPOINT_KEY) != null) client().start()
+            try {
+                if (secureStore.get(CURRENT_ENDPOINT_KEY) != null) client().start()
+            } catch (e: Throwable) {
+                e.rethrowIfCancelled()
+                log("core start failed: ${e.javaClass.simpleName}: ${e.message}")
+                _notices.tryEmit("Could not start the connection")
+            }
         }
     }
 

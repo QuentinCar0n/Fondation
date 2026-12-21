@@ -31,11 +31,12 @@ class FondationRepositoryTest {
     private val factoryCalls = AtomicInteger()
     private lateinit var observer: ClientObserver
 
-    private val repo = FondationRepository(
-        clientFactory = { obs -> factoryCalls.incrementAndGet(); observer = obs; fake },
-        scope = scope,
-        secureStore = store,
-    )
+    private val logs = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    private fun makeRepo(factory: (ClientObserver) -> CoreClient) =
+        FondationRepository(factory, scope, store, log = { logs.add(it) })
+
+    private val repo = makeRepo { obs -> factoryCalls.incrementAndGet(); observer = obs; fake }
 
     @AfterTest fun tearDown() { scope.cancel() }
 
@@ -150,5 +151,53 @@ class FondationRepositoryTest {
         repo.ensureStarted()
         eventually { while (fake.starts.get() == 0) kotlinx.coroutines.delay(10) }
         assertEquals(1, fake.starts.get())
+    }
+
+    @Test fun ensureStartedSurvivesStartFailure() {
+        store.set("current_endpoint", "x")
+        val broken = makeRepo { throw UnsatisfiedLinkError("no native lib") }
+        val got = scope.async { broken.notices.first() }
+        Thread.sleep(100)
+        broken.ensureStarted()
+        eventually { got.await() }
+        assertTrue(logs.any { it.contains("start failed") })
+    }
+
+    @Test fun outOfOrderReadsKeepLatest() {
+        init()
+        val n = AtomicInteger()
+        fake.shellImpl = {
+            if (n.getAndIncrement() == 0) { Thread.sleep(300); shell("old") } else shell("new")
+        }
+        deliver(ClientEvent.ShellChanged)
+        Thread.sleep(80)
+        deliver(ClientEvent.ShellChanged)
+        eventually { repo.shell.first { it?.environmentName == "new" } }
+        Thread.sleep(700)
+        assertEquals("new", repo.shell.value!!.environmentName)
+    }
+
+    @Test fun readFailureKeepsLastValueAndNotifies() {
+        init()
+        fake.shellImpl = { shell("good") }
+        deliver(ClientEvent.ShellChanged)
+        eventually { repo.shell.first { it != null } }
+        val got = scope.async { repo.notices.first() }
+        Thread.sleep(100)
+        fake.shellImpl = { throw IllegalStateException("boom") }
+        deliver(ClientEvent.ShellChanged)
+        eventually { got.await() }
+        assertEquals("good", repo.shell.value!!.environmentName)
+        assertTrue(logs.any { it.contains("shell failed") })
+    }
+
+    @Test fun concurrentFirstUseCreatesOneClient() {
+        val slow = makeRepo { obs -> factoryCalls.incrementAndGet(); observer = obs; Thread.sleep(200); fake }
+        eventually {
+            val a = scope.async { slow.call { connectionState() } }
+            val b = scope.async { slow.call { connectionState() } }
+            a.await().getOrThrow(); b.await().getOrThrow()
+        }
+        assertEquals(1, factoryCalls.get())
     }
 }

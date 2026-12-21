@@ -11,6 +11,7 @@ class FakeCoreClient : CoreClient {
     val violations = CopyOnWriteArrayList<String>()
 
     @Volatile var state = ConnectionState.OFFLINE
+    @Volatile var shellImpl: (() -> ShellView?)? = null
     @Volatile var shellValue: ShellView? = null
     val timelines = HashMap<String, List<TimelineItemView>>()
     val shellReads = AtomicInteger()
@@ -29,7 +30,7 @@ class FakeCoreClient : CoreClient {
     override fun connectionState(): ConnectionState { guard("connectionState"); return state }
     override suspend fun attach(baseUrl: String, apiToken: String?) { guard("attach") }
     override suspend fun refreshShell() { guard("refreshShell") }
-    override fun shell(): ShellView? { guard("shell"); shellReads.incrementAndGet(); return shellValue }
+    override fun shell(): ShellView? { guard("shell"); shellReads.incrementAndGet(); return shellImpl?.invoke() ?: shellValue }
     override fun start() { guard("start"); starts.incrementAndGet() }
     override fun stop() { guard("stop") }
     override suspend fun pair(link: String): PairOutcome = PairOutcome.Paired("c")

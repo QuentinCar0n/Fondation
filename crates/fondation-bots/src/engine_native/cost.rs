@@ -1061,6 +1061,8 @@ mod tests {
 
     /// Runs `dst_child` in a child process with `TZ=America/Los_Angeles`, so `chrono::Local`
     /// really follows the daylight saving change (the parent's zone is left alone).
+    // Unix only: chrono::Local reads TZ there, not on Windows.
+    #[cfg(unix)]
     #[test]
     fn local_day_follows_daylight_saving_in_los_angeles() {
         let out = std::process::Command::new(std::env::current_exe().unwrap())
@@ -1179,6 +1181,8 @@ mod tests {
     /// Runs `midnight_child` in a child process per zone (`TZ`), so `chrono::Local` follows the
     /// zone's daylight saving changes (the parent's zone is left alone). Santiago changes its
     /// clocks at midnight.
+    // Unix only: chrono::Local reads TZ there, not on Windows.
+    #[cfg(unix)]
     #[test]
     fn next_midnight_follows_daylight_saving() {
         for tz in ["America/Los_Angeles", "America/Santiago", "Europe/Paris"] {

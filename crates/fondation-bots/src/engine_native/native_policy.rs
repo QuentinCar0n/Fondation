@@ -33,7 +33,8 @@
 //!
 //! Paths are judged after links and `..` are resolved ([`super::paths`]). The protected
 //! locations (steps 3 and 6) are compared by file identity: [`ProtectedRoots::load`] keeps the
-//! `(dev, ino)` of each one that exists, and a path is protected when it or one of its existing
+//! identity of each one that exists (`(dev, ino)` on Unix, volume and file index on Windows,
+//! `fondation_platform::fs_identity`), and a path is protected when it or one of its existing
 //! ancestors has one of those identities. That holds through the `/System/Volumes/Data` firmlink,
 //! APFS case folding and Unicode normalization. A location that does not exist is matched by its
 //! resolved text, case folded. The allow lists stay textual and case-sensitive (a miss only asks
@@ -46,7 +47,7 @@ use super::paths::{canonical, is_within};
 use crate::inbox::InboxOrigin;
 use crate::model::{Bot, BotMode};
 use crate::policy::{Decision, RefuseReason, effective_mode};
-use std::os::unix::fs::MetadataExt;
+use fondation_platform::fs_identity::{FileId, file_id, link_count};
 use std::path::{Component, Path, PathBuf};
 
 /// Secret files refused by name wherever they are (a safety net under the folder roots).
@@ -112,9 +113,6 @@ pub enum NativeToolCall<'a> {
     WriteFile { path: &'a Path },
 }
 
-/// File identity: `(st_dev, st_ino)`.
-type FileId = (u64, u64);
-
 /// A protected location: its identity when it existed at load, and its resolved text with
 /// every component case folded (used when it did not exist, and always as a second check).
 #[derive(Debug, Clone)]
@@ -127,13 +125,13 @@ impl Root {
     fn new(path: &Path) -> Self {
         let norm = canonical(path).unwrap_or_else(|| path.to_path_buf());
         Self {
-            id: std::fs::metadata(&norm).ok().map(|m| (m.dev(), m.ino())),
+            id: file_id(&norm, true).ok(),
             folded: fold(&norm),
         }
     }
 
     fn matches(&self, node: &Node) -> bool {
-        matches!((self.id, node.id), (Some(a), Some(b)) if a == b) || self.folded == node.folded
+        matches!((&self.id, &node.id), (Some(a), Some(b)) if a == b) || self.folded == node.folded
     }
 }
 
@@ -330,7 +328,8 @@ fn in_allowed_folder(bot: &Bot, path: &Path) -> bool {
 
 /// A regular file with more than one hard link (links not followed: `real` is resolved).
 fn has_hard_links(real: &Path) -> bool {
-    std::fs::symlink_metadata(real).is_ok_and(|m| m.is_file() && m.nlink() > 1)
+    std::fs::symlink_metadata(real).is_ok_and(|m| m.is_file())
+        && link_count(real).is_ok_and(|n| n > 1)
 }
 
 fn fold(path: &Path) -> Vec<String> {
@@ -348,9 +347,7 @@ fn file_name_folded(path: &Path) -> String {
 /// A path's identity (links not followed) and folded text.
 fn node(path: &Path) -> Node {
     Node {
-        id: std::fs::symlink_metadata(path)
-            .ok()
-            .map(|m| (m.dev(), m.ino())),
+        id: file_id(path, false).ok(),
         folded: fold(path),
     }
 }
@@ -368,6 +365,7 @@ mod tests {
     use crate::model::{BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotWorkspace};
     use crate::policy::{RefuseReason, effective_mode};
     use std::fs;
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
     use std::path::PathBuf;
 
@@ -632,6 +630,7 @@ mod tests {
         assert_eq!(write(&f, BotMode::Supervised, &raw), Decision::AskCard);
     }
 
+    #[cfg(unix)]
     #[test]
     fn symlink_out_of_allowed_folder_asks_card() {
         let f = fixture();
@@ -649,6 +648,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn symlink_in_bot_folder_pointing_out_is_not_free() {
         let f = fixture();
@@ -668,6 +668,7 @@ mod tests {
         assert_eq!(shell(&f, BotMode::Auto, &p), Decision::AskCard);
     }
 
+    #[cfg(unix)]
     #[test]
     fn allowed_folder_reached_through_a_link_counts() {
         let f = fixture();
@@ -718,7 +719,7 @@ mod tests {
     #[test]
     fn tilde_and_relative_resolve() {
         let f = fixture();
-        let canon = |p: &Path| fs::canonicalize(p).unwrap();
+        let canon = crate::engine_native::paths::tests::canon;
         assert_eq!(
             resolve(&f.work, "notes.md", &f.home).unwrap(),
             canon(&f.work).join("notes.md")
@@ -791,6 +792,7 @@ mod tests {
             assert_refused_everywhere(&f, &f.bot_dir, path);
         }
         // `/.vol/<dev>/<ino>` addresses files by inode, past every name.
+        #[cfg(unix)]
         assert_refused_everywhere(&f, &f.bot_dir, Path::new("/.vol/1/2"));
     }
 
@@ -802,6 +804,7 @@ mod tests {
         assert_refused_everywhere(&f, &f.bot_dir, &f.data.join("later/x"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn link_to_a_secret_file_is_refused() {
         let f = fixture();
@@ -952,6 +955,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn credential_paths_need_a_card_outside_full_access() {
         let f = fixture();
@@ -1043,6 +1047,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn webhook_reads_outside_bot_and_allowed_folders_need_a_card() {
         let f = fixture();
@@ -1103,6 +1108,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn unresolvable_path_asks_card_in_every_mode() {
         let f = fixture();

@@ -485,6 +485,8 @@ mod tests {
         (host.clone(), ProviderEngine::new(host, paths()))
     }
 
+    // Unix only: the expected paths are written with /.
+    #[cfg(unix)]
     #[test]
     fn notes_carry_persona_memory_and_security_rule() {
         let n = system_notes(&ctx(InboxSource::App, None), &paths());

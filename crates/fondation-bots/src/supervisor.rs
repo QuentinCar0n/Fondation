@@ -2363,8 +2363,10 @@ mod tests {
     };
     use crate::journal::{JournalDecision, JournalEntry, JournalOutcome};
     /// Stands in for the daemon's keep-awake guard: kills its process when dropped.
+    #[cfg(unix)]
     struct ChildGuard(std::process::Child);
 
+    #[cfg(unix)]
     impl Drop for ChildGuard {
         fn drop(&mut self) {
             let _ = self.0.kill();
@@ -3037,6 +3039,7 @@ mod tests {
         .await;
     }
 
+    #[cfg(unix)]
     fn alive(pid: u32) -> bool {
         std::process::Command::new("/bin/kill")
             .args(["-0", &pid.to_string()])
@@ -3046,6 +3049,8 @@ mod tests {
             .unwrap_or(false)
     }
 
+    // Unix only: the keep-awake stand-in is /bin/sleep.
+    #[cfg(unix)]
     #[tokio::test]
     async fn turn_holds_keep_awake_for_its_duration() {
         let pids = Arc::new(parking_lot::Mutex::new(Vec::<u32>::new()));

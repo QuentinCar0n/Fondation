@@ -1,0 +1,152 @@
+//! File identity and hard link count.
+//!
+//! Unix reads `st_dev`/`st_ino` and `st_nlink` from `stat` or `lstat`. Windows wraps an open
+//! handle in `same_file::Handle` (volume serial number and file index) and reads
+//! `nNumberOfLinks` from `GetFileInformationByHandle`; a handle that must not follow a link is
+//! opened with `FILE_FLAG_OPEN_REPARSE_POINT`.
+
+use std::io;
+use std::path::Path;
+
+/// The identity of a file system object, comparable with `==`. On Windows it holds the object
+/// open (no access right, sharing read, write and delete), so keep it no longer than needed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileId(Inner);
+
+#[cfg(unix)]
+type Inner = (u64, u64);
+#[cfg(windows)]
+type Inner = std::sync::Arc<same_file::Handle>;
+
+/// The identity of `path`; with `follow_links` false, a final link (or Windows reparse point)
+/// is named itself rather than its target.
+pub fn file_id(path: &Path, follow_links: bool) -> io::Result<FileId> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = if follow_links {
+            std::fs::metadata(path)?
+        } else {
+            std::fs::symlink_metadata(path)?
+        };
+        Ok(FileId((m.dev(), m.ino())))
+    }
+    #[cfg(windows)]
+    {
+        let f = win::open_meta(path, follow_links)?;
+        Ok(FileId(std::sync::Arc::new(same_file::Handle::from_file(
+            f,
+        )?)))
+    }
+}
+
+/// Whether `a` and `b` name the same file system object (links followed).
+pub fn same_file(a: &Path, b: &Path) -> io::Result<bool> {
+    same_file::is_same_file(a, b)
+}
+
+/// The number of hard links of `path` itself (a final link is not followed).
+pub fn link_count(path: &Path) -> io::Result<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(std::fs::symlink_metadata(path)?.nlink())
+    }
+    #[cfg(windows)]
+    {
+        win::link_count(&win::open_meta(path, false)?)
+    }
+}
+
+#[cfg(windows)]
+mod win {
+    use std::fs::File;
+    use std::io;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use std::path::Path;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        GetFileInformationByHandle,
+    };
+
+    /// A handle for reading metadata only: no access right, folders allowed.
+    pub(super) fn open_meta(path: &Path, follow_links: bool) -> io::Result<File> {
+        let mut flags = FILE_FLAG_BACKUP_SEMANTICS;
+        if !follow_links {
+            flags |= FILE_FLAG_OPEN_REPARSE_POINT;
+        }
+        std::fs::OpenOptions::new()
+            .access_mode(0)
+            .custom_flags(flags)
+            .open(path)
+    }
+
+    pub(super) fn link_count(f: &File) -> io::Result<u64> {
+        // SAFETY: zeroed is a valid out-buffer; the handle is open for the call.
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        if unsafe { GetFileInformationByHandle(f.as_raw_handle(), &mut info) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(u64::from(info.nNumberOfLinks))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identity_and_links() {
+        let tmp = tempfile::tempdir().unwrap();
+        let a = tmp.path().join("a.txt");
+        let b = tmp.path().join("b.txt");
+        let c = tmp.path().join("c.txt");
+        std::fs::write(&a, "x").unwrap();
+        std::fs::write(&c, "x").unwrap();
+        assert_eq!(link_count(&a).unwrap(), 1);
+        std::fs::hard_link(&a, &b).unwrap();
+        assert_eq!(link_count(&a).unwrap(), 2);
+        assert!(same_file(&a, &b).unwrap());
+        assert!(!same_file(&a, &c).unwrap());
+        for follow in [true, false] {
+            assert_eq!(file_id(&a, follow).unwrap(), file_id(&b, follow).unwrap());
+            assert_ne!(file_id(&a, follow).unwrap(), file_id(&c, follow).unwrap());
+            assert_eq!(
+                file_id(tmp.path(), follow).unwrap(),
+                file_id(tmp.path(), follow).unwrap()
+            );
+        }
+        assert!(link_count(&tmp.path().join("missing")).is_err());
+        assert!(file_id(&tmp.path().join("missing"), true).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn junction_is_named_itself_without_follow() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("target");
+        let link = tmp.path().join("link");
+        std::fs::create_dir(&target).unwrap();
+        let ok = std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(&link)
+            .arg(&target)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok);
+        assert_eq!(
+            file_id(&link, true).unwrap(),
+            file_id(&target, true).unwrap()
+        );
+        assert_ne!(
+            file_id(&link, false).unwrap(),
+            file_id(&target, false).unwrap()
+        );
+        assert_eq!(link_count(&link).unwrap(), 1);
+    }
+}

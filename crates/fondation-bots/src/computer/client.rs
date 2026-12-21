@@ -1,10 +1,12 @@
 use std::io;
+#[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(unix)]
 use rand::RngCore;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -58,12 +60,15 @@ fn encode(req: &HelperRequest) -> Result<String, HelperError> {
     Ok(line)
 }
 
-/// One Unix socket connection per request: write a line, read a line.
+/// One Unix socket connection per request: write a line, read a line. Unix only: the helper is
+/// a Mac app.
+#[cfg(unix)]
 pub struct SocketHelperClient {
     socket: PathBuf,
     token: String,
 }
 
+#[cfg(unix)]
 impl SocketHelperClient {
     /// Writes a fresh 64 hex token (file 0600, parent folder 0700).
     ///
@@ -124,6 +129,7 @@ impl SocketHelperClient {
     }
 }
 
+#[cfg(unix)]
 #[async_trait::async_trait]
 impl HelperClient for SocketHelperClient {
     async fn call(&self, mut req: HelperRequest) -> Result<HelperResponse, HelperError> {
@@ -259,6 +265,7 @@ pub fn helper_client_with(
             Ok(c) => Arc::new(c),
             Err(e) => Arc::new(Unavailable(e.to_string())),
         },
+        #[cfg(unix)]
         None => match SocketHelperClient::new(socket, token) {
             Ok(c) => Arc::new(c),
             Err(e) => {
@@ -266,16 +273,35 @@ pub fn helper_client_with(
                 Arc::new(Unavailable(e.to_string()))
             }
         },
+        #[cfg(not(unix))]
+        None => {
+            let _ = (socket, token);
+            Arc::new(Unavailable(HELPER_UNSUPPORTED.into()))
+        }
     }
 }
+
+/// Why every helper call fails where the Computer helper (a Mac app) cannot run.
+#[cfg(not(unix))]
+const HELPER_UNSUPPORTED: &str = "the Computer helper is not available on this platform";
 
 /// Socket client on the helper files of the daemon that owns `data_dir`.
 pub fn helper_client_from(env_value: Option<String>, data_dir: &Path) -> Arc<dyn HelperClient> {
     helper_client_with(env_value, socket_path(data_dir), &token_path(data_dir))
 }
 
+/// The helper named by `FONDATION_COMPUTER_HELPER`, or the socket client. Windows has no
+/// helper: every call fails with `HelperUnavailable`, whatever the variable says.
 pub fn helper_client_from_env(data_dir: &Path) -> Arc<dyn HelperClient> {
-    helper_client_from(std::env::var("FONDATION_COMPUTER_HELPER").ok(), data_dir)
+    #[cfg(unix)]
+    {
+        helper_client_from(std::env::var("FONDATION_COMPUTER_HELPER").ok(), data_dir)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = data_dir;
+        Arc::new(Unavailable(HELPER_UNSUPPORTED.into()))
+    }
 }
 
 fn control_request(tool: &str, args: Value) -> HelperRequest {
@@ -348,6 +374,7 @@ pub async fn inspect_in(
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn fresh(dir: &Path) -> io::Result<SocketHelperClient> {
         SocketHelperClient::new(dir.join("computer.sock"), &dir.join("computer.token"))
     }
@@ -376,6 +403,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn writes_a_fresh_token_file_0600() {
         let tmp = tempfile::tempdir().unwrap();
@@ -388,6 +416,7 @@ mod tests {
         assert_eq!(mode, 0o600);
     }
 
+    #[cfg(unix)]
     #[test]
     fn refuses_a_symlinked_token_and_leaves_the_target_alone() {
         let real = tempfile::tempdir().unwrap();
@@ -402,6 +431,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn refuses_a_hard_linked_token_and_leaves_the_other_name_alone() {
         let tmp = tempfile::tempdir().unwrap();
@@ -419,6 +449,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn refuses_a_token_path_that_is_a_directory() {
         let tmp = tempfile::tempdir().unwrap();

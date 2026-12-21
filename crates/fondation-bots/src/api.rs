@@ -891,14 +891,15 @@ pub(crate) async fn write_bot_file(
     Ok(())
 }
 
-/// Writes a file only the user can read (0600 on Unix, M15), replacing any content.
+/// Writes a file only the user can read (0600 on Unix, M15; an owner-only ACL through a
+/// temporary file and a rename on Windows), replacing any content.
 pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
     #[cfg(unix)]
     {
+        use std::io::Write;
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
         opts.mode(0o600);
         let mut f = opts.open(path)?;
         // `mode` applies to a new file only.
@@ -908,9 +909,7 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     }
     #[cfg(not(unix))]
     {
-        let mut f = opts.open(path)?;
-        f.write_all(bytes)?;
-        f.sync_all()
+        fondation_platform::secret_file::write_private(path, bytes)
     }
 }
 
@@ -1492,6 +1491,8 @@ mod tests {
         assert_eq!(s, StatusCode::OK, "{v}");
     }
 
+    // Unix only: /tmp/x is not an absolute path on Windows.
+    #[cfg(unix)]
     #[tokio::test]
     async fn create_normalizes_and_validates_allowed_folders() {
         let (_d, t) = rig();

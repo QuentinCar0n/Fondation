@@ -55,6 +55,9 @@ pub fn write<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
             opts.mode(0o600);
         }
         let mut f = opts.open(&tmp)?;
+        // Windows: owner-only ACL before any byte is written.
+        #[cfg(windows)]
+        fondation_platform::secret_file::restrict(&tmp)?;
         f.write_all(&bytes)?;
         f.sync_all()?;
         std::fs::rename(&tmp, path)

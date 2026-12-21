@@ -40,8 +40,8 @@ impl BotPaths {
         self.bot_dir(id).join("journal")
     }
 
-    /// Creates the bot folder tree (work/, journal/), private to the user (0700, also on a
-    /// tree made by an older version). Rejects unsafe ids.
+    /// Creates the bot folder tree (work/, journal/), private to the user (0700, or an inherited
+    /// owner-only ACL on Windows; also on a tree made by an older version). Rejects unsafe ids.
     pub fn ensure(&self, id: &str) -> std::io::Result<()> {
         if !valid_bot_id(id) {
             return Err(std::io::Error::new(
@@ -56,6 +56,10 @@ impl BotPaths {
         for dir in [self.bot_dir(id), self.work(id), self.journal_dir(id)] {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+        }
+        #[cfg(windows)]
+        for dir in [self.bot_dir(id), self.work(id), self.journal_dir(id)] {
+            fondation_platform::secret_file::restrict(&dir)?;
         }
         Ok(())
     }
@@ -170,6 +174,8 @@ mod tests {
 
     /// `FONDATION_BOTS_ROOT` absolu remplace `~/.fondation/bots` ; vide ou relatif, il est
     /// ignoré.
+    // Unix only: /tmp/bench/bots is not an absolute path on Windows.
+    #[cfg(unix)]
     #[test]
     fn bots_root_env_overrides_only_with_an_absolute_path() {
         let home = Some(PathBuf::from("/Users/u"));

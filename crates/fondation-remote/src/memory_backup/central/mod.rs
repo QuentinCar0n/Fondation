@@ -289,10 +289,7 @@ impl Central {
         let me = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let mut done = 0usize;
-            loop {
-                let Ok(batch) = me.store.unembedded(32) else {
-                    break;
-                };
+            while let Ok(batch) = me.store.unembedded(32) {
                 if batch.is_empty() {
                     break;
                 }

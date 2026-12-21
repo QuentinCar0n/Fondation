@@ -586,6 +586,18 @@ impl MemoryStore {
         Ok(added)
     }
 
+    /// An import already wrote this key (idempotent imports).
+    pub fn has_import_key(&self, key: &str) -> Result<bool> {
+        let c = self.conn.lock();
+        Ok(c.query_row(
+            "SELECT 1 FROM memories WHERE import_key = ?1",
+            [key],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+    }
+
     /// Every scope that holds a memory (search across all of them on the Memory page).
     pub fn scopes(&self) -> Result<Vec<String>> {
         let c = self.conn.lock();

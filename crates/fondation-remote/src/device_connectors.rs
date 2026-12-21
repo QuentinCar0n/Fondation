@@ -366,7 +366,7 @@ impl VaultBackend for KeychainVault {
     }
 }
 
-fn default_vault() -> Box<dyn VaultBackend> {
+pub(crate) fn default_vault() -> Box<dyn VaultBackend> {
     #[cfg(target_os = "macos")]
     {
         if std::env::var_os("FONDATION_VAULT_MEMORY").is_none() {

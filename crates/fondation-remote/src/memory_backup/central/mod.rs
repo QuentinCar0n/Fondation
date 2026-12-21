@@ -8,9 +8,13 @@
 //! same scope) dropped. Logs carry counts, scopes and durations, never memory text.
 
 pub mod api;
+pub mod backup;
 pub mod extract;
 #[cfg(test)]
 mod extract_tests;
+pub mod import;
+#[cfg(test)]
+mod import_tests;
 pub mod inject;
 #[cfg(test)]
 mod inject_tests;

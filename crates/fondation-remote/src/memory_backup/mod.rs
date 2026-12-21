@@ -390,6 +390,9 @@ impl MemoryBackup {
             }
         };
         write_index(&repo.dir)?;
+        if let Some(rt) = self.rt.as_ref().and_then(Weak::upgrade) {
+            central::backup::sync_repo(&rt, &repo.dir);
+        }
         let message = match written {
             0 => "Update backup index".to_string(),
             1 => "Backup 1 thread".to_string(),

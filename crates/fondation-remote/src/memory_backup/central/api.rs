@@ -6,6 +6,7 @@
 //!   `GET /api/memories/{id}/history`
 //! - `GET /api/memories/search` (hybrid recall), `GET /api/memories/export`
 //! - `GET`, `PUT /api/memories/config`, `POST /api/memories/model/download`
+//! - `POST /api/memories/import` (`apply: false` previews what is new)
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -254,6 +255,24 @@ async fn api_put_config(State(ctx): State<Ctx>, Json(p): Json<ConfigPatch>) -> A
     Ok(Json(json!({ "config": cfg, "model": c.model_status() })))
 }
 
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct ImportBody {
+    /// false: preview only.
+    apply: bool,
+    origins: Vec<String>,
+}
+
+async fn api_import(State(ctx): State<Ctx>, Json(b): Json<ImportBody>) -> ApiResult {
+    let rt = Arc::clone(&ctx.rt);
+    let report = blocking(move || {
+        super::import::run(&rt, b.apply, &b.origins)
+            .map_err(|e| err(StatusCode::SERVICE_UNAVAILABLE, e))
+    })
+    .await?;
+    Ok(Json(json!(report)))
+}
+
 async fn api_download(State(ctx): State<Ctx>) -> ApiResult {
     let c = ctx.central()?;
     c.ensure_model();
@@ -273,6 +292,7 @@ pub fn router(rt: Arc<FondationRuntime>) -> Router {
             get(api_get_config).put(api_put_config),
         )
         .route("/api/memories/model/download", post(api_download))
+        .route("/api/memories/import", post(api_import))
         .route(
             "/api/memories/{id}",
             axum::routing::patch(api_patch).delete(api_delete),

@@ -88,5 +88,8 @@ class FakeCoreClient : CoreClient {
     @Volatile var attachImpl: suspend (String) -> Unit = {}
     override suspend fun attachViaConnect(machineId: String) { accountCalls.add("attach:$machineId"); attachImpl(machineId) }
     override suspend fun accountSignOut() { accountCalls.add("signout") }
-    override suspend fun registerPushToken(platform: PushPlatform, token: String, sandbox: Boolean) {}
+    val pushCalls = CopyOnWriteArrayList<Triple<PushPlatform, String, Boolean>>()
+    override suspend fun registerPushToken(platform: PushPlatform, token: String, sandbox: Boolean) {
+        pushCalls.add(Triple(platform, token, sandbox))
+    }
 }

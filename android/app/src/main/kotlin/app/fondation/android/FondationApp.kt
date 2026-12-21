@@ -9,6 +9,7 @@ class FondationApp : Application() {
     override fun onCreate() {
         super.onCreate()
         graph = AppGraph(this)
+        app.fondation.android.push.createNotificationChannels(this)
         // Reconnects to the registered machine, if any; the core client is created off the main thread.
         graph.repository.ensureStarted()
     }

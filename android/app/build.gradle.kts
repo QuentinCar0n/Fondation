@@ -4,6 +4,10 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Push is only enabled when a Firebase config is present (it is never committed).
+val pushEnabled = file("google-services.json").exists()
+if (pushEnabled) apply(plugin = "com.google.gms.google-services")
+
 android {
     namespace = "app.fondation.android"
     compileSdk = 36
@@ -19,6 +23,7 @@ android {
             "String", "ACCOUNT_URL",
             "\"https://fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io\"",
         )
+        buildConfigField("boolean", "PUSH_ENABLED", pushEnabled.toString())
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
@@ -58,6 +63,8 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.mlkit.barcode.scanning)
     implementation(libs.kotlinx.coroutines.core)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
     implementation(libs.markdown.renderer.m3)
     debugImplementation(libs.androidx.compose.ui.tooling)
 

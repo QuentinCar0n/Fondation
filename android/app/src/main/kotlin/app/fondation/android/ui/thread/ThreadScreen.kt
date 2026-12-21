@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Scaffold
@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.fondation.android.data.UiError
+import app.fondation.android.data.userText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,7 +58,9 @@ fun ThreadScreen(viewModel: ThreadViewModel, onBack: () -> Unit, modifier: Modif
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).navigationBarsPadding().imePadding()) {
+        // The Scaffold padding already holds the system bars; consumed so imePadding adds only
+        // what the keyboard covers beyond them.
+        Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding()) {
             LazyColumn(
                 Modifier.weight(1f).padding(horizontal = 16.dp),
                 state = listState,
@@ -82,6 +85,6 @@ private fun errorText(e: UiError): String = when (e) {
     UiError.Unauthorized, UiError.Revoked -> "This device is no longer allowed. Pair it again."
     UiError.ThreadClosed -> "This thread is closed."
     is UiError.Server -> "The server answered an error (${e.code}). ${e.detail}"
-    is UiError.Other -> e.detail
+    is UiError.Other -> e.userText()
     else -> "Something went wrong. Try again."
 }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
@@ -27,6 +28,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.fondation.android.data.UiError
+import app.fondation.android.data.userText
 import uniffi.fondation_client_core.ConnectionState
 
 @Composable
@@ -44,7 +46,8 @@ fun HomeScreen(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.openThread.collect(onOpenThread) }
     }
 
-    Box(modifier.fillMaxSize().padding(16.dp)) {
+    // safeDrawing includes the keyboard: the form moves up instead of going under it.
+    Box(modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
         Row(Modifier.fillMaxWidth().align(Alignment.TopStart), verticalAlignment = Alignment.CenterVertically) {
             Text(connectionLabel(connection), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
             TextButton(onClick = onOpenMachine) { Text("Machine") }
@@ -97,6 +100,7 @@ private fun connectionLabel(c: ConnectionState): String = when (c) {
     ConnectionState.ONLINE -> "Connected"
     ConnectionState.CONNECTING -> "Connecting..."
     ConnectionState.REVOKED -> "Device removed, pair again"
+    ConnectionState.SIGN_IN_REQUIRED -> "Sign-in required"
     else -> "Offline"
 }
 
@@ -104,6 +108,6 @@ private fun errorText(e: UiError): String = when (e) {
     UiError.Network -> "Could not reach your computer. Try again."
     UiError.Unauthorized, UiError.Revoked -> "This device is no longer allowed. Pair it again."
     is UiError.Server -> "The server answered an error (${e.code}). ${e.detail}"
-    is UiError.Other -> e.detail
+    is UiError.Other -> e.userText()
     else -> "Something went wrong. Try again."
 }

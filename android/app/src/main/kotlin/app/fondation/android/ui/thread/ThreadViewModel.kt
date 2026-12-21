@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import uniffi.fondation_client_core.ConnectionState
 import uniffi.fondation_client_core.SendOptions
 import uniffi.fondation_client_core.TimelineItemView
 import uniffi.fondation_client_core.TimelineKind
@@ -65,10 +66,29 @@ class ThreadViewModel(private val repo: FondationRepository, savedState: SavedSt
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ThreadState())
 
     init {
+        // Opened now, and again each time the connection comes back online: a cold start from a
+        // notification opens the screen before the attach ends, and a reconnect may need it too.
         viewModelScope.launch {
-            repo.call { openThread(threadId) }.exceptionOrNull()?.let { e ->
-                local.value = local.value.copy(error = e.uiError)
+            var first = true
+            repo.connection.collect { c ->
+                if (first || c == ConnectionState.ONLINE) open(reportFailure = c == ConnectionState.ONLINE)
+                first = false
             }
+        }
+    }
+
+    private var openError: UiError? = null
+
+    /** A failure is shown only when online: offline, the connection label already says why. */
+    private suspend fun open(reportFailure: Boolean) {
+        val e = repo.openThread(threadId).exceptionOrNull()
+        if (e == null) {
+            // Clears only the error this call set, not a send or answer failure shown since.
+            if (openError != null && local.value.error == openError) local.value = local.value.copy(error = null)
+            openError = null
+        } else if (reportFailure) {
+            openError = e.uiError
+            local.value = local.value.copy(error = openError)
         }
     }
 

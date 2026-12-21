@@ -20,6 +20,7 @@ import kotlinx.coroutines.test.setMain
 import uniffi.fondation_client_core.ClientEvent
 import uniffi.fondation_client_core.ClientException
 import uniffi.fondation_client_core.ClientObserver
+import uniffi.fondation_client_core.ConnectionState
 import uniffi.fondation_client_core.SecureStore
 import uniffi.fondation_client_core.ShellView
 import uniffi.fondation_client_core.ThreadView
@@ -70,6 +71,25 @@ class ThreadViewModelTest {
     @Test fun opensThreadOnInit() = runTest(dispatcher) {
         newVm()
         settle("open") { fake.openedThreads.toList() == listOf("t1") }
+    }
+
+    @Test fun failedOpenIsRetriedWhenOnlineAndTheErrorCleared() = runTest(dispatcher) {
+        fake.openFailure = ClientException.InvalidState("not attached")
+        val vm = newVm()
+        settle("first open") { fake.openedThreads.size == 1 }
+        // Offline at the cold start: no error shown, the connection label says it.
+        assertEquals(null, vm.state.value.error)
+        repo.call { connectionState() }
+        observer.onEvent(ClientEvent.ConnectionStateChanged(ConnectionState.CONNECTING))
+        advanceUntilIdle()
+        observer.onEvent(ClientEvent.ConnectionStateChanged(ConnectionState.ONLINE))
+        settle("second open, error shown") { fake.openedThreads.size == 2 && vm.state.value.error != null }
+        fake.openFailure = null
+        // States are a StateFlow: let the collector see the drop before the next ONLINE.
+        observer.onEvent(ClientEvent.ConnectionStateChanged(ConnectionState.CONNECTING))
+        advanceUntilIdle()
+        observer.onEvent(ClientEvent.ConnectionStateChanged(ConnectionState.ONLINE))
+        settle("third open, error cleared") { fake.openedThreads.size == 3 && vm.state.value.error == null }
     }
 
     @Test fun restoresThreadIdFromSavedState() = runTest(dispatcher) {

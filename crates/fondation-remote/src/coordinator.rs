@@ -294,10 +294,13 @@ pub(crate) fn mode_refusal(
 
 static TURN_LIMIT: AtomicUsize = AtomicUsize::new(MAX_TURNS_PER_ACCOUNT);
 
+/// Slot id to the (thread, run) holding it, for one provider instance.
+type SlotHolders = HashMap<u64, (String, String)>;
+
 /// Running turns by provider instance (slot id to thread and run), and the signal a freed slot
 /// (or a higher limit) sends.
 struct Slots {
-    running: Mutex<HashMap<String, HashMap<u64, (String, String)>>>,
+    running: Mutex<HashMap<String, SlotHolders>>,
     next_id: AtomicUsize,
     freed: Notify,
 }

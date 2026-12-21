@@ -269,6 +269,14 @@ final class CommandServer: XCTestCase {
             if let s = snap { tapCentre(s.frame) }
             return NSNull()
 
+        case "doubleTap":
+            // Two taps as fast as a finger (BT1): a navigation row must push its page once.
+            let (_, el) = try target(cmd)
+            guard waitUntil(timeout, { Self.snapshot(el).map { Self.onScreen($0, self.app) } ?? false }),
+                  let s = Self.snapshot(el) else { throw CommandError.failed("not found: \(describe(cmd))") }
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: s.frame.midX, dy: s.frame.midY)).doubleTap()
+            return NSNull()
+
         case "type":
             let (_, el) = try target(cmd)
             let text = cmd["text"] as? String ?? ""

@@ -333,6 +333,13 @@ async function uiAction(name, drv, a, vars, mark) {
   let r, seenAt = null;
   if (a.press !== undefined) r = a.choose ? await drv.choose(a.press, a.choose) : await drv.press(a.press);
   else if (a.tap !== undefined) r = await drv.tap(a.tap);
+  else if (a.double_tap !== undefined) r = await drv.doubleTap?.(a.double_tap) ?? { ok: false, error: "double_tap: iOS only" };
+  else if (a.min_size !== undefined) {
+    // `min_size: <target>, size: 44`: the element's frame is at least that wide and tall (touch target, BT1).
+    const q = await drv.cmd({ op: "query", ...(a.min_size.startsWith("fd.") ? { id: a.min_size } : a.min_size.startsWith("#") ? { id: a.min_size.slice(1) } : { label: a.min_size }) });
+    const f = q?.value?.frame, want = a.size ?? 44;
+    r = { ok: !!f && f.width >= want - 0.5 && f.height >= want - 0.5, value: f, error: `${a.min_size}: ${f ? `${Math.round(f.width)}x${Math.round(f.height)}` : "not found"}, wanted ${want}x${want}` };
+  }
   else if (a.type !== undefined) r = await drv.type(a.type, String(a.text ?? ""));
   else if (a.key !== undefined) r = await drv.key(a.key);
   else if (a.visible !== undefined) r = await drv.wait(a.visible, timeout);

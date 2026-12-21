@@ -133,6 +133,7 @@ Endpoints: `GET /health` -> `{"ok":true}`. `POST /cmd` with one JSON command, an
 | `op` | Fields | Does |
 |---|---|---|
 | `tap` | `id` or `label`, `index` (default 0), `timeout_ms` | Waits for the element to exist and be hittable, taps it. |
+| `doubleTap` | `id` or `label`, `timeout_ms` | Waits for the element on screen, taps its centre twice as fast as a finger (scenario step `double_tap`, BT1 and QU1: one page pushed, one answer sent). |
 | `type` | `id`, `text`, `clear` (bool) | Taps the field, optionally clears it, types the text. |
 | `key` | `key` (`return`, `delete`) | Types that key into the focused element. |
 | `swipe` | `id` (optional), `direction` (`up`/`down`/`left`/`right`) | Swipes on the element or the app. |
@@ -272,6 +273,9 @@ for the approval (`timeout_ms`, default 10 s), keeps it pending `n` ms, fails if
 answered it meanwhile, then answers. `hold_approval: { ms, timeout_ms }` never answers: it waits
 for the approval and checks it is still pending after `ms` (sets `${approval}`). A thread created
 in Auto-accept or Full access approves by itself: hold approvals on `mode: supervised` threads.
+
+**Touch targets** (iOS step). `min_size: <target>` with `size` (default 44) fails unless the
+element's frame is at least that wide and tall (BT1).
 
 **PUT** (daemon step). `put: <path>` with `body` sends a PUT (EXT1 turns an extension off and on: `put: /api/extensions/<id>`).
 

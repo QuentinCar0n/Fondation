@@ -33,8 +33,12 @@ class FakeCoreClient : CoreClient {
     override fun shell(): ShellView? { guard("shell"); shellReads.incrementAndGet(); return shellImpl?.invoke() ?: shellValue }
     override fun start() { guard("start"); starts.incrementAndGet() }
     override fun stop() { guard("stop") }
-    override suspend fun pair(link: String): PairOutcome = PairOutcome.Paired("c")
-    override suspend fun resumePairing(requestId: String): PairOutcome = PairOutcome.Paired("c")
+    @Volatile var pairImpl: suspend (String) -> PairOutcome = { PairOutcome.Paired("c") }
+    @Volatile var resumeImpl: suspend (String) -> PairOutcome = { PairOutcome.Paired("c") }
+    val pairLinks = CopyOnWriteArrayList<String>()
+    val resumeCalls = AtomicInteger()
+    override suspend fun pair(link: String): PairOutcome { pairLinks.add(link); return pairImpl(link) }
+    override suspend fun resumePairing(requestId: String): PairOutcome { resumeCalls.incrementAndGet(); return resumeImpl(requestId) }
     override suspend fun openThread(threadId: String) { guard("openThread") }
     override fun timeline(threadId: String): List<TimelineItemView> {
         guard("timeline"); timelineReads.add(threadId); return timelines[threadId].orEmpty()
@@ -52,10 +56,15 @@ class FakeCoreClient : CoreClient {
     override suspend fun answerApproval(threadId: String, requestId: String, approve: Boolean) {}
     override suspend fun answerQuestion(threadId: String, requestId: String, text: String) {}
     override suspend fun interrupt(threadId: String) {}
-    override suspend fun accountRequestCode(serviceUrl: String, email: String) {}
-    override suspend fun accountSignInWithCode(serviceUrl: String, email: String, code: String, deviceName: String?) {}
-    override suspend fun accountMachines(): List<MachineView> = emptyList()
-    override suspend fun attachViaConnect(machineId: String) {}
+    /** Account calls, recorded as "name:args". */
+    val accountCalls = CopyOnWriteArrayList<String>()
+    @Volatile var machines: List<MachineView> = emptyList()
+    override suspend fun accountRequestCode(serviceUrl: String, email: String) { accountCalls.add("code:$serviceUrl:$email") }
+    override suspend fun accountSignInWithCode(serviceUrl: String, email: String, code: String, deviceName: String?) {
+        accountCalls.add("signin:$serviceUrl:$email:$code:$deviceName")
+    }
+    override suspend fun accountMachines(): List<MachineView> { accountCalls.add("machines"); return machines }
+    override suspend fun attachViaConnect(machineId: String) { accountCalls.add("attach:$machineId") }
     override suspend fun accountSignOut() {}
     override suspend fun registerPushToken(platform: PushPlatform, token: String, sandbox: Boolean) {}
 }

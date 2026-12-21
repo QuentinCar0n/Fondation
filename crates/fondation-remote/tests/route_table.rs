@@ -35,6 +35,33 @@ fn slow_get(path: &str) -> bool {
         .any(|p| path == *p || path.starts_with(&format!("{p}/")))
 }
 
+/// Windows: what the recorded (Unix) row of `path` becomes. The Unix-only features answer 501
+/// (unsupported.rs), except a GET the guard refuses first (401) and the `SLOW_GET` ones, which
+/// keep their recorded status. Jumpspace is not built, so its extension routes are gone.
+#[cfg(not(unix))]
+fn windows_row(path: &str, recorded: &Value) -> Value {
+    const UNIX_ONLY: &[&str] = &[
+        "/api/devices",
+        "/api/desktop",
+        "/api/host/app",
+        "/api/host/relaunch",
+    ];
+    if path.starts_with("/ext/dev.fondation.jumpspace/") {
+        return serde_json::json!([404, 404]);
+    }
+    if !UNIX_ONLY
+        .iter()
+        .any(|p| path == *p || path.starts_with(&format!("{p}/")))
+    {
+        return recorded.clone();
+    }
+    let get = match recorded.get(0).and_then(Value::as_u64) {
+        Some(code) if code == 401 || slow_get(path) => code,
+        _ => 501,
+    };
+    serde_json::json!([get, 501])
+}
+
 /// Status of one request, or 0 when no head arrived in time (long polls).
 async fn status(addr: SocketAddr, method: &str, path: &str, auth: Option<&str>) -> u16 {
     let mut s = TcpStream::connect(addr).await.unwrap();
@@ -99,6 +126,15 @@ async fn route_table_is_unchanged() {
     );
     let want: BTreeMap<String, Value> =
         serde_json::from_str(&std::fs::read_to_string(fixture).unwrap()).unwrap();
+    // The fixture is recorded on Unix (`FONDATION_RECORD_FIXTURES=1` there).
+    #[cfg(not(unix))]
+    let want: BTreeMap<String, Value> = want
+        .into_iter()
+        .map(|(k, v)| {
+            let row = windows_row(&k, &v);
+            (k, row)
+        })
+        .collect();
     let mut got: BTreeMap<String, Value> = BTreeMap::new();
     for (path, recorded) in &want {
         let p = concrete(path);

@@ -188,6 +188,17 @@ async fn session_mcp_order_is_unchanged() {
         std::fs::write(fixture, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
         return;
     }
-    let want: Value = serde_json::from_str(&std::fs::read_to_string(fixture).unwrap()).unwrap();
+    #[allow(unused_mut)]
+    let mut want: Value = serde_json::from_str(&std::fs::read_to_string(fixture).unwrap()).unwrap();
+    // The fixture is the Unix session. Windows has no device server (nor its note).
+    #[cfg(not(unix))]
+    {
+        let d = &mut want["normal_thread_defaults"];
+        d["servers"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|s| s != "fondation-devices");
+        d["notes"] = json!(d["notes"].as_u64().unwrap() - 1);
+    }
     assert_eq!(got, want);
 }

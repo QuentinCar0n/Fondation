@@ -3,7 +3,12 @@
   "arch": "<arch>",
   "capabilities": [
     "triage",
-    "oneTimeSchedules"
+    "oneTimeSchedules",
+    "simulators",
+    "remote_desktop",
+    "apple_mail",
+    "host_app",
+    "computer_use"
   ],
   "daemon_version": "<daemon_version>",
   "environment_id": "<environment_id>",

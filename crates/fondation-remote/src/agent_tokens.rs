@@ -196,6 +196,10 @@ mod tests {
             "health",
             "memory",
         ] {
+            // Windows: the device server answers 501 to everyone (unsupported.rs).
+            if cfg!(not(unix)) && server == "agent-devices" {
+                continue;
+            }
             for (auth, want_ok) in [
                 (None, false),
                 (Some(bearer_for("thr_route_b")), false),

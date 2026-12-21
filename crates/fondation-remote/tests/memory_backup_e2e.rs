@@ -2,6 +2,8 @@
 //! path. No real GitHub and no real provider: a fake GitHub API (axum) answers repository lookups
 //! and creation with local bare repositories, and a fake `claude` (Python) records its argv, reads
 //! the `--mcp-config` the daemon gave it and calls `fondation-memory` like Claude Code would.
+// The fake `claude` is a `#!/bin/sh` script: Unix only.
+#![cfg(unix)]
 
 mod app_auth;
 

@@ -3,7 +3,6 @@
 //! binary: no test touches the user's own `~/.claude` or `~/.codex`.
 
 use std::collections::BTreeMap;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -238,10 +237,16 @@ async fn create_links_shared_items_and_registers_the_instance() {
     assert_eq!(a["kind"], "managed");
     let dir = PathBuf::from(a["config_dir"].as_str().unwrap());
     assert!(dir.starts_with(s.data_dir().join("accounts")));
-    assert_eq!(
-        std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
-        0o700
-    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
+    #[cfg(windows)]
+    assert!(fondation_platform::secret_file::is_private(&dir).unwrap());
     assert!(is_link(&dir.join("projects")));
     assert!(is_link(&dir.join("CLAUDE.md")));
     assert!(!is_link(&dir.join(".claude.json")));

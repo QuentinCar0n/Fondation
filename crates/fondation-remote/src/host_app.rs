@@ -65,7 +65,23 @@ pub fn reexec_requested() -> bool {
 /// (new) binary in place. Replacing the process at once lost the turn in progress.
 pub(crate) fn restart_cleanly_in_place() {
     REEXEC_REQUESTED.store(true, Ordering::SeqCst);
-    signal_pid(std::process::id() as i32, SIGTERM);
+    stop_self();
+}
+
+/// Starts the clean shutdown of this daemon: SIGTERM to itself, which `fondationd up` handles.
+/// Windows has no such signal by PID: the daemon starts its binary again and exits
+/// ([`reexec_self`]), without the drain.
+#[cfg(unix)]
+fn stop_self() {
+    if let Err(e) = fondation_platform::process::signal_pid(std::process::id(), true) {
+        tracing::warn!(error = %e, "host_daemon_stop_signal_failed");
+    }
+}
+
+#[cfg(not(unix))]
+fn stop_self() {
+    let err = reexec_self();
+    tracing::error!(error = %err, "host_daemon_restart_failed");
 }
 
 /// Replaces this process with a fresh start of the same binary and arguments. Only returns on
@@ -83,9 +99,28 @@ pub fn reexec_self() -> String {
     err.to_string()
 }
 
+/// Windows: starts the same binary with the same arguments, then exits this process. Only
+/// returns when the new process could not be started.
 #[cfg(not(unix))]
 pub fn reexec_self() -> String {
-    "re-exec is only supported on Unix".into()
+    let exe = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(e) => return format!("current_exe: {e}"),
+    };
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    match std::process::Command::new(exe)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        Ok(child) => {
+            tracing::info!(pid = child.id(), "daemon_restarted_in_new_process");
+            std::process::exit(0)
+        }
+        Err(e) => e.to_string(),
+    }
 }
 
 /// Who starts this daemon again after it exits.
@@ -155,7 +190,7 @@ impl HostLauncher for SystemLauncher {
     fn force_kill(&self) -> Result<(), String> {
         let pids = process_pids(APP_PROCESS);
         for pid in &pids {
-            signal_pid(*pid, SIGKILL);
+            let _ = u32::try_from(*pid).map(|p| fondation_platform::process::signal_pid(p, false));
         }
         if pids.is_empty() {
             Err("no process to kill".into())
@@ -181,6 +216,7 @@ impl HostLauncher for SystemLauncher {
         }
     }
 
+    #[cfg(unix)]
     fn arm_reopen_after_quit(&self) {
         // Own process group, no stdio, not waited for: it survives this daemon. Waits up to
         // 60 s for the app to be gone, then opens it (a no-op when the sequence already did).
@@ -192,11 +228,8 @@ impl HostLauncher for SystemLauncher {
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
         match cmd.spawn() {
             Ok(child) => {
                 tracing::info!(pid = child.id(), "host_app_reopen_guard_armed");
@@ -211,7 +244,7 @@ impl HostLauncher for SystemLauncher {
         }
         // The SIGTERM path of `fondationd up`: drain, persist and stop the turns, then exit
         // (launchd starts it again) or re-execute.
-        signal_pid(std::process::id() as i32, SIGTERM);
+        stop_self();
     }
 }
 
@@ -246,25 +279,6 @@ fn run_bounded(cmd: &mut std::process::Command, limit: Duration) -> Result<(), S
         }
     }
 }
-
-const SIGKILL: i32 = 9;
-const SIGTERM: i32 = 15;
-
-#[cfg(unix)]
-fn signal_pid(pid: i32, sig: i32) {
-    unsafe extern "C" {
-        fn kill(pid: i32, sig: i32) -> i32;
-    }
-    if pid > 0 {
-        // SAFETY: plain syscall on a positive pid; no memory is shared.
-        unsafe {
-            kill(pid, sig);
-        }
-    }
-}
-
-#[cfg(not(unix))]
-fn signal_pid(_pid: i32, _sig: i32) {}
 
 /// Delays of the app relaunch sequence.
 #[derive(Debug, Clone, Copy)]

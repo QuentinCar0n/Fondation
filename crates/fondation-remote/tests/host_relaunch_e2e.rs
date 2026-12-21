@@ -2,6 +2,8 @@
 //! temp data directory, replay provider, real listener behind the guard, and a fake launcher
 //! that records what it would do. Nothing here quits, kills or opens a real app, and the daemon
 //! restart never signals the test process.
+// The Mac app routes are Unix only: on Windows they answer 501 (unsupported.rs).
+#![cfg(unix)]
 
 mod app_auth;
 

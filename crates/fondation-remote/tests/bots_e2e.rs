@@ -7,6 +7,8 @@
 //! (`tests/support/fake_computer_helper.py`), injected with `bots_glue::install_with`: the
 //! repository's cargo config turns the default helper off (`FONDATION_COMPUTER_HELPER=none`).
 //! No real provider, helper or `~/.fondation/bots` folder is touched.
+// Executable fake `claude` and the Computer Helper socket: Unix only.
+#![cfg(unix)]
 
 use std::future::Future;
 use std::net::SocketAddr;

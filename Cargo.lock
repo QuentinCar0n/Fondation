@@ -1807,6 +1807,7 @@ dependencies = [
 name = "fondation-pty"
 version = "0.2.0"
 dependencies = [
+ "fondation-platform",
  "fondation-protocol",
  "libc",
  "parking_lot 0.12.5",

@@ -55,6 +55,8 @@ struct ScreenGrid {
     cells: Vec<Vec<char>>,
     dirty: Vec<bool>,
     scrollback: VecDeque<String>,
+    /// Replies owed to the application (answers to `CSI 6n`); the reader thread sends them.
+    replies: Vec<u8>,
 }
 
 impl ScreenGrid {
@@ -69,6 +71,7 @@ impl ScreenGrid {
             cells: vec![vec![' '; c]; r],
             dirty: vec![true; r],
             scrollback: VecDeque::new(),
+            replies: Vec::new(),
         }
     }
 
@@ -240,6 +243,19 @@ impl Perform for ScreenGrid {
                     }
                 }
             }
+            'n' if _intermediates.is_empty()
+                && params.iter().next().and_then(|p| p.first().copied()) == Some(6) =>
+            {
+                // Device status report: the cursor position, 1-based.
+                self.replies.extend_from_slice(
+                    format!(
+                        "\x1b[{};{}R",
+                        self.cur_row + 1,
+                        self.cur_col.min(self.cols - 1) + 1
+                    )
+                    .as_bytes(),
+                );
+            }
             'K' => {
                 for c in self.cur_col..self.cols {
                     self.cells[self.cur_row][c] = ' ';
@@ -252,7 +268,7 @@ impl Perform for ScreenGrid {
 }
 
 struct PtySession {
-    writer: Mutex<Box<dyn Write + Send>>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     master: Mutex<Box<dyn MasterPty + Send>>,
     grid: Arc<Mutex<ScreenGrid>>,
     child: Mutex<Box<dyn Child + Send + Sync>>,
@@ -302,16 +318,27 @@ fn status_of(terminal_id: &str, s: &PtySession) -> TerminalStatus {
         PHASE_ERROR => "error",
         _ => "running",
     };
-    // The PTY's foreground process group differs from the shell's while a command runs.
-    let leader = s.master.lock().process_group_leader();
-    let shell = child.process_id();
-    let busy = matches!((leader, shell), (Some(l), Some(p)) if l > 0 && l as u32 != p);
+    let busy = foreground_busy(s, &**child);
     TerminalStatus {
         terminal_id: terminal_id.to_string(),
         status,
         has_running_subprocess: status == "running" && busy,
         exit_code: None,
     }
+}
+
+/// The PTY's foreground process group differs from the shell's while a command runs.
+#[cfg(unix)]
+fn foreground_busy(s: &PtySession, child: &(dyn Child + Send + Sync)) -> bool {
+    let leader = s.master.lock().process_group_leader();
+    let shell = child.process_id();
+    matches!((leader, shell), (Some(l), Some(p)) if l > 0 && l as u32 != p)
+}
+
+/// ConPTY has no foreground process group to ask: only the shell's exit is reported.
+#[cfg(not(unix))]
+fn foreground_busy(_s: &PtySession, _child: &(dyn Child + Send + Sync)) -> bool {
+    false
 }
 
 /// How long the processes of a closed terminal get to exit on SIGHUP before SIGKILL.
@@ -420,17 +447,61 @@ fn reap(
     let _ = session.child.lock().wait();
 }
 
-/// Without process groups the best available is to kill the shell and reap it.
+/// Windows: kills the shell by pid (`fondation_platform::process::signal_pid`), falls back to the
+/// child handle, then reaps it on a thread. Dropping the last `Arc` closes the pseudoconsole,
+/// which ends whatever is still attached to it.
 #[cfg(not(unix))]
 fn terminate(session: Arc<PtySession>) {
-    if session.closing.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    std::thread::spawn(move || {
+    let pid = {
         let mut child = session.child.lock();
-        let _ = child.kill();
-        let _ = child.wait();
-    });
+        if session.closing.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        match child.try_wait() {
+            Ok(None) => child.process_id(),
+            _ => None,
+        }
+    };
+    if let Some(pid) = pid
+        && fondation_platform::process::signal_pid(pid, false).is_err()
+    {
+        let _ = session.child.lock().kill();
+    }
+    let on_thread = session.clone();
+    let spawned = std::thread::Builder::new()
+        .name("pty-close".into())
+        .spawn(move || {
+            let _ = on_thread.child.lock().wait();
+        });
+    if spawned.is_err() {
+        let _ = session.child.lock().wait();
+    }
+}
+
+/// Shell for new terminals on Windows: `FONDATION_PTY_SHELL`, else `pwsh.exe` when it is on
+/// the `PATH`, else `powershell.exe`, else `%COMSPEC%`.
+#[cfg(windows)]
+fn default_shell() -> String {
+    if let Some(s) = std::env::var_os("FONDATION_PTY_SHELL").filter(|s| !s.is_empty()) {
+        return s.to_string_lossy().into_owned();
+    }
+    let on_path = |exe: &str| {
+        std::env::var_os("PATH").is_some_and(|p| {
+            std::env::split_paths(&p).any(|d| !d.as_os_str().is_empty() && d.join(exe).is_file())
+        })
+    };
+    if on_path("pwsh.exe") {
+        "pwsh.exe".into()
+    } else if on_path("powershell.exe") {
+        "powershell.exe".into()
+    } else {
+        std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into())
+    }
+}
+
+#[cfg(not(windows))]
+fn default_shell() -> String {
+    std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into())
 }
 
 pub struct PtyManager {
@@ -498,8 +569,7 @@ impl PtyManager {
             })
             .map_err(|e| PtyError::Spawn(e.to_string()))?;
 
-        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-        let mut cmd = CommandBuilder::new(shell);
+        let mut cmd = CommandBuilder::new(default_shell());
         if std::path::Path::new(cwd).is_dir() {
             cmd.cwd(cwd);
         }
@@ -523,13 +593,15 @@ impl PtyManager {
         let grid = Arc::new(Mutex::new(ScreenGrid::new(cols, rows)));
         let phase = Arc::new(AtomicU8::new(PHASE_STARTING));
         let session = Arc::new(PtySession {
-            writer: Mutex::new(writer),
+            writer: Arc::new(Mutex::new(writer)),
             master: Mutex::new(pair.master),
             grid: grid.clone(),
             child: Mutex::new(child),
             phase: phase.clone(),
             closing: AtomicBool::new(false),
         });
+        #[cfg(windows)]
+        let session_writer = session.writer.clone();
         // Two racing opens of one id: the loser must not leak its shell.
         let replaced = self.sessions.lock().insert(terminal_id.clone(), session);
         if let Some(old) = replaced {
@@ -537,6 +609,8 @@ impl PtyManager {
         }
 
         let tx = self.updates_tx.clone();
+        #[cfg(windows)]
+        let writer_for_replies = session_writer;
         std::thread::spawn(move || {
             let mut parser = Parser::new();
             let mut buf = [0u8; 4096];
@@ -557,17 +631,28 @@ impl PtyManager {
                     Ordering::Relaxed,
                     Ordering::Relaxed,
                 );
-                let (c, r, cr, cc, dirty_rows) = {
+                let (c, r, cr, cc, dirty_rows, replies) = {
                     let mut g = grid.lock();
                     parser.advance(&mut *g, &buf[..n]);
+                    let replies = std::mem::take(&mut g.replies);
                     (
                         g.cols as u16,
                         g.rows as u16,
                         g.cur_row as u16,
                         g.cur_col as u16,
                         g.take_dirty_rows(),
+                        replies,
                     )
                 };
+                // ConPTY asks for the cursor position at startup and sends nothing more until
+                // it is answered. Unix terminals are left as they were (no replies).
+                #[cfg(windows)]
+                if !replies.is_empty() {
+                    let mut w = writer_for_replies.lock();
+                    let _ = w.write_all(&replies).and_then(|_| w.flush());
+                }
+                #[cfg(not(windows))]
+                let _ = replies;
                 if !dirty_rows.is_empty() {
                     let _ = tx.send(TerminalUpdate {
                         terminal_id: terminal_id.clone(),
@@ -674,6 +759,7 @@ impl Drop for PtyManager {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn wait_for(m: &PtyManager, id: &str, want: &str) -> TerminalStatus {
         for _ in 0..200 {
             let st = m
@@ -689,6 +775,7 @@ mod tests {
         panic!("terminal {id} never reached {want}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn statuses_follow_the_shell_lifecycle() {
         let m = PtyManager::default();
@@ -809,6 +896,69 @@ mod tests {
         g.resize(u16::MAX, u16::MAX);
         assert_eq!(g.cells.len(), MAX_ROWS as usize);
         assert!(g.cells.iter().all(|r| r.len() == MAX_COLS as usize));
+    }
+
+    #[cfg(windows)]
+    fn snapshot_has_line(m: &PtyManager, id: &str, want: &str) -> bool {
+        for _ in 0..400 {
+            if m.snapshot(id).unwrap().lines.iter().any(|l| l == want) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        false
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pty_echo_roundtrip() {
+        let m = PtyManager::default();
+        m.open("w_echo".into(), ".", 80, 24).unwrap();
+        m.write("w_echo", b"echo hi\r").unwrap();
+        assert!(
+            snapshot_has_line(&m, "w_echo", "hi"),
+            "{:?}",
+            m.snapshot("w_echo").unwrap().lines
+        );
+        m.close("w_echo");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pty_resize_ok() {
+        let m = PtyManager::default();
+        m.open("w_resize".into(), ".", 80, 24).unwrap();
+        m.resize("w_resize", 100, 30).unwrap();
+        let snap = m.snapshot("w_resize").unwrap();
+        assert_eq!((snap.cols, snap.rows), (100, 30));
+        m.close("w_resize");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pty_kill_ends_session() {
+        let m = PtyManager::default();
+        m.open("w_kill".into(), ".", 80, 24).unwrap();
+        m.write("w_kill", b"echo ready\r").unwrap();
+        assert!(snapshot_has_line(&m, "w_kill", "ready"));
+        let session = m.sessions.lock().get("w_kill").cloned().unwrap();
+        let pid = session.child.lock().process_id().unwrap();
+        m.close("w_kill");
+        assert!(m.statuses().is_empty());
+        assert!(
+            session.closing.load(Ordering::SeqCst),
+            "close marks the session as closing"
+        );
+        // The shell is really gone, not just forgotten.
+        let mut gone = false;
+        for _ in 0..200 {
+            if session.child.lock().try_wait().ok().flatten().is_some() {
+                gone = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        assert!(gone, "shell {pid} outlived close()");
     }
 
     #[cfg(unix)]

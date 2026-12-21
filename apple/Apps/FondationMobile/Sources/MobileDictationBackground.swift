@@ -24,7 +24,25 @@ enum MSDictationLaunch {
         // A fresh process has no take recording: one left `recording` on disk was cut by a kill.
         MSDictationLive.shared.journal.sealInterrupted()
         endOrphanActivities()
+        #if DEBUG
+        demoActivity()
+        #endif
     }
+
+    #if DEBUG
+    /// Simulator proof of the Live Activity with no microphone: `FONDATION_DICTATION_DEMO=recording|paused`
+    /// shows a dictation Live Activity this process does not drive (the next launch ends it as an orphan).
+    private static func demoActivity() {
+        let d = UserDefaults.standard
+        guard let status = d.string(forKey: "FONDATION_DICTATION_DEMO") ?? ProcessInfo.processInfo.environment["FONDATION_DICTATION_DEMO"] else { return }
+        let start = Date().addingTimeInterval(-83)
+        let state = FondationDictationAttributes.ContentState(status: status, startedAt: start, level: 0.6,
+                                                             message: status == "paused" ? "Paused by a call or another app" : nil,
+                                                             pausedAt: status == "paused" ? Date() : nil)
+        _ = try? Activity.request(attributes: FondationDictationAttributes(label: "Bug bash on Settings"),
+                                  content: ActivityContent(state: state, staleDate: nil))
+    }
+    #endif
 
     private static func handle(_ action: FondationDictationAction) {
         let d = MobileDictation.shared

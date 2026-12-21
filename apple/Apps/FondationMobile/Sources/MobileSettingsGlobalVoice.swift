@@ -64,6 +64,8 @@ final class MSGlobalVoice {
         let prior = pending[key] ?? ""
         pending[key] = prior.isEmpty ? text : prior + " " + text
         if let id = MobileDictation.shared.deliveredTakeId { pendingTakes[key, default: []].append(id) }
+        // "Make issues" gets the same words with [mm:ss] markers; the draft never shows them (#19).
+        MSDictationLive.shared.offerIssues(marked: MobileDictation.shared.session.lastMarkedText ?? text, key: key, label: label)
         live[key] = nil
         revision += 1
     }

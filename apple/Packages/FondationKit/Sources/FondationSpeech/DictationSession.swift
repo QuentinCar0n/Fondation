@@ -95,6 +95,8 @@ public final class DictationSession {
     /// Prise de la dernière dictée gardée dans le journal avec son texte (état `transcribed`) : l'app la
     /// retire une fois le texte inséré dans le brouillon (issue #18). Nil sans journal ou sans texte.
     public private(set) var lastTranscribedId: UUID?
+    /// Final text of the last take with `[mm:ss]` markers every 30 s, for "Make issues" only (#19).
+    public private(set) var lastMarkedText: String?
     /// Segments envoyés au moteur et pas encore revenus (« Transcribing… n segments »).
     public var pendingSegments: Int { max(0, chunkEnds.count - confirmed.count) }
 
@@ -136,6 +138,7 @@ public final class DictationSession {
     @ObservationIgnored private var preview: [TimedWord] = []
     @ObservationIgnored private var confirmed: [Int: String] = [:]
     @ObservationIgnored private var chunkEnds: [Int: Double] = [:]
+    @ObservationIgnored private var chunkStarts: [Int: Double] = [:]
     @ObservationIgnored private var queue: Task<Void, Never>?
     @ObservationIgnored private var onText: ((String, Bool) -> Void)?
     @ObservationIgnored private var generation = 0
@@ -161,8 +164,8 @@ public final class DictationSession {
         let gen = generation
         self.settings = settings
         self.onText = onText
-        error = nil; notice = nil; text = ""; preview = []; confirmed = [:]; chunkEnds = [:]; heard = false; missedChunks = 0
-        lastTranscribedId = nil
+        error = nil; notice = nil; text = ""; preview = []; confirmed = [:]; chunkEnds = [:]; chunkStarts = [:]; heard = false; missedChunks = 0
+        lastTranscribedId = nil; lastMarkedText = nil
         isPaused = false; pausedSince = nil; pausedTotal = 0; pendingInterruption = nil; micConfirmed = false; micWarning = nil
         recordingStartedAt = nil; recordingId = nil
         chunker = AudioChunker()
@@ -354,6 +357,7 @@ public final class DictationSession {
     /// Transcrit les segments un par un, dans l'ordre (le texte précédent sert de contexte).
     private func enqueue(_ chunk: AudioChunk, gen: Int) {
         chunkEnds[chunk.index] = chunk.end
+        chunkStarts[chunk.index] = chunk.start
         let previous = queue
         let settings = self.settings
         queue = Task { [weak self] in
@@ -463,6 +467,7 @@ public final class DictationSession {
                                           vocabulary: vocabulary, removeFillers: settings.removeFillers)
         }
         if let at = stopRequestedAt { lastLatencyMs = Int(Date().timeIntervalSince(at) * 1000) }
+        lastMarkedText = final.isEmpty ? nil : markedText(serverPieces: engine != .apple && !timedOut && !fromPreview, vocabulary: vocabulary)
         text = final
         live = nil
         queue = nil
@@ -500,6 +505,19 @@ public final class DictationSession {
         releaseAudio()
         onText?(final, true)
         onText = nil
+    }
+
+    /// The take's text with `[mm:ss]` markers: segments of the chosen engine with their start, or the live
+    /// words grouped by 30 s window.
+    private func markedText(serverPieces: Bool, vocabulary: [String]) -> String {
+        if serverPieces {
+            let pieces = confirmed.keys.sorted().map { TimedWord(text: confirmed[$0] ?? "", start: chunkStarts[$0] ?? 0, end: chunkEnds[$0] ?? 0) }
+            return DictationTimestamps.annotate(pieces)
+        }
+        let language = detectedLanguage ?? settings.language, removeFillers = settings.removeFillers
+        return DictationTimestamps.annotate(DictationTimestamps.windows(preview) {
+            TranscriptText.finish($0, language: language, vocabulary: vocabulary, removeFillers: removeFillers)
+        })
     }
 
     /// The text is final (or the take is gone): the audio session goes back to other apps and features.

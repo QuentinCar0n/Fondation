@@ -783,11 +783,8 @@ final class MobileDictation {
         }
     }
 
-    func stop() {
-        // Stopped from the Live Activity while another app is in front: stay alive until the text is final (#19).
-        if session.isRecording { MSDictationLive.shared.holdWhileFinishing() }
-        session.stop()
-    }
+    /// Stopped from the Live Activity while another app is in front: alive until the text is final (#19).
+    func stop() { if session.isRecording { MSDictationLive.shared.holdWhileFinishing() }; session.stop() }
 
     /// Pause / reprise (bouton Pause de la Live Activity, bannière de pause).
     func pause() { session.pause() }

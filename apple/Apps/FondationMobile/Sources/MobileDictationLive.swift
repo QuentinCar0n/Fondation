@@ -55,8 +55,32 @@ final class MSDictationLive {
         }
     }
 
+    /// "Make issues" for the last take of a thread (#19): its text with `[mm:ss]` markers.
+    struct IssuesOffer: Equatable { let threadId: String; let label: String; let marked: String }
+    private(set) var issuesOffer: IssuesOffer?
+
     /// Juste avant une prise : la Live Activity précédente (« Transcribed ») laisse la place.
-    func willStart() { lastWarning = nil }
+    func willStart() { lastWarning = nil; issuesOffer = nil }
+
+    /// A take ended in a thread's draft: offer to turn it into issues. A new-chat draft has no thread yet.
+    func offerIssues(marked: String, key: String, label: String?) {
+        guard !key.hasPrefix("draft:"), !marked.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        issuesOffer = IssuesOffer(threadId: key, label: label ?? "this thread", marked: marked)
+    }
+
+    /// Sends the take, with its markers, to the current thread as a normal message. The agent shows issue
+    /// drafts first (owner decision); the draft text itself is left as it is.
+    func makeIssues() {
+        guard let o = issuesOffer, let store else { return }
+        issuesOffer = nil
+        let thread = ((store.shell?.activeThreads ?? []) + store.settledThreads).first { $0.id == o.threadId }
+        MobileThreadOutbox.shared.enqueue(threadId: o.threadId, text: DictationTimestamps.makeIssuesPrompt(o.marked),
+                                          provider: thread?.providerInstanceId, model: nil, runtimeMode: "auto")
+        lastMessage = store.isConnected ? "Sent to \(o.label): issue drafts come first" : "Will send to \(o.label) when connected"
+        Task { await MobileThreadOutbox.shared.flush(store: store) }
+    }
+
+    func dismissIssues() { issuesOffer = nil }
 
     /// Stop was asked (button, Live Activity, auto end): the process stays alive until the text is final.
     func holdWhileFinishing() { finishHold.begin() }
@@ -238,6 +262,15 @@ struct MSDictationLiveBanners: ViewModifier {
                     if !live.saved.isEmpty && dictation.session.phase == .idle {
                         banner(icon: "waveform.badge.exclamationmark", text: savedTitle, tint: .accentColor) {
                             Button("Review") { showSaved = true }.font(.scaled(13, weight: .semibold))
+                        }
+                    }
+                    if dictation.session.phase == .idle, let offer = live.issuesOffer {
+                        banner(icon: "ladybug", text: "Turn this dictation into issues for \(offer.label)", tint: .accentColor) {
+                            HStack(spacing: 10) {
+                                Button("Make issues") { live.makeIssues() }.font(.scaled(13, weight: .semibold))
+                                Button { live.dismissIssues() } label: { Image(systemName: "xmark") }
+                                    .accessibilityLabel("Dismiss")
+                            }
                         }
                     }
                     if let m = live.lastMessage {

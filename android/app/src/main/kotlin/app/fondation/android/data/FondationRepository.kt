@@ -1,15 +1,17 @@
 package app.fondation.android.data
 
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,11 +41,28 @@ class FondationRepository(
     private val _shell = MutableStateFlow<ShellView?>(null)
     val shell: StateFlow<ShellView?> = _shell.asStateFlow()
 
-    private val _approvals = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 64)
-    val approvals: SharedFlow<Pair<String, String>> = _approvals.asSharedFlow()
+    // Buffered until the one collector (the activity) reads them, so a notice posted before the
+    // UI is up (a failed start at launch) is still shown, once.
+    private val _approvals = Channel<Pair<String, String>>(64)
+    /** (thread id, request id) of each approval the core reports. One collector. */
+    val approvals: Flow<Pair<String, String>> = _approvals.receiveAsFlow()
 
-    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 64)
-    val notices: SharedFlow<String> = _notices.asSharedFlow()
+    private val _notices = Channel<String>(64)
+    /** Messages for the user (core notices, failed reads, failed start). One collector. */
+    val notices: Flow<String> = _notices.receiveAsFlow()
+
+    private val noticeLock = Any()
+    private var lastNotice: String? = null
+    private var lastNoticeAtMs = 0L
+
+    private val _attached = MutableStateFlow<String?>(null)
+    /**
+     * The machine the client is attached to in this process: `lan:<endpoint>` or
+     * `connect:<machine id>`, null before the first attach (and after a sign-out from Connect).
+     */
+    val attached: StateFlow<String?> = _attached.asStateFlow()
+
+    @Volatile private var startJob: Job? = null
 
     private val timelines = ConcurrentHashMap<String, MutableStateFlow<List<TimelineItemView>>>()
 
@@ -62,13 +81,16 @@ class FondationRepository(
     private val observer = object : ClientObserver {
         override fun onEvent(event: ClientEvent) {
             when (event) {
-                is ClientEvent.ConnectionStateChanged -> _connection.value = event.state
+                is ClientEvent.ConnectionStateChanged -> {
+                    _connection.value = event.state
+                    if (event.state in FORGET_PUSH_STATES) scope.launch(Dispatchers.IO) { forgetPushRegistration() }
+                }
                 ClientEvent.ShellChanged -> shellTrigger.trySend(Unit)
                 is ClientEvent.TimelineDelta -> {
                     timelineTriggers[event.threadId]?.trySend(Unit)
                 }
-                is ClientEvent.ApprovalRequested -> _approvals.tryEmit(event.threadId to event.requestId)
-                is ClientEvent.NoticePosted -> _notices.tryEmit(event.message)
+                is ClientEvent.ApprovalRequested -> _approvals.trySend(event.threadId to event.requestId)
+                is ClientEvent.NoticePosted -> notice(event.message)
             }
         }
     }
@@ -107,7 +129,17 @@ class FondationRepository(
     private fun reportReadFailure(what: String, e: Throwable) {
         e.rethrowIfCancelled()
         log("re-read of $what failed: ${e.javaClass.simpleName}")
-        _notices.tryEmit("Could not refresh $what")
+        notice("Could not refresh $what")
+    }
+
+    /** Posts [message] unless the same one was posted in the last [NOTICE_DEDUPE_MS]. */
+    private fun notice(message: String, nowMs: Long = System.currentTimeMillis()) {
+        synchronized(noticeLock) {
+            if (message == lastNotice && nowMs - lastNoticeAtMs < NOTICE_DEDUPE_MS) return
+            lastNotice = message
+            lastNoticeAtMs = nowMs
+        }
+        _notices.trySend(message)
     }
 
     /** One flow per thread, filled on first use and refreshed on every delta of that thread. */
@@ -126,6 +158,15 @@ class FondationRepository(
         return flow.asStateFlow()
     }
 
+    /**
+     * Opens [threadId] in the core, then reads its timeline: the core announces no delta for
+     * the first page of a thread it just opened, so without this read an idle thread stays empty.
+     */
+    suspend fun openThread(threadId: String): Result<Unit> = call { openThread(threadId) }.onSuccess {
+        timeline(threadId)
+        timelineTriggers[threadId]?.trySend(Unit)
+    }
+
     /** Runs [block] on the client off the main thread; core errors become [UiException]. */
     suspend fun <T> call(block: suspend CoreClient.() -> T): Result<T> = try {
         Result.success(withContext(Dispatchers.IO) { client().block() })
@@ -134,32 +175,131 @@ class FondationRepository(
         Result.failure(UiException(e.toUiError(), e))
     }
 
-    /** Starts the core (reconnect loop) when an endpoint is already registered. Never throws. */
+    /**
+     * At launch: attaches again to the machine chosen earlier (the Connect machine when one is
+     * stored, else the paired endpoint), then starts the reconnect loop. The core keeps no
+     * transport across a restart, so `start()` alone would stay offline. Never throws; a second
+     * call while one runs does nothing.
+     */
     fun ensureStarted() {
-        scope.launch(Dispatchers.IO) {
+        if (startJob?.isActive == true) return
+        startJob = scope.launch(Dispatchers.IO) {
             try {
-                if (secureStore.get(CURRENT_ENDPOINT_KEY) != null) client().start()
+                val connect = secureStore.get(CONNECT_MACHINE_KEY)
+                val endpoint = secureStore.get(CURRENT_ENDPOINT_KEY)
+                when {
+                    connect != null -> attachConnect(connect)
+                    endpoint != null -> attachLan(endpoint)
+                }
             } catch (e: Throwable) {
                 e.rethrowIfCancelled()
                 log("core start failed: ${e.javaClass.simpleName}: ${e.message}")
-                _notices.tryEmit("Could not start the connection")
+                notice("Could not start the connection")
             }
         }
     }
 
+    private suspend fun attachLan(endpoint: String) {
+        val c = client()
+        try {
+            c.attach(endpoint, null)
+        } catch (e: Throwable) {
+            // Only the first shell load failed: the transport stays installed and start() retries.
+            e.rethrowIfCancelled()
+            log("attach failed, the stream retries: ${e.javaClass.simpleName}")
+        }
+        _attached.value = LAN_PREFIX + endpoint
+        c.start()
+    }
+
+    /** Retries while the network or the service is the problem; stops on anything else. */
+    private suspend fun attachConnect(machineId: String) {
+        val c = client()
+        var waitMs = CONNECT_RETRY_FIRST_MS
+        while (true) {
+            if (secureStore.get(CONNECT_MACHINE_KEY) != machineId) return // signed out meanwhile
+            val failure = try {
+                c.attachViaConnect(machineId)
+                null
+            } catch (e: Throwable) {
+                e.rethrowIfCancelled()
+                e.toUiError()
+            }
+            if (failure == null) break
+            log("connect attach failed: $failure")
+            val retry = failure == UiError.Network || (failure is UiError.Server && failure.code >= 500)
+            if (!retry) {
+                notice(
+                    if (failure == UiError.Unauthorized) "Sign in again to reach your computer."
+                    else "Could not reach your computer through Fondation Connect.",
+                )
+                return
+            }
+            delay(waitMs)
+            waitMs = (waitMs * 2).coerceAtMost(CONNECT_RETRY_MAX_MS)
+        }
+        _attached.value = CONNECT_PREFIX + machineId
+        c.start()
+    }
+
+    /** After a successful local pairing: the paired endpoint is the machine from now on. */
+    suspend fun rememberPairedMachine() = withContext(Dispatchers.IO) {
+        secureStore.remove(CONNECT_MACHINE_KEY)
+        _attached.value = secureStore.get(CURRENT_ENDPOINT_KEY)?.let { LAN_PREFIX + it }
+    }
+
+    /** After a successful Connect attach: kept so the next launch attaches to it again. */
+    suspend fun rememberConnectMachine(machineId: String) = withContext(Dispatchers.IO) {
+        secureStore.set(CONNECT_MACHINE_KEY, machineId)
+        _attached.value = CONNECT_PREFIX + machineId
+    }
+
+    /** After a sign-out: the Connect machine and the push registration go with the account. */
+    suspend fun forgetAccount() = withContext(Dispatchers.IO) {
+        secureStore.remove(CONNECT_MACHINE_KEY)
+        if (_attached.value?.startsWith(CONNECT_PREFIX) == true) _attached.value = null
+        forgetPushRegistration()
+    }
+
+    /** The service clears the push token on logout: register it again on the next session. */
+    private fun forgetPushRegistration() {
+        secureStore.remove(PUSH_REGISTERED_KEY)
+    }
+
+    /** The Connect machine (account host id) the client is attached to, or null. */
+    fun attachedConnectMachine(): String? = _attached.value?.takeIf { it.startsWith(CONNECT_PREFIX) }?.removePrefix(CONNECT_PREFIX)
+
     /** Whether a Fondation Connect session is stored. Reads the secure store: call off the main thread. */
     fun isSignedIn(): Boolean = secureStore.get(ACCOUNT_SESSION_KEY) != null
 
-    /** Whether a machine is already registered. Reads the secure store: call off the main thread. */
-    fun hasEndpoint(): Boolean = secureStore.get(CURRENT_ENDPOINT_KEY) != null
+    /** [isSignedIn] on [Dispatchers.IO], safe to call from the main thread. */
+    suspend fun isSignedInAsync(): Boolean = withContext(Dispatchers.IO) { isSignedIn() }
 
-    /** [hasEndpoint] on [Dispatchers.IO], safe to call from the main thread. */
-    suspend fun hasRegisteredEndpoint(): Boolean = withContext(Dispatchers.IO) { hasEndpoint() }
+    /**
+     * Whether a machine is already chosen: a paired endpoint or a Fondation Connect machine.
+     * Reads the secure store: call off the main thread.
+     */
+    fun hasMachine(): Boolean =
+        secureStore.get(CONNECT_MACHINE_KEY) != null || secureStore.get(CURRENT_ENDPOINT_KEY) != null
 
-    /** Identifier of the machine we are attached to (current endpoint), or null. Off the main thread. */
-    suspend fun currentMachine(): String? = withContext(Dispatchers.IO) { secureStore.get(CURRENT_ENDPOINT_KEY) }
+    /** [hasMachine] on [Dispatchers.IO], safe to call from the main thread. */
+    suspend fun hasRegisteredMachine(): Boolean = withContext(Dispatchers.IO) { hasMachine() }
 
-    /** The last "token|machine" pair registered for push, persisted across restarts. */
+    /** The machine the client is attached to in this process (see [attached]), or null. */
+    fun currentMachine(): String? = _attached.value
+
+    /** Stable id of this install, created on first use: the key of its registration on machines. */
+    suspend fun installId(): String = withContext(Dispatchers.IO) {
+        secureStore.get(INSTALL_ID_KEY) ?: UUID.randomUUID().toString().also { secureStore.set(INSTALL_ID_KEY, it) }
+    }
+
+    /** This device's id in the Fondation account, or null when not signed in. */
+    suspend fun accountDeviceId(): String? = call { accountDeviceId() }.getOrNull()
+
+    /** Writes a client KV entry of the attached machine's daemon. */
+    suspend fun putKv(key: String, valueJson: String): Result<Unit> = call { putKv(key, valueJson) }
+
+    /** The last "token|account device" pair registered for push, persisted across restarts. */
     suspend fun lastPushRegistration(): String? = withContext(Dispatchers.IO) { secureStore.get(PUSH_REGISTERED_KEY) }
 
     suspend fun savePushRegistration(value: String) = withContext(Dispatchers.IO) { secureStore.set(PUSH_REGISTERED_KEY, value) }
@@ -170,6 +310,20 @@ class FondationRepository(
     private companion object {
         const val PUSH_REGISTERED_KEY = "push_registered"
         const val ACCOUNT_SESSION_KEY = "account_session"
+        // Written by the core when pairing.
         const val CURRENT_ENDPOINT_KEY = "current_endpoint"
+        // App-owned: the core does not persist the Connect machine.
+        const val CONNECT_MACHINE_KEY = "app_connect_machine"
+        const val INSTALL_ID_KEY = "app_install_id"
+        const val LAN_PREFIX = "lan:"
+        const val CONNECT_PREFIX = "connect:"
+        const val NOTICE_DEDUPE_MS = 10_000L
+        const val CONNECT_RETRY_FIRST_MS = 2_000L
+        const val CONNECT_RETRY_MAX_MS = 60_000L
+        val FORGET_PUSH_STATES = setOf(
+            ConnectionState.REVOKED,
+            ConnectionState.SIGN_IN_REQUIRED,
+            ConnectionState.ACCOUNT_ROOT_CHANGED,
+        )
     }
 }

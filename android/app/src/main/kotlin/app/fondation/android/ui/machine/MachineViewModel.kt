@@ -52,6 +52,7 @@ class MachineViewModel(private val repo: FondationRepository) : ViewModel() {
         viewModelScope.launch {
             repo.call { accountSignOut() }
                 .onSuccess {
+                    repo.forgetAccount()
                     accountTick.value++
                     _navigate.send(Routes.PAIRING)
                 }

@@ -37,4 +37,8 @@ class UniffiCoreClient(private val client: FondationClient) : CoreClient {
     override suspend fun accountSignOut() = client.accountSignOut()
     override suspend fun registerPushToken(platform: PushPlatform, token: String, sandbox: Boolean) =
         client.registerPushToken(platform, token, sandbox)
+    override fun accountDeviceId() = client.accountDeviceId()
+    override fun accountDevicePending() = client.accountDevicePending()
+    override fun accountApprovalCode() = client.accountApprovalCode()
+    override suspend fun putKv(key: String, valueJson: String) = client.putKv(key, valueJson)
 }

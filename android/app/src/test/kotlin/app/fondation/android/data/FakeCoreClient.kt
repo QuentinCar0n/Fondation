@@ -31,19 +31,32 @@ class FakeCoreClient : CoreClient {
     }
 
     override fun connectionState(): ConnectionState { guard("connectionState"); return state }
-    override suspend fun attach(baseUrl: String, apiToken: String?) { guard("attach") }
+    /** Like the core: `start()` without a prior attach goes offline and does nothing. */
+    val attaches = CopyOnWriteArrayList<String>()
+    @Volatile var attached = false
+    @Volatile var attachFailure: Throwable? = null
+    override suspend fun attach(baseUrl: String, apiToken: String?) {
+        guard("attach"); attaches.add(baseUrl); attached = true
+        attachFailure?.let { throw it }
+    }
     override suspend fun refreshShell() { guard("refreshShell"); refreshes.incrementAndGet() }
     override fun shell(): ShellView? { guard("shell"); shellReads.incrementAndGet(); return shellImpl?.invoke() ?: shellValue }
-    override fun start() { guard("start"); starts.incrementAndGet() }
+    /** Starts made while attached: what actually brings the connection up. */
+    val liveStarts = AtomicInteger()
+    override fun start() { guard("start"); starts.incrementAndGet(); if (attached) liveStarts.incrementAndGet() }
     override fun stop() { guard("stop") }
     @Volatile var pairImpl: suspend (String) -> PairOutcome = { PairOutcome.Paired("c") }
     @Volatile var resumeImpl: suspend (String) -> PairOutcome = { PairOutcome.Paired("c") }
     val pairLinks = CopyOnWriteArrayList<String>()
     val resumeCalls = AtomicInteger()
-    override suspend fun pair(link: String): PairOutcome { pairLinks.add(link); return pairImpl(link) }
+    override suspend fun pair(link: String): PairOutcome { pairLinks.add(link); return pairImpl(link).also { if (it is PairOutcome.Paired) attached = true } }
     override suspend fun resumePairing(requestId: String): PairOutcome { resumeCalls.incrementAndGet(); return resumeImpl(requestId) }
     val openedThreads = CopyOnWriteArrayList<String>()
-    override suspend fun openThread(threadId: String) { guard("openThread"); openedThreads.add(threadId) }
+    @Volatile var openFailure: Throwable? = null
+    override suspend fun openThread(threadId: String) {
+        guard("openThread"); openedThreads.add(threadId)
+        openFailure?.let { throw it }
+    }
     /** When set, createThread and sendMessage wait on it (to edit a draft while a send is in flight). */
     @Volatile var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     data class SendCall(val threadId: String, val text: String, val options: SendOptions)
@@ -84,12 +97,27 @@ class FakeCoreClient : CoreClient {
     override suspend fun accountSignInWithCode(serviceUrl: String, email: String, code: String, deviceName: String?) {
         accountCalls.add("signin:$serviceUrl:$email:$code:$deviceName")
     }
-    override suspend fun accountMachines(): List<MachineView> { accountCalls.add("machines"); return machines }
+    @Volatile var machinesImpl: (suspend () -> List<MachineView>)? = null
+    override suspend fun accountMachines(): List<MachineView> { accountCalls.add("machines"); return machinesImpl?.invoke() ?: machines }
     @Volatile var attachImpl: suspend (String) -> Unit = {}
-    override suspend fun attachViaConnect(machineId: String) { accountCalls.add("attach:$machineId"); attachImpl(machineId) }
+    override suspend fun attachViaConnect(machineId: String) { accountCalls.add("attach:$machineId"); attachImpl(machineId); attached = true }
     override suspend fun accountSignOut() { accountCalls.add("signout") }
     val pushCalls = CopyOnWriteArrayList<Triple<PushPlatform, String, Boolean>>()
+    @Volatile var pushFailure: Throwable? = null
     override suspend fun registerPushToken(platform: PushPlatform, token: String, sandbox: Boolean) {
         pushCalls.add(Triple(platform, token, sandbox))
+        pushFailure?.let { throw it }
+    }
+    @Volatile var deviceId: String? = "dev_android"
+    @Volatile var pending = false
+    @Volatile var approvalCode: String? = null
+    override fun accountDeviceId(): String? = deviceId
+    override fun accountDevicePending(): Boolean = pending
+    override fun accountApprovalCode(): String? = approvalCode
+    val kvWrites = CopyOnWriteArrayList<Pair<String, String>>()
+    @Volatile var kvFailure: Throwable? = null
+    override suspend fun putKv(key: String, valueJson: String) {
+        guard("putKv"); kvWrites.add(key to valueJson)
+        kvFailure?.let { throw it }
     }
 }

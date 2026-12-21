@@ -31,4 +31,8 @@ interface CoreClient {
     suspend fun attachViaConnect(machineId: String)
     suspend fun accountSignOut()
     suspend fun registerPushToken(platform: PushPlatform, token: String, sandbox: Boolean)
+    fun accountDeviceId(): String?
+    fun accountDevicePending(): Boolean
+    fun accountApprovalCode(): String?
+    suspend fun putKv(key: String, valueJson: String)
 }

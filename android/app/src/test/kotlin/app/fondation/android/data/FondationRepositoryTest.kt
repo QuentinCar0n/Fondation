@@ -151,6 +151,7 @@ class FondationRepositoryTest {
         repo.ensureStarted()
         eventually { while (fake.starts.get() == 0) kotlinx.coroutines.delay(10) }
         assertEquals(1, fake.starts.get())
+        assertEquals(1, fake.liveStarts.get())
     }
 
     @Test fun ensureStartedSurvivesStartFailure() {
@@ -201,9 +202,9 @@ class FondationRepositoryTest {
         assertEquals(1, factoryCalls.get())
     }
 
-    @Test fun hasRegisteredEndpointReadsStoreOffMainThread() {
-        assertEquals(false, eventually { repo.hasRegisteredEndpoint() })
+    @Test fun hasRegisteredMachineReadsStoreOffMainThread() {
+        assertEquals(false, eventually { repo.hasRegisteredMachine() })
         store.set("current_endpoint", "http://x")
-        assertEquals(true, eventually { repo.hasRegisteredEndpoint() })
+        assertEquals(true, eventually { repo.hasRegisteredMachine() })
     }
 }

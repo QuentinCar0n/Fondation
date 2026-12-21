@@ -747,6 +747,22 @@ impl FondationClient {
         self.account.session().map(|s| s.device_id)
     }
 
+    /// True when this device is signed in but not approved yet: `account_machines` answers
+    /// `Server { code: 403 }` until an approved device of the account approves it. Reads the
+    /// secure store only; the next account call refreshes the stored status.
+    pub fn account_device_pending(&self) -> bool {
+        self.account.session().is_some_and(|s| !s.approved())
+    }
+
+    /// The code to compare on the approving device while this device is pending, if the
+    /// service gave one. Reads the secure store only.
+    pub fn account_approval_code(&self) -> Option<String> {
+        self.account
+            .session()
+            .filter(|s| !s.approved())
+            .and_then(|s| s.approval_code)
+    }
+
     /// The machines of the signed-in account.
     pub async fn account_machines(&self) -> Result<Vec<MachineView>, ClientError> {
         let auth = Arc::clone(&self.account);

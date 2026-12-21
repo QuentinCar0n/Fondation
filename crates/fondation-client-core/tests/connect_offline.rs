@@ -229,8 +229,12 @@ async fn a_dropped_link_is_replaced_and_the_client_keeps_working() {
     sign_in(&r).await;
     r.client.attach_via_connect(r.fake.host_id()).await.unwrap();
     r.client.refresh_shell().await.unwrap();
-    r.fake.kill_links();
-    until("second link", 10, || r.fake.links() >= 2).await;
+    // `notify_waiters` is lost when the link task is not waiting yet: kill again until it works.
+    until("second link", 10, || {
+        r.fake.kill_links();
+        r.fake.links() >= 2
+    })
+    .await;
     // The daemon here does not keep mux sessions: the new link starts a fresh one.
     assert!(r.fake.hellos()[1].get("resume").is_some());
     let mut ok = false;

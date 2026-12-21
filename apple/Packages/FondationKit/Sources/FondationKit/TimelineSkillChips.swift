@@ -47,7 +47,8 @@ struct SkillMentionMessageText: View {
     let lineLimit: Int?
     let color: Color
     let onViewInstructions: (String) -> Void
-    @Environment(\.appFonts) private var appFonts
+    /// Same size as the replies (ReadingMetrics).
+    private let messageSize = TimelineMessageSize()
 
     private var ranges: [(Range<String.Index>, String)] {
         SkillMentionText.ranges(in: text, skills: Set(skills.map(\.name)))
@@ -57,7 +58,7 @@ struct SkillMentionMessageText: View {
         let r = ranges
         if r.isEmpty {
             Text(text)
-                .font(appFonts.text(14))
+                .font(messageSize.font())
                 .foregroundStyle(color)
                 .lineLimit(lineLimit)
                 .textSelection(.enabled)
@@ -68,7 +69,7 @@ struct SkillMentionMessageText: View {
                         ForEach(Array(line.enumerated()), id: \.offset) { _, token in
                             switch token {
                             case .word(let w):
-                                Text(w).font(appFonts.text(14)).foregroundStyle(color)
+                                Text(w).font(messageSize.font()).foregroundStyle(color)
                             case .skill(let name):
                                 SkillMentionChip(skill: skills.first { $0.name == name }, name: name,
                                                  onViewInstructions: onViewInstructions)
@@ -78,7 +79,7 @@ struct SkillMentionMessageText: View {
                 }
             }
             // Repli (Show full message) : même hauteur que lineLimit lignes de texte, le reste est masqué.
-            .frame(maxHeight: lineLimit.map { CGFloat($0) * 19 }, alignment: .top)
+            .frame(maxHeight: lineLimit.map { CGFloat($0) * (messageSize.points * 1.36).rounded() }, alignment: .top)
             .clipped()
             .accessibilityElement(children: .contain)
         }

@@ -1343,7 +1343,7 @@ struct ComposerSuggestedPrompt: ViewModifier {
                 if let s {
                     HStack(spacing: 8) {
                         Text(s)
-                            .font(.system(size: 14))
+                            .font(.system(size: ReadingMetrics.macMessage))
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .lineLimit(1)
                         Button { text = s } label: {

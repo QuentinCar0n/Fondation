@@ -224,7 +224,7 @@ struct MacTimelineCollection: NSViewRepresentable {
         private var observers: [NSObjectProtocol] = []
 
         static let estimate: CGFloat = 160
-        let spacing: CGFloat = 18
+        let spacing: CGFloat = ReadingMetrics.timelineGap
         let top: CGFloat = 16
         /// Live row views at most (mounted near the viewport, plus those kept from a recent measure or another
         /// thread). Past it, the farthest are recycled.

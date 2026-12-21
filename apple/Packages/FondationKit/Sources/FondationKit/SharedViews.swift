@@ -1041,26 +1041,16 @@ struct TimelineAssistantMessageRow: View {
     }
     @Environment(\.timelineMobileActions) private var mobile
     @Environment(\.timelineLatestAssistantId) private var latestId
-    #if os(iOS)
-    /// [chat-ui] iPhone : corps de réponse en 16 pt qui suit Dynamic Type (14 pt fixe était petit sur téléphone).
-    @ScaledMetric(relativeTo: .body) private var mobileFontSize: CGFloat = 16
-    @Environment(\.timelineReplyScale) private var replyScale
-    #endif
+    /// Reply text size (ReadingMetrics): Dynamic Type and Text size on iPhone, Text size on the Mac.
+    private let messageSize = TimelineMessageSize()
 
     /// [chat-ui] Barre d'actions visible : partout sur Mac, seulement sous la dernière réponse sur iPhone.
     private var showsActions: Bool { !mobile || latestId == nil || latestId == item.id }
 
-    @Environment(\.appFonts) private var appFonts
-    private var fontSize: CGFloat {
-        #if os(iOS)
-        return mobile ? (mobileFontSize * replyScale).rounded() : 14
-        #else
-        return (14 * appFonts.textScale).rounded() // Mac Settings > Appearance > Text size
-        #endif
-    }
+    private var fontSize: CGFloat { messageSize.points }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: mobile ? 10 : 6) {
+        VStack(alignment: .leading, spacing: mobile ? ReadingMetrics.replyActionsGap.mobile : ReadingMetrics.replyActionsGap.mac) {
             MarkdownView(shownText, fontSize: fontSize, onOpenFile: callbacks.onOpenFile)
             if streaming {
                 if !mobile { ProgressView().controlSize(.mini) }

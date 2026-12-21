@@ -1582,13 +1582,13 @@ struct FondationMacRootView: View {
                         if renamingThreadId == thread.id {
                             TextField("Thread title", text: $renameText)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 13, weight: .medium))
+                                .font(.system(size: ReadingMetrics.macListTitle, weight: .medium))
                                 .focused($renameFocused)
                                 .onSubmit { commitRename(thread) }
                                 .onExitCommand { renamingThreadId = nil }
                         } else {
                             Text(sb.regenerating.contains(thread.id) ? "Regenerating…" : thread.title)
-                                .font(.system(size: 13, weight: snoozes.isUnread(thread.id) || selected ? .semibold : .medium))
+                                .font(.system(size: ReadingMetrics.macListTitle, weight: snoozes.isUnread(thread.id) || selected ? .semibold : .medium))
                                 .foregroundStyle(selected ? FStyle.textStrong(scheme) : FStyle.text(scheme))
                                 .lineLimit(wrap ? 2 : 1)
                                 .threadTitleFade(thread.title)
@@ -2827,7 +2827,7 @@ struct FondationMacRootView: View {
 
             TextField(cx.visibleSuggestion(store: store, text: promptText) == nil ? PendingQuestion.placeholder(store, fallback: ThreadStatusLine.composerPlaceholder(store.selectedThread) ?? (UIMode.isAdvanced ? "Ask anything. @ files, $ skills, / commands" : "Ask anything. @ files, / commands")) : "", text: promptBinding, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(appFonts.prompt(14))
+                .font(appFonts.prompt(ReadingMetrics.macMessage))
                 .lineSpacing(5.75)
                 .foregroundStyle(FStyle.fg(scheme))
                 .lineLimit(1...8)

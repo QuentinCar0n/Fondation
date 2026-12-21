@@ -303,7 +303,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
         }
 
         static let estimate: CGFloat = 120
-        let spacing: CGFloat = 18
+        let spacing: CGFloat = ReadingMetrics.timelineGap
         let top: CGFloat = 24
         let bottom: CGFloat = 12
         /// Fenêtre de vues : au plus `maxHosts` vues de ligne vivantes (montées autour de l'écran, plus celles

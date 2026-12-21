@@ -831,22 +831,18 @@ async fn sign_out_deletes_the_cached_shells_of_the_accounts_machines() {
     assert!(r.client.shell().is_some());
     let dir = r._dirs[1].path().to_path_buf();
     let store = r.store.clone();
-    let fake_host = r.fake.host_id();
-    let client = r.client.clone();
+    // Dropping the only client flushes its cache writes to the file.
     drop(r.client);
-    drop(r.events);
     // Without a sign-out, the next start shows the machine's cached shell.
-    let first = new_client_on(&dir, store.clone());
-    assert!(first.shell().is_some(), "cached shell of the machine");
-    // Signing out closes the tunnel, empties what is shown and deletes the rows.
+    let client = new_client_on(&dir, store.clone());
+    assert!(client.shell().is_some(), "cached shell of the machine");
+    // Signing out empties what is shown and deletes the rows.
     client.account_sign_out().await.unwrap();
     assert!(client.shell().is_none());
     assert!(client.timeline("thr_1".into()).is_empty());
-    drop(first);
     drop(client);
-    let second = new_client_on(&dir, store);
-    assert!(second.shell().is_none(), "the account's cache is gone");
-    let _ = fake_host;
+    let after = new_client_on(&dir, store);
+    assert!(after.shell().is_none(), "the account's cache is gone");
 }
 
 #[tokio::test(flavor = "multi_thread")]

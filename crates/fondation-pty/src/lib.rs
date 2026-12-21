@@ -277,6 +277,10 @@ struct PtySession {
     /// Set (under the `child` lock) once teardown starts. From then on only the teardown
     /// reaps the child, so the shell's pid stays reserved until its group has been signalled.
     closing: AtomicBool,
+    /// Job Object holding the shell and everything it starts, detached processes included.
+    /// Dropping it (with the session) kills whatever is still in it.
+    #[cfg(windows)]
+    tree: fondation_platform::process::ProcessTree,
 }
 
 const PHASE_STARTING: u8 = 0;
@@ -447,10 +451,10 @@ fn reap(
     let _ = session.child.lock().wait();
 }
 
-/// Windows: kills the shell by pid (`fondation_platform::process::signal_pid`), falls back to the
-/// child handle, then reaps it on a thread. Dropping the last `Arc` closes the pseudoconsole,
-/// which ends whatever is still attached to it.
-#[cfg(not(unix))]
+/// Windows: kills the shell's process tree (its Job Object, so detached grandchildren too), falls
+/// back to the shell's pid and then the child handle, then reaps the shell on a thread. Dropping
+/// the last `Arc` closes the pseudoconsole and the job.
+#[cfg(windows)]
 fn terminate(session: Arc<PtySession>) {
     let pid = {
         let mut child = session.child.lock();
@@ -462,7 +466,10 @@ fn terminate(session: Arc<PtySession>) {
             _ => None,
         }
     };
-    if let Some(pid) = pid
+    // Even when the shell has exited, processes it started may still be in the job.
+    let tree_killed = session.tree.kill().is_ok();
+    if !tree_killed
+        && let Some(pid) = pid
         && fondation_platform::process::signal_pid(pid, false).is_err()
     {
         let _ = session.child.lock().kill();
@@ -575,11 +582,29 @@ impl PtyManager {
         }
         cmd.env("TERM", "xterm-256color");
 
-        let child = pair
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut child = pair
             .slave
             .spawn_command(cmd)
             .map_err(|e| PtyError::Spawn(e.to_string()))?;
         drop(pair.slave);
+        // Put the shell in a Job Object right away, so whatever it starts (detached processes
+        // included) can be killed with it.
+        #[cfg(windows)]
+        let tree = {
+            let adopted = child
+                .process_id()
+                .ok_or_else(|| std::io::Error::other("shell has no pid"))
+                .and_then(fondation_platform::process::ProcessTree::adopt);
+            match adopted {
+                Ok(tree) => tree,
+                Err(e) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(PtyError::Spawn(format!("process tree: {e}")));
+                }
+            }
+        };
 
         let mut reader = pair
             .master
@@ -599,6 +624,8 @@ impl PtyManager {
             child: Mutex::new(child),
             phase: phase.clone(),
             closing: AtomicBool::new(false),
+            #[cfg(windows)]
+            tree,
         });
         #[cfg(windows)]
         let session_writer = session.writer.clone();
@@ -620,6 +647,9 @@ impl PtyManager {
                     Ok(n) => n,
                     // EIO is how a PTY reports that the shell closed its side: not a failure.
                     Err(e) if e.raw_os_error() == Some(5) => break,
+                    // ERROR_BROKEN_PIPE: the pseudoconsole was closed, the Windows equivalent.
+                    #[cfg(windows)]
+                    Err(e) if e.raw_os_error() == Some(109) => break,
                     Err(_) => {
                         phase.store(PHASE_ERROR, Ordering::Relaxed);
                         break;
@@ -959,6 +989,70 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
         assert!(gone, "shell {pid} outlived close()");
+    }
+
+    /// True while `pid` names a process that has not exited.
+    #[cfg(windows)]
+    fn pid_running(pid: u32) -> bool {
+        use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        // SAFETY: the handle is checked for null and closed before returning.
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return false;
+            }
+            let mut code = 0u32;
+            let ok = GetExitCodeProcess(h, &mut code);
+            CloseHandle(h);
+            ok != 0 && code == STILL_ACTIVE as u32
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pty_close_kills_detached_grandchild() {
+        let m = PtyManager::default();
+        m.open("w_detached".into(), ".", 120, 24).unwrap();
+        m.write("w_detached", b"echo ready\r").unwrap();
+        assert!(snapshot_has_line(&m, "w_detached", "ready"));
+        m.write(
+            "w_detached",
+            b"Start-Process -PassThru -WindowStyle Hidden ping -ArgumentList '-n','120','127.0.0.1' | % { 'GC=' + $_.Id }\r",
+        )
+        .unwrap();
+        let mut grandchild = None;
+        for _ in 0..400 {
+            grandchild = m
+                .snapshot("w_detached")
+                .unwrap()
+                .lines
+                .iter()
+                .find_map(|l| l.trim().strip_prefix("GC=")?.parse::<u32>().ok());
+            if grandchild.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let grandchild = grandchild.unwrap_or_else(|| {
+            panic!(
+                "no grandchild pid: {:?}",
+                m.snapshot("w_detached").unwrap().lines
+            )
+        });
+        assert!(pid_running(grandchild));
+        m.close("w_detached");
+        let mut gone = false;
+        for _ in 0..200 {
+            if !pid_running(grandchild) {
+                gone = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        assert!(gone, "detached grandchild {grandchild} outlived close()");
     }
 
     #[cfg(unix)]

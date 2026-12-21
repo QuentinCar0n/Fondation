@@ -1980,14 +1980,21 @@ enum PendingQuestion {
         let value = typed.isEmpty ? (m.optionAnswer(q) ?? "") : typed
         guard !value.isEmpty, !m.responding else { return true }
         text = ""
-        answer(store, requestId: rid, value: value)
+        answer(store, requestId: rid, threadId: q.threadId, value: value)
         return true
     }
 
-    static func answer(_ store: FondationStoreViewModel, requestId: String, value: String) {
+    /// Sends the answer to the question's own thread (the chat shown may change during the 200 ms
+    /// option delay). A refused or lost answer leaves the question open and usable again: the
+    /// action banner says why, the options and the close button come back for a retry.
+    static func answer(_ store: FondationStoreViewModel, requestId: String, threadId: String?, value: String) {
         let m = PendingQuestionModel.shared
+        guard !m.responding else { return }
         m.responding = true
-        Task { await store.respondUserInput(requestId: requestId, answer: value) }
+        Task {
+            let ok = await store.respondUserInput(threadId: threadId, requestId: requestId, answer: value)
+            if !ok, m.requestId == requestId { m.responding = false }
+        }
     }
 
     /// Questionnaire affiché en entier : Return envoie quand tout est répondu, sinon passe à la
@@ -2077,7 +2084,7 @@ struct ComposerPendingQuestionPanel: View {
                     model.responding = true
                     Task { if let e = await store.dismissUserInput(threadId: item.threadId, requestId: rid) { model.error = e; model.responding = false } }
                 } else {
-                    PendingQuestion.answer(store, requestId: rid, value: "")
+                    PendingQuestion.answer(store, requestId: rid, threadId: item.threadId, value: "")
                 }
             } label: {
                 Image(systemName: "xmark")
@@ -2215,7 +2222,7 @@ struct ComposerPendingQuestionPanel: View {
         model.selected = opt
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             guard model.requestId == rid, model.selected == opt, !model.responding else { return }
-            PendingQuestion.answer(store, requestId: rid, value: opt)
+            PendingQuestion.answer(store, requestId: rid, threadId: item.threadId, value: opt)
         }
     }
 

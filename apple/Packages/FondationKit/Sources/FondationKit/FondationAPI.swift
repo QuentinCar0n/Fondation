@@ -1402,8 +1402,11 @@ public final class FondationStoreViewModel {
         return (200..<300).contains(status)
     }
 
-    public func respondUserInput(threadId: String? = nil, requestId: String, answer: String) async {
-        guard let tid = threadId ?? selectedThreadId else { return }
+    /// True when the daemon took the answer. On a refusal or a lost connection the files attached
+    /// to the answer go back to the question's draft, so a retry sends them again.
+    @discardableResult
+    public func respondUserInput(threadId: String? = nil, requestId: String, answer: String) async -> Bool {
+        guard let tid = threadId ?? selectedThreadId else { return false }
         // [wave19] Les fichiers joints à la réponse (vides pour « Dismiss »).
         let files = QuestionAnswerAttachments.shared.take(requestId)
         var cmd: [String: Any] = [
@@ -1417,8 +1420,10 @@ public final class FondationStoreViewModel {
                 ["hash_blake3": $0.hashBlake3, "filename": $0.filename, "mime": $0.mime, "size_bytes": $0.sizeBytes] as [String: Any]
             }
         }
-        await postDispatch(failure: answer.isEmpty ? "Couldn't dismiss the question" : "Couldn't send your answer", cmd, requestId: requestId)
+        let ok = await postDispatch(failure: answer.isEmpty ? "Couldn't dismiss the question" : "Couldn't send your answer", cmd, requestId: requestId)
+        if !ok, !files.isEmpty { QuestionAnswerAttachments.shared.append(requestId, files) }
         await loadThread(tid, includeDiff: false, select: false)
+        return ok
     }
 
     /// Transmet la valeur du secret au daemon (gardée en RAM côté daemon, jamais dans le journal).

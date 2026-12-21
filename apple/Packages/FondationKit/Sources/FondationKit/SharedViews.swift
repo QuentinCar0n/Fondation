@@ -1165,10 +1165,14 @@ struct ProposedPlanCard: View {
     @Environment(\.planSaveToWorkspace) private var saveToWorkspace
     @State private var expanded = false
     @State private var savingToWorkspace = false
+    /// The decision sent from this card, until the daemon's copy of the plan carries it: a double
+    /// click or Approve then Revise sends one decision only (the daemon refuses a second, QU2).
+    @State private var sentDecision: Bool?
 
     private static let collapsedHeight: CGFloat = 240
     private var markdown: String { item.kind.markdown ?? "" }
-    private var title: String { item.kind.title ?? "Plan proposé" }
+    private var title: String { item.kind.title ?? "Proposed plan" }
+    private var decision: Bool? { item.kind.approved ?? sentDecision }
     private var isLong: Bool {
         markdown.count > 900 || markdown.components(separatedBy: "\n").count > 14
     }
@@ -1191,8 +1195,8 @@ struct ProposedPlanCard: View {
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))
                 Spacer()
-                if let app = item.kind.approved {
-                    Text(app ? "Approuvé" : "Refusé")
+                if let app = decision {
+                    Text(app ? "Approved" : "Revision asked")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(app ? FondationPalette.doneGreen : FondationPalette.diffRed)
                 }
@@ -1253,16 +1257,22 @@ struct ProposedPlanCard: View {
                 .buttonStyle(.plain)
             }
 
-            if item.kind.approved == nil {
+            if decision == nil {
                 HStack(spacing: 8) {
-                    Button("Approuver et exécuter") {
+                    Button("Approve and run") {
+                        guard sentDecision == nil else { return }
+                        sentDecision = true
                         callbacks.onApprovePlan(item.id, true, nil)
                     }
                     .fProminentButton(fill: 0xD97757, glass: false) // FondationPalette.terracotta
-                    Button("Réviser") {
-                        callbacks.onApprovePlan(item.id, false, "Ajuster le plan")
+                    .accessibilityIdentifier("fd.plan.approve")
+                    Button("Revise") {
+                        guard sentDecision == nil else { return }
+                        sentDecision = false
+                        callbacks.onApprovePlan(item.id, false, "Adjust the plan")
                     }
                     .buttonStyle(.bordered)
+                    .accessibilityIdentifier("fd.plan.revise")
                 }
             }
         }

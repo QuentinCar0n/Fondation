@@ -42,11 +42,21 @@ class FakeCoreClient : CoreClient {
     val resumeCalls = AtomicInteger()
     override suspend fun pair(link: String): PairOutcome { pairLinks.add(link); return pairImpl(link) }
     override suspend fun resumePairing(requestId: String): PairOutcome { resumeCalls.incrementAndGet(); return resumeImpl(requestId) }
-    override suspend fun openThread(threadId: String) { guard("openThread") }
+    val openedThreads = CopyOnWriteArrayList<String>()
+    override suspend fun openThread(threadId: String) { guard("openThread"); openedThreads.add(threadId) }
+    /** When set, createThread and sendMessage wait on it (to edit a draft while a send is in flight). */
+    @Volatile var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    data class SendCall(val threadId: String, val text: String, val options: SendOptions)
+    val sendCalls = CopyOnWriteArrayList<SendCall>()
+    val approvalCalls = CopyOnWriteArrayList<Triple<String, String, Boolean>>()
+    val questionCalls = CopyOnWriteArrayList<Triple<String, String, String>>()
+    val interrupts = CopyOnWriteArrayList<String>()
     override fun timeline(threadId: String): List<TimelineItemView> {
         guard("timeline"); timelineReads.add(threadId); return timelines[threadId].orEmpty()
     }
     override suspend fun sendMessage(threadId: String, text: String, options: SendOptions): SendReceipt {
+        sendCalls.add(SendCall(threadId, text, options))
+        gate?.await()
         sendFailure?.let { throw it }
         return SendReceipt("run", "key")
     }
@@ -54,12 +64,13 @@ class FakeCoreClient : CoreClient {
         projectId: String, providerInstanceId: String, text: String, threadId: String?, options: SendOptions,
     ): CreatedThread {
         createCalls.add(CreateCall(projectId, providerInstanceId, text, threadId, options))
+        gate?.await()
         createFailure?.let { throw it }
         return CreatedThread("t", "r", options.idempotencyKey ?: "k")
     }
-    override suspend fun answerApproval(threadId: String, requestId: String, approve: Boolean) {}
-    override suspend fun answerQuestion(threadId: String, requestId: String, text: String) {}
-    override suspend fun interrupt(threadId: String) {}
+    override suspend fun answerApproval(threadId: String, requestId: String, approve: Boolean) { approvalCalls.add(Triple(threadId, requestId, approve)) }
+    override suspend fun answerQuestion(threadId: String, requestId: String, text: String) { questionCalls.add(Triple(threadId, requestId, text)) }
+    override suspend fun interrupt(threadId: String) { interrupts.add(threadId) }
     /** Account calls, recorded as "name:args". */
     val accountCalls = CopyOnWriteArrayList<String>()
     @Volatile var machines: List<MachineView> = emptyList()

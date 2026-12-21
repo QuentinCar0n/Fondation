@@ -11,6 +11,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.fondation.android.ui.chats.ChatsViewModel
 import app.fondation.android.ui.home.HomeViewModel
 import app.fondation.android.ui.pairing.PairingViewModel
+import app.fondation.android.ui.thread.ThreadViewModel
+import androidx.lifecycle.createSavedStateHandle
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -36,6 +38,10 @@ class AppGraph(context: Context) {
 
     fun chatsViewModelFactory(): ViewModelProvider.Factory = viewModelFactory {
         initializer { ChatsViewModel(repository) }
+    }
+
+    fun threadViewModelFactory(): ViewModelProvider.Factory = viewModelFactory {
+        initializer { ThreadViewModel(repository, createSavedStateHandle()) }
     }
 
     val repository: FondationRepository = FondationRepository(

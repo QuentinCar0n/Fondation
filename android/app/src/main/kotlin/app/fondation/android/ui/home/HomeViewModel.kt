@@ -6,12 +6,12 @@ import app.fondation.android.data.FondationRepository
 import app.fondation.android.data.UiError
 import app.fondation.android.data.uiError
 import java.util.UUID
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -46,8 +46,9 @@ class HomeViewModel(private val repo: FondationRepository) : ViewModel() {
     // Kept while the draft is unchanged, so a retry or a double tap is one message on the daemon.
     private var idempotencyKey: String? = null
 
-    private val _openThread = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val openThread: SharedFlow<String> = _openThread.asSharedFlow()
+    // Buffered channel: an id emitted while nothing collects (screen stopped) is delivered later.
+    private val _openThread = Channel<String>(Channel.BUFFERED)
+    val openThread: Flow<String> = _openThread.receiveAsFlow()
 
     val connection: StateFlow<ConnectionState> = repo.connection
 
@@ -65,13 +66,15 @@ class HomeViewModel(private val repo: FondationRepository) : ViewModel() {
     }
 
     fun onProject(id: String) {
+        if (id != homeState(repo.shell.value?.projects.orEmpty(), local.value).selectedProjectId) idempotencyKey = null
         local.value = local.value.copy(selected = id, error = null)
     }
 
     fun send() {
         // Read the sources, not [state]: it may not have caught up with an edit made just before.
         val s = homeState(repo.shell.value?.projects.orEmpty(), local.value)
-        val text = s.draft.trim()
+        val sentDraft = s.draft
+        val text = sentDraft.trim()
         val project = s.selectedProjectId
         if (text.isEmpty() || project == null || s.sending) return
         val key = idempotencyKey ?: UUID.randomUUID().toString().also { idempotencyKey = it }
@@ -85,8 +88,10 @@ class HomeViewModel(private val repo: FondationRepository) : ViewModel() {
             val opened = created ?: partial?.threadId
             if (opened != null) {
                 idempotencyKey = null
-                local.value = local.value.copy(draft = "", sending = false, error = null)
-                _openThread.emit(opened)
+                // Keep text typed while the request was in flight.
+                val draft = local.value.draft.takeIf { it != sentDraft }.orEmpty()
+                local.value = local.value.copy(draft = draft, sending = false, error = null)
+                _openThread.send(opened)
             } else {
                 local.value = local.value.copy(sending = false, error = result.exceptionOrNull()?.uiError)
             }

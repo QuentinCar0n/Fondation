@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -144,5 +145,48 @@ class HomeViewModelTest {
         advanceUntilIdle()
         assertEquals(0, fake.createCalls.size)
         assertTrue(!vm.state.value.sending)
+    }
+
+    @Test fun changingProjectRenewsIdempotencyKey() = runTest(dispatcher) {
+        ready()
+        collectIds()
+        fake.createFailure = ClientException.Network("down")
+        vm.onDraft("hello")
+        vm.send()
+        settle { vm.state.value.error != null && !vm.state.value.sending }
+        vm.onProject("p2")
+        vm.send()
+        settle { fake.createCalls.size == 2 && !vm.state.value.sending }
+        val keys = fake.createCalls.map { it.options.idempotencyKey }
+        assertNotEquals(keys[0], keys[1])
+        assertEquals("p2", fake.createCalls[1].projectId)
+    }
+
+    @Test fun openThreadIsNotLostWithoutCollector() = runTest(dispatcher) {
+        ready()
+        vm.onDraft("hello")
+        vm.send()
+        settle { fake.createCalls.isNotEmpty() }
+        // Let the send finish with nobody collecting openThread.
+        Thread.sleep(200)
+        advanceUntilIdle()
+        val id = kotlinx.coroutines.runBlocking(Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(5_000) { vm.openThread.first() }
+        }
+        assertEquals("t", id)
+    }
+
+    @Test fun draftEditedDuringSendIsKept() = runTest(dispatcher) {
+        ready()
+        collectIds()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fake.gate = gate
+        vm.onDraft("hello")
+        vm.send()
+        settle { fake.createCalls.isNotEmpty() }
+        vm.onDraft("hello and more")
+        gate.complete(Unit)
+        settle { !vm.state.value.sending }
+        assertEquals("hello and more", vm.state.value.draft)
     }
 }

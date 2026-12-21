@@ -6,12 +6,22 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $repo
 
 function Invoke-Checked([scriptblock]$Block) {
+    # Windows PowerShell 5.1 turns native stderr into errors: the exit code is the only signal.
+    $ErrorActionPreference = 'Continue'
+    $global:LASTEXITCODE = 0
     & $Block
     if ($LASTEXITCODE -ne 0) { throw "command failed with exit code ${LASTEXITCODE}: $Block" }
 }
 
-if (-not (Get-Command uniffi-bindgen-cs -ErrorAction SilentlyContinue)) {
-    Invoke-Checked { cargo install uniffi-bindgen-cs --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag 'v0.9.2+v0.28.3' --locked }
+$bindgenOk = $false
+if (Get-Command uniffi-bindgen-cs -ErrorAction SilentlyContinue) {
+    $ErrorActionPreference = 'Continue'
+    $ver = (& uniffi-bindgen-cs --version 2>&1 | Out-String)
+    $ErrorActionPreference = 'Stop'
+    $bindgenOk = $ver -match '0\.9\.2'
+}
+if (-not $bindgenOk) {
+    Invoke-Checked { cargo install uniffi-bindgen-cs --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag 'v0.9.2+v0.28.3' --locked --force }
 }
 
 Invoke-Checked { cargo build -p fondation-client-core }

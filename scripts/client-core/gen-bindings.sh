@@ -3,7 +3,8 @@
 #   gen-bindings.sh <kotlin|csharp> <out-dir>
 # Env: PROFILE=debug|release (default debug) selects the cdylib the bindings are read from.
 # Kotlin uses this crate's own uniffi-bindgen (uniffi =0.28.3). C# needs uniffi-bindgen-cs:
-#   cargo install uniffi-bindgen-cs --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag v0.9.2+v0.28.3
+#   cargo install uniffi-bindgen-cs --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag 'v0.9.2+v0.28.3' --locked
+# Needs python3 (reads the cargo target directory).
 set -euo pipefail
 
 if [ $# -ne 2 ]; then

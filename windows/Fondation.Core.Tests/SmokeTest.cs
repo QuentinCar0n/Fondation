@@ -38,7 +38,7 @@ public class SmokeTest
         }
         finally
         {
-            try { dir.Delete(true); } catch (IOException) { }
+            try { dir.Delete(true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
 
@@ -53,9 +53,10 @@ public class SmokeTest
 
         // start() without a transport goes Connecting, then back Offline; delivery is
         // asynchronous, so poll with a deadline.
+        var before = observer.Events.Count;
         client.Start();
         var clock = Stopwatch.StartNew();
-        bool Seen() => observer.Events.Any(e =>
+        bool Seen() => observer.Events.Skip(before).Any(e =>
             e is ClientEvent.ConnectionStateChanged c
             && (c.state == ConnectionState.Offline || c.state == ConnectionState.Connecting));
         while (!Seen() && clock.Elapsed < TimeSpan.FromSeconds(5)) await Task.Delay(25);

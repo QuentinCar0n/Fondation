@@ -275,9 +275,9 @@ jobs:
       - uses: gradle/actions/wrapper-validation@v4
       - name: Build native libraries (arm64-v8a, x86_64) and Kotlin bindings
         run: scripts/client-core/build-android.sh
-      - name: App unit tests and debug APK
+      - name: App unit tests, debug APK and test APK
         working-directory: android
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
 
   client-core-windows:
     name: Client core (Windows smoke)

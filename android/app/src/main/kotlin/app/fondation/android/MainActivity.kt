@@ -23,7 +23,7 @@ import app.fondation.android.ui.routeFor
 import app.fondation.android.ui.startRoute
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.fondation.android.ui.chats.ChatsScreen
 import app.fondation.android.ui.chats.ChatsViewModel
@@ -51,18 +51,20 @@ class MainActivity : ComponentActivity() {
 private fun FondationNavHost() {
     val navController = rememberNavController()
     val repo = (LocalContext.current.applicationContext as FondationApp).graph.repository
-    val startDestination = remember { startRoute(repo.hasEndpoint()) }
+    // Resolved off the main thread (secure store read); blank frame until then.
+    val startDestination by produceState<String?>(null) { value = startRoute(repo.hasRegisteredEndpoint()) }
+    val start = startDestination ?: return
     val connection by repo.connection.collectAsStateWithLifecycle()
 
     // Final states (revoked, sign-in required, ...) send the user back to pairing.
-    LaunchedEffect(connection) {
+    LaunchedEffect(connection, start) {
         val route = routeFor(connection) ?: return@LaunchedEffect
         if (navController.currentDestination?.route != route) {
             navController.navigate(route) { popUpTo(navController.graph.id) { inclusive = true } }
         }
     }
 
-    NavHost(navController = navController, startDestination = startDestination) {
+    NavHost(navController = navController, startDestination = start) {
         composable(Routes.HOME) {
             val graph = (LocalContext.current.applicationContext as FondationApp).graph
             val vm: HomeViewModel = viewModel(factory = graph.homeViewModelFactory())
@@ -90,7 +92,7 @@ private fun FondationNavHost() {
             val graph = (LocalContext.current.applicationContext as FondationApp).graph
             val vm: PairingViewModel = viewModel(factory = graph.pairingViewModelFactory())
             PairingScreen(vm, notice = pairingMessage(connection), onDone = {
-                navController.navigate(Routes.HOME) { popUpTo(Routes.HOME) { inclusive = true } }
+                navController.navigate(Routes.HOME) { popUpTo(navController.graph.id) { inclusive = true } }
             })
         }
         composable(Routes.MACHINE) {

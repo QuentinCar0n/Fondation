@@ -200,4 +200,10 @@ class FondationRepositoryTest {
         }
         assertEquals(1, factoryCalls.get())
     }
+
+    @Test fun hasRegisteredEndpointReadsStoreOffMainThread() {
+        assertEquals(false, eventually { repo.hasRegisteredEndpoint() })
+        store.set("current_endpoint", "http://x")
+        assertEquals(true, eventually { repo.hasRegisteredEndpoint() })
+    }
 }

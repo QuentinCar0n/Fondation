@@ -133,6 +133,13 @@ fn write_private(path: &Path, contents: &str) {
             path.display()
         ))
     });
+    // The file is still empty: restrict it before the key goes in.
+    #[cfg(windows)]
+    if let Err(e) = fondation_platform::secret_file::restrict(path) {
+        drop(f);
+        let _ = std::fs::remove_file(path);
+        fail(e.to_string());
+    }
     f.write_all(contents.as_bytes())
         .unwrap_or_else(|e| fail(e.to_string()));
 }

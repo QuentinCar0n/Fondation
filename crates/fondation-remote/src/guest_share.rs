@@ -225,6 +225,9 @@ impl GuestShares {
         if let Some(dir) = self.path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
+        #[cfg(windows)]
+        let _ = fondation_platform::secret_file::write_private(&self.path, &bytes);
+        #[cfg(unix)]
         if fondation_auth::write_atomic(&self.path, &bytes).is_ok() {
             #[cfg(unix)]
             {

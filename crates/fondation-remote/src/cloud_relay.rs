@@ -154,6 +154,15 @@ pub struct LinkStats {
     pub last_reconnect_ms: Option<u64>,
 }
 
+#[cfg(windows)]
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    fondation_platform::secret_file::write_private(path, bytes)
+}
+
+#[cfg(unix)]
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     fondation_auth::write_atomic(path, bytes).map_err(|e| std::io::Error::other(e.to_string()))?;
     #[cfg(unix)]

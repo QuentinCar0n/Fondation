@@ -6,9 +6,9 @@
 //! Every check on an account entry uses `symlink_metadata`: a link is never followed into the
 //! main folder, and the main folder is only written to create a missing shared item.
 
+use fondation_platform::fs_link::{link_or_copy, remove_link};
 use std::fs;
 use std::io;
-use std::os::unix::fs::symlink;
 use std::path::Path;
 
 use fondation_protocol::SharedItem;
@@ -130,13 +130,15 @@ pub fn link_item(
         let target = main.join(entry.name());
         let at = account.join(entry.name());
         match fs::symlink_metadata(&at) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => symlink(&target, &at)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                link_or_copy(&target, &at).map(|_| ())?
+            }
             Err(e) => return Err(e),
             Ok(meta) if meta.file_type().is_symlink() => {
                 let ok = fs::read_link(&at).is_ok_and(|l| l == target) && fs::metadata(&at).is_ok();
                 if !ok {
-                    fs::remove_file(&at)?;
-                    symlink(&target, &at)?;
+                    remove_link(&at)?;
+                    link_or_copy(&target, &at).map(|_| ())?;
                     problems.push(Problem {
                         item,
                         path: entry.name().into(),
@@ -158,7 +160,7 @@ pub fn link_item(
 fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     let meta = fs::symlink_metadata(from)?;
     if meta.file_type().is_symlink() {
-        symlink(fs::read_link(from)?, to)
+        link_or_copy(&fs::read_link(from)?, to).map(|_| ())
     } else if meta.is_dir() {
         fs::create_dir(to)?;
         for e in fs::read_dir(from)? {
@@ -192,7 +194,7 @@ pub fn unshare_item(account: &Path, provider: &str, item: SharedItem) -> io::Res
                 Entry::File { empty, .. } => fs::write(&tmp, empty)?,
             }
         }
-        fs::remove_file(&at)?;
+        remove_link(&at)?;
         fs::rename(&tmp, &at)?;
     }
     Ok(())
@@ -204,7 +206,7 @@ fn remove_entry(p: &Path) -> io::Result<()> {
     if meta.is_dir() && !meta.file_type().is_symlink() {
         fs::remove_dir_all(p)
     } else {
-        fs::remove_file(p)
+        remove_link(p)
     }
 }
 
@@ -372,10 +374,11 @@ mod tests {
         assert_eq!(backups.len(), 1);
     }
 
+    #[cfg(unix)]
     #[test]
     fn health_check_repairs_broken_links_and_keeps_real_files() {
         let (_t, main, acct) = tmp();
-        symlink(main.join("gone"), acct.join("projects")).unwrap();
+        std::os::unix::fs::symlink(main.join("gone"), acct.join("projects")).unwrap();
         fs::create_dir_all(acct.join("skills")).unwrap();
         fs::write(acct.join("skills/mine.md"), "x").unwrap();
         let problems = health_check(

@@ -130,6 +130,17 @@ fn secrets_dir() -> PathBuf {
     std::env::temp_dir().join("fondation-secrets")
 }
 
+#[cfg(windows)]
+fn write_private(dir: &std::path::Path, name: &str, value: &str) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let _ = fondation_platform::secret_file::restrict(dir);
+    let path = dir.join(name);
+    fondation_platform::secret_file::write_private(&path, value.as_bytes())
+        .map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+#[cfg(unix)]
 fn write_private(dir: &std::path::Path, name: &str, value: &str) -> Result<PathBuf, String> {
     use std::io::Write;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;

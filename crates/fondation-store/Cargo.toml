@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+fondation-platform = { path = "../fondation-platform" }
 fondation-protocol = { path = "../fondation-protocol" }
 fondation-orchestrator = { path = "../fondation-orchestrator" }
 rusqlite.workspace = true

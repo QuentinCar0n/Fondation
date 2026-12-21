@@ -485,6 +485,13 @@ pub fn ensure_token(data_dir: &Path) -> std::io::Result<String> {
     }
     match opts.open(&path) {
         Ok(mut f) => {
+            // The file is still empty: restrict it before the token goes in.
+            #[cfg(windows)]
+            if let Err(e) = fondation_platform::secret_file::restrict(&path) {
+                drop(f);
+                let _ = std::fs::remove_file(&path);
+                return Err(e);
+            }
             f.write_all(token.as_bytes())?;
             f.sync_all()?;
             Ok(token)
@@ -540,6 +547,10 @@ fn read_token(path: &Path) -> std::io::Result<Option<String>> {
 }
 
 fn tighten(_path: &Path) {
+    #[cfg(windows)]
+    if !fondation_platform::secret_file::is_private(_path).unwrap_or(true) {
+        let _ = fondation_platform::secret_file::restrict(_path);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -1261,5 +1272,12 @@ mod tests {
             let mode = std::fs::metadata(&p).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+    }
+
+    #[test]
+    fn api_token_is_private() {
+        let dir = tempfile::tempdir().unwrap();
+        ensure_token(dir.path()).unwrap();
+        assert!(fondation_platform::secret_file::is_private(&token_path(dir.path())).unwrap());
     }
 }

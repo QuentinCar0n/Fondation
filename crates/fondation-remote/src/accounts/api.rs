@@ -426,9 +426,14 @@ async fn api_create(
     let made = (|| -> Result<(), String> {
         std::fs::create_dir_all(paths.accounts_root()).map_err(|e| e.to_string())?;
         std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
-            .map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+                .map_err(|e| e.to_string())?;
+        }
+        #[cfg(windows)]
+        fondation_platform::secret_file::restrict(&dir).map_err(|e| e.to_string())?;
         for item in &shared {
             sharing::link_item(&main, &dir, &provider, *item).map_err(|e| e.to_string())?;
         }

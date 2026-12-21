@@ -88,6 +88,9 @@ pub struct Problem {
     pub path: String,
     /// `real_file_kept`: a real file or folder where a link should be, kept as is.
     /// `relinked`: a broken or wrong link, replaced.
+    /// `copy_refreshed` (Windows): a file copy that differed from main was replaced by main's
+    /// bytes; `path` is where the old copy was moved, `<entry>.unshared-<ms>`.
+    /// `copy_refresh_failed` (Windows): such a copy could not be moved aside, kept as is.
     pub issue: &'static str,
 }
 
@@ -130,30 +133,63 @@ fn link_leads_to(at: &Path, target: &Path) -> bool {
     fondation_platform::fs_identity::same_file(at, target).unwrap_or(false)
 }
 
+/// What `copy_in_sync` found at a regular file.
+#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(unix, allow(dead_code))]
+enum CopyState {
+    /// A copy holding main's bytes: counts as linked.
+    InSync,
+    /// Not a copy that stands for a link.
+    Kept,
+    /// A differing copy, moved aside to this name and replaced by main's bytes.
+    Refreshed(String),
+    /// A differing copy that could not be moved aside, kept as is.
+    RefreshFailed,
+}
+
 /// Windows: a regular file at a file entry stands for a link when it is a copy made because a
-/// file symlink was not allowed. True when it holds the bytes of `target`; with `refresh`, a
-/// copy that differs is replaced by a fresh one and counts too. Unix never has such copies.
+/// file symlink was not allowed. In sync when it holds the bytes of `target`. With `refresh`,
+/// a copy that differs is moved aside to `<entry>.unshared-<ms>` (the provider CLI may have
+/// written to it) and replaced by a fresh one. Unix never has such copies.
 #[cfg(windows)]
-fn copy_in_sync(target: &Path, at: &Path, entry: &Entry, refresh: bool) -> io::Result<bool> {
+fn copy_in_sync(target: &Path, at: &Path, entry: &Entry, refresh: bool) -> io::Result<CopyState> {
     if !matches!(entry, Entry::File { .. }) || !fs::symlink_metadata(at)?.is_file() {
-        return Ok(false);
+        return Ok(CopyState::Kept);
     }
     if same_bytes(at, target) {
-        return Ok(true);
+        return Ok(CopyState::InSync);
     }
     if !refresh {
-        return Ok(false);
+        return Ok(CopyState::Kept);
     }
     let tmp = at.with_file_name(format!(".{}.refreshing", entry.name()));
     let _ = remove_entry(&tmp);
-    link_or_copy(target, &tmp)?;
-    fs::rename(&tmp, at)?;
-    Ok(true)
+    if link_or_copy(target, &tmp).is_err() {
+        let _ = remove_entry(&tmp);
+        return Ok(CopyState::RefreshFailed);
+    }
+    let aside_name = format!("{}.unshared-{}", entry.name(), crate::now_ms());
+    let aside = at.with_file_name(&aside_name);
+    if fs::rename(at, &aside).is_err() {
+        let _ = remove_entry(&tmp);
+        return Ok(CopyState::RefreshFailed);
+    }
+    if fs::rename(&tmp, at).is_err() {
+        let _ = remove_entry(&tmp);
+        let _ = fs::rename(&aside, at);
+        return Ok(CopyState::RefreshFailed);
+    }
+    Ok(CopyState::Refreshed(aside_name))
 }
 
 #[cfg(unix)]
-fn copy_in_sync(_target: &Path, _at: &Path, _entry: &Entry, _refresh: bool) -> io::Result<bool> {
-    Ok(false)
+fn copy_in_sync(
+    _target: &Path,
+    _at: &Path,
+    _entry: &Entry,
+    _refresh: bool,
+) -> io::Result<CopyState> {
+    Ok(CopyState::Kept)
 }
 
 #[cfg(windows)]
@@ -221,13 +257,13 @@ fn link_entries(
                 }
             }
             Ok(_) => {
-                if !copy_in_sync(&target, &at, entry, refresh_copies)? {
-                    problems.push(Problem {
-                        item,
-                        path: entry.name().into(),
-                        issue: "real_file_kept",
-                    })
-                }
+                let (path, issue) = match copy_in_sync(&target, &at, entry, refresh_copies)? {
+                    CopyState::InSync => continue,
+                    CopyState::Kept => (entry.name().into(), "real_file_kept"),
+                    CopyState::Refreshed(aside) => (aside, "copy_refreshed"),
+                    CopyState::RefreshFailed => (entry.name().into(), "copy_refresh_failed"),
+                };
+                problems.push(Problem { item, path, issue })
             }
         }
     }
@@ -331,7 +367,7 @@ pub fn owns_copy(main: &Path, account: &Path, provider: &str, item: SharedItem) 
 
 /// Repairs the links of every shared item; real files found where a link should be are kept
 /// and reported. On Windows a file entry that is a copy (no file symlink right) is refreshed
-/// from the main file when the two differ.
+/// from the main file when the two differ; the old copy is moved aside and reported.
 pub fn health_check(
     main: &Path,
     account: &Path,
@@ -605,14 +641,68 @@ mod tests {
         let (_t, main, acct) = tmp();
         fs::write(main.join("CLAUDE.md"), "a").unwrap();
         fs::copy(main.join("CLAUDE.md"), acct.join("CLAUDE.md")).unwrap();
-        fs::write(main.join("CLAUDE.md"), "b").unwrap();
+        // The provider CLI writes to the account copy, not to main.
+        fs::write(acct.join("CLAUDE.md"), "edited by the CLI").unwrap();
+        let problems = health_check(&main, &acct, "claude", &[SharedItem::Instructions]).unwrap();
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].issue, "copy_refreshed");
+        assert_eq!(problems[0].item, SharedItem::Instructions);
+        assert!(problems[0].path.starts_with("CLAUDE.md.unshared-"));
+        assert_eq!(
+            fs::read_to_string(acct.join(&problems[0].path)).unwrap(),
+            "edited by the CLI"
+        );
+        assert_eq!(fs::read_to_string(acct.join("CLAUDE.md")).unwrap(), "a");
+        assert!(!acct.join(".CLAUDE.md.refreshing").exists());
+        assert_eq!(fs::read_to_string(main.join("CLAUDE.md")).unwrap(), "a");
+        // In sync now: a second check reports nothing.
         assert!(
             health_check(&main, &acct, "claude", &[SharedItem::Instructions])
                 .unwrap()
                 .is_empty()
         );
-        assert_eq!(fs::read_to_string(acct.join("CLAUDE.md")).unwrap(), "b");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn health_check_keeps_a_copy_it_cannot_move_and_checks_the_rest_windows() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (_t, main, acct) = tmp();
+        fs::write(main.join("CLAUDE.md"), "a").unwrap();
+        fs::write(acct.join("CLAUDE.md"), "edited by the CLI").unwrap();
+        // Opened with no sharing: the copy cannot be renamed while this handle lives.
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(acct.join("CLAUDE.md"))
+            .unwrap();
+        let problems = health_check(
+            &main,
+            &acct,
+            "claude",
+            &[SharedItem::Instructions, SharedItem::Memory],
+        )
+        .unwrap();
+        assert_eq!(
+            problems,
+            vec![Problem {
+                item: SharedItem::Instructions,
+                path: "CLAUDE.md".into(),
+                issue: "copy_refresh_failed",
+            }]
+        );
+        // The other item was still linked.
+        assert!(is_link(&acct.join("projects")));
         assert!(!acct.join(".CLAUDE.md.refreshing").exists());
-        assert_eq!(fs::read_to_string(main.join("CLAUDE.md")).unwrap(), "b");
+        drop(lock);
+        assert_eq!(
+            fs::read_to_string(acct.join("CLAUDE.md")).unwrap(),
+            "edited by the CLI"
+        );
+        let moved_aside = fs::read_dir(&acct)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| e.file_name().to_string_lossy().contains(".unshared-"));
+        assert!(!moved_aside);
     }
 }

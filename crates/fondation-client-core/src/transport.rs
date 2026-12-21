@@ -72,8 +72,9 @@ impl HttpTransport {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(8))
             .default_headers(headers)
-            // The bridge is a loopback port: never through a system proxy.
+            // The bridge is a loopback port: never through a system proxy, never redirected.
             .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(net)?;
         Ok(Self {
@@ -96,6 +97,12 @@ impl HttpTransport {
         body: &Value,
     ) -> Result<T, ClientError> {
         self.send(self.http.post(self.url(path)).json(body)).await
+    }
+
+    /// Port and secret of the loopback bridge when this transport goes through a tunnel.
+    pub fn bridge(&self) -> Option<(u16, String)> {
+        let tunnel = self._tunnel.as_ref()?;
+        Some((tunnel.port(), tunnel.secret().to_string()))
     }
 
     pub fn same_base(&self, other: &HttpTransport) -> bool {

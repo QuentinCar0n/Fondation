@@ -24,6 +24,11 @@ pub enum ClientError {
     /// daemon was attached, or 32 other threads were used). Open it again.
     #[error("thread closed while it loaded")]
     ThreadClosed,
+    /// The account service names another root device than the one pinned on this install: the
+    /// service (or something in front of it) may be impersonating the account. Nothing is
+    /// trusted until the user signs in again.
+    #[error("the account root changed")]
+    RootChanged,
     #[error("server error {code}: {message}")]
     Server { code: u16, message: String },
 }

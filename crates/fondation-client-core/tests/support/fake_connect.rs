@@ -68,8 +68,15 @@ struct ClientDevice {
 }
 
 struct Inner {
-    root: SigningKey,
-    root_noise_pub: Vec<u8>,
+    /// The account root (signing key, noise public key): swappable, to play a service that
+    /// changes the root.
+    root: Mutex<(SigningKey, Vec<u8>)>,
+    account_id: Mutex<String>,
+    verify_calls: AtomicUsize,
+    login_attempts: AtomicUsize,
+    refuse_logins: AtomicBool,
+    closes_seen: AtomicUsize,
+    device_names: Mutex<Vec<String>>,
     host_sign: SigningKey,
     host_noise: snow::Keypair,
     daemon_addr: SocketAddr,
@@ -106,8 +113,13 @@ impl FakeConnect {
             .generate_keypair()
             .unwrap();
         let inner = Arc::new(Inner {
-            root,
-            root_noise_pub: root_noise.public,
+            root: Mutex::new((root, root_noise.public)),
+            account_id: Mutex::new("acc_1".into()),
+            verify_calls: AtomicUsize::new(0),
+            login_attempts: AtomicUsize::new(0),
+            refuse_logins: AtomicBool::new(false),
+            closes_seen: AtomicUsize::new(0),
+            device_names: Mutex::new(Vec::new()),
             host_sign,
             host_noise,
             daemon_addr,
@@ -167,6 +179,31 @@ impl FakeConnect {
     pub fn forge_host_noise(&self) {
         self.inner.forge_host_noise.store(true, SeqCst);
     }
+    /// The service starts naming another root (and certifies the host with it).
+    pub fn switch_root(&self) {
+        let k = SigningKey::from_bytes(&rand::random());
+        *self.inner.root.lock() = (k, vec![5u8; 32]);
+    }
+    /// A different account: new id and a new root.
+    pub fn new_account(&self) {
+        self.switch_root();
+        *self.inner.account_id.lock() = "acc_2".into();
+    }
+    pub fn refuse_logins(&self, on: bool) {
+        self.inner.refuse_logins.store(on, SeqCst);
+    }
+    pub fn verify_calls(&self) -> usize {
+        self.inner.verify_calls.load(SeqCst)
+    }
+    pub fn login_attempts(&self) -> usize {
+        self.inner.login_attempts.load(SeqCst)
+    }
+    pub fn device_names(&self) -> Vec<String> {
+        self.inner.device_names.lock().clone()
+    }
+    pub fn closes_seen(&self) -> usize {
+        self.inner.closes_seen.load(SeqCst)
+    }
     pub fn pushes(&self) -> Vec<Value> {
         self.inner.pushes.lock().clone()
     }
@@ -179,12 +216,16 @@ fn session(i: &Inner, status: &str, n: u64) -> Value {
     let c = i.client.lock();
     json!({
         "access_token": format!("access-{n}"), "refresh_token": "refresh", "expires_in": 900,
-        "account_id": "acc_1", "device_id": c.as_ref().map(|c| c.id.clone()).unwrap_or_default(),
+        "account_id": i.account_id.lock().clone(), "device_id": c.as_ref().map(|c| c.id.clone()).unwrap_or_default(),
         "device_status": status,
     })
 }
 
 async fn verify(State(i): State<Arc<Inner>>, Json(b): Json<Value>) -> impl IntoResponse {
+    i.verify_calls.fetch_add(1, SeqCst);
+    i.device_names
+        .lock()
+        .push(b["device"]["name"].as_str().unwrap_or_default().to_string());
     let d = &b["device"];
     let sign = unb64(d["sign_pub"].as_str().unwrap());
     let noise = unb64(d["noise_pub"].as_str().unwrap());
@@ -206,7 +247,12 @@ async fn verify(State(i): State<Arc<Inner>>, Json(b): Json<Value>) -> impl IntoR
             .into_response();
     }
     *i.client.lock() = Some(ClientDevice { id, noise, sign });
-    Json(session(&i, "pending", 1)).into_response()
+    let status = if i.approved.load(SeqCst) {
+        "approved"
+    } else {
+        "pending"
+    };
+    Json(session(&i, status, 1)).into_response()
 }
 
 async fn refresh(State(i): State<Arc<Inner>>, Json(b): Json<Value>) -> impl IntoResponse {
@@ -232,17 +278,18 @@ async fn devices(State(i): State<Arc<Inner>>, h: HeaderMap) -> impl IntoResponse
     if !authed(&h) {
         return (StatusCode::UNAUTHORIZED, Json(json!({}))).into_response();
     }
-    let root_sign = i.root.verifying_key().to_bytes();
+    let (root, root_noise_pub) = i.root.lock().clone();
+    let root_sign = root.verifying_key().to_bytes();
     let root_id = device_id(&root_sign);
     let mut list = vec![entry(
         &root_id,
-        &i.root_noise_pub,
+        &root_noise_pub,
         &root_sign,
         &root_id,
-        &i.root
+        &root
             .sign(&device_cert(
                 &root_id,
-                &i.root_noise_pub,
+                &root_noise_pub,
                 &root_sign,
                 &root_id,
             ))
@@ -251,9 +298,7 @@ async fn devices(State(i): State<Arc<Inner>>, h: HeaderMap) -> impl IntoResponse
     if i.approved.load(SeqCst)
         && let Some(c) = i.client.lock().as_ref()
     {
-        let sig = i
-            .root
-            .sign(&device_cert(&c.id, &c.noise, &c.sign, &root_id));
+        let sig = root.sign(&device_cert(&c.id, &c.noise, &c.sign, &root_id));
         let mut e = entry(&c.id, &c.noise, &c.sign, &root_id, &sig.to_bytes());
         e["is_current"] = json!(true);
         list.push(e);
@@ -272,12 +317,11 @@ async fn hosts(State(i): State<Arc<Inner>>, h: HeaderMap) -> impl IntoResponse {
         )
             .into_response();
     }
-    let root_id = device_id(&i.root.verifying_key().to_bytes());
+    let root = i.root.lock().0.clone();
+    let root_id = device_id(&root.verifying_key().to_bytes());
     let sign = i.host_sign.verifying_key().to_bytes();
     let id = host_id(&sign);
-    let sig = i
-        .root
-        .sign(&host_cert(&id, &i.host_noise.public, &sign, &root_id));
+    let sig = root.sign(&host_cert(&id, &i.host_noise.public, &sign, &root_id));
     let shown_noise = if i.forge_host_noise.load(SeqCst) {
         vec![9u8; 32]
     } else {
@@ -336,7 +380,9 @@ async fn run_link(i: &Arc<Inner>, mut ws: WebSocket, host: &str) {
     let vk = ed25519_dalek::VerifyingKey::from_bytes(&csign.clone().try_into().unwrap()).unwrap();
     let sig =
         ed25519_dalek::Signature::from_slice(&unb64(auth["sig"].as_str().unwrap_or(""))).unwrap();
-    let good = auth["type"] == "auth"
+    i.login_attempts.fetch_add(1, SeqCst);
+    let good = !i.refuse_logins.load(SeqCst)
+        && auth["type"] == "auth"
         && auth["token"]
             .as_str()
             .is_some_and(|t| t.starts_with("access-"))
@@ -459,7 +505,8 @@ async fn run_link(i: &Arc<Inner>, mut ws: WebSocket, host: &str) {
                         });
                     }
                     2 => { if let Some(tx) = streams.get(&sid) { let _ = tx.send(buf[5..].to_vec()); } }
-                    3 => { streams.remove(&sid); }
+                    3 => {
+                        i.closes_seen.fetch_add(1, SeqCst); streams.remove(&sid); }
                     _ => {}
                 }
                 if since_ack >= 32 {

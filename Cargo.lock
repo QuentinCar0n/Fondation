@@ -1362,6 +1362,7 @@ version = "0.2.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "curve25519-dalek",
  "ed25519-dalek",
  "fondation-auth",
  "fondation-protocol",
@@ -1377,6 +1378,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "snow",
+ "socket2",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

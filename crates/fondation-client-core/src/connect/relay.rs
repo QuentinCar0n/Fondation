@@ -16,6 +16,7 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -23,7 +24,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
@@ -52,6 +53,13 @@ const STABLE_AFTER: Duration = Duration::from_secs(10);
 /// Dial failures with a refused login after which the tunnel gives up.
 const MAX_AUTH_FAILURES: u32 = 5;
 const HEAD_LIMIT: usize = 16 * 1024;
+/// A connection that has not sent a full request head after this is closed.
+const HEAD_TIMEOUT: Duration = Duration::from_secs(2);
+/// Connections whose head is being read at once; more are closed on arrival.
+const HEAD_PERMITS: usize = 32;
+/// Bytes from the daemon waiting for one local socket to take them. A local reader that stalls
+/// past this loses its stream (CLOSE is sent), the session and the other streams carry on.
+pub(crate) const MAX_INBOUND_PENDING: usize = 8 << 20;
 
 /// Supplies a valid account access token for each (re)connection.
 pub(crate) trait TokenSource: Send + Sync {
@@ -72,6 +80,16 @@ pub(crate) struct Tunnel {
     addr: SocketAddr,
     secret: String,
     cancel: CancellationToken,
+    reason: watch::Receiver<Option<CloseReason>>,
+}
+
+/// Why a tunnel ended on its own (a dropped `Tunnel` ends silently).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CloseReason {
+    /// The relay (or the account session behind it) refused this device repeatedly.
+    AuthRefused,
+    /// Anything else that ended the tunnel.
+    Closed,
 }
 
 impl Drop for Tunnel {
@@ -85,7 +103,9 @@ impl Tunnel {
     /// approval is reported here), binds the loopback listener and starts serving. Must run on
     /// the runtime that keeps the tunnel alive.
     pub async fn start(params: TunnelParams) -> Result<Tunnel, ClientError> {
+        super::account::require_secure_url(&params.service_url)?;
         let cancel = CancellationToken::new();
+        let (reason_tx, reason) = watch::channel(None);
         let (cmd_tx, cmd_rx) = mpsc::channel(64);
         let (window, _) = watch::channel(true);
         let mut actor = Actor {
@@ -99,14 +119,12 @@ impl Tunnel {
             cancel: cancel.clone(),
             backoff: Backoff::default(),
             host_offline: false,
+            reason: reason_tx,
         };
         let link = actor.establish().await.map_err(|f| f.err)?;
-        let listener =
-            TcpListener::bind("127.0.0.1:0")
-                .await
-                .map_err(|e| ClientError::Network {
-                    detail: format!("tunnel listener: {e}"),
-                })?;
+        let listener = bind_loopback().map_err(|e| ClientError::Network {
+            detail: format!("tunnel listener: {e}"),
+        })?;
         let addr = listener.local_addr().map_err(|e| ClientError::Network {
             detail: format!("tunnel listener: {e}"),
         })?;
@@ -122,6 +140,7 @@ impl Tunnel {
             addr,
             secret,
             cancel,
+            reason,
         })
     }
 
@@ -131,6 +150,11 @@ impl Tunnel {
 
     pub fn secret(&self) -> &str {
         &self.secret
+    }
+
+    /// Becomes `Some` when the tunnel ends on its own.
+    pub fn close_reason(&self) -> watch::Receiver<Option<CloseReason>> {
+        self.reason.clone()
     }
 }
 
@@ -149,18 +173,69 @@ enum Cmd {
     Close(u32),
 }
 
-/// Whether `head` (the start of an HTTP request) carries the bridge secret header.
-pub(crate) fn head_has_secret(head: &[u8], secret: &str) -> bool {
-    let end = head
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .map_or(head.len(), |p| p + 2);
-    let text = String::from_utf8_lossy(&head[..end]);
-    text.split("\r\n").skip(1).any(|line| {
-        line.split_once(':').is_some_and(|(name, value)| {
-            name.trim().eq_ignore_ascii_case(BRIDGE_HEADER) && value.trim() == secret
-        })
-    })
+/// Loopback listener on a free port. On Windows the port is taken exclusively, so no other
+/// process can bind the same port and receive the daemon's traffic.
+fn bind_loopback() -> std::io::Result<TcpListener> {
+    let addr: SocketAddr = ([127, 0, 0, 1], 0).into();
+    #[cfg(windows)]
+    {
+        let sock = socket2::Socket::new(
+            socket2::Domain::IPV4,
+            socket2::Type::STREAM,
+            Some(socket2::Protocol::TCP),
+        )?;
+        sock.set_exclusive_address(true)?;
+        sock.set_nonblocking(true)?;
+        sock.bind(&addr.into())?;
+        sock.listen(128)?;
+        TcpListener::from_std(sock.into())
+    }
+    #[cfg(not(windows))]
+    {
+        let std_listener = std::net::TcpListener::bind(addr)?;
+        std_listener.set_nonblocking(true)?;
+        TcpListener::from_std(std_listener)
+    }
+}
+
+/// Equality without an early exit on the first differing byte.
+pub(crate) fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    let mut diff = (a.len() ^ b.len()) as u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+/// Checks that `head` (the start of an HTTP request) carries the bridge secret header and
+/// returns it without that header line, which is for this bridge only. `None` when the header
+/// is missing or wrong, or the head is not complete.
+pub(crate) fn check_and_strip(head: &[u8], secret: &str) -> Option<Vec<u8>> {
+    let end = head.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let text = std::str::from_utf8(&head[..end]).ok()?;
+    let mut found = false;
+    let mut kept: Vec<&str> = Vec::new();
+    for (i, line) in text.split("\r\n").enumerate() {
+        let is_secret = i > 0
+            && line
+                .split_once(':')
+                .is_some_and(|(name, _)| name.trim().eq_ignore_ascii_case(BRIDGE_HEADER));
+        if is_secret {
+            let value = line.split_once(':').map_or("", |(_, v)| v.trim());
+            if !ct_eq(value.as_bytes(), secret.as_bytes()) {
+                return None;
+            }
+            found = true;
+        } else {
+            kept.push(line);
+        }
+    }
+    if !found {
+        return None;
+    }
+    let mut out = kept.join("\r\n").into_bytes();
+    out.extend_from_slice(&head[end..]);
+    Some(out)
 }
 
 async fn read_head(tcp: &mut TcpStream, secret: &str) -> Option<Vec<u8>> {
@@ -173,7 +248,7 @@ async fn read_head(tcp: &mut TcpStream, secret: &str) -> Option<Vec<u8>> {
         }
         head.extend_from_slice(&buf[..n]);
         if head.windows(4).any(|w| w == b"\r\n\r\n") {
-            return head_has_secret(&head, secret).then_some(head);
+            return check_and_strip(&head, secret);
         }
         if head.len() > HEAD_LIMIT {
             return None;
@@ -187,6 +262,7 @@ async fn accept_loop(
     cmd_tx: mpsc::Sender<Cmd>,
     cancel: CancellationToken,
 ) {
+    let permits = Arc::new(Semaphore::new(HEAD_PERMITS));
     loop {
         let accepted = tokio::select! {
             _ = cancel.cancelled() => return,
@@ -196,14 +272,19 @@ async fn accept_loop(
             tokio::time::sleep(Duration::from_millis(50)).await;
             continue;
         };
+        // Too many unread heads at once: refuse this connection, keep the others.
+        let Ok(permit) = Arc::clone(&permits).try_acquire_owned() else {
+            continue;
+        };
         let _ = tcp.set_nodelay(true);
         let secret = secret.clone();
         let cmd_tx = cmd_tx.clone();
         tokio::spawn(async move {
-            let head = tokio::time::timeout(Duration::from_secs(5), read_head(&mut tcp, &secret))
+            let head = tokio::time::timeout(HEAD_TIMEOUT, read_head(&mut tcp, &secret))
                 .await
                 .ok()
                 .flatten();
+            drop(permit);
             let Some(head) = head else { return };
             let (read, write) = tcp.into_split();
             let _ = cmd_tx.send(Cmd::Open { read, write, head }).await;
@@ -211,9 +292,25 @@ async fn accept_loop(
     }
 }
 
-async fn writer_task(mut wr: OwnedWriteHalf, mut rx: mpsc::UnboundedReceiver<Vec<u8>>) {
-    while let Some(chunk) = rx.recv().await {
-        if wr.write_all(&chunk).await.is_err() {
+async fn writer_task(
+    mut wr: OwnedWriteHalf,
+    mut rx: mpsc::UnboundedReceiver<Vec<u8>>,
+    pending: Arc<AtomicUsize>,
+    abort: CancellationToken,
+) {
+    loop {
+        let chunk = tokio::select! {
+            _ = abort.cancelled() => return,
+            c = rx.recv() => c,
+        };
+        let Some(chunk) = chunk else { break };
+        let n = chunk.len();
+        let written = tokio::select! {
+            _ = abort.cancelled() => return,
+            r = wr.write_all(&chunk) => r,
+        };
+        pending.fetch_sub(n, SeqCst);
+        if written.is_err() {
             return;
         }
     }
@@ -325,11 +422,20 @@ async fn next_message(ws: &mut WsStream) -> Result<Message, DialFail> {
     }
 }
 
+/// A server-provided code kept to a short ASCII word before it goes into an error text.
+fn clip_code(code: &str) -> String {
+    code.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .take(32)
+        .collect()
+}
+
 /// Reads a relay error text (`{"type":"error","code":..}` or `{"type":"host_offline"}`).
 fn relay_refusal(text: &str) -> DialFail {
     let v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
     let kind = v["type"].as_str().unwrap_or("");
-    let code = v["code"].as_str().unwrap_or("");
+    let code = clip_code(v["code"].as_str().unwrap_or(""));
+    let code = code.as_str();
     if kind == "host_offline" || code == "host_offline" {
         return DialFail {
             err: ClientError::Network {
@@ -435,8 +541,12 @@ async fn dial(params: &TunnelParams, mux: &MuxState) -> Result<(Link, Value), Di
 
 struct Stream {
     writer: mpsc::UnboundedSender<Vec<u8>>,
-    /// Stops the local reader (the daemon closed the stream, or the session is gone).
+    /// Bytes handed to the writer and not yet written to the local socket.
+    pending: Arc<AtomicUsize>,
+    /// Stops the local reader only (the daemon closed the stream): the writer still flushes.
     reader: CancellationToken,
+    /// Ends the stream at once, both directions (session gone, or the local side stalled).
+    abort: CancellationToken,
 }
 
 struct Actor {
@@ -450,6 +560,7 @@ struct Actor {
     cancel: CancellationToken,
     backoff: Backoff,
     host_offline: bool,
+    reason: watch::Sender<Option<CloseReason>>,
 }
 
 enum End {
@@ -461,7 +572,11 @@ impl Actor {
     /// One dial plus the mux bookkeeping of its reply. A session the daemon no longer knows ends
     /// every local stream.
     async fn establish(&mut self) -> Result<Link, DialFail> {
-        let (mut link, reply) = dial(&self.params, &self.mux).await?;
+        let dialed = tokio::select! {
+            _ = self.cancel.cancelled() => return Err(DialFail::net("the tunnel was closed")),
+            d = dial(&self.params, &self.mux) => d,
+        };
+        let (mut link, reply) = dialed?;
         if reply["status"] == "approval_required" {
             let code = reply["code"].as_str().unwrap_or("");
             return Err(DialFail {
@@ -484,7 +599,7 @@ impl Actor {
 
     fn close_all_streams(&mut self) {
         for (_, s) in self.streams.drain() {
-            s.reader.cancel();
+            s.abort.cancel();
         }
     }
 
@@ -542,6 +657,7 @@ impl Actor {
                                 tracing::warn!(
                                     "relay login refused repeatedly, closing the tunnel"
                                 );
+                                self.reason.send_replace(Some(CloseReason::AuthRefused));
                                 self.cancel.cancel();
                                 return;
                             }
@@ -562,7 +678,8 @@ impl Actor {
                 return dropped;
             }
         }
-        let mut ack_at: Option<Instant> = None;
+        // Frames received on an earlier link may still be unacknowledged.
+        let mut ack_at = (self.mux.since_ack() > 0).then(|| Instant::now() + ACK_DELAY);
         let mut ping = tokio::time::interval(PING_EVERY);
         ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         ping.tick().await;
@@ -608,7 +725,10 @@ impl Actor {
                     }
                 }
                 cmd = self.cmd_rx.recv() => {
-                    let Some(cmd) = cmd else { return End::Stop };
+                    let Some(cmd) = cmd else {
+                        self.reason.send_replace(Some(CloseReason::Closed));
+                        return End::Stop;
+                    };
                     if self.on_cmd(link, cmd).await.is_err() {
                         return dropped;
                     }
@@ -647,10 +767,23 @@ impl Actor {
             Incoming::Frame { kind, stream, body } => {
                 match kind {
                     FrameKind::Data => {
-                        if let Some(s) = self.streams.get(&stream)
-                            && s.writer.send(body).is_err()
-                        {
-                            self.streams.remove(&stream);
+                        let mut overflow = false;
+                        if let Some(s) = self.streams.get(&stream) {
+                            let pending = s.pending.fetch_add(body.len(), SeqCst) + body.len();
+                            if pending > MAX_INBOUND_PENDING {
+                                overflow = true;
+                            } else if s.writer.send(body).is_err() {
+                                s.abort.cancel();
+                                self.streams.remove(&stream);
+                            }
+                        }
+                        if overflow {
+                            // The local reader does not keep up: end this stream only. The
+                            // frames still count toward the session ACK.
+                            if let Some(s) = self.streams.remove(&stream) {
+                                s.abort.cancel();
+                            }
+                            self.send_frame(link, stream, FrameKind::Close, &[]).await?;
                         }
                     }
                     FrameKind::Close => {
@@ -691,15 +824,19 @@ impl Actor {
                 let sid = self.next_sid;
                 self.next_sid = self.next_sid.wrapping_add(2);
                 let (tx, rx) = mpsc::unbounded_channel();
-                let reader = self.cancel.child_token();
+                let abort = self.cancel.child_token();
+                let reader = abort.child_token();
+                let pending = Arc::new(AtomicUsize::new(0));
                 self.streams.insert(
                     sid,
                     Stream {
                         writer: tx,
+                        pending: Arc::clone(&pending),
                         reader: reader.clone(),
+                        abort: abort.clone(),
                     },
                 );
-                tokio::spawn(writer_task(write, rx));
+                tokio::spawn(writer_task(write, rx, pending, abort));
                 tokio::spawn(reader_task(
                     sid,
                     read,
@@ -734,17 +871,59 @@ mod tests {
     use super::*;
 
     #[test]
-    fn secret_header_is_required_in_the_request_head() {
-        let ok = b"GET /api/shell HTTP/1.1\r\nhost: x\r\nX-Fondation-Bridge: s3cret\r\n\r\n";
-        assert!(head_has_secret(ok, "s3cret"));
-        assert!(!head_has_secret(ok, "other"));
+    fn secret_header_is_required_checked_and_stripped() {
+        let ok = b"GET /api/shell HTTP/1.1\r\nhost: x\r\nX-Fondation-Bridge: s3cret\r\naccept: */*\r\n\r\nBODY";
+        let out = check_and_strip(ok, "s3cret").unwrap();
+        assert_eq!(
+            out,
+            b"GET /api/shell HTTP/1.1\r\nhost: x\r\naccept: */*\r\n\r\nBODY".to_vec()
+        );
+        assert!(
+            !String::from_utf8_lossy(&out)
+                .to_lowercase()
+                .contains("bridge")
+        );
+        assert!(check_and_strip(ok, "other").is_none());
+        assert!(check_and_strip(ok, "s3cre").is_none());
         let none = b"GET / HTTP/1.1\r\nhost: x\r\n\r\n";
-        assert!(!head_has_secret(none, "s3cret"));
+        assert!(check_and_strip(none, "s3cret").is_none());
         // The secret in a body or in the request line does not count.
         let body = b"POST / HTTP/1.1\r\nhost: x\r\n\r\nx-fondation-bridge: s3cret\r\n";
-        assert!(!head_has_secret(body, "s3cret"));
+        assert!(check_and_strip(body, "s3cret").is_none());
         let line = b"GET /x-fondation-bridge:s3cret HTTP/1.1\r\n\r\n";
-        assert!(!head_has_secret(line, "s3cret"));
+        assert!(check_and_strip(line, "s3cret").is_none());
+        // An incomplete head is not accepted.
+        assert!(
+            check_and_strip(
+                b"GET / HTTP/1.1\r\nx-fondation-bridge: s3cret\r\n",
+                "s3cret"
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn constant_time_compare_agrees_with_equality() {
+        assert!(ct_eq(b"", b""));
+        assert!(ct_eq(b"abc", b"abc"));
+        assert!(!ct_eq(b"abc", b"abd"));
+        assert!(!ct_eq(b"abc", b"ab"));
+        assert!(!ct_eq(b"ab", b"abc"));
+        assert!(!ct_eq(b"abc", b""));
+    }
+
+    #[test]
+    fn relay_codes_are_clipped_before_reaching_error_text() {
+        let f = relay_refusal(
+            r#"{"type":"error","code":"evil\u0000\n<script>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#,
+        );
+        let ClientError::Network { detail } = f.err else {
+            panic!()
+        };
+        assert!(
+            detail.is_ascii() && !detail.contains('<') && detail.len() < 80,
+            "{detail}"
+        );
     }
 
     #[test]

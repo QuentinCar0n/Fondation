@@ -246,8 +246,19 @@ async fn client_reaches_a_daemon_through_the_live_relay() {
         return;
     };
     let account_url = account_url.trim_end_matches('/').to_string();
+    // The mail test key goes to this URL: https, or this machine. Checked before it is read.
+    let parsed = reqwest::Url::parse(&account_url).expect("FONDATION_E2E_ACCOUNT_URL is a URL");
+    let local = matches!(
+        parsed.host_str(),
+        Some("localhost" | "127.0.0.1" | "::1" | "[::1]")
+    );
+    assert!(
+        parsed.scheme() == "https" || (parsed.scheme() == "http" && local),
+        "FONDATION_E2E_ACCOUNT_URL must be https (or a local http service): the test key is sent to it"
+    );
     let api = Api {
         http: reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(20))
             .build()
             .unwrap(),
@@ -425,9 +436,18 @@ async fn client_reaches_a_daemon_through_the_live_relay() {
         .unwrap();
     let code2 = mailbox_code(&api, &mail_key, &email, Some(&code)).await;
     client
-        .account_sign_in_with_code(account_url.clone(), email.clone(), code2)
+        .account_sign_in_with_code(
+            account_url.clone(),
+            email.clone(),
+            code2,
+            Some(format!("{name}-client")),
+        )
         .await
         .unwrap();
+    // The device is registered from here on: have it revoked at the end whatever happens next.
+    let session: Value =
+        serde_json::from_str(&store.get("account_session".into()).unwrap()).unwrap();
+    *cleanup.device_id.lock().unwrap() = session["device_id"].as_str().map(str::to_string);
     for key in ["account_session", "device_key"] {
         assert!(store.get(key.into()).is_some(), "{key} was not stored");
     }

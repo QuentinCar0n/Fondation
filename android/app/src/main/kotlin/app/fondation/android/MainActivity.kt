@@ -17,6 +17,10 @@ import androidx.navigation.navArgument
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.fondation.android.ui.Routes
+import app.fondation.android.ui.chats.ChatsScreen
+import app.fondation.android.ui.chats.ChatsViewModel
+import app.fondation.android.ui.home.HomeScreen
+import app.fondation.android.ui.home.HomeViewModel
 import app.fondation.android.ui.pairing.PairingScreen
 import app.fondation.android.ui.pairing.PairingViewModel
 import app.fondation.android.ui.theme.FondationTheme
@@ -37,8 +41,20 @@ class MainActivity : ComponentActivity() {
 private fun FondationNavHost() {
     val navController = rememberNavController()
     NavHost(navController = navController, startDestination = Routes.HOME) {
-        composable(Routes.HOME) { EmptyScreen() }
-        composable(Routes.CHATS) { EmptyScreen() }
+        composable(Routes.HOME) {
+            val graph = (LocalContext.current.applicationContext as FondationApp).graph
+            val vm: HomeViewModel = viewModel(factory = graph.homeViewModelFactory())
+            HomeScreen(
+                vm,
+                onOpenThread = { navController.navigate(Routes.thread(it)) },
+                onOpenChats = { navController.navigate(Routes.CHATS) },
+            )
+        }
+        composable(Routes.CHATS) {
+            val graph = (LocalContext.current.applicationContext as FondationApp).graph
+            val vm: ChatsViewModel = viewModel(factory = graph.chatsViewModelFactory())
+            ChatsScreen(vm, onOpenThread = { navController.navigate(Routes.thread(it)) })
+        }
         composable(
             Routes.THREAD,
             arguments = listOf(navArgument("threadId") { type = NavType.StringType }),

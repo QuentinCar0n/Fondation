@@ -8,6 +8,8 @@ import app.fondation.android.data.UniffiCoreClient
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import app.fondation.android.ui.chats.ChatsViewModel
+import app.fondation.android.ui.home.HomeViewModel
 import app.fondation.android.ui.pairing.PairingViewModel
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +28,14 @@ class AppGraph(context: Context) {
     /** The core client is created on first use, off the main thread, in `filesDir/fondation`. */
     fun pairingViewModelFactory(): ViewModelProvider.Factory = viewModelFactory {
         initializer { PairingViewModel(repository, BuildConfig.ACCOUNT_URL) }
+    }
+
+    fun homeViewModelFactory(): ViewModelProvider.Factory = viewModelFactory {
+        initializer { HomeViewModel(repository) }
+    }
+
+    fun chatsViewModelFactory(): ViewModelProvider.Factory = viewModelFactory {
+        initializer { ChatsViewModel(repository) }
     }
 
     val repository: FondationRepository = FondationRepository(

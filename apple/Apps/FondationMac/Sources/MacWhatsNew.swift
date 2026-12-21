@@ -156,7 +156,7 @@ struct MacWhatsNewSheet: View {
                 .font(.system(size: 11, weight: .semibold)).tracking(1.1)
                 .foregroundStyle(MacWhatsNewTone.indigo(scheme))
             Text("What's New in Fondation")
-                .font(.system(size: 30, weight: .semibold, design: .serif))
+                .font(.system(size: 30, weight: .semibold))
                 .foregroundStyle(MacWhatsNewTone.fg(scheme))
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("fd.whatsnew.title")
@@ -185,7 +185,7 @@ struct MacWhatsNewSheet: View {
             .clipped()
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
-                Text(h.title).font(.system(size: 19, weight: .semibold, design: .serif))
+                Text(h.title).font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(MacWhatsNewTone.fg(scheme))
                 Text(h.detail).font(.system(size: 13)).foregroundStyle(MacWhatsNewTone.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)

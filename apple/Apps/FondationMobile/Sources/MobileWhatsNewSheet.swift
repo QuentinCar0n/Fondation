@@ -70,7 +70,7 @@ struct MobileWhatsNewSheet: View {
                 .foregroundStyle(WhatsNewTone.indigo)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             Text("What's New")
-                .font(.system(.largeTitle, design: .serif, weight: .semibold))
+                .font(.system(.largeTitle, weight: .semibold))
                 .foregroundStyle(MStyle.fg)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("fd.whatsnew.title")
@@ -196,7 +196,7 @@ struct MobileWhatsNewHighlight: View {
     private func text(onDark: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(highlight.title)
-                .font(.system(.title2, design: .serif, weight: .semibold))
+                .font(.system(.title2, weight: .semibold))
                 .foregroundStyle(onDark ? .white : MStyle.fg)
             Text(highlight.detail)
                 .font(.subheadline)

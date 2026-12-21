@@ -139,7 +139,7 @@ struct MobileBotFixSheet: View {
                 .padding(.top, 26)
                 .accessibilityHidden(true)
             Text("Turn on \(permission.title)")
-                .font(.scaled(26, weight: .semibold, design: .serif))
+                .font(.scaled(26, weight: .semibold))
                 .foregroundStyle(MStyle.fg)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)

@@ -2576,6 +2576,10 @@ mod tests {
     /// tour est refusé (409), puis le tour se ferme seul et le bot revient au repos.
     #[cfg(any(debug_assertions, feature = "bench"))]
     #[tokio::test]
+    #[cfg_attr(
+        windows,
+        ignore = "computer use is Mac only: on Windows the MCP route answers unsupported_on_platform"
+    )]
     async fn bench_turn_opens_an_engineless_turn_for_secs() {
         let (_d, t) = rig();
         let (s, _) = bench_call(&t, true, "/api/bots/bot_missing/bench-turn", json!({})).await;

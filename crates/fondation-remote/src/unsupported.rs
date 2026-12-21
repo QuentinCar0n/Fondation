@@ -99,12 +99,20 @@ mod tests {
             ("GET", "/api/devices/hosts", "simulators"),
             ("POST", "/mcp/agent-devices/thr_1", "simulators"),
             ("GET", "/api/desktop/status", "remote_desktop"),
+            (
+                "GET",
+                "/ext/dev.fondation.jumpspace/status",
+                "remote_desktop",
+            ),
+            (
+                "POST",
+                "/ext/dev.fondation.jumpspace/stop",
+                "remote_desktop",
+            ),
             ("PUT", "/api/device-connectors/apple-mail", "apple_mail"),
             ("POST", "/mcp/mail/thr_1", "apple_mail"),
             ("GET", "/api/host/app", "host_app"),
             ("POST", "/api/host/relaunch", "host_app"),
-            ("POST", "/mcp/computer/thr_1", "computer_use"),
-            ("PATCH", "/mcp/computer/thr_1", "computer_use"),
         ] {
             let req = crate::local_guard::app_request(rt.store.data_dir())
                 .method(method)

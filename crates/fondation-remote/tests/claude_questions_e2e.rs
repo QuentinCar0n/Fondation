@@ -6,8 +6,8 @@
 //! preview), logs the `control_response` it gets, then ends the turn. The test answers through
 //! the orchestrator (`RespondUserInput` / `DismissUserInput`), like the apps do, and checks the
 //! payload the CLI received. No real provider is called.
-// The fake agents are `#!/bin/sh` scripts: Unix only.
-#![cfg(unix)]
+// The fake agents are `#!/usr/bin/env python3` scripts: on Windows their tests are
+// ignored until the daemon resolves them through a `.cmd` wrapper (Task 8).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -101,8 +101,11 @@ fn runtime() -> Env {
     }
     let claude = bin.join("claude");
     std::fs::write(&claude, FAKE_CLAUDE).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
     let store = Arc::new(FondationStore::open(&dir.path().join("data")).unwrap());
     let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
@@ -241,6 +244,7 @@ fn fake_questions() -> Value {
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn answers_reach_claude_in_the_sdk_format() {
     let env = runtime();
     start(&env, "ta", "Plan the sign-in work");
@@ -376,6 +380,7 @@ async fn answers_reach_claude_in_the_sdk_format() {
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn other_free_text_is_sent_as_the_answer() {
     let env = runtime();
     start(&env, "to", "Plan the sign-in work");
@@ -412,6 +417,7 @@ async fn other_free_text_is_sent_as_the_answer() {
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn dismissing_the_form_tells_claude() {
     let env = runtime();
     start(&env, "td", "Plan the sign-in work");
@@ -443,6 +449,7 @@ async fn dismissing_the_form_tells_claude() {
 }
 
 #[tokio::test]
+#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn a_question_the_cli_withdraws_closes_its_card() {
     let env = runtime();
     start(&env, "tw", "withdraw");

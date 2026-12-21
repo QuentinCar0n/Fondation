@@ -1630,8 +1630,8 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
 }
 
 /// Routes of the features built only on Unix: simulators and devices, Apple Mail, the Mac app.
-/// Jumpspace (`/api/desktop`) is a bundled extension and computer use belongs to the bot
-/// routes; both are Unix only too (assembly.rs, bots_glue.rs).
+/// Jumpspace (`/api/desktop`, `/ext/dev.fondation.jumpspace`) is a bundled extension, Unix only
+/// too (assembly.rs).
 #[cfg(unix)]
 fn mac_only_routes(rt: &Arc<FondationRuntime>) -> Router {
     Router::new()
@@ -1654,8 +1654,9 @@ fn mac_only_routes(rt: &Arc<FondationRuntime>) -> Router {
 }
 
 /// Windows: the Unix-only features answer 501 `unsupported_on_platform` (unsupported.rs)
-/// instead of 404, so clients show them as unavailable on this machine. Computer use
-/// (`/mcp/computer/{thread_id}`) is answered in bots_glue.rs, inside the bot routes.
+/// instead of 404, so clients show them as unavailable on this machine. Computer use keeps
+/// its MCP server for the team tools; its computer tools answer an MCP error there
+/// (fondation-bots `computer/mcp.rs`).
 #[cfg(not(unix))]
 fn mac_only_routes(_rt: &Arc<FondationRuntime>) -> Router {
     use fondation_runtime::{
@@ -1673,7 +1674,11 @@ fn mac_only_routes(_rt: &Arc<FondationRuntime>) -> Router {
         ))
         .merge(unsupported_router(
             REMOTE_DESKTOP_FEATURE,
-            &["/api/desktop", "/api/desktop/{*rest}"],
+            &[
+                "/api/desktop",
+                "/api/desktop/{*rest}",
+                "/ext/dev.fondation.jumpspace/{*rest}",
+            ],
         ))
         .merge(unsupported_router(
             APPLE_MAIL_FEATURE,

@@ -51,7 +51,7 @@ pub const HOST_APP_FEATURE: &str = "host_app";
 /// Bot computer use (`/mcp/computer/{thread_id}`).
 pub const COMPUTER_USE_FEATURE: &str = "computer_use";
 
-/// Features built only on Unix. Announced as capabilities there; on Windows their routes
+/// Mac-only features. Announced as capabilities on macOS only; on Windows their routes
 /// answer 501 with the name as `feature` (fondation-remote `unsupported.rs`).
 pub const UNIX_ONLY_FEATURES: &[&str] = &[
     SIMULATORS_FEATURE,
@@ -70,7 +70,7 @@ pub fn environment_capabilities() -> Vec<String> {
         TRIAGE_CAPABILITY.into(),
         ONE_TIME_SCHEDULES_CAPABILITY.into(),
     ];
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
     caps.extend(UNIX_ONLY_FEATURES.iter().map(|f| f.to_string()));
     #[cfg(any(debug_assertions, feature = "test-faults"))]
     if let Ok(drop) = std::env::var("FONDATION_TEST_DROP_CAPABILITIES") {
@@ -419,7 +419,7 @@ mod tests {
         for f in UNIX_ONLY_FEATURES {
             assert_eq!(
                 d.capabilities.iter().any(|c| c == f),
-                cfg!(unix),
+                cfg!(target_os = "macos"),
                 "{f}: {:?}",
                 d.capabilities
             );

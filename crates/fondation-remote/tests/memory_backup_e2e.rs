@@ -2,8 +2,8 @@
 //! path. No real GitHub and no real provider: a fake GitHub API (axum) answers repository lookups
 //! and creation with local bare repositories, and a fake `claude` (Python) records its argv, reads
 //! the `--mcp-config` the daemon gave it and calls `fondation-memory` like Claude Code would.
-// The fake `claude` is a `#!/bin/sh` script: Unix only.
-#![cfg(unix)]
+// The fake `claude` is a `#!/usr/bin/env python3` script: on Windows its test is
+// ignored until the daemon resolves it through a `.cmd` wrapper (Task 8).
 
 mod app_auth;
 
@@ -125,6 +125,7 @@ async fn spawn_fake_github(root: &Path) -> (String, Arc<Mutex<Vec<String>>>) {
 async fn spawn_daemon(dir: &Path) -> (Arc<FondationRuntime>, String) {
     let bin = dir.join("fake-claude");
     std::fs::write(&bin, FAKE_CLAUDE).unwrap();
+    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -231,6 +232,7 @@ fn line(lines: &[String], prefix: &str) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn backup_repository_memory_server_and_injection() {
     let tmp = tempfile::tempdir().unwrap();
     let (gh, auth_seen) = spawn_fake_github(tmp.path()).await;

@@ -37,7 +37,7 @@ fn slow_get(path: &str) -> bool {
 
 /// Windows: what the recorded (Unix) row of `path` becomes. The Unix-only features answer 501
 /// (unsupported.rs), except a GET the guard refuses first (401) and the `SLOW_GET` ones, which
-/// keep their recorded status. Jumpspace is not built, so its extension routes are gone.
+/// keep their recorded status. Jumpspace is not built: its extension routes answer 501 too.
 #[cfg(not(unix))]
 fn windows_row(path: &str, recorded: &Value) -> Value {
     const UNIX_ONLY: &[&str] = &[
@@ -45,10 +45,8 @@ fn windows_row(path: &str, recorded: &Value) -> Value {
         "/api/desktop",
         "/api/host/app",
         "/api/host/relaunch",
+        "/ext/dev.fondation.jumpspace",
     ];
-    if path.starts_with("/ext/dev.fondation.jumpspace/") {
-        return serde_json::json!([404, 404]);
-    }
     if !UNIX_ONLY
         .iter()
         .any(|p| path == *p || path.starts_with(&format!("{p}/")))

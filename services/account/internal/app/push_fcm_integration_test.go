@@ -176,7 +176,7 @@ func TestSendAllRoutesByPlatform(t *testing.T) {
 	e.do("POST", "/v1/devices/push-token", bearer(sRoot), map[string]any{"token": aTok})
 	e.do("POST", "/v1/devices/push-token", bearer(sPhone), map[string]any{"token": fTok, "platform": "fcm"})
 	_ = root
-	st, b := e.do("POST", "/v1/hosts/me/push", host, map[string]any{"kind": "approval", "title": "Needs your approval", "body": "b", "thread_id": "thr_1"})
+	st, b := e.do("POST", "/v1/hosts/me/push", host, map[string]any{"kind": "approval", "title": "Needs your approval", "body": "b", "thread_id": "thr_1", "notice_key": "approval:thr_1"})
 	if st != 200 || b["sent"] != float64(2) || b["devices"] != float64(2) {
 		t.Fatalf("push: %d %v", st, b)
 	}
@@ -190,8 +190,12 @@ func TestSendAllRoutesByPlatform(t *testing.T) {
 	m := got[0]["message"].(map[string]any)
 	d := m["data"].(map[string]any)
 	if m["token"] != fTok || d["thread_id"] != "thr_1" || d["kind"] != "approval" || m["notification"].(map[string]any)["title"] != "Needs your approval" ||
-		m["android"].(map[string]any)["priority"] != "HIGH" {
+		m["android"].(map[string]any)["priority"] != "HIGH" || d["notice_key"] != "approval:thr_1" || d["host_id"] == nil || d["host_id"] == "" {
 		t.Fatalf("fcm message: %v", m)
+	}
+	a := m["android"].(map[string]any)
+	if a["ttl"] != "86400s" || a["collapse_key"] != "approval:thr_1" || a["notification"].(map[string]any)["tag"] != "approval:thr_1" {
+		t.Fatalf("fcm android: %v", a)
 	}
 
 	// Live Activity pushes never reach FCM.
@@ -225,7 +229,7 @@ func TestGoneFCMTokenIsCleared(t *testing.T) {
 	fTok := fcmTestToken("Z")
 	e.do("POST", "/v1/devices/push-token", bearer(sPhone), map[string]any{"token": fTok, "platform": "fcm"})
 	f.answer = func(string) (int, string) {
-		return 404, `{"error":{"status":"NOT_FOUND","details":[{"errorCode":"UNREGISTERED"}]}}`
+		return 404, `{"error":{"status":"NOT_FOUND","details":[{"@type":"type.googleapis.com/google.firebase.fcm.v1.FcmError","errorCode":"UNREGISTERED"}]}}`
 	}
 	st, b := e.do("POST", "/v1/hosts/me/push", host, map[string]any{"kind": "finished", "title": "x", "thread_id": "thr_1"})
 	if st != 200 || b["removed"] != float64(1) || b["sent"] != float64(0) {
@@ -233,5 +237,23 @@ func TestGoneFCMTokenIsCleared(t *testing.T) {
 	}
 	if tok, _ := devicePushPlatform(t, phone.id); tok != nil {
 		t.Fatal("unregistered fcm token kept")
+	}
+}
+
+// A 404 without an UNREGISTERED FcmError (a wrong project path, for example) keeps the token.
+func TestBare404KeepsFCMToken(t *testing.T) {
+	e, f, _, _ := fcmEnv(t, false)
+	host, _, phone, _, sPhone := pushFixture(t, e)
+	fTok := fcmTestToken("Y")
+	e.do("POST", "/v1/devices/push-token", bearer(sPhone), map[string]any{"token": fTok, "platform": "fcm"})
+	f.answer = func(string) (int, string) {
+		return 404, `{"error":{"code":404,"status":"NOT_FOUND","message":"Requested entity was not found."}}`
+	}
+	st, b := e.do("POST", "/v1/hosts/me/push", host, map[string]any{"kind": "finished", "title": "x", "thread_id": "thr_1"})
+	if st != 200 || b["removed"] != float64(0) || b["sent"] != float64(0) {
+		t.Fatalf("bare 404: %d %v", st, b)
+	}
+	if tok, _ := devicePushPlatform(t, phone.id); tok == nil || *tok != fTok {
+		t.Fatal("fcm token dropped on a bare 404")
 	}
 }

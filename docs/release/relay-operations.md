@@ -41,8 +41,9 @@ HTTP series use the matched route pattern (`GET /v1/hosts/{id}`), unknown paths 
 | `fondation_account_http_requests_total{module,method,route,status}` | counter | Requests; errors are `status=~"5.."` |
 | `fondation_account_http_request_duration_seconds{module,method,route}` | histogram | API latency. Relay and guest routes (`/v1/relay/*`, `/g/*`) last as long as their socket: exclude them from latency queries |
 | `fondation_account_http_requests_in_flight{module}` | gauge | Requests in progress, open sockets included |
-| `fondation_account_push_sends_total{kind,result}` | counter | APNs sends; `kind` = `alert` or `live_activity`, `result` = `sent`, `token_removed`, `refused`, `unreachable` |
+| `fondation_account_push_sends_total{platform,kind,result}` | counter | Push sends; `platform` = `apns` or `fcm`, `kind` = `alert` or `live_activity` (APNs only), `result` = `sent`, `token_removed`, `refused`, `unreachable` |
 | `fondation_account_apns_send_duration_seconds` | histogram | Time APNs took per send |
+| `fondation_account_fcm_send_duration_seconds` | histogram | Time FCM took per send |
 | `fondation_account_push_configured` | gauge | 1 when the APNs key is configured |
 | `fondation_account_ready_failures_total` | counter | Readiness checks that failed on the database |
 | `fondation_account_db_conns_total`, `_acquired`, `_max` | gauge | Database pool |
@@ -138,7 +139,7 @@ Thresholds assume one replica; adjust after the first weeks of real traffic.
 | Auth refusals | `rate(fondation_relay_auth_refused_total[5m])` above 1/s for 10 min | warn | Token revocations, a broken client release, or someone trying tokens |
 | Rate limiting | `increase(fondation_relay_rate_limited_total[15m]) > 10` | warn | Which `host_id` in `relay_host_rate_limited` |
 | Slow devices | `increase(fondation_relay_slow_device_drops_total[15m]) > 50` | info | Mobile networks; the mux session resumes, so act only on a trend |
-| Push failing | `sum(rate(fondation_account_push_sends_total{result=~"refused|unreachable"}[15m])) / sum(rate(fondation_account_push_sends_total[15m]))` above 10 % | warn | APNs key expiry, `apns_send_refused` reasons |
+| Push failing | `sum(rate(fondation_account_push_sends_total{result=~"refused|unreachable"}[15m])) / sum(rate(fondation_account_push_sends_total[15m]))` above 10 % | warn | APNs key expiry, `apns_send_refused` reasons; split by `platform` for FCM |
 | Push off | `fondation_account_push_configured == 0` in production | warn | Key Vault secret `apns-key-p8` |
 
 ## Deployments

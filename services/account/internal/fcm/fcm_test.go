@@ -115,15 +115,61 @@ func TestFCMTokenCachedUntilExpiry(t *testing.T) {
 func TestFCMUnregisteredIsGone(t *testing.T) {
 	f, c := newFake(t)
 	f.answer = func() (int, string) {
-		return 404, `{"error":{"code":404,"status":"NOT_FOUND","details":[{"errorCode":"UNREGISTERED"}]}}`
+		return 404, `{"error":{"code":404,"status":"NOT_FOUND","details":[{"@type":"type.googleapis.com/google.firebase.fcm.v1.FcmError","errorCode":"UNREGISTERED"}]}}`
 	}
 	res, err := c.Send(t.Context(), Message{Token: "t"})
-	if err != nil || !res.Gone() || res.OK() || res.Reason != "UNREGISTERED" {
+	if err != nil || !res.Gone() || res.OK() || res.Reason != "UNREGISTERED" || res.ErrorCode != "UNREGISTERED" {
 		t.Fatalf("%v %+v", err, res)
 	}
-	f.answer = func() (int, string) { return 400, `{"error":{"status":"INVALID_ARGUMENT"}}` }
+	f.answer = func() (int, string) {
+		return 400, `{"error":{"code":400,"status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.firebase.fcm.v1.FcmError","errorCode":"INVALID_ARGUMENT"}]}}`
+	}
 	if res, _ := c.Send(t.Context(), Message{Token: "t"}); res.Gone() || res.Reason != "INVALID_ARGUMENT" {
 		t.Fatalf("%+v", res)
+	}
+	f.answer = func() (int, string) { return 400, `{"error":{"status":"INVALID_ARGUMENT"}}` }
+	if res, _ := c.Send(t.Context(), Message{Token: "t"}); res.Gone() || res.Reason != "INVALID_ARGUMENT" || res.ErrorCode != "" {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestFCMBare404IsNotGone(t *testing.T) {
+	f, c := newFake(t)
+	for _, body := range []string{
+		``,
+		`<html>Not Found</html>`,
+		`{"error":{"code":404,"status":"NOT_FOUND","message":"Requested entity was not found."}}`,
+		// errorCode outside an FcmError detail does not count.
+		`{"error":{"code":404,"status":"NOT_FOUND","details":[{"@type":"type.googleapis.com/google.rpc.BadRequest","errorCode":"UNREGISTERED"}]}}`,
+	} {
+		f.answer = func() (int, string) { return 404, body }
+		res, err := c.Send(t.Context(), Message{Token: "t"})
+		if err != nil || res.Gone() || res.OK() || res.Status != 404 {
+			t.Fatalf("body %q: %v %+v", body, err, res)
+		}
+	}
+}
+
+func TestFCMSendTTLCollapseAndSilent(t *testing.T) {
+	f, c := newFake(t)
+	if _, err := c.Send(t.Context(), Message{Token: "t", Title: "T", HighPriority: true, ChannelID: "activity",
+		TTL: 4 * time.Hour, CollapseKey: "finished:thr_1"}); err != nil {
+		t.Fatal(err)
+	}
+	a := f.sends[0].body["message"].(map[string]any)["android"].(map[string]any)
+	n := a["notification"].(map[string]any)
+	if a["ttl"] != "14400s" || a["collapse_key"] != "finished:thr_1" || n["tag"] != "finished:thr_1" ||
+		a["priority"] != "HIGH" || n["notification_priority"] != nil || n["default_sound"] != nil {
+		t.Fatalf("android: %+v", a)
+	}
+	if _, err := c.Send(t.Context(), Message{Token: "t", Title: "T", ChannelID: "activity", Silent: true}); err != nil {
+		t.Fatal(err)
+	}
+	a = f.sends[1].body["message"].(map[string]any)["android"].(map[string]any)
+	n = a["notification"].(map[string]any)
+	if a["priority"] != "NORMAL" || n["notification_priority"] != "PRIORITY_LOW" || n["default_sound"] != false ||
+		a["ttl"] != nil || a["collapse_key"] != nil || n["tag"] != nil {
+		t.Fatalf("silent android: %+v", a)
 	}
 }
 

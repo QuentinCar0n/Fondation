@@ -41,21 +41,30 @@ type Message struct {
 	HighPriority bool
 	// ChannelID is the Android notification channel used when the system shows the message.
 	ChannelID string
+	// TTL is how long FCM keeps trying an offline phone (android.ttl); zero keeps FCM's default.
+	TTL time.Duration
+	// CollapseKey becomes android.collapse_key and the notification tag, so a repeat replaces
+	// the earlier notification instead of stacking. Empty means no collapsing.
+	CollapseKey string
+	// Silent asks the phone not to ring (quiet hours): low notification priority, no default sound.
+	Silent bool
 }
 
 // Result is FCM's answer to one send.
 type Result struct {
 	Status int
+	// Reason is the FcmError errorCode when FCM gave one, else the google.rpc.Status status.
 	Reason string
+	// ErrorCode is the errorCode of the FcmError detail (UNREGISTERED, INVALID_ARGUMENT...), if any.
+	ErrorCode string
 }
 
 // OK reports a delivered message.
 func (r Result) OK() bool { return r.Status == http.StatusOK }
 
-// Gone reports a token that will never work again (app removed): 404 or UNREGISTERED.
-func (r Result) Gone() bool {
-	return r.Status == http.StatusNotFound || r.Reason == "UNREGISTERED"
-}
+// Gone reports a token that will never work again (app removed): only an FcmError detail
+// with errorCode UNREGISTERED. A bare 404 (a wrong project path, for example) is not Gone.
+func (r Result) Gone() bool { return r.ErrorCode == "UNREGISTERED" }
 
 // Client is safe for concurrent use.
 type Client struct {
@@ -183,8 +192,23 @@ func (c *Client) sendOnce(ctx context.Context, m Message, renew bool) (Result, e
 		prio = "HIGH"
 	}
 	android := map[string]any{"priority": prio}
+	if m.TTL > 0 {
+		android["ttl"] = fmt.Sprintf("%ds", int64(m.TTL/time.Second))
+	}
+	note := map[string]any{}
 	if m.ChannelID != "" {
-		android["notification"] = map[string]string{"channel_id": m.ChannelID}
+		note["channel_id"] = m.ChannelID
+	}
+	if m.CollapseKey != "" {
+		android["collapse_key"] = m.CollapseKey
+		note["tag"] = m.CollapseKey
+	}
+	if m.Silent {
+		note["notification_priority"] = "PRIORITY_LOW"
+		note["default_sound"] = false
+	}
+	if len(note) > 0 {
+		android["notification"] = note
 	}
 	msg["android"] = android
 	payload, _ := json.Marshal(map[string]any{"message": msg})
@@ -203,28 +227,33 @@ func (c *Client) sendOnce(ctx context.Context, m Message, renew bool) (Result, e
 	res := Result{Status: resp.StatusCode}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
-		res.Reason = errorReason(body)
+		res.ErrorCode, res.Reason = parseError(body)
 	}
 	return res, nil
 }
 
-// errorReason extracts the FCM error code (UNREGISTERED, INVALID_ARGUMENT...) from an error body.
-func errorReason(body []byte) string {
+// fcmErrorType is the details[] entry of a v1 error that carries the FCM errorCode.
+const fcmErrorType = "type.googleapis.com/google.firebase.fcm.v1.FcmError"
+
+// parseError reads a google.rpc.Status error body: code is the errorCode of its FcmError
+// detail (UNREGISTERED, INVALID_ARGUMENT...), reason that code or else the overall status.
+func parseError(body []byte) (code, reason string) {
 	var e struct {
 		Error struct {
 			Status  string `json:"status"`
 			Details []struct {
+				Type      string `json:"@type"`
 				ErrorCode string `json:"errorCode"`
 			} `json:"details"`
 		} `json:"error"`
 	}
 	if json.Unmarshal(body, &e) != nil {
-		return ""
+		return "", ""
 	}
 	for _, d := range e.Error.Details {
-		if d.ErrorCode != "" {
-			return d.ErrorCode
+		if d.Type == fcmErrorType && d.ErrorCode != "" {
+			return d.ErrorCode, d.ErrorCode
 		}
 	}
-	return e.Error.Status
+	return "", e.Error.Status
 }

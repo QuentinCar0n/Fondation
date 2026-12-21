@@ -47,8 +47,8 @@ struct BotTodayTab: View {
             .padding(.horizontal, compact ? 20 : DataMetrics.pageMargin).padding(.top, 24).padding(.bottom, 32)
             .frame(maxWidth: DataMetrics.maxContentWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
-            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: proactive.needsYou(bot.id))
-            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: feed?.done)
+            .animation(FMotion.pick(FMotion.reduced, .spring(response: 0.35, dampingFraction: 0.85)), value: proactive.needsYou(bot.id))
+            .animation(FMotion.pick(FMotion.reduced, .spring(response: 0.35, dampingFraction: 0.85)), value: feed?.done)
         }
         .task(id: bot.id) {
             loaded = false

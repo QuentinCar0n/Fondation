@@ -494,6 +494,8 @@ struct AutomationQueueTab: View {
                             Image(systemName: "ellipsis").font(.system(size: 12)).frame(width: 26, height: 26)
                         }
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .help("More actions")
+                        .accessibilityLabel("More actions")
                         .padding(.trailing, 8)
                     }
                 }

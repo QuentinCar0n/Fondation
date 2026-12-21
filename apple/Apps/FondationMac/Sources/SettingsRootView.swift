@@ -679,6 +679,7 @@ struct SettingsRootView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(d.title)
         .accessibilityAddTraits(sel ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier("fd.settings.nav.\(d.slug)")
     }
 
     /// Résultat sous sa page : un groupe (« Voice ») ou un réglage (« Microphone »).

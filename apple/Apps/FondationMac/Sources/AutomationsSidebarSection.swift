@@ -157,6 +157,8 @@ struct AutomationTemplateGallery: View {
                 }
                 .buttonStyle(.plain).foregroundStyle(FStyle.textMuted(scheme))
                 .keyboardShortcut(.cancelAction)
+                .help("Close")
+                .accessibilityLabel("Close")
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
                 ForEach(templates) { t in

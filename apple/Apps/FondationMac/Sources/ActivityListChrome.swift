@@ -236,7 +236,7 @@ struct ActivitySkeletonList: View {
             }
         }
         .opacity(pulse ? 0.55 : 1)
-        .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: pulse)
+        .animation(FMotion.looping(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)), value: pulse)
         .onAppear { pulse = true }
         .accessibilityLabel("Loading")
     }

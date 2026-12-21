@@ -128,8 +128,8 @@ struct MacAttachmentChipRow: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.spring(response: 0.4, dampingFraction: 0.74), value: identity)
-        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: uploads.notice)
+        .animation(FMotion.pick(FMotion.reduced, .spring(response: 0.4, dampingFraction: 0.74)), value: identity)
+        .animation(FMotion.pick(FMotion.reduced, .spring(response: 0.35, dampingFraction: 0.8)), value: uploads.notice)
         .onChange(of: attachments.count, initial: true) { _, n in uploads.draftCount = n }
         .quickLookPreview($previewURL)
     }

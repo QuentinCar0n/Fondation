@@ -215,6 +215,8 @@ struct AddProjectSheet: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .help("Back")
+            .accessibilityLabel("Back")
             TextField(placeholder, text: choosingDestination ? $destination : $query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))

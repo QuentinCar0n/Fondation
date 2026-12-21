@@ -1,14 +1,12 @@
 package app.fondation.android.push
 
-import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
 import app.fondation.android.FondationApp
 import app.fondation.android.MainActivity
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -47,9 +45,7 @@ class FondationMessagingService : FirebaseMessagingService() {
         val threadId = message.data["thread_id"]
         val kind = message.data["kind"]
         val channel = if (kind == "approval" || kind == "question") CHANNEL_APPROVALS else CHANNEL_ACTIVITY
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) return
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
         createNotificationChannels(this)
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP

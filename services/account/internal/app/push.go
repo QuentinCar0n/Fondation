@@ -439,9 +439,14 @@ func alertMessage(req hostPushRequest) fcm.Message {
 	if req.Thread != "" {
 		data["thread_id"] = req.Thread
 	}
+	needsAnswer := req.Kind == "approval" || req.Kind == "question"
+	channel := "activity"
+	if needsAnswer {
+		channel = "approvals"
+	}
 	return fcm.Message{
 		Title: clip(req.Title, 120), Body: clip(req.Body, 240), Data: data,
-		HighPriority: req.Kind == "approval" || req.Kind == "question",
+		HighPriority: needsAnswer, ChannelID: channel,
 	}
 }
 

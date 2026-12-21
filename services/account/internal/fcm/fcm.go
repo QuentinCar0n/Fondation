@@ -39,6 +39,8 @@ type Message struct {
 	Data               map[string]string
 	// HighPriority wakes a sleeping phone (alerts that need an answer).
 	HighPriority bool
+	// ChannelID is the Android notification channel used when the system shows the message.
+	ChannelID string
 }
 
 // Result is FCM's answer to one send.
@@ -180,7 +182,11 @@ func (c *Client) sendOnce(ctx context.Context, m Message, renew bool) (Result, e
 	if m.HighPriority {
 		prio = "HIGH"
 	}
-	msg["android"] = map[string]any{"priority": prio}
+	android := map[string]any{"priority": prio}
+	if m.ChannelID != "" {
+		android["notification"] = map[string]string{"channel_id": m.ChannelID}
+	}
+	msg["android"] = android
 	payload, _ := json.Marshal(map[string]any{"message": msg})
 	endpoint := strings.TrimRight(c.SendURL, "/") + "/v1/projects/" + url.PathEscape(c.project) + "/messages:send"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))

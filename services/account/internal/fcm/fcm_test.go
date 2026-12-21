@@ -80,7 +80,7 @@ func newFake(t *testing.T) (*fake, *Client) {
 
 func TestFCMSendBuildsV1Request(t *testing.T) {
 	f, c := newFake(t)
-	res, err := c.Send(t.Context(), Message{Token: "tok", Title: "T", Body: "B", Data: map[string]string{"thread_id": "thr_1", "kind": "finished"}, HighPriority: true})
+	res, err := c.Send(t.Context(), Message{Token: "tok", Title: "T", Body: "B", Data: map[string]string{"thread_id": "thr_1", "kind": "finished"}, HighPriority: true, ChannelID: "approvals"})
 	if err != nil || !res.OK() {
 		t.Fatalf("send: %v %+v", err, res)
 	}
@@ -88,7 +88,8 @@ func TestFCMSendBuildsV1Request(t *testing.T) {
 	m := s.body["message"].(map[string]any)
 	if s.path != "/v1/projects/demo-proj/messages:send" || s.auth != "Bearer at-1" || m["token"] != "tok" ||
 		m["data"].(map[string]any)["thread_id"] != "thr_1" || m["notification"].(map[string]any)["title"] != "T" ||
-		m["android"].(map[string]any)["priority"] != "HIGH" {
+		m["android"].(map[string]any)["priority"] != "HIGH" ||
+		m["android"].(map[string]any)["notification"].(map[string]any)["channel_id"] != "approvals" {
 		t.Fatalf("request: %+v", s)
 	}
 }

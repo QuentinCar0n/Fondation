@@ -1479,6 +1479,7 @@ dependencies = [
  "dirs",
  "libc",
  "tempfile",
+ "tokio",
  "windows-sys 0.101.0",
 ]
 

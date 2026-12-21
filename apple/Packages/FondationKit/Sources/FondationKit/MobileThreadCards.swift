@@ -288,13 +288,14 @@ struct MobileUserInputCard: View {
                 .accessibilityLabel("Collapse user input")
                 MThreadButton(label: "Submit answers", tone: answer != nil ? .primary : .secondary,
                           disabled: responding || answer == nil || !live || !canOperate) {
-                    guard let reqId = item.kind.requestId, let a = answer else { return }
+                    // A second tap before the button redraws disabled must not send the answer twice (QU1).
+                    guard !responding, let reqId = item.kind.requestId, let a = answer else { return }
                     responding = true
                     callbacks.onAnswerQuestion(reqId, a)
                 }
             }
             MThreadButton(label: "Dismiss without answering", tone: .text, disabled: responding) {
-                guard let reqId = item.kind.requestId else { return }
+                guard !responding, let reqId = item.kind.requestId else { return }
                 responding = true
                 callbacks.onAnswerQuestion(reqId, "")
             }

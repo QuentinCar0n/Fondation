@@ -124,8 +124,9 @@ struct MobileUserInputFormCard: View {
         .mThreadCard()
     }
 
+    /// One answer per request: a second tap before the redraw could send it twice (QU1).
     private func submit(_ answers: [String: UserInputAnswerDTO]) {
-        guard let store, let reqId = item.kind.requestId else { return }
+        guard !responding, let store, let reqId = item.kind.requestId else { return }
         Haptics.success()
         responding = true
         error = nil
@@ -136,7 +137,7 @@ struct MobileUserInputFormCard: View {
     }
 
     private func dismiss() {
-        guard let store, let reqId = item.kind.requestId else { return }
+        guard !responding, let store, let reqId = item.kind.requestId else { return }
         responding = true
         Task { @MainActor in
             error = await store.dismissUserInput(threadId: item.threadId, requestId: reqId)

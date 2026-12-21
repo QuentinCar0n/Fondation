@@ -1,0 +1,149 @@
+id: QU1
+title: iPhone questions and approvals hold up (choice, multi, form, free text, double tap, answered elsewhere, stopped turn, relaunch, two at once)
+persona: P1
+lane: [nightly]
+devices: [ios]
+# Robustness pass of 2026-12-21. Every case asserts the daemon's record, not only the screen:
+# one answer per question, the right text, the run ends, no error row, the card leaves the phone.
+# The replay agent: "/question" (single choice), "/question multi", "/question form" (two
+# questions in one card), "/approve". Not covered here: secret requests (the replay agent has no
+# trigger for one), plan approval (the replay agent's /plan turn ends at once: no Approve button to
+# press) and a network cut while sending (needs the Direct mode proxy).
+steps:
+  - simulator: { appearance: "dark" }
+  - simulator: { content_size: "large" }
+  # ── Single choice, answered with a double tap on Submit: one answer, the run completes.
+  - daemon: { create_thread: { title: "QU1 single ${uid}", mode: supervised }, as: single }
+  - set: { thread: "${single}" }
+  - daemon: { send: "/question QU1 single" }
+  - wait: { daemon: "thread.pending_request_kind == 'user_input'", timeout_ms: 10000 }
+  - ios: { openURL: "fondation://thread/${single}" }
+  - ios: { visible: "fd.question.card", timeout_ms: 10000 }
+  - ios: { value: "fd.thread.view", equals: "${single}" }
+  - sleep: 800
+  - ios: { screenshot: "QU1-single-open" }
+  - ios: { tap: "QUIC 0-RTT (Recommandé)" }
+  - ios: { double_tap: "Submit answers" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - ios: { gone: "fd.question.card", timeout_ms: 8000 }
+  - check: { daemon: "count(items where kind=='user_input_request' && answer != null) == 1", blocking: true }
+  - check: { daemon: "question.answer.indexOf('QUIC 0-RTT') >= 0" }
+  - check: { daemon: "count(items where kind=='error') == 0" }
+  - check: { daemon: "count(items where kind=='assistant_message' && text.indexOf('QUIC 0-RTT') >= 0) == 1" }
+  - ios: { screenshot: "QU1-single-answered" }
+  # ── Multiple choice: two options checked, both in the answer.
+  - daemon: { create_thread: { title: "QU1 multi ${uid}", mode: supervised }, as: multi }
+  - set: { thread: "${multi}" }
+  - daemon: { send: "/question multi QU1" }
+  - wait: { daemon: "thread.pending_request_kind == 'user_input'", timeout_ms: 10000 }
+  - ios: { openURL: "fondation://thread/${multi}" }
+  - ios: { visible: "fd.question.card", timeout_ms: 10000 }
+  - ios: { tap: "iOS" }
+  - ios: { tap: "Web" }
+  - ios: { value: "Web", equals: "checked" }
+  - ios: { tap: "Submit answers" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - check: { daemon: "question.answer.indexOf('iOS') >= 0 && question.answer.indexOf('Web') >= 0 && question.answer.indexOf('macOS') < 0", blocking: true }
+  - ios: { gone: "fd.question.card", timeout_ms: 8000 }
+  # ── Free text instead of an option.
+  - daemon: { create_thread: { title: "QU1 text ${uid}", mode: supervised }, as: text }
+  - set: { thread: "${text}" }
+  - daemon: { send: "/question QU1 text" }
+  - wait: { daemon: "thread.pending_request_kind == 'user_input'", timeout_ms: 10000 }
+  - ios: { openURL: "fondation://thread/${text}" }
+  - ios: { visible: "fd.question.card", timeout_ms: 10000 }
+  - ios: { type: "Or type a custom answer", text: "Plain HTTP3 ${uid}" }
+  - ios: { tap: "Submit answers" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - check: { daemon: "question.answer.indexOf('Plain HTTP3') >= 0", blocking: true }
+  # ── Several questions in one card (form).
+  - daemon: { create_thread: { title: "QU1 form ${uid}", mode: supervised }, as: form }
+  - set: { thread: "${form}" }
+  - daemon: { send: "/question form QU1" }
+  - wait: { daemon: "thread.pending_request_kind == 'user_input'", timeout_ms: 10000 }
+  - ios: { openURL: "fondation://thread/${form}" }
+  - ios: { visible: "fd.question.card", timeout_ms: 10000 }
+  - sleep: 800
+  - ios: { screenshot: "QU1-form-open" }
+  - ios: { dump: "QU1-form" }
+  # ── Answered elsewhere (the Mac, here the daemon) while the card is open on the phone.
+  - let: { formRequest: "question.request_id" }
+  - daemon: { dispatch: { type: "dismiss_user_input", thread_id: "${form}", request_id: "${formRequest}" } }
+  - ios: { gone: "fd.question.card", timeout_ms: 8000 }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - ios: { screenshot: "QU1-form-answered-elsewhere" }
+  # ── The turn stopped while the question is open: the card goes, the composer comes back.
+  - daemon: { create_thread: { title: "QU1 stop ${uid}", mode: supervised }, as: stop }
+  - set: { thread: "${stop}" }
+  - daemon: { send: "/question QU1 stop" }
+  - wait: { daemon: "thread.pending_request_kind == 'user_input'", timeout_ms: 10000 }
+  - ios: { openURL: "fondation://thread/${stop}" }
+  - ios: { visible: "fd.question.card", timeout_ms: 10000 }
+  - daemon: { dispatch: { type: "cancel_run", thread_id: "${stop}", reason: "QU1" } }
+  - wait: { daemon: "run.state != 'running' && run.state != 'awaiting_input'", timeout_ms: 10000 }
+  - ios: { gone: "Submit answers", timeout_ms: 8000 }
+  # The thread's own composer is back (the card had taken its place).
+  - ios: { visible: "Message QU1 stop ${uid}", timeout_ms: 8000 }
+  - sleep: 800
+  - ios: { screenshot: "QU1-stopped" }
+  # ── App killed with a question pending, reopened: the card is there and answers once.
+  - daemon: { create_thread: { title: "QU1 relaunch ${uid}", mode: supervised }, as: relaunch }
+  - set: { thread: "${relaunch}" }
+  - daemon: { send: "/question QU1 relaunch" }
+  - wait: { daemon: "thread.pending_request_kind == 'user_input'", timeout_ms: 10000 }
+  - ios: { terminate: true }
+  - ios: { openURL: "fondation://thread/${relaunch}" }
+  - ios: { visible: "fd.question.card", timeout_ms: 10000 }
+  - ios: { tap: "WebSocket binaire zstd" }
+  - ios: { tap: "Submit answers" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - check: { daemon: "count(items where kind=='user_input_request' && answer != null) == 1 && question.answer.indexOf('WebSocket') >= 0", blocking: true }
+  # ── Two questions at once on two chats, the phone on a third: each answers on its own.
+  - daemon: { create_thread: { title: "QU1 first ${uid}", mode: supervised }, as: first }
+  - daemon: { create_thread: { title: "QU1 second ${uid}", mode: supervised }, as: second }
+  - daemon: { send: "/question QU1 first", thread: "${first}" }
+  - daemon: { send: "/question QU1 second", thread: "${second}" }
+  - set: { thread: "${second}" }
+  - wait: { daemon: "thread.pending_request_kind == 'user_input'", timeout_ms: 10000 }
+  - set: { thread: "${first}" }
+  - wait: { daemon: "thread.pending_request_kind == 'user_input'", timeout_ms: 10000 }
+  # The phone sits on another chat: no card of the others shows there.
+  - ios: { openURL: "fondation://thread/${single}" }
+  - ios: { value: "fd.thread.view", equals: "${single}", timeout_ms: 8000 }
+  - ios: { count: "fd.question.card", equals: 0 }
+  - ios: { openURL: "fondation://thread/${first}" }
+  - ios: { visible: "fd.question.card", timeout_ms: 10000 }
+  - ios: { tap: "QUIC 0-RTT (Recommandé)" }
+  - ios: { tap: "Submit answers" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  # The other one still waits, untouched.
+  - set: { thread: "${second}" }
+  - check: { daemon: "thread.pending_request_kind == 'user_input' && question.answer == null", blocking: true }
+  - daemon: { dispatch: { type: "cancel_run", thread_id: "${second}", reason: "QU1 cleanup" } }
+  # ── Approval with a double tap on Approve: one decision, the run completes.
+  - daemon: { create_thread: { title: "QU1 approval ${uid}", mode: supervised }, as: approval }
+  - set: { thread: "${approval}" }
+  - daemon: { send: "/approve QU1" }
+  - wait: { daemon: "thread.pending_approval != null", timeout_ms: 10000 }
+  - ios: { openURL: "fondation://thread/${approval}" }
+  - ios: { visible: "fd.approval.card", timeout_ms: 10000 }
+  - sleep: 600
+  - ios: { screenshot: "QU1-approval-open" }
+  - ios: { double_tap: "fd.approval.approve" }
+  - wait: { daemon: "approval.decision != null && run.state == 'completed'", timeout_ms: 15000 }
+  - check: { daemon: "count(items where kind=='approval_request') == 1 && count(items where kind=='error') == 0", blocking: true }
+  - check: { daemon: "count(items where kind=='assistant_message' && text.indexOf('approuvée') >= 0) == 1" }
+  - ios: { gone: "fd.approval.approve", timeout_ms: 8000 }
+  # ── Approval answered elsewhere while open on the phone.
+  - daemon: { create_thread: { title: "QU1 approval elsewhere ${uid}", mode: supervised }, as: approval2 }
+  - set: { thread: "${approval2}" }
+  - daemon: { send: "/approve QU1 elsewhere" }
+  - wait: { daemon: "thread.pending_approval != null", timeout_ms: 10000 }
+  - ios: { openURL: "fondation://thread/${approval2}" }
+  - ios: { visible: "fd.approval.approve", timeout_ms: 10000 }
+  - daemon: { respond_approval: { deny: { feedback: "QU1 from the Mac" } } }
+  - ios: { gone: "fd.approval.approve", timeout_ms: 8000 }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+teardown:
+  - daemon: { dispatch: { type: "cancel_run", thread_id: "${second}", reason: "QU1 teardown" }, optional: true }
+  - simulator: { content_size: "large" }

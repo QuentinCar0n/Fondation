@@ -4,7 +4,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -17,6 +16,15 @@ import androidx.navigation.navArgument
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.fondation.android.ui.Routes
+import app.fondation.android.ui.machine.MachineScreen
+import app.fondation.android.ui.machine.MachineViewModel
+import app.fondation.android.ui.pairingMessage
+import app.fondation.android.ui.routeFor
+import app.fondation.android.ui.startRoute
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.fondation.android.ui.chats.ChatsScreen
 import app.fondation.android.ui.chats.ChatsViewModel
 import app.fondation.android.ui.home.HomeScreen
@@ -42,7 +50,19 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun FondationNavHost() {
     val navController = rememberNavController()
-    NavHost(navController = navController, startDestination = Routes.HOME) {
+    val repo = (LocalContext.current.applicationContext as FondationApp).graph.repository
+    val startDestination = remember { startRoute(repo.hasEndpoint()) }
+    val connection by repo.connection.collectAsStateWithLifecycle()
+
+    // Final states (revoked, sign-in required, ...) send the user back to pairing.
+    LaunchedEffect(connection) {
+        val route = routeFor(connection) ?: return@LaunchedEffect
+        if (navController.currentDestination?.route != route) {
+            navController.navigate(route) { popUpTo(navController.graph.id) { inclusive = true } }
+        }
+    }
+
+    NavHost(navController = navController, startDestination = startDestination) {
         composable(Routes.HOME) {
             val graph = (LocalContext.current.applicationContext as FondationApp).graph
             val vm: HomeViewModel = viewModel(factory = graph.homeViewModelFactory())
@@ -50,6 +70,7 @@ private fun FondationNavHost() {
                 vm,
                 onOpenThread = { navController.navigate(Routes.thread(it)) },
                 onOpenChats = { navController.navigate(Routes.CHATS) },
+                onOpenMachine = { navController.navigate(Routes.MACHINE) },
             )
         }
         composable(Routes.CHATS) {
@@ -68,15 +89,20 @@ private fun FondationNavHost() {
         composable(Routes.PAIRING) {
             val graph = (LocalContext.current.applicationContext as FondationApp).graph
             val vm: PairingViewModel = viewModel(factory = graph.pairingViewModelFactory())
-            PairingScreen(vm, onDone = {
+            PairingScreen(vm, notice = pairingMessage(connection), onDone = {
                 navController.navigate(Routes.HOME) { popUpTo(Routes.HOME) { inclusive = true } }
             })
         }
-        composable(Routes.MACHINE) { EmptyScreen() }
+        composable(Routes.MACHINE) {
+            val graph = (LocalContext.current.applicationContext as FondationApp).graph
+            val vm: MachineViewModel = viewModel(factory = graph.machineViewModelFactory())
+            MachineScreen(
+                vm,
+                onBack = { navController.popBackStack() },
+                onNavigate = { route ->
+                    navController.navigate(route) { popUpTo(navController.graph.id) { inclusive = true } }
+                },
+            )
+        }
     }
-}
-
-@Composable
-private fun EmptyScreen() {
-    Box(Modifier.fillMaxSize())
 }

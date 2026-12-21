@@ -32,7 +32,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.fondation.android.data.UiError
 
 @Composable
-fun PairingScreen(viewModel: PairingViewModel, onDone: () -> Unit, modifier: Modifier = Modifier) {
+fun PairingScreen(
+    viewModel: PairingViewModel,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+    notice: String? = null,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state) { if (state == PairingState.Done) onDone() }
 
@@ -53,6 +58,7 @@ fun PairingScreen(viewModel: PairingViewModel, onDone: () -> Unit, modifier: Mod
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("Pair with your computer", style = MaterialTheme.typography.headlineMedium)
+        notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Text("Scan the pairing code shown by Fondation on your computer.")
         if (cameraGranted) {
             QrScanner(onLink = { if (!busy && state !is PairingState.Done) viewModel.onLink(it) }, modifier = Modifier.fillMaxWidth().height(280.dp))

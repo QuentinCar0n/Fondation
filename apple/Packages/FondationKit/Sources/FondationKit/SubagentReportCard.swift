@@ -62,6 +62,11 @@ struct SubagentReportCard: View {
     private var title: String { AgentRunText.cleanTitle(item.kind.title, role: nil) }
     private var outcome: String { SubagentCardState.outcomeLabel(item.kind.outcome) }
     private var summary: String { (item.kind.summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// The summary is the agent's own words: bold, code and links show as such, not as `**`.
+    private var styledSummary: AttributedString {
+        (try? AttributedString(markdown: summary, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(summary)
+    }
     private var failed: Bool { item.kind.outcome == "failed" }
 
     var body: some View {
@@ -87,7 +92,7 @@ struct SubagentReportCard: View {
                     }
                 }
                 if !summary.isEmpty {
-                    Text(summary)
+                    Text(styledSummary)
                         .font(.system(size: bodySize))
                         .foregroundStyle(FStyle.textMuted(scheme))
                         .lineLimit(5)

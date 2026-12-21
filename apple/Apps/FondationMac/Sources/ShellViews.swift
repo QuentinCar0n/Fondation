@@ -178,6 +178,10 @@ struct ThreadBannerStack: View {
         let t = store.selectedThread
         // [notices] One banner visible at a time, "+N more" unfolds the rest (NoticeStackLimit);
         // the most important shows first. NoticeCenter's banners (other threads) join the stack.
+        // #12: sub-agents' questions and approvals sit above it, never folded under "+N more"
+        // (CoordinatorChildRequests.swift).
+        VStack(spacing: 6) {
+        if let t { MacChildRequestsInline(store: store, threadId: t.id) }
         NoticeStackLimit(spacing: 6) {
             systemBanners.noticeStackPriority(1)
             NoticeBannerHost(placement: .embedded)
@@ -185,14 +189,13 @@ struct ThreadBannerStack: View {
                 lifecycleBanner(t)
                 delegatedBanner(t)
                 MacMissingWorkspaceCard(store: store, thread: t).noticeStackPriority(1) // ThreadGoalMergeWorkspace.swift
-                // #12: sub-agents' questions and approvals, answered here (CoordinatorChildRequests.swift).
-                MacChildRequestsInline(store: store, threadId: t.id).noticeStackPriority(1)
                 activityBanners(t)
                 MacThreadGoalBanner(store: store, thread: t) // ThreadGoalMergeWorkspace.swift
                 usageLimitBanner(t).noticeStackPriority(2)
                 sendFailureBanner(t).noticeStackPriority(3)
                 errorBanner(t).noticeStackPriority(2)
             }
+        }
         }
         .noticeComposerAnchor()
         // Avec des changements non commités, "Switch to <branche>?" avant de restaurer.

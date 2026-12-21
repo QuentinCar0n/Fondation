@@ -240,9 +240,14 @@ enum TimelineBlock: Identifiable {
             // #12: a sub-agent's result card in a coordinator chat.
             "subagent_report",
         ]
+        // #12: a sub-agent this chat started (it has its own thread) keeps its live card in view,
+        // out of the "Worked for" fold, as on iPhone and iPad.
+        let alone: (TurnItem) -> Bool = {
+            standalone.contains($0.kind.type) || $0.isMcpCard || ($0.kind.type == "subagent" && $0.kind.childThreadId != nil)
+        }
         while i < items.count {
             let it = items[i]
-            if (standalone.contains(it.kind.type) || it.isMcpCard) {
+            if alone(it) {
                 if it.kind.type != "thread_created" { out.append(.item(it)) }
                 if it.kind.type == "user_message", runStart[it.runId] == nil { runStart[it.runId] = it.createdAtMs }
                 i += 1
@@ -251,7 +256,7 @@ enum TimelineBlock: Identifiable {
             // Séquence d'un même run jusqu'au prochain élément autonome.
             var run: [TurnItem] = []
             let rid = it.runId
-            while i < items.count, items[i].runId == rid, !(standalone.contains(items[i].kind.type) || items[i].isMcpCard) {
+            while i < items.count, items[i].runId == rid, !alone(items[i]) {
                 run.append(items[i])
                 i += 1
             }

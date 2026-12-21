@@ -15,7 +15,15 @@ protocol DictationAudioSource: AnyObject, Sendable {
     /// Nom court pour la ligne de diagnostic.
     var name: String { get }
     func start(buffers: @escaping Buffers, samples: @escaping Samples) throws -> AVAudioFormat
+    /// Stops the capture. The audio session stays active until `releaseSession` (#19 G1: the app keeps
+    /// running in the background while the last segments are transcribed).
     func stop()
+    /// Gives the audio session back to other apps, once the text is final.
+    func releaseSession()
+}
+
+extension DictationAudioSource {
+    func releaseSession() {}
 }
 
 /// Conversion vers le mono 16 kHz des segments, partagée par le micro et les sources de test.
@@ -62,6 +70,8 @@ final class DictationRecorder: DictationAudioSource, @unchecked Sendable {
     private var samplesCB: Samples?
     private var active = false
     private var paused = false
+    /// Paused with the Pause button: an interruption that ends never resumes it on its own.
+    private var userPaused = false
     private var lastAudio = Date()
     private var restarts = 0
     private var stalledRestarts = 0
@@ -170,27 +180,31 @@ final class DictationRecorder: DictationAudioSource, @unchecked Sendable {
             self?.restart(stalled: false)
         })
         #if os(iOS)
-        // Appel, Siri : pause visible, reprise automatique à la fin de l'interruption.
-        observers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self] n in
-            guard let self else { return }
-            let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-            if raw == AVAudioSession.InterruptionType.began.rawValue {
-                self.lock.withLock { self.paused = true }
-                self.onPause?(true, "Paused by a call or another app")
-            } else if raw == AVAudioSession.InterruptionType.ended.rawValue {
-                self.queue.async {
-                    do {
-                        try AVAudioSession.sharedInstance().setActive(true, options: .notifyOthersOnDeactivation)
-                        self.lock.withLock { self.paused = false; self.lastAudio = Date() }
-                        try self.install()
-                        self.onPause?(false, "Resumed")
-                    } catch {
-                        // Reprise refusée par le système : la dictée reste en pause, visible.
-                        self.onPause?(true, "Tap to resume recording")
-                    }
+        // Call, Siri: visible pause. When it ends, recording resumes on its own if iOS recommends it
+        // (owner decision, #19), unless the user had paused; else it stays paused with Resume.
+        if #available(iOS 27.0, *) {
+            // iOS 27 life-cycle notifications: they stay in step even when no end event arrives.
+            observers.append(nc.addObserver(forName: AVAudioSession.didBecomeInactiveNotification, object: nil, queue: nil) { [weak self] n in
+                let context = n.userInfo?[AVAudioSession.deactivationContextKey] as? AVAudioSession.DeactivationContext
+                guard context?.source == .system else { return } // our own deactivation is not a pause
+                self?.interruptionBegan()
+            })
+            observers.append(nc.addObserver(forName: AVAudioSession.resumptionRecommendationNotification, object: nil, queue: nil) { [weak self] n in
+                let context = n.userInfo?[AVAudioSession.resumptionContextKey] as? AVAudioSession.ResumptionContext
+                self?.interruptionEnded(shouldResume: context?.recommendation == .shouldResume)
+            })
+        } else {
+            observers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self] n in
+                guard let self else { return }
+                let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+                if raw == AVAudioSession.InterruptionType.began.rawValue {
+                    self.interruptionBegan()
+                } else if raw == AVAudioSession.InterruptionType.ended.rawValue {
+                    let options = AVAudioSession.InterruptionOptions(rawValue: n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+                    self.interruptionEnded(shouldResume: options.contains(.shouldResume))
                 }
-            }
-        })
+            })
+        }
         // AirPods branchés ou retirés : on continue sur la nouvelle entrée.
         observers.append(nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { [weak self] _ in
             self?.restart(stalled: false)
@@ -202,13 +216,38 @@ final class DictationRecorder: DictationAudioSource, @unchecked Sendable {
         #endif
     }
 
+    #if os(iOS)
+    private func interruptionBegan() {
+        let already = lock.withLock { () -> Bool in let was = paused; paused = true; return was }
+        if !already { onPause?(true, "Paused by a call or another app") }
+    }
+
+    private func interruptionEnded(shouldResume: Bool) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let (live, byUser) = self.lock.withLock { (self.active, self.userPaused) }
+            guard live, !byUser else { return }
+            guard shouldResume else { self.onPause?(true, "Paused. Tap Resume"); return }
+            do {
+                try AVAudioSession.sharedInstance().setActive(true, options: .notifyOthersOnDeactivation)
+                self.lock.withLock { self.paused = false; self.lastAudio = Date() }
+                try self.install()
+                self.onPause?(false, "Resumed")
+            } catch {
+                // Reactivation refused (often from the background): the take stays paused, visible, audio kept.
+                self.onPause?(true, "Paused. Tap Resume")
+            }
+        }
+    }
+    #endif
+
     /// Reprise demandée par l'utilisateur après une pause que le système n'a pas levée.
     func resume() {
         queue.async { [weak self] in
             guard let self else { return }
             do {
                 try self.prepareSession()
-                self.lock.withLock { self.paused = false; self.lastAudio = Date() }
+                self.lock.withLock { self.paused = false; self.userPaused = false; self.lastAudio = Date() }
                 try self.install()
                 self.onPause?(false, "Resumed")
             } catch {
@@ -221,7 +260,7 @@ final class DictationRecorder: DictationAudioSource, @unchecked Sendable {
     func pause() {
         queue.async { [weak self] in
             guard let self else { return }
-            self.lock.withLock { self.paused = true }
+            self.lock.withLock { self.paused = true; self.userPaused = true }
             self.engine.pause()
             self.onPause?(true, "Paused")
         }
@@ -240,6 +279,9 @@ final class DictationRecorder: DictationAudioSource, @unchecked Sendable {
             if engine.isRunning { engine.stop() }
             engine.inputNode.removeTap(onBus: 0)
         }
+    }
+
+    func releaseSession() {
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         #endif

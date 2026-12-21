@@ -38,12 +38,24 @@ public struct DictationRecording: Codable, Equatable, Sendable, Identifiable {
     public var seconds: Double
     /// Texte de la prise (état `transcribed`, ou partiel avec `lastError` = "partial").
     public var text: String?
+    /// Text ready (state `transcribed`), and handed to a draft (#19). Old manifests decode them as nil.
+    public var transcribedAt: Date?
+    public var deliveredAt: Date?
+    /// Every pause of the take (call, Siri, Pause button): each one starts a new audio part (#19).
+    public var pausedAt: [Date]?
 
     public init(id: UUID = UUID(), createdAt: Date = .now, originKey: String?, originLabel: String?, language: DictationLanguage) {
         self.id = id; self.createdAt = createdAt; self.updatedAt = createdAt
         self.originKey = originKey; self.originLabel = originLabel; self.language = language
         self.state = .recording; self.attempts = 0; self.lastError = nil; self.seconds = 0
     }
+}
+
+/// Takes to handle after a launch or a reconnection, oldest first (`DictationJournal.recoveryPlan`).
+public struct DictationRecoveryPlan: Equatable, Sendable {
+    public var transcribe: [UUID] = []
+    public var ready: [UUID] = []
+    public init(transcribe: [UUID] = [], ready: [UUID] = []) { self.transcribe = transcribe; self.ready = ready }
 }
 
 /// Lecture et gestion des dictées du journal.
@@ -76,6 +88,44 @@ public struct DictationJournal: Sendable {
     }
 
     public func recording(_ id: UUID) -> DictationRecording? { pending().first { $0.id == id } }
+
+    /// At launch, no take can still be recording: one left `recording` was cut by a kill. It becomes
+    /// `stopped` (audio kept, to transcribe). Returns the takes sealed this way (#19).
+    @discardableResult
+    public func sealInterrupted(except current: UUID? = nil) -> [UUID] {
+        var sealed: [UUID] = []
+        for r in pending() where r.state == .recording && r.id != current {
+            let seconds = r.seconds
+            update(r.id) { $0.state = .stopped; $0.seconds = seconds; $0.lastError = $0.lastError ?? "interrupted" }
+            sealed.append(r.id)
+        }
+        return sealed
+    }
+
+    /// The text of a take is ready: kept in the manifest with its audio until a draft has it (#18, #19).
+    public func markTranscribed(_ id: UUID, text: String) {
+        update(id) { $0.state = .transcribed; $0.text = text; $0.transcribedAt = .now; $0.lastError = nil }
+    }
+
+    /// What to do with the journal at launch or when the Mac comes back (#19):
+    /// - `transcribe`: audio never transcribed (killed while recording, stopped then killed, or the
+    ///   process ran out of background time) and failed takes still worth an automatic retry;
+    /// - `ready`: text already written, waiting for a draft. Never put in a draft on its own (the draft
+    ///   may already hold it), shown as "text ready" instead.
+    /// A partial take already put its words in the draft: retried only on request, never twice on its own.
+    public func recoveryPlan(excluding: Set<UUID> = [], maxAttempts: Int = 6, minSeconds: Double = 0.3) -> DictationRecoveryPlan {
+        var plan = DictationRecoveryPlan()
+        for r in pending() where !excluding.contains(r.id) && r.seconds > minSeconds {
+            switch r.state {
+            case .recording, .stopped: plan.transcribe.append(r.id)
+            case .failed where r.lastError != "partial" && r.lastError != "no-speech" && r.attempts < maxAttempts:
+                plan.transcribe.append(r.id)
+            case .transcribed where !(r.text ?? "").isEmpty: plan.ready.append(r.id)
+            default: break
+            }
+        }
+        return plan
+    }
 
     func partURLs(_ id: UUID) -> [URL] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder(id).path)) ?? []
@@ -130,10 +180,14 @@ final class DictationAudioWriter: @unchecked Sendable {
     private var framesInPart = 0
     private var frames = 0
     private var closed = false
+    /// The current part is forced to disk at most every `syncSeconds` (power loss, OS crash: #19 G10).
+    private let syncSeconds: Double
+    private var lastSync = Date()
 
-    init(journal: DictationJournal, recording: DictationRecording, partSeconds: Double = 10) throws {
+    init(journal: DictationJournal, recording: DictationRecording, partSeconds: Double = 10, syncSeconds: Double = 2) throws {
         self.journal = journal
         self.id = recording.id
+        self.syncSeconds = syncSeconds
         self.partFrames = max(1600, Int(partSeconds * Double(dictationSampleRate)))
         try FileManager.default.createDirectory(at: journal.folder(id), withIntermediateDirectories: true)
         journal.write(recording)
@@ -147,6 +201,18 @@ final class DictationAudioWriter: @unchecked Sendable {
         let url = journal.folder(id).appendingPathComponent(String(format: "part-%04d.pcm", part))
         FileManager.default.createFile(atPath: url.path, contents: nil)
         handle = try FileHandle(forWritingTo: url)
+        lastSync = Date()
+    }
+
+    /// A pause (call, Siri, Pause button): the next audio goes to a new part, so the parts follow the
+    /// real timeline, and the pause is kept in the manifest (#19).
+    func markPause() {
+        queue.async { [self] in
+            guard !closed else { return }
+            if framesInPart > 0 { try? openNextPart() }
+            let seconds = Double(frames) / Double(dictationSampleRate)
+            journal.update(id) { $0.pausedAt = ($0.pausedAt ?? []) + [.now]; $0.seconds = seconds }
+        }
     }
 
     /// Ajoute de l'audio mono 16 kHz. Jamais bloquant pour le fil audio.
@@ -169,6 +235,7 @@ final class DictationAudioWriter: @unchecked Sendable {
                     }
                 }
                 try? handle?.write(contentsOf: data)
+                if Date().timeIntervalSince(lastSync) >= syncSeconds { try? handle?.synchronize(); lastSync = Date() }
                 framesInPart += n
                 frames += n
                 rest = rest.dropFirst(n)

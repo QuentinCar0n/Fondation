@@ -80,6 +80,10 @@ public final class DictationSession {
 
     /// Micro en pause (appel, Siri, bouton Pause) : la dictée continue après la reprise.
     public private(set) var isPaused = false
+    /// Start of the current pause (Live Activity clock frozen, auto end after `maxPauseSeconds`).
+    public private(set) var pausedSince: Date?
+    /// Seconds paused in this take before the current pause (the Live Activity clock skips them).
+    public private(set) var pausedTotal: Double = 0
     /// Premier tampon non nul reçu : le micro capte vraiment.
     public private(set) var micConfirmed = false
     /// Alerte immédiate quand le micro ne capte rien (aucun tampon, ou silence numérique) pendant l'écoute.
@@ -101,6 +105,9 @@ public final class DictationSession {
     @ObservationIgnored public var originLabel: String?
     /// Délai sans signal avant l'alerte micro (s).
     @ObservationIgnored public var micSilenceAlertSeconds: Double = 2.5
+    /// A take paused this long ends by itself, saved, so the mic indicator does not linger (owner
+    /// decision, #19: 10 minutes).
+    @ObservationIgnored public var maxPauseSeconds: Double = 600
     public var isRecording: Bool { phase == .recording }
     public var isBusy: Bool { phase == .preparing || phase == .finishing }
 
@@ -108,6 +115,11 @@ public final class DictationSession {
     public private(set) var lastDiagnostics: String?
 
     @ObservationIgnored private var recorder: (any DictationAudioSource)?
+    /// Stopped microphone whose audio session stays active until the text is final (#19 G1).
+    @ObservationIgnored private var stoppedSource: (any DictationAudioSource)?
+    /// Lease on the shared audio session (AudioSessionArbiter), from the mic opening to the final text.
+    @ObservationIgnored private var lease: UUID?
+    @ObservationIgnored var arbiter = AudioSessionArbiter.shared
     @ObservationIgnored private let hardware: DictationHardware
     @ObservationIgnored private var stats = DictationTakeStats()
     @ObservationIgnored private var takes = 0
@@ -151,7 +163,7 @@ public final class DictationSession {
         self.onText = onText
         error = nil; notice = nil; text = ""; preview = []; confirmed = [:]; chunkEnds = [:]; heard = false; missedChunks = 0
         lastTranscribedId = nil
-        isPaused = false; pendingInterruption = nil; micConfirmed = false; micWarning = nil
+        isPaused = false; pausedSince = nil; pausedTotal = 0; pendingInterruption = nil; micConfirmed = false; micWarning = nil
         recordingStartedAt = nil; recordingId = nil
         chunker = AudioChunker()
         stickyLanguage = settings.language == .auto ? nil : settings.language
@@ -236,10 +248,18 @@ public final class DictationSession {
         recorder.onPause = { [weak self] paused, reason in
             Task { @MainActor in
                 guard let self, self.generation == gen, self.phase == .recording || self.phase == .preparing else { return }
+                if paused, !self.isPaused {
+                    self.pausedSince = Date()
+                    self.writer?.markPause() // a new audio part after each pause (#19)
+                } else if !paused, let since = self.pausedSince {
+                    self.pausedTotal += Date().timeIntervalSince(since)
+                    self.pausedSince = nil
+                }
                 self.isPaused = paused
                 self.notice = reason
             }
         }
+        if lease == nil { lease = arbiter.acquireDictation() }
         do {
             let liveRef = live
             let writer = writer
@@ -255,7 +275,7 @@ public final class DictationSession {
                 catch { self.live = nil; if primary == .apple { recorder.stop(); return fail(.unavailable, gen) } }
             }
         } catch {
-            recorder.stop()
+            recorder.stop(); recorder.releaseSession()
             return fail(.startFailed, gen)
         }
         guard gen == generation else { recorder.stop(); live?.cancel(); return }
@@ -275,7 +295,16 @@ public final class DictationSession {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(250))
                 guard let self, gen == self.generation, self.phase == .recording else { return }
-                if self.isPaused { self.micWarning = nil; continue }
+                if self.isPaused {
+                    self.micWarning = nil
+                    // Paused too long (call never ended, forgotten Pause): the take ends, audio and text kept.
+                    if let since = self.pausedSince, Date().timeIntervalSince(since) >= self.maxPauseSeconds {
+                        self.notice = "Paused for \(Int(self.maxPauseSeconds / 60)) minutes, dictation saved"
+                        self.stop()
+                        return
+                    }
+                    continue
+                }
                 let last = stats.lastSignal
                 if last != nil, !self.micConfirmed { self.micConfirmed = true }
                 let silentFor = Date().timeIntervalSince(last ?? started)
@@ -382,8 +411,9 @@ public final class DictationSession {
         stopRequestedAt = Date()
         if let r = recorder { sourceName = r.name }
         recorder?.stop()
+        stoppedSource = recorder
         recorder = nil
-        isPaused = false
+        isPaused = false; pausedSince = nil
         monitor?.cancel(); monitor = nil
         micWarning = nil
         // Audio complet sur le disque avant la transcription, qui peut être lente.
@@ -453,7 +483,7 @@ public final class DictationSession {
                 let err = error?.rawValue
                 w.journal.update(w.id) { $0.state = .failed; $0.attempts += 1; $0.lastError = err }
             } else if complete {
-                w.journal.update(w.id) { $0.state = .transcribed; $0.text = final }
+                w.journal.markTranscribed(w.id, text: final)
                 lastTranscribedId = w.id
             } else {
                 w.journal.update(w.id) { $0.state = .failed; $0.attempts += 1; $0.lastError = "partial"; $0.text = final }
@@ -467,20 +497,28 @@ public final class DictationSession {
             + "latencyMs=\(lastLatencyMs ?? -1) error=\(error?.rawValue ?? "none")"
         lastDiagnostics = diag
         if Self.diagnosticsEnabled { DictationLog.line(diag) }
+        releaseAudio()
         onText?(final, true)
         onText = nil
+    }
+
+    /// The text is final (or the take is gone): the audio session goes back to other apps and features.
+    private func releaseAudio() {
+        stoppedSource?.releaseSession(); stoppedSource = nil
+        arbiter.release(lease); lease = nil
     }
 
     /// Abandonne la dictée sans garder de texte.
     public func cancel() {
         generation += 1
-        isPaused = false
+        isPaused = false; pausedSince = nil
         monitor?.cancel(); monitor = nil
         micWarning = nil
         // Annulation explicite : l'utilisateur jette la dictée, audio compris.
         if let w = writer { w.close(state: .stopped); w.journal.remove(w.id); writer = nil }
         recordingId = nil
-        recorder?.stop(); recorder = nil
+        recorder?.stop(); recorder?.releaseSession(); recorder = nil
+        releaseAudio()
         live?.cancel(); live = nil
         queue?.cancel(); queue = nil
         onText = nil
@@ -501,7 +539,8 @@ public final class DictationSession {
 
     private func fail(_ e: DictationError, _ gen: Int) {
         guard gen == generation else { return }
-        recorder?.stop(); recorder = nil
+        recorder?.stop(); recorder?.releaseSession(); recorder = nil
+        releaseAudio()
         monitor?.cancel(); monitor = nil
         if let w = writer {
             w.close(state: .failed)
@@ -570,6 +609,8 @@ public enum DictationRecovery {
             journal.update(id) { $0.state = .failed; $0.attempts += 1; $0.lastError = "no-speech" }
             throw Failure.noSpeech
         }
+        // The text is on disk before anyone delivers it: a kill now loses nothing (#19 G2).
+        journal.markTranscribed(id, text: final)
         return final
     }
 }

@@ -588,9 +588,10 @@ async fn api_update(
                     .filter(|i| !want.contains(i))
                     .copied()
                     .collect();
+                let main = paths.main_dir(&row.provider);
                 let need: Vec<SharedItem> = added
                     .iter()
-                    .filter(|i| sharing::owns_copy(&dir, &row.provider, **i))
+                    .filter(|i| sharing::owns_copy(&main, &dir, &row.provider, **i))
                     .copied()
                     .collect();
                 if !need.is_empty() && !body.confirm_reshare {
@@ -602,7 +603,6 @@ async fn api_update(
                         })),
                     ));
                 }
-                let main = paths.main_dir(&row.provider);
                 for item in &removed {
                     sharing::unshare_item(&dir, &row.provider, *item).map_err(internal)?;
                 }

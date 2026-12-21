@@ -1531,7 +1531,11 @@ async fn api_limits(
     Query(query): Query<LimitsQuery>,
 ) -> Json<LimitsReport> {
     let fresh = query.fresh.is_some_and(|f| f == "1" || f == "true");
-    let mut report = limits_report(&rt, fresh).await;
+    let mut report = if crate::usage_limits_test_config::accounts_off() {
+        LimitsReport::default()
+    } else {
+        limits_report(&rt, fresh).await
+    };
     // Bot cards are read live, after the (cached) account read.
     report.pools.extend(bot_limit_pools(&rt, now_ms()));
     // Names and colors follow the saved instances live (the read itself stays cached).

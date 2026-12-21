@@ -126,6 +126,7 @@ pub mod usage_limit;
 pub(crate) mod usage_limit_codex_targets;
 pub(crate) mod usage_limit_sources;
 pub(crate) mod usage_limits;
+pub(crate) mod usage_limits_test_config;
 pub(crate) mod usage_prices;
 pub mod usage_summary;
 pub(crate) mod voice;

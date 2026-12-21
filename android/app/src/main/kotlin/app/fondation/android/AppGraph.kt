@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.fondation.android.ui.chats.ChatsViewModel
 import app.fondation.android.ui.home.HomeViewModel
+import app.fondation.android.ui.machine.MachineViewModel
 import app.fondation.android.ui.pairing.PairingViewModel
 import app.fondation.android.ui.thread.ThreadViewModel
 import androidx.lifecycle.createSavedStateHandle
@@ -38,6 +39,10 @@ class AppGraph(context: Context) {
 
     fun chatsViewModelFactory(): ViewModelProvider.Factory = viewModelFactory {
         initializer { ChatsViewModel(repository) }
+    }
+
+    fun machineViewModelFactory(): ViewModelProvider.Factory = viewModelFactory {
+        initializer { MachineViewModel(repository) }
     }
 
     fun threadViewModelFactory(): ViewModelProvider.Factory = viewModelFactory {

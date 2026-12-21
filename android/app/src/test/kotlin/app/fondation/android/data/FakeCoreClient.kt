@@ -87,6 +87,6 @@ class FakeCoreClient : CoreClient {
     override suspend fun accountMachines(): List<MachineView> { accountCalls.add("machines"); return machines }
     @Volatile var attachImpl: suspend (String) -> Unit = {}
     override suspend fun attachViaConnect(machineId: String) { accountCalls.add("attach:$machineId"); attachImpl(machineId) }
-    override suspend fun accountSignOut() {}
+    override suspend fun accountSignOut() { accountCalls.add("signout") }
     override suspend fun registerPushToken(platform: PushPlatform, token: String, sandbox: Boolean) {}
 }

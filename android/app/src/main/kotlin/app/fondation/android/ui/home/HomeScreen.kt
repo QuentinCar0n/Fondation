@@ -34,6 +34,7 @@ fun HomeScreen(
     viewModel: HomeViewModel,
     onOpenThread: (String) -> Unit,
     onOpenChats: () -> Unit,
+    onOpenMachine: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -46,6 +47,7 @@ fun HomeScreen(
     Box(modifier.fillMaxSize().padding(16.dp)) {
         Row(Modifier.fillMaxWidth().align(Alignment.TopStart), verticalAlignment = Alignment.CenterVertically) {
             Text(connectionLabel(connection), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = onOpenMachine) { Text("Machine") }
             Surface(
                 onClick = onOpenChats,
                 shape = CircleShape,

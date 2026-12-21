@@ -146,7 +146,14 @@ class FondationRepository(
         }
     }
 
+    /** Whether a Fondation Connect session is stored. Reads the secure store: call off the main thread. */
+    fun isSignedIn(): Boolean = secureStore.get(ACCOUNT_SESSION_KEY) != null
+
+    /** Whether a machine is already registered. Reads the secure store: call off the main thread. */
+    fun hasEndpoint(): Boolean = secureStore.get(CURRENT_ENDPOINT_KEY) != null
+
     private companion object {
+        const val ACCOUNT_SESSION_KEY = "account_session"
         const val CURRENT_ENDPOINT_KEY = "current_endpoint"
     }
 }

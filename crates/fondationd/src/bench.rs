@@ -47,7 +47,15 @@ pub(crate) async fn run(
     fondation_remote::disable_memory_background_work();
     let tmp = tempfile::tempdir().expect("tempdir");
     let b0 = Instant::now();
-    let rt = crate::init_runtime(tmp.path(), 0);
+    // The bench never imports this Mac's Claude accounts: with them, any provider work a turn
+    // starts would run on the owner's real account. `init_runtime` would seed them.
+    let rt = crate::try_init_runtime(tmp.path(), 0).unwrap_or_else(|e| {
+        eprintln!("fondationd bench: {e}");
+        std::process::exit(1);
+    });
+    if let Err(e) = rt.store.rebuild_search_if_pending() {
+        tracing::warn!(error = %e, "search_index_rebuild_failed");
+    }
     let boot_ms = ms(b0.elapsed());
 
     dispatch(

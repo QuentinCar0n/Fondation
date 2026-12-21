@@ -226,21 +226,20 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
-      - name: cargo ndk build (arm64-v8a, x86_64)
-        # ANDROID_NDK_HOME is preinstalled on the ubuntu runner image.
-        run: cargo ndk -t arm64-v8a -t x86_64 build --locked -p fondation-client-core
       - name: cargo test
         run: cargo test --locked -p fondation-client-core
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
+      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/wrapper-validation@v4
-      - name: Generate Kotlin bindings
-        run: scripts/client-core/gen-bindings.sh kotlin android/core-bindings/src/main/kotlin
-      - name: Gradle JVM smoke test
-        working-directory: android/core-bindings
-        run: ./gradlew test --no-daemon
+      - name: Build native libraries (arm64-v8a, x86_64) and Kotlin bindings
+        # ANDROID_NDK_HOME is preinstalled on the ubuntu runner image.
+        run: scripts/client-core/build-android.sh
+      - name: Gradle unit tests and AAR
+        working-directory: android
+        run: ./gradlew :core-bindings:testDebugUnitTest :core-bindings:assembleRelease --no-daemon
 
   client-core-windows:
     name: Client core (Windows smoke)

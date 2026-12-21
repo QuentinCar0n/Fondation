@@ -2,21 +2,47 @@
 //! together. Unix uses a process group; Windows uses a Job Object (kill-on-close) plus a new
 //! console process group for Ctrl+Break.
 //!
-//! Usage: call `new_process_tree()` on the command before spawning, then `ProcessTree::attach`
-//! right after `spawn()`. On Windows the child starts suspended and only runs once attached, so
-//! `attach` must always be called. `new_process_tree` sets the Windows creation flags, so call it
-//! after any other `creation_flags` call (or include its flags yourself).
+//! The entry points are [`spawn_tree`] (tokio) and [`spawn_tree_std`] (std). They prepare the
+//! command, spawn it and attach the tree in one step, so a child can never be left suspended
+//! (Windows starts it suspended and only resumes it once it is inside the Job Object). If the
+//! attach fails the child is terminated before the error is returned.
+//!
+//! On Windows the creation flags of the command are overwritten (neither std nor tokio lets us
+//! read the existing ones): `CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED`, plus
+//! `CREATE_NO_WINDOW` when the daemon has no console. Other creation flags set by the caller are
+//! lost.
+//!
+//! Graceful stop on Windows exists only through [`ProcessTree::interrupt`] on a tree created by
+//! these functions; [`signal_pid`] with `graceful = true` is `Unsupported` there.
 
 use std::io;
 
-/// Prepare a command so its process becomes the root of a killable tree.
-pub trait CommandExtTree {
-    fn new_process_tree(&mut self) -> &mut Self;
+/// What [`ProcessTree::interrupt`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InterruptOutcome {
+    /// A graceful signal was delivered (SIGTERM, or Ctrl+Break on Windows).
+    Signalled,
+    /// Windows only: no console to deliver Ctrl+Break to (or it was rejected), so the whole tree
+    /// was terminated instead.
+    Killed,
 }
 
 #[cfg(windows)]
-const TREE_FLAGS: u32 = windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP
-    | windows_sys::Win32::System::Threading::CREATE_SUSPENDED;
+fn tree_flags() -> u32 {
+    use windows_sys::Win32::System::Threading::{
+        CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED,
+    };
+    let mut flags = CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED;
+    if !win::has_console() {
+        flags |= CREATE_NO_WINDOW;
+    }
+    flags
+}
+
+/// Prepare a command so its process becomes the root of a killable tree.
+trait CommandExtTree {
+    fn new_process_tree(&mut self) -> &mut Self;
+}
 
 impl CommandExtTree for std::process::Command {
     fn new_process_tree(&mut self) -> &mut Self {
@@ -26,7 +52,7 @@ impl CommandExtTree for std::process::Command {
         }
         #[cfg(windows)]
         {
-            std::os::windows::process::CommandExt::creation_flags(self, TREE_FLAGS);
+            std::os::windows::process::CommandExt::creation_flags(self, tree_flags());
         }
         self
     }
@@ -40,9 +66,73 @@ impl CommandExtTree for tokio::process::Command {
         }
         #[cfg(windows)]
         {
-            self.creation_flags(TREE_FLAGS);
+            self.creation_flags(tree_flags());
         }
         self
+    }
+}
+
+/// Spawn `cmd` as the root of a process tree. Must be called from within a tokio runtime.
+pub fn spawn_tree(
+    cmd: &mut tokio::process::Command,
+) -> io::Result<(tokio::process::Child, ProcessTree)> {
+    cmd.new_process_tree();
+    let mut child = cmd.spawn()?;
+    let attached = match (child.id(), raw_handle_tokio(&child)) {
+        (Some(pid), Some(h)) => ProcessTree::attach_raw(pid, h),
+        _ => Err(io::Error::other("child already reaped")),
+    };
+    match attached {
+        Ok(tree) => Ok((child, tree)),
+        Err(e) => {
+            let _ = child.start_kill();
+            Err(e)
+        }
+    }
+}
+
+/// Spawn `cmd` as the root of a process tree (std flavour).
+pub fn spawn_tree_std(
+    cmd: &mut std::process::Command,
+) -> io::Result<(std::process::Child, ProcessTree)> {
+    cmd.new_process_tree();
+    let mut child = cmd.spawn()?;
+    match ProcessTree::attach_raw(child.id(), raw_handle_std(&child)) {
+        Ok(tree) => Ok((child, tree)),
+        Err(e) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(e)
+        }
+    }
+}
+
+#[cfg(windows)]
+type RawHandle = *mut std::ffi::c_void;
+#[cfg(not(windows))]
+type RawHandle = usize;
+
+fn raw_handle_tokio(child: &tokio::process::Child) -> Option<RawHandle> {
+    #[cfg(windows)]
+    {
+        child.raw_handle()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = child;
+        Some(0)
+    }
+}
+
+fn raw_handle_std(child: &std::process::Child) -> RawHandle {
+    #[cfg(windows)]
+    {
+        std::os::windows::io::AsRawHandle::as_raw_handle(child)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = child;
+        0
     }
 }
 
@@ -59,16 +149,15 @@ pub struct ProcessTree {
 
 #[cfg(unix)]
 impl ProcessTree {
-    pub fn attach(child: &tokio::process::Child) -> io::Result<ProcessTree> {
-        let pid = child
-            .id()
-            .ok_or_else(|| io::Error::other("child already reaped"))?;
+    fn attach_raw(pid: u32, _handle: RawHandle) -> io::Result<ProcessTree> {
+        check_pid(pid)?;
         Ok(ProcessTree { pgid: pid as i32 })
     }
 
     /// SIGTERM to the whole group.
-    pub fn interrupt(&self) -> io::Result<()> {
-        self.signal(libc::SIGTERM)
+    pub fn interrupt(&self) -> io::Result<InterruptOutcome> {
+        self.signal(libc::SIGTERM)?;
+        Ok(InterruptOutcome::Signalled)
     }
 
     /// SIGKILL to the whole group.
@@ -95,9 +184,22 @@ impl ProcessTree {
     }
 }
 
-/// Signal a single process by PID: `graceful` asks it to stop (SIGTERM, or Ctrl+Break on
-/// Windows), otherwise it is killed.
+fn check_pid(pid: u32) -> io::Result<()> {
+    if pid <= 1 || pid > i32::MAX as u32 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("refusing to signal pid {pid}"),
+        ));
+    }
+    Ok(())
+}
+
+/// Signal a single process by PID: `graceful` asks it to stop (SIGTERM), otherwise it is killed.
+/// PIDs 0 and 1 and anything above `i32::MAX` are rejected with `InvalidInput`. On Windows a
+/// graceful signal by PID is `Unsupported` (Ctrl+Break addresses process groups, not PIDs); use
+/// [`ProcessTree::interrupt`] instead.
 pub fn signal_pid(pid: u32, graceful: bool) -> io::Result<()> {
+    check_pid(pid)?;
     #[cfg(unix)]
     {
         let sig = if graceful {
@@ -113,24 +215,31 @@ pub fn signal_pid(pid: u32, graceful: bool) -> io::Result<()> {
     }
     #[cfg(windows)]
     {
-        win::signal_pid(pid, graceful)
+        if graceful {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "graceful stop by pid is not supported on Windows",
+            ));
+        }
+        win::kill_pid(pid)
     }
 }
 
 #[cfg(windows)]
 impl ProcessTree {
-    pub fn attach(child: &tokio::process::Child) -> io::Result<ProcessTree> {
-        win::attach(child)
+    fn attach_raw(pid: u32, handle: RawHandle) -> io::Result<ProcessTree> {
+        win::attach(pid, handle)
     }
 
     /// Ctrl+Break to the child's process group. Needs a console shared with the child; when the
-    /// daemon has none (service or session 0, or the call is rejected) the tree is terminated
-    /// instead, so `interrupt` always ends the tree.
-    pub fn interrupt(&self) -> io::Result<()> {
-        if !win::has_console() || win::ctrl_break(self.pid).is_err() {
-            return self.kill();
+    /// daemon has none, or the call is rejected, the tree is terminated instead and
+    /// `InterruptOutcome::Killed` says so.
+    pub fn interrupt(&self) -> io::Result<InterruptOutcome> {
+        if win::has_console() && win::ctrl_break(self.pid).is_ok() {
+            return Ok(InterruptOutcome::Signalled);
         }
-        Ok(())
+        self.kill()?;
+        Ok(InterruptOutcome::Killed)
     }
 
     /// TerminateJobObject: ends every process in the tree.
@@ -154,7 +263,7 @@ impl Drop for ProcessTree {
 
 #[cfg(windows)]
 mod win {
-    use super::ProcessTree;
+    use super::{ProcessTree, RawHandle};
     use std::io;
     use std::mem::{size_of, zeroed};
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
@@ -178,14 +287,10 @@ mod win {
         io::Error::last_os_error()
     }
 
-    pub fn attach(child: &tokio::process::Child) -> io::Result<ProcessTree> {
-        let pid = child
-            .id()
-            .ok_or_else(|| io::Error::other("child already reaped"))?;
-        let process = child
-            .raw_handle()
-            .ok_or_else(|| io::Error::other("child handle closed"))?
-            as HANDLE;
+    /// Put the suspended child in a new kill-on-close job, then resume it. On failure the child
+    /// is terminated.
+    pub fn attach(pid: u32, process: RawHandle) -> io::Result<ProcessTree> {
+        let process = process as HANDLE;
         unsafe {
             let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
             if job.is_null() {
@@ -207,7 +312,6 @@ mod win {
                 TerminateProcess(process, 1);
                 return Err(e);
             }
-            // The child was created suspended; it may only run once it is inside the job.
             if NtResumeProcess(process) < 0 {
                 let e = io::Error::other("NtResumeProcess failed");
                 TerminateJobObject(job, 1);
@@ -262,10 +366,7 @@ mod win {
         }
     }
 
-    pub fn signal_pid(pid: u32, graceful: bool) -> io::Result<()> {
-        if graceful {
-            return ctrl_break(pid);
-        }
+    pub fn kill_pid(pid: u32) -> io::Result<()> {
         unsafe {
             let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
             if h.is_null() {
@@ -331,13 +432,11 @@ mod tests {
 
     async fn spawn_script(script: &str) -> (tokio::process::Child, ProcessTree, u32) {
         let mut cmd: tokio::process::Command = crate::shell::script_command(script).into();
-        cmd.new_process_tree()
-            .stdout(Stdio::piped())
+        cmd.stdout(Stdio::piped())
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .kill_on_drop(false);
-        let mut child = cmd.spawn().unwrap();
-        let tree = ProcessTree::attach(&child).unwrap();
+        let (mut child, tree) = spawn_tree(&mut cmd).unwrap();
         let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let line = tokio::time::timeout(Duration::from_secs(20), lines.next_line())
             .await
@@ -377,13 +476,17 @@ mod tests {
         } else {
             crate::shell::script_command("sleep 120").into()
         };
-        cmd.new_process_tree()
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null());
-        let mut child = cmd.spawn().unwrap();
-        let tree = ProcessTree::attach(&child).unwrap();
+        cmd.stdin(Stdio::piped()).stdout(Stdio::null());
+        let (mut child, tree) = spawn_tree(&mut cmd).unwrap();
         tokio::time::sleep(Duration::from_millis(500)).await;
-        tree.interrupt().unwrap();
+        let outcome = tree.interrupt().unwrap();
+        // Under a console the Ctrl+Break is delivered; without one the tree is killed.
+        let expected = if cfg!(windows) && !has_console_for_test() {
+            InterruptOutcome::Killed
+        } else {
+            InterruptOutcome::Signalled
+        };
+        assert_eq!(outcome, expected);
         tokio::time::timeout(Duration::from_secs(20), child.wait())
             .await
             .expect("child did not exit after interrupt")
@@ -406,9 +509,8 @@ mod tests {
     #[tokio::test]
     async fn is_alive_false_after_exit() {
         let mut cmd: tokio::process::Command = crate::shell::script_command("echo hi").into();
-        cmd.new_process_tree().stdout(Stdio::null());
-        let mut child = cmd.spawn().unwrap();
-        let tree = ProcessTree::attach(&child).unwrap();
+        cmd.stdout(Stdio::null());
+        let (mut child, tree) = spawn_tree(&mut cmd).unwrap();
         child.wait().await.unwrap();
         assert!(wait_until(|| !tree.is_alive()).await);
     }
@@ -424,5 +526,50 @@ mod tests {
         let mut child = cmd.spawn().unwrap();
         signal_pid(child.id(), false).unwrap();
         child.wait().unwrap();
+    }
+
+    fn has_console_for_test() -> bool {
+        #[cfg(windows)]
+        {
+            win::has_console()
+        }
+        #[cfg(not(windows))]
+        {
+            true
+        }
+    }
+
+    #[test]
+    fn std_child_spawn_tree_runs() {
+        let script = if cfg!(windows) {
+            "Write-Output hello"
+        } else {
+            "echo hello"
+        };
+        let mut cmd = crate::shell::script_command(script);
+        cmd.stdout(Stdio::piped())
+            .stdin(Stdio::null())
+            .stderr(Stdio::null());
+        let (child, _tree) = spawn_tree_std(&mut cmd).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "hello");
+    }
+
+    #[test]
+    fn signal_pid_rejects_0_1_and_overflow() {
+        for pid in [0u32, 1, i32::MAX as u32 + 1, u32::MAX] {
+            for graceful in [true, false] {
+                let e = signal_pid(pid, graceful).unwrap_err();
+                assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "pid {pid}");
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn signal_pid_graceful_unsupported_on_windows() {
+        let e = signal_pid(std::process::id(), true).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::Unsupported);
     }
 }

@@ -1,10 +1,43 @@
 package app.fondation.android
 
 import android.content.Context
+import android.util.Log
+import app.fondation.android.data.FondationRepository
 import app.fondation.android.data.KeystoreSecureStore
+import app.fondation.android.data.UniffiCoreClient
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import uniffi.fondation_client_core.FondationClient
+import uniffi.fondation_client_core.LogLevel
+import uniffi.fondation_client_core.Logger
 
-/** Hand-wired dependencies, created once in [FondationApp.onCreate]. The repository arrives in Task 3. */
+/** Hand-wired dependencies, created once in [FondationApp.onCreate]. */
 class AppGraph(context: Context) {
     val appContext: Context = context.applicationContext
     val secureStore: KeystoreSecureStore = KeystoreSecureStore(appContext)
+
+    private val scope = CoroutineScope(SupervisorJob())
+
+    /** The core client is created on first use, off the main thread, in `filesDir/fondation`. */
+    val repository: FondationRepository = FondationRepository(
+        clientFactory = { observer ->
+            val dir = File(appContext.filesDir, "fondation").apply { mkdirs() }
+            UniffiCoreClient(FondationClient(dir.absolutePath, secureStore, observer, AndroidLogger))
+        },
+        scope = scope,
+        secureStore = secureStore,
+    )
+}
+
+private object AndroidLogger : Logger {
+    private const val TAG = "fondation-core"
+    override fun log(level: LogLevel, message: String) {
+        when (level) {
+            LogLevel.DEBUG -> Log.d(TAG, message)
+            LogLevel.INFO -> Log.i(TAG, message)
+            LogLevel.WARN -> Log.w(TAG, message)
+            LogLevel.ERROR -> Log.e(TAG, message)
+        }
+    }
 }

@@ -307,15 +307,18 @@ pub(crate) fn make_junction(src: &Path, dst: &Path) -> io::Result<()> {
     }
     let sub: Vec<u16> = format!(r"\??\{abs}").encode_utf16().collect();
     let print: Vec<u16> = abs.encode_utf16().collect();
-    let sub_len = (sub.len() * 2) as u16;
-    let print_len = (print.len() * 2) as u16;
-    let data_len = 8 + sub_len as usize + 2 + print_len as usize + 2;
+    let sub_bytes = sub.len() * 2;
+    let print_bytes = print.len() * 2;
+    let data_len = 8 + sub_bytes + 2 + print_bytes + 2;
     if data_len > 16 * 1024 - 8 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "path too long for a junction",
         ));
     }
+    // Every size fits in a u16 once the 16 KiB cap holds.
+    let sub_len = sub_bytes as u16;
+    let print_len = print_bytes as u16;
     let mut buf: Vec<u8> = Vec::with_capacity(8 + data_len);
     buf.extend_from_slice(&IO_REPARSE_TAG_MOUNT_POINT.to_le_bytes());
     buf.extend_from_slice(&(data_len as u16).to_le_bytes());

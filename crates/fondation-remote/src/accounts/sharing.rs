@@ -117,12 +117,87 @@ fn ensure_main(main: &Path, entry: &Entry) -> io::Result<()> {
     }
 }
 
+/// Whether the link `at` leads to `target`. Unix compares the stored path; Windows compares
+/// file identity, because a junction stores its canonical target (8.3 names, case, `subst`
+/// and junctions in the path all differ from the path it was made from).
+#[cfg(unix)]
+fn link_leads_to(at: &Path, target: &Path) -> bool {
+    fs::read_link(at).is_ok_and(|l| l == target) && fs::metadata(at).is_ok()
+}
+
+#[cfg(windows)]
+fn link_leads_to(at: &Path, target: &Path) -> bool {
+    fondation_platform::fs_identity::same_file(at, target).unwrap_or(false)
+}
+
+/// Windows: a regular file at a file entry stands for a link when it is a copy made because a
+/// file symlink was not allowed. True when it holds the bytes of `target`; with `refresh`, a
+/// copy that differs is replaced by a fresh one and counts too. Unix never has such copies.
+#[cfg(windows)]
+fn copy_in_sync(target: &Path, at: &Path, entry: &Entry, refresh: bool) -> io::Result<bool> {
+    if !matches!(entry, Entry::File { .. }) || !fs::symlink_metadata(at)?.is_file() {
+        return Ok(false);
+    }
+    if same_bytes(at, target) {
+        return Ok(true);
+    }
+    if !refresh {
+        return Ok(false);
+    }
+    let tmp = at.with_file_name(format!(".{}.refreshing", entry.name()));
+    let _ = remove_entry(&tmp);
+    link_or_copy(target, &tmp)?;
+    fs::rename(&tmp, at)?;
+    Ok(true)
+}
+
+#[cfg(unix)]
+fn copy_in_sync(_target: &Path, _at: &Path, _entry: &Entry, _refresh: bool) -> io::Result<bool> {
+    Ok(false)
+}
+
+#[cfg(windows)]
+fn same_bytes(a: &Path, b: &Path) -> bool {
+    matches!((fs::read(a), fs::read(b)), (Ok(x), Ok(y)) if x == y)
+}
+
+/// True when the account entry is its own copy rather than the shared item.
+fn is_owned(main: &Path, account: &Path, entry: &Entry) -> bool {
+    let at = account.join(entry.name());
+    let Ok(meta) = fs::symlink_metadata(&at) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() {
+        return false;
+    }
+    #[cfg(windows)]
+    if matches!(entry, Entry::File { .. })
+        && meta.is_file()
+        && same_bytes(&at, &main.join(entry.name()))
+    {
+        return false;
+    }
+    #[cfg(unix)]
+    let _ = main;
+    true
+}
+
 /// Links every entry of `item` from `account` to `main`.
 pub fn link_item(
     main: &Path,
     account: &Path,
     provider: &str,
     item: SharedItem,
+) -> io::Result<Vec<Problem>> {
+    link_entries(main, account, provider, item, false)
+}
+
+fn link_entries(
+    main: &Path,
+    account: &Path,
+    provider: &str,
+    item: SharedItem,
+    refresh_copies: bool,
 ) -> io::Result<Vec<Problem>> {
     let mut problems = Vec::new();
     for entry in entries(provider, item) {
@@ -135,8 +210,7 @@ pub fn link_item(
             }
             Err(e) => return Err(e),
             Ok(meta) if meta.file_type().is_symlink() => {
-                let ok = fs::read_link(&at).is_ok_and(|l| l == target) && fs::metadata(&at).is_ok();
-                if !ok {
+                if !link_leads_to(&at, &target) {
                     remove_link(&at)?;
                     link_or_copy(&target, &at).map(|_| ())?;
                     problems.push(Problem {
@@ -146,11 +220,15 @@ pub fn link_item(
                     });
                 }
             }
-            Ok(_) => problems.push(Problem {
-                item,
-                path: entry.name().into(),
-                issue: "real_file_kept",
-            }),
+            Ok(_) => {
+                if !copy_in_sync(&target, &at, entry, refresh_copies)? {
+                    problems.push(Problem {
+                        item,
+                        path: entry.name().into(),
+                        issue: "real_file_kept",
+                    })
+                }
+            }
         }
     }
     Ok(problems)
@@ -160,7 +238,15 @@ pub fn link_item(
 fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     let meta = fs::symlink_metadata(from)?;
     if meta.file_type().is_symlink() {
-        link_or_copy(&fs::read_link(from)?, to).map(|_| ())
+        let link = fs::read_link(from)?;
+        // Windows makes a junction or a copy, both of which need the target itself: a
+        // relative target is read from the link's folder, not the current one.
+        #[cfg(windows)]
+        let link = match from.parent() {
+            Some(dir) if link.is_relative() => dir.join(link),
+            _ => link,
+        };
+        link_or_copy(&link, to).map(|_| ())
     } else if meta.is_dir() {
         fs::create_dir(to)?;
         for e in fs::read_dir(from)? {
@@ -211,7 +297,8 @@ fn remove_entry(p: &Path) -> io::Result<()> {
 }
 
 /// Shares `item` again. Where the account holds its own copy, `confirmed` must be true: the
-/// copy is then moved aside to `<entry>.unshared-<ms>` and the link made.
+/// copy is then moved aside to `<entry>.unshared-<ms>` and the link made. On Windows a file
+/// copy that matches the main file counts as linked and is left in place.
 pub fn reshare_item(
     main: &Path,
     account: &Path,
@@ -221,9 +308,7 @@ pub fn reshare_item(
 ) -> Result<(), ReshareError> {
     let owned: Vec<&Entry> = entries(provider, item)
         .iter()
-        .filter(|e| {
-            fs::symlink_metadata(account.join(e.name())).is_ok_and(|m| !m.file_type().is_symlink())
-        })
+        .filter(|e| is_owned(main, account, e))
         .collect();
     if !owned.is_empty() && !confirmed {
         return Err(ReshareError::NeedsConfirmation);
@@ -238,14 +323,15 @@ pub fn reshare_item(
 }
 
 /// True when the account holds its own copy of an entry of `item` (a reshare needs confirmation).
-pub fn owns_copy(account: &Path, provider: &str, item: SharedItem) -> bool {
-    entries(provider, item).iter().any(|e| {
-        fs::symlink_metadata(account.join(e.name())).is_ok_and(|m| !m.file_type().is_symlink())
-    })
+pub fn owns_copy(main: &Path, account: &Path, provider: &str, item: SharedItem) -> bool {
+    entries(provider, item)
+        .iter()
+        .any(|e| is_owned(main, account, e))
 }
 
 /// Repairs the links of every shared item; real files found where a link should be are kept
-/// and reported.
+/// and reported. On Windows a file entry that is a copy (no file symlink right) is refreshed
+/// from the main file when the two differ.
 pub fn health_check(
     main: &Path,
     account: &Path,
@@ -254,7 +340,7 @@ pub fn health_check(
 ) -> io::Result<Vec<Problem>> {
     let mut out = Vec::new();
     for item in shared {
-        out.extend(link_item(main, account, provider, *item)?);
+        out.extend(link_entries(main, account, provider, *item, true)?);
     }
     Ok(out)
 }
@@ -346,7 +432,7 @@ mod tests {
             fs::read_to_string(acct.join("projects/p/m.md")).unwrap(),
             "mem"
         );
-        assert!(owns_copy(&acct, "claude", SharedItem::Memory));
+        assert!(owns_copy(&main, &acct, "claude", SharedItem::Memory));
     }
 
     #[test]
@@ -355,12 +441,16 @@ mod tests {
         fs::write(main.join("CLAUDE.md"), "a").unwrap();
         link_item(&main, &acct, "claude", SharedItem::Instructions).unwrap();
         unshare_item(&acct, "claude", SharedItem::Instructions).unwrap();
+        // The account edits its copy (on Windows a copy that still matches counts as linked).
+        fs::write(acct.join("CLAUDE.md"), "mine").unwrap();
         assert!(matches!(
             reshare_item(&main, &acct, "claude", SharedItem::Instructions, false),
             Err(ReshareError::NeedsConfirmation)
         ));
         assert!(!is_link(&acct.join("CLAUDE.md")));
         reshare_item(&main, &acct, "claude", SharedItem::Instructions, true).unwrap();
+        assert_eq!(fs::read_to_string(acct.join("CLAUDE.md")).unwrap(), "a");
+        #[cfg(unix)]
         assert!(is_link(&acct.join("CLAUDE.md")));
         let backups: Vec<_> = fs::read_dir(&acct)
             .unwrap()
@@ -438,5 +528,91 @@ mod tests {
         unshare_item(&acct, "codex", SharedItem::Instructions).unwrap();
         assert_eq!(snapshot(&main), before);
         assert!(fs::symlink_metadata(acct.join("auth.json")).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn junction_under_a_differently_cased_path_is_kept() {
+        let (_t, main, acct) = tmp();
+        link_item(&main, &acct, "claude", SharedItem::Memory).unwrap();
+        // The same folders, named with another case: the junction stores the canonical path.
+        let upper = |p: &Path| PathBuf::from(p.to_string_lossy().to_uppercase());
+        assert!(
+            link_item(&upper(&main), &upper(&acct), "claude", SharedItem::Memory)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            health_check(&upper(&main), &acct, "claude", &[SharedItem::Memory])
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[cfg(windows)]
+    fn can_symlink(dir: &Path) -> bool {
+        let src = dir.join(".probe-src");
+        fs::write(&src, "").unwrap();
+        let probe = dir.join(".probe");
+        let ok = std::os::windows::fs::symlink_file(&src, &probe).is_ok();
+        let _ = fs::remove_file(&probe);
+        let _ = fs::remove_file(&src);
+        ok
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn file_entry_is_a_symlink_when_allowed_windows() {
+        let (_t, main, acct) = tmp();
+        fs::write(main.join("CLAUDE.md"), "a").unwrap();
+        let allowed = can_symlink(&acct);
+        link_item(&main, &acct, "claude", SharedItem::Instructions).unwrap();
+        assert_eq!(is_link(&acct.join("CLAUDE.md")), allowed);
+        assert_eq!(fs::read_to_string(acct.join("CLAUDE.md")).unwrap(), "a");
+        assert!(
+            link_item(&main, &acct, "claude", SharedItem::Instructions)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(!owns_copy(&main, &acct, "claude", SharedItem::Instructions));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn file_copy_matching_main_counts_as_linked_windows() {
+        let (_t, main, acct) = tmp();
+        fs::write(main.join("CLAUDE.md"), "a").unwrap();
+        // What `link_or_copy` leaves when a file symlink is not allowed.
+        fs::copy(main.join("CLAUDE.md"), acct.join("CLAUDE.md")).unwrap();
+        assert!(
+            link_item(&main, &acct, "claude", SharedItem::Instructions)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(!owns_copy(&main, &acct, "claude", SharedItem::Instructions));
+        reshare_item(&main, &acct, "claude", SharedItem::Instructions, false).unwrap();
+        let moved_aside = fs::read_dir(&acct)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| e.file_name().to_string_lossy().contains(".unshared-"));
+        assert!(!moved_aside);
+        assert_eq!(fs::read_to_string(acct.join("CLAUDE.md")).unwrap(), "a");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn health_check_refreshes_a_stale_file_copy_windows() {
+        let (_t, main, acct) = tmp();
+        fs::write(main.join("CLAUDE.md"), "a").unwrap();
+        fs::copy(main.join("CLAUDE.md"), acct.join("CLAUDE.md")).unwrap();
+        fs::write(main.join("CLAUDE.md"), "b").unwrap();
+        assert!(
+            health_check(&main, &acct, "claude", &[SharedItem::Instructions])
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(fs::read_to_string(acct.join("CLAUDE.md")).unwrap(), "b");
+        assert!(!acct.join(".CLAUDE.md.refreshing").exists());
+        assert_eq!(fs::read_to_string(main.join("CLAUDE.md")).unwrap(), "b");
     }
 }

@@ -199,6 +199,7 @@ mod tests {
         assert!(codex_mcp(Some("[x]\nmcp_servers = 1\n"), None).is_ok());
     }
 
+    #[cfg(unix)]
     #[test]
     fn write_if_changed_reports_changes_and_uses_0600() {
         let dir = std::env::temp_dir().join(format!("fu-mcp-{}", uuid::Uuid::now_v7().simple()));

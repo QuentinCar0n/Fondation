@@ -1,5 +1,6 @@
 //! Links between paths. Unix gets a symlink. Windows gets a junction for a folder (no
-//! privilege needed, unlike a symlink) and a copy for a file.
+//! privilege needed, unlike a symlink) and, for a file, a symlink where the account may make
+//! one (Developer Mode or an elevated process) or else a copy.
 
 use std::io;
 use std::path::Path;
@@ -12,8 +13,8 @@ pub enum LinkKind {
     Copy,
 }
 
-/// Makes `dst` point to `src` (a symlink on Unix; a junction for a folder and a copy for a
-/// file on Windows). `dst` must not exist.
+/// Makes `dst` point to `src` (a symlink on Unix; on Windows a junction for a folder, and a
+/// file symlink or else a copy for a file). `dst` must not exist.
 pub fn link_or_copy(src: &Path, dst: &Path) -> io::Result<LinkKind> {
     #[cfg(unix)]
     {
@@ -25,6 +26,8 @@ pub fn link_or_copy(src: &Path, dst: &Path) -> io::Result<LinkKind> {
         if std::fs::metadata(src)?.is_dir() {
             crate::windows::make_junction(src, dst)?;
             Ok(LinkKind::Junction)
+        } else if std::os::windows::fs::symlink_file(src, dst).is_ok() {
+            Ok(LinkKind::Symlink)
         } else {
             std::fs::copy(src, dst)?;
             Ok(LinkKind::Copy)
@@ -33,19 +36,25 @@ pub fn link_or_copy(src: &Path, dst: &Path) -> io::Result<LinkKind> {
 }
 
 /// Removes a link made by `link_or_copy` (or any file or folder link) without following it.
+/// On Windows a real folder, even empty, is refused: only a junction or symlink is removed.
 pub fn remove_link(path: &Path) -> io::Result<()> {
     match std::fs::remove_file(path) {
         Ok(()) => Ok(()),
         #[cfg(windows)]
         // A junction or directory symlink goes through the directory call; the target stays.
-        Err(_)
-            if std::fs::symlink_metadata(path)
-                .is_ok_and(|m| m.is_dir() || m.file_type().is_symlink()) =>
-        {
+        Err(_) if std::fs::symlink_metadata(path).is_ok_and(|m| is_link_meta(&m)) => {
             std::fs::remove_dir(path)
         }
         Err(e) => Err(e),
     }
+}
+
+/// A symlink or any reparse point (junction included).
+#[cfg(windows)]
+fn is_link_meta(m: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    m.file_type().is_symlink() || m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
 
 #[cfg(test)]
@@ -97,14 +106,49 @@ mod tests {
         );
     }
 
+    /// Whether this process may make a file symlink (Developer Mode or elevated).
+    #[cfg(windows)]
+    fn can_symlink(dir: &Path) -> bool {
+        let probe_src = dir.join("probe-src");
+        std::fs::write(&probe_src, b"").unwrap();
+        let probe = dir.join("probe");
+        let ok = std::os::windows::fs::symlink_file(&probe_src, &probe).is_ok();
+        let _ = std::fs::remove_file(&probe);
+        ok
+    }
+
     #[cfg(windows)]
     #[test]
-    fn link_or_copy_file_copies_windows() {
+    fn link_or_copy_file_symlinks_or_copies_windows() {
         let d = tempfile::tempdir().unwrap();
         let src = d.path().join("a.txt");
         std::fs::write(&src, b"hi").unwrap();
         let dst = d.path().join("b.txt");
-        assert_eq!(link_or_copy(&src, &dst).unwrap(), LinkKind::Copy);
+        let kind = link_or_copy(&src, &dst).unwrap();
         assert_eq!(std::fs::read(&dst).unwrap(), b"hi");
+        let is_symlink = std::fs::symlink_metadata(&dst)
+            .unwrap()
+            .file_type()
+            .is_symlink();
+        if can_symlink(d.path()) {
+            assert_eq!(kind, LinkKind::Symlink);
+            assert!(is_symlink);
+            assert_eq!(std::fs::read_link(&dst).unwrap(), src);
+            remove_link(&dst).unwrap();
+            assert!(src.exists(), "removing the symlink keeps the target");
+        } else {
+            assert_eq!(kind, LinkKind::Copy);
+            assert!(!is_symlink);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn remove_link_refuses_a_real_empty_folder_windows() {
+        let d = tempfile::tempdir().unwrap();
+        let real = d.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        assert!(remove_link(&real).is_err());
+        assert!(real.is_dir());
     }
 }

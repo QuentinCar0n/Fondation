@@ -83,3 +83,8 @@ design/**/*.log
 *.orig
 *.rej
 .superpowers/
+
+# Generated C# bindings (scripts/client-core/gen-bindings.sh csharp)
+windows/Fondation.Core/Generated/
+windows/**/bin/
+windows/**/obj/

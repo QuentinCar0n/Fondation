@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Generated C# bindings of fondation-client-core plus the native library.
+       Generate first (from the repo root):
+         pwsh scripts/client-core/windows-smoke.ps1      (Windows)
+         scripts/client-core/gen-bindings.sh csharp windows/Fondation.Core/Generated -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>Fondation.Core</RootNamespace>
+    <GenCommand>scripts/client-core/gen-bindings.sh csharp windows/Fondation.Core/Generated</GenCommand>
+    <CoreProfile Condition="'$(CoreProfile)' == ''">debug</CoreProfile>
+    <CargoTargetDir>$(CARGO_TARGET_DIR)</CargoTargetDir>
+    <CargoTargetDir Condition="'$(CargoTargetDir)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../target'))</CargoTargetDir>
+    <CoreLibDir Condition="'$(CoreLibDir)' == ''">$(CargoTargetDir)/$(CoreProfile)</CoreLibDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Fondation.Core.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+    <None Include="$(CoreLibDir)/fondation_client_core.dll" Link="fondation_client_core.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <None Include="$(CoreLibDir)/libfondation_client_core.so" Link="libfondation_client_core.so" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <Target Name="CheckGenerated" BeforeTargets="CoreCompile;BeforeBuild">
+    <Error Condition="!Exists('$(MSBuildThisFileDirectory)Generated')"
+           Text="Generated bindings are missing. From the repo root run: $(GenCommand)" />
+    <Error Condition="!Exists('$(CoreLibDir)')"
+           Text="No native library directory $(CoreLibDir). Run: cargo build -p fondation-client-core" />
+  </Target>
+</Project>

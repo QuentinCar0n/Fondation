@@ -76,6 +76,10 @@ struct Inner {
     login_attempts: AtomicUsize,
     refuse_logins: AtomicBool,
     closes_seen: AtomicUsize,
+    devices_delay_ms: AtomicUsize,
+    arm_switch: AtomicBool,
+    fail_devices: AtomicBool,
+    logouts: AtomicUsize,
     device_names: Mutex<Vec<String>>,
     host_sign: SigningKey,
     host_noise: snow::Keypair,
@@ -119,6 +123,10 @@ impl FakeConnect {
             login_attempts: AtomicUsize::new(0),
             refuse_logins: AtomicBool::new(false),
             closes_seen: AtomicUsize::new(0),
+            devices_delay_ms: AtomicUsize::new(0),
+            arm_switch: AtomicBool::new(false),
+            fail_devices: AtomicBool::new(false),
+            logouts: AtomicUsize::new(0),
             device_names: Mutex::new(Vec::new()),
             host_sign,
             host_noise,
@@ -140,6 +148,7 @@ impl FakeConnect {
             .route("/v1/auth/email/verify", post(verify))
             .route("/v1/auth/refresh", post(refresh))
             .route("/v1/devices", get(devices))
+            .route("/v1/auth/logout", post(logout))
             .route("/v1/hosts", get(hosts))
             .route("/v1/devices/push-token", post(push))
             .route("/v1/relay/connect", get(relay))
@@ -198,6 +207,20 @@ impl FakeConnect {
     pub fn login_attempts(&self) -> usize {
         self.inner.login_attempts.load(SeqCst)
     }
+    /// `GET /v1/devices` answers (with the state of the moment of the request) after this long.
+    pub fn delay_devices(&self, ms: usize) {
+        self.inner.devices_delay_ms.store(ms, SeqCst);
+    }
+    /// The next sign-in lands on another account with another root.
+    pub fn arm_new_account(&self) {
+        self.inner.arm_switch.store(true, SeqCst);
+    }
+    pub fn fail_devices(&self, on: bool) {
+        self.inner.fail_devices.store(on, SeqCst);
+    }
+    pub fn logouts(&self) -> usize {
+        self.inner.logouts.load(SeqCst)
+    }
     pub fn device_names(&self) -> Vec<String> {
         self.inner.device_names.lock().clone()
     }
@@ -223,6 +246,10 @@ fn session(i: &Inner, status: &str, n: u64) -> Value {
 
 async fn verify(State(i): State<Arc<Inner>>, Json(b): Json<Value>) -> impl IntoResponse {
     i.verify_calls.fetch_add(1, SeqCst);
+    if i.arm_switch.swap(false, SeqCst) {
+        *i.root.lock() = (SigningKey::from_bytes(&rand::random()), vec![5u8; 32]);
+        *i.account_id.lock() = "acc_2".into();
+    }
     i.device_names
         .lock()
         .push(b["device"]["name"].as_str().unwrap_or_default().to_string());
@@ -274,6 +301,11 @@ fn entry(id: &str, noise: &[u8], sign: &[u8], issuer: &str, sig: &[u8]) -> Value
            "sign_pub": b64(sign), "cert_sig": b64(sig)})
 }
 
+async fn logout(State(i): State<Arc<Inner>>) -> impl IntoResponse {
+    i.logouts.fetch_add(1, SeqCst);
+    StatusCode::NO_CONTENT
+}
+
 async fn devices(State(i): State<Arc<Inner>>, h: HeaderMap) -> impl IntoResponse {
     if !authed(&h) {
         return (StatusCode::UNAUTHORIZED, Json(json!({}))).into_response();
@@ -302,6 +334,13 @@ async fn devices(State(i): State<Arc<Inner>>, h: HeaderMap) -> impl IntoResponse
         let mut e = entry(&c.id, &c.noise, &c.sign, &root_id, &sig.to_bytes());
         e["is_current"] = json!(true);
         list.push(e);
+    }
+    let delay = i.devices_delay_ms.load(SeqCst);
+    if delay > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(delay as u64)).await;
+    }
+    if i.fail_devices.load(SeqCst) {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
     Json(json!({"root_device_id": root_id, "devices": list})).into_response()
 }
@@ -434,9 +473,15 @@ async fn run_link(i: &Arc<Inner>, mut ws: WebSocket, host: &str) {
     }
 
     // The mux: one TCP pipe to the daemon per stream.
+    // Control frames (ACK, CLOSE) are unbounded; stream data is bounded, so a stream nobody
+    // drains cannot queue the whole response ahead of everything else (the daemon's window does
+    // that job with a real peer).
     let (frame_tx, mut frame_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+    let (data_tx, mut data_rx) = mpsc::channel::<Vec<u8>>(32);
     let mut streams: std::collections::HashMap<u32, mpsc::UnboundedSender<Vec<u8>>> =
         Default::default();
+    // Set when the client closes a stream: the fake stops reading that stream's daemon side.
+    let mut stops: std::collections::HashMap<u32, Arc<AtomicBool>> = Default::default();
     let mut rx_count = 0u64;
     let mut since_ack = 0u32;
     let seal = |t: &mut snow::TransportState, plain: &[u8]| {
@@ -448,6 +493,10 @@ async fn run_link(i: &Arc<Inner>, mut ws: WebSocket, host: &str) {
     loop {
         tokio::select! {
             _ = i.kill.notified() => return,
+            out = data_rx.recv() => {
+                let Some(plain) = out else { return };
+                if ws.send(seal(&mut t, &plain)).await.is_err() { return }
+            }
             out = frame_rx.recv() => {
                 let Some(plain) = out else { return };
                 if ws.send(seal(&mut t, &plain)).await.is_err() { return }
@@ -479,34 +528,44 @@ async fn run_link(i: &Arc<Inner>, mut ws: WebSocket, host: &str) {
                         let (mut rd, mut wr) = tcp.into_split();
                         let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
                         streams.insert(sid, tx);
+                        let stop = Arc::new(AtomicBool::new(false));
+                        stops.insert(sid, Arc::clone(&stop));
                         tokio::spawn(async move {
                             while let Some(c) = rx.recv().await {
                                 if wr.write_all(&c).await.is_err() { break }
                             }
                             let _ = wr.shutdown().await;
                         });
-                        let ftx = frame_tx.clone();
+                        let ftx = data_tx.clone();
                         tokio::spawn(async move {
                             let mut b = vec![0u8; 16 * 1024];
                             loop {
+                                if stop.load(SeqCst) {
+                                    return;
+                                }
                                 match rd.read(&mut b).await {
                                     Ok(0) | Err(_) => break,
                                     Ok(n) => {
                                         let mut f = vec![2u8];
                                         f.extend_from_slice(&sid.to_be_bytes());
                                         f.extend_from_slice(&b[..n]);
-                                        if ftx.send(f).is_err() { return }
+                                        if ftx.send(f).await.is_err() { return }
                                     }
                                 }
                             }
                             let mut f = vec![3u8];
                             f.extend_from_slice(&sid.to_be_bytes());
-                            let _ = ftx.send(f);
+                            let _ = ftx.send(f).await;
                         });
                     }
                     2 => { if let Some(tx) = streams.get(&sid) { let _ = tx.send(buf[5..].to_vec()); } }
                     3 => {
-                        i.closes_seen.fetch_add(1, SeqCst); streams.remove(&sid); }
+                        i.closes_seen.fetch_add(1, SeqCst);
+                        streams.remove(&sid);
+                        if let Some(stop) = stops.remove(&sid) {
+                            stop.store(true, SeqCst);
+                        }
+                    }
                     _ => {}
                 }
                 if since_ack >= 32 {

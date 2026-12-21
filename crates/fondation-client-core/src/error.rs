@@ -26,7 +26,8 @@ pub enum ClientError {
     ThreadClosed,
     /// The account service names another root device than the one pinned on this install: the
     /// service (or something in front of it) may be impersonating the account. Nothing is
-    /// trusted until the user signs in again.
+    /// trusted: call `account_sign_out()`, then sign in again (which pins the root anew). Also
+    /// the reason a Connect tunnel ends as `Revoked` when its token refresh finds the change.
     #[error("the account root changed")]
     RootChanged,
     #[error("server error {code}: {message}")]

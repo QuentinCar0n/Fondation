@@ -18,6 +18,11 @@ pub(crate) mod child_approvals;
 pub(crate) mod clone_to_machine;
 pub(crate) mod cloud_certs;
 pub(crate) mod cloud_direct;
+// Public only with the `test-support` feature, so client tests can drive the real session.
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub mod cloud_mux;
+#[cfg(not(feature = "test-support"))]
 pub(crate) mod cloud_mux;
 pub(crate) mod cloud_relay;
 pub(crate) mod cloud_webhooks;

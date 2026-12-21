@@ -419,7 +419,13 @@ async fn the_root_is_pinned_and_a_changed_root_is_refused() {
         .await
         .unwrap_err();
     assert!(matches!(err, ClientError::RootChanged), "{err:?}");
-    assert_eq!(r.store.get("device_cert".into()).unwrap(), pin);
+    // The pin itself is unchanged (the certificate part was cleared and is synced again later).
+    let kept: serde_json::Value =
+        serde_json::from_str(&r.store.get("device_cert".into()).unwrap()).unwrap();
+    let was: serde_json::Value = serde_json::from_str(&pin).unwrap();
+    for field in ["account_id", "root_device_id", "root_sign_pub"] {
+        assert_eq!(kept[field], was[field], "{field}");
+    }
 
     // Another account starts clean: its own root is pinned, the old pin is gone.
     r.fake.new_account();
@@ -598,5 +604,220 @@ async fn a_stalled_local_reader_loses_its_stream_and_the_session_carries_on() {
     assert!(ok, "requests work while the stalled stream is gone");
     assert_eq!(r.fake.live_links(), 1);
     assert_eq!(r.fake.links(), 1, "no reconnect was needed");
+}
+
+// ---- second review round ----
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_as_another_account_cannot_reset_the_pin_under_a_running_attach() {
+    let r = rig().await;
+    sign_in(&r).await;
+    r.client.account_machines().await.unwrap();
+    // The attach (account A) is slow at the device list; meanwhile a sign-in as B starts.
+    r.fake.delay_devices(500);
+    let client = Arc::clone(&r.client);
+    let host = r.fake.host_id();
+    let attach = tokio::spawn(async move { client.attach_via_connect(host).await });
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    r.fake.arm_new_account();
+    let client = Arc::clone(&r.client);
+    let url = r.fake.url.clone();
+    let sign_b = tokio::spawn(async move {
+        client
+            .account_sign_in_with_code(
+                url,
+                "b@fondation-test.invalid".into(),
+                "1234 5678".into(),
+                None,
+            )
+            .await
+    });
+    // The attach finishes as A (it holds the account lock from session read to pin check) ...
+    attach.await.unwrap().unwrap();
+    sign_b.await.unwrap().unwrap();
+    // ... and B's pin is the one that stands: its account and its root.
+    let pin: serde_json::Value =
+        serde_json::from_str(&r.store.get("device_cert".into()).unwrap()).unwrap();
+    let session: serde_json::Value =
+        serde_json::from_str(&r.store.get("account_session".into()).unwrap()).unwrap();
+    assert_eq!(pin["account_id"], "acc_2");
+    assert_eq!(session["account_id"], "acc_2");
+    r.fake.delay_devices(0);
+    r.client.account_machines().await.unwrap();
+    r.client.attach_via_connect(r.fake.host_id()).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sign_out_forgets_the_account_but_keeps_the_device_identity() {
+    let r = rig().await;
+    sign_in(&r).await;
+    r.client.account_machines().await.unwrap();
+    r.client.attach_via_connect(r.fake.host_id()).await.unwrap();
+    until("link up", 5, || r.fake.live_links() == 1).await;
+    let key = r.store.get("device_key".into()).unwrap();
+    r.client.account_sign_out().await.unwrap();
+    assert_eq!(r.fake.logouts(), 1);
+    assert!(r.store.get("account_session".into()).is_none());
+    assert!(
+        r.store.get("device_cert".into()).is_none(),
+        "the pin goes with it"
+    );
+    assert_eq!(
+        r.store.get("device_key".into()).unwrap(),
+        key,
+        "same device identity"
+    );
+    until("tunnel closed", 5, || r.fake.live_links() == 0).await;
+    let e = r.client.account_machines().await.unwrap_err();
+    assert!(matches!(e, ClientError::Unauthorized), "{e:?}");
+    // Signing in again starts clean and re-pins.
+    sign_in(&r).await;
+    r.client.account_machines().await.unwrap();
+    assert!(
+        r.store
+            .get("device_cert".into())
+            .unwrap()
+            .contains("root_device_id")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_root_change_found_by_the_tunnels_token_refresh_is_terminal() {
+    let r = rig().await;
+    sign_in(&r).await;
+    r.client.account_machines().await.unwrap();
+    r.client.attach_via_connect(r.fake.host_id()).await.unwrap();
+    r.client.start();
+    until("online", 10, || {
+        r.client.connection_state() == ConnectionState::Online
+    })
+    .await;
+    // The access token is stale, the service now names another root, the link drops.
+    let mut session: serde_json::Value =
+        serde_json::from_str(&r.store.get("account_session".into()).unwrap()).unwrap();
+    session["obtained_at_ms"] = serde_json::json!(0);
+    r.store.set("account_session".into(), session.to_string());
+    r.fake.switch_root();
+    r.fake.kill_links();
+    until("revoked", 15, || {
+        r.client.connection_state() == ConnectionState::Revoked
+    })
+    .await;
+    // No retry loop: the relay is not dialed again.
+    let attempts = r.fake.login_attempts();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(r.fake.login_attempts(), attempts);
+    assert_eq!(r.client.connection_state(), ConnectionState::Revoked);
+    // The error to act on, as the app sees it.
+    let e = r
+        .client
+        .attach_via_connect(r.fake.host_id())
+        .await
+        .unwrap_err();
+    assert!(matches!(e, ClientError::RootChanged), "{e:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_sign_in_to_the_same_account_clears_the_old_certificate_but_keeps_the_pin() {
+    let r = rig().await;
+    sign_in(&r).await;
+    r.client.account_machines().await.unwrap();
+    let before: serde_json::Value =
+        serde_json::from_str(&r.store.get("device_cert".into()).unwrap()).unwrap();
+    assert!(before["cert_sig"].is_string());
+    // The service cannot list devices during the second sign-in: the old certificate must not
+    // be kept as if it were current.
+    r.fake.fail_devices(true);
+    sign_in(&r).await;
+    let after: serde_json::Value =
+        serde_json::from_str(&r.store.get("device_cert".into()).unwrap()).unwrap();
+    assert!(
+        after.get("cert_sig").is_none() && after.get("issuer").is_none(),
+        "{after}"
+    );
+    assert_eq!(after["root_device_id"], before["root_device_id"]);
+    assert_eq!(after["root_sign_pub"], before["root_sign_pub"]);
+    // The next sync brings the current one.
+    r.fake.fail_devices(false);
+    let mut session: serde_json::Value =
+        serde_json::from_str(&r.store.get("account_session".into()).unwrap()).unwrap();
+    session["obtained_at_ms"] = serde_json::json!(0);
+    r.store.set("account_session".into(), session.to_string());
+    r.client.account_machines().await.unwrap();
+    let again: serde_json::Value =
+        serde_json::from_str(&r.store.get("device_cert".into()).unwrap()).unwrap();
+    assert_eq!(again["cert_sig"], before["cert_sig"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn many_stalled_readers_hit_the_global_cap_and_the_session_survives() {
+    use tokio::io::AsyncWriteExt;
+    // Small caps keep the test short: 3 MiB per stream, 6 MiB in all, 4 streams of 1.5 MiB+.
+    FondationClient::set_inbound_limits(3 << 20, 6 << 20);
+    let r = rig().await;
+    sign_in(&r).await;
+    r.client.attach_via_connect(r.fake.host_id()).await.unwrap();
+    let (port, secret) = r.client.bridge_endpoint().unwrap();
+    let mut slow = Vec::new();
+    for _ in 0..4 {
+        // A tiny receive buffer: the kernel absorbs little, so the client's queue is what grows.
+        let sock = tokio::net::TcpSocket::new_v4().unwrap();
+        sock.set_recv_buffer_size(4096).unwrap();
+        let mut c = sock.connect(([127, 0, 0, 1], port).into()).await.unwrap();
+        c.write_all(
+            format!("GET /test/big HTTP/1.1\r\nhost: x\r\nx-fondation-bridge: {secret}\r\n\r\n")
+                .as_bytes(),
+        )
+        .await
+        .unwrap();
+        slow.push(c);
+    }
+    until("a stalled stream closed", 60, || r.fake.closes_seen() >= 1).await;
+    // The other local readers go away as well (their reader tasks end the streams).
     drop(slow);
+    let mut ok = false;
+    for _ in 0..30 {
+        if r.client.refresh_shell().await.is_ok() {
+            ok = true;
+            break;
+        }
+    }
+    assert!(ok);
+    assert_eq!(r.fake.links(), 1, "no reconnect was needed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unreadable_device_key_is_replaced_only_before_an_account_session_exists() {
+    let r = rig().await;
+    // Nothing signed in: a value of the old 96-byte format is replaced by a new identity.
+    r.store.set("device_key".into(), base64_url(&[7u8; 96]));
+    sign_in(&r).await;
+    let key = r.store.get("device_key".into()).unwrap();
+    assert_ne!(key, base64_url(&[7u8; 96]));
+    assert_eq!(key.len(), 86, "64 bytes, base64url without padding");
+    // Signed in: a damaged value is an error that says what to do, and is left as it is.
+    r.store.set("device_key".into(), "damaged".into());
+    let e = r
+        .client
+        .account_sign_in_with_code(
+            r.fake.url.clone(),
+            "a@fondation-test.invalid".into(),
+            "1234 5678".into(),
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, ClientError::Network { ref detail } if detail.contains("sign out")),
+        "{e:?}"
+    );
+    assert_eq!(r.store.get("device_key".into()).unwrap(), "damaged");
+    // After signing out the install is fresh again and the identity is recreated.
+    r.client.account_sign_out().await.unwrap();
+    sign_in(&r).await;
+    assert_ne!(r.store.get("device_key".into()).unwrap(), "damaged");
+}
+
+fn base64_url(b: &[u8]) -> String {
+    support::fake_connect::b64(b)
 }

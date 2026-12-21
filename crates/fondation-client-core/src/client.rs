@@ -194,7 +194,7 @@ impl FondationClient {
             Some(t) => Some(Credential::ApiToken(t)),
             None => self.stored_credential(&base_url),
         };
-        let transport = HttpTransport::new(&base_url, credential)?;
+        let transport = Arc::new(HttpTransport::new(&base_url, credential)?);
         let key = self.cache_key_for(&base_url);
         // Before the first refresh after pairing, only the entry under the URL exists.
         let wanted = vec![key.clone(), normalize(&base_url)];
@@ -289,10 +289,28 @@ impl FondationClient {
             return;
         }
         self.halt_stream();
-        if why == crate::connect::relay::CloseReason::AuthRefused {
-            tracing::warn!("connect tunnel refused by the relay");
-            self.transition(ConnectionState::Revoked, None, true);
+        // Refused by the relay, or the account root changed: nothing to retry, the user must
+        // sign in again.
+        tracing::warn!(?why, "connect tunnel ended");
+        self.transition(ConnectionState::Revoked, None, true);
+    }
+
+    /// Closes the Connect tunnel in use, if any: the stream stops and the transport is dropped
+    /// (the tunnel goes with it). The shell stays as it was.
+    pub(crate) fn drop_tunnel(&self) {
+        let tunneled = lock(&self.transport)
+            .as_ref()
+            .is_some_and(|t| t.bridge().is_some());
+        if tunneled {
+            self.halt_stream();
+            *lock(&self.transport) = None;
         }
+    }
+
+    /// Test support: lowers the tunnel's inbound caps (per stream, total) for the whole process.
+    #[doc(hidden)]
+    pub fn set_inbound_limits(per_stream: u64, total: u64) {
+        crate::connect::relay::set_inbound_limits(per_stream as usize, total as usize);
     }
 
     /// Port and secret of the Connect tunnel's loopback bridge, if attached through one. Test
@@ -307,7 +325,7 @@ impl FondationClient {
     /// Replacing the transport drops the old one, and with it a Connect tunnel it owned.
     pub(crate) async fn attach_transport(
         &self,
-        transport: HttpTransport,
+        transport: Arc<HttpTransport>,
         key: String,
         wanted: Vec<String>,
     ) -> Result<(), ClientError> {
@@ -356,7 +374,7 @@ impl FondationClient {
                 None => {}
             }
             *slot = Some(key);
-            *current = Some(Arc::new(transport));
+            *current = Some(transport);
         }
         self.transition(ConnectionState::Offline, None, true);
         tracing::info!("attached to daemon");
@@ -601,6 +619,27 @@ mod tests {
             tx.send(()).unwrap();
         });
         rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+    }
+
+    #[test]
+    fn a_tunnel_that_ends_late_only_touches_the_transport_it_belongs_to() {
+        use crate::connect::relay::CloseReason;
+        let client = make(Arc::new(Rec::default()));
+        let old = Arc::new(HttpTransport::new("http://127.0.0.1:1", None).unwrap());
+        let current = Arc::new(HttpTransport::new("http://127.0.0.1:2", None).unwrap());
+        *lock(&client.transport) = Some(Arc::clone(&current));
+        // The old tunnel died with a refused login after another attach replaced it: nothing.
+        client.tunnel_ended(CloseReason::AuthRefused, &Arc::downgrade(&old));
+        assert_eq!(client.connection_state(), ConnectionState::Offline);
+        // A transport that is already gone changes nothing either.
+        let gone = Arc::downgrade(&Arc::new(
+            HttpTransport::new("http://127.0.0.1:3", None).unwrap(),
+        ));
+        client.tunnel_ended(CloseReason::RootChanged, &gone);
+        assert_eq!(client.connection_state(), ConnectionState::Offline);
+        // The current one's tunnel ending is reported.
+        client.tunnel_ended(CloseReason::AuthRefused, &Arc::downgrade(&current));
+        assert_eq!(client.connection_state(), ConnectionState::Revoked);
     }
 
     #[test]

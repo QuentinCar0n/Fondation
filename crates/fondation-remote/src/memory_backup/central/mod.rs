@@ -8,6 +8,9 @@
 //! same scope) dropped. Logs carry counts, scopes and durations, never memory text.
 
 pub mod api;
+pub mod extract;
+#[cfg(test)]
+mod extract_tests;
 pub mod inject;
 #[cfg(test)]
 mod inject_tests;
@@ -24,7 +27,7 @@ use std::time::Instant;
 use fondation_memory::embed::{self, EmbedPhase, Embedder};
 use fondation_memory::recall::{self, RecallQuery};
 use fondation_memory::store::AddOutcome;
-use fondation_memory::{Memory, MemoryStore, NewMemory, RecallHit, Status, guard};
+use fondation_memory::{Memory, MemoryStore, NewMemory, RecallHit, guard};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -96,6 +99,7 @@ pub fn shared(rt: &Arc<FondationRuntime>) -> Option<Arc<Central>> {
     });
     map.insert(dir, Arc::clone(&c));
     drop(map);
+    extract::spawn_loop(rt);
     // Files already there: vectors for memories written before (or edited since).
     if c.embedder.available() {
         c.spawn_backfill();
@@ -182,7 +186,8 @@ impl Central {
                 break;
             }
             let Ok(m) = self.store.get(&id) else { continue };
-            if m.scope == scope && m.is_live() && m.status != Status::Rejected {
+            // A declined one counts too: the same fact is not proposed again.
+            if m.scope == scope && m.is_live() {
                 return Some(m);
             }
         }

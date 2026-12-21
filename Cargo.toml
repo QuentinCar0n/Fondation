@@ -21,6 +21,7 @@ members = [
     "crates/fondation-stream",
     "crates/fondation-ext-echo",
     "crates/fondation-ext-jumpspace",
+    "crates/fondation-platform",
     "crates/fondationd",
 ]
 
@@ -67,6 +68,8 @@ parking_lot = "0.12"
 dirs = "6"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 sha2 = "0.10"
+windows-sys = "0.101"
+same-file = "1"
 uniffi = { version = "=0.28.3", features = ["tokio", "cli"] }
 
 [profile.dev]

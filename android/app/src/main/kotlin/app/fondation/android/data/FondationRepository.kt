@@ -152,6 +152,9 @@ class FondationRepository(
     /** Whether a machine is already registered. Reads the secure store: call off the main thread. */
     fun hasEndpoint(): Boolean = secureStore.get(CURRENT_ENDPOINT_KEY) != null
 
+    /** [hasEndpoint] on [Dispatchers.IO], safe to call from the main thread. */
+    suspend fun hasRegisteredEndpoint(): Boolean = withContext(Dispatchers.IO) { hasEndpoint() }
+
     private companion object {
         const val ACCOUNT_SESSION_KEY = "account_session"
         const val CURRENT_ENDPOINT_KEY = "current_endpoint"

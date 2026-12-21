@@ -433,6 +433,8 @@ struct SettingsRootView: View {
     /// reads: as plain @State, every scrolled pixel re-ran this body and rebuilt every settings row.
     @State private var scrollMetrics = SettingsScrollMetrics()
     @State private var showRestore = false
+    /// Long explanations of the sections on the page, shown behind the info button (#14).
+    @State private var pageNotes: [PageInfoNote] = []
     /// Cible de défilement : groupe de réglages puis, s'il existe, la ligne du réglage trouvé.
     @State private var scrollTarget: ScrollTarget?
     /// Compte Fondation chargé (Trousseau lu hors du fil principal, voir AccountStore.loadShared).
@@ -503,6 +505,9 @@ struct SettingsRootView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .scrollIndicators(.never)
+                    .onPreferenceChange(PageInfoNotesKey.self) { notes in
+                        if notes != pageNotes { pageNotes = notes }
+                    }
                     // Proof captures: FONDATION_SETTINGS_SCROLL=bottom opens the page scrolled to its end.
                     .defaultScrollAnchor(ProcessInfo.processInfo.environment["FONDATION_SETTINGS_SCROLL"] == "bottom" ? .bottom : .top)
                     .onScrollGeometryChange(for: [CGFloat].self) { g in
@@ -580,6 +585,8 @@ struct SettingsRootView: View {
             if showRestore && uiMode == .advanced {
                 SGhostButton("Restore device defaults", icon: "rotate-ccw") { confirmReset = true }
             }
+            // The page's long explanations (#14), gathered from its sections.
+            if !pageNotes.isEmpty { PageInfoButton(pageTitle: dest.title, notes: pageNotes) }
             Button(action: onClose) {
                 LucideIcon(name: "x", size: 16).foregroundStyle(SettingsColors.strong(scheme).opacity(0.75))
                     .frame(width: 28, height: 28)

@@ -81,6 +81,8 @@ struct MSPage<Content: View>: View {
     var spacing: CGFloat = 10.5
     @ViewBuilder var content: Content
     @Environment(\.msPageFill) private var pageFill
+    /// Long explanations of the page's sections, behind the info button at the top right (#14).
+    @State private var notes: [PageInfoNote] = []
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: spacing) { content }
@@ -89,6 +91,17 @@ struct MSPage<Content: View>: View {
                 .padding(.bottom, 36)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .onPreferenceChange(PageInfoNotesKey.self) { n in if n != notes { notes = n } }
+        .toolbar {
+            if !notes.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    PageInfoButton(pageTitle: NSLocalizedString("About this page", comment: ""), notes: notes)
+                }
+                .withoutGlass()
+            }
+        }
+        // The notes are handed to this page only: a page that holds an MSPage does not show them twice.
+        .transformPreference(PageInfoNotesKey.self) { $0 = [] }
         .scrollIndicators(.hidden)
         .background((pageFill ?? MStyle.screen).ignoresSafeArea())
         .tint(MStyle.primary)
@@ -147,7 +160,30 @@ struct MSSection<Content: View, Trailing: View>: View {
         self.content = content()
     }
 
+    /// The footer in the app's language, split for the page's info button (#14): a short footer
+    /// stays whole, a long one keeps its first sentence when it is short.
+    private var footerParts: (inline: String?, more: String?) {
+        guard let footer else { return (nil, nil) }
+        let text = footer.contains("%") ? footer : NSLocalizedString(footer, comment: "")
+        return PageInfo.split(text)
+    }
+
+    /// What the page's info button shows for this section: the full footer when it is long, and
+    /// the longer explanation (`info`).
+    private var pageNote: String? {
+        let more = footerParts.more
+        let extra = info.map { $0.contains("%") ? $0 : NSLocalizedString($0, comment: "") }
+        let all = [more, extra].compactMap { $0 }
+        return all.isEmpty ? nil : all.joined(separator: "\n\n")
+    }
+
+    private var noteTitle: String {
+        guard let t = title ?? footer else { return "" }
+        return t.contains("%") ? t : NSLocalizedString(t, comment: "")
+    }
+
     var body: some View {
+        let parts = footerParts
         VStack(alignment: .leading, spacing: FMetrics.headerSpacing + 1) {
             if let title {
                 HStack(spacing: 12) {
@@ -158,7 +194,6 @@ struct MSSection<Content: View, Trailing: View>: View {
                     .padding(.leading, m.textInset)
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
-                    if let info { MSInfoButton(title: title, text: info) }
                     Spacer(minLength: 0)
                     trailing
                 }
@@ -167,39 +202,14 @@ struct MSSection<Content: View, Trailing: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(cardFill ?? MStyle.groupedCard)
                 .clipShape(RoundedRectangle(cornerRadius: m.radius, style: .continuous))
-            if let footer {
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(loc: footer).font(MSType.footnote).foregroundStyle(MStyle.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    // Section sans titre : le bouton (i) suit le pied.
-                    if title == nil, let info { MSInfoButton(title: footer, text: info) }
-                }
-                .padding(.horizontal, m.footerInset)
+            if let inline = parts.inline {
+                Text(verbatim: inline).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, m.footerInset)
             }
         }
-    }
-}
-
-/// Bouton (i) : ouvre une bulle avec l'explication d'un réglage, au lieu d'un sous-titre permanent.
-struct MSInfoButton: View {
-    let title: String
-    let text: String
-    @State private var shown = false
-    var body: some View {
-        Button { shown = true } label: {
-            Image(systemName: "info.circle").font(.scaled(13)).foregroundStyle(MStyle.muted)
-                .frame(width: 28, height: 28).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(.vertical, -8)
-        .accessibilityLabel("About \(title)")
-        .popover(isPresented: $shown) {
-            Text(loc: text).font(MSType.footnote).foregroundStyle(MStyle.fg)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(idealWidth: 300, alignment: .leading)
-                .padding(16)
-                .presentationCompactAdaptation(.popover)
-        }
+        // Long explanations go to the info button at the top right of the page (MSPage).
+        .pageInfoNote(noteTitle, pageNote)
     }
 }
 

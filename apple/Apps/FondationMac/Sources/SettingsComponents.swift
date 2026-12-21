@@ -469,6 +469,9 @@ struct SSection<Content: View, Accessory: View>: View {
     }
 
     var body: some View {
+        // A long subtitle keeps its first sentence here; the full text moves to the page's info
+        // button (PageInfo, issue #14).
+        let parts = PageInfo.split(subtitle, limit: PageInfo.inlineLimit + 20)
         VStack(alignment: .leading, spacing: 0) {
             // Title row, then the subtitle on its own full-width row: a wrapped subtitle inside the
             // title HStack (next to a Spacer) was measured one line short and slid under the rows.
@@ -481,8 +484,8 @@ struct SSection<Content: View, Accessory: View>: View {
                     accessory()
                 }
                 .frame(minHeight: 22)
-                if !subtitle.isEmpty {
-                    Text(subtitle).font(FSectionHeader.footerFont).foregroundStyle(.tertiary)
+                if let inline = parts.inline {
+                    Text(inline).font(FSectionHeader.footerFont).foregroundStyle(.tertiary)
                         .lineLimit(nil)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -506,6 +509,7 @@ struct SSection<Content: View, Accessory: View>: View {
             .modifier(SCardChrome(flush: flush))
         }
         .padding(.bottom, gap)
+        .pageInfoNote(title, parts.more)
     }
 }
 

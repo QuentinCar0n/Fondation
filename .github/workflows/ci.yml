@@ -273,6 +273,41 @@ jobs:
         working-directory: android
         run: ./gradlew :core-bindings:testDebugUnitTest :core-bindings:assembleRelease --no-daemon
 
+  android-app:
+    name: Android app (unit tests, debug APK)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # Same setup as client-core-android. No emulator in CI: the UI tests run on fondev-linux
+      # (scripts/android/e2e.sh).
+      - uses: actions/checkout@v5
+        id: checkout
+        continue-on-error: true
+      - name: Wait before the second checkout
+        if: steps.checkout.outcome == 'failure'
+        run: sleep 45
+      - uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Pinned toolchain and Android targets
+        run: rustup target add aarch64-linux-android x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ""
+      - uses: gradle/actions/wrapper-validation@v4
+      - name: Build native libraries (arm64-v8a, x86_64) and Kotlin bindings
+        run: scripts/client-core/build-android.sh
+      - name: App unit tests and debug APK
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
+
   client-core-windows:
     name: Client core (Windows smoke)
     runs-on: windows-latest

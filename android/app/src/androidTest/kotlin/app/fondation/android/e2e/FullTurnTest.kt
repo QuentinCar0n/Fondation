@@ -1,0 +1,149 @@
+package app.fondation.android.e2e
+
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.rules.ActivityScenarioRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.fondation.android.BuildConfig
+import app.fondation.android.MainActivity
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.UUID
+import org.json.JSONObject
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * End to end on an emulator against a real test `fondationd` (scripts/android/e2e.sh).
+ *
+ * Instrumentation arguments (all given by the script):
+ * - `pairLink`: a `fondation://pair?...` link whose host is `10.0.2.2` (the emulator's host).
+ *   The script approves the pairing request on the daemon while the app waits.
+ * - `accountUrl`, `mailKey`: Fondation Connect account service and its test mailbox key, only for
+ *   [connectSignInListsMachines]. Never logged by this class.
+ *
+ * Each method expects a freshly installed app (the script reinstalls it between the two).
+ */
+@RunWith(AndroidJUnit4::class)
+class FullTurnTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    private val args = InstrumentationRegistry.getArguments()
+
+    @Test
+    fun pairSendAndSeeLiveThenFinalReply() {
+        val link = args.getString("pairLink")
+        assertTrue("instrumentation argument pairLink is required", !link.isNullOrBlank())
+
+        // Pairing by pasted link, then the daemon's approval (given by the script).
+        compose.waitFor("pairing screen") { hasText("Or paste the pairing link") and hasSetTextAction() }
+        compose.onNode(hasText("Or paste the pairing link") and hasSetTextAction()).performTextInput(link!!)
+        compose.onNodeWithText("Pair").performClick()
+
+        // Home: the test daemon has one project, selected by default.
+        compose.waitFor("home", PAIRING_TIMEOUT_MS) { hasText("What should we work on?") }
+        compose.waitFor("project chip") { hasText(PROJECT_NAME) }
+        compose.onNode(hasText("Message") and hasSetTextAction()).performTextInput(PROMPT)
+        compose.onNodeWithText("Send").performClick()
+
+        // Thread: the reply streams in (the cursor only follows a streaming message), then settles.
+        compose.waitFor("own message in the thread") { hasText(PROMPT) }
+        compose.waitFor("live streaming text") { hasText(STREAM_CURSOR, substring = true) }
+        compose.waitFor("final reply", REPLY_TIMEOUT_MS) { hasText(REPLY_END, substring = true) }
+        compose.waitUntil(REPLY_TIMEOUT_MS) {
+            compose.onAllNodes(hasText(STREAM_CURSOR, substring = true), useUnmergedTree = true)
+                .fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
+    fun connectSignInListsMachines() {
+        val accountUrl = args.getString("accountUrl")?.trimEnd('/')
+        val mailKey = args.getString("mailKey")
+        assumeTrue("no account service configured", !accountUrl.isNullOrBlank() && !mailKey.isNullOrBlank())
+        // The app signs in on its built-in service: only run against that one (the key goes there).
+        assumeTrue("account service is not the app's", accountUrl == BuildConfig.ACCOUNT_URL.trimEnd('/'))
+
+        val email = "android-e2e-${UUID.randomUUID().toString().take(8)}@fondation-test.invalid"
+        compose.waitFor("sign-in form") { hasText("Email") and hasSetTextAction() }
+        compose.onNode(hasText("Email") and hasSetTextAction()).performTextInput(email)
+        compose.onNodeWithText("Send a code").performClick()
+        compose.waitFor("code sent", REPLY_TIMEOUT_MS) { hasText("We sent a code to", substring = true) }
+
+        val code = mailboxCode(accountUrl!!, mailKey!!, email)
+        compose.onNode(hasText("Code") and hasSetTextAction()).performTextInput(code)
+        compose.onNodeWithText("Sign in").performClick()
+
+        // The account's machines are listed; a new test account has none yet.
+        compose.waitFor("machine list", REPLY_TIMEOUT_MS) { hasText("Choose a machine") }
+        compose.waitFor("machine list content") { hasText("No machine is linked to this account yet.") }
+    }
+
+    /** The sign-in code from the service's test mailbox (nothing is sent by mail). */
+    private fun mailboxCode(base: String, key: String, email: String): String {
+        val url = URL("$base/v1/test/mailbox?email=${URLEncoder.encode(email, "UTF-8")}")
+        repeat(40) {
+            Thread.sleep(500)
+            val conn = url.openConnection() as HttpURLConnection
+            try {
+                conn.setRequestProperty("Authorization", "Bearer $key")
+                conn.connectTimeout = 10_000
+                conn.readTimeout = 10_000
+                val status = conn.responseCode
+                assertTrue("test mailbox answered $status", status == 200 || status == 404)
+                if (status == 200) {
+                    val text = JSONObject(conn.inputStream.bufferedReader().readText()).optString("text")
+                    CODE.find(text)?.let { return it.groupValues[1] + it.groupValues[2] }
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }
+        throw AssertionError("no sign-in code reached the test mailbox")
+    }
+
+    private fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>.waitFor(
+        what: String,
+        timeoutMs: Long = STEP_TIMEOUT_MS,
+        matcher: () -> SemanticsMatcher,
+    ) {
+        try {
+            waitUntil(timeoutMs) {
+                try {
+                    onAllNodes(matcher(), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() ||
+                        onAllNodes(matcher()).fetchSemanticsNodes().isNotEmpty()
+                } catch (e: IllegalStateException) {
+                    false // no Compose hierarchy yet (activity starting or covered by a system dialog)
+                }
+            }
+        } catch (e: Throwable) {
+            throw AssertionError("timed out waiting for $what", e)
+        }
+    }
+
+    companion object {
+        /** Same values as scripts/android/e2e.sh (project and replay fixture). */
+        const val PROJECT_NAME = "android-e2e"
+        const val PROMPT = "Réponds juste OK"
+        const val REPLY_END = "rejoué en direct."
+        const val STREAM_CURSOR = "\u258C"
+
+        const val STEP_TIMEOUT_MS = 20_000L
+        const val PAIRING_TIMEOUT_MS = 60_000L
+        const val REPLY_TIMEOUT_MS = 30_000L
+
+        private val CODE = Regex("(?<!\\d)(\\d{4}) ?(\\d{4})(?!\\d)")
+    }
+}

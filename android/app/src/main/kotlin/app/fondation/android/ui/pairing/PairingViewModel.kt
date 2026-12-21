@@ -20,7 +20,7 @@ sealed interface PairingState {
     data object Working : PairingState
     data class WaitingApproval(val verificationCode: String) : PairingState
     data class EmailCodeSent(val email: String) : PairingState
-    data class ChooseMachine(val machines: List<MachineView>) : PairingState
+    data class ChooseMachine(val machines: List<MachineView>, val error: UiError? = null) : PairingState
     data object Done : PairingState
     data class Failed(val error: UiError) : PairingState
 }
@@ -40,7 +40,7 @@ class PairingViewModel(
     /** A link from the QR scanner. Values that are not pairing links are ignored. */
     fun onLink(link: String) {
         val trimmed = link.trim()
-        if (!trimmed.startsWith(PAIR_PREFIX)) return
+        if (!isPairLink(trimmed) || !canStartPairing()) return
         launchWork {
             handle(repo.call { pair(trimmed) })
         }
@@ -49,7 +49,8 @@ class PairingViewModel(
     /** A link pasted by hand (the iPhone app has no shorter hand-typed code either). */
     fun onCode(code: String) {
         val trimmed = code.trim()
-        if (trimmed.startsWith(PAIR_PREFIX)) onLink(trimmed)
+        if (!canStartPairing()) return
+        if (isPairLink(trimmed)) onLink(trimmed)
         else _state.value = PairingState.Failed(UiError.Other("This is not a Fondation pairing link"))
     }
 
@@ -75,11 +76,22 @@ class PairingViewModel(
     }
 
     fun onMachine(machineId: String) {
+        val machines = (_state.value as? PairingState.ChooseMachine)?.machines
         launchWork {
             val attached = repo.call { attachViaConnect(machineId) }
-            if (attached.isFailure) return@launchWork fail(attached.exceptionOrNull()!!)
+            if (attached.isFailure) {
+                val error = attached.exceptionOrNull()!!.uiError
+                _state.value = if (machines != null) PairingState.ChooseMachine(machines, error) else PairingState.Failed(error)
+                return@launchWork
+            }
             finish()
         }
+    }
+
+    private fun canStartPairing(): Boolean {
+        val s = _state.value
+        return job?.isActive != true && s !is PairingState.Working &&
+            s !is PairingState.WaitingApproval && s !is PairingState.Done
     }
 
     private fun launchWork(block: suspend () -> Unit) {
@@ -117,8 +129,11 @@ class PairingViewModel(
     }
 
     companion object {
-        const val PAIR_PREFIX = "fondation://pair"
+        const val PAIR_PREFIX = "fondation://pair?"
         const val POLL_INTERVAL_MS = 2_000L
         const val MAX_POLLS = 60
     }
 }
+
+/** Shared by the scanner and the ViewModel: is this value a Fondation pairing link? */
+fun isPairLink(value: String): Boolean = value.trim().startsWith(PairingViewModel.PAIR_PREFIX)

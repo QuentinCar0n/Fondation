@@ -130,4 +130,46 @@ class PairingViewModelTest {
         assertEquals(PairingState.Idle, vm.state.value)
         assertTrue(fake.pairLinks.isEmpty())
     }
+
+    @Test fun twoOnLinkCallsIssueOnePair() = runTest(dispatcher) {
+        fake.pairImpl = { PairOutcome.PendingApproval("req", "1234") }
+        fake.resumeImpl = { PairOutcome.PendingApproval("req", "1234") }
+        vm.onLink(link)
+        vm.onLink(link)
+        settle { vm.state.value == PairingState.WaitingApproval("1234") }
+        assertEquals(1, fake.pairLinks.size)
+    }
+
+    @Test fun scanDuringWaitingApprovalDoesNotRestartPairing() = runTest(dispatcher) {
+        fake.pairImpl = { PairOutcome.PendingApproval("req", "1234") }
+        fake.resumeImpl = { PairOutcome.PendingApproval("req", "1234") }
+        vm.onLink(link)
+        settle { vm.state.value == PairingState.WaitingApproval("1234") }
+        vm.onLink(link)
+        vm.onCode(link)
+        settle { vm.state.value is PairingState.Failed }
+        assertEquals(1, fake.pairLinks.size)
+        assertEquals(60, fake.resumeCalls.get())
+        assertEquals(120_000L, testScheduler.currentTime)
+    }
+
+    @Test fun linkWithoutQueryIsNotAPairLink() = runTest(dispatcher) {
+        vm.onLink("fondation://pairing-evil")
+        advanceUntilIdle()
+        assertEquals(PairingState.Idle, vm.state.value)
+        assertTrue(fake.pairLinks.isEmpty())
+    }
+
+    @Test fun attachFailureKeepsMachineList() = runTest(dispatcher) {
+        val machines = listOf(MachineView("m1", "Mac", true))
+        fake.machines = machines
+        vm.onEmail("a@fondation-test.invalid")
+        settle { vm.state.value is PairingState.EmailCodeSent }
+        vm.onEmailCode("123456")
+        settle { vm.state.value is PairingState.ChooseMachine }
+        fake.attachImpl = { throw ClientException.Network("down") }
+        vm.onMachine("m1")
+        settle { (vm.state.value as? PairingState.ChooseMachine)?.error != null }
+        assertEquals(PairingState.ChooseMachine(machines, UiError.Network), vm.state.value)
+    }
 }

@@ -21,7 +21,7 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
 
-/** Camera preview that reports QR values starting with `fondation://pair`; others are dropped. */
+/** Camera preview that reports QR values that are pairing links (see [isPairLink]); others are dropped. */
 @Composable
 fun QrScanner(onLink: (String) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -35,18 +35,23 @@ fun QrScanner(onLink: (String) -> Unit, modifier: Modifier = Modifier) {
             BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build(),
         )
         val providerFuture = ProcessCameraProvider.getInstance(context)
+        val disposed = java.util.concurrent.atomic.AtomicBoolean(false)
+        var provider: ProcessCameraProvider? = null
         providerFuture.addListener({
-            val provider = providerFuture.get()
+            if (disposed.get()) return@addListener
+            val obtained = runCatching { providerFuture.get() }.getOrNull() ?: return@addListener
+            provider = obtained
             val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
             val analysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
-            analysis.setAnalyzer(executor, scanAnalyzer(scanner) { value -> current(value) })
-            provider.unbindAll()
-            provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+            analysis.setAnalyzer(executor, scanAnalyzer(scanner) { value -> if (!disposed.get()) current(value) })
+            obtained.unbindAll()
+            obtained.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
         }, ContextCompat.getMainExecutor(context))
         onDispose {
-            runCatching { providerFuture.get().unbindAll() }
+            disposed.set(true)
+            provider?.unbindAll()
             scanner.close()
             executor.shutdown()
         }
@@ -68,7 +73,7 @@ private fun scanAnalyzer(
     scanner.process(image)
         .addOnSuccessListener { codes ->
             codes.mapNotNull { it.rawValue }
-                .firstOrNull { it.startsWith(PairingViewModel.PAIR_PREFIX) }
+                .firstOrNull { isPairLink(it) }
                 ?.let(onValue)
         }
         .addOnCompleteListener { proxy.close() }

@@ -19,6 +19,9 @@ class FakeCoreClient : CoreClient {
     val starts = AtomicInteger()
     @Volatile var sendFailure: Throwable? = null
     @Volatile var createFailure: Throwable? = null
+    data class CreateCall(val projectId: String, val provider: String, val text: String, val threadId: String?, val options: SendOptions)
+    val createCalls = CopyOnWriteArrayList<CreateCall>()
+    val refreshes = AtomicInteger()
 
     private fun guard(name: String) {
         if (inCallback.get()) {
@@ -29,7 +32,7 @@ class FakeCoreClient : CoreClient {
 
     override fun connectionState(): ConnectionState { guard("connectionState"); return state }
     override suspend fun attach(baseUrl: String, apiToken: String?) { guard("attach") }
-    override suspend fun refreshShell() { guard("refreshShell") }
+    override suspend fun refreshShell() { guard("refreshShell"); refreshes.incrementAndGet() }
     override fun shell(): ShellView? { guard("shell"); shellReads.incrementAndGet(); return shellImpl?.invoke() ?: shellValue }
     override fun start() { guard("start"); starts.incrementAndGet() }
     override fun stop() { guard("stop") }
@@ -50,8 +53,9 @@ class FakeCoreClient : CoreClient {
     override suspend fun createThread(
         projectId: String, providerInstanceId: String, text: String, threadId: String?, options: SendOptions,
     ): CreatedThread {
+        createCalls.add(CreateCall(projectId, providerInstanceId, text, threadId, options))
         createFailure?.let { throw it }
-        return CreatedThread("t", "r", "k")
+        return CreatedThread("t", "r", options.idempotencyKey ?: "k")
     }
     override suspend fun answerApproval(threadId: String, requestId: String, approve: Boolean) {}
     override suspend fun answerQuestion(threadId: String, requestId: String, text: String) {}

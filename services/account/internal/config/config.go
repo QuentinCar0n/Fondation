@@ -47,14 +47,15 @@ type Config struct {
 	MetricsToken       string   // bearer key for GET /metrics; empty keeps /metrics open (scrape from inside the environment only)
 
 	// Fondation Connect (host spaces, held webhooks, activity push).
-	MaxHostsPerAccount int           // machines linked at once per account; 0 means the default
-	WebhookTTL         time.Duration // how long a webhook request waits for an offline machine
-	WebhookMaxBody     int           // bytes per webhook request body
-	WebhookMaxQueued   int           // requests kept per machine
-	APNsKeyID          string        // APNs token auth (.p8): key id, team id and key must be set, or push stays off
-	APNsTeamID         string
-	APNsTopic          string // bundle id of the iOS app (default com.ultra.fondation.mobile)
-	APNsPrivateKey     string // the .p8 key: PEM, or PEM in base64 (APNS_KEY_P8, Key Vault)
+	MaxHostsPerAccount    int           // machines linked at once per account; 0 means the default
+	WebhookTTL            time.Duration // how long a webhook request waits for an offline machine
+	WebhookMaxBody        int           // bytes per webhook request body
+	WebhookMaxQueued      int           // requests kept per machine
+	APNsKeyID             string        // APNs token auth (.p8): key id, team id and key must be set, or push stays off
+	APNsTeamID            string
+	APNsTopic             string // bundle id of the iOS app (default com.ultra.fondation.mobile)
+	APNsPrivateKey        string // the .p8 key: PEM, or PEM in base64 (APNS_KEY_P8, Key Vault)
+	FCMServiceAccountJSON string // Firebase service account JSON (FCM_SERVICE_ACCOUNT_JSON, Key Vault); empty keeps FCM off
 }
 
 // DefaultAPNsTopic is the bundle id of FondationMobile.
@@ -91,8 +92,14 @@ func (c Config) WebhookLimits() (time.Duration, int, int) {
 	return ttl, body, queued
 }
 
-// PushEnabled reports whether APNs is configured (the key itself is parsed at start-up).
-func (c Config) PushEnabled() bool {
+// PushEnabled reports whether APNs or FCM is configured (credentials are parsed at start-up).
+func (c Config) PushEnabled() bool { return c.APNsEnabled() || c.FCMEnabled() }
+
+// FCMEnabled reports whether a Firebase service account is set.
+func (c Config) FCMEnabled() bool { return strings.TrimSpace(c.FCMServiceAccountJSON) != "" }
+
+// APNsEnabled reports whether the APNs key settings are all set.
+func (c Config) APNsEnabled() bool {
 	return c.APNsKeyID != "" && c.APNsTeamID != "" && c.APNsTopic != "" && strings.TrimSpace(c.APNsPrivateKey) != ""
 }
 
@@ -169,7 +176,8 @@ func Load() (Config, error) {
 		APNsTeamID:         env("APNS_TEAM_ID", ""),
 		APNsTopic:          env("APNS_TOPIC", DefaultAPNsTopic),
 		// APNS_KEY_P8 is the documented name; APNS_PRIVATE_KEY is kept for older setups.
-		APNsPrivateKey: env("APNS_KEY_P8", env("APNS_PRIVATE_KEY", "")),
+		APNsPrivateKey:        env("APNS_KEY_P8", env("APNS_PRIVATE_KEY", "")),
+		FCMServiceAccountJSON: env("FCM_SERVICE_ACCOUNT_JSON", ""),
 	}
 	if c.DatabaseURL == "" {
 		return c, errors.New("DATABASE_URL is required")

@@ -16,8 +16,13 @@ package app
 // - APNs answers 410 Unregistered (app removed) or BadDeviceToken on both gateways: the
 //   token is deleted. A token that only works on the other gateway is switched in place.
 //
-// Off until the APNs key is configured (APNS_KEY_ID, APNS_TEAM_ID, APNS_KEY_P8): the routes
-// answer `503 push_not_configured` for sending and `push_configured: false` elsewhere.
+// - Android registers its FCM registration token on the same route with `platform: "fcm"`
+//   (absent means `apns`). FCM tokens are case-sensitive and kept as sent. Live Activities are
+//   iOS only: their pushes never go through FCM.
+//
+// Off until a sender is configured: APNs (APNS_KEY_ID, APNS_TEAM_ID, APNS_KEY_P8) and/or FCM
+// (FCM_SERVICE_ACCOUNT_JSON). A target whose sender is missing is skipped. With neither, the
+// routes answer `503 push_not_configured` for sending and `push_configured: false` elsewhere.
 
 import (
 	"context"
@@ -33,10 +38,13 @@ import (
 	"github.com/rs/zerolog"
 
 	"fondation-ultra/services/account/internal/apns"
+	"fondation-ultra/services/account/internal/fcm"
 )
 
 var (
-	pushTokenRe  = regexp.MustCompile(`^[0-9a-fA-F]{64,200}$`)
+	pushTokenRe = regexp.MustCompile(`^[0-9a-fA-F]{64,200}$`)
+	// fcmTokenRe plus the length bounds in validFCMToken: 100 to 4096 characters (Go regexps cap repeats at 1000).
+	fcmTokenRe   = regexp.MustCompile(`^[A-Za-z0-9_:\-]+$`)
 	pushThreadRe = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 	pushKeyRe    = regexp.MustCompile(`^[A-Za-z0-9._:#/-]{1,200}$`)
 	pushCatRe    = regexp.MustCompile(`^fondation(\.[a-z]{1,30}){1,2}$`)
@@ -44,7 +52,7 @@ var (
 
 const (
 	// pushNotConfigured is the clear message the daemon and the apps show.
-	pushNotConfigured = "Push to mobile is off: the account service has no APNs key. Set APNS_KEY_ID, APNS_TEAM_ID and APNS_KEY_P8. Until then the apps notify locally while they are connected to the machine."
+	pushNotConfigured = "Push to mobile is off: the account service has no APNs key. Set APNS_KEY_ID, APNS_TEAM_ID and APNS_KEY_P8 (iOS) or FCM_SERVICE_ACCOUNT_JSON (Android). Until then the apps notify locally while they are connected to the machine."
 	// activityTokenTTL: iOS ends a Live Activity after 8 h and removes it 4 h later.
 	activityTokenTTL = 12 * time.Hour
 	maxPushDevices   = 32
@@ -74,16 +82,29 @@ func (s *Server) pushRoutes(mux *http.ServeMux) {
 }
 
 func (s *Server) initPush() {
-	if !s.cfg.PushEnabled() {
-		return
+	if s.cfg.APNsEnabled() {
+		if c, err := apns.New(s.cfg.APNsKeyID, s.cfg.APNsTeamID, s.cfg.APNsTopic, s.cfg.APNsPrivateKey); err != nil {
+			s.log.Error().Err(err).Msg("apns_key_invalid")
+		} else {
+			s.connect.apns = c
+			s.log.Info().Str("topic", c.Topic()).Msg("apns_ready")
+		}
 	}
-	c, err := apns.New(s.cfg.APNsKeyID, s.cfg.APNsTeamID, s.cfg.APNsTopic, s.cfg.APNsPrivateKey)
-	if err != nil {
-		s.log.Error().Err(err).Msg("apns_key_invalid")
-		return
+	if s.cfg.FCMEnabled() {
+		if c, err := fcm.New(s.cfg.FCMServiceAccountJSON); err != nil {
+			s.log.Error().Err(err).Msg("fcm_service_account_invalid")
+		} else {
+			s.connect.fcm = c
+			s.log.Info().Str("project", c.Project()).Msg("fcm_ready")
+		}
 	}
-	s.connect.apns = c
-	s.log.Info().Str("topic", c.Topic()).Msg("apns_ready")
+}
+
+// pushConfigured reports whether at least one sender is ready.
+func (s *Server) pushConfigured() bool { return s.connect.apns != nil || s.connect.fcm != nil }
+
+func validFCMToken(t string) bool {
+	return len(t) >= 100 && len(t) <= 4096 && fcmTokenRe.MatchString(t)
 }
 
 // clip shortens s to at most n bytes without cutting a character.
@@ -112,21 +133,46 @@ func collapseID(key string) string {
 func (s *Server) registerPushToken(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r.Context())
 	var body struct {
-		Token   string `json:"token"`
-		Sandbox bool   `json:"sandbox"`
+		Token    string `json:"token"`
+		Sandbox  bool   `json:"sandbox"`
+		Platform string `json:"platform"`
 	}
-	if err := readJSON(r, &body); err != nil || (body.Token != "" && !pushTokenRe.MatchString(body.Token)) {
-		writeErr(w, http.StatusBadRequest, "bad_request", "A hex APNs device token is required.")
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_request", "A JSON body with a device push token is required.")
+		return
+	}
+	platform := body.Platform
+	if platform == "" {
+		platform = "apns"
+	}
+	tok := body.Token
+	switch platform {
+	case "apns":
+		if tok != "" && !pushTokenRe.MatchString(tok) {
+			writeErr(w, http.StatusBadRequest, "bad_request", "A hex APNs device token is required.")
+			return
+		}
+		tok = strings.ToLower(tok)
+	case "fcm":
+		if tok != "" && !validFCMToken(tok) {
+			writeErr(w, http.StatusBadRequest, "bad_request", "A valid FCM registration token is required.")
+			return
+		}
+		body.Sandbox = false
+	case "wns":
+		writeErr(w, http.StatusBadRequest, "unsupported_platform", "Push for this platform is not available yet.")
+		return
+	default:
+		writeErr(w, http.StatusBadRequest, "bad_request", "platform must be apns or fcm.")
 		return
 	}
 	ctx := r.Context()
-	tok := strings.ToLower(body.Token)
 	if tok == "" {
 		if err := s.clearPushTokens(ctx, p.DeviceID); err != nil {
 			s.internalErr(w, r, err, "push_token_failed")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"saved": false, "push_configured": s.connect.apns != nil})
+		writeJSON(w, http.StatusOK, map[string]any{"saved": false, "push_configured": s.pushConfigured()})
 		return
 	}
 	tx, err := s.db.Begin(ctx)
@@ -140,8 +186,8 @@ func (s *Server) registerPushToken(w http.ResponseWriter, r *http.Request) {
 		s.internalErr(w, r, err, "push_token_failed")
 		return
 	}
-	if _, err := tx.Exec(ctx, `UPDATE devices SET push_token = $3, push_sandbox = $4, push_updated_at = now() WHERE id = $1 AND account_id = $2`,
-		p.DeviceID, p.AccountID, tok, body.Sandbox); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE devices SET push_token = $3, push_sandbox = $4, push_platform = $5, push_updated_at = now() WHERE id = $1 AND account_id = $2`,
+		p.DeviceID, p.AccountID, tok, body.Sandbox, platform); err != nil {
 		s.internalErr(w, r, err, "push_token_failed")
 		return
 	}
@@ -149,7 +195,7 @@ func (s *Server) registerPushToken(w http.ResponseWriter, r *http.Request) {
 		s.internalErr(w, r, err, "push_token_failed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"saved": true, "push_configured": s.connect.apns != nil})
+	writeJSON(w, http.StatusOK, map[string]any{"saved": true, "push_configured": s.pushConfigured()})
 }
 
 func (s *Server) deletePushToken(w http.ResponseWriter, r *http.Request) {
@@ -199,7 +245,7 @@ func (s *Server) registerActivityToken(w http.ResponseWriter, r *http.Request) {
 		s.internalErr(w, r, err, "activity_token_failed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"saved": body.Token != "", "push_configured": s.connect.apns != nil})
+	writeJSON(w, http.StatusOK, map[string]any{"saved": body.Token != "", "push_configured": s.pushConfigured()})
 }
 
 // ── Machine side ──
@@ -241,6 +287,8 @@ func liveSession(deviceCol string) string {
 type pushTarget struct {
 	device, token string
 	sandbox       bool
+	// platform is "apns" or "fcm".
+	platform string
 }
 
 // hostPush sends an activity alert and/or a Live Activity update to the account's phones.
@@ -251,7 +299,7 @@ func (s *Server) hostPush(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "auth_invalid", "This machine is not linked.")
 		return
 	}
-	if s.connect.apns == nil {
+	if !s.pushConfigured() {
 		writeErr(w, http.StatusServiceUnavailable, "push_not_configured", pushNotConfigured)
 		return
 	}
@@ -301,7 +349,7 @@ func (s *Server) hostPush(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{"sent": 0, "devices": 0, "removed": 0}
 	if strings.TrimSpace(req.Title) != "" {
-		targets, err := s.pushTargets(ctx, `SELECT id, push_token, push_sandbox FROM devices
+		targets, err := s.pushTargets(ctx, `SELECT id, push_token, push_sandbox, push_platform FROM devices
 			WHERE account_id = $1 AND status = 'approved' AND push_token IS NOT NULL AND ($2 OR id = ANY($3))
 			AND `+liveSession("devices.id"),
 			h.AccountID, all, devices)
@@ -309,11 +357,11 @@ func (s *Server) hostPush(w http.ResponseWriter, r *http.Request) {
 			s.internalErr(w, r, err, "host_push_failed")
 			return
 		}
-		sent, removed := s.sendAll(ctx, targets, s.alertNotification(h.ID, req, kind.category, kind.ttl), false)
+		sent, removed := s.sendAll(ctx, targets, s.alertNotification(h.ID, req, kind.category, kind.ttl), alertMessage(req), false)
 		out["sent"], out["devices"], out["removed"] = sent, len(targets), removed
 	}
 	if req.Activity != nil {
-		targets, err := s.pushTargets(ctx, `SELECT l.device_id, l.token, l.sandbox FROM live_activity_tokens l
+		targets, err := s.pushTargets(ctx, `SELECT l.device_id, l.token, l.sandbox, 'apns' FROM live_activity_tokens l
 			JOIN devices d ON d.id = l.device_id
 			WHERE d.account_id = $1 AND d.status = 'approved' AND l.thread_id = $4 AND l.expires_at > now() AND ($2 OR l.device_id = ANY($3))
 			AND `+liveSession("d.id"),
@@ -322,7 +370,7 @@ func (s *Server) hostPush(w http.ResponseWriter, r *http.Request) {
 			s.internalErr(w, r, err, "host_push_failed")
 			return
 		}
-		sent, _ := s.sendAll(ctx, targets, activityNotification(*req.Activity), true)
+		sent, _ := s.sendAll(ctx, targets, activityNotification(*req.Activity), fcm.Message{}, true)
 		if req.Activity.Event == "end" && len(targets) > 0 {
 			_, _ = s.db.Exec(ctx, `DELETE FROM live_activity_tokens l USING devices d
 				WHERE d.id = l.device_id AND d.account_id = $1 AND l.thread_id = $2`, h.AccountID, req.Thread)
@@ -342,7 +390,7 @@ func (s *Server) pushTargets(ctx context.Context, sql string, args ...any) ([]pu
 	var out []pushTarget
 	for rows.Next() {
 		var t pushTarget
-		if err := rows.Scan(&t.device, &t.token, &t.sandbox); err != nil {
+		if err := rows.Scan(&t.device, &t.token, &t.sandbox, &t.platform); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -385,6 +433,18 @@ func (s *Server) alertNotification(hostID string, req hostPushRequest, category 
 	return n
 }
 
+// alertMessage is the FCM form of the same alert. The app reads thread_id and kind.
+func alertMessage(req hostPushRequest) fcm.Message {
+	data := map[string]string{"kind": req.Kind}
+	if req.Thread != "" {
+		data["thread_id"] = req.Thread
+	}
+	return fcm.Message{
+		Title: clip(req.Title, 120), Body: clip(req.Body, 240), Data: data,
+		HighPriority: req.Kind == "approval" || req.Kind == "question",
+	}
+}
+
 func activityNotification(a activityUpdate) apns.Notification {
 	aps := map[string]any{"timestamp": time.Now().Unix(), "event": a.Event, "content-state": a.ContentState}
 	if a.Event == "end" && a.DismissAt > 0 {
@@ -397,13 +457,40 @@ func activityNotification(a activityUpdate) apns.Notification {
 	return apns.Notification{Type: apns.TypeLiveActivity, Priority: 10, Expiration: time.Now().Add(time.Hour), Payload: b}
 }
 
-// sendAll delivers tmpl to every target and cleans up the tokens Apple refuses for good.
-func (s *Server) sendAll(ctx context.Context, targets []pushTarget, tmpl apns.Notification, activity bool) (sent, removed int) {
+// sendAll delivers the alert to every target through its platform's sender (tmpl for APNs,
+// fm for FCM) and cleans up the tokens a gateway refuses for good. Live Activity pushes are
+// APNs only. A target whose sender is not configured is skipped.
+func (s *Server) sendAll(ctx context.Context, targets []pushTarget, tmpl apns.Notification, fm fcm.Message, activity bool) (sent, removed int) {
 	log := zerolog.Ctx(ctx)
 	for _, t := range targets {
+		start := time.Now()
+		if t.platform == "fcm" {
+			if activity || s.connect.fcm == nil {
+				continue
+			}
+			m := fm
+			m.Token = t.token
+			res, err := s.connect.fcm.Send(ctx, m)
+			s.obs.pushSent(false, fcmOutcome(res, err), time.Since(start))
+			switch {
+			case err != nil:
+				log.Warn().Err(err).Str("device_id", t.device).Msg("fcm_unreachable")
+			case res.OK():
+				sent++
+			case res.Gone():
+				removed++
+				s.dropToken(ctx, t, false)
+				log.Info().Str("device_id", t.device).Int("status", res.Status).Str("reason", res.Reason).Msg("fcm_token_removed")
+			default:
+				log.Warn().Str("device_id", t.device).Int("status", res.Status).Str("reason", res.Reason).Msg("fcm_send_refused")
+			}
+			continue
+		}
+		if s.connect.apns == nil {
+			continue
+		}
 		n := tmpl
 		n.Token, n.Sandbox = t.token, t.sandbox
-		start := time.Now()
 		res, err := s.connect.apns.Send(ctx, n)
 		s.obs.pushSent(activity, pushOutcome(res, err), time.Since(start))
 		switch {
@@ -423,6 +510,20 @@ func (s *Server) sendAll(ctx context.Context, targets []pushTarget, tmpl apns.No
 		}
 	}
 	return sent, removed
+}
+
+// fcmOutcome names one FCM send's outcome for the push metrics.
+func fcmOutcome(res fcm.Result, err error) string {
+	switch {
+	case err != nil:
+		return "unreachable"
+	case res.OK():
+		return "sent"
+	case res.Gone():
+		return "token_removed"
+	default:
+		return "refused"
+	}
 }
 
 // pushOutcome names one send's outcome for the push metrics (observability.go).

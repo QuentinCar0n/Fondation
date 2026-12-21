@@ -5,6 +5,10 @@ import android.util.Log
 import app.fondation.android.data.FondationRepository
 import app.fondation.android.data.KeystoreSecureStore
 import app.fondation.android.data.UniffiCoreClient
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import app.fondation.android.ui.pairing.PairingViewModel
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -20,6 +24,10 @@ class AppGraph(context: Context) {
     private val scope = CoroutineScope(SupervisorJob())
 
     /** The core client is created on first use, off the main thread, in `filesDir/fondation`. */
+    fun pairingViewModelFactory(): ViewModelProvider.Factory = viewModelFactory {
+        initializer { PairingViewModel(repository, BuildConfig.ACCOUNT_URL) }
+    }
+
     val repository: FondationRepository = FondationRepository(
         clientFactory = { observer ->
             val dir = File(appContext.filesDir, "fondation").apply { mkdirs() }

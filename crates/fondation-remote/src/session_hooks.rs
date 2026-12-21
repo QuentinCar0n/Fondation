@@ -13,8 +13,8 @@ use fondation_ext_api::{Hooks, SessionMcpProvider, TurnCtx, TurnDecoration, Turn
 use fondation_providers::SessionMcp;
 
 use crate::{
-    FondationRuntime, agent_browser, agent_devices, apple_mail, bots_glue, device_connectors,
-    health, memory_backup, widgets,
+    FondationRuntime, agent_browser, agent_devices, apple_mail, bots_glue, coordinator_mcp,
+    device_connectors, health, memory_backup, widgets,
 };
 
 /// Which server a [`Provider`] adds.
@@ -28,6 +28,7 @@ enum Kind {
     Widgets,
     Health,
     Mail,
+    Agents,
 }
 
 struct Provider {
@@ -46,6 +47,7 @@ impl SessionMcpProvider for Provider {
             Kind::Widgets => "widgets",
             Kind::Health => "health",
             Kind::Mail => "apple-mail",
+            Kind::Agents => "agents",
         }
     }
 
@@ -84,6 +86,8 @@ impl SessionMcpProvider for Provider {
             ),
             // Only while the Apple Mail connector is on.
             Kind::Mail => apple_mail::session_for(&rt, ctx.http_port, thread_id),
+            // A coordinator chat (#12): `fondation-agents` and the coordinator note.
+            Kind::Agents => coordinator_mcp::session_for(&rt, ctx),
         }
     }
 }
@@ -122,6 +126,7 @@ pub(crate) fn install(rt: &Arc<FondationRuntime>, hooks: &mut Hooks) {
         Kind::Widgets,
         Kind::Health,
         Kind::Mail,
+        Kind::Agents,
     ] {
         hooks.add_provider(Arc::new(Provider {
             kind,

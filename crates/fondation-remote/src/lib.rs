@@ -24,6 +24,7 @@ pub(crate) mod cloud_webhooks;
 pub(crate) mod composer;
 pub(crate) mod connection_scopes;
 pub(crate) mod coordinator;
+pub(crate) mod coordinator_mcp;
 pub(crate) mod device_approval;
 pub mod device_connectors;
 pub mod device_hosts;
@@ -1596,6 +1597,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(merge_conflicts::merge_conflicts_router())
         .merge(workspace_folder::workspace_folder_router().with_state(Arc::clone(rt.core())))
         .merge(turn_queue::turn_queue_router())
+        .merge(coordinator_mcp::router())
         .merge(follow_up_api::follow_up_router())
         .merge(notice_presence::notice_presence_router())
         .merge(accounts::accounts_router(Arc::clone(&rt)))

@@ -27,6 +27,33 @@ pub struct ChildApproval {
 
 /// Open approval requests of every descendant of `thread_id`, oldest first.
 pub fn child_approvals(state: &OrchestratorState, thread_id: &str) -> Vec<ChildApproval> {
+    child_requests_where(state, thread_id, |kind| {
+        matches!(kind, TurnItemKind::ApprovalRequest { decision: None, .. })
+    })
+}
+
+/// #12: every open request of the descendants (approvals, questions, secrets, feedback), so a
+/// coordinator chat shows its sub-agents' questions too, answered in place.
+pub fn child_requests(state: &OrchestratorState, thread_id: &str) -> Vec<ChildApproval> {
+    child_requests_where(state, thread_id, |kind| {
+        matches!(
+            kind,
+            TurnItemKind::ApprovalRequest { decision: None, .. }
+                | TurnItemKind::UserInputRequest { answer: None, .. }
+                | TurnItemKind::SecretRequest {
+                    answered: false,
+                    ..
+                }
+                | TurnItemKind::FeedbackRequest { response: None, .. }
+        )
+    })
+}
+
+fn child_requests_where(
+    state: &OrchestratorState,
+    thread_id: &str,
+    keep: impl Fn(&TurnItemKind) -> bool,
+) -> Vec<ChildApproval> {
     let mut family: HashSet<String> = HashSet::from([thread_id.to_string()]);
     // Children before grandchildren: grow until no new descendant appears (depth capped at 64).
     for _ in 0..64 {
@@ -48,12 +75,7 @@ pub fn child_approvals(state: &OrchestratorState, thread_id: &str) -> Vec<ChildA
         .open_requests
         .values()
         .filter(|item| family.contains(&item.thread_id))
-        .filter(|item| {
-            matches!(
-                &item.kind,
-                TurnItemKind::ApprovalRequest { decision: None, .. }
-            )
-        })
+        .filter(|item| keep(&item.kind))
         .filter_map(|item| {
             let t = state.threads.get(&item.thread_id)?;
             Some(ChildApproval {
@@ -76,6 +98,17 @@ async fn api_child_approvals(
         .load_orchestrator_state()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(child_approvals(&state, &thread_id)))
+}
+
+async fn api_child_requests(
+    State(rt): State<Arc<CoreRuntime>>,
+    Path(thread_id): Path<String>,
+) -> Result<Json<Vec<ChildApproval>>, (StatusCode, String)> {
+    let state = rt
+        .store
+        .load_orchestrator_state()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(child_requests(&state, &thread_id)))
 }
 
 #[derive(Deserialize)]
@@ -125,6 +158,14 @@ pub fn child_approvals_router() -> Router<Arc<CoreRuntime>> {
         )
         .route(
             "/api/threads/{thread_id}/child-approvals/{request_id}",
+            post(api_respond),
+        )
+        .route(
+            "/api/threads/{thread_id}/child-requests",
+            get(api_child_requests),
+        )
+        .route(
+            "/api/threads/{thread_id}/child-requests/{request_id}",
             post(api_respond),
         )
 }
@@ -236,5 +277,53 @@ mod tests {
         );
         assert_eq!(child_approvals(&st, "kid").len(), 1);
         assert!(child_approvals(&st, "other").is_empty());
+    }
+
+    /// #12: a coordinator chat lists its sub-agents' questions with their approvals.
+    #[test]
+    fn child_requests_add_the_questions_of_descendants() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = FondationStore::open(&dir.path().join("db")).unwrap();
+        let question = OrchestrationCommand::ProviderRequestOpened {
+            thread_id: "kid".into(),
+            run_id: "run_kid".into(),
+            item: TurnItem {
+                id: "itm_q1".into(),
+                thread_id: "kid".into(),
+                run_id: "run_kid".into(),
+                ordinal: 6,
+                created_at_ms: 11,
+                updated_at_ms: 11,
+                kind: serde_json::from_value(serde_json::json!({
+                    "type": "user_input_request", "request_id": "q1",
+                    "prompt": "Which database?", "options": ["sqlite", "postgres"], "answer": null
+                }))
+                .unwrap(),
+            },
+        };
+        let cmds = vec![
+            OrchestrationCommand::CreateProject {
+                project_id: "p1".into(),
+                name: "F".into(),
+                root_path: "/tmp/f".into(),
+            },
+            create("par", None),
+            create("kid", Some("par")),
+            start("kid"),
+            approval("kid", "apr_kid"),
+            question,
+        ];
+        for (i, cmd) in cmds.into_iter().enumerate() {
+            let st = store.load_orchestrator_state().unwrap();
+            let d = fondation_orchestrator::decide(&st, cmd, 1).unwrap();
+            store.commit_decision(&format!("k{i}"), &d, 1).unwrap();
+        }
+        let st = store.load_orchestrator_state().unwrap();
+        assert_eq!(child_approvals(&st, "par").len(), 1, "approvals only");
+        let all: Vec<String> = child_requests(&st, "par")
+            .into_iter()
+            .map(|c| c.item.id)
+            .collect();
+        assert_eq!(all, vec!["itm_apr_kid".to_string(), "itm_q1".into()]);
     }
 }

@@ -24,7 +24,6 @@ fondation-browser = { path = "../fondation-browser" }
 fondation-update = { path = "../fondation-update" }
 # Video packets and Jumpspace's encoder rules, shared by sim_stream.rs and desktop/.
 fondation-stream = { path = "../fondation-stream" }
-fondation-ext-jumpspace = { path = "../fondation-ext-jumpspace" }
 axum = { workspace = true, features = ["multipart"] }
 tempfile.workspace = true
 tower-http.workspace = true
@@ -53,6 +52,8 @@ ed25519-dalek.workspace = true
 tokio-tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }
 
 [target.'cfg(unix)'.dependencies]
+# Jumpspace (remote control of this Mac from an iPhone or iPad): desktop.sock, Unix only.
+fondation-ext-jumpspace = { path = "../fondation-ext-jumpspace" }
 # Process signals (settings_extras.rs): kill(2) from the daemon itself, not a `kill` child.
 libc = "0.2"
 

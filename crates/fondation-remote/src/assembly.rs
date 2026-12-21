@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use fondation_automations::extension::AutomationsExtension;
 use fondation_ext_api::Extension;
+#[cfg(unix)]
 use fondation_ext_jumpspace::extension::JumpspaceExtension;
 use fondation_runtime::RegistryError;
 
@@ -14,6 +15,7 @@ use crate::{FondationRuntime, automations_glue};
 pub fn bundled(rt: &Arc<FondationRuntime>) -> Vec<Arc<dyn Extension>> {
     vec![
         AutomationsExtension::new(automations_glue::install(rt)),
+        #[cfg(unix)]
         JumpspaceExtension::new(),
     ]
 }

@@ -572,8 +572,13 @@ pub fn session_for_setting(on: bool, http_port: u16, thread_id: &str) -> Session
     }
 }
 
+/// Never on Windows: the device routes answer 501 there (`unsupported.rs`).
 pub fn session_for(rt: &FondationRuntime, thread_id: &str) -> SessionMcp {
-    session_for_setting(access_allowed(&rt.store), rt.http_port, thread_id)
+    session_for_setting(
+        cfg!(unix) && access_allowed(&rt.store),
+        rt.http_port,
+        thread_id,
+    )
 }
 
 // ── Live frames (long-polled, change-detected) ──

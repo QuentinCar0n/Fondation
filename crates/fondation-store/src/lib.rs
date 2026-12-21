@@ -2950,7 +2950,7 @@ mod tests {
             environment_id: "env".into(),
             name: "Mac".into(),
             hostname: "Mac".into(),
-            os: "macos".into(),
+            os: std::env::consts::OS.into(),
             arch: "aarch64".into(),
             always_on: false,
             protocol_version: 1,

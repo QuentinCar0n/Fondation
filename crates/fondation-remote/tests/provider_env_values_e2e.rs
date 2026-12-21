@@ -79,11 +79,14 @@ async fn provider_variables_are_masked_on_read_and_kept_out_of_sqlite() {
     let raw = store.get_kv("provider-env.codex").unwrap().unwrap();
     assert!(!raw.to_string().contains("sk-live-123"), "{raw}");
     let file = dir.path().join(FILE_NAME);
+    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }
+    #[cfg(windows)]
+    assert!(fondation_platform::secret_file::is_private(&file).unwrap());
 
     // The provider launch reads the real values.
     let values = env_values::store_for(store.data_dir());

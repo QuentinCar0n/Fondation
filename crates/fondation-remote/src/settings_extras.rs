@@ -222,24 +222,29 @@ enum Signal {
     Kill,
 }
 
-#[cfg(unix)]
+/// SIGKILL goes through `fondation_platform::process::signal_pid` (TerminateProcess on
+/// Windows), which refuses PIDs 0 and 1. SIGINT has no per-PID equivalent on Windows.
 fn send_signal(pid: u32, sig: Signal) -> bool {
+    match sig {
+        Signal::Kill => fondation_platform::process::signal_pid(pid, false).is_ok(),
+        Signal::Int => send_sigint(pid),
+    }
+}
+
+#[cfg(unix)]
+fn send_sigint(pid: u32) -> bool {
     let Ok(pid) = libc::pid_t::try_from(pid) else {
         return false;
     };
     if pid <= 1 {
         return false;
     }
-    let sig = match sig {
-        Signal::Int => libc::SIGINT,
-        Signal::Kill => libc::SIGKILL,
-    };
     // SAFETY: kill(2) takes plain integers and touches no memory.
-    unsafe { libc::kill(pid, sig) == 0 }
+    unsafe { libc::kill(pid, libc::SIGINT) == 0 }
 }
 
 #[cfg(not(unix))]
-fn send_signal(_pid: u32, _sig: Signal) -> bool {
+fn send_sigint(_pid: u32) -> bool {
     false
 }
 

@@ -413,6 +413,8 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+        #[cfg(windows)]
+        assert!(fondation_platform::secret_file::is_private(&dir.path().join(FILE_NAME)).unwrap());
     }
 
     #[test]

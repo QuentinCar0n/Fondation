@@ -40,6 +40,27 @@ pub const TRIAGE_CAPABILITY: &str = "triage";
 /// Capability announcing one-time scheduled tasks.
 pub const ONE_TIME_SCHEDULES_CAPABILITY: &str = "oneTimeSchedules";
 
+/// Simulators and devices (`/api/devices*`, the agent's device tools, the device stream).
+pub const SIMULATORS_FEATURE: &str = "simulators";
+/// Remote control of this Mac (Jumpspace, `/api/desktop/*`).
+pub const REMOTE_DESKTOP_FEATURE: &str = "remote_desktop";
+/// The Apple Mail connector.
+pub const APPLE_MAIL_FEATURE: &str = "apple_mail";
+/// Control of the Mac app (`/api/host/*`).
+pub const HOST_APP_FEATURE: &str = "host_app";
+/// Bot computer use (`/mcp/computer/{thread_id}`).
+pub const COMPUTER_USE_FEATURE: &str = "computer_use";
+
+/// Features built only on Unix. Announced as capabilities there; on Windows their routes
+/// answer 501 with the name as `feature` (fondation-remote `unsupported.rs`).
+pub const UNIX_ONLY_FEATURES: &[&str] = &[
+    SIMULATORS_FEATURE,
+    REMOTE_DESKTOP_FEATURE,
+    APPLE_MAIL_FEATURE,
+    HOST_APP_FEATURE,
+    COMPUTER_USE_FEATURE,
+];
+
 /// Optional features announced in the environment descriptor.
 /// Test configuration only: `FONDATION_TEST_DROP_CAPABILITIES` (comma list) hides some of them, so a
 /// client can show the states of an older environment without an old build.
@@ -49,6 +70,8 @@ pub fn environment_capabilities() -> Vec<String> {
         TRIAGE_CAPABILITY.into(),
         ONE_TIME_SCHEDULES_CAPABILITY.into(),
     ];
+    #[cfg(unix)]
+    caps.extend(UNIX_ONLY_FEATURES.iter().map(|f| f.to_string()));
     #[cfg(any(debug_assertions, feature = "test-faults"))]
     if let Ok(drop) = std::env::var("FONDATION_TEST_DROP_CAPABILITIES") {
         caps.retain(|c| !drop.split(',').any(|d| d.trim() == c));
@@ -379,5 +402,41 @@ mod tests {
         hub.push("cmd_1", b"hello");
         assert!(hub.contains("cmd_1"));
         assert!(hub.kept_since_ms() > 0 && hub.kept_since_ms() <= now_ms());
+    }
+
+    fn core(dir: &std::path::Path) -> CoreRuntime {
+        let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
+        let store = Arc::new(FondationStore::open(&dir.join("db")).unwrap());
+        let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());
+        CoreRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0)
+    }
+
+    #[test]
+    fn descriptor_os_matches_build() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = core(dir.path()).descriptor();
+        assert_eq!(d.os, std::env::consts::OS);
+        for f in UNIX_ONLY_FEATURES {
+            assert_eq!(
+                d.capabilities.iter().any(|c| c == f),
+                cfg!(unix),
+                "{f}: {:?}",
+                d.capabilities
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_descriptor_has_no_simulators() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = core(dir.path()).descriptor();
+        assert_eq!(d.os, "windows");
+        assert!(
+            !d.capabilities.iter().any(|c| c == SIMULATORS_FEATURE),
+            "{:?}",
+            d.capabilities
+        );
+        assert!(d.capabilities.iter().any(|c| c == TRIAGE_CAPABILITY));
     }
 }

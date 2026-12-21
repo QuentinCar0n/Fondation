@@ -2,6 +2,8 @@
 //! a fake `claude` (Python) records its argv, reads the `--mcp-config` the daemon gave it and,
 //! like Claude Code would, calls `initialize`, `tools/list` and `tools/call device_list` on the
 //! `fondation-devices` server. No real provider is called.
+// Simulators and devices are Unix only: on Windows their routes answer 501 (unsupported.rs).
+#![cfg(unix)]
 
 use std::path::Path;
 use std::sync::Arc;

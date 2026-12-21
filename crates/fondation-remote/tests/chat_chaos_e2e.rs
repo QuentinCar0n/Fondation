@@ -10,6 +10,8 @@
 //!
 //! The agent's behaviour comes from the prompt: the last `MODE=<name>` in it. Own test binary:
 //! it sets the first-event limit for the process.
+// The fake agents are `#!/bin/sh` scripts: Unix only.
+#![cfg(unix)]
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};

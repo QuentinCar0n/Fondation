@@ -84,9 +84,10 @@ pub fn endpoint(http_port: u16, thread_id: &str) -> String {
     format!("http://127.0.0.1:{http_port}/mcp/mail/{thread_id}")
 }
 
-/// What one agent session gets: the server and its note while the connector is on.
+/// What one agent session gets: the server and its note while the connector is on. Never on
+/// Windows: the connector routes answer 501 there (`unsupported.rs`).
 pub fn session_for(rt: &FondationRuntime, http_port: u16, thread_id: &str) -> SessionMcp {
-    if !settings(rt).enabled {
+    if !cfg!(unix) || !settings(rt).enabled {
         return SessionMcp::default();
     }
     SessionMcp {

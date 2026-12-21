@@ -7,6 +7,8 @@
 //! - hand the conversation so far to the new provider in the prompt,
 //! - show the handoff inline,
 //! - when picked while a turn runs, wait for that turn and then run on the new provider.
+// The fake CLIs are `#!/bin/sh` scripts: Unix only.
+#![cfg(unix)]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

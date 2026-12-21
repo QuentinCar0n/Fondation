@@ -6,6 +6,8 @@
 //! preview), logs the `control_response` it gets, then ends the turn. The test answers through
 //! the orchestrator (`RespondUserInput` / `DismissUserInput`), like the apps do, and checks the
 //! payload the CLI received. No real provider is called.
+// The fake agents are `#!/bin/sh` scripts: Unix only.
+#![cfg(unix)]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

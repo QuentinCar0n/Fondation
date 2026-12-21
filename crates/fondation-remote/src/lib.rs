@@ -1,6 +1,8 @@
 pub mod accounts;
 pub(crate) mod activity;
 pub(crate) mod agent_browser;
+// Simulators: routes on Unix only (`mac_only_routes`); Windows keeps the code for its callers.
+#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod agent_devices;
 pub(crate) mod agent_tokens;
 pub mod apple_mail;
@@ -31,6 +33,8 @@ pub(crate) mod connection_scopes;
 pub(crate) mod device_approval;
 pub mod device_connectors;
 pub mod device_hosts;
+// Simulators: routes on Unix only (`mac_only_routes`); Windows keeps the code for its callers.
+#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod devices;
 mod dispatch_hooks;
 pub(crate) mod ext_host_glue;
@@ -100,6 +104,8 @@ pub(crate) mod settings_extras;
 pub mod settings_import;
 mod settings_import_legacy;
 pub(crate) mod shell;
+// Simulators: routes on Unix only (`mac_only_routes`); Windows keeps the code for its callers.
+#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod sim_stream;
 pub(crate) mod speech_models;
 mod store_reads;
@@ -120,6 +126,7 @@ mod turn_options;
 pub(crate) mod turn_queue;
 pub(crate) mod turn_retry;
 pub(crate) mod turn_watchdog;
+pub mod unsupported;
 pub mod usage_limit;
 pub(crate) mod usage_limit_codex_targets;
 pub(crate) mod usage_limit_sources;
@@ -158,13 +165,13 @@ use axum::{Json, Router};
 use fondation_auth::{AssetStore, HostIdentity};
 use fondation_git::GitError;
 use fondation_protocol::{
-    AssetRef, AuthScope, CommandEnvelope, CommandReceipt, ContentSearchMatch, DeviceInfo,
-    DiagnosticsReport, EnvironmentDescriptor, FileContent, FileEntry, FramePayload, GitBranchRef,
-    GitCommitInfo, GitStatusInfo, InteractionMode, IssueSummary, McpServerConfig,
-    OrchestrationCommand, OutboxEffect, PROTOCOL_VERSION, PreviewTabInfo, ProviderInstanceConfig,
-    ProviderInstanceStatus, PullRequestDetail, PullRequestSummary, ReviewComment, ScheduledTask,
-    SearchHit, ServerSettings, ShellSnapshot, TerminalSnapshot, ThreadSummary, TimelinePage,
-    TurnItem, TurnItemKind, WireFrame, WorktreeInfo,
+    AssetRef, AuthScope, CommandEnvelope, CommandReceipt, ContentSearchMatch, DiagnosticsReport,
+    EnvironmentDescriptor, FileContent, FileEntry, FramePayload, GitBranchRef, GitCommitInfo,
+    GitStatusInfo, InteractionMode, IssueSummary, McpServerConfig, OrchestrationCommand,
+    OutboxEffect, PROTOCOL_VERSION, PreviewTabInfo, ProviderInstanceConfig, ProviderInstanceStatus,
+    PullRequestDetail, PullRequestSummary, ReviewComment, ScheduledTask, SearchHit, ServerSettings,
+    ShellSnapshot, TerminalSnapshot, ThreadSummary, TimelinePage, TurnItem, TurnItemKind,
+    WireFrame, WorktreeInfo,
 };
 use fondation_providers::{ProviderEvent, ProviderRegistry, TurnRequest, default_acp_registry};
 use fondation_store::FondationStore;
@@ -1327,14 +1334,13 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let observability_routes = observability::observability_router(Arc::clone(rt.core()));
     let cloud_relay_routes = cloud_relay::cloud_relay_router(Arc::clone(&rt));
     let agent_browser_routes = agent_browser::agent_browser_router(Arc::clone(&rt));
-    let agent_devices_routes = agent_devices::agent_devices_router(Arc::clone(&rt));
-    let device_hosts_routes = device_hosts::device_hosts_router(Arc::clone(&rt));
+    // Simulators, Apple Mail and the Mac app: their routes on Unix, 501 answers on Windows.
+    let mac_only = mac_only_routes(&rt);
     let presence_routes = presence::presence_router(Arc::clone(&rt));
     let github_app_routes = github_app::github_app_router(Arc::clone(&rt));
     let memory_backup_routes = memory_backup::memory_backup_router(Arc::clone(&rt));
     let widgets_routes = widgets::widgets_router(Arc::clone(&rt));
     let health_routes = health::health_router(Arc::clone(&rt));
-    let apple_mail_routes = apple_mail::apple_mail_router(Arc::clone(&rt));
     let media_routes = media::media_router(Arc::clone(&rt));
     // `/api/extensions` and each extension's routes (`/ext/{id}`, legacy routes).
     let extension_routes = rt.extensions.routes();
@@ -1515,23 +1521,12 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/api/peers/{env_id}", delete(peer_tokens::api_delete_peer))
         .route("/api/assets", post(api_upload_asset))
         .route("/api/assets/{hash}", get(api_get_asset))
-        .route("/api/devices", get(api_list_devices))
-        .route("/api/devices/{device_id}/boot", post(api_boot_device))
-        .route(
-            "/api/devices/{device_id}/shutdown",
-            post(api_shutdown_device),
-        )
-        .route(
-            "/api/devices/{device_id}/screenshot",
-            get(api_device_screenshot),
-        )
         .route("/api/preview", get(api_list_preview).post(api_open_preview))
         .route("/api/preview/{tab_id}", delete(api_close_preview))
         // Real-Time WebSockets (Binary rmp+zstd & UTF-8 JSON)
         .route("/ws", get(ws_binary_upgrade))
         .route("/ws-json", get(ws_json_upgrade))
         .merge(requests::requests_router().with_state(Arc::clone(rt.core())))
-        .merge(host_app::host_app_router(Arc::clone(&rt)))
         .merge(extension_status::extension_status_router())
         .merge(child_approvals::child_approvals_router().with_state(Arc::clone(rt.core())))
         .merge(
@@ -1592,8 +1587,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(restart_resume_routes)
         .merge(turn_retry_routes)
         .merge(host_pressure)
-        .merge(devices::devices_router())
-        .merge(device_hosts_routes)
+        .merge(mac_only)
         .merge(device_approval)
         .merge(device_connectors_routes)
         .merge(pr_code)
@@ -1608,7 +1602,6 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(preview_host::preview_host_router())
         .merge(preview_stream::preview_stream_router())
         .merge(agent_browser_routes)
-        .merge(agent_devices_routes)
         .merge(presence_routes)
         .merge(schedule_options_routes)
         .merge(mcp_oauth_routes)
@@ -1619,7 +1612,6 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(memory_backup_routes)
         .merge(widgets_routes)
         .merge(health_routes)
-        .merge(apple_mail_routes)
         .merge(media_routes)
         .merge(managed_policy::policy_router())
         .merge(extension_routes)
@@ -1635,6 +1627,62 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         ))
         // Outermost: a handler that panics answers 500 and the daemon keeps serving.
         .layer(axum::middleware::from_fn(panic_guard::catch_panics))
+}
+
+/// Routes of the features built only on Unix: simulators and devices, Apple Mail, the Mac app.
+/// Jumpspace (`/api/desktop`) is a bundled extension and computer use belongs to the bot
+/// routes; both are Unix only too (assembly.rs, bots_glue.rs).
+#[cfg(unix)]
+fn mac_only_routes(rt: &Arc<FondationRuntime>) -> Router {
+    Router::new()
+        .route("/api/devices", get(api_list_devices))
+        .route("/api/devices/{device_id}/boot", post(api_boot_device))
+        .route(
+            "/api/devices/{device_id}/shutdown",
+            post(api_shutdown_device),
+        )
+        .route(
+            "/api/devices/{device_id}/screenshot",
+            get(api_device_screenshot),
+        )
+        .merge(host_app::host_app_router(Arc::clone(rt)))
+        .with_state(Arc::clone(rt))
+        .merge(devices::devices_router())
+        .merge(device_hosts::device_hosts_router(Arc::clone(rt)))
+        .merge(agent_devices::agent_devices_router(Arc::clone(rt)))
+        .merge(apple_mail::apple_mail_router(Arc::clone(rt)))
+}
+
+/// Windows: the Unix-only features answer 501 `unsupported_on_platform` (unsupported.rs)
+/// instead of 404, so clients show them as unavailable on this machine. Computer use
+/// (`/mcp/computer/{thread_id}`) is answered in bots_glue.rs, inside the bot routes.
+#[cfg(not(unix))]
+fn mac_only_routes(_rt: &Arc<FondationRuntime>) -> Router {
+    use fondation_runtime::{
+        APPLE_MAIL_FEATURE, HOST_APP_FEATURE, REMOTE_DESKTOP_FEATURE, SIMULATORS_FEATURE,
+    };
+    use unsupported::unsupported_router;
+    Router::new()
+        .merge(unsupported_router(
+            SIMULATORS_FEATURE,
+            &[
+                "/api/devices",
+                "/api/devices/{*rest}",
+                "/mcp/agent-devices/{thread_id}",
+            ],
+        ))
+        .merge(unsupported_router(
+            REMOTE_DESKTOP_FEATURE,
+            &["/api/desktop", "/api/desktop/{*rest}"],
+        ))
+        .merge(unsupported_router(
+            APPLE_MAIL_FEATURE,
+            &["/api/device-connectors/apple-mail", "/mcp/mail/{thread_id}"],
+        ))
+        .merge(unsupported_router(
+            HOST_APP_FEATURE,
+            &["/api/host/app", "/api/host/app/open", "/api/host/relaunch"],
+        ))
 }
 
 /// Gzip for the JSON pages the clients fetch most (a long thread's first page is about 130 KB, 60 KB
@@ -3239,13 +3287,15 @@ async fn api_get_asset(
     ))
 }
 
-async fn api_list_devices() -> Json<Vec<DeviceInfo>> {
+#[cfg(unix)]
+async fn api_list_devices() -> Json<Vec<fondation_protocol::DeviceInfo>> {
     let list = tokio::task::spawn_blocking(devices::list_devices)
         .await
         .unwrap_or_default();
     Json(list)
 }
 
+#[cfg(unix)]
 async fn api_boot_device(
     AxumPath(device_id): AxumPath<String>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
@@ -3256,6 +3306,7 @@ async fn api_boot_device(
     Ok(Json(json!({ "booted": true })))
 }
 
+#[cfg(unix)]
 async fn api_shutdown_device(
     AxumPath(device_id): AxumPath<String>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
@@ -3266,6 +3317,7 @@ async fn api_shutdown_device(
     Ok(Json(json!({ "shutdown": true })))
 }
 
+#[cfg(unix)]
 async fn api_device_screenshot(
     AxumPath(device_id): AxumPath<String>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {

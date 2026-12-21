@@ -60,6 +60,16 @@ async fn descriptor_json_is_unchanged() {
     if std::env::var("FONDATION_RECORD_FIXTURES").is_ok_and(|v| v == "1") {
         std::fs::write(path, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
     }
-    let want: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    #[allow(unused_mut)]
+    let mut want: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    // The fixture is the Unix descriptor. Windows has neither the Unix-only features nor
+    // Jumpspace (remote control of a Mac).
+    #[cfg(not(unix))]
+    {
+        let caps = want["capabilities"].as_array_mut().unwrap();
+        caps.retain(|c| !fondation_runtime::UNIX_ONLY_FEATURES.contains(&c.as_str().unwrap()));
+        let exts = want["extensions"].as_array_mut().unwrap();
+        exts.retain(|e| e["id"] != "dev.fondation.jumpspace");
+    }
     assert_eq!(got, want);
 }

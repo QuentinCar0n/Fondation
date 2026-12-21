@@ -356,6 +356,8 @@ async fn api_check(
 mod tests {
     use super::*;
 
+    // `op` stand-in: a shell script, so the tests that run it are Unix only.
+    #[cfg(unix)]
     fn fake_op(dir: &Path) -> std::path::PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let p = dir.join("op");
@@ -368,6 +370,7 @@ mod tests {
         p
     }
 
+    #[cfg(unix)]
     fn dir() -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("secretprov_{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&d).unwrap();
@@ -385,6 +388,7 @@ mod tests {
         assert!(!valid_reference("a\nb"));
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn resolves_with_the_account_and_reports_op_errors() {
         let d = dir();
@@ -428,6 +432,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn provider_env_mixes_values_and_secrets_and_skips_failures() {
         let d = dir();

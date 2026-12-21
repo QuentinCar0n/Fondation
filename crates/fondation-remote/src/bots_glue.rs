@@ -1251,11 +1251,24 @@ fn guarded_router(rt: &Arc<FondationRuntime>, bots: BotsRuntime) -> Router {
         )
         .with_state(Arc::clone(rt));
     let team = fondation_bots::team::team_router(Arc::clone(&bots.team));
-    bots_router(bots)
+    let routes = bots_router(bots)
         .merge(team)
         .merge(crate::bots_native::router().with_state(Arc::clone(rt)))
         .route_layer(axum::middleware::from_fn_with_state(gate, bots_gate))
-        .merge(bot_mcp_routes)
+        .merge(bot_mcp_routes);
+    // Computer use drives this Mac through the Fondation Computer Helper: on Windows
+    // `/mcp/computer/{thread_id}` answers 501 for every method instead of reaching the helper.
+    #[cfg(not(unix))]
+    let routes = routes.layer(axum::middleware::from_fn(computer_use_unsupported));
+    routes
+}
+
+#[cfg(not(unix))]
+async fn computer_use_unsupported(req: Request, next: Next) -> Response {
+    if req.uri().path().starts_with("/mcp/computer/") {
+        return crate::unsupported::unsupported_response(fondation_runtime::COMPUTER_USE_FEATURE);
+    }
+    next.run(req).await
 }
 
 struct GateState {
@@ -3847,6 +3860,8 @@ mod tests {
         assert!(!socket_helper_allowed());
     }
 
+    // Computer use is Unix only: on Windows the route answers 501 (unsupported.rs).
+    #[cfg(unix)]
     #[tokio::test]
     async fn computer_route_takes_only_its_own_thread_token() {
         let r = rig(true).await;

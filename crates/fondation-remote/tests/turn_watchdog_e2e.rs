@@ -1,6 +1,8 @@
 //! End to end, fake CLI: a provider that starts, binds its session and then never answers.
 //! The turn must fail within the first-event limit with a failure row naming the account,
 //! instead of showing "Working" forever. Own test binary: it sets the limit for the process.
+// The fake agents are `#!/bin/sh` scripts: Unix only.
+#![cfg(unix)]
 
 use std::path::PathBuf;
 use std::sync::Arc;

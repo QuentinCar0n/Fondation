@@ -1,5 +1,6 @@
 package app.fondation.android.e2e
 
+import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -27,11 +28,14 @@ import org.junit.runner.RunWith
 /**
  * End to end on an emulator against a real test `fondationd` (scripts/android/e2e.sh).
  *
- * Instrumentation arguments (all given by the script):
- * - `pairLink`: a `fondation://pair?...` link whose host is `10.0.2.2` (the emulator's host).
- *   The script approves the pairing request on the daemon while the app waits.
- * - `accountUrl`, `mailKey`: Fondation Connect account service and its test mailbox key, only for
- *   [connectSignInListsMachines]. Never logged by this class.
+ * Instrumentation argument `pairLink` (given by the script): a `fondation://pair?...` link whose
+ * host is `10.0.2.2` (the emulator's host). The script approves the pairing request on the daemon
+ * while the app waits.
+ *
+ * [connectSignInListsMachines] reads the account service URL and its test mailbox key from
+ * [ACCOUNT_FILE] (0600, owned by the shell user, written by the script through adb's stdin), not
+ * from the instrumentation arguments: the runner may log its argument bundle. The file is read
+ * and deleted through the shell user (UiAutomation), and neither value is ever logged.
  *
  * Each method expects a freshly installed app (the script reinstalls it between the two).
  */
@@ -70,8 +74,9 @@ class FullTurnTest {
 
     @Test
     fun connectSignInListsMachines() {
-        val accountUrl = args.getString("accountUrl")?.trimEnd('/')
-        val mailKey = args.getString("mailKey")
+        val lines = readAndDeleteAccountFile()
+        val accountUrl = lines.getOrNull(0)?.trim()?.trimEnd('/')
+        val mailKey = lines.getOrNull(1)?.trim()
         assumeTrue("no account service configured", !accountUrl.isNullOrBlank() && !mailKey.isNullOrBlank())
         // The app signs in on its built-in service: only run against that one (the key goes there).
         assumeTrue("account service is not the app's", accountUrl == BuildConfig.ACCOUNT_URL.trimEnd('/'))
@@ -89,6 +94,19 @@ class FullTurnTest {
         // The account's machines are listed; a new test account has none yet.
         compose.waitFor("machine list", REPLY_TIMEOUT_MS) { hasText("Choose a machine") }
         compose.waitFor("machine list content") { hasText("No machine is linked to this account yet.") }
+    }
+
+    /** Lines of [ACCOUNT_FILE] (empty when absent); the file is deleted in any case. */
+    private fun readAndDeleteAccountFile(): List<String> {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun shell(cmd: String): String =
+            ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(cmd))
+                .bufferedReader().use { it.readText() }
+        return try {
+            shell("cat $ACCOUNT_FILE").lines().filter { it.isNotBlank() }
+        } finally {
+            shell("rm -f $ACCOUNT_FILE")
+        }
     }
 
     /** The sign-in code from the service's test mailbox (nothing is sent by mail). */
@@ -139,6 +157,9 @@ class FullTurnTest {
         const val PROMPT = "Réponds juste OK"
         const val REPLY_END = "rejoué en direct."
         const val STREAM_CURSOR = "\u258C"
+
+        /** Same path as scripts/android/e2e.sh: account URL on line 1, mail test key on line 2. */
+        const val ACCOUNT_FILE = "/data/local/tmp/fondation-e2e-account"
 
         const val STEP_TIMEOUT_MS = 20_000L
         const val PAIRING_TIMEOUT_MS = 60_000L

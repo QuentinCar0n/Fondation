@@ -17,7 +17,10 @@
 #    through /api/pair/requests/{id}/approve.
 # 4. When ~/.config/fondev/e2e.env holds FONDATION_E2E_ACCOUNT_URL and FONDATION_E2E_MAIL_TEST_KEY,
 #    also runs FullTurnTest#connectSignInListsMachines on a fresh install. Those values are never
-#    printed: they reach the device through adb's stdin, not through a host command line.
+#    printed and never passed as instrumentation arguments (the runner may log them): they are
+#    written through adb's stdin to a 0600 file under /data/local/tmp that the test reads and
+#    deletes (the EXIT trap deletes it too). After that run, logcat is checked to hold neither
+#    value (only the match counts are printed) before it is saved.
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -30,6 +33,8 @@ PORT="${FONDATION_E2E_PORT:-47950}"
 APP_ID=app.fondation.android
 RUNNER="$APP_ID.test/androidx.test.runner.AndroidJUnitRunner"
 TEST_CLASS="$APP_ID.e2e.FullTurnTest"
+# Same path as FullTurnTest.ACCOUNT_FILE.
+ACCOUNT_FILE=/data/local/tmp/fondation-e2e-account
 # Same values as FullTurnTest (PROJECT_NAME, PROMPT, REPLY_END).
 PROJECT_NAME=android-e2e
 PROMPT="Réponds juste OK"
@@ -50,6 +55,7 @@ approver_pid=""
 cleanup() {
   set +e
   [ -n "$approver_pid" ] && kill "$approver_pid" 2>/dev/null
+  "$ADB" -s "$SERIAL" shell rm -f "$ACCOUNT_FILE" >/dev/null 2>&1
   if [ -n "$daemon_pid" ]; then
     kill "$daemon_pid" 2>/dev/null
     for _ in $(seq 1 30); do kill -0 "$daemon_pid" 2>/dev/null || break; sleep 1; done
@@ -79,7 +85,12 @@ git -C "$work/project" init -q
 python3 -I -c 'import json,sys; json.dump({sys.argv[1]: sys.argv[2]}, open(sys.argv[3], "w"), ensure_ascii=False)' \
   "$PROMPT" "$REPLY" "$work/replay-fixtures.json"
 log "starting the test daemon on 127.0.0.1:$PORT (data $data)"
-env -u FONDATION_EMBEDDED \
+# Empty environment plus an allowlist: no provider API key, no ~/.claude credential, no user HOME.
+mkdir -p "$work/home"
+env -i \
+  PATH=/usr/local/bin:/usr/bin:/bin \
+  HOME="$work/home" \
+  LANG=C.UTF-8 \
   RUST_LOG=info \
   FONDATION_ENABLE_REPLAY=1 FONDATION_REPLAY_ONLY=1 \
   FONDATION_REPLAY_FIXTURES="$work/replay-fixtures.json" \
@@ -136,9 +147,8 @@ fresh_install() {
   "$ADB" -s "$SERIAL" install -t "$test_apk" >/dev/null
 }
 
-# Runs one test method; the command goes through adb's stdin so its arguments (the mail key)
-# never appear on a host command line. Arguments: method name, output file, then "-e key value"
-# pairs already single-quoted for the device shell.
+# Runs one test method through adb's stdin. Arguments: method name, output file, then "-e key
+# value" pairs already single-quoted for the device shell (never a secret: see ACCOUNT_FILE).
 run_test() {
   local method=$1 out=$2
   shift 2
@@ -186,8 +196,24 @@ if [ "$account_ok" = 1 ]; then
   esac
   log "running FullTurnTest#connectSignInListsMachines (account service from $secrets)"
   fresh_install
-  run_test connectSignInListsMachines "$work/connect.txt" \
-    "-e accountUrl '$FONDATION_E2E_ACCOUNT_URL' -e mailKey '$FONDATION_E2E_MAIL_TEST_KEY'" || status=1
+  # The values only travel on adb's stdin, inside a here-document of the device shell (no device
+  # or host command line holds them). The file is 0600, owned by the shell user.
+  printf 'umask 077\ncat > %s <<'"'"'FONDATION_EOF'"'"'\n%s\n%s\nFONDATION_EOF\nexit\n' \
+    "$ACCOUNT_FILE" "$FONDATION_E2E_ACCOUNT_URL" "$FONDATION_E2E_MAIL_TEST_KEY" |
+    "$ADB" -s "$SERIAL" shell >/dev/null
+  "$ADB" -s "$SERIAL" logcat -c || true
+  run_test connectSignInListsMachines "$work/connect.txt" || status=1
+  "$ADB" -s "$SERIAL" shell rm -f "$ACCOUNT_FILE" >/dev/null 2>&1 || true
+  # Logcat must hold neither value; only the counts are printed, the file is saved only if clean.
+  key_hits=$("$ADB" -s "$SERIAL" logcat -d | grep -cF "$FONDATION_E2E_MAIL_TEST_KEY" || true)
+  url_hits=$("$ADB" -s "$SERIAL" logcat -d | grep -cF "$FONDATION_E2E_ACCOUNT_URL" || true)
+  log "logcat after the connect run: mail key matches=$key_hits, account URL matches=$url_hits"
+  if [ "$key_hits" = 0 ] && [ "$url_hits" = 0 ]; then
+    "$ADB" -s "$SERIAL" logcat -d >"$work/logcat-connect.txt" 2>&1 || true
+  else
+    log "FAIL logcat holds the account settings: not saved"
+    status=1
+  fi
 else
   log "SKIP connectSignInListsMachines: no FONDATION_E2E_ACCOUNT_URL / FONDATION_E2E_MAIL_TEST_KEY in $secrets"
 fi

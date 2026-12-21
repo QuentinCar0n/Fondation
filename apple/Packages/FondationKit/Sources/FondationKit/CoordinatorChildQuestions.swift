@@ -35,7 +35,7 @@ struct ChildQuestionRow: View {
                 .fixedSize(horizontal: false, vertical: true)
             if !options.isEmpty, item.kind.multiSelect != true {
                 VStack(spacing: 6) {
-                    ForEach(options, id: \.self) { option in
+                    ForEach(Array(options.enumerated()), id: \.offset) { _, option in
                         Button { send(option) } label: {
                             Text(option)
                                 .font(.system(size: 15, weight: .medium))
@@ -82,9 +82,12 @@ struct ChildQuestionRow: View {
         guard !a.isEmpty, !sending, let rid = item.kind.requestId else { return }
         sending = true
         Task {
-            await store.respondUserInput(threadId: threadId, requestId: rid, answer: a)
-            text = ""
-            focused = false
+            let sent = await store.respondUserInput(threadId: threadId, requestId: rid, answer: a)
+            // Refused or never received (daemon stopped, connection lost): the answer stays for a retry.
+            if sent {
+                text = ""
+                focused = false
+            }
             await onDone()
             sending = false
         }

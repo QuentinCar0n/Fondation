@@ -244,10 +244,11 @@ async fn backup_repository_memory_server_and_injection() {
     let (rt, base) = spawn_daemon(&dir).await;
     let http = app_auth::http(rt.store.data_dir());
 
-    // Not set up yet: no memory server in agent sessions.
+    // Not set up yet: the memory server is there for the central memory (#15), and its
+    // backup tools answer that the backup is not set up.
     send(&rt, "r0", "hello").await;
     let lines = wait_log(&dir, "ARGV ").await;
-    assert!(!lines[0].contains("fondation-memory"), "{}", lines[0]);
+    assert!(lines[0].contains("mcp__fondation-memory"), "{}", lines[0]);
 
     // A public repository is refused.
     let r = http
@@ -382,7 +383,10 @@ async fn backup_repository_memory_server_and_injection() {
             "memory_search",
             "memory_get",
             "memory_recent",
-            "memory_note"
+            "memory_note",
+            "memory_recall",
+            "memory_remember",
+            "memory_forget"
         ]
     );
     let call = line(&lines, "CALL ");

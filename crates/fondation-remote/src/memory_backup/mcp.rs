@@ -14,7 +14,16 @@ use super::{MemoryBackup, ON_NOTE, SERVER_NAME};
 /// Longest file `memory_get` returns (characters); the rest is cut with a marker.
 const GET_MAX_CHARS: usize = 60_000;
 
+/// Backup tools, then the central memory tools (#15).
 pub fn tool_list() -> Value {
+    let mut v = backup_tool_list();
+    if let Value::Array(a) = &mut v {
+        a.extend(super::central::tools::tool_list());
+    }
+    v
+}
+
+fn backup_tool_list() -> Value {
     json!([
         {
             "name": "memory_search",
@@ -108,6 +117,14 @@ fn run_tool(
     args: &Value,
 ) -> Result<String, String> {
     match name {
+        n if super::central::tools::NAMES.contains(&n) => {
+            let rt = svc
+                .rt
+                .as_ref()
+                .and_then(std::sync::Weak::upgrade)
+                .ok_or("The daemon is stopping.")?;
+            super::central::tools::run(&rt, thread_id, n, args)
+        }
         "memory_search" => {
             let q = arg(args, "query").ok_or("memory_search needs a query.")?;
             let project = arg(args, "project");

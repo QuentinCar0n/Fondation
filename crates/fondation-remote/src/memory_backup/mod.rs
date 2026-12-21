@@ -814,7 +814,7 @@ fn spawn_loops(rt: &Arc<FondationRuntime>, svc: &Arc<MemoryBackup>) {
 // ── Session injection ──
 
 pub const SERVER_NAME: &str = "fondation-memory";
-pub const ON_NOTE: &str = "Fondation memory: the `fondation-memory` MCP tools search the user's backed-up past conversations (memory_search, memory_get, memory_recent) and save durable notes (memory_note). Search it when the user refers to earlier work or decisions. Never store secrets in a note.";
+pub const ON_NOTE: &str = "Fondation memory, shared by every agent and provider: memory_recall finds what is remembered about the user and this project, memory_remember saves one durable fact, preference or procedure (with a short subject, so newer facts replace older ones), memory_forget marks a wrong one. With a conversation backup, memory_search, memory_get and memory_recent search past conversations and memory_note saves a note. Never store secrets or health information.";
 
 pub fn endpoint(http_port: u16, thread_id: &str) -> String {
     format!("http://127.0.0.1:{http_port}/mcp/memory/{thread_id}")
@@ -823,21 +823,10 @@ pub fn endpoint(http_port: u16, thread_id: &str) -> String {
 /// What one agent session gets: the MCP server while memory for agents is on and a backup
 /// exists; the project's MEMORY.md as a short note when "Use memory in new threads" is on.
 pub fn session_for(rt: &Arc<FondationRuntime>, thread_id: &str) -> SessionMcp {
-    // Backup not set up: nothing to add, and no service started for this turn.
-    let enabled = rt
-        .store
-        .get_kv(KV_CONFIG)
-        .ok()
-        .flatten()
-        .is_some_and(|v| v.get("enabled").and_then(Value::as_bool) == Some(true));
-    if !enabled {
-        return SessionMcp::default();
-    }
+    // The server serves the central memory (#15) even without a backup; the backup tools then
+    // answer that it is not set up.
     let svc = global(rt);
     let cfg = svc.config();
-    if !cfg.enabled || !svc.repo_ready() {
-        return SessionMcp::default();
-    }
     let mut s = SessionMcp::default();
     if cfg.agent_memory {
         s.servers.push(SessionMcpServer {
@@ -850,6 +839,9 @@ pub fn session_for(rt: &Arc<FondationRuntime>, thread_id: &str) -> SessionMcp {
             stdio: None,
         });
         s.notes.push(ON_NOTE.into());
+    }
+    if !cfg.enabled || !svc.repo_ready() {
+        return s;
     }
     if cfg.inject_memory {
         let project = rt.store.load_orchestrator_state().ok().and_then(|st| {

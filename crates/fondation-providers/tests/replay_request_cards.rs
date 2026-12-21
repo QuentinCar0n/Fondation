@@ -20,6 +20,7 @@ async fn kinds(text: &str) -> Vec<TurnItemKind> {
                 mcp_endpoint_url: None,
                 session_mcp: Default::default(),
                 handoff_context: None,
+                memory_context: None,
                 model_options: None,
                 env: vec![],
                 lost_session_replay: None,

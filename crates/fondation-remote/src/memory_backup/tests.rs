@@ -579,7 +579,10 @@ async fn memory_mcp_tools() {
             "memory_search",
             "memory_get",
             "memory_recent",
-            "memory_note"
+            "memory_note",
+            "memory_recall",
+            "memory_remember",
+            "memory_forget"
         ]
     );
 

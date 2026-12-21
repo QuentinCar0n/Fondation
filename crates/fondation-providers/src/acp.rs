@@ -736,6 +736,8 @@ impl AcpStdioAdapter {
         // Continuity: the thread's ACP session is loaded (`session/load`, the agent replays it and
         // keeps the context) when the agent supports it; a fresh session gets the conversation.
         let mut loading: Option<String> = None;
+        // A new session (no `session/load`): it gets the session notes before the prompt.
+        let mut fresh_session = false;
         let mut mcp_http = false;
         let turn_model = req
             .model_id
@@ -816,6 +818,7 @@ impl AcpStdioAdapter {
                     }
                     None => {
                         with_lost_session_replay(req);
+                        fresh_session = true;
                         json!({ "jsonrpc": "2.0", "id": 2, "method": "session/new",
                                 "params": { "cwd": req.cwd.display().to_string(), "mcpServers": mcp } })
                     }
@@ -827,6 +830,7 @@ impl AcpStdioAdapter {
                 // Session gone on the agent side: a fresh one, with the conversation.
                 loading = None;
                 with_lost_session_replay(req);
+                fresh_session = true;
                 let mcp = if mcp_http {
                     session_mcp::acp_servers(&req.session_mcp.servers)
                 } else {
@@ -909,7 +913,7 @@ impl AcpStdioAdapter {
                     "method": "session/prompt",
                     "params": {
                         "sessionId": sid,
-                        "prompt": [{ "type": "text", "text": req.prompt_text() }]
+                        "prompt": [{ "type": "text", "text": acp_prompt_text(req, fresh_session) }]
                     }
                 });
                 if !acp_write(stdin, &prompt).await {
@@ -1058,4 +1062,17 @@ impl AcpStdioAdapter {
     pub fn open_approvals(&self, thread_id: &str) -> usize {
         self.permissions.open_count(thread_id)
     }
+}
+
+/// ACP has no system prompt: a new session gets the daemon's session notes (memory tools,
+/// browser access...) before the prompt, as Claude and Codex get them as instructions (#15).
+fn acp_prompt_text(req: &TurnRequest, fresh_session: bool) -> String {
+    let text = req.prompt_text();
+    if !fresh_session || req.session_mcp.notes.is_empty() {
+        return text;
+    }
+    format!(
+        "<fondation-session-notes>\n{}\n</fondation-session-notes>\n\n{text}",
+        req.session_mcp.notes.join("\n\n")
+    )
 }

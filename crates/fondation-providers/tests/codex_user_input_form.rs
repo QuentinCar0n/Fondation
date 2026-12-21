@@ -81,6 +81,7 @@ fn setup(mode: &str) -> (TempDir, TurnRequest, PathBuf) {
         mcp_endpoint_url: None,
         session_mcp: Default::default(),
         handoff_context: None,
+        memory_context: None,
         model_options: None,
         env: vec![
             ("FAKE_MODE".into(), mode.into()),

@@ -91,6 +91,7 @@ async fn recorded_home(dir: &Path, adapter: &dyn ProviderAdapter) -> Option<Stri
         mcp_endpoint_url: None,
         session_mcp: Default::default(),
         handoff_context: None,
+        memory_context: None,
         model_options: None,
         env: vec![],
         lost_session_replay: None,

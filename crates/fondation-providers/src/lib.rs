@@ -75,6 +75,9 @@ pub struct TurnRequest {
     /// access). Empty when nothing is enabled. See [`session_mcp`].
     pub session_mcp: SessionMcp,
     pub handoff_context: Option<String>,
+    /// What Fondation's central memory gives this turn (`<fondation-memory>` block, #15), sent
+    /// before everything else by every adapter. `None` when injection is off or nothing is new.
+    pub memory_context: Option<String>,
     /// Effort / Thinking chosen in the composer for this turn.
     pub model_options: Option<TurnModelOptions>,
     /// Environment variables of the provider instance (Settings > Providers > Environment
@@ -91,10 +94,16 @@ impl TurnRequest {
     /// Text sent to the agent: the handoff context (provider switch, rewind, fork or lost
     /// session replay) before the user's message, else the message alone. Every adapter sends
     /// this, so a thread that switches to any provider brings its conversation along.
+    ///
+    /// The central memory block, when there is one, comes first.
     pub fn prompt_text(&self) -> String {
-        match &self.handoff_context {
+        let body = match &self.handoff_context {
             Some(h) if !h.trim().is_empty() => format!("{h}\n\n{}", self.text),
             _ => self.text.clone(),
+        };
+        match &self.memory_context {
+            Some(m) if !m.trim().is_empty() => format!("{m}\n\n{body}"),
+            _ => body,
         }
     }
 }

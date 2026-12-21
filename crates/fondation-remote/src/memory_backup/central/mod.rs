@@ -8,8 +8,12 @@
 //! same scope) dropped. Logs carry counts, scopes and durations, never memory text.
 
 pub mod api;
+pub mod inject;
+#[cfg(test)]
+mod inject_tests;
 #[cfg(test)]
 mod tests;
+pub mod tools;
 
 use std::collections::HashMap;
 use std::path::PathBuf;

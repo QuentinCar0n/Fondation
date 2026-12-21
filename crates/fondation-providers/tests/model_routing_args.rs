@@ -106,6 +106,7 @@ fn request(cwd: &Path, model: Option<&str>, opts: TurnModelOptions) -> TurnReque
         mcp_endpoint_url: None,
         session_mcp: Default::default(),
         handoff_context: None,
+        memory_context: None,
         model_options: Some(opts),
         env: vec![],
         lost_session_replay: None,

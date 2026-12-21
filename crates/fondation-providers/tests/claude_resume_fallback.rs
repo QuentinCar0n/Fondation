@@ -88,6 +88,7 @@ fn request(cwd: &Path, session: Option<&str>, handoff: Option<&str>) -> TurnRequ
         mcp_endpoint_url: None,
         session_mcp: Default::default(),
         handoff_context: handoff.map(String::from),
+        memory_context: None,
         model_options: None,
         env: vec![],
         lost_session_replay: None,

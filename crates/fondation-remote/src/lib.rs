@@ -988,6 +988,16 @@ impl FondationRuntime {
                 };
                 let (mcp_endpoint_url, session_mcp) =
                     self.extensions.hooks().session_mcp(&turn_ctx);
+                // Central memory (#15) before the prompt, for every provider; never for a native
+                // or webhook turn (no primary endpoint), whose input may not be the user's.
+                let memory_context = mcp_endpoint_url.as_ref().and_then(|_| {
+                    memory_backup::central::inject::for_turn(
+                        &self,
+                        &thread_id,
+                        &text,
+                        provider_session_id.is_none(),
+                    )
+                });
                 let req = TurnRequest {
                     thread_id: thread_id.clone(),
                     run_id: run_id.clone(),
@@ -1001,6 +1011,7 @@ impl FondationRuntime {
                     mcp_endpoint_url,
                     session_mcp,
                     handoff_context,
+                    memory_context,
                     model_options,
                     env,
                     // A session that still looks resumable can be refused by the CLI once the

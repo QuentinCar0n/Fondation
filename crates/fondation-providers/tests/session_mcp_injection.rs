@@ -104,6 +104,7 @@ fn request(cwd: &Path, session: SessionMcp) -> TurnRequest {
         mcp_endpoint_url: None,
         session_mcp: session,
         handoff_context: None,
+        memory_context: None,
         model_options: None,
         env: vec![],
         lost_session_replay: None,

@@ -74,6 +74,7 @@ async fn invalid_utf8_line_does_not_drop_the_rest_of_the_turn() {
         mcp_endpoint_url: None,
         session_mcp: Default::default(),
         handoff_context: None,
+        memory_context: None,
         model_options: None,
         env: vec![],
         lost_session_replay: None,

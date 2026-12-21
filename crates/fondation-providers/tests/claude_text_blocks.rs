@@ -81,6 +81,7 @@ async fn text_after_a_tool_gets_its_own_row_below_it() {
         mcp_endpoint_url: None,
         session_mcp: Default::default(),
         handoff_context: None,
+        memory_context: None,
         model_options: None,
         env: vec![],
         lost_session_replay: None,

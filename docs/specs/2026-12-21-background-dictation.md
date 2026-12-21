@@ -215,3 +215,12 @@ None for users. Takes already on disk keep working: missing fields default, reco
    stop when they start?
 5. Keep the `[mm:ss]` timestamps in the draft text, or only in the copy sent to "Make issues"?
 6. Is a real-device test on iOS 18 still required, or only the current iOS major?
+
+## 10. Owner decisions (2026-12-21)
+
+1. Resume automatically after a call or Siri when iOS allows it.
+2. Auto end after 10 minutes of pause.
+3. "Make issues" targets the current thread and shows drafts first.
+4. Dictation wins: PiP and read aloud do not interrupt a dictation.
+5. `[mm:ss]` markers only in the copy sent to "Make issues", not in the draft.
+6. No iOS 18 device test; iOS 27 only.

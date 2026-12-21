@@ -170,3 +170,12 @@ it). Measure the model's agreement with user switches before turning it on by de
    opposite" as the manual mode?
 6. Should agents (MCP `fondation_thread_send` into a busy thread) also get automatic routing,
    or always queue?
+
+## 9. Owner decisions (2026-12-21)
+
+1. When unsure, Queue.
+2. After a steer is read, offer "Also run after this turn".
+3. Fixed rules only first; the small model comes in a later step.
+4. One setting shared by the Mac and the iPhone.
+5. Mac `ask` mode keeps "setting + ⌘+Enter for the other one", no popover.
+6. Messages sent by agents (MCP) always queue.

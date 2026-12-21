@@ -232,3 +232,14 @@ FTS + links only.
 7. Embedding model download (about 120 MB) on first use: acceptable, or ship FTS only on iOS
    paired-only setups?
 8. Extraction model: reuse the title model setting (haiku by default) or a separate setting?
+
+## 10. Owner decisions (2026-12-21)
+
+1. Native implementation in the daemon (no external engine).
+2. Automatic memories go to a "Pending" tab and need approval first.
+3. Memory is included in the Git backup, encrypted.
+4. 1500 token injection budget, injection on by default.
+5. CLAUDE.md, AGENTS.md and Claude Code file memory are read and imported only, never written.
+6. No memories from health data for now.
+7. Download the embeddings model (about 120 MB) on first use.
+8. Extraction uses the same model setting as titles.

@@ -206,3 +206,13 @@ alias for one release.
 6. May children start their own sub-agents (depth 2+)?
 7. Should a child's approvals be answerable by the coordinator agent when the user says
    "approve everything for the tests agent", or always by the user only?
+
+## 9. Owner decisions (2026-12-21)
+
+1. Coordinator mode is a per-chat switch, off by default for now.
+2. Children use the coordinator's provider by default, changeable.
+3. When a child finishes, a result card appears; the coordinator speaks only when asked.
+4. Limits: 4 children per chat, 6 running turns per account.
+5. Children work in the shared checkout (worktrees are not used).
+6. One level only: children cannot start children.
+7. The coordinator may approve for a child only on an explicit user instruction.

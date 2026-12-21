@@ -55,7 +55,7 @@ fun PairingScreen(viewModel: PairingViewModel, onDone: () -> Unit, modifier: Mod
         Text("Pair with your computer", style = MaterialTheme.typography.headlineMedium)
         Text("Scan the pairing code shown by Fondation on your computer.")
         if (cameraGranted) {
-            QrScanner(onLink = viewModel::onLink, modifier = Modifier.fillMaxWidth().height(280.dp))
+            QrScanner(onLink = { if (!busy && state !is PairingState.Done) viewModel.onLink(it) }, modifier = Modifier.fillMaxWidth().height(280.dp))
         } else {
             Text("Allow camera access to scan the code, or paste the link below.")
             Button(onClick = { askCamera.launch(Manifest.permission.CAMERA) }) { Text("Allow camera") }
@@ -75,6 +75,7 @@ fun PairingScreen(viewModel: PairingViewModel, onDone: () -> Unit, modifier: Mod
                 Text(s.verificationCode, style = MaterialTheme.typography.displaySmall)
             }
             is PairingState.Failed -> Text(message(s.error), color = MaterialTheme.colorScheme.error)
+            is PairingState.ChooseMachine -> s.error?.let { Text(message(it), color = MaterialTheme.colorScheme.error) }
             else -> {}
         }
         ConnectSignIn(state, !busy, viewModel::onEmail, viewModel::onEmailCode, viewModel::onMachine)

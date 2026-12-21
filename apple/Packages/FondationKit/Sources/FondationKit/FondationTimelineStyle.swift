@@ -345,20 +345,10 @@ public struct FActivityRow: View {
                 withAnimation(.snappy(duration: 0.22)) { open.toggle() }
             } label: {
                 HStack(spacing: 7) {
-                    FSpinnerRing(color: FStyle.textMuted(scheme), track: FStyle.textDim(scheme), size: fontSize - 1)
-                        .frame(width: 16)
-                    Text(label)
-                        .font(.system(size: fontSize))
-                        .foregroundStyle(FStyle.textMuted(scheme))
-                        .lineLimit(1)
-                    if let startedAt {
-                        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                            Text(AgentWorkingRow.format(max(0, Int(ctx.date.timeIntervalSince(startedAt)))))
-                                .font(.system(size: fontSize - 0.5))
-                                .monospacedDigit()
-                                .foregroundStyle(FStyle.textDim(scheme))
-                        }
-                    }
+                    // The live sign of the turn: mark, step in words, timer (issue #23).
+                    FondationWorkingStatus(label: label, startedAt: startedAt, fontSize: fontSize,
+                                           word: FStyle.textMuted(scheme), highlight: FStyle.fg(scheme),
+                                           dim: FStyle.textDim(scheme))
                     if detail != nil {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9, weight: .semibold))
@@ -397,7 +387,8 @@ public struct FPageActivityRow: View {
     public var body: some View {
         // A turn that just started has no item of its own yet: "Working".
         let last = page.items.last.flatMap { $0.kind.type == "user_message" ? nil : $0 }
-        FActivityRow(label: FActivity.label(last), detail: FActivity.detail(last),
+        let starting = page.thread.runState.kind == "starting"
+        FActivityRow(label: starting ? "Setting up" : FActivity.label(last), detail: FActivity.detail(last),
                      startedAtMs: page.thread.runState.startedAtMs, fontSize: fontSize)
     }
 }

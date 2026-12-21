@@ -6,15 +6,17 @@ import SwiftUI
 // Codex : puce qui respire, « Working » monospaced avec reflet, « (12s • esc to interrupt) ».
 // Conductor : pilule douce, points en orbite, dégradé qui glisse (dessin original, pas d'élément copié).
 // Minimal : petit arc qui tourne, « Working », chrono.
+// Fondation : les deux lames du logo pivotent sur leur arête centrale, l'une après l'autre, « Working » avec reflet, chrono.
 
 /// Style de la ligne vivante de fin de fil.
 public enum WorkingIndicatorStyle: String, CaseIterable, Sendable, Identifiable, Codable {
-    case auto, claude, codex, conductor, minimal
+    case auto, fondation, claude, codex, conductor, minimal
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
         case .auto: "Auto"
+        case .fondation: "Fondation"
         case .claude: "Claude"
         case .codex: "Codex"
         case .conductor: "Conductor"
@@ -25,6 +27,7 @@ public enum WorkingIndicatorStyle: String, CaseIterable, Sendable, Identifiable,
     public var subtitle: String {
         switch self {
         case .auto: "Follows the theme and the provider."
+        case .fondation: "The Fondation mark turning on its spine."
         case .claude: "Orange spark, whimsical verbs."
         case .codex: "Monospaced bullet and timer."
         case .conductor: "Soft pill with orbiting dots."
@@ -33,9 +36,9 @@ public enum WorkingIndicatorStyle: String, CaseIterable, Sendable, Identifiable,
     }
 
     /// Styles concrets (sans Auto), pour les aperçus.
-    public static let concrete: [WorkingIndicatorStyle] = [.claude, .codex, .conductor, .minimal]
+    public static let concrete: [WorkingIndicatorStyle] = [.fondation, .claude, .codex, .conductor, .minimal]
 
-    /// Style effectif. Auto : thème Claude ou Codex d'abord, puis fournisseur du fil, sinon Minimal.
+    /// Style effectif. Auto : thème Claude ou Codex d'abord, puis fournisseur du fil, sinon Fondation.
     public func resolved(theme: FondationThemeID, providerInstanceId: String) -> WorkingIndicatorStyle {
         guard self == .auto else { return self }
         switch theme {
@@ -45,7 +48,7 @@ public enum WorkingIndicatorStyle: String, CaseIterable, Sendable, Identifiable,
             let id = providerInstanceId.lowercased()
             if id.contains("codex") || id.contains("openai") { return .codex }
             if id.contains("claude") || id.contains("anthropic") { return .claude }
-            return .minimal
+            return .fondation
         }
     }
 }
@@ -160,6 +163,7 @@ public struct AgentWorkingRow: View {
         case .codex: codexRow
         case .conductor: conductorRow
         case .minimal: minimalRow
+        case .fondation: fondationRow
         }
     }
 
@@ -296,6 +300,20 @@ public struct AgentWorkingRow: View {
             .frame(width: fontSize - 2, height: fontSize - 2)
             .frame(width: 16)
             Text("Working").font(.system(size: fontSize - 0.5)).foregroundStyle(palette.muted)
+            if let e = elapsed {
+                Text(Self.format(e)).font(.system(size: fontSize - 1.5)).foregroundStyle(palette.tertiary).monospacedDigit()
+            }
+        }
+    }
+
+    // MARK: Fondation
+
+    private var fondationRow: some View {
+        HStack(spacing: 7) {
+            FondationWorkingMark(t: t, size: fontSize + 4, color: palette.fg, animated: animated)
+                .frame(width: 16)
+            shimmer(Text("Working"), base: palette.muted, highlight: palette.fg,
+                    font: .system(size: fontSize - 0.5, weight: .medium), period: 2.4, width: 0.2)
             if let e = elapsed {
                 Text(Self.format(e)).font(.system(size: fontSize - 1.5)).foregroundStyle(palette.tertiary).monospacedDigit()
             }

@@ -168,7 +168,7 @@ struct WorkingGlyph: View {
             if reduceMotion {
                 Image(systemName: FStatus.working.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
             } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 12)) { ctx in
+                TimelineView(.animation(minimumInterval: style == .fondation ? 1.0 / 30 : 1.0 / 12)) { ctx in
                     frame(ctx.date.timeIntervalSinceReferenceDate)
                 }
             }
@@ -194,6 +194,8 @@ struct WorkingGlyph: View {
                         .opacity(0.3 + 0.7 * max(0, sin(t * 4 - Double(i) * 0.9)))
                 }
             }
+        case .fondation:
+            FondationWorkingMark(t: t, size: 13, color: .primary)
         case .minimal:
             Circle().trim(from: 0, to: 0.7)
                 .stroke(.secondary, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))

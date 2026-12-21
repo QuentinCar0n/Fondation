@@ -65,12 +65,16 @@ fn decision(approve: bool) -> ApprovalDecision {
 /// retry a call whose answer was lost: the daemon then dedupes it.
 #[derive(Debug, Clone, Default, uniffi::Record)]
 pub struct SendOptions {
+    #[uniffi(default = None)]
     pub run_id: Option<String>,
+    #[uniffi(default = None)]
     pub idempotency_key: Option<String>,
+    #[uniffi(default = None)]
     pub model_id: Option<String>,
     /// "supervised", "auto_accept_edits", "auto" or "full_access". Unknown: "supervised".
     /// Left out: a new thread gets "auto", a message to an existing thread keeps the thread's
     /// own mode (it never raises it).
+    #[uniffi(default = None)]
     pub runtime_mode: Option<String>,
 }
 
@@ -284,7 +288,7 @@ impl FondationClient {
     ) -> Result<(), ClientError> {
         let transport = crate::client::lock(&self.transport)
             .clone()
-            .ok_or_else(|| ClientError::Network {
+            .ok_or_else(|| ClientError::InvalidState {
                 detail: "not attached".into(),
             })?;
         let body = serde_json::to_value(CommandEnvelope {

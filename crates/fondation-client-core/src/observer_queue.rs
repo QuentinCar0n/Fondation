@@ -2,14 +2,24 @@
 //!
 //! Producers (the stream loop, error paths) never wait: `push` takes a lock for a few
 //! instructions. A dedicated thread delivers, so a slow callback only delays later events, and
-//! a panic in the callback is caught and does not end delivery. When the queue is full, a
-//! `ShellChanged` merges with the one already waiting (a `TimelineDelta` always merges with the
-//! one of its thread), otherwise the oldest event that is not a
-//! `ConnectionStateChanged` is dropped while there is room; when only states fill the queue,
-//! consecutive states coalesce (the latest wins), so the queue never exceeds its capacity.
+//! a panic in the callback is caught and does not end delivery.
+//!
+//! Only `TimelineDelta` and `ShellChanged` may be dropped: the app re-reads the timeline or the
+//! shell when it gets one, so a lost one costs nothing. `ApprovalRequested`, `NoticePosted` and
+//! `ConnectionStateChanged` are never dropped. When the queue is full, a `ShellChanged` merges
+//! with the one already waiting (a `TimelineDelta` always merges with the one of its thread),
+//! otherwise the oldest droppable event goes. When nothing droppable waits, a droppable
+//! newcomer is shed, consecutive states coalesce (the latest wins), and any other event is
+//! queued anyway: the queue can then exceed its capacity, by the number of such events
+//! that arrive while the observer is stuck (a stuck observer is the app's bug; losing an
+//! approval or a notice would be worse than a few more entries).
+//!
+//! Dropping is logged by the delivery thread, never by `push`: producers call it while they
+//! hold client locks, and the foreign `Logger` must not run under them.
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 use crate::client::ClientEvent;
@@ -26,6 +36,16 @@ pub(crate) struct ObserverQueue {
     inner: Mutex<Inner>,
     ready: Condvar,
     capacity: usize,
+    /// Events dropped since the delivery thread last said so.
+    dropped: AtomicUsize,
+}
+
+/// Events that may be lost: the app reads current state when it gets one.
+fn is_droppable(e: &ClientEvent) -> bool {
+    matches!(
+        e,
+        ClientEvent::TimelineDelta { .. } | ClientEvent::ShellChanged
+    )
 }
 
 fn is_state(e: &ClientEvent) -> bool {
@@ -46,6 +66,7 @@ impl ObserverQueue {
             }),
             ready: Condvar::new(),
             capacity,
+            dropped: AtomicUsize::new(0),
         });
         let worker = Arc::clone(&q);
         let spawned = std::thread::Builder::new()
@@ -77,17 +98,22 @@ impl ObserverQueue {
             {
                 return; // merged with the pending one
             }
-            match inner.events.iter().position(|e| !is_state(e)) {
+            match inner.events.iter().position(is_droppable) {
                 Some(i) => {
                     inner.events.remove(i);
-                    tracing::warn!("observer queue full: dropped the oldest event");
+                    self.dropped.fetch_add(1, Ordering::Relaxed);
                 }
-                // Only state changes are waiting: a new one replaces the newest (consecutive
-                // states coalesce, the latest wins), anything else is shed.
-                None if !is_state(&event) => return,
-                None => {
+                // Nothing droppable waits. A droppable newcomer is shed.
+                None if is_droppable(&event) => {
+                    self.dropped.fetch_add(1, Ordering::Relaxed);
+                    return;
+                }
+                // A state replaces the state waiting last (the latest wins).
+                None if is_state(&event) && inner.events.back().is_some_and(is_state) => {
                     inner.events.pop_back();
                 }
+                // Approvals, notices and states that cannot coalesce: kept, over capacity.
+                None => {}
             }
         }
         inner.events.push_back(event);
@@ -113,6 +139,10 @@ impl ObserverQueue {
                     inner = self.ready.wait(inner).unwrap_or_else(|p| p.into_inner());
                 }
             };
+            let dropped = self.dropped.swap(0, Ordering::Relaxed);
+            if dropped > 0 {
+                tracing::warn!(dropped, "observer queue full: dropped events");
+            }
             if catch_unwind(AssertUnwindSafe(|| observer.on_event(event))).is_err() {
                 tracing::error!("observer callback panicked");
             }
@@ -189,7 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn full_queue_merges_shell_changed_and_keeps_states() {
+    fn full_queue_merges_shell_changed_and_keeps_states_and_notices() {
         let (g, started) = gate(false);
         let q = ObserverQueue::spawn_with_capacity(g.clone(), 4);
         q.push(notice(0)); // taken by the worker, which then blocks
@@ -199,15 +229,16 @@ mod tests {
         q.push(notice(1));
         q.push(notice(2)); // full now
         q.push(ClientEvent::ShellChanged); // merged
-        q.push(st(ConnectionState::Online)); // drops the oldest non-state: ShellChanged
-        q.push(notice(3)); // drops notice 1
+        q.push(st(ConnectionState::Online)); // drops the oldest droppable: ShellChanged
+        q.push(notice(3)); // nothing droppable waits: kept, over capacity
         release(&g);
-        let got = wait_len(&g, 5);
+        let got = wait_len(&g, 6);
         assert_eq!(
             got,
             vec![
                 notice(0),
                 st(ConnectionState::Connecting),
+                notice(1),
                 notice(2),
                 st(ConnectionState::Online),
                 notice(3)
@@ -255,8 +286,8 @@ mod tests {
         started.recv_timeout(Duration::from_secs(5)).unwrap();
         q.push(st(ConnectionState::Connecting));
         q.push(st(ConnectionState::Offline));
-        q.push(notice(1)); // shed: only states wait
-        q.push(st(ConnectionState::Online)); // replaces Offline: never over capacity
+        q.push(ClientEvent::ShellChanged); // shed: nothing droppable waits
+        q.push(st(ConnectionState::Online)); // replaces Offline: not over capacity
         release(&g);
         let got = wait_len(&g, 3);
         assert_eq!(
@@ -268,5 +299,57 @@ mod tests {
             ]
         );
         q.close();
+    }
+
+    #[test]
+    fn approvals_and_notices_are_never_dropped_for_droppable_events() {
+        let (g, started) = gate(false);
+        let q = ObserverQueue::spawn_with_capacity(g.clone(), 2);
+        q.push(notice(0));
+        started.recv_timeout(Duration::from_secs(5)).unwrap();
+        let delta = |t: &str| ClientEvent::TimelineDelta {
+            thread_id: t.into(),
+        };
+        let approval = |r: &str| ClientEvent::ApprovalRequested {
+            thread_id: "t".into(),
+            request_id: r.into(),
+        };
+        q.push(delta("a"));
+        q.push(delta("b")); // full
+        q.push(approval("r1")); // drops delta a
+        q.push(delta("c")); // drops delta b
+        q.push(approval("r2")); // drops delta c
+        q.push(delta("d")); // nothing droppable waits: shed
+        q.push(approval("r3")); // kept, over capacity
+        q.push(notice(1)); // kept, over capacity
+        release(&g);
+        let got = wait_len(&g, 5);
+        assert_eq!(
+            got,
+            vec![
+                notice(0),
+                approval("r1"),
+                approval("r2"),
+                approval("r3"),
+                notice(1)
+            ]
+        );
+        q.close();
+    }
+
+    #[test]
+    fn drops_are_counted_for_the_delivery_thread_to_log() {
+        // `push` runs under client locks: dropping is logged by the delivery thread.
+        let (g, started) = gate(false);
+        let q = ObserverQueue::spawn_with_capacity(g.clone(), 1);
+        q.push(notice(0));
+        started.recv_timeout(Duration::from_secs(5)).unwrap();
+        q.push(ClientEvent::ShellChanged);
+        q.push(ClientEvent::TimelineDelta {
+            thread_id: "t".into(),
+        }); // drops ShellChanged
+        assert_eq!(q.dropped.load(Ordering::Relaxed), 1);
+        q.close();
+        release(&g);
     }
 }

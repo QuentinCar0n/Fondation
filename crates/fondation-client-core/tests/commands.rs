@@ -127,6 +127,7 @@ async fn approve_unblocks_turn() {
         finished_reply(&c, &thread) >= 1
     })
     .await;
+    wait_idle(&c, &thread).await;
 
     c.send_message(
         thread.clone(),
@@ -161,6 +162,33 @@ async fn approve_unblocks_turn() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_approval_in_a_thread_that_is_not_open_is_announced_once() {
+    let (_daemon, c, events, _data) = setup().await;
+    let thread = c
+        .create_thread(
+            "p1".into(),
+            "replay".into(),
+            "please /approve this".into(),
+            None,
+            SendOptions::default(),
+        )
+        .await
+        .unwrap()
+        .thread_id;
+    // Never opened: no timeline is kept for it.
+    let mine = |e: &ClientEvent| matches!(e, ClientEvent::ApprovalRequested { thread_id, .. } if *thread_id == thread);
+    wait_for("approval requested", Duration::from_secs(10), || {
+        events.count(mine) >= 1
+    })
+    .await;
+    assert!(c.timeline(thread.clone()).is_empty());
+    // The card is updated again later (a reload of the page, an answer): still once.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(events.count(mine), 1);
+    c.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn create_thread_then_message() {
     let (_daemon, c, _events, _data) = setup().await;
     let created = c
@@ -179,6 +207,7 @@ async fn create_thread_then_message() {
         finished_reply(&c, &thread) >= 1
     })
     .await;
+    wait_idle(&c, &thread).await;
     let a = c
         .send_message(thread.clone(), "second".into(), SendOptions::default())
         .await
@@ -187,6 +216,7 @@ async fn create_thread_then_message() {
         finished_reply(&c, &thread) >= 2
     })
     .await;
+    wait_idle(&c, &thread).await;
     let b = c
         .send_message(thread.clone(), "third".into(), SendOptions::default())
         .await
@@ -204,6 +234,24 @@ async fn create_thread_then_message() {
         shell.active_threads
     );
     c.stop();
+}
+
+/// The reply item is finished a moment before the daemon closes the run, and a message sent in
+/// between is refused (400). Waits until the thread no longer shows as "working".
+async fn wait_idle(c: &FondationClient, thread: &str) {
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        c.refresh_shell().await.unwrap();
+        let working = c
+            .shell()
+            .and_then(|s| s.active_threads.into_iter().find(|t| t.id == thread))
+            .is_some_and(|t| t.status == "working");
+        if !working {
+            return;
+        }
+        assert!(Instant::now() < end, "thread still working");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 fn user_items(c: &FondationClient, thread: &str) -> usize {
@@ -233,6 +281,7 @@ async fn retry_with_the_receipt_runs_once() {
         finished_reply(&c, &thread) >= 1
     })
     .await;
+    wait_idle(&c, &thread).await;
     let receipt = c
         .send_message(thread.clone(), "once".into(), SendOptions::default())
         .await
@@ -241,6 +290,7 @@ async fn retry_with_the_receipt_runs_once() {
         finished_reply(&c, &thread) >= 2
     })
     .await;
+    wait_idle(&c, &thread).await;
     let retry = c
         .send_message(
             thread.clone(),

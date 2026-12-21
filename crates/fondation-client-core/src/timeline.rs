@@ -12,7 +12,10 @@
 //! lists (a truncation seen late).
 //!
 //! Approvals: a timeline `ApprovalRequest` card announces itself once per `request_id`
-//! (`ApprovalRequested`). The `extension.notice` sources `approval_request` / `approval_resolved`
+//! (`ApprovalRequested`), for any thread, open or not (an approval of a thread the user is not
+//! looking at is what a notification is for). The set of announced ids is kept across threads
+//! and bounded (`MAX_ANNOUNCED`, oldest first); an `open_thread` remembers the pending ones
+//! without announcing them. The `extension.notice` sources `approval_request` / `approval_resolved`
 //! are extension approvals: they belong to no thread and are no timeline cards, so they are not
 //! announced here.
 
@@ -30,6 +33,9 @@ use crate::ffi_types::{Described, TimelineItemView, TimelineKind, describe};
 
 /// Timelines kept in memory.
 const MAX_OPEN: usize = 32;
+/// Request ids remembered as announced. Far more than can be pending at once; the oldest go
+/// first, so a request that old and still pending could be announced a second time.
+const MAX_ANNOUNCED: usize = 4096;
 /// Least time between the end of a page fetch and the start of the next one, per thread.
 const REFETCH_MIN_INTERVAL: Duration = Duration::from_millis(500);
 /// Page fetches in a row (no frame applied in between) before waiting for the next snapshot.
@@ -72,7 +78,6 @@ struct Entry {
 #[derive(Default)]
 struct Thread {
     items: HashMap<String, Entry>,
-    announced: HashSet<String>,
     touched: u64,
     refetching: bool,
     dirty: bool,
@@ -84,9 +89,38 @@ struct Thread {
     next_fetch: Option<Instant>,
 }
 
+/// Request ids already announced, oldest first.
+#[derive(Default)]
+struct Announced {
+    seen: HashSet<String>,
+    order: std::collections::VecDeque<String>,
+}
+
+impl Announced {
+    /// Remembers `request_id`. Returns whether it was new.
+    fn insert(&mut self, request_id: &str) -> bool {
+        if !self.seen.insert(request_id.to_string()) {
+            return false;
+        }
+        self.order.push_back(request_id.to_string());
+        if self.order.len() > MAX_ANNOUNCED
+            && let Some(old) = self.order.pop_front()
+        {
+            self.seen.remove(&old);
+        }
+        true
+    }
+
+    fn clear(&mut self) {
+        self.seen.clear();
+        self.order.clear();
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Timelines {
     threads: HashMap<String, Thread>,
+    announced: Announced,
     clock: u64,
     /// Counts truncations of any thread and never resets (not on `clear`, not on re-track), so
     /// a thread dropped and opened again cannot repeat an earlier `last_truncation`.
@@ -108,7 +142,13 @@ fn pending_approval(kind: &TurnItemKind) -> Option<&str> {
 impl Thread {
     /// Stores `item` unless a newer version is held. A change is the kind, the pending flag,
     /// the streaming flag, the text or the ordinal differing.
-    fn put(&mut self, item: &TurnItem, announce: bool, out: &mut Update) {
+    fn put(
+        &mut self,
+        item: &TurnItem,
+        announce: bool,
+        announced: &mut Announced,
+        out: &mut Update,
+    ) {
         if self
             .items
             .get(&item.id)
@@ -130,7 +170,7 @@ impl Thread {
             out.changed = true;
         }
         if let Some(request_id) = pending_approval(&item.kind)
-            && self.announced.insert(request_id.to_string())
+            && announced.insert(request_id)
             && announce
         {
             out.approvals.push(request_id.to_string());
@@ -141,6 +181,7 @@ impl Thread {
 impl Timelines {
     pub fn clear(&mut self) {
         self.threads.clear();
+        self.announced.clear();
     }
 
     /// Shows a cached page in a thread just tracked and still empty, until the fetched page
@@ -263,13 +304,23 @@ impl Timelines {
         items
     }
 
-    /// A whole `turn_item_upserted`. Dropped when the thread is not open.
+    /// A whole `turn_item_upserted`. The item is dropped when the thread is not open, but a
+    /// pending approval in it is still announced.
     pub fn apply_item(&mut self, item: &TurnItem) -> Update {
         let mut out = Update::default();
         self.touch(&item.thread_id);
-        if let Some(t) = self.threads.get_mut(&item.thread_id) {
-            t.streak = 0;
-            t.put(item, true, &mut out);
+        match self.threads.get_mut(&item.thread_id) {
+            Some(t) => {
+                t.streak = 0;
+                t.put(item, true, &mut self.announced, &mut out);
+            }
+            None => {
+                if let Some(request_id) = pending_approval(&item.kind)
+                    && self.announced.insert(request_id)
+                {
+                    out.approvals.push(request_id.to_string());
+                }
+            }
         }
         out
     }
@@ -345,7 +396,7 @@ impl Timelines {
         t.items.retain(|_, e| e.updated_at_ms != SEEDED);
         out.changed = t.items.len() != before;
         for item in items {
-            t.put(item, announce, &mut out);
+            t.put(item, announce, &mut self.announced, &mut out);
         }
         if let (Some(min), Some(max)) = (
             items.iter().map(|i| i.ordinal).min(),
@@ -456,6 +507,7 @@ pub(crate) async fn refetch_loop<F, Fut>(
             }
             Err(e) => {
                 timelines.abort_refetch(thread_id);
+                drop(timelines);
                 tracing::warn!("thread reload failed: {e}");
                 return;
             }
@@ -544,7 +596,7 @@ impl FondationClient {
         }
         let transport = lock(&self.transport)
             .clone()
-            .ok_or_else(|| ClientError::Network {
+            .ok_or_else(|| ClientError::InvalidState {
                 detail: "not attached".into(),
             })?;
         let path = format!("/api/threads/{thread_id}");
@@ -875,6 +927,49 @@ mod tests {
     }
 
     #[test]
+    fn an_approval_in_a_thread_that_is_not_open_is_announced_once() {
+        let mut t = Timelines::default();
+        // Not tracked: nothing is kept, the approval is still announced.
+        let u = t.apply_item(&approval("i1", "r1", None));
+        assert_eq!(u.approvals, ["r1"]);
+        assert!(!u.changed);
+        assert!(!t.is_open("t1"));
+        assert!(
+            t.apply_item(&approval("i1", "r1", None))
+                .approvals
+                .is_empty()
+        );
+        // Opening the thread afterwards does not announce it again, nor does a page reload.
+        t.track("t1");
+        assert!(
+            t.merge_page("t1", &[approval("i1", "r1", None)], true, true)
+                .approvals
+                .is_empty()
+        );
+        // A decided request is not announced, tracked or not.
+        let decided = Some(ApprovalDecision::ApproveOnce);
+        assert!(
+            t.apply_item(&approval("i9", "r9", decided))
+                .approvals
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn announced_requests_are_remembered_up_to_a_bound() {
+        let mut a = Announced::default();
+        assert!(a.insert("first"));
+        assert!(!a.insert("first"));
+        for n in 0..MAX_ANNOUNCED {
+            a.insert(&format!("r{n}"));
+        }
+        assert!(a.seen.len() <= MAX_ANNOUNCED);
+        // The oldest was forgotten, the newest is kept.
+        assert!(a.insert("first"));
+        assert!(!a.insert(&format!("r{}", MAX_ANNOUNCED - 1)));
+    }
+
+    #[test]
     fn opening_a_thread_remembers_pending_approvals_without_announcing() {
         let mut t = Timelines::default();
         t.track("t1");
@@ -1099,6 +1194,52 @@ mod tests {
         )
         .await;
         assert_eq!(calls.load(SeqCst), before + 1);
+    }
+
+    /// The foreign `Logger` runs inside `tracing` events: none may fire under the timelines lock.
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_reload_logs_after_the_timelines_lock_is_released() {
+        use tracing_subscriber::layer::SubscriberExt;
+        struct Probe {
+            timelines: Arc<Mutex<Timelines>>,
+            held: Arc<AtomicUsize>,
+            seen: Arc<AtomicUsize>,
+        }
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Probe {
+            fn on_event(
+                &self,
+                _: &tracing::Event<'_>,
+                _: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                self.seen.fetch_add(1, SeqCst);
+                if self.timelines.try_lock().is_err() {
+                    self.held.fetch_add(1, SeqCst);
+                }
+            }
+        }
+        let timelines = Arc::new(Mutex::new(Timelines::default()));
+        let (held, seen) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let probe = Probe {
+            timelines: Arc::clone(&timelines),
+            held: Arc::clone(&held),
+            seen: Arc::clone(&seen),
+        };
+        let _default = tracing::subscriber::set_default(tracing_subscriber::registry().with(probe));
+        lock(&timelines).track("t1");
+        assert!(lock(&timelines).begin_refetch("t1"));
+        refetch_loop(
+            &timelines,
+            "t1",
+            || async {
+                Err::<Page, ClientError>(ClientError::Network {
+                    detail: "down".into(),
+                })
+            },
+            |_| {},
+        )
+        .await;
+        assert!(seen.load(SeqCst) >= 1, "the failure is logged");
+        assert_eq!(held.load(SeqCst), 0, "logged while the lock was held");
     }
 
     #[test]

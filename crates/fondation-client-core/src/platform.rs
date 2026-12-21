@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::client::ClientEvent;
 
-/// Platform key/value store for secrets (Android Keystore, Windows DPAPI).
+/// Platform key/value store for secrets (Android Keystore, Windows Credential Locker).
 #[uniffi::export(with_foreign)]
 pub trait SecureStore: Send + Sync {
     fn get(&self, key: String) -> Option<String>;
@@ -29,6 +29,10 @@ pub enum LogLevel {
 }
 
 /// Sink for the core's log lines. Never receives tokens or message content.
+///
+/// Called on any thread of the core, outside the core's locks. It must not re-enter the client
+/// (no call to a `FondationClient` method from `log`), and should return quickly: a log call
+/// that blocks on the client can deadlock the thread that logged.
 #[uniffi::export(with_foreign)]
 pub trait Logger: Send + Sync {
     fn log(&self, level: LogLevel, message: String);

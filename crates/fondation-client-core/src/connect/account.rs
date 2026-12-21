@@ -26,6 +26,8 @@ use crate::transport::HttpTransport;
 pub(crate) const SESSION_KEY: &str = "account_session";
 pub(crate) const DEVICE_KEY: &str = "device_key";
 pub(crate) const DEVICE_CERT_KEY: &str = "device_cert";
+/// Cache keys of Connect machines are `connect:<machine id>`.
+pub(crate) const CONNECT_KEY_PREFIX: &str = "connect:";
 
 /// One machine of the account, as the app lists it.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -110,6 +112,18 @@ fn net(detail: &str) -> ClientError {
     }
 }
 
+fn invalid_state(detail: &str) -> ClientError {
+    ClientError::InvalidState {
+        detail: detail.to_string(),
+    }
+}
+
+fn trust(detail: &str) -> ClientError {
+    ClientError::Trust {
+        detail: detail.to_string(),
+    }
+}
+
 /// The account service (and so the relay) is reached over https. Plain http is for a service
 /// on this machine only (development and tests). Anything else is refused before a request.
 pub(crate) fn require_secure_url(url: &str) -> Result<(), ClientError> {
@@ -170,7 +184,7 @@ impl AccountAuth {
         if self.store.get(key.into()).as_deref() == Some(value.as_str()) {
             Ok(())
         } else {
-            Err(net("the secure store did not keep the value"))
+            Err(invalid_state("the secure store did not keep the value"))
         }
     }
 
@@ -197,13 +211,15 @@ impl AccountAuth {
     /// error. Read-modify-write of the pin: the caller holds `self.lock`.
     fn check_root_locked(&self, account_id: &str, devices: &Value) -> Result<(), ClientError> {
         let (root_id, root_sign) =
-            root_of(devices).ok_or_else(|| net("the account root does not verify"))?;
+            root_of(devices).ok_or_else(|| trust("the account root does not verify"))?;
         let root_sign = certs::b64(&root_sign);
         let mut m = self.cert_json();
         if let Some(other) = m.get("account_id").and_then(Value::as_str)
             && other != account_id
         {
-            return Err(net("the pinned account root belongs to another account"));
+            return Err(invalid_state(
+                "the pinned account root belongs to another account",
+            ));
         }
         let pinned = (m.get("account_id").and_then(Value::as_str) == Some(account_id))
             .then(|| {
@@ -236,9 +252,11 @@ impl AccountAuth {
         match self.store.get(DEVICE_KEY.into()) {
             Some(v) => match DeviceKeys::from_store(&v) {
                 Some(k) => Ok(Arc::new(k)),
-                None if self.session().is_some() || !self.cert_json().is_empty() => Err(net(
-                    "the stored device identity cannot be read: sign out and sign in again",
-                )),
+                None if self.session().is_some() || !self.cert_json().is_empty() => {
+                    Err(invalid_state(
+                        "the stored device identity cannot be read: sign out and sign in again",
+                    ))
+                }
                 None => self.generate_keys(),
             },
             None => self.generate_keys(),
@@ -257,7 +275,9 @@ impl AccountAuth {
             .map(Zeroizing::new)
             .and_then(|v| DeviceKeys::from_store(&v));
         if kept.is_none_or(|k| k.device_id() != keys.device_id()) {
-            return Err(net("the secure store did not keep the device identity"));
+            return Err(invalid_state(
+                "the secure store did not keep the device identity",
+            ));
         }
         Ok(Arc::new(keys))
     }
@@ -570,7 +590,7 @@ impl AccountAuth {
         self.check_root_locked(&s.account_id, &devices)?;
         let root = devices["root_device_id"].as_str().unwrap_or_default();
         let host_noise_pub = verified_host_noise(host, &devices, root)
-            .ok_or_else(|| net("the machine's certificate does not chain to the account root"))?;
+            .ok_or_else(|| trust("the machine's certificate does not chain to the account root"))?;
         let keys = self.device_keys_locked()?;
         Ok(AttachPlan {
             service_url: s.service_url,
@@ -765,7 +785,14 @@ impl FondationClient {
     /// Opens the relay tunnel to `machine_id` (an id from `account_machines`), does the Noise
     /// handshake, then serves the same HTTP and WebSocket transport as `attach` through it and
     /// loads the shell. Attaching elsewhere closes the tunnel.
+    ///
+    /// When the tunnel is up but the first shell load fails, the error is returned and the
+    /// client stays attached through the tunnel: `start()` retries the load. A sign-out that
+    /// happens while this call runs wins: the tunnel is dropped and `InvalidState` returned.
     pub async fn attach_via_connect(&self, machine_id: String) -> Result<(), ClientError> {
+        // A sign-out from here on refuses the install below: its tunnel would outlive the
+        // account.
+        let epoch = self.account_epoch.load(std::sync::atomic::Ordering::SeqCst);
         let auth = Arc::clone(&self.account);
         let host_id = machine_id.clone();
         let tunnel = self
@@ -782,22 +809,32 @@ impl FondationClient {
                 .await
             })
             .await?;
-        let identity = format!("connect:{machine_id}");
+        let identity = format!("{CONNECT_KEY_PREFIX}{machine_id}");
         let reason = tunnel.close_reason();
         // The watcher is bound to exactly this transport: if another attach replaces it, a late
         // end of this tunnel changes nothing.
         let transport = Arc::new(HttpTransport::via_tunnel(Arc::new(tunnel), &identity)?);
         self.watch_tunnel(reason, Arc::downgrade(&transport));
-        self.attach_transport(transport, identity.clone(), vec![identity])
+        self.attach_transport(transport, identity.clone(), vec![identity], Some(epoch))
             .await
     }
 
     /// Forgets the account on this device: the session, the pinned account root and the device
     /// certificate are removed (and the service is told, best effort). A Connect tunnel in use
     /// is closed. The device key is kept: it is this device's identity, so signing in again
-    /// presents the same device. Use this after `ClientError::RootChanged`, then sign in again.
+    /// presents the same device. The cached shells and thread pages of the account's machines
+    /// are deleted. Use this after `ClientError::RootChanged`, then sign in again.
     pub async fn account_sign_out(&self) -> Result<(), ClientError> {
+        {
+            // Under the lock `attach_transport` installs under: a tunnel installed before this
+            // is dropped below, one that comes after is refused.
+            let _transport = crate::client::lock(&self.transport);
+            self.account_epoch
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
         self.drop_tunnel();
+        // What was cached from the account's machines goes with the account.
+        self.forget_cached(CONNECT_KEY_PREFIX, true);
         let auth = Arc::clone(&self.account);
         self.run(async move {
             auth.sign_out().await;

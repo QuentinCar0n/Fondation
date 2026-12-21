@@ -93,3 +93,64 @@ async fn attaching_elsewhere_drops_the_old_shell() {
         "another daemon must not show the old shell"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_before_any_attach_is_an_invalid_state() {
+    let data = tempfile::tempdir().unwrap();
+    let c = client(data.path());
+    let err = c.refresh_shell().await.unwrap_err();
+    assert!(matches!(err, ClientError::InvalidState { .. }), "{err:?}");
+}
+
+/// The bearer token must not follow a redirect to another host.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_redirect_is_not_followed_and_the_token_does_not_leave() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    let hits = Arc::new(AtomicUsize::new(0));
+    let elsewhere = {
+        let hits = hits.clone();
+        let app = axum::Router::new().fallback(move || {
+            let hits = hits.clone();
+            async move {
+                hits.fetch_add(1, SeqCst);
+                "{}"
+            }
+        });
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(l, app).await;
+        });
+        addr
+    };
+    let redirecting = {
+        let target = format!("http://{elsewhere}/api/shell");
+        let app = axum::Router::new().fallback(move || {
+            let target = target.clone();
+            async move { axum::response::Redirect::temporary(&target) }
+        });
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(l, app).await;
+        });
+        addr
+    };
+    let data = tempfile::tempdir().unwrap();
+    let c = client(data.path());
+    let err = c
+        .attach(format!("http://{redirecting}"), Some("secret".into()))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, ClientError::Server { code: 307, .. }),
+        "{err:?}"
+    );
+    assert_eq!(hits.load(SeqCst), 0, "the redirect target was never called");
+    // The failed first load did not detach the client: it stays attached for `start()` to retry.
+    let again = c.refresh_shell().await.unwrap_err();
+    assert!(
+        matches!(again, ClientError::Server { code: 307, .. }),
+        "{again:?}"
+    );
+}

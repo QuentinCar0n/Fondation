@@ -95,6 +95,8 @@ struct Inner {
     /// Number of garbage ciphertexts to inject after the next handshake.
     garbage: AtomicUsize,
     forge_host_noise: AtomicBool,
+    /// The machine answers `approval_required` to the next handshakes.
+    require_approval: AtomicBool,
     pushes: Mutex<Vec<Value>>,
     hello: Mutex<Vec<Value>>,
 }
@@ -140,6 +142,7 @@ impl FakeConnect {
             kill: Notify::new(),
             garbage: AtomicUsize::new(0),
             forge_host_noise: AtomicBool::new(false),
+            require_approval: AtomicBool::new(false),
             pushes: Mutex::new(Vec::new()),
             hello: Mutex::new(Vec::new()),
         });
@@ -197,6 +200,10 @@ impl FakeConnect {
     pub fn new_account(&self) {
         self.switch_root();
         *self.inner.account_id.lock() = "acc_2".into();
+    }
+    /// The machine wants this device approved: handshakes answer `approval_required`.
+    pub fn require_approval(&self, on: bool) {
+        self.inner.require_approval.store(on, SeqCst);
     }
     pub fn refuse_logins(&self, on: bool) {
         self.inner.refuse_logins.store(on, SeqCst);
@@ -460,12 +467,20 @@ async fn run_link(i: &Arc<Inner>, mut ws: WebSocket, host: &str) {
     let hello: Value = serde_json::from_slice(&payload[..n]).unwrap();
     i.hello.lock().push(hello);
     i.links.fetch_add(1, SeqCst);
-    let reply = json!({"status":"ok","mux":2,"session":hex(&rand::random::<[u8;16]>()),
+    let approval = i.require_approval.load(SeqCst);
+    let reply = if approval {
+        json!({"status":"approval_required","code":"AB12"}).to_string()
+    } else {
+        json!({"status":"ok","mux":2,"session":hex(&rand::random::<[u8;16]>()),
                        "resumed":false,"rx":0,"host":"fake-host"})
-    .to_string();
+        .to_string()
+    };
     let mut out = vec![0u8; reply.len() + 128];
     let n = hs.write_message(reply.as_bytes(), &mut out).unwrap();
     let _ = ws.send(Message::Binary(out[..n].to_vec().into())).await;
+    if approval {
+        return;
+    }
     let mut t = hs.into_transport_mode().unwrap();
 
     for _ in 0..i.garbage.swap(0, SeqCst) {

@@ -141,6 +141,9 @@ pub(crate) enum CloseReason {
     /// The account root changed under a token refresh (`ClientError::RootChanged`): terminal,
     /// no retry loop.
     RootChanged,
+    /// A redial found that the machine wants this device approved first: terminal, no retry
+    /// loop (the first dial reports it as an error instead).
+    ApprovalRequired,
 }
 
 impl Drop for Tunnel {
@@ -412,6 +415,8 @@ async fn reader_task(
 struct DialFail {
     err: ClientError,
     host_offline: bool,
+    /// The machine answered that this device must be approved on it first: not retried.
+    approval_required: bool,
 }
 
 impl DialFail {
@@ -421,6 +426,7 @@ impl DialFail {
                 detail: detail.to_string(),
             },
             host_offline: false,
+            approval_required: false,
         }
     }
 }
@@ -493,12 +499,14 @@ fn relay_refusal(text: &str) -> DialFail {
                 detail: "the machine is offline".into(),
             },
             host_offline: true,
+            approval_required: false,
         };
     }
     match code {
         "auth_invalid" => DialFail {
             err: ClientError::Unauthorized,
             host_offline: false,
+            approval_required: false,
         },
         "" => DialFail::net("relay login failed"),
         c => DialFail {
@@ -506,6 +514,7 @@ fn relay_refusal(text: &str) -> DialFail {
                 detail: format!("relay refused the connection: {c}"),
             },
             host_offline: false,
+            approval_required: false,
         },
     }
 }
@@ -531,6 +540,7 @@ async fn dial(params: &TunnelParams, mux: &MuxState) -> Result<(Link, Value), Di
     let token = params.tokens.token().await.map_err(|err| DialFail {
         err,
         host_offline: false,
+        approval_required: false,
     })?;
     let device_id = params.keys.device_id();
     let sig = params.keys.sign(&certs::proof_of_possession(
@@ -559,11 +569,13 @@ async fn dial(params: &TunnelParams, mux: &MuxState) -> Result<(Link, Value), Di
     .map_err(|err| DialFail {
         err,
         host_offline: false,
+        approval_required: false,
     })?;
     let hello = serde_json::to_vec(&mux.hello()).unwrap_or_default();
     let m1 = init.write_hello(&hello).map_err(|err| DialFail {
         err,
         host_offline: false,
+        approval_required: false,
     })?;
     ws.send(Message::Binary(m1.into()))
         .await
@@ -576,6 +588,7 @@ async fn dial(params: &TunnelParams, mux: &MuxState) -> Result<(Link, Value), Di
     let noise = init.read_reply(&m2).map_err(|err| DialFail {
         err,
         host_offline: false,
+        approval_required: false,
     })?;
     let reply: Value = serde_json::from_slice(noise.reply()).unwrap_or(Value::Null);
     Ok((
@@ -636,6 +649,7 @@ impl Actor {
                     detail: format!("this device must be approved on the machine (code {code})"),
                 },
                 host_offline: false,
+                approval_required: true,
             });
         }
         let had_session = self.mux.has_session();
@@ -702,6 +716,15 @@ impl Actor {
                     }
                     Err(f) => {
                         self.host_offline = f.host_offline;
+                        if f.approval_required {
+                            tracing::warn!(
+                                "device needs approval on the machine, closing the tunnel"
+                            );
+                            self.reason
+                                .send_replace(Some(CloseReason::ApprovalRequired));
+                            self.cancel.cancel();
+                            return;
+                        }
                         if matches!(f.err, ClientError::RootChanged) {
                             tracing::warn!("account root changed, closing the tunnel");
                             self.reason.send_replace(Some(CloseReason::RootChanged));

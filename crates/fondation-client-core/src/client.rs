@@ -2,6 +2,7 @@ use std::sync::atomic::Ordering::SeqCst;
 use std::sync::{Arc, Mutex};
 
 use crate::cache::Cache;
+use crate::connect::relay::CloseReason;
 use crate::error::ClientError;
 use crate::ffi_types::ShellView;
 use crate::observer_queue::ObserverQueue;
@@ -9,13 +10,37 @@ use crate::pairing::{CURRENT_ENDPOINT_KEY, CURRENT_ENV_KEY, token_key};
 use crate::platform::{ClientObserver, Logger, Platform, SecureStore};
 use crate::transport::{Credential, HttpTransport};
 
+/// Where the client stands with its daemon. `Revoked`, `Incompatible`, `SignInRequired` and
+/// `AccountRootChanged` are final: the stream does not retry, and only a new `attach` (or
+/// `pair`) leaves them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum ConnectionState {
     Offline,
     Connecting,
     Online,
+    /// The Mac removed this device (LAN client token revoked). Pair it again.
     Revoked,
+    /// The daemon speaks a protocol version this client does not understand.
     Incompatible,
+    /// A Connect tunnel ended because the relay refused this device's login repeatedly: the
+    /// account session is no longer valid. Sign in again, then attach.
+    SignInRequired,
+    /// A Connect tunnel ended because the account root changed (`ClientError::RootChanged`).
+    /// Nothing is trusted: call `account_sign_out()`, sign in again, then attach.
+    AccountRootChanged,
+}
+
+impl ConnectionState {
+    /// States the stream never leaves on its own.
+    pub(crate) fn is_final(self) -> bool {
+        matches!(
+            self,
+            ConnectionState::Revoked
+                | ConnectionState::Incompatible
+                | ConnectionState::SignInRequired
+                | ConnectionState::AccountRootChanged
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -60,6 +85,11 @@ pub struct FondationClient {
     pub(crate) timelines: Mutex<crate::timeline::Timelines>,
     pub(crate) pending_pairing: Mutex<Option<crate::pairing::PendingPairing>>,
     pub(crate) account: Arc<crate::connect::account::AccountAuth>,
+    /// Bumped (under the `transport` lock) by `account_sign_out`: a Connect attach that started
+    /// under an older value drops its tunnel instead of installing it.
+    pub(crate) account_epoch: std::sync::atomic::AtomicU64,
+    /// The protocol version of the daemon when the state is `Incompatible`.
+    pub(crate) protocol_got: std::sync::atomic::AtomicU32,
 }
 
 /// The shell shown, and when it was last confirmed by a daemon (Unix ms).
@@ -105,6 +135,9 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[uniffi::export]
 impl FondationClient {
     /// One client per `data_dir`: two live clients on the same folder would share the cache file.
+    ///
+    /// Does disk I/O (opens the cache database and reads the secure store, which may itself be
+    /// slow): construct it off the UI thread.
     #[uniffi::constructor]
     pub fn new(
         data_dir: String,
@@ -173,6 +206,8 @@ impl FondationClient {
             timelines: Mutex::new(Default::default()),
             pending_pairing: Mutex::new(None),
             account: crate::connect::account::AccountAuth::new(secure_store_for_account),
+            account_epoch: std::sync::atomic::AtomicU64::new(0),
+            protocol_got: std::sync::atomic::AtomicU32::new(0),
         }))
     }
 
@@ -185,6 +220,10 @@ impl FondationClient {
     ///
     /// Stops a running stream first. A successful attach ends `Offline`: call `start()` for
     /// live updates.
+    ///
+    /// When the first shell load fails, the error is returned but the client stays attached to
+    /// the daemon (the credential is kept and the cached shell, if any, shows): `start()`
+    /// retries the load with backoff, so the app need not attach again.
     pub async fn attach(
         &self,
         base_url: String,
@@ -198,17 +237,17 @@ impl FondationClient {
         let key = self.cache_key_for(&base_url);
         // Before the first refresh after pairing, only the entry under the URL exists.
         let wanted = vec![key.clone(), normalize(&base_url)];
-        self.attach_transport(transport, key, wanted).await
+        self.attach_transport(transport, key, wanted, None).await
     }
 
     /// GET `/api/shell` and keeps the result for `shell()`.
     pub async fn refresh_shell(&self) -> Result<(), ClientError> {
-        let (transport, key) = {
+        let (transport, ctx) = {
             let current = lock(&self.transport);
-            let transport = current.clone().ok_or_else(|| ClientError::Network {
+            let transport = current.clone().ok_or_else(|| ClientError::InvalidState {
                 detail: "not attached".into(),
             })?;
-            (transport, lock(&self.cache_key).clone())
+            (transport, self.cache_ctx())
         };
         let used = Arc::clone(&transport);
         let snapshot: fondation_protocol::ShellSnapshot = self
@@ -223,13 +262,22 @@ impl FondationClient {
                 detail: "attached again while the shell loaded".into(),
             });
         }
+        // `attach` bumps the generation under the `cache_key` lock, and so does the wipe of a
+        // revoked or signed-out identity: a load that started before is not stored.
+        let slot = lock(&self.cache_key);
+        if self.attach_gen.load(SeqCst) != ctx.generation {
+            return Err(ClientError::Network {
+                detail: "attached again while the shell loaded".into(),
+            });
+        }
         *lock(&self.shell) = ShellState {
             view: Some(view.clone()),
             saved_at_ms: Some(at),
         };
-        if let (Some(cache), Some(key)) = (&self.cache, key) {
+        if let (Some(cache), Some(key)) = (&self.cache, ctx.key) {
             cache.put_shell(&key, view, at);
         }
+        drop(slot);
         Ok(())
     }
 
@@ -247,8 +295,9 @@ impl FondationClient {
 
 impl FondationClient {
     /// Follows the end of a Connect tunnel: when it dies on its own while its transport is still
-    /// the current one, the stream stops and the state says why (`Revoked` for a refused
-    /// login, `Offline` otherwise). A tunnel that was replaced or dropped changes nothing.
+    /// the current one, the stream stops and the state says why (`SignInRequired` for a refused
+    /// login, `AccountRootChanged` for a changed root, `Offline` plus a notice for a device that
+    /// needs approval). A tunnel that was replaced or dropped changes nothing.
     pub(crate) fn watch_tunnel(
         &self,
         mut reason: tokio::sync::watch::Receiver<Option<crate::connect::relay::CloseReason>>,
@@ -273,11 +322,7 @@ impl FondationClient {
         });
     }
 
-    fn tunnel_ended(
-        &self,
-        why: crate::connect::relay::CloseReason,
-        transport: &std::sync::Weak<HttpTransport>,
-    ) {
+    fn tunnel_ended(&self, why: CloseReason, transport: &std::sync::Weak<HttpTransport>) {
         let ours = {
             let current = lock(&self.transport);
             match (current.as_ref(), transport.upgrade()) {
@@ -289,10 +334,23 @@ impl FondationClient {
             return;
         }
         self.halt_stream();
-        // Refused by the relay, or the account root changed: nothing to retry, the user must
-        // sign in again.
         tracing::warn!(?why, "connect tunnel ended");
-        self.transition(ConnectionState::Revoked, None, true);
+        // Nothing to retry: the user must sign in again, sign out (root changed), or approve
+        // this device on the machine. Each is surfaced once, for this tunnel.
+        match why {
+            CloseReason::AuthRefused => {
+                self.transition(ConnectionState::SignInRequired, None, true);
+            }
+            CloseReason::RootChanged => {
+                self.transition(ConnectionState::AccountRootChanged, None, true);
+            }
+            CloseReason::ApprovalRequired => {
+                self.emit(ClientEvent::NoticePosted {
+                    message: "This device must be approved on the machine before it can connect."
+                        .into(),
+                });
+            }
+        }
     }
 
     /// Closes the Connect tunnel in use, if any: the stream stops and the transport is dropped
@@ -327,11 +385,17 @@ impl FondationClient {
     /// The part of an attach that does not depend on how the daemon is reached: `key` is the
     /// cache key of the daemon, `wanted` the cache keys to look the cached shell up under.
     /// Replacing the transport drops the old one, and with it a Connect tunnel it owned.
+    /// `account_epoch` (Connect attaches): the value of `account_epoch` when the attach began;
+    /// a sign-out since then refuses the install and drops the new transport.
+    ///
+    /// The transport stays installed when the first shell load fails: the error is returned,
+    /// the client remains attached, and `start()` retries the load.
     pub(crate) async fn attach_transport(
         &self,
         transport: Arc<HttpTransport>,
         key: String,
         wanted: Vec<String>,
+        account_epoch: Option<u64>,
     ) -> Result<(), ClientError> {
         let wanted = wanted.into_iter().fold(Vec::new(), |mut v, k| {
             if !v.contains(&k) {
@@ -354,28 +418,27 @@ impl FondationClient {
         self.halt_stream();
         {
             let mut current = lock(&self.transport);
+            if account_epoch.is_some_and(|e| e != self.account_epoch.load(SeqCst)) {
+                return Err(ClientError::InvalidState {
+                    detail: "signed out while attaching".into(),
+                });
+            }
             let mut slot = lock(&self.cache_key);
             let key_changed = slot.as_deref() != Some(key.as_str());
-            match current.as_ref() {
-                Some(t) if t.same_base(&transport) => {
-                    if key_changed {
-                        self.attach_gen.fetch_add(1, SeqCst);
-                    }
-                }
-                Some(_) => {
-                    // Another daemon: its shell is not ours to show, its cached one is. The
-                    // generation moves first, so nothing started before can seed or save.
-                    self.attach_gen.fetch_add(1, SeqCst);
-                    *lock(&self.shell) = cached;
-                    lock(&self.timelines).clear();
-                }
+            let reset = match current.as_ref() {
+                // The same daemon under another key (pairing gave it an environment id): what
+                // is shown and saved belongs to the old key.
+                Some(t) if t.same_base(&transport) => key_changed,
+                // Another daemon: its shell is not ours to show, its cached one is.
+                Some(_) => true,
                 // First attach: the shell loaded at start belongs to another key.
-                None if key_changed => {
-                    self.attach_gen.fetch_add(1, SeqCst);
-                    *lock(&self.shell) = cached;
-                    lock(&self.timelines).clear();
-                }
-                None => {}
+                None => key_changed,
+            };
+            if reset {
+                // The generation moves first, so nothing started before can seed or save.
+                self.attach_gen.fetch_add(1, SeqCst);
+                *lock(&self.shell) = cached;
+                lock(&self.timelines).clear();
             }
             *slot = Some(key);
             *current = Some(transport);
@@ -412,6 +475,11 @@ impl FondationClient {
         T: Send + 'static,
         F: std::future::Future<Output = Result<T, ClientError>> + Send + 'static,
     {
+        if *lock(&self.state) == ConnectionState::Incompatible {
+            return Err(ClientError::ProtocolMismatch {
+                got: self.protocol_got.load(SeqCst),
+            });
+        }
         self.run(fut).await.inspect_err(|e| self.note_error(e))
     }
 
@@ -487,11 +555,45 @@ impl FondationClient {
         if !self.transition(ConnectionState::Revoked, None, true) {
             return;
         }
+        // The paired environment is gone: its token, the pointer to it, and everything cached
+        // from it (the shell, the thread pages). The next `new()` shows nothing of it.
         let store = &self.platform.secure_store;
-        if let Some(env) = store.get(CURRENT_ENV_KEY.into()) {
-            store.remove(token_key(&env));
+        let env = store.get(CURRENT_ENV_KEY.into());
+        let endpoint = store.get(CURRENT_ENDPOINT_KEY.into());
+        if let Some(env) = &env {
+            store.remove(token_key(env));
+            self.forget_cached(env, false);
         }
+        if let Some(endpoint) = &endpoint {
+            // Before the first refresh after pairing, the shell sits under the URL.
+            self.forget_cached(&normalize(endpoint), false);
+        }
+        store.remove(CURRENT_ENV_KEY.into());
+        store.remove(CURRENT_ENDPOINT_KEY.into());
         tracing::warn!("device revoked");
+    }
+
+    /// Forgets what is cached under `key` (or every key starting with it, when `prefix`): the
+    /// cache rows go, and when the client shows that key, so do its shell and timelines. The
+    /// generation moves under the `cache_key` lock, so work that started before saves nothing.
+    pub(crate) fn forget_cached(&self, key: &str, prefix: bool) {
+        let slot = lock(&self.cache_key);
+        let shown = slot
+            .as_deref()
+            .is_some_and(|k| if prefix { k.starts_with(key) } else { k == key });
+        if shown {
+            self.attach_gen.fetch_add(1, SeqCst);
+            *lock(&self.shell) = ShellState::default();
+            lock(&self.timelines).clear();
+        }
+        // Queued under the lock: a page save checked against the new generation comes after.
+        if let Some(cache) = &self.cache {
+            if prefix {
+                cache.delete_env_prefix(key);
+            } else {
+                cache.delete_env(key);
+            }
+        }
     }
 
     /// Hands an event to the observer queue (delivered on a thread of its own).
@@ -501,7 +603,7 @@ impl FondationClient {
 
     /// Moves to `next` and queues the event while the state lock is held, so the observer sees
     /// states in the order they were set. `epoch` (stream tasks): ignored once `stop()` or a new
-    /// `attach` bumped the generation. `from_final`: may leave `Revoked` / `Incompatible`.
+    /// `attach` bumped the generation. `from_final`: may leave a final state (see `ConnectionState`).
     /// Returns whether the state changed.
     pub(crate) fn transition(
         &self,
@@ -513,11 +615,7 @@ impl FondationClient {
         if epoch.is_some_and(|g| g != self.stream_epoch.load(SeqCst)) {
             return false;
         }
-        let is_final = matches!(
-            *state,
-            ConnectionState::Revoked | ConnectionState::Incompatible
-        );
-        if *state == next || (is_final && !from_final) {
+        if *state == next || (state.is_final() && !from_final) {
             return false;
         }
         *state = next;
@@ -534,10 +632,7 @@ impl FondationClient {
         }
         let mut state = lock(&self.state);
         self.stream_epoch.fetch_add(1, SeqCst);
-        if !matches!(
-            *state,
-            ConnectionState::Offline | ConnectionState::Revoked | ConnectionState::Incompatible
-        ) {
+        if !matches!(*state, ConnectionState::Offline) && !state.is_final() {
             *state = ConnectionState::Offline;
             self.emit(ClientEvent::ConnectionStateChanged {
                 state: ConnectionState::Offline,
@@ -643,7 +738,72 @@ mod tests {
         assert_eq!(client.connection_state(), ConnectionState::Offline);
         // The current one's tunnel ending is reported.
         client.tunnel_ended(CloseReason::AuthRefused, &Arc::downgrade(&current));
-        assert_eq!(client.connection_state(), ConnectionState::Revoked);
+        assert_eq!(client.connection_state(), ConnectionState::SignInRequired);
+    }
+
+    #[test]
+    fn an_attach_that_began_before_a_sign_out_is_refused() {
+        let client = make(Arc::new(Rec::default()));
+        let t = Arc::new(HttpTransport::new("http://127.0.0.1:1", None).unwrap());
+        // The epoch the attach read when it began is 1; a sign-out since made it 2.
+        client.account_epoch.store(2, SeqCst);
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let err = rt
+            .block_on(client.attach_transport(
+                Arc::clone(&t),
+                "k".into(),
+                vec!["k".into()],
+                Some(1),
+            ))
+            .unwrap_err();
+        assert!(matches!(err, ClientError::InvalidState { .. }), "{err:?}");
+        assert!(lock(&client.transport).is_none(), "nothing installed");
+        assert_eq!(lock(&client.cache_key).as_deref(), None);
+    }
+
+    #[test]
+    fn each_close_reason_maps_to_its_own_state() {
+        let ended = |why| {
+            let client = make(Arc::new(Rec::default()));
+            let t = Arc::new(HttpTransport::new("http://127.0.0.1:1", None).unwrap());
+            *lock(&client.transport) = Some(Arc::clone(&t));
+            client.tunnel_ended(why, &Arc::downgrade(&t));
+            client.connection_state()
+        };
+        assert_eq!(
+            ended(CloseReason::AuthRefused),
+            ConnectionState::SignInRequired
+        );
+        assert_eq!(
+            ended(CloseReason::RootChanged),
+            ConnectionState::AccountRootChanged
+        );
+        // A device waiting for approval is a notice, not a final state.
+        assert_eq!(
+            ended(CloseReason::ApprovalRequired),
+            ConnectionState::Offline
+        );
+    }
+
+    #[test]
+    fn final_states_are_left_only_on_request() {
+        let client = make(Arc::new(Rec::default()));
+        for fin in [
+            ConnectionState::Revoked,
+            ConnectionState::Incompatible,
+            ConnectionState::SignInRequired,
+            ConnectionState::AccountRootChanged,
+        ] {
+            assert!(client.transition(fin, None, true));
+            assert!(!client.transition(ConnectionState::Connecting, None, false));
+            assert_eq!(client.connection_state(), fin);
+            client.halt_stream();
+            assert_eq!(client.connection_state(), fin, "stop() keeps {fin:?}");
+            assert!(client.transition(ConnectionState::Offline, None, true));
+        }
     }
 
     #[test]

@@ -290,6 +290,77 @@ pub(crate) fn is_private(path: &Path) -> io::Result<bool> {
     Ok(count == 1 && mine && protected)
 }
 
+/// Creates the folder `dst` as a junction to the existing folder `src`.
+pub(crate) fn make_junction(src: &Path, dst: &Path) -> io::Result<()> {
+    use windows_sys::Win32::System::IO::DeviceIoControl;
+    use windows_sys::Win32::System::Ioctl::FSCTL_SET_REPARSE_POINT;
+
+    const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
+    let abs = fs::canonicalize(src)?;
+    let abs = abs.to_string_lossy();
+    let abs = abs.strip_prefix(r"\\?\").unwrap_or(&abs);
+    if abs.starts_with("UNC\\") {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "junction to a network path",
+        ));
+    }
+    let sub: Vec<u16> = format!(r"\??\{abs}").encode_utf16().collect();
+    let print: Vec<u16> = abs.encode_utf16().collect();
+    let sub_len = (sub.len() * 2) as u16;
+    let print_len = (print.len() * 2) as u16;
+    let data_len = 8 + sub_len as usize + 2 + print_len as usize + 2;
+    if data_len > 16 * 1024 - 8 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "path too long for a junction",
+        ));
+    }
+    let mut buf: Vec<u8> = Vec::with_capacity(8 + data_len);
+    buf.extend_from_slice(&IO_REPARSE_TAG_MOUNT_POINT.to_le_bytes());
+    buf.extend_from_slice(&(data_len as u16).to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes()); // substitute name offset
+    buf.extend_from_slice(&sub_len.to_le_bytes());
+    buf.extend_from_slice(&(sub_len + 2).to_le_bytes()); // print name offset
+    buf.extend_from_slice(&print_len.to_le_bytes());
+    for u in sub.iter().chain(&[0u16]).chain(&print).chain(&[0u16]) {
+        buf.extend_from_slice(&u.to_le_bytes());
+    }
+
+    fs::create_dir(dst)?;
+    let result = (|| {
+        let dir = OpenOptions::new()
+            .write(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+            .open(dst)?;
+        let mut returned = 0u32;
+        // SAFETY: the handle is open for the call and `buf` is a complete reparse buffer.
+        let ok = unsafe {
+            DeviceIoControl(
+                dir.as_raw_handle() as HANDLE,
+                FSCTL_SET_REPARSE_POINT,
+                buf.as_ptr().cast(),
+                buf.len() as u32,
+                null_mut(),
+                0,
+                &mut returned,
+                null_mut(),
+            )
+        };
+        if ok == 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    })();
+    if result.is_err() {
+        let _ = fs::remove_dir(dst);
+    }
+    result
+}
+
 #[cfg(test)]
 pub(crate) fn ace_count(path: &Path) -> io::Result<u16> {
     inspect(path).map(|(c, _, _)| c)

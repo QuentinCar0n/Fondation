@@ -20,7 +20,9 @@
 //!   Never a key, a nonce or a signature.
 
 use std::collections::{BTreeMap, HashMap};
-use std::io::{self, Write};
+use std::io;
+#[cfg(unix)]
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -349,6 +351,16 @@ impl Presence {
         }
     }
 
+    #[cfg(windows)]
+    fn save(&self, keys: &BTreeMap<String, StoredKey>) -> io::Result<()> {
+        if let Some(dir) = self.path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let body = serde_json::to_vec_pretty(keys).map_err(io::Error::other)?;
+        fondation_platform::secret_file::write_private(&self.path, &body)
+    }
+
+    #[cfg(unix)]
     fn save(&self, keys: &BTreeMap<String, StoredKey>) -> io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         let dir = self
@@ -774,13 +786,17 @@ mod tests {
 
     #[test]
     fn keys_survive_reload() {
-        use std::os::unix::fs::PermissionsExt;
         let (d, p) = fresh();
         let k = key(1);
         enroll(&p, DEV, &k);
         let path = d.path().join("trusted_devices.json");
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        assert!(fondation_platform::secret_file::is_private(&path).unwrap());
         let raw: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(raw[DEV]["public_key"], pub_b64(&k));

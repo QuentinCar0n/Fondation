@@ -87,6 +87,8 @@ pub fn write_record(dir: &Path, rec: &PanicRecord) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
     }
+    #[cfg(windows)]
+    let _ = fondation_platform::secret_file::restrict(&path);
     for old in load(dir).into_iter().skip(MAX_RECORDS) {
         let _ = std::fs::remove_file(dir.join(format!("{}.json", old.id)));
     }

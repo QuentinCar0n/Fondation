@@ -259,10 +259,18 @@ impl ClientTokens {
         })
         .map_err(std::io::Error::other)?;
         // `write_atomic` writes a temporary file (mode 0600) and renames it over the old one.
+        #[cfg(unix)]
         fondation_auth::write_atomic(&self.path, &bytes).map_err(|e| match e {
             fondation_auth::AuthError::Io(e) => e,
             other => std::io::Error::other(other.to_string()),
         })?;
+        #[cfg(windows)]
+        {
+            if let Some(dir) = self.path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            fondation_platform::secret_file::write_private(&self.path, &bytes)?;
+        }
         tighten(&self.path);
         Ok(())
     }
@@ -310,6 +318,10 @@ fn constant_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 fn tighten(_path: &Path) {
+    #[cfg(windows)]
+    if !fondation_platform::secret_file::is_private(_path).unwrap_or(true) {
+        let _ = fondation_platform::secret_file::restrict(_path);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -410,5 +422,15 @@ mod tests {
         let store = ClientTokens::load(dir.path());
         assert!(store.list().is_empty());
         assert!(dir.path().join("client-tokens.json.damaged").exists());
+    }
+
+    #[test]
+    fn client_tokens_private_after_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ClientTokens::load(dir.path());
+        store
+            .create("e2e-iphone", vec![AuthScope::OrchestrationRead])
+            .unwrap();
+        assert!(fondation_platform::secret_file::is_private(&dir.path().join(FILE)).unwrap());
     }
 }

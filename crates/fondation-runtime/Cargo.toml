@@ -9,6 +9,7 @@ publish.workspace = true
 # registry of `ext_host`. Never depends on bots, automations, usage, browser, stream,
 # jumpspace or jumpspace-policy.
 [dependencies]
+fondation-platform = { path = "../fondation-platform" }
 fondation-auth = { path = "../fondation-auth" }
 fondation-ext-api = { path = "../fondation-ext-api" }
 fondation-git = { path = "../fondation-git" }

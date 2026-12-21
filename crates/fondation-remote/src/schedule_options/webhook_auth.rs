@@ -225,6 +225,14 @@ fn write_secret(
 ) -> Result<(), (StatusCode, String)> {
     let path = secret_path(store, id).ok_or((StatusCode::BAD_REQUEST, "invalid task id".into()))?;
     let internal = |e: std::io::Error| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+    if cfg!(windows) {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(internal)?;
+            let _ = fondation_platform::secret_file::restrict(dir);
+        }
+        return fondation_platform::secret_file::write_private(&path, secret.as_bytes())
+            .map_err(internal);
+    }
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(internal)?;
         #[cfg(unix)]

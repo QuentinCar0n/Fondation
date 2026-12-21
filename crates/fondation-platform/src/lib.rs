@@ -3,6 +3,7 @@
 //! of their own Unix helpers.
 
 pub mod fs_identity;
+pub mod fs_link;
 pub mod path_list;
 pub mod paths;
 pub mod process;

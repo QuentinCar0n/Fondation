@@ -113,6 +113,10 @@ impl FileStore {
             .path
             .with_extension(format!("{}.tmp", std::process::id()));
         let body = serde_json::to_vec(all).map_err(|e| e.to_string())?;
+        if cfg!(windows) {
+            return fondation_platform::secret_file::write_private(&self.path, &body)
+                .map_err(|e| e.to_string());
+        }
         let written = (|| -> std::io::Result<()> {
             let mut opts = std::fs::OpenOptions::new();
             opts.write(true).create(true).truncate(true);

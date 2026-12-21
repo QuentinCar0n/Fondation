@@ -124,8 +124,11 @@ fn restrict(path: &Path, mode: u32) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?;
     }
-    #[cfg(not(unix))]
-    let _ = (path, mode);
+    #[cfg(windows)]
+    {
+        let _ = mode;
+        fondation_platform::secret_file::restrict(path)?;
+    }
     Ok(())
 }
 
@@ -268,6 +271,8 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+        #[cfg(windows)]
+        assert!(fondation_platform::secret_file::is_private(&copies[0].1).unwrap());
         let live = Connection::open(dir.path().join(DB_FILE)).unwrap();
         assert_eq!(user_version(&live).unwrap(), SCHEMA_VERSION);
     }

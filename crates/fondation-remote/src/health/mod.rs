@@ -269,7 +269,13 @@ impl HealthStore {
         let Ok(bytes) = serde_json::to_vec(saved) else {
             return;
         };
+        #[cfg(windows)]
+        {
+            let _ = fondation_platform::secret_file::write_private(&self.path, &bytes);
+        }
+        #[cfg(unix)]
         let tmp = self.path.with_extension("json.tmp");
+        #[cfg(unix)]
         if std::fs::write(&tmp, bytes).is_ok() {
             // Health data: readable by the user only.
             #[cfg(unix)]

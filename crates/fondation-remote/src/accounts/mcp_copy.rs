@@ -123,6 +123,17 @@ pub fn write_if_changed(path: &Path, content: &str) -> io::Result<bool> {
     if std::fs::read_to_string(path).is_ok_and(|old| old == content) {
         return Ok(false);
     }
+    #[cfg(windows)]
+    {
+        fondation_platform::secret_file::write_private(path, content.as_bytes())?;
+        Ok(true)
+    }
+    #[cfg(unix)]
+    write_if_changed_unix(path, content)
+}
+
+#[cfg(unix)]
+fn write_if_changed_unix(path: &Path, content: &str) -> io::Result<bool> {
     let exists = std::fs::symlink_metadata(path).is_ok();
     let tmp = path.with_extension("fondation-tmp");
     std::fs::write(&tmp, content)?;

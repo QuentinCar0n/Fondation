@@ -660,7 +660,7 @@ impl FondationStore {
         {
             let mut stmt = conn.prepare(
                 "SELECT rowid AS r, id, payload FROM proj_turn_items
-                     WHERE state_kind IN ('plan', 'request')
+                     WHERE state_kind IN ('plan', 'request', 'subagent')
                  UNION ALL
                  SELECT rowid, id, payload FROM proj_turn_items WHERE rowid IN
                      (SELECT MAX(rowid) FROM proj_turn_items WHERE state_kind = 'checkpoint'
@@ -912,6 +912,10 @@ impl FondationStore {
                     delta.item_threads.insert(item.thread_id.clone());
                     match &item.kind {
                         TurnItemKind::ProposedPlan { .. } => delta.plans.push(item.clone()),
+                        TurnItemKind::Subagent {
+                            child_thread_id: Some(child),
+                            ..
+                        } => delta.subagent_cards.push((child.clone(), item.clone())),
                         // C5: checkpoints and request cards are kept in the cache in place, as
                         // `load_orchestrator_state` would read them. They used to drop it, so
                         // every turn's checkpoint rebuilt the whole history under the lock.
@@ -1132,6 +1136,9 @@ impl FondationStore {
                 | OutboxEffect::RestoreCheckpoint { thread_id, .. }
                 | OutboxEffect::RunCompaction { thread_id, .. }
                 | OutboxEffect::DrainTurnQueue { thread_id } => thread_id.as_str(),
+                OutboxEffect::WriteSubagentReport {
+                    parent_thread_id, ..
+                } => parent_thread_id.as_str(),
                 // Never produced by this build's orchestrator: nothing to queue.
                 OutboxEffect::Unknown => continue,
             };

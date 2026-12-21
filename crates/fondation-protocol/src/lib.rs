@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 mod accounts;
+mod coordinator;
 mod device_approval;
 pub mod ext_ui;
 mod follow_up;
@@ -8,6 +9,7 @@ mod lenient;
 mod settings_patch;
 mod wire;
 pub use accounts::*;
+pub use coordinator::{ThreadMode, subagent_status};
 pub use device_approval::DeviceApproval;
 pub use follow_up::FollowUpSetting;
 pub use lenient::lenient_scopes;
@@ -712,6 +714,9 @@ pub struct ThreadSummary {
     /// and "Approval" otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_request_kind: Option<String>,
+    /// `normal` or `coordinator` (#12): a coordinator chat starts sub-agents for real work.
+    #[serde(default, skip_serializing_if = "ThreadMode::is_normal")]
+    pub mode: ThreadMode,
     pub diff_added: u32,
     pub diff_removed: u32,
     pub updated_at_ms: i64,
@@ -1195,7 +1200,27 @@ pub enum TurnItemKind {
         subagent_id: String,
         role: String,
         child_thread_id: Option<String>,
+        /// `subagent_status`: follows the child's run state (#12).
         status: String,
+        /// The child thread's title (the title model writes it, #17).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// Start of the child's current run; the apps draw the elapsed time from it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        started_at_ms: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ended_at_ms: Option<i64>,
+        /// What the child waits on while `waiting_for_input` (`approval`, `user_input`, ...).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pending_request_kind: Option<String>,
+    },
+    /// A sub-agent's turn ended (#12): its outcome and a short summary, in the parent chat.
+    SubagentReport {
+        child_thread_id: String,
+        title: String,
+        /// `completed`, `failed` or `cancelled`.
+        outcome: String,
+        summary: String,
     },
     ApprovalRequest {
         request_id: String,
@@ -1729,6 +1754,20 @@ pub enum OrchestrationCommand {
         model_id: Option<String>,
         use_worktree: bool,
     },
+    /// Turns a chat into a coordinator or back (#12).
+    SetThreadMode {
+        thread_id: String,
+        mode: ThreadMode,
+    },
+    /// The report of a sub-agent's ended turn, added to its parent (#12). Built by the daemon
+    /// only: no client can send it.
+    #[serde(skip_deserializing)]
+    AddSubagentReport {
+        parent_thread_id: String,
+        child_thread_id: String,
+        outcome: String,
+        summary: String,
+    },
     WorktreeBound {
         thread_id: String,
         branch: String,
@@ -1946,6 +1985,12 @@ pub enum OutboxEffect {
     },
     DrainTurnQueue {
         thread_id: String,
+    },
+    /// A sub-agent's turn ended: read its last answer and add the report to its parent (#12).
+    WriteSubagentReport {
+        parent_thread_id: String,
+        child_thread_id: String,
+        outcome: String,
     },
     /// An effect written by a newer build. Skipped, never retried.
     #[serde(other)]

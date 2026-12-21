@@ -9,6 +9,8 @@ mod account_switch;
 mod error;
 pub use error::OrchestratorError;
 
+mod subagents;
+pub use subagents::{DELEGATE_ORIGIN, MAX_RUNNING_CHILDREN, REPORT_RUN_ID};
 mod thread_runs;
 pub use thread_runs::{
     RECENT_RUNS_PER_THREAD, current_run_id, is_stale_terminal_report, is_superseded_run,
@@ -137,6 +139,9 @@ pub struct OrchestratorState {
     /// store records every run id a thread's run state carries. Tells a real run apart from
     /// the labels system rows use as run id (`run_{k}`, `run_handoff`, `merge_back`, ...).
     pub thread_runs: HashMap<String, Vec<String>>,
+    /// Each sub-agent's card in its parent chat, by child thread id (#12): the card follows
+    /// the child's run state.
+    pub subagent_cards: HashMap<String, TurnItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -245,6 +250,8 @@ pub fn decide(
     now_ms: i64,
 ) -> Result<Decision, OrchestratorError> {
     let mut d = decide_inner(state, cmd, now_ms)?;
+    // #12: each sub-agent card follows its child.
+    subagents::sync_cards(state, &mut d, now_ms);
     // Nothing waits any more: the list badge ("Approval" / "Input") goes away with the count.
     for e in &mut d.events {
         if let DomainEvent::ThreadUpserted(t) = e
@@ -390,6 +397,7 @@ fn decide_inner(
                 last_seq: 0,
                 pending_approvals: 0,
                 pending_request_kind: None,
+                mode: Default::default(),
                 diff_added: 0,
                 diff_removed: 0,
                 updated_at_ms: now_ms,
@@ -571,6 +579,7 @@ fn decide_inner(
                 last_seq: 0,
                 pending_approvals: 0,
                 pending_request_kind: None,
+                mode: Default::default(),
                 diff_added: source.diff_added,
                 diff_removed: source.diff_removed,
                 updated_at_ms: now_ms,
@@ -1844,128 +1853,37 @@ fn decide_inner(
             provider_instance_id,
             model_id,
             use_worktree,
-        } => {
-            let parent = state
-                .threads
-                .get(&parent_thread_id)
-                .cloned()
-                .ok_or_else(|| OrchestratorError::ThreadNotFound(parent_thread_id.clone()))?;
-            let project = state
-                .projects
-                .get(&parent.project_id)
-                .ok_or_else(|| OrchestratorError::ProjectNotFound(parent.project_id.clone()))?;
-            let parent_ord = *state.next_ordinal.get(&parent_thread_id).unwrap_or(&2);
-            let run_id = format!("run_{}", uuid::Uuid::now_v7().simple());
-
-            let child = ThreadSummary {
-                id: child_thread_id.clone(),
-                project_id: parent.project_id.clone(),
-                parent_thread_id: Some(parent_thread_id.clone()),
-                link_origin: Some("delegate".into()),
-                title: format!("[{role}] {}", prompt.chars().take(42).collect::<String>()),
-                branch: parent.branch.clone(),
-                worktree_path: if use_worktree {
-                    None
-                } else {
-                    parent.worktree_path.clone()
-                },
-                provider_instance_id: provider_instance_id.clone(),
-                model_id: model_id.clone(),
-                provider_session_id: None,
-                runtime_mode: parent.runtime_mode,
-                interaction_mode: InteractionMode::Default,
-                run_state: RunState::Starting {
-                    run_id: run_id.clone(),
-                    phase: "launching".into(),
-                    turn_started: false,
-                    cancel_requested: false,
-                    started_at_ms: now_ms,
-                },
-                settled_at_ms: None,
-                snoozed_until_ms: None,
-                pinned: false,
-                group_name: Some("subagents".into()),
-                is_side_chat: false,
-                queued_turns: 0,
-                pin_order: None,
-                active_order: None,
-                auto_settle_disabled_at_ms: None,
-                user_unsettled_at_ms: None,
-                archived_at_ms: None,
-                last_seq: 0,
-                pending_approvals: 0,
-                pending_request_kind: None,
-                diff_added: 0,
-                diff_removed: 0,
-                updated_at_ms: now_ms,
-            };
-
-            // [threads-B] The card belongs to the parent's active turn (the app groups a turn's subagents and
-            // shows "N agents" on its fold); a parent at rest gets the child's run id.
-            let card_run_id = match &parent.run_state {
-                RunState::Starting { run_id, .. }
-                | RunState::Running { run_id, .. }
-                | RunState::AwaitingInput { run_id, .. }
-                | RunState::Compacting { run_id, .. }
-                | RunState::AwaitingCheckpoint { run_id, .. } => run_id.clone(),
-                _ => run_id.clone(),
-            };
-            let subagent_card = TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: parent_thread_id.clone(),
-                run_id: card_run_id,
-                ordinal: parent_ord,
-                created_at_ms: now_ms,
-                updated_at_ms: now_ms,
-                kind: TurnItemKind::Subagent {
-                    subagent_id: child_thread_id.clone(),
-                    role,
-                    child_thread_id: Some(child_thread_id.clone()),
-                    status: "running".into(),
-                },
-            };
-
-            let child_user = TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: child_thread_id.clone(),
-                run_id: run_id.clone(),
-                ordinal: 1,
-                created_at_ms: now_ms,
-                updated_at_ms: now_ms,
-                kind: TurnItemKind::UserMessage {
-                    text: prompt.clone(),
-                    attachments: vec![],
-                    is_steer: false,
-                    sender: None,
-                },
-            };
-
-            let mut d = Decision::new(Some(child_thread_id.clone()));
-            d.events.push(DomainEvent::ThreadUpserted(child));
-            d.events.push(DomainEvent::TurnItemUpserted(subagent_card));
-            d.events.push(DomainEvent::TurnItemUpserted(child_user));
-            if use_worktree {
-                d.effects.push(OutboxEffect::EnsureWorktree {
-                    thread_id: child_thread_id.clone(),
-                    project_root: project.root_path.clone(),
-                    base_branch: parent.branch,
-                });
-            }
-            d.effects.push(OutboxEffect::StartProviderTurn {
-                model_options: None,
-                thread_id: child_thread_id,
-                run_id,
+        } => subagents::delegate(
+            state,
+            subagents::Delegate {
+                parent_thread_id,
+                child_thread_id,
+                role,
+                prompt,
                 provider_instance_id,
                 model_id,
-                provider_session_id: None,
-                runtime_mode: parent.runtime_mode,
-                interaction_mode: InteractionMode::Default,
-                text: prompt,
-                attachments: vec![],
-                handoff_context: None,
-            });
-            Ok(d)
+                use_worktree,
+            },
+            now_ms,
+        ),
+
+        OrchestrationCommand::SetThreadMode { thread_id, mode } => {
+            subagents::set_mode(state, thread_id, mode, now_ms)
         }
+
+        OrchestrationCommand::AddSubagentReport {
+            parent_thread_id,
+            child_thread_id,
+            outcome,
+            summary,
+        } => subagents::add_report(
+            state,
+            parent_thread_id,
+            child_thread_id,
+            outcome,
+            summary,
+            now_ms,
+        ),
 
         OrchestrationCommand::ProviderTurnCompleted { thread_id, run_id } => {
             let mut thread = state
@@ -2687,6 +2605,12 @@ mod tests {
                         }
                         TurnItemKind::ProposedPlan { .. } => {
                             state.plan_items.insert(i.id.clone(), i.clone());
+                        }
+                        TurnItemKind::Subagent {
+                            child_thread_id: Some(c),
+                            ..
+                        } => {
+                            state.subagent_cards.insert(c.clone(), i.clone());
                         }
                         TurnItemKind::Checkpoint { checkpoint_id, .. } => {
                             state

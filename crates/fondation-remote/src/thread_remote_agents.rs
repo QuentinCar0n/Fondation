@@ -194,6 +194,10 @@ async fn api_delegate(
             role: body.title.clone(),
             child_thread_id: Some(child.clone()),
             status: "running".into(),
+            title: None,
+            started_at_ms: None,
+            ended_at_ms: None,
+            pending_request_kind: None,
         },
     };
     let item_id = item.id.clone();

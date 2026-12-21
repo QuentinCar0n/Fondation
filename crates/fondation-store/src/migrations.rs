@@ -36,7 +36,13 @@ PRAGMA busy_timeout = 5000;
 type Step = fn(&Transaction<'_>) -> Result<(), StoreError>;
 
 /// Ordered steps: entry `i` takes the file from version `i` to `i + 1`.
-const MIGRATIONS: &[Step] = &[v1_baseline, v2_state_index, v3_ext_schema, v4_accounts];
+const MIGRATIONS: &[Step] = &[
+    v1_baseline,
+    v2_state_index,
+    v3_ext_schema,
+    v4_accounts,
+    v5_subagent_cards,
+];
 
 /// Schema version this binary writes.
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
@@ -70,6 +76,12 @@ fn v3_ext_schema(tx: &Transaction<'_>) -> Result<(), StoreError> {
 fn v4_accounts(tx: &Transaction<'_>) -> Result<(), StoreError> {
     tx.execute_batch(crate::accounts::SQL)?;
     Ok(())
+}
+
+/// Version 5: sub-agent cards marked `state_kind = 'subagent'` (#12), so the state knows each
+/// child's card in its parent and keeps it in step with the child.
+fn v5_subagent_cards(tx: &Transaction<'_>) -> Result<(), StoreError> {
+    crate::state_index::mark_subagent_cards(tx)
 }
 
 pub(crate) fn user_version(conn: &Connection) -> Result<u32, StoreError> {

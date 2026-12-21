@@ -51,6 +51,12 @@ pub(crate) fn absorb_state_item(state: &mut OrchestratorState, item_id: &str, bl
         TurnItemKind::ProposedPlan { .. } => {
             state.plan_items.insert(item.id.clone(), item);
         }
+        TurnItemKind::Subagent {
+            child_thread_id: Some(child),
+            ..
+        } => {
+            state.subagent_cards.insert(child.clone(), item.clone());
+        }
         _ => {}
     }
 }
@@ -93,12 +99,16 @@ pub(crate) fn record_thread_run(
 }
 
 /// What the state rebuild reads from an item, kept in `proj_turn_items.state_kind` (C5):
-/// `checkpoint`, `plan`, or `request` for a request card still open. `None` for every other
-/// row: the rebuild never decodes those.
+/// `checkpoint`, `plan`, `request` for a request card still open, or `subagent` for a sub-agent
+/// card (#12). `None` for every other row: the rebuild never decodes those.
 pub(crate) fn item_state_kind(kind: &TurnItemKind) -> Option<&'static str> {
     match kind {
         TurnItemKind::Checkpoint { .. } => Some("checkpoint"),
         TurnItemKind::ProposedPlan { .. } => Some("plan"),
+        TurnItemKind::Subagent {
+            child_thread_id: Some(_),
+            ..
+        } => Some("subagent"),
         other => match request_state(other) {
             Some((_, true)) => Some("request"),
             _ => None,
@@ -166,6 +176,37 @@ pub(crate) fn migrate_state_index(conn: &Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// Schema version 5 (see [`migrations`]): marks the existing sub-agent cards (#12). Only rows
+/// whose payload holds the `subagent` tag are decoded. Idempotent.
+pub(crate) fn mark_subagent_cards(conn: &Connection) -> Result<(), StoreError> {
+    let mut marked = Vec::new();
+    {
+        let mut stmt =
+            conn.prepare("SELECT rowid, payload FROM proj_turn_items WHERE state_kind IS NULL")?;
+        for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?)))? {
+            let (rowid, blob) = row?;
+            if !contains(&blob, b"subagent") {
+                continue;
+            }
+            if let Ok(item) = rmp_serde::from_slice::<TurnItem>(&blob)
+                && item_state_kind(&item.kind) == Some("subagent")
+            {
+                marked.push(rowid);
+            }
+        }
+    }
+    let mut update =
+        conn.prepare("UPDATE proj_turn_items SET state_kind = 'subagent' WHERE rowid = ?1")?;
+    for rowid in marked {
+        update.execute(params![rowid])?;
+    }
+    Ok(())
+}
+
+fn contains(hay: &[u8], needle: &[u8]) -> bool {
+    hay.windows(needle.len()).any(|w| w == needle)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,6 +249,54 @@ mod tests {
         assert_eq!(a.plan_items, b.plan_items);
         assert_eq!(a.queued_turns, b.queued_turns);
         assert_eq!(a.thread_runs, b.thread_runs);
+        assert_eq!(a.subagent_cards, b.subagent_cards);
+    }
+
+    /// #12: a sub-agent card is in the cached state, in a rebuild, and in a rebuild of a file
+    /// written before schema 5 once the migration marked it.
+    #[test]
+    fn subagent_cards_reach_the_state_and_survive_the_migration() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = sample_store(dir.path(), 1, 3);
+        let st = store.load_orchestrator_state().unwrap();
+        let d = decide(
+            &st,
+            OrchestrationCommand::DelegateSubagent {
+                parent_thread_id: "s0".into(),
+                child_thread_id: "c1".into(),
+                role: "Explore".into(),
+                prompt: "Map it".into(),
+                provider_instance_id: "replay".into(),
+                model_id: None,
+                use_worktree: false,
+            },
+            200,
+        )
+        .unwrap();
+        store.commit_decision("del_c1", &d, 200).unwrap();
+        let cached = store.load_orchestrator_state().unwrap();
+        assert_eq!(cached.subagent_cards["c1"].thread_id, "s0");
+        assert_same_state(&cached, &store.rebuild_orchestrator_state().unwrap());
+
+        // A card written before schema 5 has no state_kind: the migration marks it.
+        store
+            .conn
+            .lock()
+            .execute(
+                "UPDATE proj_turn_items SET state_kind = NULL WHERE state_kind = 'subagent'",
+                [],
+            )
+            .unwrap();
+        assert!(
+            store
+                .rebuild_orchestrator_state()
+                .unwrap()
+                .subagent_cards
+                .is_empty()
+        );
+        mark_subagent_cards(&store.conn.lock()).unwrap();
+        let rebuilt = store.rebuild_orchestrator_state().unwrap();
+        assert_eq!(rebuilt.subagent_cards["c1"].thread_id, "s0");
     }
 
     /// `threads` threads of `per_thread` items each, through the real write path: replies,

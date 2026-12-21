@@ -23,6 +23,7 @@ pub(crate) mod cloud_relay;
 pub(crate) mod cloud_webhooks;
 pub(crate) mod composer;
 pub(crate) mod connection_scopes;
+pub(crate) mod coordinator;
 pub(crate) mod device_approval;
 pub mod device_connectors;
 pub mod device_hosts;
@@ -657,6 +658,12 @@ impl FondationRuntime {
                 let Some(cwd) = self.existing_thread_dir(&thread_id) else {
                     return self.fail_turn_thread_dir_missing(thread_id, run_id).await;
                 };
+                // #12: at most six running turns per account; the slot is held until the turn ends.
+                let _account_slot = if provider_instance_id == bots_native::NATIVE_INSTANCE_ID {
+                    None
+                } else {
+                    coordinator::account_slot(&provider_instance_id).await
+                };
                 let (tx, mut rx) = fondation_providers::event_channel();
                 // First-event watchdog: a turn whose agent never answers fails with a reason.
                 let progress = turn_watchdog::Progress::default();
@@ -961,6 +968,9 @@ impl FondationRuntime {
                 // A turn resuming one a restart interrupted: the "do not redo" instruction.
                 let handoff_context =
                     restart_resume::take_context(&self.store, &thread_id, handoff_context);
+                // A coordinator chat (#12): the reports of sub-agents that ended since its last turn.
+                let handoff_context =
+                    coordinator::take_context(&self.store, &thread_id, handoff_context);
                 // Bot home threads: a webhook turn gets no primary Fondation MCP server, and a
                 // bot turn reaches it on its own path (bots_glue.rs, C-1 and C-3).
                 // A native bot turn runs inside the daemon (bots_native.rs): no MCP session,
@@ -1228,6 +1238,11 @@ impl FondationRuntime {
                 // C8: the message leaves the queue only once its turn committed.
                 self.drain_turn_queue(&thread_id);
             }
+            OutboxEffect::WriteSubagentReport {
+                parent_thread_id,
+                child_thread_id,
+                outcome,
+            } => coordinator::write_report(&self, &parent_thread_id, &child_thread_id, &outcome),
             OutboxEffect::CancelProviderTurn { thread_id, .. } => {
                 let adapter = self
                     .thread_provider(&thread_id)

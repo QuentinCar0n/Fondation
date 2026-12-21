@@ -568,6 +568,10 @@ impl ProviderAdapter for ReplayAdapter {
                         role: "Explore".into(),
                         child_thread_id: None,
                         status: "completed".into(),
+                        title: None,
+                        started_at_ms: None,
+                        ended_at_ms: None,
+                        pending_request_kind: None,
                     },
                 }))
                 .await;

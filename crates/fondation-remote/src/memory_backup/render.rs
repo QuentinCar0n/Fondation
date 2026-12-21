@@ -690,6 +690,7 @@ mod tests {
             last_seq: 0,
             pending_approvals: 0,
             pending_request_kind: None,
+            mode: Default::default(),
             diff_added: 0,
             diff_removed: 0,
             updated_at_ms: 1_765_706_400_000,

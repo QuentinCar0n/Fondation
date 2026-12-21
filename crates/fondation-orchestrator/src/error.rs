@@ -62,6 +62,10 @@ pub enum OrchestratorError {
     /// `SendTurn` with the run id of the thread's current or last run.
     #[error("run {0} already ran on this thread")]
     RunIdReused(String),
+    /// A sub-agent starting a sub-agent, or a sub-agent turned into a coordinator (#12): one
+    /// level only.
+    #[error("A sub-agent cannot start its own sub-agents.")]
+    NestedSubagent,
     /// A command type this build does not know: the client is newer than the daemon.
     #[error(
         "unsupported_command: this command needs a newer Fondation on the Mac. Update it, then try again."

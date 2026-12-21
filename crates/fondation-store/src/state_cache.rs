@@ -13,6 +13,8 @@ pub(crate) struct StateDelta {
     pub(crate) projects_deleted: Vec<String>,
     pub(crate) threads_upserted: Vec<ThreadSummary>,
     pub(crate) plans: Vec<TurnItem>,
+    /// Sub-agent cards (#12), by child thread id.
+    pub(crate) subagent_cards: Vec<(String, TurnItem)>,
     pub(crate) item_threads: HashSet<String>,
     /// Last checkpoint per thread and request cards (C5: applied in place).
     pub(crate) checkpoints: Vec<(String, String)>,
@@ -45,6 +47,9 @@ impl StateDelta {
         }
         for item in self.plans {
             st.plan_items.insert(item.id.clone(), item);
+        }
+        for (child, item) in self.subagent_cards {
+            st.subagent_cards.insert(child, item);
         }
         for (tid, cp) in self.checkpoints {
             st.last_checkpoint_id.insert(tid, cp);

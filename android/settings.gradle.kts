@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 rootProject.name = "fondation-android"
 
 include(":core-bindings")
+include(":app")

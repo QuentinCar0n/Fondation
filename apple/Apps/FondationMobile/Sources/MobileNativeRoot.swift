@@ -47,17 +47,11 @@ struct MobileNativeRoot: View {
             // composer on purpose: MobileComposerArrival gives it the keyboard once the pop ends.
             if !focusHomeComposer { MobileKeyboard.dismiss() }
             // Back on the root new chat screen from a chat: a fresh draft (last project). On iPhone, back
-            // from the full list or a page keeps what was typed. The draft is rebuilt while the home is
-            // hidden under the chat, once the push has settled, never during the pop: a new home
-            // identity mid-pop came up with a transparent header for seconds (issue #13).
-            let leaves = { (p: [MobileRoute]) in phone ? p.contains(where: \.leavesHome) : !p.isEmpty }
-            if leaves(new), !leaves(old) {
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(600))
-                    if leaves(path) { homeGeneration += 1 }
-                }
-            }
-            if !focusHomeComposer, new.isEmpty, leaves(old) { homeProjectId = MobileLaunchRoute.homeProjectId }
+            // from the full list or a page keeps what was typed. Never rebuild the home while a chat
+            // covers it: the new home's onAppear clears the open thread (selection and page), and the
+            // chat stayed on "Loading conversation" for good.
+            guard !focusHomeComposer, new.isEmpty, !old.isEmpty, !phone || old.contains(where: \.leavesHome) else { return }
+            homeProjectId = MobileLaunchRoute.homeProjectId; homeGeneration += 1
         }
         .onChange(of: tab) { _, new in if new != .chats { focusHomeComposer = false } }
         .tint(MStyle.primary)

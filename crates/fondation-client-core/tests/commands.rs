@@ -237,7 +237,7 @@ async fn create_thread_then_message() {
 }
 
 /// The reply item is finished a moment before the daemon closes the run, and a message sent in
-/// between is refused (400). Waits until the thread no longer shows as "working".
+/// between is refused (400). Waits until the thread no longer shows an open run.
 async fn wait_idle(c: &FondationClient, thread: &str) {
     let end = Instant::now() + Duration::from_secs(10);
     loop {
@@ -245,11 +245,20 @@ async fn wait_idle(c: &FondationClient, thread: &str) {
         let working = c
             .shell()
             .and_then(|s| s.active_threads.into_iter().find(|t| t.id == thread))
-            .is_some_and(|t| t.status == "working");
+            .is_some_and(|t| {
+                matches!(
+                    t.status.as_str(),
+                    "starting"
+                        | "running"
+                        | "awaiting_input"
+                        | "compacting"
+                        | "awaiting_checkpoint"
+                )
+            });
         if !working {
             return;
         }
-        assert!(Instant::now() < end, "thread still working");
+        assert!(Instant::now() < end, "thread still has an open run");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }

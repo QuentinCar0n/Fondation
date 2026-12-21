@@ -345,6 +345,18 @@ impl FondationClient {
                 self.transition(ConnectionState::AccountRootChanged, None, true);
             }
             CloseReason::ApprovalRequired => {
+                // The tunnel is gone: later calls say "not attached" instead of dialing its
+                // dead loopback port.
+                {
+                    let mut current = lock(&self.transport);
+                    if current
+                        .as_ref()
+                        .zip(transport.upgrade())
+                        .is_some_and(|(a, b)| Arc::ptr_eq(a, &b))
+                    {
+                        *current = None;
+                    }
+                }
                 self.emit(ClientEvent::NoticePosted {
                     message: "This device must be approved on the machine before it can connect."
                         .into(),
@@ -773,6 +785,21 @@ mod tests {
             client.tunnel_ended(why, &Arc::downgrade(&t));
             client.connection_state()
         };
+        // After a device approval end, the transport is gone: calls say "not attached".
+        let client = make(Arc::new(Rec::default()));
+        let t = Arc::new(HttpTransport::new("http://127.0.0.1:1", None).unwrap());
+        *lock(&client.transport) = Some(Arc::clone(&t));
+        client.tunnel_ended(CloseReason::ApprovalRequired, &Arc::downgrade(&t));
+        assert!(lock(&client.transport).is_none());
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let err = rt.block_on(client.refresh_shell()).unwrap_err();
+        assert!(
+            matches!(err, ClientError::InvalidState { ref detail } if detail == "not attached"),
+            "{err:?}"
+        );
         assert_eq!(
             ended(CloseReason::AuthRefused),
             ConnectionState::SignInRequired

@@ -55,6 +55,8 @@ case "$lang" in
       echo "uniffi-bindgen-cs is not installed (see the header of this script)" >&2
       exit 1
     }
+    # No stale files of an earlier generation.
+    rm -f "$out"/*.cs
     uniffi-bindgen-cs --library "$lib" --out-dir "$out"
     ;;
 esac

@@ -204,6 +204,69 @@ jobs:
       - name: Update crate tests
         run: cargo test --locked -p fondation-update
 
+  client-core-android:
+    name: Client core (Android targets, JVM smoke)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      # Hosted runners sometimes lose github.com for a few seconds ("Couldn't connect to server",
+      # "early EOF"): one more checkout after a pause instead of a red run.
+      - uses: actions/checkout@v5
+        id: checkout
+        continue-on-error: true
+      - name: Wait before the second checkout
+        if: steps.checkout.outcome == 'failure'
+        run: sleep 45
+      - uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+      # rust-toolchain.toml pins the compiler; the targets are added to that toolchain.
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Pinned toolchain and Android targets
+        run: rustup target add aarch64-linux-android x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: cargo ndk build (arm64-v8a, x86_64)
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: cargo ndk -t arm64-v8a -t x86_64 build -p fondation-client-core
+      - name: cargo test
+        run: cargo test --locked -p fondation-client-core
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/wrapper-validation@v4
+      - name: Generate Kotlin bindings
+        run: scripts/client-core/gen-bindings.sh kotlin android/core-bindings/src/main/kotlin
+      - name: Gradle JVM smoke test
+        working-directory: android/core-bindings
+        run: ./gradlew test --no-daemon
+
+  client-core-windows:
+    name: Client core (Windows smoke)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      # Hosted runners sometimes lose github.com for a few seconds ("Couldn't connect to server",
+      # "early EOF"): one more checkout after a pause instead of a red run.
+      - uses: actions/checkout@v5
+        id: checkout
+        continue-on-error: true
+      - name: Wait before the second checkout
+        if: steps.checkout.outcome == 'failure'
+        run: sleep 45
+      - uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+      - name: Build, generate C# bindings, dotnet test
+        shell: pwsh
+        run: scripts/client-core/windows-smoke.ps1
+
   apple:
     name: Apple apps (unsigned)
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}

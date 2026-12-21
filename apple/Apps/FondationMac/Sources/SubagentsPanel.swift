@@ -84,7 +84,7 @@ struct SubagentsPanelView: View {
 
     private var list: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 if subagents.isEmpty {
                     Text("No agents yet").font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(maxWidth: .infinity).padding(.top, 40)
@@ -133,14 +133,12 @@ struct SubagentsPanelView: View {
 
     private func row(_ t: ThreadSummary, indent: CGFloat, workflow: String?) -> some View {
         HStack(spacing: 6) {
+            // Title, then one status line with the live time (#17).
             Button { open(t) } label: {
-                HStack(spacing: 8) {
-                    statusGlyph(t)
-                    Text(t.title).font(.system(size: 13)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(statusText(t)).font(.system(size: 12)).foregroundStyle(statusColor(t))
-                }
-                .contentShape(Rectangle())
+                AgentRunRow(title: AgentRunText.cleanTitle(t.title, role: nil), state: runState(t),
+                            startedAt: t.runState.startedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) },
+                            endedAt: endedAt(t))
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open subagent \(t.title)")
@@ -154,8 +152,8 @@ struct SubagentsPanelView: View {
                 iconButton("arrow.clockwise", help: "Retry", label: "Retry \(t.title)", visible: show) { retry(t) }
             }
         }
-        .padding(.leading, indent).padding(.trailing, 8).frame(height: 30)
-        .background(RoundedRectangle(cornerRadius: 6).fill(hovered == t.id ? FStyle.fg(scheme).opacity(0.05) : .clear))
+        .padding(.leading, indent).padding(.trailing, 8).padding(.vertical, 2)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hovered == t.id ? FStyle.fg(scheme).opacity(0.05) : .clear))
         .onHover { hovered = $0 ? t.id : (hovered == t.id ? nil : hovered) }
     }
 
@@ -235,14 +233,19 @@ struct SubagentsPanelView: View {
         }
     }
 
-    private func statusColor(_ t: ThreadSummary) -> Color {
-        if isFailed(t) && !isStopped(t) { return FStyle.stop }
-        return isRunning(t) ? FStyle.working : FStyle.fgMuted(scheme)
+    private func runState(_ t: ThreadSummary) -> AgentRunState {
+        if isStopped(t) { return .stopped }
+        return AgentRunState(t)
+    }
+
+    private func endedAt(_ t: ThreadSummary) -> Date? {
+        guard let d = t.runState.durationMs, let s = t.runState.startedAtMs else { return nil }
+        return Date(timeIntervalSince1970: Double(s + Int64(d)) / 1000)
     }
 
     @ViewBuilder private func statusGlyph(_ t: ThreadSummary) -> some View {
         if isRunning(t) {
-            SpinningDots(color: FStyle.working).frame(width: 14, height: 14)
+            FondationProcessingMark(size: 15, color: FStyle.textMuted(scheme)).frame(width: 14, height: 14)
         } else if isFailed(t) && !isStopped(t) {
             Image(systemName: "exclamationmark.circle").font(.system(size: 12)).foregroundStyle(FStyle.stop).frame(width: 14)
         } else if isStopped(t) {

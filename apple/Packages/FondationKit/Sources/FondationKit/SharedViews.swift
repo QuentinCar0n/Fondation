@@ -13,6 +13,8 @@ public struct TurnItemCallbacks: Sendable {
     public var onApprovePlan: @MainActor (String, Bool, String?) -> Void
     public var onRollbackCheckpoint: @MainActor (String) -> Void
     public var onOpenChildThread: @MainActor (String) -> Void
+    /// The child thread of a subagent card, for its title and live status (nil: the card's own status).
+    public var childThread: @MainActor (String) -> ThreadSummary? = { _ in nil }
     public var onOpenDiffFile: @MainActor (String) -> Void
     public var onFetchCommandOutput: @MainActor (String) -> Void
     public var onSpeakText: @MainActor (String) -> Void
@@ -576,49 +578,9 @@ public struct TurnItemRow: View {
             .padding(.vertical, 2)
 
         case "subagent":
-            Button {
-                if let cid = item.kind.childThreadId { callbacks.onOpenChildThread(cid) }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "person.2.wave.2")
-                        .foregroundStyle(FondationPalette.workingBlue)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Subagent · \(item.kind.role ?? "Delegate")")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Text(item.kind.childThreadId ?? "")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text(item.kind.status ?? "running")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(FondationPalette.workingBlue)
-                    if item.kind.childThreadId != nil {
-                        Text("Open subagent")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(FondationPalette.workingBlue)
-                    }
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                }
-                .padding(11)
-                .background(FondationPalette.surfaceCard(scheme))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(FondationPalette.hairline(scheme), lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-            }
-            .buttonStyle(.plain)
-            // [ios-parity2] Thread-work-log : ligne d'agent, appui long pour copier.
-            .accessibilityHint(item.kind.childThreadId != nil ? "Opens this agent's thread. Long press to copy." : "Long press to copy.")
-            .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
-                let text = "Subagent · \(item.kind.role ?? "Delegate")"
-                #if os(iOS)
-                UIPasteboard.general.string = text
-                #else
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
-                #endif
-            })
+            // The agent's title and live status, issue #17 (SubagentTimelineCard.swift).
+            SubagentTimelineCard(item: item, child: item.kind.childThreadId.flatMap { callbacks.childThread($0) },
+                                 onOpen: { callbacks.onOpenChildThread($0) })
 
         case "approval_request":
             // Rangée de la timeline avec ses actions (ReadOnlyThreadTimeline `kf`).

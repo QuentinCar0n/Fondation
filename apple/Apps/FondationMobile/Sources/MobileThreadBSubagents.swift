@@ -41,6 +41,8 @@ struct MobileThreadBAgent: Identifiable, Equatable {
         if status == "failed" { return MStyle.danger }
         return MStyle.muted
     }
+    var startDate: Date? { startedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) } }
+    var endDate: Date? { completedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) } }
     func elapsed(now: Date) -> String? {
         guard let s = startedAtMs else { return nil }
         let end = live ? Int64(now.timeIntervalSince1970 * 1000) : (completedAtMs ?? 0)
@@ -208,25 +210,12 @@ struct MobileThreadBSubagentGroup: View {
                                                 userInfo: ["environmentId": env, "threadId": cid, "title": a.title])
             } else if let cid = a.childThreadId { MobileSubagents.open(cid, store: store, embedded: embedded) }
         } label: {
-            HStack(spacing: 8) {
-                Group {
-                    if let p = a.provider { MobileProviderLogo(provider: p, size: 16) }
-                    else { Image(systemName: "person.2").font(.scaled(13)).foregroundStyle(MStyle.muted) }
-                }
-                .frame(width: 24)
-                Text(a.title).font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
-                Spacer(minLength: 4)
-                if let e = a.elapsed(now: now) {
-                    Text(e).font(.scaled(12)).monospacedDigit().foregroundStyle(MStyle.muted)
-                }
-                Text(a.statusLabel).font(.scaled(12)).foregroundStyle(MStyle.muted)
-                // [w4] Machine liée qui exécute l'agent.
-                if let machine = a.linkedLabel {
-                    Text("on \(machine)").font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
-                }
-                MobileThreadBDot(color: a.tone)
+            // Title, then one status line with the live time; no spinner (#17).
+            AgentRunRow(title: a.title, state: AgentRunState(cardStatus: a.status), startedAt: a.startDate,
+                        endedAt: a.endDate, note: a.linkedLabel.map { "on \($0)" }) {
+                if let p = a.provider { MobileProviderLogo(provider: p, size: 16).opacity(0.8) }
             }
-            .frame(minHeight: 36)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -347,29 +336,20 @@ struct MobileThreadBAgentsSheet: View {
     private func row(_ a: MobileThreadBAgent, now: Date) -> some View {
         HStack(spacing: 10) {
             Button { if let cid = a.childThreadId { onOpen(cid) } } label: {
-                HStack(spacing: 10) {
-                    MobileThreadBDot(color: a.tone)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(a.title).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
+                VStack(alignment: .leading, spacing: 0) {
+                    AgentRunRow(title: a.title, state: AgentRunState(cardStatus: a.status), startedAt: a.startDate,
+                                endedAt: a.endDate, note: a.linkedLabel.map { "on \($0)" })
+                    // [w4] Branche du fil de l'agent (champ « Branch »).
+                    if let branch = childBranch(a) {
                         HStack(spacing: 4) {
-                            Text(a.statusLabel)
-                            if let e = a.elapsed(now: now) { Text("·").accessibilityHidden(true); Text(e).monospacedDigit() }
-                            // [w4] ThreadAgentsSheet runsOn.
-                            if let machine = a.linkedLabel { Text("·").accessibilityHidden(true); Text("on \(machine)").lineLimit(1) }
+                            Text("Branch").foregroundStyle(MStyle.muted)
+                            Text(branch).font(.scaled(13, design: .monospaced)).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
                         }
-                        .font(.scaled(12)).foregroundStyle(MStyle.muted)
-                        // [w4] Branche du fil de l'agent (champ « Branch »).
-                        if let branch = childBranch(a) {
-                            HStack(spacing: 4) {
-                                Text("Branch").foregroundStyle(MStyle.muted)
-                                Text(branch).font(.scaled(12, design: .monospaced)).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
-                            }
-                            .font(.scaled(12))
-                        }
+                        .font(.scaled(13))
+                        .padding(.leading, 30).padding(.bottom, 8)
                     }
-                    Spacer(minLength: 4)
                 }
-                .padding(.vertical, 12).contentShape(Rectangle())
+                .padding(.vertical, 4).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(a.childThreadId == nil)

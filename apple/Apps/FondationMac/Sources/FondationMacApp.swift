@@ -2767,7 +2767,7 @@ struct FondationMacRootView: View {
     }
 
     private func turnCallbacks(threadId: String) -> TurnItemCallbacks {
-        TurnItemCallbacks(
+        var callbacks = TurnItemCallbacks(
                 onApprove: { reqId, mode, fb in Task { await store.respondApproval(requestId: reqId, mode: mode, feedback: fb) } },
                 onAnswerQuestion: { reqId, ans in Task { await store.respondUserInput(requestId: reqId, answer: ans) } },
                 onSubmitSecret: { reqId, secret, keychain in Task { await store.respondSecret(requestId: reqId, secretValue: secret, saveToKeychain: keychain) } },
@@ -2792,6 +2792,9 @@ struct FondationMacRootView: View {
                 // App MCP : "Send this message" accepté = message du thread, provider du thread conservé.
                 onSendMessage: { text in Task { await store.sendTurn(text: text, threadId: threadId) } }
         )
+        // Subagent cards show their thread's title and live status (#17).
+        callbacks.childThread = { id in store.shell?.activeThreads.first { $0.id == id } ?? store.settledThreads.first { $0.id == id } }
+        return callbacks
     }
 
     // ── Composer ──

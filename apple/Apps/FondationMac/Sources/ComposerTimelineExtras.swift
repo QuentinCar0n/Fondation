@@ -257,7 +257,7 @@ final class ComposerExtras {
         if isPaused(store) && !editingQueued { return "Resume thread" }
         if editingQueued { return "Update queued message" }
         if compactsBeforeSend(store) { return "Compact and send" }
-        if working { return followUp == "queue" ? "Queue message" : "Steer message" }
+        if working { return followUp == "queue" ? "Queue message" : followUp == "steer" ? "Steer message" : "Send follow-up" }
         return "Submit message"
     }
 

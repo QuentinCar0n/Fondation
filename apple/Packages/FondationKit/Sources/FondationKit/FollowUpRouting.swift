@@ -76,6 +76,9 @@ public final class FollowUpLabels {
     /// Set by the store: performs the switch of one message.
     @ObservationIgnored public var switcher: ((_ threadId: String, _ clientMsgId: String) async -> Void)?
 
+    /// Threads whose decisions were read once this session.
+    @ObservationIgnored var loaded: Set<String> = []
+
     public func set(_ records: [FollowUpRecord], thread: String) { byThread[thread] = records }
 
     public func upsert(_ record: FollowUpRecord, thread: String) {
@@ -133,6 +136,12 @@ extension FondationStoreViewModel {
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let list = try? JSONDecoder().decode([FollowUpRecord].self, from: d) else { return }
         FollowUpLabels.shared.set(list, thread: threadId)
+    }
+
+    /// Reads a thread's decisions the first time it opens (sends from another device show too).
+    func loadFollowUpsOnce(_ threadId: String) {
+        guard FollowUpLabels.shared.loaded.insert(threadId).inserted else { return }
+        Task { await loadFollowUps(threadId: threadId) }
     }
 
     /// The one-tap switch: Queued becomes Steered now; Steered is also queued to run after the turn.

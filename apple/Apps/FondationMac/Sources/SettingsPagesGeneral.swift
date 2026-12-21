@@ -575,6 +575,7 @@ struct AppearanceSettingsPage: View {
 // ── Chat ──
 
 struct ChatSettingsPage: View {
+    @Bindable var store: FondationStoreViewModel
     @AppStorage(Pref.richTextComposer) private var richText = true
     @AppStorage(Pref.sendShortcut) private var sendShortcut = "enter"
     /// Même clé que le composer (ComposerTriggerPrefs.showSkillsInSlashMenu), lue par le menu /.
@@ -613,13 +614,9 @@ struct ChatSettingsPage: View {
         }
         Group {
         SSection("Follow-ups") {
-            // La touche d'inversion suit le raccourci d'envoi (⌘ + Enter envoie → ⌘ + Shift + Enter inverse).
-            SRow("Follow-up behavior", sendShortcut == "cmdEnter"
-                 ? "Queue follow-ups while the agent runs or steer the current run. Press \(SettingsCopy.cmd) + Shift + Enter to do the opposite for one message."
-                 : "Queue follow-ups while the agent runs or steer the current run. Press \(SettingsCopy.cmd) + Enter to do the opposite for one message.") {
-                SPicker(value: $followUp, options: [("steer", "Steer"), ("queue", "Queue")], width: 160, label: "Follow-up behavior")
-            }
+            FollowUpSettingsRows(store: store, followUp: $followUp, sendShortcut: sendShortcut)
         }
+        .task { await store.migrateFollowUpSettingIfNeeded(oldKey: Pref.followUpBehavior) }
         SSection("Subagents and side chats") {
             SRow("Open subagents and side chats in", "Where a click opens a subagent, a side chat, or a thread on a linked environment. ⌘-click or middle-click opens it in the main view instead.") {
                 SPicker(value: $openSubagents, options: [("panel", "Side panel"), ("main", "Main view")], width: 160, label: "Open subagents and side chats in")

@@ -825,7 +825,7 @@ struct SettingsRootView: View {
         switch p {
         case .general: GeneralSettingsPage()
         case .appearance: AppearanceSettingsPage(store: store)
-        case .chat: ChatSettingsPage()
+        case .chat: ChatSettingsPage(store: store)
         case .diffs: DiffsSettingsPage()
         case .keybindings: KeybindingsSettingsPage(store: store, scopeProject: $scopeProject)
         case .voice: VoiceSettingsPage(store: store, scopeProject: $scopeProject)

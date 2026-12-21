@@ -917,6 +917,7 @@ public final class FondationStoreViewModel {
         if select && beforeOrdinal == nil {
             if threadLoadBackoffThread != threadId { resetThreadLoadRetry(for: threadId) }
             selectedThreadId = threadId
+            loadFollowUpsOnce(threadId)
         } else if selectedThreadId != threadId {
             return
         }

@@ -2932,7 +2932,8 @@ struct FondationMacRootView: View {
                         .keyboardShortcut(.return, modifiers: .command)
                         .disabled(!sendable)
                         .help(cx.sendHelp(store: store))
-                        .accessibilityLabel(cx.sendLabel(store: store, editingQueued: queued.editing != nil, followUp: followUp))
+                        .accessibilityLabel(cx.sendLabel(store: store, editingQueued: queued.editing != nil,
+                                                          followUp: store.followUpSetting == FollowUpSettingValue.ask ? followUp : store.followUpSetting))
                         .accessibilityIdentifier("fd.composer.send")
                         ComposerKeySendRegistrar(cx: cx) { opt in cx.routeSend(store: store, canSend: !(promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty), sendShortcut: sendShortcut, forceNewThread: opt, forceCommand: true, setText: { promptText = $0 }, submit: submitPrompt) }
                     }
@@ -4278,8 +4279,11 @@ struct FondationMacRootView: View {
             }
             Task {
                 // D6: a follow-up the host did not take comes back to the composer (banner on the thread).
+                await store.migrateFollowUpSettingIfNeeded(oldKey: Pref.followUpBehavior)
                 if await queued.submitFollowUp(text: msg, attachments: atts, threadId: tid,
-                                               behavior: .resolve(pref: followUp, alternate: alt), store: store) == nil {
+                                               behavior: .resolve(pref: followUp, alternate: alt),
+                                               mode: MacFollowUpMode.requested(setting: store.followUpSetting, localPref: followUp, alternate: alt),
+                                               store: store) == nil {
                     restoreUnsent(msg, atts)
                 }
             }

@@ -1051,8 +1051,18 @@ final class QueuedMessagesStore {
         attachments: [AssetRef],
         threadId: String,
         behavior: FollowUpBehavior,
+        mode: String? = nil,
         store: FondationStoreViewModel
     ) async -> FollowUpBehavior? {
+        // #11: the daemon picks Queue or Steer (`mode`); `behavior` is the path of an older daemon.
+        if let mode {
+            let sent = await store.sendFollowUp(threadId: threadId, text: text, attachments: attachments, mode: mode)
+            if !sent.unsupported {
+                self.store = self.store ?? store
+                await refresh(threadId: threadId)
+                return sent.record.map { $0.isSteer ? .steer : .queue }
+            }
+        }
         // Le steer n'accepte pas de pièce jointe : on met en file.
         if behavior == .steer && attachments.isEmpty {
             guard await store.steerRun(threadId: threadId, text: text, declinePending: false) else {

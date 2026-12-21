@@ -50,6 +50,9 @@ param mailTestDomain string = 'fondation-test.invalid'
 @description('APNs key id (developer.apple.com > Keys, APNs). The .p8 itself goes to Key Vault as apns-key-p8 (infra/set-apns-key.sh). Empty keeps push to mobile off.')
 param apnsKeyId string = ''
 
+@description('Set true once the Firebase service account JSON is in Key Vault as fcm-service-account. Off keeps push to Android off.')
+param fcmEnabled bool = false
+
 @description('Apple team of the APNs key and of the iOS app.')
 param apnsTeamId string = 'M968YV4J8W'
 
@@ -273,6 +276,8 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
         { name: 'mail-test-key', keyVaultUrl: '${kvUri}secrets/mail-test-key', identity: identity.id }
       ], empty(apnsKeyId) ? [] : [
         { name: 'apns-key-p8', keyVaultUrl: '${kvUri}secrets/apns-key-p8', identity: identity.id }
+      ], !fcmEnabled ? [] : [
+        { name: 'fcm-service-account', keyVaultUrl: '${kvUri}secrets/fcm-service-account', identity: identity.id }
       ])
     }
     template: {
@@ -309,6 +314,8 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
             { name: 'APNS_TEAM_ID', value: apnsTeamId }
             { name: 'APNS_TOPIC', value: 'com.ultra.fondation.mobile' }
             { name: 'APNS_KEY_P8', secretRef: 'apns-key-p8' }
+          ], !fcmEnabled ? [] : [
+            { name: 'FCM_SERVICE_ACCOUNT_JSON', secretRef: 'fcm-service-account' }
           ])
           probes: [
             { type: 'Liveness', httpGet: { path: '/livez', port: 8080 }, periodSeconds: 30 }

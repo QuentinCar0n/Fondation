@@ -33,6 +33,7 @@ import (
 
 	"fondation-ultra/services/account/internal/apns"
 	"fondation-ultra/services/account/internal/certs"
+	"fondation-ultra/services/account/internal/fcm"
 	"fondation-ultra/services/account/internal/ratelimit"
 	"fondation-ultra/services/account/internal/sealed"
 )
@@ -65,6 +66,7 @@ type connectState struct {
 	linkLookup *ratelimit.Limiter // per account: codes cannot be enumerated
 	ackWait    time.Duration
 	apns       *apns.Client
+	fcm        *fcm.Client
 	pushRate   *ratelimit.Limiter // per machine
 }
 
@@ -348,7 +350,7 @@ func (s *Server) hostConnectInfo(w http.ResponseWriter, r *http.Request) {
 		"webhook_max_held": maxQueued,
 		"host_limit":       s.cfg.HostLimit(),
 		"hosts_used":       used,
-		"push_configured":  s.connect.apns != nil,
+		"push_configured":  s.pushConfigured(),
 	})
 }
 

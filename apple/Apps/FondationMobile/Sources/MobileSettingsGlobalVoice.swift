@@ -18,7 +18,10 @@ final class MSGlobalVoice {
     /// Brouillon qui reçoit la dictée en cours : id de thread ou `draft:<projet>`.
     var ownerKey: String?
     var label: String?
-    var visibleOwners: Set<String> = []
+    /// Composers on screen, counted by draft key: a screen rebuilt with the same key (the home after a
+    /// chat, a push and pop) shows its new copy before the old one leaves. A set lost the key then, and
+    /// the edge pill showed on top of the composer's own recording bar (issue #10).
+    var visibleOwners: [String: Int] = [:]
     var pending: [String: String] = [:]
     /// Texte partiel de la dictée en cours, par brouillon (affiché dans le champ, remplacé par le final).
     var live: [String: String] = [:]
@@ -100,7 +103,7 @@ final class MSGlobalVoice {
     var showsPill: Bool {
         let d = MobileDictation.shared
         guard let ownerKey, d.recording || d.preparing || d.error != nil else { return false }
-        return !visibleOwners.contains(ownerKey)
+        return (visibleOwners[ownerKey] ?? 0) == 0
     }
 
     /// Dictée activée dans Settings > Voice et reconnaissance Speech disponible.
@@ -123,11 +126,11 @@ struct MSGlobalVoiceOwner: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onAppear {
-                voice.visibleOwners.insert(key)
+                voice.visibleOwners[key, default: 0] += 1
                 apply()
             }
             .onDisappear {
-                voice.visibleOwners.remove(key)
+                voice.visibleOwners[key] = max(0, (voice.visibleOwners[key] ?? 1) - 1)
                 if let base { text = base; self.base = nil }
             }
             .onChange(of: voice.revision) { _, _ in apply() }

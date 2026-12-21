@@ -13,18 +13,21 @@ struct DictationVoiceVisualsTests {
         #expect(t.allSatisfy { $0 == 0 })
     }
 
-    @Test func centerBarCarriesNewestLevel() {
+    @Test func rightmostBarCarriesNewestLevelAndOlderOnesScrollLeft() {
         var levels = Array(repeating: Float(0), count: 32)
         levels[31] = 1
-        let t = DictationWaveMath.targets(levels: levels, bars: 7)
-        #expect(t[3] == 1)
-        #expect(t[0] == 0 && t[6] == 0)
+        var t = DictationWaveMath.targets(levels: levels, bars: 7)
+        #expect(t[6] == 1)
+        #expect(t[0..<6].allSatisfy { $0 == 0 })
+        // Two new samples later (7 bars read every other sample), the loud one has moved one bar left.
+        levels.append(contentsOf: [0, 0]); levels.removeFirst(2)
+        t = DictationWaveMath.targets(levels: levels, bars: 7)
+        #expect(t[5] == 1 && t[6] == 0)
     }
 
-    @Test func waveIsSymmetricAndBellShaped() {
-        let t = DictationWaveMath.targets(levels: Array(repeating: 1, count: 32), bars: 7)
-        for i in 0..<3 { #expect(abs(t[i] - t[6 - i]) < 0.0001) }
-        #expect(t[3] > t[2] && t[2] > t[1] && t[1] > t[0])
+    @Test func equalLevelsGiveEqualBarsWithNoEnvelope() {
+        let t = DictationWaveMath.targets(levels: Array(repeating: 0.5, count: 32), bars: 7)
+        #expect(t.allSatisfy { abs($0 - t[0]) < 0.0001 })
     }
 
     @Test func wideWaveUsesEverySample() {

@@ -3,8 +3,8 @@ import SwiftUI
 /// Visuels de la dictée du composer, partagés par le Mac et l'iOS.
 ///
 /// Repos : l'app affiche son propre glyphe `mic`. Pendant la dictée, le bouton devient une pastille :
-/// - écoute : forme d'onde vivante (barres fines arrondies) qui suit le vrai niveau du micro, lissée à
-///   chaque image d'affichage (60 ou 120 Hz), avec un halo doux à l'accent du thème ;
+/// - écoute : niveau-mètre qui défile de droite à gauche (barres fines arrondies), chaque barre au vrai
+///   niveau du micro quand il a été capté, avec un halo doux à l'accent du thème ;
 /// - préparation : barres à plat qui respirent ;
 /// - transcription : trois points qui ondulent pendant que le dernier segment se termine.
 ///
@@ -32,20 +32,18 @@ extension EnvironmentValues {
 
 /// Calcul pur de la forme d'onde (testé dans FondationKitTests).
 public enum DictationWaveMath {
-    /// Hauteurs cibles (0...1) des barres : la barre centrale porte le niveau le plus récent, les voisines
-    /// remontent l'historique de part et d'autre (onde symétrique), avec une enveloppe en cloche.
+    /// Hauteurs (0...1) des barres, en niveau-mètre qui défile (issue #10) : la barre de droite porte le
+    /// niveau le plus récent, les autres remontent l'historique vers la gauche, comme Mémos vocaux. Le
+    /// silence donne des points à plat, la voix des barres à sa hauteur ; rien ne bouge tout seul.
     public static func targets(levels: [Float], bars: Int) -> [CGFloat] {
         guard bars > 0 else { return [] }
-        let center = CGFloat(bars - 1) / 2
-        // Peu de barres : un échantillon sur deux (plus de mouvement). Onde large : chaque échantillon.
+        // Peu de barres : un échantillon sur deux (l'historique couvre plus de temps). Onde large : chacun.
         let step = bars > 12 ? 1 : 2
         return (0..<bars).map { i in
-            let d = abs(CGFloat(i) - center)
-            let idx = levels.count - 1 - Int(d.rounded()) * step
+            let idx = levels.count - 1 - (bars - 1 - i) * step
             let raw = idx >= 0 && idx < levels.count ? CGFloat(max(0, min(1, levels[idx]))) : 0
-            let env = center > 0 ? 1 - 0.45 * (d / center) * (d / center) : 1
             // Courbe perceptive : les voix douces restent visibles.
-            return min(1, pow(raw, 0.7) * env)
+            return min(1, pow(raw, 0.7))
         }
     }
 
@@ -84,8 +82,8 @@ final class DictationWaveSmoother {
         }
         let dt = CGFloat(now.timeIntervalSince(last))
         self.last = now
-        if bars.count != count { bars = Array(repeating: 0, count: count) }
-        for i in 0..<count { bars[i] = DictationWaveMath.smooth(bars[i], toward: targets[i], dt: dt) }
+        // Chaque barre est un échantillon qui défile vers la gauche : dessinée telle que captée, sans lissage.
+        bars = targets
         energy = DictationWaveMath.smooth(energy, toward: DictationWaveMath.energy(levels: levels), dt: dt, attack: 14, release: 5)
     }
 }
@@ -166,9 +164,8 @@ public struct DictationVoiceGlyph: View {
             let breathing = state == .preparing && animated ? 0.45 + 0.4 * (0.5 + 0.5 * sin(t * 3.2)) : 1
             for i in 0..<bars {
                 let v = i < values.count ? values[i] : 0
-                // Vie discrète proportionnelle au niveau : silence = points à plat, aucune boucle factice.
-                let wobble = animated && state == .listening ? 0.9 + 0.1 * CGFloat(sin(t * 9 + Double(i) * 1.3)) : 1
-                let h = state == .preparing ? minH : minH + (size.height - minH) * min(1, v * wobble)
+                // Seul le micro fait bouger les barres : silence = points à plat, aucune boucle factice (issue #10).
+                let h = state == .preparing ? minH : minH + (size.height - minH) * min(1, v)
                 let x = CGFloat(i) * (barWidth + spacing)
                 let r = CGRect(x: x, y: midY - h / 2, width: barWidth, height: h)
                 let alpha = state == .listening ? 0.7 + 0.3 * min(1, v * 1.5) : 1

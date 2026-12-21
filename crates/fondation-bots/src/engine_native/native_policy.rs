@@ -369,6 +369,15 @@ mod tests {
     use std::os::unix::fs::symlink;
     use std::path::PathBuf;
 
+    /// Makes `link` a link to the folder `target`: a symbolic link on Unix, a junction on
+    /// Windows (no privilege needed).
+    fn link_dir(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        symlink(target, link).unwrap();
+        #[cfg(windows)]
+        crate::engine_native::paths::tests::junction(link, target);
+    }
+
     const MODES: [BotMode; 3] = [BotMode::Supervised, BotMode::Auto, BotMode::FullAccess];
 
     /// A bot folder (`bot/` with `work/`), an allowed folder, an outside folder and a home.
@@ -630,11 +639,10 @@ mod tests {
         assert_eq!(write(&f, BotMode::Supervised, &raw), Decision::AskCard);
     }
 
-    #[cfg(unix)]
     #[test]
     fn symlink_out_of_allowed_folder_asks_card() {
         let f = fixture();
-        symlink(&f.outside, f.allowed.join("link")).unwrap();
+        link_dir(&f.outside, &f.allowed.join("link"));
         let p = resolve(&f.allowed, "link/x.txt", &f.home).unwrap();
         assert_eq!(write(&f, BotMode::Auto, &p), Decision::AskCard);
         // Even without `resolve`, the policy follows the link itself.
@@ -648,16 +656,25 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn symlink_in_bot_folder_pointing_out_is_not_free() {
         let f = fixture();
-        // A link to an existing file and a dangling link to a file not yet created.
-        fs::write(f.outside.join("target.txt"), "x").unwrap();
-        symlink(f.outside.join("target.txt"), f.bot_dir.join("MEMORY.md")).unwrap();
-        symlink(f.outside.join("new.txt"), f.work.join("dangling")).unwrap();
-        symlink(&f.outside, f.work.join("out")).unwrap();
-        for raw in ["MEMORY.md", "work/dangling", "work/out/x.txt"] {
+        link_dir(&f.outside, &f.work.join("out"));
+        // A link to a folder not yet created.
+        link_dir(&f.outside.join("later"), &f.work.join("dangling-dir"));
+        let raws = vec!["work/out/x.txt", "work/dangling-dir/x.txt"];
+        // A link to an existing file and a dangling link to a file not yet created (a junction
+        // only names a folder).
+        #[cfg(unix)]
+        let raws = {
+            let mut raws = raws;
+            fs::write(f.outside.join("target.txt"), "x").unwrap();
+            symlink(f.outside.join("target.txt"), f.bot_dir.join("MEMORY.md")).unwrap();
+            symlink(f.outside.join("new.txt"), f.work.join("dangling")).unwrap();
+            raws.extend(["MEMORY.md", "work/dangling"]);
+            raws
+        };
+        for raw in raws {
             let p = resolve(&f.bot_dir, raw, &f.home).unwrap();
             assert_eq!(write(&f, BotMode::Supervised, &p), Decision::AskCard);
             assert_eq!(write(&f, BotMode::Auto, &p), Decision::AskCard);
@@ -668,15 +685,14 @@ mod tests {
         assert_eq!(shell(&f, BotMode::Auto, &p), Decision::AskCard);
     }
 
-    #[cfg(unix)]
     #[test]
     fn allowed_folder_reached_through_a_link_counts() {
         let f = fixture();
         // The configured folder is a link; the path is given by its real location.
         let alias = f.home.join("alias");
-        symlink(&f.allowed, &alias).unwrap();
+        link_dir(&f.allowed, &alias);
         let b = bot(BotMode::Auto, &[&alias]);
-        let real = fs::canonicalize(&f.allowed).unwrap().join("x.txt");
+        let real = crate::engine_native::paths::tests::canon(&f.allowed).join("x.txt");
         assert_eq!(
             local(&b, &f, &NativeToolCall::WriteFile { path: &real }, false),
             Decision::Execute
@@ -804,19 +820,37 @@ mod tests {
         assert_refused_everywhere(&f, &f.bot_dir, &f.data.join("later/x"));
     }
 
-    #[cfg(unix)]
     #[test]
     fn link_to_a_secret_file_is_refused() {
         let f = fixture();
         let userdata = f.home.join(".fondation/userdata");
         fs::create_dir_all(&userdata).unwrap();
         fs::write(userdata.join("state.sqlite"), "t").unwrap();
-        symlink(userdata.join("state.sqlite"), f.work.join("notes.txt")).unwrap();
-        let p = resolve(&f.work, "notes.txt", &f.home).unwrap();
-        for path in [p, f.work.join("notes.txt")] {
+        // Folder links from `work/` to `~/.fondation` and to its `userdata`.
+        link_dir(&f.home.join(".fondation"), &f.work.join("fon"));
+        link_dir(&userdata, &f.work.join("ud"));
+        let raws = vec![
+            "fon/userdata/state.sqlite",
+            "ud/state.sqlite",
+            "fon/new.txt",
+        ];
+        #[cfg(unix)]
+        let raws = {
+            let mut raws = raws;
+            symlink(userdata.join("state.sqlite"), f.work.join("notes.txt")).unwrap();
+            raws.push("notes.txt");
+            raws
+        };
+        let mut paths = Vec::new();
+        for raw in raws {
+            paths.push(resolve(&f.work, raw, &f.home).unwrap());
+            paths.push(f.work.join(raw));
+        }
+        for path in paths {
             assert_eq!(
                 read(&f, BotMode::FullAccess, InboxOrigin::Local, &path),
-                Decision::Refuse(RefuseReason::ProtectedPath)
+                Decision::Refuse(RefuseReason::ProtectedPath),
+                "{path:?}"
             );
         }
     }
@@ -955,7 +989,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn credential_paths_need_a_card_outside_full_access() {
         let f = fixture();
@@ -1017,12 +1050,16 @@ mod tests {
             local(&b, &f, &NativeToolCall::Shell { cwd: &ssh }, false),
             Decision::AskCard
         );
-        symlink(&ssh, f.work.join("keys")).unwrap();
+        // A folder link from `work/` to `~/.ssh`.
+        link_dir(&ssh, &f.work.join("keys"));
         let p = resolve(&f.work, "keys/id_rsa", &f.home).unwrap();
-        assert_eq!(
-            read(&f, BotMode::Auto, InboxOrigin::Local, &p),
-            Decision::AskCard
-        );
+        for path in [p, f.work.join("keys/id_rsa")] {
+            assert_eq!(
+                read(&f, BotMode::Auto, InboxOrigin::Local, &path),
+                Decision::AskCard,
+                "{path:?}"
+            );
+        }
         assert_eq!(
             read(
                 &f,
@@ -1047,7 +1084,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn webhook_reads_outside_bot_and_allowed_folders_need_a_card() {
         let f = fixture();
@@ -1074,7 +1110,7 @@ mod tests {
             );
         }
         // A link out of the bot folder does not make a webhook read free.
-        symlink(&f.outside, f.work.join("out")).unwrap();
+        link_dir(&f.outside, &f.work.join("out"));
         let p = resolve(&f.work, "out/x.txt", &f.home).unwrap();
         assert_eq!(
             read(&f, BotMode::Auto, InboxOrigin::Webhook, &p),
@@ -1108,12 +1144,11 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn unresolvable_path_asks_card_in_every_mode() {
         let f = fixture();
-        symlink(f.outside.join("b"), f.outside.join("a")).unwrap();
-        symlink(f.outside.join("a"), f.outside.join("b")).unwrap();
+        link_dir(&f.outside.join("b"), &f.outside.join("a"));
+        link_dir(&f.outside.join("a"), &f.outside.join("b"));
         let looped = f.outside.join("a/x");
         for mode in MODES {
             let b = bot(mode, &[]);

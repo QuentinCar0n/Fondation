@@ -543,10 +543,19 @@ pub fn read_file(path: &Path) -> Result<String, String> {
         0,
     )
     .map_err(|e| open_error(&dir, &name, &e, "the file"))?;
-    let mut file = std::fs::File::from(fd);
+    read_opened(std::fs::File::from(fd))
+}
+
+/// Reads a file opened without following a link: a regular file of at most [`READ_FILE_MAX`]
+/// bytes of UTF-8 text. On Windows a reparse point (link or junction) is refused.
+fn read_opened(mut file: std::fs::File) -> Result<String, String> {
     let meta = file
         .metadata()
         .map_err(|e| format!("cannot read the file: {}", e.kind()))?;
+    #[cfg(windows)]
+    if win_files::is_reparse(&meta) {
+        return Err(win_files::link_refused("the file"));
+    }
     if !meta.is_file() {
         return Err("not a regular file".into());
     }
@@ -571,6 +580,46 @@ pub fn read_file(path: &Path) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| "the file is not UTF-8 text".to_string())
 }
 
+/// Checks the file `write_file` is about to replace, opened without following a link: a
+/// regular file (on Windows not a reparse point), refused when read-only unless
+/// `overwrite_read_only`. Returns its metadata and its line count.
+fn check_old_file(
+    file: std::fs::File,
+    overwrite_read_only: bool,
+) -> Result<(std::fs::Metadata, u32), String> {
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("cannot read the old file: {}", e.kind()))?;
+    #[cfg(windows)]
+    if win_files::is_reparse(&meta) {
+        return Err(win_files::link_refused("the file"));
+    }
+    if !meta.is_file() {
+        return Err("the path exists and is not a regular file".into());
+    }
+    if is_read_only(&meta) && !overwrite_read_only {
+        return Err("refused: the file is read-only".into());
+    }
+    let removed = if meta.len() > COUNT_LINES_MAX {
+        u32::MAX
+    } else {
+        count_lines_in(file)?
+    };
+    Ok((meta, removed))
+}
+
+/// Without the owner write bit.
+#[cfg(unix)]
+fn is_read_only(meta: &std::fs::Metadata) -> bool {
+    meta.permissions().mode() & 0o200 == 0
+}
+
+/// With the read-only attribute.
+#[cfg(windows)]
+fn is_read_only(meta: &std::fs::Metadata) -> bool {
+    meta.permissions().readonly()
+}
+
 /// Writes `content` to `path` (creating missing parent folders, mode 0700) through a temporary
 /// file and a rename, never following a link. An existing file without the owner write bit is
 /// refused unless `overwrite_read_only` (pass `true` in Full access only).
@@ -588,24 +637,9 @@ pub fn write_file(
         0,
     ) {
         Ok(fd) => {
-            let file = std::fs::File::from(fd);
-            let meta = file
-                .metadata()
-                .map_err(|e| format!("cannot read the old file: {}", e.kind()))?;
-            if !meta.is_file() {
-                return Err("the path exists and is not a regular file".into());
-            }
-            let mode = meta.permissions().mode();
-            if mode & 0o200 == 0 && !overwrite_read_only {
-                return Err("refused: the file is read-only".into());
-            }
-            let removed = if meta.len() > COUNT_LINES_MAX {
-                u32::MAX
-            } else {
-                count_lines_in(file)?
-            };
+            let (meta, removed) = check_old_file(std::fs::File::from(fd), overwrite_read_only)?;
             // Permission bits only: never carry setuid, setgid or sticky to the new file.
-            (false, removed, mode & 0o777)
+            (false, removed, meta.permissions().mode() & 0o777)
         }
         Err(e) if e.raw_os_error() == Some(libc::ENOENT) => (true, 0, 0o600),
         Err(e) => return Err(open_error(&dir, &name, &e, "the file")),
@@ -801,36 +835,9 @@ fn is_link_at(dir: &OwnedFd, name: &CString) -> bool {
 pub fn read_file(path: &Path) -> Result<String, String> {
     let (dir, name) = win_files::checked_parent(path, false)?;
     let target = dir.join(&name);
-    let mut file = win_files::open_no_follow(&target)
+    let file = win_files::open_no_follow(&target)
         .map_err(|e| win_files::open_error(&target, &e, "the file"))?;
-    let meta = file
-        .metadata()
-        .map_err(|e| format!("cannot read the file: {}", e.kind()))?;
-    if win_files::is_reparse(&meta) {
-        return Err(win_files::link_refused("the file"));
-    }
-    if !meta.is_file() {
-        return Err("not a regular file".into());
-    }
-    if meta.len() > READ_FILE_MAX {
-        return Err(format!(
-            "the file has {} bytes, more than the {} KiB read_file returns",
-            meta.len(),
-            READ_FILE_MAX / 1024
-        ));
-    }
-    let mut bytes = Vec::with_capacity(meta.len() as usize);
-    (&mut file)
-        .take(READ_FILE_MAX + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("cannot read the file: {}", e.kind()))?;
-    if bytes.len() as u64 > READ_FILE_MAX {
-        return Err(format!(
-            "the file is larger than {} KiB",
-            READ_FILE_MAX / 1024
-        ));
-    }
-    String::from_utf8(bytes).map_err(|_| "the file is not UTF-8 text".to_string())
+    read_opened(file)
 }
 
 /// Writes `content` to `path` byte for byte (line endings kept), creating missing parent
@@ -847,25 +854,8 @@ pub fn write_file(
     let target = dir.join(&name);
     let (created, removed, read_only) = match win_files::open_no_follow(&target) {
         Ok(file) => {
-            let meta = file
-                .metadata()
-                .map_err(|e| format!("cannot read the old file: {}", e.kind()))?;
-            if win_files::is_reparse(&meta) {
-                return Err(win_files::link_refused("the file"));
-            }
-            if !meta.is_file() {
-                return Err("the path exists and is not a regular file".into());
-            }
-            let read_only = meta.permissions().readonly();
-            if read_only && !overwrite_read_only {
-                return Err("refused: the file is read-only".into());
-            }
-            let removed = if meta.len() > COUNT_LINES_MAX {
-                u32::MAX
-            } else {
-                count_lines_in(file)?
-            };
-            (false, removed, read_only)
+            let (meta, removed) = check_old_file(file, overwrite_read_only)?;
+            (false, removed, is_read_only(&meta))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (true, 0, false),
         Err(e) => return Err(win_files::open_error(&target, &e, "the file")),

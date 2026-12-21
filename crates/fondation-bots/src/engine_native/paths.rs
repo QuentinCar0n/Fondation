@@ -50,7 +50,8 @@ pub fn is_within(path: &Path, root: &Path) -> bool {
 }
 
 /// An absolute path resolved like [`resolve`] (links and `..`), or `None` when it is relative
-/// or cannot be resolved (a link loop, a folder that cannot be read).
+/// or cannot be resolved (a link loop, a folder that cannot be read, a Windows path that does
+/// not name a drive).
 pub(crate) fn canonical(path: &Path) -> Option<PathBuf> {
     if !path.is_absolute() {
         return None;
@@ -61,10 +62,13 @@ pub(crate) fn canonical(path: &Path) -> Option<PathBuf> {
 /// Walks an absolute path one component at a time. `out` holds only real folders (no link,
 /// no `.` or `..`), so `..` is a plain pop, and a link's target is spliced in front of the
 /// components still to walk. Missing components are kept as written; each one is still
-/// checked, so a link reached after `missing/..` is followed.
+/// checked, so a link reached after `missing/..` is followed. On Windows only drive paths
+/// (`C:\`, `\\?\C:\`) are resolved: a device (`\\.\`, `\\?\GLOBALROOT`), volume
+/// (`\\?\Volume{...}`) or share (`\\server\share`, `\\?\UNC\`) path is refused, as given or as
+/// a link's target.
 fn real_path(path: &Path) -> Result<PathBuf, String> {
     let mut todo: VecDeque<Part> = VecDeque::new();
-    push_front(&mut todo, path);
+    push_front(&mut todo, path)?;
     let mut out = PathBuf::from("/");
     let mut links = 0;
     while let Some(part) = todo.pop_front() {
@@ -83,7 +87,7 @@ fn real_path(path: &Path) -> Result<PathBuf, String> {
                         }
                         let target = std::fs::read_link(&next)
                             .map_err(|e| format!("cannot read a symbolic link: {}", e.kind()))?;
-                        push_front(&mut todo, &target);
+                        push_front(&mut todo, &target)?;
                     }
                     Ok(_) => out = next,
                     Err(e) if missing(&e) => out = next,
@@ -103,25 +107,28 @@ enum Part {
     Name(OsString),
 }
 
-/// Puts the components of `path` in front of `todo`, a root first when it is absolute.
-fn push_front(todo: &mut VecDeque<Part>, path: &Path) {
+/// Puts the components of `path` in front of `todo`, a root first when it is absolute. Refuses
+/// a Windows prefix that is not a drive.
+fn push_front(todo: &mut VecDeque<Part>, path: &Path) -> Result<(), String> {
     let mut prefix = None;
-    let parts: Vec<Part> = path
-        .components()
-        .filter_map(|c| match c {
-            Component::RootDir => Some(Part::Root(prefix.take())),
-            Component::ParentDir => Some(Part::Parent),
-            Component::Normal(name) => Some(Part::Name(name.to_os_string())),
+    let mut parts: Vec<Part> = Vec::new();
+    for c in path.components() {
+        match c {
+            Component::RootDir => parts.push(Part::Root(prefix.take())),
+            Component::ParentDir => parts.push(Part::Parent),
+            Component::Normal(name) => parts.push(Part::Name(name.to_os_string())),
             Component::Prefix(p) => {
-                prefix = Some(normalized_prefix(p));
-                None
+                prefix = Some(normalized_prefix(p).ok_or(
+                    "only drive paths are supported (not a device, volume or network share path)",
+                )?);
             }
-            Component::CurDir => None,
-        })
-        .collect();
+            Component::CurDir => {}
+        }
+    }
     for part in parts.into_iter().rev() {
         todo.push_front(part);
     }
+    Ok(())
 }
 
 /// The component does not exist, or a parent is a regular file: nothing to follow.
@@ -136,7 +143,7 @@ fn root_dir(prefix: Option<OsString>, current: &Path) -> PathBuf {
         return PathBuf::from("/");
     }
     let prefix = prefix.or_else(|| match current.components().next() {
-        Some(Component::Prefix(p)) => Some(normalized_prefix(p)),
+        Some(Component::Prefix(p)) => normalized_prefix(p),
         _ => None,
     });
     let mut root = PathBuf::from(prefix.unwrap_or_default());
@@ -145,14 +152,16 @@ fn root_dir(prefix: Option<OsString>, current: &Path) -> PathBuf {
 }
 
 /// A drive as `C:` whatever its spelling (`\\?\c:` from `canonicalize`, `c:`), so that two
-/// resolved paths on one drive compare equal; other prefixes as written.
-fn normalized_prefix(p: std::path::PrefixComponent<'_>) -> OsString {
+/// resolved paths on one drive compare equal. `None` for any other prefix (device, volume,
+/// `GLOBALROOT`, share): those are not resolved, so the policy fails closed on them.
+fn normalized_prefix(p: std::path::PrefixComponent<'_>) -> Option<OsString> {
     use std::path::Prefix;
     match p.kind() {
-        Prefix::Disk(d) | Prefix::VerbatimDisk(d) => {
-            OsString::from(format!("{}:", char::from(d.to_ascii_uppercase())))
-        }
-        _ => p.as_os_str().to_os_string(),
+        Prefix::Disk(d) | Prefix::VerbatimDisk(d) => Some(OsString::from(format!(
+            "{}:",
+            char::from(d.to_ascii_uppercase())
+        ))),
+        _ => None,
     }
 }
 
@@ -297,6 +306,49 @@ pub(crate) mod tests {
         assert!(is_within(Path::new(&lower), &real));
         assert!(is_within(&real.join("f.txt"), Path::new(&verbatim)));
         assert!(!is_within(&tmp.path().join("b"), &real));
+    }
+
+    /// Makes `link` a junction to the folder `target` (`mklink /J`, which takes `\` only).
+    #[cfg(windows)]
+    pub(crate) fn junction(link: &Path, target: &Path) {
+        let back = |p: &Path| p.to_str().unwrap().replace('/', r"\");
+        let status = std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(back(link))
+            .arg(back(target))
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "mklink /J {link:?} {target:?}");
+    }
+
+    /// Windows: only drive paths resolve; device, volume, `GLOBALROOT` and share paths fail
+    /// closed, as given, as a base, or inside `is_within`.
+    #[cfg(windows)]
+    #[test]
+    fn windows_non_drive_prefixes_fail_closed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = canon(tmp.path());
+        assert!(canonical(&real).is_some());
+        assert!(canonical(Path::new(&format!(r"\\?\{}", real.display()))).is_some());
+        for raw in [
+            r"\\.\C:\Windows",
+            r"\\.\PhysicalDrive0",
+            r"\\?\GLOBALROOT\Device\HarddiskVolume1\Windows",
+            r"\\?\Volume{00000000-0000-0000-0000-000000000000}\Windows",
+            r"\\?\UNC\server\share\x.txt",
+            r"\\server\share\x.txt",
+            r"\\localhost\C$\Windows",
+        ] {
+            let p = Path::new(raw);
+            assert!(canonical(p).is_none(), "{raw}");
+            assert!(resolve(&real, raw, &real).is_err(), "{raw}");
+            assert!(!is_within(p, &real), "{raw}");
+            assert!(!is_within(&real, p), "{raw}");
+            assert!(!is_within(p, p), "{raw}");
+        }
     }
 
     #[cfg(unix)]

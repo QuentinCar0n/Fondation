@@ -166,6 +166,9 @@ async fn create_then_send<'a>(
 impl FondationClient {
     /// Sends a message to a thread. To retry after an error, pass the receipt values (or the
     /// ids you chose) in `options`: the daemon runs the message once.
+    ///
+    /// A thread whose run is still open answers `Server { code: 400 }` ("thread is busy"): wait
+    /// until it is idle, or retry later with the same receipt.
     pub async fn send_message(
         &self,
         thread_id: String,

@@ -8,8 +8,21 @@ pub enum ClientError {
     Unauthorized,
     #[error("this device was revoked")]
     Revoked,
+    /// The daemon speaks a protocol version this client does not understand (the state is
+    /// `Incompatible`). Every call that needs the daemon answers this until the client is
+    /// attached again, ideally after an update of the app or of the daemon.
     #[error("protocol version {got} is not supported")]
     ProtocolMismatch { got: u32 },
+    /// The call does not fit the state of the client: nothing attached yet, no pairing waiting
+    /// for approval, a secure store that did not keep a value, or a pinned account root that
+    /// belongs to another account. Nothing was sent; fix the state and call again.
+    #[error("invalid state: {detail}")]
+    InvalidState { detail: String },
+    /// A certificate chain or account root problem other than `RootChanged`: the machine's
+    /// certificate does not chain to the account root, or the root does not verify. Nothing is
+    /// trusted and retrying does not help.
+    #[error("trust error: {detail}")]
+    Trust { detail: String },
     /// `create_thread` made the thread but its first message was not sent. Retry with
     /// `send_message(thread_id, text, SendOptions { run_id, idempotency_key, .. })` using the
     /// values here: the daemon dedupes it if the first attempt did land.

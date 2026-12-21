@@ -7,7 +7,7 @@ use fondation_client_core::{
     ClientError, ClientEvent, ClientObserver, ConnectionState, FondationClient, LogLevel, Logger,
     PairOutcome, SecureStore,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[derive(Default)]
 struct MemStore(Mutex<HashMap<String, String>>);
@@ -196,7 +196,7 @@ async fn approval_then_resume_pairs() {
     assert!(stored.starts_with("fct_"));
     // The pending pairing (and its secret) is gone.
     let err = c.resume_pairing(request_id).await.unwrap_err();
-    assert!(matches!(err, ClientError::Network { .. }), "{err:?}");
+    assert!(matches!(err, ClientError::InvalidState { .. }), "{err:?}");
     c.refresh_shell().await.unwrap();
 }
 
@@ -322,7 +322,7 @@ async fn denied_clears_pending() {
         "{err:?}"
     );
     let err = c.resume_pairing(request_id).await.unwrap_err();
-    assert!(matches!(err, ClientError::Network { .. }), "{err:?}");
+    assert!(matches!(err, ClientError::InvalidState { .. }), "{err:?}");
     assert!(store.keys_with_prefix("client_token:").is_empty());
 }
 
@@ -348,4 +348,269 @@ async fn network_error_keeps_pending() {
             "pending was dropped: {detail}"
         );
     }
+}
+
+async fn dispatch(base: &str, token: &str, n: u32, command: Value) {
+    let resp = reqwest::Client::new()
+        .post(format!("{base}/api/dispatch"))
+        .bearer_auth(token)
+        .json(&json!({
+            "idempotency_key": format!("k_00000000-0000-4000-8000-{n:012}"),
+            "command": command
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success(), "{}", resp.status());
+}
+
+/// A daemon with project `name` (id `pid`) and, when `turn`, thread `thr` holding a reply.
+async fn daemon_with(
+    name: &str,
+    pid: &str,
+    thr: Option<&str>,
+) -> (
+    std::net::SocketAddr,
+    Arc<fondation_remote::FondationRuntime>,
+    tempfile::TempDir,
+    String,
+) {
+    let (addr, rt, dir, token) = support::spawn().await;
+    set_approval(&rt, fondation_protocol::DeviceApproval::Never);
+    let base = format!("http://{addr}");
+    let root = dir.path().join(format!("{pid}-root"));
+    std::fs::create_dir(&root).unwrap();
+    dispatch(
+        &base,
+        &token,
+        1,
+        json!({"type": "create_project", "project_id": pid, "name": name,
+               "root_path": root.to_string_lossy()}),
+    )
+    .await;
+    if let Some(thr) = thr {
+        dispatch(
+            &base,
+            &token,
+            2,
+            json!({"type": "create_thread", "thread_id": thr, "project_id": pid,
+                   "title": "T", "provider_instance_id": "replay", "model_id": null,
+                   "runtime_mode": "supervised", "interaction_mode": "default",
+                   "use_worktree": false, "base_branch": null}),
+        )
+        .await;
+        dispatch(
+            &base,
+            &token,
+            3,
+            json!({"type": "send_turn", "thread_id": thr, "run_id": "run_1",
+                   "text": "hello", "attachments": []}),
+        )
+        .await;
+    }
+    (addr, rt, dir, token)
+}
+
+fn project_names(c: &FondationClient) -> Vec<String> {
+    c.shell()
+        .map(|s| s.projects.into_iter().map(|p| p.name).collect())
+        .unwrap_or_default()
+}
+
+async fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
+    for _ in 0..200 {
+        if ok() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("timed out: {what}");
+}
+
+/// What the cache file holds: the shell keys with their project names, and the thread pages
+/// with the key they were saved under. Read after the client was dropped (its writes flushed).
+type CacheRows = (Vec<(String, Vec<String>)>, Vec<(String, String)>);
+
+fn cache_rows(dir: &std::path::Path) -> CacheRows {
+    let db = rusqlite::Connection::open(dir.join("client-cache.sqlite")).unwrap();
+    let mut shells = Vec::new();
+    let mut st = db
+        .prepare("SELECT env, json FROM shell ORDER BY env")
+        .unwrap();
+    for row in st
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .unwrap()
+    {
+        let (env, json) = row.unwrap();
+        let v: Value = serde_json::from_str(&json).unwrap();
+        let names = v["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["name"].as_str().unwrap().to_string())
+            .collect();
+        shells.push((env, names));
+    }
+    let mut pages = Vec::new();
+    let mut st = db
+        .prepare("SELECT thread_id, json FROM thread_page ORDER BY thread_id")
+        .unwrap();
+    for row in st
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .unwrap()
+    {
+        let (thread, json) = row.unwrap();
+        let v: Value = serde_json::from_str(&json).unwrap();
+        pages.push((thread, v["env"].as_str().unwrap().to_string()));
+    }
+    (shells, pages)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pairing_another_daemon_while_streaming_leaks_nothing_of_the_first() {
+    let (addr_a, _rt_a, _dir_a, token_a) = daemon_with("alpha", "p_a", Some("thr_a")).await;
+    let (addr_b, rt_b, _dir_b, token_b) = daemon_with("beta", "p_b", None).await;
+    let (base_a, base_b) = (format!("http://{addr_a}"), format!("http://{addr_b}"));
+    let env_b = rt_b.identity.environment_id.clone();
+    let uri_b = mint_link(&base_b, &token_b).await;
+
+    let data = tempfile::tempdir().unwrap();
+    let (c, store, events) = client(data.path());
+    c.attach(base_a.clone(), Some(token_a.clone()))
+        .await
+        .unwrap();
+    c.start();
+    wait_for("online", || c.connection_state() == ConnectionState::Online).await;
+    c.open_thread("thr_a".into()).await.unwrap();
+    wait_for("turn finished", || {
+        let t = c.timeline("thr_a".into());
+        t.len() >= 2 && t.iter().all(|i| !i.streaming)
+    })
+    .await;
+    assert_eq!(project_names(&c), ["alpha"]);
+
+    let seen = events.0.lock().unwrap().len();
+    let out = c.pair(uri_b).await.unwrap();
+    assert!(matches!(out, PairOutcome::Paired { .. }), "{out:?}");
+    // Nothing of A is shown, B's shell is.
+    assert!(c.timeline("thr_a".into()).is_empty());
+    assert_eq!(project_names(&c), ["beta"]);
+    assert_eq!(c.connection_state(), ConnectionState::Offline);
+
+    // A keeps working; the client no longer listens to it.
+    dispatch(
+        &base_a,
+        &token_a,
+        50,
+        json!({"type": "send_turn", "thread_id": "thr_a", "run_id": "run_2",
+               "text": "again", "attachments": []}),
+    )
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    let late: Vec<ClientEvent> = events.0.lock().unwrap()[seen..].to_vec();
+    assert!(
+        late.iter().all(|e| matches!(
+            e,
+            ClientEvent::ConnectionStateChanged {
+                state: ConnectionState::Offline
+            }
+        )),
+        "events of A after the pairing: {late:?}"
+    );
+    assert!(c.timeline("thr_a".into()).is_empty());
+
+    // The cache: A's shell and page under A's key, B's shell under B's key only.
+    drop(c);
+    let (mut shells, pages) = cache_rows(data.path());
+    shells.sort();
+    let mut expected = vec![
+        (base_a.clone(), vec!["alpha".to_string()]),
+        (env_b.clone(), vec!["beta".to_string()]),
+    ];
+    expected.sort();
+    assert_eq!(shells, expected);
+    assert_eq!(pages, vec![("thr_a".to_string(), base_a.clone())]);
+    // A restart shows B's shell (the paired environment), not A's.
+    let (c2, _, _) = client_with(data.path(), store);
+    assert_eq!(project_names(&c2), ["beta"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pairing_the_attached_daemon_under_its_environment_resets_what_is_shown() {
+    let (addr, _rt, _dir, token) = daemon_with("alpha", "p_a", Some("thr_a")).await;
+    let base = format!("http://{addr}");
+    let uri = mint_link(&base, &token).await;
+    let data = tempfile::tempdir().unwrap();
+    let (c, _store, _) = client(data.path());
+    c.attach(base.clone(), Some(token)).await.unwrap();
+    c.open_thread("thr_a".into()).await.unwrap();
+    assert!(!c.timeline("thr_a".into()).is_empty());
+    // Same daemon, but the cache key moves from the URL to the environment id.
+    c.pair(uri).await.unwrap();
+    assert!(c.timeline("thr_a".into()).is_empty());
+    assert_eq!(project_names(&c), ["alpha"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pairing_another_environment_removes_the_old_token() {
+    let (addr_a, rt_a, _dir_a, token_a) = daemon_with("alpha", "p_a", None).await;
+    let (addr_b, rt_b, _dir_b, token_b) = daemon_with("beta", "p_b", None).await;
+    let data = tempfile::tempdir().unwrap();
+    let (c, store, _) = client(data.path());
+    c.pair(mint_link(&format!("http://{addr_a}"), &token_a).await)
+        .await
+        .unwrap();
+    let env_a = rt_a.identity.environment_id.clone();
+    assert!(store.get(format!("client_token:{env_a}")).is_some());
+    c.pair(mint_link(&format!("http://{addr_b}"), &token_b).await)
+        .await
+        .unwrap();
+    let env_b = rt_b.identity.environment_id.clone();
+    let keys: Vec<String> = store
+        .keys_with_prefix("client_token:")
+        .into_iter()
+        .map(|(k, _)| k)
+        .collect();
+    assert_eq!(keys, vec![format!("client_token:{env_b}")]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn revoked_deletes_the_cache_and_forgets_the_environment() {
+    let (addr, _rt, _dir, token) = daemon_with("alpha", "p_a", Some("thr_a")).await;
+    let base = format!("http://{addr}");
+    let uri = mint_link(&base, &token).await;
+    let data = tempfile::tempdir().unwrap();
+    let (c, store, events) = client(data.path());
+    let PairOutcome::Paired { client_id } = c.pair(uri).await.unwrap() else {
+        panic!("not paired")
+    };
+    c.start();
+    wait_for("online", || c.connection_state() == ConnectionState::Online).await;
+    c.open_thread("thr_a".into()).await.unwrap();
+    wait_for("turn finished", || {
+        let t = c.timeline("thr_a".into());
+        t.len() >= 2 && t.iter().all(|i| !i.streaming)
+    })
+    .await;
+    assert_eq!(project_names(&c), ["alpha"]);
+    c.stop();
+
+    revoke(&base, &token, &client_id).await;
+    assert!(matches!(c.refresh_shell().await, Err(ClientError::Revoked)));
+    wait_revoked(&events, 1).await;
+    // Memory: nothing of the environment is shown.
+    assert!(c.shell().is_none());
+    assert!(c.timeline("thr_a".into()).is_empty());
+    // SecureStore: the token and the pointers to the environment are gone.
+    assert!(store.keys_with_prefix("client_token:").is_empty());
+    assert!(store.get("current_env".into()).is_none());
+    assert!(store.get("current_endpoint".into()).is_none());
+    // Disk: no shell, no page. The writer is asynchronous: wait until the rows are gone.
+    drop(c);
+    let (shells, pages) = cache_rows(data.path());
+    assert!(shells.is_empty(), "{shells:?}");
+    assert!(pages.is_empty(), "{pages:?}");
+    // The next start does not show the revoked environment.
+    let (c2, _, _) = client_with(data.path(), store);
+    assert!(c2.shell().is_none());
 }

@@ -51,6 +51,12 @@ enum Op {
         page: CachedPage,
     },
     DeletePage(String),
+    /// Forgets an environment: its shell and every page saved under it. `prefix`: every
+    /// environment whose key starts with `env` (all Connect machines of an account).
+    DeleteEnv {
+        env: String,
+        prefix: bool,
+    },
 }
 
 /// Writes of one key replace each other: only the last one counts.
@@ -58,6 +64,7 @@ enum Op {
 enum Key {
     Shell(String),
     Page(String),
+    Forget(String, bool),
 }
 
 impl Op {
@@ -65,8 +72,38 @@ impl Op {
         match self {
             Op::Shell { env, .. } => Key::Shell(env.clone()),
             Op::Page { thread_id, .. } | Op::DeletePage(thread_id) => Key::Page(thread_id.clone()),
+            Op::DeleteEnv { env, prefix } => Key::Forget(env.clone(), *prefix),
         }
     }
+
+    /// Whether this write puts something under an environment `forget` removes.
+    fn is_covered_by(&self, forget: &Op) -> bool {
+        let Op::DeleteEnv { env, prefix } = forget else {
+            return false;
+        };
+        let hit = |e: &str| {
+            if *prefix {
+                e.starts_with(env.as_str())
+            } else {
+                e == env
+            }
+        };
+        match self {
+            Op::Shell { env, .. } => hit(env),
+            Op::Page { page, .. } => hit(&page.env),
+            _ => false,
+        }
+    }
+}
+
+/// Adds `op` to the writes waiting. Writes of one key replace each other; a `DeleteEnv`
+/// also cancels the earlier writes under its environment (the batch runs deletes first, so
+/// later writes of the same batch still land).
+fn enqueue(batch: &mut HashMap<Key, Op>, op: Op) {
+    if matches!(op, Op::DeleteEnv { .. }) {
+        batch.retain(|_, queued| !queued.is_covered_by(&op));
+    }
+    batch.insert(op.key(), op);
 }
 
 pub(crate) struct Cache {
@@ -234,6 +271,19 @@ fn apply(conn: &Connection, op: &Op) -> rusqlite::Result<()> {
                 params![thread_id],
             )?;
         }
+        Op::DeleteEnv { env, prefix } => {
+            // `substr` and not LIKE: the key may hold `%` or `_`.
+            conn.execute(
+                "DELETE FROM shell WHERE env = ?1
+                 OR (?2 AND substr(env, 1, length(?1)) = ?1)",
+                params![env, prefix],
+            )?;
+            conn.execute(
+                "DELETE FROM thread_page WHERE json_extract(json, '$.env') = ?1
+                 OR (?2 AND substr(json_extract(json, '$.env'), 1, length(?1)) = ?1)",
+                params![env, prefix],
+            )?;
+        }
     }
     Ok(())
 }
@@ -317,6 +367,22 @@ impl Cache {
         self.send(Op::DeletePage(thread_id.to_string()));
     }
 
+    /// Removes the shell and the pages saved under `env`.
+    pub fn delete_env(&self, env: &str) {
+        self.send(Op::DeleteEnv {
+            env: env.to_string(),
+            prefix: false,
+        });
+    }
+
+    /// Removes the shell and the pages of every environment whose key starts with `prefix`.
+    pub fn delete_env_prefix(&self, prefix: &str) {
+        self.send(Op::DeleteEnv {
+            env: prefix.to_string(),
+            prefix: true,
+        });
+    }
+
     /// The shell of `env`, or the most recently saved one when `env` is `None`. Returns the
     /// environment key and the save time with it. An unreadable row is removed.
     pub fn load_shell(&self, env: Option<&str>) -> Option<(String, ShellView, i64)> {
@@ -388,14 +454,18 @@ fn write_loop(
     let mut disabled = false;
     while let Ok(first) = rx.recv() {
         let mut batch: HashMap<Key, Op> = HashMap::new();
-        batch.insert(first.key(), first);
+        enqueue(&mut batch, first);
         while let Ok(op) = rx.try_recv() {
-            batch.insert(op.key(), op);
+            enqueue(&mut batch, op);
         }
         if disabled {
             continue;
         }
-        for op in batch.into_values() {
+        // Deletes of an environment first: what remains of the batch was queued after them.
+        let (forgets, others): (Vec<Op>, Vec<Op>) = batch
+            .into_values()
+            .partition(|op| matches!(op, Op::DeleteEnv { .. }));
+        for op in forgets.into_iter().chain(others) {
             writes.fetch_add(1, SeqCst);
             let run = || std::panic::catch_unwind(AssertUnwindSafe(|| apply(&lock(&conn), &op)));
             let mut result = run();
@@ -483,6 +553,84 @@ mod tests {
             assert!(std::time::Instant::now() < deadline, "timed out waiting");
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
+    }
+
+    fn shell_count(dir: &Path) -> i64 {
+        let db = Connection::open(dir.join(FILE_NAME)).unwrap();
+        db.query_row("SELECT count(*) FROM shell", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn delete_env_removes_the_shell_and_the_pages_of_that_env_only() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let cache = Cache::open(dir.path()).unwrap();
+            cache.put_shell("env_a", shell("a"), 1);
+            cache.put_page("env_a", "t1", vec![item(1)]);
+            cache.put_shell("env_b", shell("b"), 2);
+            cache.put_page("env_b", "t2", vec![item(2)]);
+            cache.delete_env("env_a");
+        } // dropped: the writer finishes what was queued
+        assert_eq!(shell_count(dir.path()), 1);
+        assert_eq!(page_count(dir.path()), 1);
+        let cache = Cache::open(dir.path()).unwrap();
+        assert!(cache.load_shell(Some("env_a")).is_none());
+        assert!(cache.load_page("env_a", "t1").is_none());
+        assert!(cache.load_shell(Some("env_b")).is_some());
+        assert!(cache.load_page("env_b", "t2").is_some());
+    }
+
+    #[test]
+    fn delete_env_prefix_removes_every_machine_of_the_account() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let cache = Cache::open(dir.path()).unwrap();
+            cache.put_shell("connect:h1", shell("1"), 1);
+            cache.put_page("connect:h1", "t1", vec![item(1)]);
+            cache.put_shell("connect:h2", shell("2"), 2);
+            cache.put_shell("http://lan", shell("lan"), 3);
+            cache.put_page("http://lan", "t3", vec![item(3)]);
+            cache.delete_env_prefix("connect:");
+        }
+        let cache = Cache::open(dir.path()).unwrap();
+        assert!(cache.load_shell(Some("connect:h1")).is_none());
+        assert!(cache.load_shell(Some("connect:h2")).is_none());
+        assert!(cache.load_page("connect:h1", "t1").is_none());
+        assert!(cache.load_shell(Some("http://lan")).is_some());
+        assert!(cache.load_page("http://lan", "t3").is_some());
+    }
+
+    #[test]
+    fn a_delete_cancels_earlier_queued_writes_but_not_later_ones() {
+        let put_shell = |env: &str, at: i64| Op::Shell {
+            env: env.into(),
+            shell: shell(env),
+            saved_at_ms: at,
+        };
+        let put_page = |env: &str, thread: &str| Op::Page {
+            thread_id: thread.into(),
+            page: CachedPage {
+                env: env.into(),
+                items: vec![item(1)],
+            },
+        };
+        let mut batch = HashMap::new();
+        enqueue(&mut batch, put_shell("a", 1));
+        enqueue(&mut batch, put_page("a", "t1"));
+        enqueue(&mut batch, put_shell("b", 2));
+        enqueue(
+            &mut batch,
+            Op::DeleteEnv {
+                env: "a".into(),
+                prefix: false,
+            },
+        );
+        enqueue(&mut batch, put_shell("a", 3)); // after the delete: it stays
+        assert!(!batch.contains_key(&Key::Page("t1".into())));
+        assert!(batch.contains_key(&Key::Shell("b".into())));
+        assert!(batch.contains_key(&Key::Shell("a".into())));
+        assert!(batch.contains_key(&Key::Forget("a".into(), false)));
     }
 
     const HEADER: &[u8] = b"SQLite format 3\0";

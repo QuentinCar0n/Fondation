@@ -56,8 +56,8 @@ impl FondationClient {
         *slot = Some(rt.spawn(run_loop(weak, epoch)));
     }
 
-    /// Stops the event stream. The state goes back to `Offline` (unless `Revoked` or
-    /// `Incompatible`), and nothing from the old loop can change it afterwards.
+    /// Stops the event stream. The state goes back to `Offline` (unless it is final: `Revoked`,
+    /// `Incompatible`, `SignInRequired`, `AccountRootChanged`), and nothing from the old loop can change it afterwards.
     pub fn stop(&self) {
         self.halt_stream();
     }
@@ -151,10 +151,7 @@ where
 }
 
 fn is_final(client: &FondationClient) -> bool {
-    matches!(
-        *lock(&client.state),
-        ConnectionState::Revoked | ConnectionState::Incompatible
-    )
+    lock(&client.state).is_final()
 }
 
 /// What a frame asks the client to do.
@@ -377,6 +374,7 @@ where
                         match classify(&frame) {
                             Effect::Incompatible(v) => {
                                 tracing::warn!(got = v, "unsupported protocol version");
+                                client.protocol_got.store(v as u32, SeqCst);
                                 client.transition(
                                     ConnectionState::Incompatible,
                                     Some(epoch),

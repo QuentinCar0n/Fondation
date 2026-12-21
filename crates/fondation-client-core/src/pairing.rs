@@ -5,7 +5,7 @@ use std::sync::Arc;
 use fondation_auth::PairingPayload;
 use serde_json::{Value, json};
 
-use crate::client::{ConnectionState, FondationClient, lock};
+use crate::client::{FondationClient, lock};
 use crate::error::ClientError;
 use crate::transport::{Credential, HttpTransport};
 
@@ -57,7 +57,11 @@ impl FondationClient {
     pub async fn resume_pairing(&self, request_id: String) -> Result<PairOutcome, ClientError> {
         let payload = match lock(&self.pending_pairing).as_ref() {
             Some(p) if p.request_id == request_id => p.payload.clone(),
-            _ => return Err(net("no pending pairing for this request")),
+            _ => {
+                return Err(ClientError::InvalidState {
+                    detail: "no pending pairing for this request".into(),
+                });
+            }
         };
         self.exchange(payload, Some(request_id)).await
     }
@@ -96,6 +100,12 @@ impl FondationClient {
             };
             let client_id = client_id.to_string();
             let store = &self.platform.secure_store;
+            // Pairing another environment: the old one's token is of no use any more.
+            if let Some(old) = store.get(CURRENT_ENV_KEY.into())
+                && old != payload.environment_id
+            {
+                store.remove(token_key(&old));
+            }
             store.set(token_key(&payload.environment_id), token.to_string());
             store.set(CURRENT_ENDPOINT_KEY.into(), payload.endpoint.clone());
             store.set(CURRENT_ENV_KEY.into(), payload.environment_id.clone());
@@ -103,9 +113,18 @@ impl FondationClient {
                 &payload.endpoint,
                 Some(Credential::ClientToken(token.to_string())),
             )?;
-            *lock(&self.transport) = Some(Arc::new(t));
             *lock(&self.pending_pairing) = None;
-            self.transition(ConnectionState::Offline, None, true);
+            // Installed like any attach: the old stream stops, the cache identity moves to
+            // the environment, and nothing of the previous daemon stays shown. A shell that
+            // cannot be loaded now does not undo the pairing: `start()` retries.
+            let key = payload.environment_id.clone();
+            let wanted = vec![
+                key.clone(),
+                payload.endpoint.trim_end_matches('/').to_string(),
+            ];
+            if let Err(e) = self.attach_transport(Arc::new(t), key, wanted, None).await {
+                tracing::warn!("paired, shell not loaded yet: {e}");
+            }
             tracing::info!("paired");
             return Ok(PairOutcome::Paired { client_id });
         }

@@ -43,6 +43,8 @@ impl HttpTransport {
     pub fn new(base_url: &str, credential: Option<Credential>) -> Result<Self, ClientError> {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(8))
+            // A redirect could carry the bearer token to another host.
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(net)?;
         let base = base_url.trim_end_matches('/').to_string();

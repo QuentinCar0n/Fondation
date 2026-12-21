@@ -274,7 +274,7 @@ async fn a_host_key_the_root_did_not_certify_is_refused() {
         .attach_via_connect(r.fake.host_id())
         .await
         .unwrap_err();
-    assert!(matches!(err, ClientError::Network { .. }), "{err:?}");
+    assert!(matches!(err, ClientError::Trust { .. }), "{err:?}");
     assert_eq!(
         r.fake.links(),
         0,
@@ -348,7 +348,7 @@ async fn a_store_that_drops_writes_stops_the_sign_in_before_any_request() {
         .await
         .unwrap_err();
     assert!(
-        matches!(err, ClientError::Network { ref detail } if detail.contains("secure store")),
+        matches!(err, ClientError::InvalidState { ref detail } if detail.contains("secure store")),
         "{err:?}"
     );
     assert_eq!(r.fake.verify_calls(), 0, "no sign-in request went out");
@@ -465,7 +465,7 @@ async fn sign_in_name_and_push_arguments() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_tunnel_the_relay_keeps_refusing_ends_as_revoked() {
+async fn a_tunnel_the_relay_keeps_refusing_ends_as_sign_in_required() {
     let r = rig().await;
     sign_in(&r).await;
     r.client.attach_via_connect(r.fake.host_id()).await.unwrap();
@@ -477,8 +477,8 @@ async fn a_tunnel_the_relay_keeps_refusing_ends_as_revoked() {
     r.fake.refuse_logins(true);
     r.fake.kill_links();
     // Five refused logins with the reconnect backoff (0.3, 1, 2, 4, 8 s).
-    until("revoked", 40, || {
-        r.client.connection_state() == ConnectionState::Revoked
+    until("sign-in required", 40, || {
+        r.client.connection_state() == ConnectionState::SignInRequired
     })
     .await;
     assert!(r.fake.login_attempts() >= 5);
@@ -487,7 +487,7 @@ async fn a_tunnel_the_relay_keeps_refusing_ends_as_revoked() {
         events.iter().any(|e| matches!(
             e,
             ClientEvent::ConnectionStateChanged {
-                state: ConnectionState::Revoked
+                state: ConnectionState::SignInRequired
             }
         )),
         "{events:?}"
@@ -699,15 +699,18 @@ async fn a_root_change_found_by_the_tunnels_token_refresh_is_terminal() {
     r.store.set("account_session".into(), session.to_string());
     r.fake.switch_root();
     r.fake.kill_links();
-    until("revoked", 15, || {
-        r.client.connection_state() == ConnectionState::Revoked
+    until("account root changed", 15, || {
+        r.client.connection_state() == ConnectionState::AccountRootChanged
     })
     .await;
     // No retry loop: the relay is not dialed again.
     let attempts = r.fake.login_attempts();
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert_eq!(r.fake.login_attempts(), attempts);
-    assert_eq!(r.client.connection_state(), ConnectionState::Revoked);
+    assert_eq!(
+        r.client.connection_state(),
+        ConnectionState::AccountRootChanged
+    );
     // The error to act on, as the app sees it.
     let e = r
         .client
@@ -771,7 +774,7 @@ async fn an_unreadable_device_key_is_replaced_only_before_an_account_session_exi
         .await
         .unwrap_err();
     assert!(
-        matches!(e, ClientError::Network { ref detail } if detail.contains("sign out")),
+        matches!(e, ClientError::InvalidState { ref detail } if detail.contains("sign out")),
         "{e:?}"
     );
     assert_eq!(r.store.get("device_key".into()).unwrap(), "damaged");
@@ -807,4 +810,104 @@ async fn a_changed_root_seen_by_a_refresh_sticks_until_sign_out() {
     // Signing out clears it, the pin included.
     r.client.account_sign_out().await.unwrap();
     assert!(r.store.get("device_cert".into()).is_none());
+}
+
+fn new_client_on(dir: &std::path::Path, store: Arc<MemStore>) -> Arc<FondationClient> {
+    FondationClient::new(
+        dir.to_string_lossy().into_owned(),
+        store,
+        Arc::new(Events::default()),
+        Arc::new(NoLog),
+    )
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sign_out_deletes_the_cached_shells_of_the_accounts_machines() {
+    let r = rig().await;
+    sign_in(&r).await;
+    r.client.account_machines().await.unwrap();
+    r.client.attach_via_connect(r.fake.host_id()).await.unwrap();
+    assert!(r.client.shell().is_some());
+    let dir = r._dirs[1].path().to_path_buf();
+    let store = r.store.clone();
+    let fake_host = r.fake.host_id();
+    let client = r.client.clone();
+    drop(r.client);
+    drop(r.events);
+    // Without a sign-out, the next start shows the machine's cached shell.
+    let first = new_client_on(&dir, store.clone());
+    assert!(first.shell().is_some(), "cached shell of the machine");
+    // Signing out closes the tunnel, empties what is shown and deletes the rows.
+    client.account_sign_out().await.unwrap();
+    assert!(client.shell().is_none());
+    assert!(client.timeline("thr_1".into()).is_empty());
+    drop(first);
+    drop(client);
+    let second = new_client_on(&dir, store);
+    assert!(second.shell().is_none(), "the account's cache is gone");
+    let _ = fake_host;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_out_during_attach_drops_the_tunnel_it_would_install() {
+    let r = rig().await;
+    sign_in(&r).await;
+    r.client.account_machines().await.unwrap();
+    // The device list answers late: the attach is inside `prepare_attach` meanwhile.
+    r.fake.delay_devices(1500);
+    let client = r.client.clone();
+    let host = r.fake.host_id();
+    let attach = tokio::spawn(async move { client.attach_via_connect(host).await });
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    r.client.account_sign_out().await.unwrap();
+    // The sign-out removes the session before the tunnel can log in (`Unauthorized`), or the
+    // tunnel is up and the install is refused (`InvalidState`): either way the attach fails.
+    let err = attach.await.unwrap().unwrap_err();
+    assert!(
+        matches!(
+            err,
+            ClientError::Unauthorized | ClientError::InvalidState { .. }
+        ),
+        "{err:?}"
+    );
+    // Nothing was installed: no transport, no tunnel left running.
+    let e = r.client.refresh_shell().await.unwrap_err();
+    assert!(matches!(e, ClientError::InvalidState { .. }), "{e:?}");
+    assert!(r.client.shell().is_none());
+    until("no tunnel", 5, || r.fake.live_links() == 0).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_that_wants_approval_on_redial_stops_the_tunnel_with_one_notice() {
+    let r = rig().await;
+    sign_in(&r).await;
+    r.client.account_machines().await.unwrap();
+    r.client.attach_via_connect(r.fake.host_id()).await.unwrap();
+    r.client.start();
+    until("online", 10, || {
+        r.client.connection_state() == ConnectionState::Online
+    })
+    .await;
+    r.fake.require_approval(true);
+    r.fake.kill_links();
+    let notices = || {
+        r.events
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| matches!(e, ClientEvent::NoticePosted { message } if message.contains("approved")))
+            .count()
+    };
+    until("notice", 10, || notices() == 1).await;
+    until("stream stopped", 5, || {
+        r.client.connection_state() == ConnectionState::Offline
+    })
+    .await;
+    // No redial loop: the machine is not dialed again, and the notice is not repeated.
+    let attempts = r.fake.login_attempts();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(r.fake.login_attempts(), attempts);
+    assert_eq!(notices(), 1);
 }

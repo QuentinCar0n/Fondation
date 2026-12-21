@@ -197,6 +197,15 @@ async fn bad_protocol_stops() {
         events.count(&state(ConnectionState::Incompatible)) == 1
     })
     .await;
+    // Every call that needs the daemon says why while the state is `Incompatible`.
+    let err = c.refresh_shell().await.unwrap_err();
+    assert!(
+        matches!(
+            err,
+            fondation_client_core::ClientError::ProtocolMismatch { got: 3 }
+        ),
+        "{err:?}"
+    );
 }
 
 struct SlowObserver {

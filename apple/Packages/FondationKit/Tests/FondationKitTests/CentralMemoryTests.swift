@@ -1,0 +1,108 @@
+import XCTest
+import SwiftUI
+@testable import FondationKit
+
+/// Réponses de /api/memories (crates/fondation-remote/src/memory_backup/central/api.rs) décodées
+/// telles que le démon les envoie.
+@MainActor
+final class CentralMemoryTests: XCTestCase {
+    static let list = """
+    {"memories":[
+      {"id":"m1","scope":"user","kind":"semantic","text":"Prefers French answers","subject":"language","source":"user",
+       "status":"active","validFrom":1765706400000,"validTo":null,"supersededBy":null,"pinned":true,"confidence":1.0,
+       "sensitivity":"normal","createdAt":1765706400000,"updatedAt":1765706400000,"lastUsedAt":null,"useCount":3},
+      {"id":"m2","scope":"project:p1","kind":"procedural","text":"Run cargo test before commit","subject":"tests","source":"extraction",
+       "status":"active","validFrom":1765706500000,"validTo":null,"supersededBy":null,"pinned":false,"confidence":0.8,
+       "sensitivity":"normal","createdAt":1765706500000,"updatedAt":1765706500000,"lastUsedAt":null,"useCount":0},
+      {"id":"m3","scope":"agent:b1","kind":"semantic","text":"Bot speaks briefly","subject":"","source":"mcp",
+       "status":"active","validFrom":1,"validTo":null,"supersededBy":null,"pinned":false,"confidence":0.8,
+       "sensitivity":"normal","createdAt":1,"updatedAt":1,"lastUsedAt":null,"useCount":0}],
+     "counts":{"active":3,"pending":2},
+     "projects":{"p1":"Fondation"},
+     "model":{"phase":{"state":"downloading","done":50,"total":200},"totalBytes":118346824},
+     "config":{"inject":true,"budgetTokens":1500,"extract":false}}
+    """
+
+    func testDecodesList() throws {
+        let obj = try JSONDecoder().decode([String: AnyCodableValue].self, from: Data(Self.list.utf8))
+        let m = CentralMemoryModel()
+        m.apply(obj)
+        XCTAssertEqual(m.memories.count, 3)
+        XCTAssertEqual(m.activeCount, 3)
+        XCTAssertEqual(m.pendingCount, 2)
+        XCTAssertEqual(m.config, CentralMemoryConfig(inject: true, budgetTokens: 1500, extract: false))
+        XCTAssertEqual(m.phase, .downloading(done: 50, total: 200))
+        XCTAssertEqual(m.phase.progress, 0.25)
+        XCTAssertFalse(m.phase.canDownload)
+        XCTAssertEqual(m.modelBytes, 118_346_824)
+        XCTAssertTrue(m.memories[0].pinned)
+        XCTAssertFalse(m.memories[0].isHistory)
+    }
+
+    func testGroupsUserFirstThenProjects() throws {
+        let obj = try JSONDecoder().decode([String: AnyCodableValue].self, from: Data(Self.list.utf8))
+        let m = CentralMemoryModel()
+        m.apply(obj)
+        XCTAssertEqual(m.grouped.map(\.scope), ["user", "project:p1", "agent:b1"])
+        XCTAssertEqual(m.scopeLabel("user"), "You")
+        XCTAssertEqual(m.scopeLabel("project:p1"), "Project · Fondation")
+        XCTAssertEqual(m.scopeLabel("project:zz"), "Project")
+        XCTAssertEqual(m.scopeLabel("thread:t1"), "One chat")
+        XCTAssertEqual(CentralMemoryModel.sourceLabel("extraction"), "Learned from a chat")
+        XCTAssertEqual(CentralMemoryModel.sourceLabel("mcp"), "Saved by an agent")
+    }
+
+    func testModelPhases() {
+        XCTAssertEqual(CentralMemoryModelPhase(.object(["state": .string("ready")])), .ready)
+        XCTAssertEqual(CentralMemoryModelPhase(nil), .missing)
+        let failed = CentralMemoryModelPhase(.object(["state": .string("failed"), "error": .string("offline")]))
+        XCTAssertEqual(failed, .failed("offline"))
+        XCTAssertTrue(failed.canDownload)
+        XCTAssertTrue(CentralMemoryModelPhase.missing.line(totalBytes: 118_346_824).contains("118 MB"))
+    }
+
+    func testImportReport() {
+        let r = CentralMemoryModel.report([
+            "byOrigin": .object(["claude-memory": .number(4), "agents-md": .number(2)]),
+            "added": .number(0), "already": .number(7), "refused": .number(1),
+        ])
+        XCTAssertEqual(r.total, 6)
+        XCTAssertEqual(r.already, 7)
+        XCTAssertEqual(CentralMemoryImportPreview.origin("claude-memory"), "Claude Code memory")
+    }
+
+    /// Captures de la section Memories (liste et Pending), largeur Mac et iPhone, clair et sombre.
+    /// Ne s'exécute que si FONDATION_RENDER_DIR est posé (preuves).
+    func testRenderSection() throws {
+        guard let dir = ProcessInfo.processInfo.environment["FONDATION_RENDER_DIR"] else { return }
+        let obj = try JSONDecoder().decode([String: AnyCodableValue].self, from: Data(Self.list.utf8))
+        let list = CentralMemoryModel()
+        list.apply(obj)
+        list.loaded = true
+        let pending = CentralMemoryModel()
+        pending.apply(obj)
+        pending.loaded = true
+        pending.tab = .pending
+        pending.pending = [CentralMemory(id: "p1", scope: "project:p1", text: "The daemon listens on port 50338", source: "extraction", status: "pending")]
+        pending.importPreview = CentralMemoryImportPreview(byOrigin: ["claude-memory": 4, "agents-md": 2], added: 0, already: 7, refused: 0)
+        let base = URL(string: "http://127.0.0.1:9")!
+        for dark in [true, false] {
+            let scheme: ColorScheme = dark ? .dark : .light
+            for (name, model, width, compact) in [("mac-list", list, 720.0, false), ("mac-pending", pending, 720.0, false),
+                                                  ("ios-list", list, 393.0, true), ("ios-pending", pending, 393.0, true)] {
+                let view = CentralMemorySection(model: model, baseURL: base, projects: [], compact: compact)
+                    .padding(compact ? 16 : 28)
+                    .frame(width: width)
+                    .background(FStyle.canvas(scheme))
+                    .environment(\.colorScheme, scheme)
+                let r = ImageRenderer(content: view)
+                r.scale = 2
+                guard let img = r.cgImage else { continue }
+                let url = URL(fileURLWithPath: dir).appendingPathComponent("central-memory-\(name)-\(dark ? "dark" : "light").png")
+                let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil)!
+                CGImageDestinationAddImage(dest, img, nil)
+                CGImageDestinationFinalize(dest)
+            }
+        }
+    }
+}

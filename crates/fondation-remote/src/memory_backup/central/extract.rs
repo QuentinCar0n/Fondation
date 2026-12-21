@@ -55,7 +55,7 @@ fn running(s: &RunState) -> bool {
 
 /// Watches turn ends and runs a pass per thread, debounced.
 pub fn spawn_loop(rt: &Arc<FondationRuntime>) {
-    if cfg!(test) || tokio::runtime::Handle::try_current().is_err() {
+    if cfg!(test) || super::background_off() || tokio::runtime::Handle::try_current().is_err() {
         return;
     }
     let mut rx = rt.events_tx.subscribe();

@@ -56,6 +56,9 @@ mod mcp_tools_prs;
 mod mcp_tools_threads;
 pub(crate) mod media;
 pub(crate) mod memory_backup;
+pub use memory_backup::central::{
+    disable_background_work as disable_memory_background_work, model_dir as memory_model_dir,
+};
 pub(crate) mod merge_conflicts;
 pub(crate) mod mobile_pr;
 pub(crate) mod mobile_push;

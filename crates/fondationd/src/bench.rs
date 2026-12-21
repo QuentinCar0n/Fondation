@@ -41,6 +41,10 @@ pub(crate) async fn run(
             return 2;
         }
     };
+    // Central memory stays in the foreground: no embedding model download (135 MB, a one-time
+    // network fetch) and no extraction pass per turn with the titles model CLI. Both ran late
+    // into the quiet window and were counted as idle CPU.
+    fondation_remote::disable_memory_background_work();
     let tmp = tempfile::tempdir().expect("tempdir");
     let b0 = Instant::now();
     let rt = crate::init_runtime(tmp.path(), 0);
@@ -186,6 +190,11 @@ pub(crate) async fn run(
                 over += 1;
             }
         }
+    }
+    // The workload stays offline: a model folder means something started a download.
+    if fondation_remote::memory_model_dir(tmp.path()).exists() {
+        eprintln!("fondationd bench: the memory embedding model was downloaded during the run");
+        over += 1;
     }
     if over > 0 {
         eprintln!(

@@ -75,6 +75,26 @@ fn now_ms() -> i64 {
     crate::now_ms()
 }
 
+/// Set by `fondationd bench`. On its throwaway data directory the first turn would download
+/// the 135 MB model, and every turn end would start an extraction pass with the titles model
+/// CLI: both landed in the idle measure.
+static BACKGROUND_OFF: AtomicBool = AtomicBool::new(false);
+
+/// No background work in this process: no model download (recall stays keyword only) and no
+/// extraction pass at turn end.
+pub fn disable_background_work() {
+    BACKGROUND_OFF.store(true, Ordering::SeqCst);
+}
+
+fn background_off() -> bool {
+    BACKGROUND_OFF.load(Ordering::SeqCst)
+}
+
+/// Where the embedding model's files of a data directory live.
+pub fn model_dir(data_dir: &std::path::Path) -> PathBuf {
+    data_dir.join("models").join(embed::MODEL_DIR_NAME)
+}
+
 fn services() -> &'static Mutex<HashMap<PathBuf, Arc<Central>>> {
     static M: OnceLock<Mutex<HashMap<PathBuf, Arc<Central>>>> = OnceLock::new();
     M.get_or_init(|| Mutex::new(HashMap::new()))
@@ -236,7 +256,7 @@ impl Central {
     /// The embedding model: starts the download (once) when it is missing or failed.
     pub fn ensure_model(&self) {
         // Unit tests never download 135 MB.
-        if cfg!(test) {
+        if cfg!(test) || background_off() {
             return;
         }
         if !matches!(

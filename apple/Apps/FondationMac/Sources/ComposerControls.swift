@@ -2009,7 +2009,7 @@ final class DictationController {
         let env = baseURL.map(EnvironmentSpeechClient.init(baseURL:))
         session.start(settings: MacDictation.settings(projectId: projectId), backends: DictationBackends(environment: env, isMac: true)) { [weak self] text, final in
             guard let self else { return }
-            if !text.isEmpty || final { self.onText?(text) }
+            if !text.isEmpty || final { DictationAutoScroll.follow { self.onText?(text) } } // #20
             if final { self.removeEscape() }
         }
         watcher?.cancel()

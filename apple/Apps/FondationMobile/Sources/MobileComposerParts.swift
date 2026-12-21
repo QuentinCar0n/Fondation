@@ -89,6 +89,7 @@ struct MobileComposerPromptField: View {
             .onAppear { MobileComposerAutocomplete.install() } // suggestions et prédictions du clavier
             .accessibilityHint(hint)
             .onChange(of: text) { old, new in onTextChange(old, new) }
+            .dictationAutoScroll(text: text, active: MobileDictation.shared.recording || MobileDictation.shared.preparing) // #20
             // Settings > General > Send with: Return sends, Shift-Return (or Option-Return) inserts a line break.
             // Command-Return stays with the send button's shortcut.
             .onKeyPress(.return, phases: .down) { press in

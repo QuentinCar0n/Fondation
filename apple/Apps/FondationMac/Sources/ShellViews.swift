@@ -185,6 +185,8 @@ struct ThreadBannerStack: View {
                 lifecycleBanner(t)
                 delegatedBanner(t)
                 MacMissingWorkspaceCard(store: store, thread: t).noticeStackPriority(1) // ThreadGoalMergeWorkspace.swift
+                // #12: sub-agents' questions and approvals, answered here (CoordinatorChildRequests.swift).
+                MacChildRequestsInline(store: store, threadId: t.id).noticeStackPriority(1)
                 activityBanners(t)
                 MacThreadGoalBanner(store: store, thread: t) // ThreadGoalMergeWorkspace.swift
                 usageLimitBanner(t).noticeStackPriority(2)
@@ -337,7 +339,9 @@ struct ThreadBannerStack: View {
         // (rangée de la timeline et tiroir du composer) ; seulement pour les fils enfants, ci-dessous.
         // "Subagent waiting" (ou "Side chat waiting" si tous sont des side chats), titres listés,
         // action "Open approval" / "Open question" sur le premier.
-        let waiting = children.filter { $0.pendingApprovals > 0 || $0.runState.isAwaitingInput }
+        // A request answered inline above the composer (#12) needs no banner: the banner is the fallback.
+        let waiting = children.filter { ($0.pendingApprovals > 0 || $0.runState.isAwaitingInput)
+            && !ChildRequestsInline.shared.isShown($0.id, in: t.id) }
         if !t.runState.isAwaitingInput, let child = waiting.first {
             ShellBanner(tone: .neutral, icon: child.pendingApprovals > 0 ? "shield.lefthalf.filled" : "questionmark.bubble",
                         title: waiting.allSatisfy { $0.isSideChat == true } ? "Side chat waiting" : "Subagent waiting",

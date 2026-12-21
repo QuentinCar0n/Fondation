@@ -6,13 +6,7 @@
 import SwiftUI
 import FondationWidgetCore
 
-struct MobileThreadAChildApproval: Decodable, Identifiable, Equatable {
-    let threadId: String
-    let title: String
-    let item: TurnItem
-    var id: String { "\(threadId)|\(item.kind.requestId ?? item.id)" }
-    enum CodingKeys: String, CodingKey { case threadId = "thread_id", title, item }
-}
+typealias MobileThreadAChildApproval = ChildRequestEntry
 
 public struct MobileThreadAChildApprovals: View {
     let store: FondationStoreViewModel
@@ -57,19 +51,9 @@ public struct MobileThreadAChildApprovals: View {
     }
 
     private func refresh() async {
-        // #12: approvals and simple questions of the sub-agents; an older daemon has approvals only.
-        var list = await fetch("child-requests")
-        if list == nil { list = await fetch("child-approvals") }
-        guard let list else { return }
-        let shown = list.filter { ChildQuestionRow.answersInline($0.item) || $0.item.kind.type == "approval_request" }
+        // #12: approvals and simple questions of the sub-agents (CoordinatorChildRequests.swift).
+        guard let shown = await ChildRequestsAPI.inline(store, threadId: threadId) else { return }
         if shown != approvals { approvals = shown }
-    }
-
-    private func fetch(_ path: String) async -> [MobileThreadAChildApproval]? {
-        let url = store.baseURL.appendingPathComponent("api/threads/\(threadId)/\(path)")
-        guard let (data, resp) = try? await DaemonClient.shared.data(from: url),
-              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return try? JSONDecoder().decode([MobileThreadAChildApproval].self, from: data)
     }
 }
 
@@ -112,19 +96,8 @@ private struct MobileThreadAChildApprovalRow: View {
         responding = true
         error = nil
         Task {
-            var req = URLRequest(url: store.baseURL.appendingPathComponent("api/threads/\(entry.threadId)/child-approvals/\(rid)"))
-            req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = try? JSONSerialization.data(withJSONObject: ["decision": decision])
-            let result = try? await DaemonClient.shared.data(for: req)
-            let code = (result?.1 as? HTTPURLResponse)?.statusCode ?? 0
-            if (200..<300).contains(code) {
-                await onDone()
-            } else {
-                let text = result.flatMap { String(data: $0.0, encoding: .utf8) }?
-                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                error = text.isEmpty ? "Failed to submit approval decision." : text
-            }
+            error = await ChildRequestsAPI.approve(store, entry: entry, requestId: rid, decision: decision)
+            if error == nil { await onDone() }
             responding = false
         }
     }

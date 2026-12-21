@@ -1,8 +1,8 @@
 // Coordinator chats, issue #12: a sub-agent's question shows above the parent chat's composer,
 // next to its approvals ("Fix login tests asks"), and is answered in place: an option, or a typed
 // answer sent with the round send button. A form of several questions, a secret or a feedback
-// request still opens the agent's own chat (the "needs input" pill).
-#if os(iOS)
+// request still opens the agent's own chat (the "needs input" pill). The same row on the Mac and on
+// iPhone and iPad.
 import SwiftUI
 
 struct ChildQuestionRow: View {
@@ -28,10 +28,10 @@ struct ChildQuestionRow: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("\(AgentRunText.cleanTitle(title, role: nil)) asks")
                 .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(MThread.fg(scheme))
+                .foregroundStyle(FStyle.fg(scheme))
             Text(item.kind.prompt ?? "")
                 .font(.system(size: 15))
-                .foregroundStyle(MThread.fg(scheme))
+                .foregroundStyle(FStyle.fg(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             if !options.isEmpty, item.kind.multiSelect != true {
                 VStack(spacing: 6) {
@@ -91,11 +91,10 @@ struct ChildQuestionRow: View {
 /// Round Liquid Glass button (iOS 26), a material before.
 private struct ChildQuestionGlass: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             content.glassEffect(.regular.interactive(), in: Circle())
         } else {
             content.background(.regularMaterial, in: Circle())
         }
     }
 }
-#endif

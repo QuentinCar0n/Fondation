@@ -385,7 +385,9 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
         switch action {
         case UNNotificationDefaultActionIdentifier:
-            NotificationCenter.default.post(name: .mobileB2PushThread, object: threadId)
+            // #12: a coordinator's sub-agent opens the coordinator chat, where its card and question are.
+            let target = CoordinatorMode.openTarget(threadId, threads: store.shell?.activeThreads ?? [])
+            NotificationCenter.default.post(name: .mobileB2PushThread, object: target)
         case Action.retry:
             // [NOT-2] The failed turn runs again; a refusal or no answer says so.
             if await store.retryFailedTurn(threadId: threadId) == .started {

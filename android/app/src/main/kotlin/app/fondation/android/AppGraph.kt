@@ -21,6 +21,7 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import uniffi.fondation_client_core.ConnectionState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import uniffi.fondation_client_core.FondationClient
@@ -58,14 +59,6 @@ class AppGraph(context: Context) {
     /** Registers the FCM token with the daemon each time the connection comes online. */
     val pushRegistrar: PushRegistrar by lazy { PushRegistrar(repository, ::fcmToken) }
 
-    init {
-        if (BuildConfig.PUSH_ENABLED) {
-            scope.launch {
-                repository.connection.collect { if (it == ConnectionState.ONLINE) pushRegistrar.onConnected() }
-            }
-        }
-    }
-
     val repository: FondationRepository = FondationRepository(
         clientFactory = { observer ->
             val dir = File(appContext.filesDir, "fondation").apply { mkdirs() }
@@ -75,6 +68,24 @@ class AppGraph(context: Context) {
         secureStore = secureStore,
         log = { Log.w("fondation-core", it) },
     )
+
+    init {
+        if (BuildConfig.PUSH_ENABLED) {
+            scope.launch {
+                repository.connection.collect {
+                    if (it == ConnectionState.ONLINE) {
+                        try {
+                            pushRegistrar.onConnected()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w("fondation-push", "push registration failed", e)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 private object AndroidLogger : Logger {

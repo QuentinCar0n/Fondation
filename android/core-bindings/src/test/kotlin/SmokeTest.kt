@@ -54,10 +54,13 @@ class SmokeTest {
         assertTrue(failure.detail.isNotEmpty(), "empty Network detail")
 
         // A failed attach leaves the client Offline; it was Offline already, so no event is due.
+        // The transport stays installed (the client remains attached), so `start()` below runs
+        // on it and retries the shell load.
         assertEquals(ConnectionState.OFFLINE, client.connectionState())
 
-        // `start()` without a transport goes Connecting, then back Offline: the observer
-        // callback crosses the FFI. Delivery is asynchronous: poll with a deadline.
+        // `start()` on the transport kept by the failed attach goes Connecting, then back
+        // Offline once the connection fails: the observer callback crosses the FFI. Delivery is
+        // asynchronous: poll with a deadline.
         client.start()
         val deadline = System.nanoTime() + 5_000_000_000L
         fun seen() = observer.events.any {
@@ -75,7 +78,7 @@ class SmokeTest {
     private suspend fun surface(c: FondationClient) {
         c.pair("fondation://pair")
         c.openThread("t")
-        c.sendMessage("t", "hi", SendOptions(null, null, null, null))
+        c.sendMessage("t", "hi", SendOptions())
         c.accountSignOut()
     }
 }

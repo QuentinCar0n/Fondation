@@ -110,7 +110,21 @@ Toute la logique client, sans aucune UI. Les apps restent minces : vues et view 
 
 ### 4.4 Erreurs
 
-Un seul enum `ClientError` : `Network`, `Unauthorized`, `Revoked`, `ProtocolMismatch`, `Server { code, detail }` (le champ s'appelle `detail` car `message` heurte `Throwable.message` en Kotlin et `Exception.Message` en C#). uniffi le traduit en exception native dans chaque langage. Une réponse 401 `client_revoked` efface les jetons dans `SecureStore` et émet `ConnectionStateChanged(Revoked)`. Une version de protocole hors de la plage 1 à 2 émet `ProtocolMismatch` et ne tente pas de se reconnecter en boucle.
+Un seul enum `ClientError` : `Network`, `Unauthorized`, `Revoked`, `ProtocolMismatch { got }`, `PartialCreate { thread_id, run_id, idempotency_key, detail }`, `ThreadClosed`, `RootChanged`, `InvalidState { detail }`, `Trust { detail }`, `Server { code, detail }` (le champ s'appelle `detail` car `message` heurte `Throwable.message` en Kotlin et `Exception.Message` en C#). uniffi le traduit en exception native dans chaque langage.
+
+- `PartialCreate` : `create_thread` a créé le fil mais pas envoyé le premier message ; les valeurs de l'erreur permettent de réessayer sans doublon.
+- `ThreadClosed` : `open_thread` : le fil a quitté le client pendant le chargement de sa page.
+- `RootChanged` : le service de compte désigne une autre racine que celle épinglée ; rien n'est de confiance, l'app appelle `account_sign_out()` puis se reconnecte.
+- `InvalidState` : l'appel ne correspond pas à l'état du client (pas attaché, aucun appairage en attente, `SecureStore` qui n'a pas gardé la valeur, racine épinglée d'un autre compte). Rien n'a été envoyé.
+- `Trust` : chaîne de certificats ou racine de compte invalide, hors `RootChanged`. Réessayer ne sert à rien.
+- `ProtocolMismatch` : renvoyée par les appels authentifiés tant que l'état est `Incompatible`.
+
+`ConnectionState` : `Offline`, `Connecting`, `Online`, `Revoked`, `Incompatible`, `SignInRequired`, `AccountRootChanged`. Les quatre derniers sont finals : le flux ne se reconnecte pas, seul un nouvel `attach` ou `pair` en sort.
+
+- Une réponse 401 `client_revoked` (jeton client LAN) efface le jeton, le pointeur vers l'environnement et le cache de cet environnement dans `SecureStore` et sur disque, et émet `ConnectionStateChanged(Revoked)`.
+- Une version de protocole hors de la plage 1 à 2 passe l'état à `Incompatible` et ne tente pas de se reconnecter en boucle.
+- Un tunnel Connect qui se termine tout seul : login du relais refusé de façon répétée, `SignInRequired` ; racine de compte changée, `AccountRootChanged` ; appareil à approuver sur la machine lors d'une reconnexion, `NoticePosted` (pas de boucle de reconnexion).
+- `account_sign_out()` efface la session, la racine épinglée et le certificat, ferme le tunnel et supprime du cache les shells et pages des machines du compte.
 
 ### 4.5 Tests
 
@@ -126,6 +140,25 @@ Le support async de `uniffi-bindgen-cs` n'est pas vérifié. Première tâche du
 ### 4.7 Hors périmètre
 
 Migration de FondationKit vers le cœur, UI Android et Windows, portage du démon, FCM dans le service de compte.
+
+### 4.8 Deferred to later sub-projects
+
+Hors du sous-projet 1, à reprendre plus tard :
+
+- `GET /api/connection/scopes`.
+- Chemin direct LAN avec repli sur le relais.
+- Transport par long poll.
+- File de tours et outbox dans le cœur.
+- Notices au-delà de `extension_tripped`.
+- Approbations d'extensions.
+- Getter global de la boîte d'approbations.
+- Identité de cache unifiée LAN et Connect.
+- Dernière machine Connect persistée.
+- Chiffrement au repos du cache SQLite sur Windows.
+- Façade C# publique (sous-projet 4).
+- Empaquetage AAR et `jniLibs` (sous-projet 2).
+- `cargo test` sur la CI Windows.
+- Métadonnées de vérification Gradle.
 
 ## 5. Feuille de route des sous-projets 2 à 4
 

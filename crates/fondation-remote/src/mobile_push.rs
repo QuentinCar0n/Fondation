@@ -7,7 +7,7 @@
 //! 1. stays quiet while any app is in use (`notice_presence`: the Mac frontmost and not idle, or a
 //!    phone in the foreground): that app shows the notice itself;
 //! 2. reads the phones registered with this machine (`notifications.devices.<id>` client KV, written
-//!    by `MSNotifier.register`): their event toggles, "Only when a thread needs you", muted projects
+//!    by `MSNotifier.register` on iPhone and `PushRegistrar` on Android; the platform is not a filter): their event toggles, "Only when a thread needs you", muted projects
 //!    and threads, quiet hours, whether they show thread titles, and their account device id;
 //! 3. asks the account service (`POST /v1/hosts/me/push`, host credential of Fondation Connect)
 //!    to send one alert per group of phones with the same text. The service talks to APNs.
@@ -1105,6 +1105,24 @@ mod tests {
         let old: PhoneRegistration =
             serde_json::from_value(json!({"platform": "ios", "onlyWhenNeeded": false})).unwrap();
         assert!(!old.reachable());
+    }
+
+    /// The Android app's registration (no event list, no Live Activities) is targeted like an
+    /// iPhone: the platform is not a filter, the account service routes by device platform.
+    #[test]
+    fn android_registration_is_targeted() {
+        let android: PhoneRegistration = serde_json::from_value(json!({
+            "platform": "android", "onlyWhenNeeded": true, "push": true,
+            "accountDeviceId": "dev_android", "pushTitles": false
+        }))
+        .unwrap();
+        assert!(android.reachable());
+        let t = thread("thr_a", awaiting());
+        let reqs = alert_requests(PushKind::Approval, &t, "demo", &[android.clone()], 0);
+        assert_eq!(reqs.len(), 1);
+        assert_eq!(reqs[0]["devices"], json!(["dev_android"]));
+        // "Only when a thread needs you": no push for a finished turn.
+        assert!(alert_requests(PushKind::Finished, &t, "demo", &[android], 0).is_empty());
     }
 
     /// End to end on the daemon side: run state updates go through the watcher, the plan and

@@ -61,9 +61,11 @@ struct MobileHomeScreen: View {
     var onOpenList: (() -> Void)? = nil
     var onOpenThread: ((String) -> Void)? = nil
     var focusComposer: Binding<Bool> = .constant(false)
+    /// A chat covers the home (MobileShellView.covered).
+    var covered = false
 
     var body: some View {
-        MobileShellView(store: store, voice: voice, embeddedProjectId: projectId, embedded: true, homeDraft: true,
+        MobileShellView(store: store, voice: voice, embeddedProjectId: projectId, embedded: true, homeDraft: true, covered: covered,
                          landing: onOpenList != nil, onOpenRecent: onOpenThread, focusOnArrival: focusComposer)
             .mobileFadingHeader() // the app's one header (MobileFadingHeader.swift)
             .mobileConnectionStatus(store) // the connection chip under the header (MobileConnectionStatus.swift)

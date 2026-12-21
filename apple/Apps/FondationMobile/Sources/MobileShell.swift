@@ -23,6 +23,9 @@ struct MobileShellView: View {
     /// Accueil (racine de la pile Chats, MobileHome.swift) : reste l'écran « New chat » même quand un fil
     /// poussé par-dessus devient le fil sélectionné du store (retour par balayage sans flash du fil).
     var homeDraft = false
+    /// The home is rebuilt while a chat covers it (issue #13): it must not take the store then (open
+    /// thread, page) and does it once it shows again.
+    var covered = false
     /// iPhone Chats root (home redesign, 2026-12-19): the recent chats sit above the composer, no tab bar
     /// (the full list shows it). `onOpenRecent` opens one of them.
     var landing = false
@@ -289,22 +292,9 @@ struct MobileShellView: View {
                 }
             }
         }
+        .onChange(of: covered) { _, now in if !now { claimStore() } }
         .onAppear {
-            if embedded {
-                // Offline-first: the cached transcript is on screen from the first frame.
-                if let id = embeddedThreadId { store.showCachedPage(threadId: id) }
-                store.selectedThreadId = embeddedThreadId
-                if embeddedThreadId == nil {
-                    store.currentPage = nil; draftProjectId = embeddedProjectId
-                    // [threads-A] Composer drafts : le brouillon gardé du projet revient dans le composer.
-                    if promptText.isEmpty, let saved = MobilePendingTasks.shared.draftText(projectId: embeddedProjectId) { promptText = saved }
-                }
-                takeComposerInbox()
-                if embeddedThreadId == nil {
-                    // [threads-A] DraftThreadHeader reads the project folder's git status.
-                    if let pid = embeddedProjectId { Task { await store.refreshGit(projectId: pid) } }
-                }
-            }
+            if !covered { claimStore() }
             applyDebugEnvironment()
         }
         .onReceive(NotificationCenter.default.publisher(for: MobileComposerInbox.changed)) { _ in takeComposerInbox() }
@@ -2379,6 +2369,25 @@ struct MobileShellView: View {
                 onRequestActionChecked: { act in await store.respondChecked(to: act, threadId: threadId) }
             )
         )
+    }
+
+    /// The embedded screen takes the store: its thread (or none, for a draft), its page, its drafts.
+    private func claimStore() {
+        if embedded {
+            // Offline-first: the cached transcript is on screen from the first frame.
+            if let id = embeddedThreadId { store.showCachedPage(threadId: id) }
+            store.selectedThreadId = embeddedThreadId
+            if embeddedThreadId == nil {
+                store.currentPage = nil; draftProjectId = embeddedProjectId
+                // [threads-A] Composer drafts : le brouillon gardé du projet revient dans le composer.
+                if promptText.isEmpty, let saved = MobilePendingTasks.shared.draftText(projectId: embeddedProjectId) { promptText = saved }
+            }
+            takeComposerInbox()
+            if embeddedThreadId == nil {
+                // [threads-A] DraftThreadHeader reads the project folder's git status.
+                if let pid = embeddedProjectId { Task { await store.refreshGit(projectId: pid) } }
+            }
+        }
     }
 
     // MARK: - Navigation

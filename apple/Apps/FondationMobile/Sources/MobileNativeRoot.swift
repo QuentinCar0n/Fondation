@@ -27,6 +27,8 @@ struct MobileNativeRoot: View {
     /// Project of the new chat screen at the root, and its generation (fresh after a chat).
     @State private var homeProjectId: String? = MobileLaunchRoute.homeProjectId
     @State private var homeGeneration = 0
+    /// A chat opened from the home: the home owes a fresh draft (issue #13).
+    @State private var homeOwesDraft = false
     @State private var focusHomeComposer = false
     @State private var keyboard = MobileKeyboard.shared
     @State private var showWelcome = false // [ios-misc] MobileMiscWelcome.swift
@@ -47,11 +49,21 @@ struct MobileNativeRoot: View {
             // composer on purpose: MobileComposerArrival gives it the keyboard once the pop ends.
             if !focusHomeComposer { MobileKeyboard.dismiss() }
             // Back on the root new chat screen from a chat: a fresh draft (last project). On iPhone, back
-            // from the full list or a page keeps what was typed. Never rebuild the home while a chat
-            // covers it: the new home's onAppear clears the open thread (selection and page), and the
-            // chat stayed on "Loading conversation" for good.
-            guard !focusHomeComposer, new.isEmpty, !old.isEmpty, !phone || old.contains(where: \.leavesHome) else { return }
-            homeProjectId = MobileLaunchRoute.homeProjectId; homeGeneration += 1
+            // from the full list or a page keeps what was typed. The draft is rebuilt while the chat
+            // covers the home, once the push has settled, never during the pop: a new home identity
+            // mid-pop came up with a transparent header for seconds (issue #13). A covered home leaves
+            // the store alone (MobileShellView.covered), so the open chat keeps its thread and page.
+            if homeCovered(new), !homeCovered(old) {
+                homeOwesDraft = true
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(600))
+                    if homeOwesDraft, homeCovered(path) { homeOwesDraft = false; homeGeneration += 1 }
+                }
+            }
+            guard new.isEmpty, homeCovered(old) else { return }
+            if !focusHomeComposer { homeProjectId = MobileLaunchRoute.homeProjectId }
+            // Back within 600 ms: the draft was not rebuilt yet, it is now (as before #13).
+            if homeOwesDraft { homeOwesDraft = false; if !focusHomeComposer { homeGeneration += 1 } }
         }
         .onChange(of: tab) { _, new in if new != .chats { focusHomeComposer = false } }
         .tint(MStyle.primary)
@@ -276,14 +288,14 @@ struct MobileNativeRoot: View {
                                 }
                         } else if MobileScreensIPad.split(sizeClass) {
                             // iPad : même accueil que l'iPhone dans le détail, la barre latérale garde la liste.
-                            MobileHomeScreen(store: store, voice: voice, projectId: homeProjectId)
+                            MobileHomeScreen(store: store, voice: voice, projectId: homeProjectId, covered: homeCovered(path))
                                 .id(homeGeneration)
                         } else {
                             // iPhone: the new chat is the root of the Chats tab (Perplexity style), without the tab bar.
                             MobileHomeScreen(store: store, voice: voice, projectId: homeProjectId,
                                              onOpenList: { tab = .chats; path = [.chatsList] },
                                              onOpenThread: { tab = .chats; path = [.thread($0)] },
-                                             focusComposer: $focusHomeComposer)
+                                             focusComposer: $focusHomeComposer, covered: homeCovered(path))
                                 .id(homeGeneration)
                         }
                         }
@@ -410,6 +422,9 @@ struct MobileNativeRoot: View {
         tab = .chats
         MobileLaunchRoute.push(route, onto: &path)
     }
+
+    /// A chat (or, on iPad, any page) covers the home: the full list on iPhone does not, it keeps the draft.
+    private func homeCovered(_ p: [MobileRoute]) -> Bool { phone ? p.contains(where: \.leavesHome) : !p.isEmpty }
 
     /// New chat (✎ always means this): back to the root new chat screen, fresh, keyboard up (iPhone) or
     /// the detail column (iPad). An incoming share keeps « Choose project », which reserves the share

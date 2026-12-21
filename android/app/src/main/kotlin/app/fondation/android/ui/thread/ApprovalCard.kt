@@ -20,22 +20,24 @@ import uniffi.fondation_client_core.TimelineItemView
 fun ApprovalCard(
     item: TimelineItemView,
     pending: Boolean,
+    sending: Boolean,
     onApprove: (requestId: String, approve: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val requestId = item.requestId() ?: return
-    val actionable = pending && !item.cached
+    val actionable = pending && !item.cached && !sending
     Card(modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(item.text, style = MaterialTheme.typography.bodyMedium)
             when {
-                !pending -> Text("Réponse envoyée", style = MaterialTheme.typography.labelMedium)
-                item.cached -> Text("En attente de confirmation de ton ordinateur", style = MaterialTheme.typography.labelMedium)
+                !pending -> Text("Answer sent", style = MaterialTheme.typography.labelMedium)
+                sending -> Text("Sending...", style = MaterialTheme.typography.labelMedium)
+                item.cached -> Text("Waiting for your computer to confirm", style = MaterialTheme.typography.labelMedium)
             }
             if (pending) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { onApprove(requestId, true) }, enabled = actionable) { Text("Autoriser") }
-                    OutlinedButton(onClick = { onApprove(requestId, false) }, enabled = actionable) { Text("Refuser") }
+                    Button(onClick = { onApprove(requestId, true) }, enabled = actionable) { Text("Allow") }
+                    OutlinedButton(onClick = { onApprove(requestId, false) }, enabled = actionable) { Text("Deny") }
                 }
             }
         }

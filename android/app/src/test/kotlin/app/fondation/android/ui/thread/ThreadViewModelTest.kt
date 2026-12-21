@@ -17,7 +17,9 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import uniffi.fondation_client_core.ClientEvent
 import uniffi.fondation_client_core.ClientException
+import uniffi.fondation_client_core.ClientObserver
 import uniffi.fondation_client_core.SecureStore
 import uniffi.fondation_client_core.ShellView
 import uniffi.fondation_client_core.ThreadView
@@ -41,7 +43,8 @@ private class MemStore : SecureStore {
 class ThreadViewModelTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val fake = FakeCoreClient()
-    private val repo = FondationRepository({ fake }, scope, MemStore())
+    private lateinit var observer: ClientObserver
+    private val repo = FondationRepository({ obs -> observer = obs; fake }, scope, MemStore())
     private val dispatcher = StandardTestDispatcher()
 
     @BeforeTest fun setUp() { Dispatchers.setMain(dispatcher) }
@@ -147,7 +150,7 @@ class ThreadViewModelTest {
         vm.send()
         settle("busy") { vm.state.value.error == UiError.Busy && !vm.state.value.sending }
         assertEquals("hello", vm.state.value.draft)
-        assertEquals("Le fil est occupé, réessaie à la fin du tour.", BUSY_MESSAGE)
+        assertEquals("This thread is busy. Try again when the turn ends.", BUSY_MESSAGE)
     }
 
     @Test fun stopCallsInterrupt() = runTest(dispatcher) {
@@ -156,19 +159,36 @@ class ThreadViewModelTest {
         settle("interrupt") { fake.interrupts.toList() == listOf("t1") }
     }
 
-    @Test fun runningFollowsShellStatus() = runTest(dispatcher) {
-        fake.shellValue = shell("idle")
-        val idle = newVm()
-        scope.launch { repo.call { } }
-        settle("shell") { repo.shell.value != null }
-        advanceUntilIdle()
-        assertTrue(!idle.state.value.running)
+    @Test fun answeredCardCanBeRetriedAfterFailureAndIsIgnoredWhileSending() = runTest(dispatcher) {
+        fake.timelines["t1"] = listOf(item(TimelineKind.Approval("r1", true)))
+        val vm = newVm()
+        settle("items") { vm.state.value.items.size == 1 }
+        val gate = CompletableDeferred<Unit>()
+        fake.approvalGate = gate
+        fake.approvalFailure = ClientException.Network("down")
+        vm.approve("r1", true)
+        settle("sending") { "r1" in vm.state.value.answering }
+        vm.approve("r1", false) // ignored while the first answer is in flight
+        gate.complete(Unit)
+        settle("failed") { vm.state.value.error == UiError.Network && vm.state.value.answering.isEmpty() }
+        assertEquals(1, fake.approvalCalls.size)
+        // Retry after the failure, then again after a success that leaves the card pending.
+        fake.approvalGate = null
+        fake.approvalFailure = null
+        vm.approve("r1", true)
+        settle("retry") { fake.approvalCalls.size == 2 && vm.state.value.answering.isEmpty() }
+        vm.approve("r1", true)
+        settle("again") { fake.approvalCalls.size == 3 }
+    }
 
-        val fake2 = FakeCoreClient().apply { shellValue = shell("awaiting_input") }
-        val repo2 = FondationRepository({ fake2 }, scope, MemStore())
-        val busy = ThreadViewModel(repo2, SavedStateHandle(mapOf("threadId" to "t1")))
-        scope.launch { repo2.call { } }
-        settle("running") { busy.state.value.running }
+    @Test fun runningFollowsShellStatus() = runTest(dispatcher) {
+        fake.shellValue = shell("awaiting_input")
+        val vm = newVm()
+        scope.launch { repo.call { } }
+        settle("running") { vm.state.value.running }
+        fake.shellValue = shell("idle")
+        observer.onEvent(ClientEvent.ShellChanged)
+        settle("idle") { !vm.state.value.running }
 
         for (s in listOf("starting", "running", "awaiting_input", "compacting", "awaiting_checkpoint")) {
             assertTrue(isRunningStatus(s), s)

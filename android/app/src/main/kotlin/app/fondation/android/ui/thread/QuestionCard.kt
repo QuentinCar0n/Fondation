@@ -22,23 +22,25 @@ import uniffi.fondation_client_core.TimelineItemView
 fun QuestionCard(
     item: TimelineItemView,
     pending: Boolean,
+    sending: Boolean,
     onAnswer: (requestId: String, text: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val requestId = item.requestId() ?: return
-    val actionable = pending && !item.cached
+    val actionable = pending && !item.cached && !sending
     var text by rememberSaveable(requestId) { mutableStateOf("") }
     Card(modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(item.text, style = MaterialTheme.typography.bodyMedium)
             if (!pending) {
-                Text("Réponse envoyée", style = MaterialTheme.typography.labelMedium)
+                Text("Answer sent", style = MaterialTheme.typography.labelMedium)
             } else {
                 if (item.cached) {
-                    Text("En attente de confirmation de ton ordinateur", style = MaterialTheme.typography.labelMedium)
+                    Text("Waiting for your computer to confirm", style = MaterialTheme.typography.labelMedium)
                 }
-                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), enabled = actionable, label = { Text("Ta réponse") })
-                Button(onClick = { onAnswer(requestId, text) }, enabled = actionable && text.isNotBlank()) { Text("Répondre") }
+                if (sending) Text("Sending...", style = MaterialTheme.typography.labelMedium)
+                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), enabled = actionable, label = { Text("Your answer") })
+                Button(onClick = { onAnswer(requestId, text) }, enabled = actionable && text.isNotBlank()) { Text("Answer") }
             }
         }
     }

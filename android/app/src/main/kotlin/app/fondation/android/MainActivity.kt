@@ -63,7 +63,7 @@ private fun FondationNavHost() {
         ) {
             val graph = (LocalContext.current.applicationContext as FondationApp).graph
             val vm: ThreadViewModel = viewModel(factory = graph.threadViewModelFactory())
-            ThreadScreen(vm)
+            ThreadScreen(vm, onBack = { navController.popBackStack() })
         }
         composable(Routes.PAIRING) {
             val graph = (LocalContext.current.applicationContext as FondationApp).graph

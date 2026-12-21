@@ -3,6 +3,7 @@
 
 pub mod path_list;
 pub mod paths;
+pub mod process;
 pub mod secret_file;
 pub mod shell;
 

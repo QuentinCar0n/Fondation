@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 dirs.workspace = true
+tokio = { workspace = true, features = ["process"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -16,6 +17,8 @@ windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",
+    "Win32_System_Console",
+    "Win32_System_JobObjects",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_SystemServices",

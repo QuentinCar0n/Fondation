@@ -49,8 +49,37 @@ fn instructions() -> String {
     )
 }
 
+/// Windows: computer use drives a Mac through the Fondation Computer Helper, and the Mail and
+/// calendar tools read through it too. The server keeps the team and proactive tools; the others
+/// are not listed and a call answers [`unsupported_error`].
+const COMPUTER_USE_SUPPORTED: bool = !cfg!(windows);
+
+/// Value of `data.error` in the JSON-RPC error, as in the daemon's 501 answers.
+pub const UNSUPPORTED_ERROR: &str = "unsupported_on_platform";
+/// Value of `data.feature`: the capability the descriptor announces where computer use exists.
+pub const COMPUTER_USE_FEATURE: &str = "computer_use";
+
+fn unsupported_error() -> Value {
+    json!({
+        "code": -32601,
+        "message": "Computer use is not available on this platform.",
+        "data": { "error": UNSUPPORTED_ERROR, "feature": COMPUTER_USE_FEATURE },
+    })
+}
+
+/// A call to a tool served on every platform: the team and proactive ones.
+fn kept_tool(params: &Value) -> bool {
+    let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+    is_team_tool(name) || crate::proactive::tools::is_proactive_tool(name)
+}
+
 fn tool_list() -> Value {
-    let mut tools: Vec<Value> = computer_tool_specs()
+    let computer = if COMPUTER_USE_SUPPORTED {
+        computer_tool_specs()
+    } else {
+        Vec::new()
+    };
+    let mut tools: Vec<Value> = computer
         .into_iter()
         .chain(team_tool_specs())
         .map(|s| {
@@ -64,7 +93,9 @@ fn tool_list() -> Value {
     // Open loops and memory suggestions (SPEC 13.4, 13.5), after the twelve computer tools.
     tools.extend(crate::proactive::tools::tool_list());
     // The user's Mail, calendars and reminders, read on this Mac (SPEC 13.9).
-    tools.extend(crate::local_data::tool_list());
+    if COMPUTER_USE_SUPPORTED {
+        tools.extend(crate::local_data::tool_list());
+    }
     Value::Array(tools)
 }
 
@@ -88,6 +119,7 @@ pub async fn rpc(rt: &BotsRuntime, thread_id: &str, msg: Value) -> Option<Value>
         }
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tool_list() })),
+        "tools/call" if !COMPUTER_USE_SUPPORTED && !kept_tool(&params) => Err(unsupported_error()),
         "tools/call" => Ok(tools_call(rt, thread_id, &params).await),
         other => Err(json!({ "code": -32601, "message": format!("Unknown method: {other}") })),
     };
@@ -398,6 +430,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        windows,
+        ignore = "computer use is Mac only: on Windows the MCP route answers unsupported_on_platform"
+    )]
     async fn tools_list_has_computer_then_team_tools() {
         let (_d, t) = rig();
         let (s, v) = post(
@@ -421,7 +457,64 @@ mod tests {
         assert!(tools.iter().all(|t| t["description"].is_string()));
     }
 
+    /// Windows: the server lists the team and proactive tools, not the computer ones nor Mail.
+    #[cfg(windows)]
     #[tokio::test]
+    async fn windows_tools_list_has_team_tools_only() {
+        let (_d, t) = rig();
+        let (s, v) = post(
+            &t,
+            THREAD,
+            Some(&bearer()),
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        let names: Vec<&str> = v["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        assert!(
+            names.contains(&"bot_list") && names.contains(&"bot_send"),
+            "{names:?}"
+        );
+        for p in crate::proactive::tools::TOOL_NAMES {
+            assert!(names.contains(&p), "{p}");
+        }
+        for s in computer_tool_specs() {
+            assert!(!names.contains(&s.name), "{}", s.name);
+        }
+        for l in crate::local_data::TOOL_NAMES {
+            assert!(!names.contains(&l), "{l}");
+        }
+    }
+
+    /// Windows: a computer tool call answers the unsupported error, without the helper.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn windows_computer_call_is_unsupported() {
+        let (_d, t) = rig();
+        for (id, name) in [(7, "screenshot"), (8, "mail_list")] {
+            let (s, v) = post(&t, THREAD, Some(&bearer()), call(id, name, json!({}))).await;
+            assert_eq!(s, StatusCode::OK);
+            assert_eq!(v["id"], id);
+            assert!(v.get("result").is_none(), "{v}");
+            assert_eq!(
+                v["error"]["data"]["error"], "unsupported_on_platform",
+                "{v}"
+            );
+            assert_eq!(v["error"]["data"]["feature"], "computer_use", "{v}");
+        }
+        assert_eq!(t.helper.call_count(), 0);
+    }
+
+    #[tokio::test]
+    #[cfg_attr(
+        windows,
+        ignore = "computer use is Mac only: on Windows the MCP route answers unsupported_on_platform"
+    )]
     async fn call_without_active_turn_is_error() {
         let (_d, t) = rig();
         let (s, v) = post(
@@ -610,6 +703,10 @@ mod tests {
 
     /// Full path: a running turn, a `tools/call` on the route, the read journaled.
     #[tokio::test]
+    #[cfg_attr(
+        windows,
+        ignore = "computer use is Mac only: on Windows the MCP route answers unsupported_on_platform"
+    )]
     async fn read_through_route_during_turn() {
         let (_d, t) = rig();
         let gate = Arc::new(tokio::sync::Notify::new());
@@ -2803,6 +2900,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        windows,
+        ignore = "computer use is Mac only: on Windows the MCP route answers unsupported_on_platform"
+    )]
     async fn tools_list_on_home_thread_includes_team_tools() {
         let (_d, t) = rig();
         let (_, v) = post(

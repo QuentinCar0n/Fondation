@@ -1139,6 +1139,10 @@ mod tests {
     /// End to end on the P1 runtime: a VM bot's tool call goes to its VM, a session bot's to
     /// the session, and no banner of the VM turn reaches the host.
     #[tokio::test]
+    #[cfg_attr(
+        windows,
+        ignore = "computer use is Mac only: on Windows the MCP route answers unsupported_on_platform"
+    )]
     async fn vm_bot_tool_call_is_routed_to_vm() {
         let dir = tempfile::tempdir().unwrap();
         let t = runtime(dir.path());
@@ -1223,6 +1227,10 @@ mod tests {
     /// resync of the host, no "not responding" block after three. M4: `click` and its
     /// `inspect` go to the VM.
     #[tokio::test]
+    #[cfg_attr(
+        windows,
+        ignore = "computer use is Mac only: on Windows the MCP route answers unsupported_on_platform"
+    )]
     async fn silent_guest_is_not_a_host_helper_failure() {
         let dir = tempfile::tempdir().unwrap();
         let t = runtime(dir.path());
@@ -1279,6 +1287,10 @@ mod tests {
     /// Review I2, the other side: when the host helper does not answer its `status` either,
     /// the failure is the host's (counted, so relaunched).
     #[tokio::test]
+    #[cfg_attr(
+        windows,
+        ignore = "computer use is Mac only: on Windows the MCP route answers unsupported_on_platform"
+    )]
     async fn silent_host_in_a_vm_turn_is_a_helper_failure() {
         let dir = tempfile::tempdir().unwrap();
         let t = runtime(dir.path());
@@ -1300,6 +1312,10 @@ mod tests {
     /// Review M4: a PATCH of the bot's workspace during its VM turn changes the next turn
     /// only: the running turn keeps its VM.
     #[tokio::test]
+    #[cfg_attr(
+        windows,
+        ignore = "computer use is Mac only: on Windows the MCP route answers unsupported_on_platform"
+    )]
     async fn patch_during_a_vm_turn_keeps_the_turn_in_its_vm() {
         let dir = tempfile::tempdir().unwrap();
         let t = runtime(dir.path());

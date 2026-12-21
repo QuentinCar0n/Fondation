@@ -348,6 +348,8 @@ final class MobileAttachmentMedia {
     private(set) var localFiles: [String: URL] = [:]
     /// Pièces qui viennent d'arriver : coche verte qui s'efface.
     private(set) var justUploaded: Set<String> = []
+    /// Pièce envoyée -> clé de sa puce d'envoi : la même puce reste à l'écran (#25, rien ne saute).
+    private(set) var chipOrigin: [String: String] = [:]
     /// Avis de limite affiché sous la bande (s'efface seul).
     private(set) var notice: String?
     private var noticeToken = 0
@@ -381,6 +383,7 @@ final class MobileAttachmentMedia {
     func promote(upload id: UUID, ref: AssetRef, data: Data) {
         let key = Self.uploadKey(id)
         if let t = thumbs.removeValue(forKey: key) { thumbs[ref.hashBlake3] = t }
+        chipOrigin[ref.hashBlake3] = key
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fondation-preview/\(ref.hashBlake3)", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let file = dir.appendingPathComponent(ref.filename.replacingOccurrences(of: "/", with: "_"))
@@ -434,81 +437,7 @@ struct MobileAttachmentNoticeView: View {
     }
 }
 
-// MARK: - Bande de puces
-
-struct MobileAttachmentChipRow: View {
-    let store: FondationStoreViewModel
-    let queue: MobileScreensUploadQueue
-    let assets: [AssetRef]
-    /// Puces posées hors du composer (composer replié) : chacune porte son verre.
-    var floating = false
-    let onRemove: (AssetRef) -> Void
-    let onRetry: (UUID) -> Void
-    @Namespace private var zoom
-    @State private var previewing: MobileAttachmentPreviewTarget?
-    private var media = MobileAttachmentMedia.shared
-
-    init(store: FondationStoreViewModel, queue: MobileScreensUploadQueue, assets: [AssetRef], floating: Bool = false,
-         onRemove: @escaping (AssetRef) -> Void, onRetry: @escaping (UUID) -> Void) {
-        self.store = store
-        self.queue = queue
-        self.assets = assets
-        self.floating = floating
-        self.onRemove = onRemove
-        self.onRetry = onRetry
-    }
-
-    private var identity: [String] { queue.items.map { $0.id.uuidString } + assets.map(\.hashBlake3) }
-
-    static let insertion: AnyTransition = .asymmetric(
-        insertion: .scale(scale: 0.25, anchor: .bottom).combined(with: .opacity).combined(with: .offset(y: 28)),
-        removal: .scale(scale: 0.4).combined(with: .opacity))
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ForEach(queue.items) { item in
-                let key = MobileAttachmentMedia.uploadKey(item.id)
-                MobileAttachmentChip(filename: item.filename, mime: item.mime, sizeBytes: UInt64(item.data.count),
-                                     thumb: media.thumb(key),
-                                     state: item.failed.map { .failed($0) } ?? .uploading(item.progress), floating: floating,
-                                     onTap: { if item.failed != nil { onRetry(item.id) } },
-                                     onRemove: { withAnimation(MobileMotion.spring) { queue.remove(item.id) } })
-                    .task(id: item.id) { if item.mime.hasPrefix("image/") { await media.makeThumb(key: key, data: item.data) } }
-                    .transition(Self.insertion)
-            }
-            ForEach(0..<queue.preparing, id: \.self) { _ in
-                ProgressView()
-                    .frame(width: 60, height: 60)
-                    .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .accessibilityElement()
-                    .accessibilityLabel("Preparing pasted image")
-            }
-            ForEach(assets, id: \.hashBlake3) { a in
-                MobileAttachmentChip(filename: a.filename, mime: a.mime, sizeBytes: a.sizeBytes,
-                                     thumb: media.thumb(a.hashBlake3),
-                                     state: media.justUploaded.contains(a.hashBlake3) ? .done : .ready, floating: floating,
-                                     onTap: { previewing = MobileAttachmentPreviewTarget(asset: a) },
-                                     onRemove: { withAnimation(MobileMotion.spring) { onRemove(a) } })
-                    .matchedTransitionSource(id: a.hashBlake3, in: zoom)
-                    .task(id: a.hashBlake3) { await media.loadThumb(a, store: store) }
-                    .contextMenu {
-                        Button { previewing = MobileAttachmentPreviewTarget(asset: a) } label: { Label("Preview", systemImage: "eye") }
-                        Button(role: .destructive) { withAnimation(MobileMotion.spring) { onRemove(a) } } label: {
-                            Label("Remove", systemImage: "trash")
-                        }
-                    }
-                    .transition(Self.insertion)
-            }
-        }
-        .padding(.vertical, 8)
-        .animation(MobileMotion.bounce, value: identity)
-        .haptic(trigger: identity.count) { old, new in new > old ? .tap : nil }
-        .fullScreenCover(item: $previewing) { t in
-            MobileAttachmentPreviewScreen(store: store, asset: t.asset, onRemove: { onRemove(t.asset) })
-                .navigationTransition(.zoom(sourceID: t.asset.hashBlake3, in: zoom))
-        }
-    }
-}
+// Bande de puces : MobileAttachmentChipRow.swift.
 
 /// Une puce : vignette carrée pour une image, carte pour un document.
 struct MobileAttachmentChip: View {

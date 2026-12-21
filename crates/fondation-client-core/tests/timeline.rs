@@ -282,6 +282,7 @@ async fn truncation_empties_the_timeline() {
         .find(|i| i.kind == TimelineKind::User)
         .expect("user message")
         .ordinal;
+    support::wait_idle(&base, &token, "thr_1").await;
     let before = deltas(&events);
     dispatch(
         &base,

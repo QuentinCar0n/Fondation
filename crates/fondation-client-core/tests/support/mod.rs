@@ -168,3 +168,42 @@ impl Drop for TestDaemon {
 }
 
 pub mod fake_connect;
+
+/// Run states that make the daemon refuse a new command with "thread is busy" (400).
+const BUSY_STATES: [&str; 5] = [
+    "starting",
+    "running",
+    "awaiting_input",
+    "compacting",
+    "awaiting_checkpoint",
+];
+
+/// The final reply item is stored a moment before the daemon closes the run, and a command sent
+/// in between is refused. Polls `/api/shell` until `thread` has no open run (10 s deadline).
+pub async fn wait_idle(base: &str, token: &str, thread: &str) {
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let shell: serde_json::Value = reqwest::Client::new()
+            .get(format!("{base}/api/shell"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let busy = shell["active_threads"]
+            .as_array()
+            .and_then(|a| a.iter().find(|t| t["id"] == thread))
+            .and_then(|t| t["run_state"]["kind"].as_str())
+            .is_some_and(|k| BUSY_STATES.contains(&k));
+        if !busy {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < end,
+            "thread {thread} still has an open run"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}

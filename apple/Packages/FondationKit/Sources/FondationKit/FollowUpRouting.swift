@@ -1,0 +1,183 @@
+import Foundation
+import Observation
+
+// Queue or Steer decided by the daemon (#11, crates/fondation-remote/src/follow_up_api.rs).
+// A message typed during a running turn goes to `POST /api/threads/{id}/followup`; the answer
+// says where it went and why, shown as a small "Steered" / "Queued" label with a one-tap switch.
+
+/// One routed message (`FollowUpRecord` in the daemon).
+public struct FollowUpRecord: Codable, Sendable, Equatable, Identifiable {
+    public let clientMsgId: String
+    /// "steer" | "queue"
+    public let mode: String
+    /// "rule" | "model" | "fallback" | "user"
+    public let decidedBy: String
+    public let reason: String
+    public let text: String
+    public let atMs: Int64
+    public var alsoQueued: Bool
+    public var startedTurn: Bool
+
+    public var id: String { clientMsgId }
+    public var isSteer: Bool { mode == "steer" }
+    /// The label's help text: "Steered: about the running task".
+    public var help: String { "\(isSteer ? "Steered" : "Queued"): \(reason)" }
+
+    public init(clientMsgId: String, mode: String, decidedBy: String, reason: String, text: String,
+                atMs: Int64 = 0, alsoQueued: Bool = false, startedTurn: Bool = false) {
+        self.clientMsgId = clientMsgId
+        self.mode = mode
+        self.decidedBy = decidedBy
+        self.reason = reason
+        self.text = text
+        self.atMs = atMs
+        self.alsoQueued = alsoQueued
+        self.startedTurn = startedTurn
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case clientMsgId = "client_msg_id", mode, decidedBy = "decided_by", reason, text
+        case atMs = "at_ms", alsoQueued = "also_queued", startedTurn = "started_turn"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        clientMsgId = try c.decode(String.self, forKey: .clientMsgId)
+        mode = try c.decode(String.self, forKey: .mode)
+        decidedBy = try c.decodeIfPresent(String.self, forKey: .decidedBy) ?? "user"
+        reason = try c.decodeIfPresent(String.self, forKey: .reason) ?? ""
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        atMs = try c.decodeIfPresent(Int64.self, forKey: .atMs) ?? 0
+        alsoQueued = try c.decodeIfPresent(Bool.self, forKey: .alsoQueued) ?? false
+        startedTurn = try c.decodeIfPresent(Bool.self, forKey: .startedTurn) ?? false
+    }
+}
+
+/// Shared follow-up setting values (`follow_up_mode`).
+public enum FollowUpSettingValue {
+    public static let auto = "auto", ask = "ask", queue = "queue", steer = "steer"
+    public static let all = [auto, ask, queue, steer]
+
+    /// Value an app imports once from its old local choice: only one the user set explicitly
+    /// (the key exists) and only when the daemon has none yet. Nil: nothing to import.
+    public static func migrated(daemon: String?, oldLocal: String?) -> String? {
+        guard daemon == nil, let old = oldLocal, old == queue || old == steer else { return nil }
+        return old
+    }
+}
+
+/// Recent routing decisions per thread, read by the timeline labels. Separate from the store so
+/// a label updates without re-rendering its row (rows are diffed by value on the Mac).
+@Observable
+@MainActor
+public final class FollowUpLabels {
+    public static let shared = FollowUpLabels()
+    public private(set) var byThread: [String: [FollowUpRecord]] = [:]
+    /// Set by the store: performs the switch of one message.
+    @ObservationIgnored public var switcher: ((_ threadId: String, _ clientMsgId: String) async -> Void)?
+
+    public func set(_ records: [FollowUpRecord], thread: String) { byThread[thread] = records }
+
+    public func upsert(_ record: FollowUpRecord, thread: String) {
+        var list = byThread[thread] ?? []
+        list.removeAll { $0.clientMsgId == record.clientMsgId }
+        list.append(record)
+        byThread[thread] = list
+    }
+
+    /// Decision of the steered message with this text (a steer row carries no client id): the
+    /// newest one wins.
+    public func steer(thread: String, text: String) -> FollowUpRecord? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return byThread[thread]?.last { $0.isSteer && $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == t }
+    }
+
+    /// Decision of a queued message (its run id is the client id).
+    public func queued(thread: String, runId: String) -> FollowUpRecord? {
+        byThread[thread]?.last { $0.clientMsgId == runId && !$0.isSteer }
+    }
+}
+
+extension FondationStoreViewModel {
+    /// Sends a message typed during a running turn; the daemon steers or queues it. `mode`:
+    /// "auto" (follows the shared setting), "queue", "steer" or "opposite" (Cmd+Enter).
+    /// Nil with `unsupported` true: an older daemon without the route, use the old path.
+    public func sendFollowUp(threadId: String, text: String, attachments: [AssetRef] = [],
+                             mode: String = "auto") async -> (record: FollowUpRecord?, unsupported: Bool) {
+        let id = "fu_\(UUID().uuidString.prefix(12).lowercased())"
+        let body: [String: Any] = [
+            "client_msg_id": id, "text": text, "mode": mode,
+            "attachments": attachments.map {
+                ["hash_blake3": $0.hashBlake3, "filename": $0.filename, "mime": $0.mime, "size_bytes": $0.sizeBytes] as [String: Any]
+            },
+        ]
+        let (status, data) = await postJSONWithStatus("api/threads/\(threadId)/followup", body: body)
+        if status == 404 || status == 405 {
+            // 404 also means an unknown thread, but the old path then reports it the same way.
+            return (nil, true)
+        }
+        guard (200..<300).contains(status), let rec = try? JSONDecoder().decode(FollowUpRecord.self, from: data) else {
+            sendTurnFailure = String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "Couldn't send the message"
+            return (nil, false)
+        }
+        sendTurnFailure = nil
+        if !rec.startedTurn { FollowUpLabels.shared.upsert(rec, thread: threadId) }
+        installFollowUpSwitcher()
+        return (rec, false)
+    }
+
+    /// Reads the thread's recent decisions for the labels (other devices' sends included).
+    public func loadFollowUps(threadId: String) async {
+        installFollowUpSwitcher()
+        guard let (d, resp) = try? await daemonData(from: baseURL.appendingPathComponent("api/threads/\(threadId)/followups")),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let list = try? JSONDecoder().decode([FollowUpRecord].self, from: d) else { return }
+        FollowUpLabels.shared.set(list, thread: threadId)
+    }
+
+    /// The one-tap switch: Queued becomes Steered now; Steered is also queued to run after the turn.
+    @discardableResult
+    public func switchFollowUp(threadId: String, clientMsgId: String) async -> Bool {
+        let (status, data) = await postJSONWithStatus("api/threads/\(threadId)/followups/\(clientMsgId)/switch", body: [:])
+        guard (200..<300).contains(status), let rec = try? JSONDecoder().decode(FollowUpRecord.self, from: data) else {
+            actionFailure = ActionFailure(title: "Couldn't switch the message",
+                                          message: String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 }
+                                              ?? "The daemon did not answer.",
+                                          requestId: nil, canRetry: false)
+            return false
+        }
+        FollowUpLabels.shared.upsert(rec, thread: threadId)
+        await loadThread(threadId, includeDiff: false, select: false)
+        return true
+    }
+
+    /// The store that last sent or loaded follow-ups performs the switch (the open environment).
+    func installFollowUpSwitcher() {
+        FollowUpLabels.shared.switcher = { [weak self] tid, cid in
+            await self?.switchFollowUp(threadId: tid, clientMsgId: cid)
+        }
+    }
+
+    /// Saves the shared setting (`follow_up_mode`).
+    @discardableResult
+    public func setFollowUpSetting(_ value: String) async -> Bool {
+        guard var s = settings, FollowUpSettingValue.all.contains(value) else { return false }
+        s.followUpMode = value
+        return await saveSettingsChecked(s)
+    }
+
+    /// Imports the app's old local Queue / Steer choice into the shared setting once: only a choice
+    /// the user made (the key exists) and only while the daemon has none, so the first app wins.
+    public func migrateFollowUpSettingIfNeeded(oldKey: String) async {
+        let done = "fondation.followUp.migrated"
+        guard !UserDefaults.standard.bool(forKey: done), let s = settings else { return }
+        if let value = FollowUpSettingValue.migrated(daemon: s.followUpMode,
+                                                       oldLocal: UserDefaults.standard.string(forKey: oldKey)) {
+            guard await setFollowUpSetting(value) else { return }
+        }
+        UserDefaults.standard.set(true, forKey: done)
+    }
+
+    /// The shared setting, "auto" when the daemon has none.
+    public var followUpSetting: String { settings?.followUpMode ?? FollowUpSettingValue.auto }
+}

@@ -945,7 +945,7 @@ struct TimelineUserMessageRow: View {
                     TimelineMessageAttachments(attachments: atts)
                 }
                 if item.kind.isSteer == true {
-                    SteerMarker(unread: context.unreadSteerIds.contains(item.id))
+                    SteerMarker(unread: context.unreadSteerIds.contains(item.id), threadId: item.threadId, text: text)
                 }
                 if let sender = item.kind.sender { TimelineMessageSenderLinks(sender: sender, callbacks: callbacks) }
                 UserMessageActions(text: text, promptLink: promptLink, editDisabled: context.running, createdAtMs: item.createdAtMs) { confirmEdit = true }
@@ -1281,31 +1281,6 @@ struct ProposedPlanCard: View {
         }
     }
     #endif
-}
-
-
-/// Marqueur sous un message steer (E0) : icône + "Steer" ou "Steer · waiting to be read", 12 px muted,
-/// infobulle "Steered the active turn" / "Waiting for the agent to read this. …".
-struct SteerMarker: View {
-    let unread: Bool
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "arrow.turn.down.right").font(.system(size: 10))
-            #if os(iOS)
-            // iPhone (minimal thread, 2026-12-19): a read steer is a bare arrow; words only while
-            // the agent has not read it yet. VoiceOver keeps the full label.
-            if unread { Text("Waiting to be read") }
-            #else
-            Text(unread ? "Steer · waiting to be read" : "Steer")
-            #endif
-        }
-        .font(.system(size: 12))
-        .foregroundStyle(.secondary)
-        .padding(.trailing, 4)
-        .help(unread ? "Waiting for the agent to read this. It reads steers between steps, after a running command finishes." : "Steered the active turn")
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(unread ? "Steer · waiting to be read" : "Steer")
-    }
 }
 
 

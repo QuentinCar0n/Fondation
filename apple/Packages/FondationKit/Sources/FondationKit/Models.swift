@@ -968,6 +968,10 @@ public struct ServerSettings: Codable, Sendable, Equatable {
     /// "offer" | "switch" | "wait": what happens when an account reaches its limit.
     public var accountLimitAction: String?
 
+    /// "auto" | "ask" | "queue" | "steer": Queue or Steer for a message sent during a turn, shared by
+    /// the Mac and the iPhone (#11). Nil: never set (auto); an app then imports its old choice once.
+    public var followUpMode: String?
+
     /// Settings > Accounts > When an account reaches its limit.
     public var limitAction: String {
         get { accountLimitAction ?? "offer" }
@@ -984,6 +988,7 @@ public struct ServerSettings: Codable, Sendable, Equatable {
         case deviceApproval = "device_approval"
         case enablePreviewTunnel = "enable_preview_tunnel"
         case accountLimitAction = "account_limit_action"
+        case followUpMode = "follow_up_mode"
         case keepAwakeWhileWorking = "keep_awake_while_working"
         case streamReasoning = "stream_reasoning"
         case autoCaptureCheckpoints = "auto_capture_checkpoints"

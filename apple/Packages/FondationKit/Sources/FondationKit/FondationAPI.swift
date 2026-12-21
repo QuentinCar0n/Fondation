@@ -1177,6 +1177,16 @@ public final class FondationStoreViewModel {
         // A steer carries no attachments: a message with files goes out as a turn, which the
         // daemon queues behind the running one (before, the files were dropped).
         let switchesProvider = provider.map { !$0.isEmpty && $0 != targetThread?.providerInstanceId } ?? false
+        // #11: the daemon picks Queue or Steer (shared setting, fixed rules); an older daemon
+        // without the route keeps the paths below.
+        if targetThread?.runState.isWorking == true, !switchesProvider {
+            let sent = await sendFollowUp(threadId: tid, text: text, attachments: attachments)
+            if !sent.unsupported {
+                lastSendTurnStatus = sent.record == nil ? 409 : 200
+                if tid == sideChatThreadId { await loadSideChat(tid) } else { await loadThread(tid, includeDiff: false, select: false) }
+                return
+            }
+        }
         if targetThread?.runState.isWorking == true, !switchesProvider, attachments.isEmpty {
             // Same result fields as a turn (`lastSendTurnStatus`, `sendTurnFailure`), and the same
             // idempotency key on a retry. A steer the provider cannot take is queued by the daemon.

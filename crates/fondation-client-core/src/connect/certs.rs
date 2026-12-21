@@ -131,6 +131,11 @@ pub(crate) fn verify_chain(devices: &HashMap<String, ChainDevice>, id: &str, roo
     false
 }
 
+/// X25519 public key of a Noise private key.
+fn noise_public_of(private: &[u8; 32]) -> [u8; 32] {
+    curve25519_dalek::MontgomeryPoint::mul_base_clamped(*private).to_bytes()
+}
+
 /// This device's two key pairs. The private halves live in the platform `SecureStore` only
 /// (key `device_key`) and are wiped from memory on drop.
 pub(crate) struct DeviceKeys {
@@ -142,27 +147,17 @@ pub(crate) struct DeviceKeys {
 
 impl DeviceKeys {
     pub fn generate() -> Result<Self, ClientError> {
-        let params = crate::connect::noise::NOISE_PARAMS
-            .parse()
-            .map_err(|_| fail("noise pattern unavailable"))?;
-        let kp = snow::Builder::new(params)
-            .generate_keypair()
-            .map_err(|_| fail("key generation failed"))?;
-        let mut sign_seed = Zeroizing::new([0u8; 32]);
-        rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut sign_seed[..]);
         let mut private = Zeroizing::new([0u8; 32]);
-        private.copy_from_slice(&kp.private);
-        let mut public = [0u8; 32];
-        public.copy_from_slice(&kp.public);
-        Ok(Self::from_parts(private, public, sign_seed))
+        let mut sign_seed = Zeroizing::new([0u8; 32]);
+        rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut private[..]);
+        rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut sign_seed[..]);
+        Ok(Self::from_parts(private, sign_seed))
     }
 
-    fn from_parts(
-        noise_private: Zeroizing<[u8; 32]>,
-        noise_public: [u8; 32],
-        sign_seed: Zeroizing<[u8; 32]>,
-    ) -> Self {
+    /// The public key is always derived from the private one, never read from storage.
+    fn from_parts(noise_private: Zeroizing<[u8; 32]>, sign_seed: Zeroizing<[u8; 32]>) -> Self {
         let signing = SigningKey::from_bytes(&sign_seed);
+        let noise_public = noise_public_of(&noise_private);
         Self {
             noise_private,
             noise_public,
@@ -171,12 +166,12 @@ impl DeviceKeys {
         }
     }
 
-    /// The value kept under the `device_key` store key: noise private, noise public, signing
-    /// seed (96 bytes, base64url). Wiped when dropped.
+    /// The value kept under the `device_key` store key: noise private then signing seed (64
+    /// bytes, base64url). Wiped when dropped; move the string out with `std::mem::take` rather
+    /// than copying it.
     pub fn to_store(&self) -> Zeroizing<String> {
-        let mut raw = Zeroizing::new(Vec::with_capacity(96));
+        let mut raw = Zeroizing::new(Vec::with_capacity(64));
         raw.extend_from_slice(&self.noise_private[..]);
-        raw.extend_from_slice(&self.noise_public);
         raw.extend_from_slice(&self.sign_seed[..]);
         Zeroizing::new(b64(&raw))
     }
@@ -184,16 +179,14 @@ impl DeviceKeys {
     /// `None` for anything that is not a value written by [`DeviceKeys::to_store`].
     pub fn from_store(value: &str) -> Option<Self> {
         let raw = Zeroizing::new(unb64(value)?);
-        if raw.len() != 96 {
+        if raw.len() != 64 {
             return None;
         }
         let mut private = Zeroizing::new([0u8; 32]);
         private.copy_from_slice(&raw[..32]);
-        let mut public = [0u8; 32];
-        public.copy_from_slice(&raw[32..64]);
         let mut seed = Zeroizing::new([0u8; 32]);
-        seed.copy_from_slice(&raw[64..]);
-        Some(Self::from_parts(private, public, seed))
+        seed.copy_from_slice(&raw[32..]);
+        Some(Self::from_parts(private, seed))
     }
 
     pub fn noise_private(&self) -> &Zeroizing<[u8; 32]> {
@@ -239,12 +232,6 @@ impl DeviceKeys {
     }
 }
 
-fn fail(detail: &str) -> ClientError {
-    ClientError::Network {
-        detail: detail.to_string(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,6 +260,19 @@ mod tests {
             String::from_utf8(proof_of_possession("signin", "dev_a", &[3; 3])).unwrap(),
             "fondation-pop/1\nsignin\ndev_a\nAwMD"
         );
+    }
+
+    #[test]
+    fn noise_public_is_derived_like_snow_does() {
+        let kp = snow::Builder::new(crate::connect::noise::NOISE_PARAMS.parse().unwrap())
+            .generate_keypair()
+            .unwrap();
+        let private: [u8; 32] = kp.private.clone().try_into().unwrap();
+        assert_eq!(noise_public_of(&private).to_vec(), kp.public);
+        // A stored value is only the two private halves: nothing public can be swapped in.
+        let k = DeviceKeys::generate().unwrap();
+        assert_eq!(unb64(&k.to_store()).unwrap().len(), 64);
+        assert!(DeviceKeys::from_store(&b64(&[0u8; 96])).is_none());
     }
 
     #[test]

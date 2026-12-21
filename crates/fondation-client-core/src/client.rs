@@ -246,6 +246,62 @@ impl FondationClient {
 }
 
 impl FondationClient {
+    /// Follows the end of a Connect tunnel: when it dies on its own while its transport is still
+    /// the current one, the stream stops and the state says why (`Revoked` for a refused
+    /// login, `Offline` otherwise). A tunnel that was replaced or dropped changes nothing.
+    pub(crate) fn watch_tunnel(
+        &self,
+        mut reason: tokio::sync::watch::Receiver<Option<crate::connect::relay::CloseReason>>,
+        transport: std::sync::Weak<HttpTransport>,
+    ) {
+        let Some(rt) = self.runtime.as_ref() else {
+            return;
+        };
+        let me = self.me.clone();
+        rt.spawn(async move {
+            let why = loop {
+                if let Some(r) = *reason.borrow_and_update() {
+                    break r;
+                }
+                if reason.changed().await.is_err() {
+                    return;
+                }
+            };
+            if let Some(client) = me.upgrade() {
+                client.tunnel_ended(why, &transport);
+            }
+        });
+    }
+
+    fn tunnel_ended(
+        &self,
+        why: crate::connect::relay::CloseReason,
+        transport: &std::sync::Weak<HttpTransport>,
+    ) {
+        let ours = {
+            let current = lock(&self.transport);
+            match (current.as_ref(), transport.upgrade()) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, &b),
+                _ => false,
+            }
+        };
+        if !ours {
+            return;
+        }
+        self.halt_stream();
+        if why == crate::connect::relay::CloseReason::AuthRefused {
+            tracing::warn!("connect tunnel refused by the relay");
+            self.transition(ConnectionState::Revoked, None, true);
+        }
+    }
+
+    /// Port and secret of the Connect tunnel's loopback bridge, if attached through one. Test
+    /// support: the bridge is for this client's own transport.
+    #[doc(hidden)]
+    pub fn bridge_endpoint(&self) -> Option<(u16, String)> {
+        lock(&self.transport).as_ref().and_then(|t| t.bridge())
+    }
+
     /// The part of an attach that does not depend on how the daemon is reached: `key` is the
     /// cache key of the daemon, `wanted` the cache keys to look the cached shell up under.
     /// Replacing the transport drops the old one, and with it a Connect tunnel it owned.

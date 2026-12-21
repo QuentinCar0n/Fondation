@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use zeroize::Zeroizing;
 
 use super::certs::{self, ChainDevice, DeviceKeys};
 use super::relay::{TokenSource, Tunnel, TunnelParams};
@@ -109,6 +110,21 @@ fn net(detail: &str) -> ClientError {
     }
 }
 
+/// The account service (and so the relay) is reached over https. Plain http is for a service
+/// on this machine only (development and tests). Anything else is refused before a request.
+pub(crate) fn require_secure_url(url: &str) -> Result<(), ClientError> {
+    let parsed = reqwest::Url::parse(url).map_err(|_| net("invalid account service URL"))?;
+    let local = matches!(
+        parsed.host_str(),
+        Some("localhost" | "127.0.0.1" | "[::1]" | "::1")
+    );
+    match parsed.scheme() {
+        "https" => Ok(()),
+        "http" if local => Ok(()),
+        _ => Err(net("the account service URL must use https")),
+    }
+}
+
 /// Sign-in name and platform of this device.
 fn device_label() -> (&'static str, &'static str) {
     if cfg!(target_os = "android") {
@@ -132,6 +148,8 @@ impl AccountAuth {
     pub fn new(store: Arc<dyn SecureStore>) -> Arc<Self> {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
+            // A redirect could carry the bearer token to another host.
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap_or_default();
         Arc::new(Self {
@@ -145,9 +163,62 @@ impl AccountAuth {
         serde_json::from_str(&self.store.get(SESSION_KEY.into())?).ok()
     }
 
-    fn save(&self, s: &AccountSession) {
-        if let Ok(json) = serde_json::to_string(s) {
-            self.store.set(SESSION_KEY.into(), json);
+    /// `SecureStore::set` reports nothing: read the value back, so a store that drops writes
+    /// is an error here and not a silent loss.
+    fn set_checked(&self, key: &str, value: String) -> Result<(), ClientError> {
+        self.store.set(key.into(), value.clone());
+        if self.store.get(key.into()).as_deref() == Some(value.as_str()) {
+            Ok(())
+        } else {
+            Err(net("the secure store did not keep the value"))
+        }
+    }
+
+    fn save(&self, s: &AccountSession) -> Result<(), ClientError> {
+        let json = serde_json::to_string(s).map_err(|_| net("session not serializable"))?;
+        self.set_checked(SESSION_KEY, json)
+    }
+
+    fn cert_json(&self) -> serde_json::Map<String, Value> {
+        self.store
+            .get(DEVICE_CERT_KEY.into())
+            .and_then(|v| serde_json::from_str::<Value>(&v).ok())
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default()
+    }
+
+    fn save_cert_json(&self, m: serde_json::Map<String, Value>) -> Result<(), ClientError> {
+        self.set_checked(DEVICE_CERT_KEY, Value::Object(m).to_string())
+    }
+
+    /// Checks the root named by `GET /v1/devices` against the one pinned for this account, and
+    /// pins it the first time. A different root is `RootChanged`: nothing is trusted.
+    pub fn check_root(&self, account_id: &str, devices: &Value) -> Result<(), ClientError> {
+        let (root_id, root_sign) =
+            root_of(devices).ok_or_else(|| net("the account root does not verify"))?;
+        let root_sign = certs::b64(&root_sign);
+        let mut m = self.cert_json();
+        let pinned = (m.get("account_id").and_then(Value::as_str) == Some(account_id))
+            .then(|| {
+                (
+                    m.get("root_device_id")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    m.get("root_sign_pub")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                )
+            })
+            .and_then(|(a, b)| Some((a?, b?)));
+        match pinned {
+            Some((id, sign)) if id == root_id && sign == root_sign => Ok(()),
+            Some(_) => Err(ClientError::RootChanged),
+            None => {
+                m.insert("account_id".into(), json!(account_id));
+                m.insert("root_device_id".into(), json!(root_id));
+                m.insert("root_sign_pub".into(), json!(root_sign));
+                self.save_cert_json(m)
+            }
         }
     }
 
@@ -165,8 +236,18 @@ impl AccountAuth {
                 .ok_or_else(|| net("the stored device identity cannot be read")),
             None => {
                 let keys = DeviceKeys::generate()?;
+                // Moved out of the wiping wrapper, not copied; read back to prove it was kept.
+                let mut value = keys.to_store();
                 self.store
-                    .set(DEVICE_KEY.into(), keys.to_store().to_string());
+                    .set(DEVICE_KEY.into(), std::mem::take(&mut *value));
+                let kept = self
+                    .store
+                    .get(DEVICE_KEY.into())
+                    .map(Zeroizing::new)
+                    .and_then(|v| DeviceKeys::from_store(&v));
+                if kept.is_none_or(|k| k.device_id() != keys.device_id()) {
+                    return Err(net("the secure store did not keep the device identity"));
+                }
                 Ok(Arc::new(keys))
             }
         }
@@ -181,6 +262,7 @@ impl AccountAuth {
         token: Option<&str>,
         body: Option<&Value>,
     ) -> Result<Value, ClientError> {
+        require_secure_url(service_url)?;
         let url = format!("{}/{}", service_url.trim_end_matches('/'), path);
         let mut req = self.http.request(method, url);
         if let Some(t) = token {
@@ -221,16 +303,26 @@ impl AccountAuth {
         service_url: &str,
         email: &str,
         code: &str,
+        device_name: Option<String>,
     ) -> Result<(), ClientError> {
+        require_secure_url(service_url)?;
         let _g = self.lock.lock().await;
         let keys = self.device_keys_locked()?;
         let email = email.trim().to_lowercase();
         let credential = format!("{email}:{}", code.replace(' ', "").trim());
-        let (name, platform) = device_label();
+        let (label, platform) = device_label();
+        let name: String = device_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .unwrap_or(label)
+            .chars()
+            .take(80)
+            .collect();
         let body = json!({
             "email": email,
             "code": code.trim(),
-            "device": keys.sign_in_payload(&credential, name, platform),
+            "device": keys.sign_in_payload(&credential, &name, platform),
         });
         let v = self
             .call(
@@ -242,18 +334,23 @@ impl AccountAuth {
             )
             .await?;
         let session = AccountSession::from_wire(service_url, &v, now_ms())?;
-        // A certificate belongs to one account.
-        self.store.remove(DEVICE_CERT_KEY.into());
-        self.save(&session);
+        // The pinned root and the certificate belong to one account: another account starts
+        // clean, the same one keeps its pin.
+        if self.cert_json().get("account_id").and_then(Value::as_str) != Some(&session.account_id) {
+            self.store.remove(DEVICE_CERT_KEY.into());
+        }
+        self.save(&session)?;
         if session.approved() {
-            self.sync_device_cert(&session).await;
+            self.sync_device_cert(&session).await?;
         }
         tracing::info!(approved = session.approved(), "account sign-in done");
         Ok(())
     }
 
-    /// Keeps the certificate the root issued to this device (`device_cert`), once approved.
-    async fn sync_device_cert(&self, s: &AccountSession) {
+    /// Pins the account root and keeps the certificate the root issued to this device
+    /// (`device_cert`), once approved. A service that cannot be reached is not an error here
+    /// (the next refresh tries again); a changed root or a store that drops writes is.
+    async fn sync_device_cert(&self, s: &AccountSession) -> Result<(), ClientError> {
         let Ok(v) = self
             .call(
                 &s.service_url,
@@ -264,19 +361,21 @@ impl AccountAuth {
             )
             .await
         else {
-            return;
+            return Ok(());
         };
+        self.check_root(&s.account_id, &v)?;
         let mine = v["devices"]
             .as_array()
             .and_then(|a| a.iter().find(|d| d["id"] == s.device_id.as_str()));
         if let Some(d) = mine
             && let (Some(issuer), Some(sig)) = (d["issuer"].as_str(), d["cert_sig"].as_str())
         {
-            self.store.set(
-                DEVICE_CERT_KEY.into(),
-                json!({ "issuer": issuer, "cert_sig": sig }).to_string(),
-            );
+            let mut m = self.cert_json();
+            m.insert("issuer".into(), json!(issuer));
+            m.insert("cert_sig".into(), json!(sig));
+            self.save_cert_json(m)?;
         }
+        Ok(())
     }
 
     async fn refresh_locked(&self, s: &AccountSession) -> Result<AccountSession, ClientError> {
@@ -299,9 +398,9 @@ impl AccountAuth {
             Err(e) => return Err(e),
         };
         let fresh = AccountSession::from_wire(&s.service_url, &v, now_ms())?;
-        self.save(&fresh);
-        if fresh.approved() && self.store.get(DEVICE_CERT_KEY.into()).is_none() {
-            self.sync_device_cert(&fresh).await;
+        self.save(&fresh)?;
+        if fresh.approved() && self.cert_json().get("cert_sig").is_none() {
+            self.sync_device_cert(&fresh).await?;
         }
         Ok(fresh)
     }
@@ -399,6 +498,27 @@ pub(crate) fn machines_from(v: &Value) -> Vec<MachineView> {
         .unwrap_or_default()
 }
 
+/// The root device of a `GET /v1/devices` answer, if its own certificate (self-signed) checks
+/// out: its id and signing key.
+pub(crate) fn root_of(devices: &Value) -> Option<(String, Vec<u8>)> {
+    let root_id = devices["root_device_id"].as_str()?;
+    let d = devices["devices"]
+        .as_array()?
+        .iter()
+        .find(|d| d["id"] == root_id && d["status"] == "approved")?;
+    let noise = certs::unb64(d["noise_pub"].as_str()?)?;
+    let sign = certs::unb64(d["sign_pub"].as_str()?)?;
+    let sig = certs::unb64(d["cert_sig"].as_str()?)?;
+    let ok = certs::device_id(&sign) == root_id
+        && d["issuer"] == root_id
+        && certs::verify(
+            &sign,
+            &certs::device_cert(root_id, &noise, &sign, root_id),
+            &sig,
+        );
+    ok.then(|| (root_id.to_string(), sign))
+}
+
 /// Checks that the machine's certificate chains back to the account root and returns its
 /// Noise public key. `devices` is the `GET /v1/devices` answer.
 pub(crate) fn verified_host_noise(
@@ -461,15 +581,20 @@ impl FondationClient {
 
     /// Signs this device in with the code e-mailed to `email`. The first device of an account
     /// becomes its root; any later one stays pending until an approved device approves it.
+    /// `device_name` is how the account lists this device (default: a label for the OS).
     pub async fn account_sign_in_with_code(
         &self,
         service_url: String,
         email: String,
         code: String,
+        device_name: Option<String>,
     ) -> Result<(), ClientError> {
         let auth = Arc::clone(&self.account);
-        self.run(async move { auth.sign_in_with_code(&service_url, &email, &code).await })
-            .await
+        self.run(async move {
+            auth.sign_in_with_code(&service_url, &email, &code, device_name)
+                .await
+        })
+        .await
     }
 
     /// The machines of the signed-in account.
@@ -485,17 +610,26 @@ impl FondationClient {
     }
 
     /// Registers the push token of this install with the account service, with its platform.
+    /// `sandbox` is true for an APNs development token (ignored for FCM and WNS). An empty
+    /// token is refused: the service reads it as "forget my tokens".
     pub async fn register_push_token(
         &self,
         platform: PushPlatform,
         token: String,
+        sandbox: bool,
     ) -> Result<(), ClientError> {
+        if token.trim().is_empty() {
+            return Err(ClientError::Server {
+                code: 400,
+                message: "empty push token".into(),
+            });
+        }
         let auth = Arc::clone(&self.account);
         self.run(async move {
             auth.authed_json(
                 reqwest::Method::POST,
                 "v1/devices/push-token",
-                Some(json!({ "token": token, "sandbox": false, "platform": platform.wire() })),
+                Some(json!({ "token": token.trim(), "sandbox": sandbox, "platform": platform.wire() })),
                 true,
             )
             .await
@@ -525,11 +659,12 @@ impl FondationClient {
                         code: 404,
                         message: "unknown machine".into(),
                     })?;
+                let session = auth.valid_session(true).await?;
+                auth.check_root(&session.account_id, &devices)?;
                 let root = devices["root_device_id"].as_str().unwrap_or_default();
                 let noise = verified_host_noise(host, &devices, root).ok_or_else(|| {
                     net("the machine's certificate does not chain to the account root")
                 })?;
-                let session = auth.valid_session(true).await?;
                 let keys = auth.device_keys().await?;
                 let tokens: Arc<dyn TokenSource> = auth;
                 Tunnel::start(TunnelParams {
@@ -543,9 +678,16 @@ impl FondationClient {
             })
             .await?;
         let identity = format!("connect:{machine_id}");
+        let reason = tunnel.close_reason();
         let transport = HttpTransport::via_tunnel(Arc::new(tunnel), &identity)?;
-        self.attach_transport(transport, identity.clone(), vec![identity])
-            .await
+        let outcome = self
+            .attach_transport(transport, identity.clone(), vec![identity])
+            .await;
+        let current = crate::client::lock(&self.transport).clone();
+        if let Some(t) = current {
+            self.watch_tunnel(reason, Arc::downgrade(&t));
+        }
+        outcome
     }
 }
 

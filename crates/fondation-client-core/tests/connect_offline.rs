@@ -55,22 +55,41 @@ struct Rig {
 /// The daemon's tunnel listener lets a paired device in without a token; this stand-in adds the
 /// token to every request, which is what the daemon's `mark_tunnel_peer` amounts to.
 async fn tunnel_listener(rt: Arc<fondation_remote::FondationRuntime>, token: String) -> SocketAddr {
-    let app = fondation_remote::build_router(rt).layer(axum::middleware::map_request(
-        move |mut req: axum::extract::Request| {
-            let t = token.clone();
-            async move {
-                req.headers_mut()
-                    .insert("authorization", format!("Bearer {t}").parse().unwrap());
-                req
-            }
-        },
-    ));
+    let app = fondation_remote::build_router(rt)
+        .route("/test/big", axum::routing::get(big))
+        .route("/test/headers", axum::routing::get(headers_of))
+        .layer(axum::middleware::map_request(
+            move |mut req: axum::extract::Request| {
+                let t = token.clone();
+                async move {
+                    req.headers_mut()
+                        .insert("authorization", format!("Bearer {t}").parse().unwrap());
+                    req
+                }
+            },
+        ));
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();
     tokio::spawn(async move {
         let _ = axum::serve(l, app.into_make_service_with_connect_info::<SocketAddr>()).await;
     });
     addr
+}
+
+/// 64 MiB, to fill a local socket that nobody reads.
+async fn big() -> axum::body::Body {
+    let chunk = axum::body::Bytes::from(vec![0u8; 16 * 1024]);
+    axum::body::Body::from_stream(futures_util::stream::iter(
+        (0..4096).map(move |_| Ok::<_, std::io::Error>(chunk.clone())),
+    ))
+}
+
+/// The request headers as the daemon sees them.
+async fn headers_of(h: axum::http::HeaderMap) -> String {
+    h.keys()
+        .map(|k| k.as_str().to_string())
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 async fn rig() -> Rig {
@@ -123,6 +142,7 @@ async fn sign_in(r: &Rig) {
             r.fake.url.clone(),
             "Tester@Fondation-Test.invalid".into(),
             "1234 5678".into(),
+            None,
         )
         .await
         .unwrap();
@@ -146,6 +166,7 @@ async fn sign_in_machines_attach_and_stream_through_the_tunnel() {
             r.fake.url.clone(),
             "a@fondation-test.invalid".into(),
             "0000".into(),
+            None,
         )
         .await
         .unwrap_err();
@@ -173,7 +194,7 @@ async fn sign_in_machines_attach_and_stream_through_the_tunnel() {
     assert!(r.store.get("device_cert".into()).is_some());
 
     r.client
-        .register_push_token(PushPlatform::Fcm, "tok-1".into())
+        .register_push_token(PushPlatform::Fcm, "tok-1".into(), false)
         .await
         .unwrap();
     assert_eq!(r.fake.pushes()[0]["platform"], "fcm");
@@ -293,4 +314,289 @@ async fn no_session_is_unauthorized() {
         .await
         .unwrap_err();
     assert!(matches!(err, ClientError::Unauthorized), "{err:?}");
+}
+
+// ---- review round: pin, https, tunnel death, store, bridge ----
+
+struct DroppingStore;
+impl SecureStore for DroppingStore {
+    fn get(&self, _: String) -> Option<String> {
+        None
+    }
+    fn set(&self, _: String, _: String) {}
+    fn remove(&self, _: String) {}
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_store_that_drops_writes_stops_the_sign_in_before_any_request() {
+    let r = rig().await;
+    let data = tempfile::tempdir().unwrap();
+    let client = FondationClient::new(
+        data.path().to_string_lossy().into_owned(),
+        Arc::new(DroppingStore),
+        Arc::new(Events::default()),
+        Arc::new(NoLog),
+    )
+    .unwrap();
+    let err = client
+        .account_sign_in_with_code(
+            r.fake.url.clone(),
+            "a@fondation-test.invalid".into(),
+            "1234 5678".into(),
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, ClientError::Network { ref detail } if detail.contains("secure store")),
+        "{err:?}"
+    );
+    assert_eq!(r.fake.verify_calls(), 0, "no sign-in request went out");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn plain_http_is_refused_except_on_this_machine() {
+    let r = rig().await;
+    for url in [
+        "http://example.com",
+        "ftp://example.com",
+        "http://127.0.0.1.evil.example",
+    ] {
+        let e = r
+            .client
+            .account_request_code(url.into(), "a@fondation-test.invalid".into())
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(e, ClientError::Network { ref detail } if detail.contains("https")),
+            "{url}: {e:?}"
+        );
+        let e = r
+            .client
+            .account_sign_in_with_code(
+                url.into(),
+                "a@fondation-test.invalid".into(),
+                "1".into(),
+                None,
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(e, ClientError::Network { .. }), "{url}: {e:?}");
+    }
+    assert_eq!(r.fake.verify_calls(), 0);
+    assert!(
+        r.store.get("device_key".into()).is_none(),
+        "nothing was created for a refused URL"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_root_is_pinned_and_a_changed_root_is_refused() {
+    let r = rig().await;
+    sign_in(&r).await;
+    r.client.account_machines().await.unwrap();
+    let pin = r.store.get("device_cert".into()).unwrap();
+    assert!(pin.contains("root_device_id") && pin.contains("root_sign_pub"));
+    r.client.attach_via_connect(r.fake.host_id()).await.unwrap();
+
+    // The service starts naming another root, with a perfectly valid chain under it.
+    r.fake.switch_root();
+    let err = r
+        .client
+        .attach_via_connect(r.fake.host_id())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ClientError::RootChanged), "{err:?}");
+    // Signing in again to the same account does not re-pin: the sign-in itself is refused.
+    let err = r
+        .client
+        .account_sign_in_with_code(
+            r.fake.url.clone(),
+            "tester@fondation-test.invalid".into(),
+            "1234 5678".into(),
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ClientError::RootChanged), "{err:?}");
+    assert_eq!(r.store.get("device_cert".into()).unwrap(), pin);
+
+    // Another account starts clean: its own root is pinned, the old pin is gone.
+    r.fake.new_account();
+    sign_in(&r).await;
+    assert_ne!(r.store.get("device_cert".into()).unwrap_or_default(), pin);
+    r.client.account_machines().await.unwrap();
+    r.client.attach_via_connect(r.fake.host_id()).await.unwrap();
+    assert_ne!(r.store.get("device_cert".into()).unwrap(), pin);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sign_in_name_and_push_arguments() {
+    let r = rig().await;
+    r.client
+        .account_sign_in_with_code(
+            r.fake.url.clone(),
+            "a@fondation-test.invalid".into(),
+            "1234 5678".into(),
+            Some("  Pixel de Test  ".into()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.fake.device_names(), vec!["Pixel de Test".to_string()]);
+    r.client.account_machines().await.unwrap();
+    let e = r
+        .client
+        .register_push_token(PushPlatform::Apns, "  ".into(), false)
+        .await
+        .unwrap_err();
+    assert!(matches!(e, ClientError::Server { code: 400, .. }), "{e:?}");
+    assert!(r.fake.pushes().is_empty());
+    r.client
+        .register_push_token(PushPlatform::Apns, "ab".repeat(32), true)
+        .await
+        .unwrap();
+    assert_eq!(r.fake.pushes()[0]["sandbox"], true);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tunnel_the_relay_keeps_refusing_ends_as_revoked() {
+    let r = rig().await;
+    sign_in(&r).await;
+    r.client.attach_via_connect(r.fake.host_id()).await.unwrap();
+    r.client.start();
+    until("online", 10, || {
+        r.client.connection_state() == ConnectionState::Online
+    })
+    .await;
+    r.fake.refuse_logins(true);
+    r.fake.kill_links();
+    // Five refused logins with the reconnect backoff (0.3, 1, 2, 4, 8 s).
+    until("revoked", 40, || {
+        r.client.connection_state() == ConnectionState::Revoked
+    })
+    .await;
+    assert!(r.fake.login_attempts() >= 5);
+    let events = r.events.0.lock().unwrap();
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            ClientEvent::ConnectionStateChanged {
+                state: ConnectionState::Revoked
+            }
+        )),
+        "{events:?}"
+    );
+}
+
+async fn bridge_get(port: u16, secret: Option<&str>, path: &str) -> std::io::Result<Vec<u8>> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut tcp = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
+    let mut req = format!("GET {path} HTTP/1.1\r\nhost: 127.0.0.1\r\nconnection: close\r\n");
+    if let Some(s) = secret {
+        req.push_str(&format!("x-fondation-bridge: {s}\r\n"));
+    }
+    req.push_str("\r\n");
+    tcp.write_all(req.as_bytes()).await?;
+    let mut out = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(8), tcp.read_to_end(&mut out)).await;
+    Ok(out)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_bridge_checks_the_secret_and_keeps_it_from_the_daemon() {
+    let r = rig().await;
+    sign_in(&r).await;
+    r.client.attach_via_connect(r.fake.host_id()).await.unwrap();
+    let (port, secret) = r.client.bridge_endpoint().unwrap();
+    // No secret, wrong secret: closed without an answer.
+    assert!(
+        bridge_get(port, None, "/test/headers")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        bridge_get(port, Some("nope"), "/test/headers")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // The right secret: served, and the header never reaches the daemon.
+    let ok = String::from_utf8_lossy(
+        &bridge_get(port, Some(&secret), "/test/headers")
+            .await
+            .unwrap(),
+    )
+    .to_lowercase();
+    assert!(ok.starts_with("http/1.1 200"), "{ok}");
+    assert!(!ok.contains("x-fondation-bridge"), "{ok}");
+    assert!(ok.contains("host"), "{ok}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_that_never_sends_a_head_is_closed_quickly() {
+    use tokio::io::AsyncReadExt;
+    let r = rig().await;
+    sign_in(&r).await;
+    r.client.attach_via_connect(r.fake.host_id()).await.unwrap();
+    let (port, _) = r.client.bridge_endpoint().unwrap();
+    let mut idle = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+    let mut b = [0u8; 1];
+    let n = tokio::time::timeout(Duration::from_secs(6), idle.read(&mut b))
+        .await
+        .expect("closed in time")
+        .unwrap_or(0);
+    assert_eq!(n, 0);
+    assert!(
+        started.elapsed() < Duration::from_secs(4),
+        "{:?}",
+        started.elapsed()
+    );
+    // Many idle connections do not stop a good one.
+    let mut held = Vec::new();
+    for _ in 0..64 {
+        if let Ok(c) = tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
+            held.push(c);
+        }
+    }
+    r.client.refresh_shell().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stalled_local_reader_loses_its_stream_and_the_session_carries_on() {
+    use tokio::io::AsyncWriteExt;
+    let r = rig().await;
+    sign_in(&r).await;
+    r.client.attach_via_connect(r.fake.host_id()).await.unwrap();
+    let (port, secret) = r.client.bridge_endpoint().unwrap();
+    let mut slow = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    slow.write_all(
+        format!("GET /test/big HTTP/1.1\r\nhost: x\r\nx-fondation-bridge: {secret}\r\n\r\n")
+            .as_bytes(),
+    )
+    .await
+    .unwrap();
+    // Nobody reads `slow`: the client ends that stream with a CLOSE once 8 MiB are waiting.
+    until("close for the stalled stream", 20, || {
+        r.fake.closes_seen() >= 1
+    })
+    .await;
+    // The session and the other streams are fine (the daemon side may still be flushing the
+    // rest of the 64 MiB the client now drops, so give the request time).
+    let mut ok = false;
+    for _ in 0..30 {
+        if r.client.refresh_shell().await.is_ok() {
+            ok = true;
+            break;
+        }
+    }
+    assert!(ok, "requests work while the stalled stream is gone");
+    assert_eq!(r.fake.live_links(), 1);
+    assert_eq!(r.fake.links(), 1, "no reconnect was needed");
+    drop(slow);
 }

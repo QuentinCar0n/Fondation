@@ -164,19 +164,20 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .to_string();
                 let run_id = format!("run_{}", uuid::Uuid::now_v7().simple());
                 note_run(&tid, Some(&run_id));
+                // An agent's message never steers (#11): on an idle thread QueueTurn starts the
+                // turn at once, on a busy one it waits for the running turn to end.
+                let sender = args
+                    .get("sender_thread_id")
+                    .and_then(Value::as_str)
+                    .map(|sid| agent_sender(rt, sid));
                 let r = rt.dispatch(CommandEnvelope {
                     idempotency_key: format!("send_{run_id}"),
-                    command: OrchestrationCommand::SendTurn {
-                        sender: None,
-                        model_options: None,
+                    command: OrchestrationCommand::QueueTurn {
                         thread_id: tid,
                         run_id,
                         text,
                         attachments: vec![],
-                        model_id: None,
-                        provider_instance_id: None,
-                        runtime_mode: None,
-                        interaction_mode: None,
+                        sender,
                     },
                 })?;
                 Ok(serde_json::to_value(r).unwrap_or_default())

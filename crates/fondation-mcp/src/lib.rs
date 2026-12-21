@@ -108,7 +108,7 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     ToolSpec {
         toolkit: "orchestrator",
         name: "fondation_thread_send",
-        description: "Send a user turn or steer message to a thread.",
+        description: "Send a message to a thread: it starts a turn, or waits after the running turn when the thread is busy.",
         eager: false,
     },
     ToolSpec {

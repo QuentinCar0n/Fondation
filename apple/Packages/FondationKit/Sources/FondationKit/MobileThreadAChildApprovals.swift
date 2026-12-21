@@ -33,7 +33,13 @@ public struct MobileThreadAChildApprovals: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         ForEach(approvals) { entry in
-                            MobileThreadAChildApprovalRow(store: store, entry: entry) { await refresh() }
+                            // #12: a sub-agent's question is answered here too (CoordinatorChildQuestions.swift).
+                            if entry.item.kind.type == "user_input_request" {
+                                ChildQuestionRow(store: store, threadId: entry.threadId, title: entry.title,
+                                                 item: entry.item) { await refresh() }
+                            } else {
+                                MobileThreadAChildApprovalRow(store: store, entry: entry) { await refresh() }
+                            }
                         }
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
@@ -51,11 +57,19 @@ public struct MobileThreadAChildApprovals: View {
     }
 
     private func refresh() async {
-        let url = store.baseURL.appendingPathComponent("api/threads/\(threadId)/child-approvals")
+        // #12: approvals and simple questions of the sub-agents; an older daemon has approvals only.
+        var list = await fetch("child-requests")
+        if list == nil { list = await fetch("child-approvals") }
+        guard let list else { return }
+        let shown = list.filter { ChildQuestionRow.answersInline($0.item) || $0.item.kind.type == "approval_request" }
+        if shown != approvals { approvals = shown }
+    }
+
+    private func fetch(_ path: String) async -> [MobileThreadAChildApproval]? {
+        let url = store.baseURL.appendingPathComponent("api/threads/\(threadId)/\(path)")
         guard let (data, resp) = try? await DaemonClient.shared.data(from: url),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
-              let list = try? JSONDecoder().decode([MobileThreadAChildApproval].self, from: data) else { return }
-        if list != approvals { approvals = list }
+              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONDecoder().decode([MobileThreadAChildApproval].self, from: data)
     }
 }
 

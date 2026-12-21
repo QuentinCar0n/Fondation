@@ -4051,6 +4051,10 @@ struct FondationMacRootView: View {
         SMItem(title: thread.pinned == true ? "Unpin" : "Pin", icon: thread.pinned == true ? "pin.slash" : "pin",
                shortcut: shortcutGlyph("thread.pin"), separatorBefore: separator) { setPinned([thread.id], thread.pinned != true) }
     }
+    private func coordinatorSMItem(_ thread: ThreadSummary) -> SMItem { // #12: per-chat switch, checked while on.
+        SMItem(title: CoordinatorMode.title, icon: CoordinatorMode.symbol, checked: thread.isCoordinator) {
+            Task { if await store.setCoordinatorMode(threadId: thread.id, on: !thread.isCoordinator) { ToastCenter.shared.show(.success, CoordinatorMode.confirmation(!thread.isCoordinator)) } } }
+    }
 
     private func snoozeSMItem(_ thread: ThreadSummary) -> SMItem {
         if isSnoozed(thread) { return SMItem(title: "Wake", icon: "clock") { wake(thread.id) } }
@@ -4080,6 +4084,7 @@ struct FondationMacRootView: View {
         items.append(pinSMItem(thread, separator: true))
         if !running { items.append(SMItem(title: "Mark as Unread", icon: "envelope.badge") { snoozes.markUnread(thread.id) }) }
         items.append(snoozeSMItem(thread))
+        if CoordinatorMode.canSwitch(thread) { items.append(coordinatorSMItem(thread)) }
         items.append(SMItem(title: thread.settledAtMs != nil ? "Un-settle" : "Settle", icon: "checkmark.circle",
                             shortcut: shortcutGlyph("thread.settle")) {
             if thread.settledAtMs != nil { Task { await store.settleThread(thread.id, settled: false) } } else { settle([thread.id]) }
@@ -4141,6 +4146,7 @@ struct FondationMacRootView: View {
         let running = thread.runState.isWorking
         var items = findSMItems(thread)
         items.append(pinSMItem(thread, separator: true))
+        if CoordinatorMode.canSwitch(thread) { items.append(coordinatorSMItem(thread)) }
         items.append(SMItem(title: "Rename…", icon: "pencil", separatorBefore: true) { renameAction(thread) })
         items.append(SMItem(title: "Archive", icon: "archivebox", enabled: !running, separatorBefore: true,
                             confirmTitle: confirmArchive ? "Click again to archive" : nil) { archive([thread.id]) })

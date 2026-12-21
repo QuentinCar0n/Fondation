@@ -58,6 +58,19 @@ struct MobileThreadMenuTop: View {
             Text(Self.modes.first { $0.raw == permission }?.title ?? "Auto")
         }
         .pickerStyle(.menu)
+        // #12: the per-chat coordinator switch (off by default).
+        if let t = thread, CoordinatorMode.canSwitch(t) {
+            Toggle(isOn: Binding(get: { t.isCoordinator }, set: { on in
+                Task {
+                    if await store.setCoordinatorMode(threadId: t.id, on: on) {
+                        MobileToastCenter.shared.success(CoordinatorMode.confirmation(on))
+                    }
+                }
+            })) {
+                Label(CoordinatorMode.title, systemImage: CoordinatorMode.symbol)
+            }
+            .accessibilityIdentifier("fd.thread.menu.coordinator")
+        }
     }
 
     /// Same modes and words as the composer's permission menu; icons from the design review (CORE-3).

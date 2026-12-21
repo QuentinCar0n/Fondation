@@ -940,13 +940,12 @@ pub(crate) async fn write_journal_file(
     let path = dir.join(name);
     let write = async {
         tokio::fs::create_dir_all(&dir).await?;
-        let mut f = tokio::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&path)
-            .await?;
+        let mut opts = tokio::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        // Windows: the journal folder's owner-only ACL is inherited (`BotPaths::ensure`).
+        #[cfg(unix)]
+        opts.mode(0o600);
+        let mut f = opts.open(&path).await?;
         tokio::io::AsyncWriteExt::write_all(&mut f, jpeg).await?;
         // A tokio file hands writes to a background thread: without the flush, the path can
         // be journaled (and read) before the bytes are on disk.

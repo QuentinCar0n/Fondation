@@ -69,7 +69,7 @@ fn real_path(path: &Path) -> Result<PathBuf, String> {
     let mut links = 0;
     while let Some(part) = todo.pop_front() {
         match part {
-            Part::Root => out = PathBuf::from("/"),
+            Part::Root(prefix) => out = root_dir(prefix, &out),
             Part::Parent => {
                 out.pop();
             }
@@ -97,20 +97,26 @@ fn real_path(path: &Path) -> Result<PathBuf, String> {
 
 /// One step of the walk (`.` is dropped when the path is split).
 enum Part {
-    Root,
+    /// The root folder, with the drive or share it names (Windows); `None` keeps the current one.
+    Root(Option<OsString>),
     Parent,
     Name(OsString),
 }
 
 /// Puts the components of `path` in front of `todo`, a root first when it is absolute.
 fn push_front(todo: &mut VecDeque<Part>, path: &Path) {
+    let mut prefix = None;
     let parts: Vec<Part> = path
         .components()
         .filter_map(|c| match c {
-            Component::RootDir => Some(Part::Root),
+            Component::RootDir => Some(Part::Root(prefix.take())),
             Component::ParentDir => Some(Part::Parent),
             Component::Normal(name) => Some(Part::Name(name.to_os_string())),
-            Component::CurDir | Component::Prefix(_) => None,
+            Component::Prefix(p) => {
+                prefix = Some(normalized_prefix(p));
+                None
+            }
+            Component::CurDir => None,
         })
         .collect();
     for part in parts.into_iter().rev() {
@@ -123,14 +129,48 @@ fn missing(e: &std::io::Error) -> bool {
     matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
 }
 
+/// `/` on Unix. Windows: `prefix` (or the drive of `current` when `None`) then `\`.
+fn root_dir(prefix: Option<OsString>, current: &Path) -> PathBuf {
+    if cfg!(not(windows)) {
+        let _ = (prefix, current);
+        return PathBuf::from("/");
+    }
+    let prefix = prefix.or_else(|| match current.components().next() {
+        Some(Component::Prefix(p)) => Some(normalized_prefix(p)),
+        _ => None,
+    });
+    let mut root = PathBuf::from(prefix.unwrap_or_default());
+    root.push(std::path::MAIN_SEPARATOR_STR);
+    root
+}
+
+/// A drive as `C:` whatever its spelling (`\\?\c:` from `canonicalize`, `c:`), so that two
+/// resolved paths on one drive compare equal; other prefixes as written.
+fn normalized_prefix(p: std::path::PrefixComponent<'_>) -> OsString {
+    use std::path::Prefix;
+    match p.kind() {
+        Prefix::Disk(d) | Prefix::VerbatimDisk(d) => {
+            OsString::from(format!("{}:", char::from(d.to_ascii_uppercase())))
+        }
+        _ => p.as_os_str().to_os_string(),
+    }
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::fs;
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
-    fn canon(p: &Path) -> PathBuf {
-        fs::canonicalize(p).unwrap()
+    /// `fs::canonicalize`, without the `\\?\` that Windows adds (resolved paths name a drive as
+    /// `C:`).
+    pub(crate) fn canon(p: &Path) -> PathBuf {
+        let real = fs::canonicalize(p).unwrap();
+        match real.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+            Some(plain) if cfg!(windows) => PathBuf::from(plain),
+            _ => real,
+        }
     }
 
     #[test]
@@ -182,12 +222,14 @@ mod tests {
             canon(tmp.path()).join("c/x.txt")
         );
         // `..` never climbs above the root.
+        #[cfg(unix)]
         assert_eq!(
             resolve(&base, "/../../etc", &base).unwrap(),
             canon(Path::new("/etc"))
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn symlinks_are_followed_at_every_step() {
         let tmp = tempfile::tempdir().unwrap();
@@ -225,6 +267,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn link_loops_are_refused() {
         let tmp = tempfile::tempdir().unwrap();
@@ -233,6 +276,30 @@ mod tests {
         assert!(resolve(tmp.path(), "a/x", tmp.path()).is_err());
     }
 
+    /// Windows: the drive is kept, `..` stops at it, and `\\?\C:` or `c:` name the same drive.
+    #[cfg(windows)]
+    #[test]
+    fn windows_drive_is_kept_and_normalized() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().join("a");
+        fs::create_dir_all(&base).unwrap();
+        let real = canon(&base);
+        let drive = real.to_str().unwrap()[..2].to_string();
+        assert_eq!(resolve(&base, "x.txt", &base).unwrap(), real.join("x.txt"));
+        let up = r"..\".repeat(40) + "Windows";
+        assert_eq!(
+            resolve(&base, &up, &base).unwrap(),
+            PathBuf::from(format!(r"{drive}\Windows"))
+        );
+        let verbatim = format!(r"\\?\{}", real.display());
+        assert_eq!(resolve(&base, &verbatim, &base).unwrap(), real);
+        let lower = drive.to_lowercase() + &real.to_str().unwrap()[2..];
+        assert!(is_within(Path::new(&lower), &real));
+        assert!(is_within(&real.join("f.txt"), Path::new(&verbatim)));
+        assert!(!is_within(&tmp.path().join("b"), &real));
+    }
+
+    #[cfg(unix)]
     #[test]
     fn within_compares_components() {
         assert!(!is_within(Path::new("/a/bc"), Path::new("/a/b")));
@@ -244,6 +311,7 @@ mod tests {
         assert!(!is_within(Path::new("/a/b"), Path::new("a")));
     }
 
+    #[cfg(unix)]
     #[test]
     fn within_resolves_links_on_both_sides() {
         let tmp = tempfile::tempdir().unwrap();

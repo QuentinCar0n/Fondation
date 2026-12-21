@@ -1,3 +1,6 @@
+//! The Computer helper is a Mac app: its clients are tested on Unix only.
+#![cfg(unix)]
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 

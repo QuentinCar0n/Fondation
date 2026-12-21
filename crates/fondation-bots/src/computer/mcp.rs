@@ -1414,6 +1414,7 @@ mod tests {
     }
 
     /// TOCTOU: the helper opens the canonical path the policy checked, not the link given.
+    #[cfg(unix)]
     #[tokio::test]
     async fn app_open_sends_the_checked_canonical_path() {
         let (d, t) = rig();
@@ -2552,6 +2553,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn approved_app_open_refuses_when_the_file_became_executable() {
         let (_d, t) = rig();

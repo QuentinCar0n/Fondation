@@ -1,15 +1,19 @@
 //! The native engine's local tools: `shell`, `read_file`, `write_file` (plan decision 4).
 //!
-//! - `shell`: `/bin/zsh -f -c <command>`, stdin `/dev/null`, its own process group, stdout and stderr
+//! - `shell`: `/bin/zsh -f -c <command>` (Windows: `powershell.exe -NoProfile -NonInteractive
+//!   -Command <command>`), stdin `/dev/null`, its own process tree
+//!   (`fondation_platform::process`: a process group, a Job Object on Windows), stdout and stderr
 //!   merged on one pipe in arrival order. The environment is an allow list (no API key, no
 //!   token, no vault-derived variable is inherited; a kept variable whose value holds a secret is
 //!   dropped too). Every chunk goes through a [`StreamRedactor`] before `on_chunk` sees it, and
 //!   the result keeps the last [`SHELL_OUTPUT_TAIL`] bytes of the masked output. Time-out,
 //!   cancel (a Stop, the turn's time limit) or the end of the call: SIGTERM to the group,
-//!   SIGKILL 1.5 s later if a member is left, so no background child outlives its call. A
+//!   SIGKILL 1.5 s later if a member is left, so no background child outlives its call (Windows:
+//!   the tree is usually terminated at once, see `ProcessTree::interrupt`). A
 //!   child that leaves the group (`setsid`) is not followed. `-f` keeps zsh from
 //!   reading any startup file (`~/.zshenv` included), so nothing the user exports there reaches
-//!   the shell; `PATH` comes from the daemon, or a default with Homebrew's folders.
+//!   the shell; `PATH` comes from the daemon, or a default with Homebrew's folders (Windows: the
+//!   system and PowerShell folders).
 //! - `read_file` and `write_file` take the path the policy judged (`paths::resolve`, so free of
 //!   links) and open it by walking from `/` one component at a time with `openat(O_NOFOLLOW)`:
 //!   any symbolic link met at open time is refused, so a link swapped in after the decision
@@ -18,19 +22,35 @@
 //!   the old permission bits otherwise, without setuid, setgid or sticky), then `renameat` over
 //!   it. A read-only file (no owner write bit) is only replaced when the caller allows it (Full
 //!   access).
+//! - Windows has no `openat`: each component is checked with `symlink_metadata` and any
+//!   symbolic link or junction (`FILE_ATTRIBUTE_REPARSE_POINT`) is refused, the file itself is
+//!   opened with `FILE_FLAG_OPEN_REPARSE_POINT` and checked on its handle, then read or written
+//!   with `std::fs` (temporary file and rename). A folder swapped for a junction between the
+//!   check and the open is not caught. A read-only file (the read-only attribute) follows the
+//!   rule above and stays read-only once replaced; the new file takes the folder's inherited
+//!   ACL.
 //!
 //! The text these tools return is not masked here, except the shell output: the caller passes
 //! every tool result through the turn's `Redactor` (`redact.rs`).
 
 use super::redact::{Redactor, StreamRedactor};
-use std::ffi::{CString, OsStr, OsString};
+use fondation_platform::process::{ProcessTree, spawn_tree};
+#[cfg(unix)]
+use std::ffi::CString;
+use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+#[cfg(unix)]
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Component, Path};
+#[cfg(unix)]
+use std::path::Component;
+use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
+#[cfg(unix)]
 use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
 
@@ -45,7 +65,10 @@ const KILL_GRACE: Duration = Duration::from_millis(1500);
 const DRAIN_GRACE: Duration = Duration::from_millis(250);
 /// After a kill, how long the pipe is still read (keeps a stop within about 2 s).
 const DRAIN_AFTER_KILL: Duration = Duration::from_millis(100);
+/// Bytes read from the output pipe at once.
+const PIPE_CHUNK: usize = 16 * 1024;
 /// Folders appended to the shell's `PATH` when missing (launchd gives the daemon a bare one).
+#[cfg(unix)]
 const STANDARD_PATH_DIRS: [&str; 7] = [
     "/opt/homebrew/bin",
     "/opt/homebrew/sbin",
@@ -55,11 +78,16 @@ const STANDARD_PATH_DIRS: [&str; 7] = [
     "/usr/sbin",
     "/sbin",
 ];
+/// Folders under `%SystemRoot%` appended to the shell's `PATH` when missing (PowerShell and
+/// the system tools).
+#[cfg(windows)]
+const STANDARD_PATH_DIRS: [&str; 3] = [r"System32", "", r"System32\WindowsPowerShell\v1.0"];
 /// `write_file` counts the old file's lines up to this size; past it `removed` is `u32::MAX`.
 const COUNT_LINES_MAX: u64 = 8 * 1024 * 1024;
 
 /// Variables a shell inherits from the daemon (plus every `LC_*`). Nothing else: the daemon's
 /// environment may hold provider keys, tokens or values taken from the vault.
+#[cfg(unix)]
 const SHELL_ENV_ALLOW: [&str; 10] = [
     "PATH",
     "HOME",
@@ -71,6 +99,41 @@ const SHELL_ENV_ALLOW: [&str; 10] = [
     "TZ",
     "TERM",
     "__CF_USER_TEXT_ENCODING",
+];
+/// Windows: the same rule, names compared without case. PowerShell and most programs need the
+/// system folders (`SystemRoot`, `ProgramFiles`...) and the profile folders.
+#[cfg(windows)]
+const SHELL_ENV_ALLOW: [&str; 30] = [
+    "PATH",
+    "PATHEXT",
+    "SystemRoot",
+    "SystemDrive",
+    "windir",
+    "ComSpec",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+    "USERNAME",
+    "USERDOMAIN",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "ProgramData",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "ProgramW6432",
+    "CommonProgramFiles",
+    "CommonProgramFiles(x86)",
+    "CommonProgramW6432",
+    "PUBLIC",
+    "ALLUSERSPROFILE",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    "OS",
+    "LANG",
+    "TZ",
+    "TERM",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,25 +187,20 @@ async fn run_shell_with_env(
     let started = Instant::now();
     let (reader, writer) = std::io::pipe()?;
     let writer_err = writer.try_clone()?;
-    let mut cmd = tokio::process::Command::new("/bin/zsh");
-    cmd.arg("-f")
-        .arg("-c")
-        .arg(command)
-        .current_dir(cwd)
+    let mut cmd = shell_command(command);
+    cmd.current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::from(writer))
         .stderr(Stdio::from(writer_err))
-        .process_group(0)
         .env_clear()
         .envs(shell_env(base_env, redactor));
-    let mut child = cmd.spawn()?;
+    let (mut child, tree) = spawn_tree(&mut cmd)?;
     // The command keeps copies of the pipe's write end: drop them, or the read never ends.
     drop(cmd);
-    let pgid = child.id().and_then(|p| i32::try_from(p).ok());
-    let mut guard = GroupGuard(pgid);
-    let mut rx = tokio::net::unix::pipe::Receiver::from_owned_fd(OwnedFd::from(reader))?;
+    let mut guard = TreeGuard(Some(tree));
+    let mut rx = OutputPipe::new(reader)?;
     let mut out = Collector::new(redactor, on_chunk);
-    let mut buf = vec![0u8; 16 * 1024];
+    let mut buf = vec![0u8; PIPE_CHUNK];
     let sleep = tokio::time::sleep(effective_timeout(timeout));
     tokio::pin!(sleep);
     let (mut timed_out, mut cancelled, mut eof) = (false, false, false);
@@ -159,10 +217,8 @@ async fn run_shell_with_env(
         }
     }
     if timed_out || cancelled {
-        if let Some(pgid) = pgid {
-            terminate_group(pgid, &mut child).await;
-        } else {
-            let _ = child.start_kill();
+        if let Some(tree) = &guard.0 {
+            terminate_tree(tree, &mut child).await;
         }
         status = child.wait().await.ok();
     }
@@ -180,10 +236,10 @@ async fn run_shell_with_env(
         }
     }
     // Whatever the shell left in its group (`cmd &`, `nohup cmd &`) ends with the call.
-    if let Some(pgid) = pgid
-        && group_alive(pgid)
+    if let Some(tree) = &guard.0
+        && tree.is_alive()
     {
-        terminate_group(pgid, &mut child).await;
+        terminate_tree(tree, &mut child).await;
     }
     guard.0 = None;
     Ok(ShellResult {
@@ -195,39 +251,109 @@ async fn run_shell_with_env(
     })
 }
 
-/// Kills the group with SIGKILL if the future is dropped before the shell is done.
-struct GroupGuard(Option<i32>);
+/// `/bin/zsh -f -c <command>`.
+#[cfg(unix)]
+fn shell_command(command: &str) -> tokio::process::Command {
+    let mut cmd = tokio::process::Command::new("/bin/zsh");
+    cmd.arg("-f").arg("-c").arg(command);
+    cmd
+}
 
-impl Drop for GroupGuard {
+/// `powershell.exe -NoProfile -NonInteractive -Command <command>`.
+#[cfg(windows)]
+fn shell_command(command: &str) -> tokio::process::Command {
+    tokio::process::Command::from(fondation_platform::shell::script_command(command))
+}
+
+/// The read end of the shell's output pipe.
+#[cfg(unix)]
+struct OutputPipe(tokio::net::unix::pipe::Receiver);
+
+#[cfg(unix)]
+impl OutputPipe {
+    fn new(reader: std::io::PipeReader) -> std::io::Result<Self> {
+        tokio::net::unix::pipe::Receiver::from_owned_fd(OwnedFd::from(reader)).map(Self)
+    }
+
+    async fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(buf).await
+    }
+}
+
+/// The read end of the shell's output pipe. An anonymous pipe has no asynchronous read on
+/// Windows: a thread reads it and hands the chunks over. The thread ends when every write end
+/// is closed (the tree is gone; dropping the tree kills it), or at its next chunk once this side
+/// is dropped.
+#[cfg(windows)]
+struct OutputPipe {
+    rx: tokio::sync::mpsc::Receiver<Vec<u8>>,
+    pending: Vec<u8>,
+}
+
+#[cfg(windows)]
+impl OutputPipe {
+    fn new(mut reader: std::io::PipeReader) -> std::io::Result<Self> {
+        let (tx, rx) = tokio::sync::mpsc::channel::<Vec<u8>>(8);
+        std::thread::Builder::new()
+            .name("shell-output".into())
+            .spawn(move || {
+                let mut buf = vec![0u8; PIPE_CHUNK];
+                loop {
+                    match reader.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            if tx.blocking_send(buf[..n].to_vec()).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            })?;
+        Ok(Self {
+            rx,
+            pending: Vec::new(),
+        })
+    }
+
+    /// Cancel safe: `recv` is, and the rest does not wait.
+    async fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.pending.is_empty() {
+            match self.rx.recv().await {
+                Some(chunk) => self.pending = chunk,
+                None => return Ok(0),
+            }
+        }
+        let n = self.pending.len().min(buf.len());
+        buf[..n].copy_from_slice(&self.pending[..n]);
+        self.pending.drain(..n);
+        Ok(n)
+    }
+}
+
+/// Kills the tree if the future is dropped before the shell is done.
+struct TreeGuard(Option<ProcessTree>);
+
+impl Drop for TreeGuard {
     fn drop(&mut self) {
-        if let Some(pgid) = self.0 {
-            signal_group(pgid, libc::SIGKILL);
+        if let Some(tree) = &self.0 {
+            let _ = tree.kill();
         }
     }
 }
 
-fn signal_group(pgid: i32, signal: i32) {
-    // SAFETY: plain syscall; a negative pid names the process group the shell leads.
-    unsafe { libc::kill(-pgid, signal) };
-}
-
-fn group_alive(pgid: i32) -> bool {
-    // SAFETY: signal 0 only checks that a member of the group exists.
-    unsafe { libc::kill(-pgid, 0) == 0 }
-}
-
-/// SIGTERM to the group, then SIGKILL after [`KILL_GRACE`] if any member is left.
-async fn terminate_group(pgid: i32, child: &mut tokio::process::Child) {
-    signal_group(pgid, libc::SIGTERM);
+/// SIGTERM to the group, then SIGKILL after [`KILL_GRACE`] if any member is left (Windows:
+/// Ctrl+Break or an immediate termination, then the same wait).
+async fn terminate_tree(tree: &ProcessTree, child: &mut tokio::process::Child) {
+    let _ = tree.interrupt();
     let deadline = Instant::now() + KILL_GRACE;
     loop {
         // Reap the shell so it does not count as a member while a zombie.
         let _ = child.try_wait();
-        if !group_alive(pgid) {
+        if !tree.is_alive() {
             return;
         }
         if Instant::now() >= deadline {
-            signal_group(pgid, libc::SIGKILL);
+            let _ = tree.kill();
             return;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -315,26 +441,50 @@ fn shell_env(
         .filter(|(name, value)| {
             let allowed = name
                 .to_str()
-                .is_some_and(|n| SHELL_ENV_ALLOW.contains(&n) || n.starts_with("LC_"));
-            allowed && !redactor.contains(value.as_bytes())
+                .is_some_and(|n| env_allowed(n) || n.starts_with("LC_"));
+            allowed && !redactor.contains(value.as_encoded_bytes())
         })
         .collect();
     let inherited = env
         .iter()
-        .position(|(name, _)| name == "PATH")
+        .position(|(name, _)| is_path_var(name))
         .map(|i| env.remove(i).1);
-    env.insert(
-        0,
-        (
-            OsString::from("PATH"),
-            with_standard_dirs(inherited.as_deref()),
-        ),
-    );
+    #[cfg(unix)]
+    let path = with_standard_dirs(inherited.as_deref());
+    #[cfg(windows)]
+    let path = {
+        let root = env
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("SystemRoot"))
+            .map_or_else(|| OsString::from(r"C:\Windows"), |(_, v)| v.clone());
+        with_standard_dirs(inherited.as_deref(), Path::new(&root))
+    };
+    env.insert(0, (OsString::from("PATH"), path));
     env
+}
+
+#[cfg(unix)]
+fn env_allowed(name: &str) -> bool {
+    SHELL_ENV_ALLOW.contains(&name)
+}
+
+/// Windows variable names have no case (`Path` is `PATH`).
+#[cfg(windows)]
+fn env_allowed(name: &str) -> bool {
+    SHELL_ENV_ALLOW.iter().any(|a| a.eq_ignore_ascii_case(name))
+}
+
+fn is_path_var(name: &OsStr) -> bool {
+    if cfg!(windows) {
+        name.eq_ignore_ascii_case("PATH")
+    } else {
+        name == "PATH"
+    }
 }
 
 /// `path`'s folders in their order, then each missing [`STANDARD_PATH_DIRS`] entry. Empty
 /// entries (the current folder) and repeats are dropped.
+#[cfg(unix)]
 fn with_standard_dirs(path: Option<&OsStr>) -> OsString {
     let mut dirs: Vec<&[u8]> = Vec::new();
     let inherited = path.map(OsStrExt::as_bytes).unwrap_or_default();
@@ -347,6 +497,33 @@ fn with_standard_dirs(path: Option<&OsStr>) -> OsString {
     OsString::from_vec(dirs.join(&b':'))
 }
 
+/// `path`'s folders in their order, then each missing [`STANDARD_PATH_DIRS`] entry under
+/// `system_root`. Empty entries and repeats (compared without case) are dropped.
+#[cfg(windows)]
+fn with_standard_dirs(path: Option<&OsStr>, system_root: &Path) -> OsString {
+    use fondation_platform::path_list;
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+    let inherited = path.map(path_list::split).unwrap_or_default();
+    let standard = STANDARD_PATH_DIRS.iter().map(|d| {
+        if d.is_empty() {
+            system_root.to_path_buf()
+        } else {
+            system_root.join(d)
+        }
+    });
+    for dir in inherited.into_iter().chain(standard) {
+        let dir_os = dir.as_os_str();
+        if !dir_os.is_empty()
+            && !dirs
+                .iter()
+                .any(|d| d.as_os_str().eq_ignore_ascii_case(dir_os))
+        {
+            dirs.push(dir);
+        }
+    }
+    path_list::join(&dirs)
+}
+
 fn effective_timeout(timeout: Duration) -> Duration {
     if timeout.is_zero() {
         SHELL_DEFAULT_TIMEOUT
@@ -356,6 +533,7 @@ fn effective_timeout(timeout: Duration) -> Duration {
 }
 
 /// Reads a UTF-8 text file of at most [`READ_FILE_MAX`] bytes, opened without following any link.
+#[cfg(unix)]
 pub fn read_file(path: &Path) -> Result<String, String> {
     let (dir, name) = open_parent(path, false)?;
     let fd = openat(
@@ -396,6 +574,7 @@ pub fn read_file(path: &Path) -> Result<String, String> {
 /// Writes `content` to `path` (creating missing parent folders, mode 0700) through a temporary
 /// file and a rename, never following a link. An existing file without the owner write bit is
 /// refused unless `overwrite_read_only` (pass `true` in Full access only).
+#[cfg(unix)]
 pub fn write_file(
     path: &Path,
     content: &str,
@@ -493,6 +672,7 @@ fn count_lines_in(file: std::fs::File) -> Result<u32, String> {
 
 /// Opens the parent folder of `path` by walking from `/` with `O_DIRECTORY | O_NOFOLLOW` on each
 /// component (creating missing ones with mode 0700 when `create`). Returns it and the file name.
+#[cfg(unix)]
 fn open_parent(path: &Path, create: bool) -> Result<(OwnedFd, CString), String> {
     if !path.is_absolute() {
         return Err("the path must be absolute".into());
@@ -544,10 +724,12 @@ fn open_parent(path: &Path, create: bool) -> Result<(OwnedFd, CString), String> 
     Ok((dir, c_name(file)?))
 }
 
+#[cfg(unix)]
 fn c_name(name: &OsStr) -> Result<CString, String> {
     CString::new(name.as_bytes()).map_err(|_| "the path contains a NUL byte".to_string())
 }
 
+#[cfg(unix)]
 fn openat(
     dir: &OwnedFd,
     name: &CString,
@@ -570,6 +752,7 @@ fn openat(
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
+#[cfg(unix)]
 fn renameat(dir: &OwnedFd, from: &CString, to: &CString) -> std::io::Result<()> {
     // SAFETY: valid fds and NUL-terminated names.
     let rc =
@@ -580,12 +763,14 @@ fn renameat(dir: &OwnedFd, from: &CString, to: &CString) -> std::io::Result<()> 
     Ok(())
 }
 
+#[cfg(unix)]
 fn unlinkat(dir: &OwnedFd, name: &CString) {
     // SAFETY: valid fd and NUL-terminated name.
     unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) };
 }
 
 /// Names a refused link plainly; other errors by kind only.
+#[cfg(unix)]
 fn open_error(dir: &OwnedFd, name: &CString, e: &std::io::Error, what: &str) -> String {
     if is_link_at(dir, name) {
         return format!(
@@ -595,6 +780,7 @@ fn open_error(dir: &OwnedFd, name: &CString, e: &std::io::Error, what: &str) -> 
     format!("cannot open {what}: {}", e.kind())
 }
 
+#[cfg(unix)]
 fn is_link_at(dir: &OwnedFd, name: &CString) -> bool {
     // SAFETY: zeroed stat is a valid out-buffer; valid fd and NUL-terminated name.
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
@@ -609,7 +795,222 @@ fn is_link_at(dir: &OwnedFd, name: &CString) -> bool {
     rc == 0 && (st.st_mode & libc::S_IFMT) == libc::S_IFLNK
 }
 
-#[cfg(test)]
+/// Reads a UTF-8 text file of at most [`READ_FILE_MAX`] bytes, refusing any link or junction on
+/// the way.
+#[cfg(windows)]
+pub fn read_file(path: &Path) -> Result<String, String> {
+    let (dir, name) = win_files::checked_parent(path, false)?;
+    let target = dir.join(&name);
+    let mut file = win_files::open_no_follow(&target)
+        .map_err(|e| win_files::open_error(&target, &e, "the file"))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("cannot read the file: {}", e.kind()))?;
+    if win_files::is_reparse(&meta) {
+        return Err(win_files::link_refused("the file"));
+    }
+    if !meta.is_file() {
+        return Err("not a regular file".into());
+    }
+    if meta.len() > READ_FILE_MAX {
+        return Err(format!(
+            "the file has {} bytes, more than the {} KiB read_file returns",
+            meta.len(),
+            READ_FILE_MAX / 1024
+        ));
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    (&mut file)
+        .take(READ_FILE_MAX + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("cannot read the file: {}", e.kind()))?;
+    if bytes.len() as u64 > READ_FILE_MAX {
+        return Err(format!(
+            "the file is larger than {} KiB",
+            READ_FILE_MAX / 1024
+        ));
+    }
+    String::from_utf8(bytes).map_err(|_| "the file is not UTF-8 text".to_string())
+}
+
+/// Writes `content` to `path` byte for byte (line endings kept), creating missing parent
+/// folders, through a temporary file and a rename, refusing any link or junction on the way.
+/// An existing read-only file is refused unless `overwrite_read_only` (pass `true` in Full
+/// access only); once replaced it is read-only again.
+#[cfg(windows)]
+pub fn write_file(
+    path: &Path,
+    content: &str,
+    overwrite_read_only: bool,
+) -> Result<FileWrite, String> {
+    let (dir, name) = win_files::checked_parent(path, true)?;
+    let target = dir.join(&name);
+    let (created, removed, read_only) = match win_files::open_no_follow(&target) {
+        Ok(file) => {
+            let meta = file
+                .metadata()
+                .map_err(|e| format!("cannot read the old file: {}", e.kind()))?;
+            if win_files::is_reparse(&meta) {
+                return Err(win_files::link_refused("the file"));
+            }
+            if !meta.is_file() {
+                return Err("the path exists and is not a regular file".into());
+            }
+            let read_only = meta.permissions().readonly();
+            if read_only && !overwrite_read_only {
+                return Err("refused: the file is read-only".into());
+            }
+            let removed = if meta.len() > COUNT_LINES_MAX {
+                u32::MAX
+            } else {
+                count_lines_in(file)?
+            };
+            (false, removed, read_only)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (true, 0, false),
+        Err(e) => return Err(win_files::open_error(&target, &e, "the file")),
+    };
+    let tmp = dir.join(format!(
+        ".fondation-write-{}.tmp",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(|e| format!("cannot create a temporary file: {}", e.kind()))?;
+    let written = file
+        .write_all(content.as_bytes())
+        .and_then(|()| file.sync_all());
+    drop(file);
+    let replaced = written.and_then(|()| win_files::replace(&tmp, &target, read_only));
+    if let Err(e) = replaced {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("cannot write the file: {}", e.kind()));
+    }
+    if read_only {
+        win_files::set_read_only(&target, true).map_err(|e| {
+            format!(
+                "the file was written but is no longer read-only: {}",
+                e.kind()
+            )
+        })?;
+    }
+    Ok(FileWrite {
+        created,
+        added: count_lines(content.as_bytes()),
+        removed,
+    })
+}
+
+/// Windows half of `read_file` and `write_file`: no `openat`, so each component is checked
+/// before use and the file itself on its handle.
+#[cfg(windows)]
+mod win_files {
+    use std::ffi::OsString;
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use std::path::{Component, Path, PathBuf};
+
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+
+    pub(super) fn is_reparse(meta: &std::fs::Metadata) -> bool {
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+
+    pub(super) fn link_refused(what: &str) -> String {
+        format!(
+            "refused: {what} is a symbolic link (pass the resolved path, and no link may be swapped in)"
+        )
+    }
+
+    /// Names a refused link or junction plainly; other errors by kind only.
+    pub(super) fn open_error(path: &Path, e: &std::io::Error, what: &str) -> String {
+        if std::fs::symlink_metadata(path).is_ok_and(|m| is_reparse(&m)) {
+            return link_refused(what);
+        }
+        format!("cannot open {what}: {}", e.kind())
+    }
+
+    /// Opens `path` for reading without following a final link or junction (a folder opens
+    /// too, so the caller can tell it apart from a file).
+    pub(super) fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)
+    }
+
+    /// The parent folder of `path` and its file name. Every folder from the drive root down is
+    /// checked: a link or junction is refused, a missing folder is created when `create`.
+    pub(super) fn checked_parent(path: &Path, create: bool) -> Result<(PathBuf, OsString), String> {
+        if !path.is_absolute() {
+            return Err("the path must be absolute".into());
+        }
+        let mut dir = PathBuf::new();
+        let mut names: Vec<&std::ffi::OsStr> = Vec::new();
+        for c in path.components() {
+            match c {
+                Component::Prefix(p) => dir.push(p.as_os_str()),
+                Component::RootDir => dir.push(c.as_os_str()),
+                Component::CurDir => {}
+                Component::Normal(n) => names.push(n),
+                Component::ParentDir => {
+                    return Err("the path must be resolved (no ..)".into());
+                }
+            }
+        }
+        let file = names.pop().ok_or("the path names no file")?;
+        for name in names {
+            dir.push(name);
+            let what = "a folder of the path";
+            let meta = match std::fs::symlink_metadata(&dir) {
+                Err(e) if create && e.kind() == std::io::ErrorKind::NotFound => {
+                    if let Err(e) = std::fs::create_dir(&dir)
+                        && e.kind() != std::io::ErrorKind::AlreadyExists
+                    {
+                        return Err(format!("cannot create a folder: {}", e.kind()));
+                    }
+                    std::fs::symlink_metadata(&dir)
+                }
+                other => other,
+            }
+            .map_err(|e| format!("cannot open {what}: {}", e.kind()))?;
+            if is_reparse(&meta) {
+                return Err(link_refused(what));
+            }
+            if !meta.is_dir() {
+                return Err(format!(
+                    "cannot open {what}: {}",
+                    std::io::ErrorKind::NotADirectory
+                ));
+            }
+        }
+        Ok((dir, file.to_os_string()))
+    }
+
+    pub(super) fn set_read_only(path: &Path, read_only: bool) -> std::io::Result<()> {
+        let mut perms = std::fs::metadata(path)?.permissions();
+        perms.set_readonly(read_only);
+        std::fs::set_permissions(path, perms)
+    }
+
+    /// Renames `tmp` over `target`. A read-only target cannot be replaced: its attribute is
+    /// cleared first, and put back if the rename fails.
+    pub(super) fn replace(tmp: &Path, target: &Path, read_only: bool) -> std::io::Result<()> {
+        if read_only {
+            set_read_only(target, false)?;
+        }
+        let renamed = std::fs::rename(tmp, target);
+        if renamed.is_err() && read_only {
+            let _ = set_read_only(target, true);
+        }
+        renamed
+    }
+}
+
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::engine_native::redact::REDACTED;
@@ -1197,5 +1598,213 @@ mod tests {
         drop(f);
         let w = write_file(&big, "short\n", false).unwrap();
         assert_eq!((w.created, w.added, w.removed), (false, 1, u32::MAX));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+
+    const KEY: &str = "sk-ant-api03-Zx9Qw7Lm2Pa5Tr8-0123456789abcdef";
+
+    fn temp_dir() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_path_buf();
+        (dir, path)
+    }
+
+    async fn sh(command: &str, cwd: &Path, timeout: Duration) -> ShellResult {
+        let r = Redactor::new([KEY]);
+        run_shell_with_env(
+            command,
+            cwd,
+            timeout,
+            &CancellationToken::new(),
+            &r,
+            &mut |_| {},
+            std::env::vars_os().collect::<Vec<_>>(),
+        )
+        .await
+        .unwrap()
+    }
+
+    fn pid_alive(pid: u32) -> bool {
+        let out = std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""))
+    }
+
+    #[test]
+    fn write_preserves_crlf() {
+        let (_d, dir) = temp_dir();
+        let path = dir.join("notes").join("a.txt");
+        let w = write_file(&path, "one\r\ntwo\r\n", false).unwrap();
+        assert_eq!((w.created, w.added, w.removed), (true, 2, 0));
+        assert_eq!(fs::read(&path).unwrap(), b"one\r\ntwo\r\n");
+        assert_eq!(read_file(&path).unwrap(), "one\r\ntwo\r\n");
+        let w = write_file(&path, "one\r\ntwo\r\nthree\r\n", false).unwrap();
+        assert_eq!((w.created, w.added, w.removed), (false, 3, 2));
+        assert_eq!(fs::read(&path).unwrap(), b"one\r\ntwo\r\nthree\r\n");
+    }
+
+    #[test]
+    fn write_readonly_reports_error() {
+        let (_d, dir) = temp_dir();
+        let path = dir.join("ro.txt");
+        fs::write(&path, "old\r\n").unwrap();
+        let mut perms = fs::metadata(&path).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&path, perms).unwrap();
+        let err = write_file(&path, "new\r\n", false).unwrap_err();
+        assert!(err.contains("read-only"), "{err}");
+        assert_eq!(fs::read(&path).unwrap(), b"old\r\n");
+        // Full access may replace it; the file stays read-only.
+        let w = write_file(&path, "new\r\n", true).unwrap();
+        assert_eq!((w.created, w.added, w.removed), (false, 1, 1));
+        assert_eq!(fs::read(&path).unwrap(), b"new\r\n");
+        assert!(fs::metadata(&path).unwrap().permissions().readonly());
+        let left: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    #[test]
+    fn write_through_junction_is_refused() {
+        let (_d, dir) = temp_dir();
+        let (_o, outside) = temp_dir();
+        fs::write(outside.join("target.txt"), "outside").unwrap();
+        let link = dir.join("link");
+        let status = std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(&link)
+            .arg(&outside)
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let through = link.join("target.txt");
+        let err = write_file(&through, "pwned", true).unwrap_err();
+        assert!(err.contains("symbolic link"), "{err}");
+        let err = write_file(&link.join("new.txt"), "pwned", true).unwrap_err();
+        assert!(err.contains("symbolic link"), "{err}");
+        let err = read_file(&through).unwrap_err();
+        assert!(err.contains("symbolic link"), "{err}");
+        // The junction itself as the target is refused too.
+        let err = write_file(&link, "pwned", true).unwrap_err();
+        assert!(err.contains("symbolic link"), "{err}");
+        assert_eq!(
+            fs::read_to_string(outside.join("target.txt")).unwrap(),
+            "outside"
+        );
+        assert!(!outside.join("new.txt").exists());
+    }
+
+    #[test]
+    fn read_and_write_refuse_relative_and_parent_paths() {
+        assert!(read_file(Path::new("rel.txt")).is_err());
+        let (_d, dir) = temp_dir();
+        let err = write_file(&dir.join("a").join("..").join("b.txt"), "x", false).unwrap_err();
+        assert!(err.contains(".."), "{err}");
+    }
+
+    #[test]
+    fn read_file_limits() {
+        let (_d, dir) = temp_dir();
+        fs::write(dir.join("big.txt"), vec![b'a'; READ_FILE_MAX as usize + 1]).unwrap();
+        assert!(read_file(&dir.join("big.txt")).unwrap_err().contains("KiB"));
+        fs::write(dir.join("bin"), [0xff, 0xfe]).unwrap();
+        assert!(read_file(&dir.join("bin")).unwrap_err().contains("UTF-8"));
+        fs::create_dir(dir.join("sub")).unwrap();
+        assert!(read_file(&dir.join("sub")).is_err());
+        assert!(write_file(&dir.join("sub"), "x", true).is_err());
+    }
+
+    #[tokio::test]
+    async fn shell_tool_runs_powershell() {
+        let (_d, dir) = temp_dir();
+        let r = sh("Write-Output ok", &dir, SHELL_DEFAULT_TIMEOUT).await;
+        assert_eq!(r.exit_code, Some(0), "{}", r.output);
+        assert_eq!(r.output.trim(), "ok");
+        assert!(!r.timed_out && !r.cancelled);
+        let r = sh(
+            "Write-Output one; [Console]::Error.WriteLine('two'); exit 3",
+            &dir,
+            SHELL_DEFAULT_TIMEOUT,
+        )
+        .await;
+        assert_eq!(r.exit_code, Some(3));
+        assert!(
+            r.output.contains("one") && r.output.contains("two"),
+            "{}",
+            r.output
+        );
+        let r = sh("(Get-Location).Path", &dir, SHELL_DEFAULT_TIMEOUT).await;
+        assert_eq!(
+            fs::canonicalize(r.output.trim()).unwrap(),
+            fs::canonicalize(&dir).unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn shell_tool_redacts_and_filters_env() {
+        let (_d, dir) = temp_dir();
+        let r = Redactor::new([KEY]);
+        let mut env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+        env.push(("ANTHROPIC_API_KEY".into(), "sk-env-leak-anthropic".into()));
+        let res = run_shell_with_env(
+            &format!(
+                "Write-Output '{KEY}'; Get-ChildItem env: | ForEach-Object {{ $_.Name + '=' + $_.Value }}"
+            ),
+            &dir,
+            SHELL_DEFAULT_TIMEOUT,
+            &CancellationToken::new(),
+            &r,
+            &mut |_| {},
+            env,
+        )
+        .await
+        .unwrap();
+        assert!(!res.output.contains(KEY), "{}", res.output);
+        assert!(!res.output.contains("sk-env-leak"), "{}", res.output);
+        assert!(
+            res.output.to_ascii_lowercase().contains("systemroot="),
+            "{}",
+            res.output
+        );
+    }
+
+    #[tokio::test]
+    async fn shell_tool_timeout_kills_tree() {
+        let (_d, dir) = temp_dir();
+        let script = "$p = Start-Process -FilePath powershell.exe \
+            -ArgumentList '-NoProfile','-Command','Start-Sleep 120' -PassThru -WindowStyle Hidden; \
+            Set-Content -Path child.pid -Value $p.Id; Start-Sleep 120";
+        let started = Instant::now();
+        let r = sh(script, &dir, Duration::from_secs(8)).await;
+        assert!(r.timed_out);
+        assert!(
+            started.elapsed() < Duration::from_secs(15),
+            "{:?}",
+            started.elapsed()
+        );
+        let pid: u32 = fs::read_to_string(dir.join("child.pid"))
+            .expect("the child pid was written before the time-out")
+            .trim()
+            .parse()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while pid_alive(pid) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(!pid_alive(pid), "grandchild {pid} outlived the call");
     }
 }

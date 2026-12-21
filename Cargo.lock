@@ -1594,6 +1594,7 @@ dependencies = [
  "dirs",
  "fondation-ext-api",
  "fondation-orchestrator",
+ "fondation-platform",
  "fondation-protocol",
  "fondation-providers",
  "fondation-store",
@@ -1771,6 +1772,7 @@ version = "0.2.0"
 dependencies = [
  "dirs",
  "libc",
+ "same-file",
  "tempfile",
  "tokio",
  "windows-sys 0.101.0",

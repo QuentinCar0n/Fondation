@@ -230,6 +230,7 @@ final class W4RawAudio {
     }
 
     private func begin() {
+        if let reason = AudioSessionArbiter.shared.refusal(for: .audioRecorder) { error = reason; return } // dictation wins (#19)
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.duckOthers, .allowBluetoothHFP, .defaultToSpeaker])

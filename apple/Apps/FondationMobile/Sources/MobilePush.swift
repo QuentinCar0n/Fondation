@@ -110,6 +110,8 @@ extension MobileShortcutAppDelegate {
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         // Before launch ends, so the tap that launched the app reaches MSNotifier.
         UNUserNotificationCenter.current().delegate = MSNotifier.shared
+        // Live Activity buttons work on a process iOS launched for them, with no scene (#19).
+        MSDictationLaunch.install()
         return true
     }
 

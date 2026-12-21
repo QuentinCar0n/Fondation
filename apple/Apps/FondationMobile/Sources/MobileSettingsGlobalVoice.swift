@@ -54,7 +54,13 @@ final class MSGlobalVoice {
     var inFlightTakes: Set<UUID> { Set(pendingTakes.values.joined()).union(fieldTakes.values.joined()) }
 
     func deliver(_ text: String) {
-        guard let key = ownerKey else { return }
+        guard let key = ownerKey else {
+            // No draft owns the take (#19 G3): never drop the words. They go to the clipboard, and the take
+            // stays in Saved dictations with its text (its audio is kept by the journal).
+            UIPasteboard.general.string = text
+            MSDictationLive.shared.refreshSaved()
+            return
+        }
         let prior = pending[key] ?? ""
         pending[key] = prior.isEmpty ? text : prior + " " + text
         if let id = MobileDictation.shared.deliveredTakeId { pendingTakes[key, default: []].append(id) }
@@ -66,6 +72,8 @@ final class MSGlobalVoice {
     func confirmTaken(_ key: String) {
         guard let ids = pendingTakes.removeValue(forKey: key), !ids.isEmpty else { return }
         fieldTakes[key, default: []] += ids
+        let journal = DictationJournal(root: DictationJournal.defaultRoot())
+        for id in ids { journal.update(id) { $0.deliveredAt = .now } }
     }
 
     /// The field of `key` was emptied (the message went to the outbox, or the user cleared it): the audio
@@ -77,9 +85,11 @@ final class MSGlobalVoice {
     }
 
     /// Texte d'une dictée récupérée (journal audio) : va au brouillon d'origine, pas au brouillon courant.
-    func deliver(_ text: String, to key: String) {
+    /// `take`: its audio stays until the text leaves the field, as for a live take (#18).
+    func deliver(_ text: String, to key: String, take: UUID? = nil) {
         let prior = pending[key] ?? ""
         pending[key] = prior.isEmpty ? text : prior + " " + text
+        if let take { pendingTakes[key, default: []].append(take) }
         revision += 1
     }
 

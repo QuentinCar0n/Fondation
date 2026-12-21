@@ -132,7 +132,7 @@ enum MobileAppShortcuts {
         _ = open(url)
     }
 
-    /// Liens fondation://new, fondation://thread/<id>, fondation://usage, fondation://widgets (raccourcis et widgets).
+    /// Liens fondation://new, fondation://thread/<id>, fondation://usage, fondation://widgets, fondation://dictation.
     @MainActor static func open(_ url: URL) -> Bool {
         guard url.scheme == "fondation" else { return false }
         switch url.host {
@@ -145,6 +145,10 @@ enum MobileAppShortcuts {
         case "widgets":
             // Custom widgets: fondation://widgets[/onboarding|/gallery|/<widget id>] (MobileCustomWidgets.swift).
             NotificationCenter.default.post(name: CustomWidgetNotifications.open, object: url.path)
+            return true
+        case "dictation":
+            // Tap on the dictation Live Activity (#19): the draft being dictated, or Saved dictations.
+            MSDictationLaunch.open(url)
             return true
         case "thread":
             guard let id = MarkdownThreadLinks.threadId(of: url) else { return false }

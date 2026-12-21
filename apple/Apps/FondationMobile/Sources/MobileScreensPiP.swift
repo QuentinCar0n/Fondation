@@ -30,6 +30,8 @@ final class MobilePictureInPicture: NSObject, AVPictureInPictureControllerDelega
     func toggle() {
         if active { controller?.stopPictureInPicture(); return }
         guard Self.supported else { NSLog("[pip] unsupported"); error = "Picture in picture is unavailable."; return }
+        // Dictation wins (#19): switching the audio session to playback would stop the recording.
+        if let reason = AudioSessionArbiter.shared.refusal(for: .pictureInPicture) { error = reason; return }
         // AVKit veut la catégorie playback active avant la création du contrôleur.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
         try? AVAudioSession.sharedInstance().setActive(true)

@@ -65,7 +65,8 @@ private struct DictationClock: View {
     let state: FondationDictationAttributes.ContentState
     var body: some View {
         if state.status == "recording" || state.status == "warning" || state.status == "paused" {
-            Text(timerInterval: state.startedAt...Date.distantFuture, countsDown: false)
+            // Paused: the clock stops at the pause (#19).
+            Text(timerInterval: state.startedAt...Date.distantFuture, pauseTime: state.status == "paused" ? state.pausedAt : nil, countsDown: false)
         } else {
             Image(systemName: "text.bubble")
         }

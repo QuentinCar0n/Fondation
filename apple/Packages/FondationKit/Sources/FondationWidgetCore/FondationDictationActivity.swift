@@ -12,7 +12,7 @@ public enum FondationDictationText {
         case "warning": "Mic not picking up"
         case "transcribing": segments > 0 ? "Transcribing\u{2026} \(segments) segment\(segments == 1 ? "" : "s")" : "Transcribing\u{2026}"
         case "done": "Transcribed"
-        case "saved": "Saved, will transcribe later"
+        case "saved": "Saved, transcribes in Fondation"
         default: "Recording"
         }
     }
@@ -32,9 +32,16 @@ public struct FondationDictationAttributes: ActivityAttributes {
         public var segments: Int
         /// Raison d'une pause ou d'une alerte.
         public var message: String?
+        /// Start of the current pause: the clock stops there (`Text(timerInterval:pauseTime:)`). `startedAt`
+        /// already skips earlier pauses, so the clock shows recorded time (#19).
+        public var pausedAt: Date?
+        /// Journal take of the activity (`fondation://dictation?take=`).
+        public var takeId: String?
 
-        public init(status: String, startedAt: Date, level: Double = 0, segments: Int = 0, message: String? = nil) {
+        public init(status: String, startedAt: Date, level: Double = 0, segments: Int = 0, message: String? = nil,
+                    pausedAt: Date? = nil, takeId: String? = nil) {
             self.status = status; self.startedAt = startedAt; self.level = level; self.segments = segments; self.message = message
+            self.pausedAt = pausedAt; self.takeId = takeId
         }
     }
 

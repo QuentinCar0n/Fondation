@@ -63,6 +63,12 @@ public final class VoiceController {
             stop()
             return
         }
+        // Dictation wins (#19): reading aloud during a take would end up in the recording, or stop it.
+        if let reason = AudioSessionArbiter.shared.refusal(for: .readAloud) {
+            lastError = reason
+            VoiceController.onError?(reason)
+            return
+        }
         synthesizer.stopSpeaking(at: .immediate)
         if HostedSpeech.isSelected { speakHosted(text); return }
         // Settings > Voice > Read aloud : Skip code blocks, voix choisie.

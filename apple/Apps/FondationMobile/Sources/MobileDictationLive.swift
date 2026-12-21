@@ -33,21 +33,19 @@ final class MSDictationLive {
     @ObservationIgnored private var wasConnected = false
     @ObservationIgnored private var lastPhase: DictationSession.Phase = .idle
     @ObservationIgnored private weak var store: FondationStoreViewModel?
+    /// Keeps the process running after Stop until the text is final, and while saved takes are transcribed (#19).
+    @ObservationIgnored private let finishHold = MSBackgroundHold("dictation-finish")
+    @ObservationIgnored private let recoveryHold = MSBackgroundHold("dictation-recovery")
 
     let journal = DictationJournal(root: DictationJournal.defaultRoot())
 
     /// Branche les boutons de la Live Activity et le suivi de la dictée. Appelé une fois au lancement.
     func start(_ store: FondationStoreViewModel) {
         self.store = store
-        FondationDictationBridge.handler = { action in
-            let d = MobileDictation.shared
-            switch action {
-            case .stop: d.stop()
-            case .pause: d.pause()
-            case .resume: d.resume()
-            }
-        }
+        MSDictationLaunch.install() // normally done by the app delegate already
+        finishHold.onExpire = { [weak self] in self?.lastMessage = "Saved, transcribes when you open Fondation" }
         refreshSaved()
+        recoverOnLaunch()
         loop?.cancel()
         loop = Task { [weak self] in
             while !Task.isCancelled {
@@ -60,8 +58,12 @@ final class MSDictationLive {
     /// Juste avant une prise : la Live Activity précédente (« Transcribed ») laisse la place.
     func willStart() { lastWarning = nil }
 
+    /// Stop was asked (button, Live Activity, auto end): the process stays alive until the text is final.
+    func holdWhileFinishing() { finishHold.begin() }
+
     private func tick() {
         let s = MobileDictation.shared.session
+        if s.phase == .finishing { finishHold.begin() } else if s.phase == .idle, finishHold.isHeld, activity == nil { finishHold.end() }
         syncActivity(s)
         // Fin d'une prise : la dictée gardée sans texte rejoint la liste « Transcribe / Retry ».
         if s.phase == .idle && lastPhase != .idle { refreshSaved() }
@@ -96,10 +98,14 @@ final class MSDictationLive {
             return
         }
         let level = Double(s.levels.suffix(4).max() ?? 0)
-        let state = FondationDictationAttributes.ContentState(
-            status: status, startedAt: s.recordingStartedAt ?? lastState?.startedAt ?? .now,
+        // The clock shows recorded time: paused time is skipped, and the clock stops during a pause.
+        let started = s.recordingStartedAt.map { $0.addingTimeInterval(s.pausedTotal) } ?? lastState?.startedAt ?? .now
+        var state = FondationDictationAttributes.ContentState(
+            status: status, startedAt: started,
             level: (level * 10).rounded() / 10, segments: s.pendingSegments,
             message: status == "paused" || status == "warning" ? (s.micWarning ?? s.notice) : nil)
+        state.pausedAt = status == "paused" ? s.pausedSince : nil
+        state.takeId = s.recordingId?.uuidString
         if activity == nil {
             let attrs = FondationDictationAttributes(label: MSGlobalVoice.shared.label ?? "Dictation")
             activity = try? Activity.request(attributes: attrs, content: ActivityContent(state: state, staleDate: nil))
@@ -109,6 +115,7 @@ final class MSDictationLive {
         }
         // Changement d'état : tout de suite. Niveau seul : au plus une mise à jour par seconde.
         let changed = state.status != lastState?.status || state.segments != lastState?.segments || state.message != lastState?.message
+            || state.startedAt != lastState?.startedAt
         guard changed || (state.level != lastState?.level && Date().timeIntervalSince(lastPush) >= 1) else { return }
         lastState = state
         lastPush = .now
@@ -123,7 +130,11 @@ final class MSDictationLive {
         let id = activity?.id
         activity = nil
         lastState = nil
-        Task.detached { await Self.find(id)?.end(ActivityContent(state: final, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(4))) }
+        let hold = finishHold
+        Task {
+            await Self.find(id)?.end(ActivityContent(state: final, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(4)))
+            hold.end() // the text is final and the Live Activity says so: iOS may suspend the app now
+        }
         refreshSaved()
     }
 
@@ -155,14 +166,14 @@ final class MSDictationLive {
                 if rec?.state == .transcribed, let ready = rec?.text, !ready.isEmpty { text = ready }
                 else { text = try await DictationRecovery.transcribe(id, journal: journal, settings: DictationSettings.load(), backends: backends) }
                 if let key = rec?.originKey {
-                    MSGlobalVoice.shared.deliver(text, to: key)
+                    // The audio stays until the text leaves the field (sent or cleared), as for a live take (#18).
+                    MSGlobalVoice.shared.deliver(text, to: key, take: id)
                     lastMessage = "Added to \(rec?.originLabel ?? "the draft")"
                 } else {
+                    // No draft to receive it: the text stays in Saved dictations, and is on the clipboard.
                     UIPasteboard.general.string = text
                     lastMessage = "Copied to the clipboard"
                 }
-                // Texte confirmé (remis au brouillon) : l'audio peut partir.
-                journal.remove(id)
             } catch {
                 lastMessage = "Couldn\u{2019}t transcribe yet, the audio is kept"
             }
@@ -175,10 +186,31 @@ final class MSDictationLive {
         refreshSaved()
     }
 
-    private func retryFailed() {
+    private func retryFailed() { recoverAll() }
+
+    /// At launch: wait a little for the Mac (better engines), then transcribe what a kill or a failure left.
+    private func recoverOnLaunch() {
+        Task { [weak self] in
+            for _ in 0..<16 where !(self?.store?.isConnected ?? true) { try? await Task.sleep(for: .milliseconds(500)) }
+            self?.recoverAll()
+        }
+    }
+
+    /// Transcribes every saved take that needs it, with no tap (#19 G9). A take whose text is ready is
+    /// never put in a draft on its own (the draft may already hold it): it waits in Saved dictations.
+    private func recoverAll() {
         refreshSaved()
-        // A partial take already put its text in the draft: retried only on request, never twice on its own.
-        for r in saved where r.state == .failed && r.lastError != "partial" && r.attempts < 6 { transcribe(r.id) }
+        let current = MobileDictation.shared.session.phase == .idle ? nil : MobileDictation.shared.session.recordingId
+        let busy = transcribing.union(MSGlobalVoice.shared.inFlightTakes).union(current.map { [$0] } ?? [])
+        let plan = journal.recoveryPlan(excluding: busy)
+        guard !plan.transcribe.isEmpty else { return }
+        recoveryHold.begin()
+        lastMessage = plan.transcribe.count == 1 ? "Transcribing a recovered dictation" : "Transcribing \(plan.transcribe.count) recovered dictations"
+        for id in plan.transcribe { transcribe(id) }
+        Task { [weak self] in
+            while !(self?.transcribing.isEmpty ?? true) { try? await Task.sleep(for: .milliseconds(300)) }
+            self?.recoveryHold.end()
+        }
     }
 
     func dismissMessage() { lastMessage = nil }
@@ -221,11 +253,14 @@ struct MSDictationLiveBanners: ViewModifier {
                 .animation(MobileMotion.snappy, value: live.saved.count)
             }
             .sheet(isPresented: $showSaved) { MSSavedDictationsSheet() }
+            .onReceive(NotificationCenter.default.publisher(for: MSDictationLaunch.openReview)) { _ in showSaved = true }
             .task { live.start(store) }
     }
 
     private var savedTitle: String {
+        let ready = live.saved.filter { $0.state == .transcribed }.count
         let n = live.saved.count
+        if ready == n { return n == 1 ? "1 dictation ready to add" : "\(n) dictations ready to add" }
         return n == 1 ? "1 dictation not transcribed" : "\(n) dictations not transcribed"
     }
 

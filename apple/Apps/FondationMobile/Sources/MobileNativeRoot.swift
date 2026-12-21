@@ -116,6 +116,8 @@ struct MobileNativeRoot: View {
             if (n.object as? String) == "scheduledSettings" { paletteSheet = .settings("Scheduled tasks") }
             if (n.object as? String) == "compose" { compose() } // [ios-parity2] raccourci « New task »
             if (n.object as? String) == "usage" { tab = .usage } // [ios-parity2] widget Usage
+            // Dictation Live Activity on a new-chat draft (#19): back to the Chats root, which holds that draft.
+            if (n.object as? String) == "dictationDraft" { tab = .chats; path = [] }
         }
     }
 

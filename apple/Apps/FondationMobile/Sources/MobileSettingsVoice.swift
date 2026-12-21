@@ -515,7 +515,10 @@ struct MobileSettingsReadAloudSection: View {
                     }
                     MSSwitch(icon: "speaker.wave.2", label: "Background playback", isOn: Binding(get: { background }, set: { v in
                         background = v
-                        try? AVAudioSession.sharedInstance().setCategory(v ? .playback : .ambient, mode: .spokenAudio)
+                        // During a dictation the session stays the dictation's (#19); the choice applies to the next reading.
+                        if AudioSessionArbiter.shared.refusal(for: .backgroundPlayback) == nil {
+                            try? AVAudioSession.sharedInstance().setCategory(v ? .playback : .ambient, mode: .spokenAudio)
+                        }
                     }), separated: true)
                     MSSwitch(icon: "chevron.left.forwardslash.chevron.right", label: "Skip code blocks", isOn: $skipCode, separated: true)
                     MSActionRow(icon: playing ? "stop.fill" : "play.fill", label: playing ? "Stop preview" : "Play preview", separated: true, chevron: false) { preview() }

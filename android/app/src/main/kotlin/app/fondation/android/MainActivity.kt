@@ -24,6 +24,8 @@ import app.fondation.android.ui.home.HomeViewModel
 import app.fondation.android.ui.pairing.PairingScreen
 import app.fondation.android.ui.pairing.PairingViewModel
 import app.fondation.android.ui.theme.FondationTheme
+import app.fondation.android.ui.thread.ThreadScreen
+import app.fondation.android.ui.thread.ThreadViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,7 +60,11 @@ private fun FondationNavHost() {
         composable(
             Routes.THREAD,
             arguments = listOf(navArgument("threadId") { type = NavType.StringType }),
-        ) { EmptyScreen() }
+        ) {
+            val graph = (LocalContext.current.applicationContext as FondationApp).graph
+            val vm: ThreadViewModel = viewModel(factory = graph.threadViewModelFactory())
+            ThreadScreen(vm)
+        }
         composable(Routes.PAIRING) {
             val graph = (LocalContext.current.applicationContext as FondationApp).graph
             val vm: PairingViewModel = viewModel(factory = graph.pairingViewModelFactory())

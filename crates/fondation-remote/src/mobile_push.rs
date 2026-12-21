@@ -1118,7 +1118,13 @@ mod tests {
         .unwrap();
         assert!(android.reachable());
         let t = thread("thr_a", awaiting());
-        let reqs = alert_requests(PushKind::Approval, &t, "demo", &[android.clone()], 0);
+        let reqs = alert_requests(
+            PushKind::Approval,
+            &t,
+            "demo",
+            std::slice::from_ref(&android),
+            0,
+        );
         assert_eq!(reqs.len(), 1);
         assert_eq!(reqs[0]["devices"], json!(["dev_android"]));
         // "Only when a thread needs you": no push for a finished turn.

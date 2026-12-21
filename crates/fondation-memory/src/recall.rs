@@ -65,15 +65,13 @@ pub fn recall(
         e.1 = true;
     }
     if let Some(vector) = embedder.and_then(|e| e.query(&q.text)) {
-        let mut rank = 0usize;
-        for (id, distance) in store.nearest(&vector, limit * 6)? {
+        for (rank, (id, distance)) in store.nearest(&vector, limit * 6)?.into_iter().enumerate() {
             if 1.0 - distance < MIN_SIMILARITY {
                 break;
             }
             let e = scores.entry(id).or_insert((0.0, false, false));
             e.0 += 1.0 / (RRF_K + rank as f32 + 1.0);
             e.2 = true;
-            rank += 1;
         }
     }
     let mut hits = Vec::new();

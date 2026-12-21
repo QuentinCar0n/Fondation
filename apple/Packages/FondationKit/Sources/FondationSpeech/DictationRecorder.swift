@@ -182,7 +182,17 @@ final class DictationRecorder: DictationAudioSource, @unchecked Sendable {
         #if os(iOS)
         // Call, Siri: visible pause. When it ends, recording resumes on its own if iOS recommends it
         // (owner decision, #19), unless the user had paused; else it stays paused with Resume.
-        if #available(iOS 27.0, *) {
+        // The iOS 27 SDK (Swift 6.4) is needed for these notifications; older Xcode builds use the
+        // interruption notification only.
+        #if compiler(>=6.4)
+        let useLifecycle: Bool
+        if #available(iOS 27.0, *) { useLifecycle = true } else { useLifecycle = false }
+        #else
+        let useLifecycle = false
+        #endif
+        if useLifecycle {
+            #if compiler(>=6.4)
+            if #available(iOS 27.0, *) {
             // iOS 27 life-cycle notifications: they stay in step even when no end event arrives.
             observers.append(nc.addObserver(forName: AVAudioSession.didBecomeInactiveNotification, object: nil, queue: nil) { [weak self] n in
                 let context = n.userInfo?[AVAudioSession.deactivationContextKey] as? AVAudioSession.DeactivationContext
@@ -193,6 +203,8 @@ final class DictationRecorder: DictationAudioSource, @unchecked Sendable {
                 let context = n.userInfo?[AVAudioSession.resumptionContextKey] as? AVAudioSession.ResumptionContext
                 self?.interruptionEnded(shouldResume: context?.recommendation == .shouldResume)
             })
+            }
+            #endif
         } else {
             observers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self] n in
                 guard let self else { return }

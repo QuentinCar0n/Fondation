@@ -666,7 +666,10 @@ impl FondationRuntime {
                 let _account_slot = if provider_instance_id == bots_native::NATIVE_INSTANCE_ID {
                     None
                 } else {
-                    Some(coordinator::turn_slot(&self, &provider_instance_id, &thread_id).await)
+                    Some(
+                        coordinator::turn_slot(&self, &provider_instance_id, &thread_id, &run_id)
+                            .await,
+                    )
                 };
                 let (tx, mut rx) = fondation_providers::event_channel();
                 // First-event watchdog: a turn whose agent never answers fails with a reason.

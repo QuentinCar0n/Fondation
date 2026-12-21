@@ -294,16 +294,23 @@ pub(crate) fn mode_refusal(
 
 static TURN_LIMIT: AtomicUsize = AtomicUsize::new(MAX_TURNS_PER_ACCOUNT);
 
-/// Running turns by provider instance, and the signal a freed slot (or a higher limit) sends.
+/// Running turns by provider instance (slot id to thread and run), and the signal a freed slot
+/// (or a higher limit) sends.
 struct Slots {
-    running: Mutex<HashMap<String, usize>>,
+    running: Mutex<HashMap<String, HashMap<u64, (String, String)>>>,
+    next_id: AtomicUsize,
     freed: Notify,
 }
 
 static SLOTS: LazyLock<Slots> = LazyLock::new(|| Slots {
     running: Mutex::new(HashMap::new()),
+    next_id: AtomicUsize::new(1),
     freed: Notify::new(),
 });
+
+/// A waiting turn looks again this often: a run stopped while its provider kept the turn open
+/// gives its slot back then, with no signal.
+const SLOT_RECHECK: Duration = Duration::from_secs(2);
 
 /// The two limits of Settings (#12): children per coordinator chat, turns per account. Read at
 /// start and after each save; turns that wait try again at once.
@@ -316,40 +323,66 @@ pub(crate) fn apply_limits(s: &ServerSettings) {
 /// One running-turn slot of a provider account, given back when dropped.
 pub(crate) struct AccountSlot {
     provider: String,
+    id: u64,
 }
 
 impl Drop for AccountSlot {
     fn drop(&mut self) {
-        if let Some(n) = SLOTS.running.lock().get_mut(&self.provider) {
-            *n = n.saturating_sub(1);
+        if let Some(m) = SLOTS.running.lock().get_mut(&self.provider) {
+            m.remove(&self.id);
         }
         SLOTS.freed.notify_waiters();
     }
 }
 
-fn try_slot(provider: &str) -> Option<AccountSlot> {
+/// A slot for `thread`'s run `run` when the account has one free. With `rt`, slots of runs that
+/// ended (stopped or failed while their provider kept the turn open) are given back first.
+pub(crate) fn try_slot(
+    rt: Option<&FondationRuntime>,
+    provider: &str,
+    thread: &str,
+    run: &str,
+) -> Option<AccountSlot> {
     let mut running = SLOTS.running.lock();
-    let n = running.entry(provider.to_string()).or_default();
-    if *n >= TURN_LIMIT.load(Ordering::Relaxed) {
+    let held = running.entry(provider.to_string()).or_default();
+    let limit = TURN_LIMIT.load(Ordering::Relaxed);
+    if held.len() >= limit
+        && let Some(state) = rt.and_then(|rt| rt.store.load_orchestrator_state().ok())
+    {
+        held.retain(|_, (t, r)| {
+            state.threads.get(t).is_some_and(|ts| {
+                fondation_orchestrator::thread_is_working(&ts.run_state)
+                    && fondation_orchestrator::current_run_id(&ts.run_state) == Some(r.as_str())
+            })
+        });
+    }
+    if held.len() >= limit {
         return None;
     }
-    *n += 1;
+    let id = SLOTS.next_id.fetch_add(1, Ordering::Relaxed) as u64;
+    held.insert(id, (thread.to_string(), run.to_string()));
     Some(AccountSlot {
         provider: provider.to_string(),
+        id,
     })
 }
 
 /// One of the account's running-turn slots, held for the whole turn. A turn past the limit
 /// waits here for a slot (owner decision 4).
-pub(crate) async fn account_slot(provider_instance_id: &str) -> AccountSlot {
+pub(crate) async fn account_slot(
+    rt: Option<&FondationRuntime>,
+    provider_instance_id: &str,
+    thread_id: &str,
+    run_id: &str,
+) -> AccountSlot {
     loop {
         let freed = SLOTS.freed.notified();
         tokio::pin!(freed);
         freed.as_mut().enable();
-        if let Some(slot) = try_slot(provider_instance_id) {
+        if let Some(slot) = try_slot(rt, provider_instance_id, thread_id, run_id) {
             return slot;
         }
-        freed.await;
+        let _ = tokio::time::timeout(SLOT_RECHECK, freed).await;
     }
 }
 
@@ -359,8 +392,9 @@ pub(crate) async fn turn_slot(
     rt: &FondationRuntime,
     provider_instance_id: &str,
     thread_id: &str,
+    run_id: &str,
 ) -> AccountSlot {
-    if let Some(slot) = try_slot(provider_instance_id) {
+    if let Some(slot) = try_slot(Some(rt), provider_instance_id, thread_id, run_id) {
         return slot;
     }
     tracing::info!(provider = %provider_instance_id, thread_id = %thread_id, "provider_turn_waits_for_account_slot");
@@ -377,7 +411,7 @@ pub(crate) async fn turn_slot(
         });
     };
     mark(true);
-    let slot = account_slot(provider_instance_id).await;
+    let slot = account_slot(Some(rt), provider_instance_id, thread_id, run_id).await;
     mark(false);
     slot
 }
@@ -424,23 +458,23 @@ mod tests {
     async fn an_account_runs_at_most_its_limit_of_turns() {
         let mut held = Vec::new();
         for _ in 0..MAX_TURNS_PER_ACCOUNT {
-            held.push(account_slot("test-acct-six").await);
+            held.push(account_slot(None, "test-acct-six", "t", "r").await);
         }
         let seventh = tokio::time::timeout(
             std::time::Duration::from_millis(50),
-            account_slot("test-acct-six"),
+            account_slot(None, "test-acct-six", "t", "r"),
         )
         .await;
         assert!(seventh.is_err(), "the seventh turn waits");
         // A freed slot lets a waiting turn go.
-        let waiting = tokio::spawn(account_slot("test-acct-six"));
+        let waiting = tokio::spawn(account_slot(None, "test-acct-six", "t", "r"));
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         assert!(!waiting.is_finished());
         held.pop();
         let got = tokio::time::timeout(std::time::Duration::from_secs(2), waiting).await;
         assert!(got.is_ok(), "the freed slot went to the waiting turn");
         // Another account is not held by the first.
-        let _other = account_slot("test-acct-other").await;
+        let _other = account_slot(None, "test-acct-other", "t", "r").await;
     }
 
     #[test]

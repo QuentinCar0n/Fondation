@@ -295,3 +295,25 @@ async fn a_long_answer_is_summed_up_by_the_titles_model() {
     };
     assert_eq!(crate::coordinator::mode_refusal(&rt, &st, &cmd), None);
 }
+
+#[tokio::test]
+async fn a_stopped_run_gives_its_account_slot_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = seeded(dir.path());
+    // Six turns hold the account, all of a run chat_b no longer has (it is idle).
+    let held: Vec<_> = (0..crate::coordinator::MAX_TURNS_PER_ACCOUNT)
+        .map(|i| {
+            crate::coordinator::try_slot(None, "test-acct-stopped", "chat_b", &format!("gone_{i}"))
+                .unwrap()
+        })
+        .collect();
+    assert!(
+        crate::coordinator::try_slot(None, "test-acct-stopped", "chat_a", "r").is_none(),
+        "without the state, the account is full"
+    );
+    assert!(
+        crate::coordinator::try_slot(Some(&rt), "test-acct-stopped", "chat_a", "r").is_some(),
+        "runs that ended give their slots back"
+    );
+    drop(held);
+}

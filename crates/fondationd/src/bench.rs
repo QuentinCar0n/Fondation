@@ -246,6 +246,35 @@ fn ms(d: Duration) -> f64 {
 }
 
 /// User + system CPU time of this process.
+#[cfg(windows)]
+fn cpu_time() -> Option<Duration> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let zero = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let (mut create, mut exit, mut kernel, mut user) = (zero, zero, zero, zero);
+    // SAFETY: the pseudo handle is always valid; the four out-pointers are live.
+    if unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut create,
+            &mut exit,
+            &mut kernel,
+            &mut user,
+        )
+    } == 0
+    {
+        return None;
+    }
+    // 100 ns units.
+    let t = |f: FILETIME| (u64::from(f.dwHighDateTime) << 32 | u64::from(f.dwLowDateTime)) * 100;
+    Some(Duration::from_nanos(t(kernel) + t(user)))
+}
+
+/// User + system CPU time of this process.
+#[cfg(unix)]
 fn cpu_time() -> Option<Duration> {
     let mut ru = std::mem::MaybeUninit::<libc::rusage>::zeroed();
     // SAFETY: `getrusage` fills the struct it is given; RUSAGE_SELF is always valid.
@@ -280,7 +309,24 @@ fn current_rss_mib() -> f64 {
     unsafe { r.assume_init() }.ri_resident_size as f64 / 1_048_576.0
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Working set now (not the peak).
+#[cfg(windows)]
+fn current_rss_mib() -> f64 {
+    use windows_sys::Win32::System::ProcessStatus::{
+        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    // SAFETY: zeroed is a valid value for this plain struct.
+    let mut c: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+    c.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    // SAFETY: `c` is a live, correctly sized buffer; the pseudo handle is always valid.
+    if unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) } == 0 {
+        return 0.0;
+    }
+    c.WorkingSetSize as f64 / 1_048_576.0
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 fn current_rss_mib() -> f64 {
     // `/proc/self/statm`: size and resident pages.
     let pages = std::fs::read_to_string("/proc/self/statm")

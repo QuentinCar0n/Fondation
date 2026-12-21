@@ -11,6 +11,12 @@
 //! onto those descriptors, so the very next line lands in the new file; nothing is lost and no
 //! other writer is disturbed (a renamed file keeps its writers until they exit). The live logs
 //! are also narrowed to 0600: they can quote paths and provider output.
+//!
+//! Windows: the logon task redirects nothing, so `fondationd up` writes its log itself, through
+//! the tracing subscriber, to `fondationd.log` in `paths::logs_dir` (owner-only folder). The
+//! writer is a `tracing_appender` file appender that never rolls on its own (`Rotation::NEVER`)
+//! behind a lock; the same size check renames the file (open handles allow it) and the writer
+//! then opens a fresh one. No `dup2`.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -152,7 +158,141 @@ pub fn start(data_dir: &Path) {
     });
 }
 
-#[cfg(not(unix))]
+/// The daemon's own log file on Windows, reopened after each rotation. Cloning shares it.
+#[cfg(windows)]
+#[derive(Clone)]
+pub struct LogFile {
+    inner: std::sync::Arc<std::sync::Mutex<tracing_appender::rolling::RollingFileAppender>>,
+    path: PathBuf,
+}
+
+#[cfg(windows)]
+impl LogFile {
+    /// Opens (appends to) `dir/name`, creating `dir`.
+    pub fn open(dir: &Path, name: &str) -> io::Result<Self> {
+        Ok(Self {
+            inner: std::sync::Arc::new(std::sync::Mutex::new(Self::appender(dir, name)?)),
+            path: dir.join(name),
+        })
+    }
+
+    /// `tracing_appender::rolling::never`, with the error returned instead of a panic.
+    fn appender(
+        dir: &Path,
+        name: &str,
+    ) -> io::Result<tracing_appender::rolling::RollingFileAppender> {
+        tracing_appender::rolling::RollingFileAppender::builder()
+            .rotation(tracing_appender::rolling::Rotation::NEVER)
+            .filename_prefix(name)
+            .build(dir)
+            .map_err(io::Error::other)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Points the writer at a fresh file at `path` (after a rotation renamed the old one).
+    fn reopen(&self) -> io::Result<()> {
+        let (Some(dir), Some(name)) = (self.path.parent(), self.path.file_name()) else {
+            return Err(io::Error::other("log path without a folder"));
+        };
+        let fresh = Self::appender(dir, &name.to_string_lossy())?;
+        // The old appender drops here, closing the renamed file.
+        *self.inner.lock().unwrap_or_else(|e| e.into_inner()) = fresh;
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+impl io::Write for LogFile {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).flush()
+    }
+}
+
+#[cfg(windows)]
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogFile {
+    type Writer = LogFile;
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+/// The log file `fondationd up` writes, rotated by `start`.
+#[cfg(windows)]
+static LIVE: std::sync::OnceLock<LogFile> = std::sync::OnceLock::new();
+
+/// Windows: opens `fondationd.log` in the logs folder of `data_dir` for the tracing subscriber.
+#[cfg(windows)]
+pub fn daemon_log_file(data_dir: &Path) -> io::Result<LogFile> {
+    let dir = fondation_platform::paths::logs_dir(data_dir);
+    fondation_platform::secret_file::ensure_private_dir(&dir)?;
+    let file = LogFile::open(&dir, LOG_NAMES[0])?;
+    let _ = LIVE.set(file.clone());
+    Ok(file)
+}
+
+/// Rotates every over-size log of `logs_dir`; a rotated `live` file is reopened. Returns the
+/// rotated paths.
+#[cfg(windows)]
+pub fn rotate_logs(
+    logs_dir: &Path,
+    max_bytes: u64,
+    keep: usize,
+    live: Option<&LogFile>,
+) -> Vec<PathBuf> {
+    let mut rotated = Vec::new();
+    for name in LOG_NAMES {
+        let path = logs_dir.join(name);
+        match rotate_file(&path, max_bytes, keep) {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(e) => {
+                tracing::warn!(error = %e, "daemon_log_rotate_failed");
+                continue;
+            }
+        }
+        if let Some(live) = live.filter(|l| l.path() == path)
+            && let Err(e) = live.reopen()
+        {
+            tracing::warn!(error = %e, "daemon_log_reopen_failed");
+        }
+        rotated.push(path);
+    }
+    rotated
+}
+
+/// At start: rotates the logs of `data_dir`'s logs folder, then checks them every
+/// `CHECK_EVERY` for as long as the daemon runs. Call inside the tokio runtime.
+#[cfg(windows)]
+pub fn start(data_dir: &Path) {
+    let dir = fondation_platform::paths::logs_dir(data_dir);
+    for p in rotate_logs(&dir, ROTATE_BYTES, KEEP, LIVE.get()) {
+        tracing::info!(file = %p.display(), "daemon_log_rotated");
+    }
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(CHECK_EVERY);
+        tick.tick().await;
+        loop {
+            tick.tick().await;
+            let d = dir.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                rotate_logs(&d, ROTATE_BYTES, KEEP, LIVE.get())
+            })
+            .await;
+        }
+    });
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn start(_data_dir: &Path) {}
 
 #[cfg(test)]
@@ -227,5 +367,27 @@ mod tests {
         );
         // Under the limit now: a second pass changes nothing.
         assert!(rotate_streams(dir.path(), 32, KEEP, &[fd]).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_live_log_file_reopens_after_rotation() {
+        use std::io::Write;
+
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("Jean Dupont").join("logs");
+        let mut f = LogFile::open(&logs, LOG_NAMES[0]).unwrap();
+        let p = logs.join(LOG_NAMES[0]);
+        f.write_all(&[b'x'; 64]).unwrap();
+
+        // Renamed while open, then the writer moves to a fresh file.
+        assert_eq!(rotate_logs(&logs, 32, KEEP, Some(&f)), vec![p.clone()]);
+        f.clone().write_all(b"after\n").unwrap();
+        f.flush().unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"after\n");
+        assert_eq!(std::fs::read(generation(&p, 1)).unwrap().len(), 64);
+        assert!(rotate_logs(&logs, 32, KEEP, Some(&f)).is_empty());
+        // Drop all handles before the temp folder goes.
+        drop(f);
     }
 }

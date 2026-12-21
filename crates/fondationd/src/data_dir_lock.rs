@@ -23,6 +23,10 @@
 //! `fondationd up`, keeps that descriptor until it exits, and nothing else in the process opens
 //! the file. A second `acquire` of a file this process already holds answers `Held` without
 //! opening it.
+//!
+//! Windows has no iMessage helper and no POSIX lock: the lock is `File::try_lock` alone
+//! (`LockFileEx`, exclusive, per handle, released when the process exits), and a held file is
+//! recognized with `fs_identity::same_file`.
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -37,9 +41,43 @@ pub const SIDECAR_FILE: &str = "daemon.json";
 /// (`EX_TEMPFAIL`). The macOS app reads it to adopt the running daemon instead of failing.
 pub const EXIT_DATA_DIR_LOCKED: i32 = 75;
 
-/// Lock files (device, inode) this process holds. Checked before opening, since opening and
-/// closing the file again would release this process's POSIX lock.
-static HELD: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
+/// Lock files this process holds: (device, inode) on Unix, the path on Windows (compared with
+/// `fs_identity::same_file`). Checked before opening, since opening and closing the file again
+/// would release this process's POSIX lock.
+static HELD: Mutex<Vec<Key>> = Mutex::new(Vec::new());
+
+#[cfg(unix)]
+type Key = (u64, u64);
+#[cfg(windows)]
+type Key = PathBuf;
+
+/// Whether `path` is a lock file this process holds, before opening it.
+#[cfg(unix)]
+fn held_before_open(held: &[Key], path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path).is_ok_and(|m| held.contains(&(m.dev(), m.ino())))
+}
+
+#[cfg(windows)]
+fn held_before_open(held: &[Key], path: &Path) -> bool {
+    path.exists()
+        && held
+            .iter()
+            .any(|k| fondation_platform::fs_identity::same_file(k, path).unwrap_or(false))
+}
+
+/// The key of the opened lock file.
+#[cfg(unix)]
+fn key_of(file: &File, _path: &Path) -> std::io::Result<Key> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = file.metadata()?;
+    Ok((meta.dev(), meta.ino()))
+}
+
+#[cfg(windows)]
+fn key_of(_file: &File, path: &Path) -> std::io::Result<Key> {
+    Ok(path.to_path_buf())
+}
 
 #[derive(Debug)]
 pub enum LockError {
@@ -63,7 +101,7 @@ pub struct DataDirLock {
     /// Keeps the locks alive: never closed before the process exits (or the drop), and the only
     /// descriptor of `daemon.lock` this process opens. `None` only inside `drop`.
     file: Option<File>,
-    key: (u64, u64),
+    key: Key,
     dir: PathBuf,
 }
 
@@ -71,13 +109,10 @@ impl DataDirLock {
     /// Takes the lock without waiting. A sidecar left by a previous daemon (crash, kill) is
     /// removed: its pid and port describe a process that no longer owns the directory.
     pub fn acquire(dir: &Path) -> Result<Self, LockError> {
-        use std::os::unix::fs::MetadataExt;
         std::fs::create_dir_all(dir).map_err(LockError::Io)?;
         let path = dir.join(LOCK_FILE);
         let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
-        if let Ok(meta) = std::fs::metadata(&path)
-            && held.contains(&(meta.dev(), meta.ino()))
-        {
+        if held_before_open(&held, &path) {
             return Err(LockError::Held);
         }
         let file = OpenOptions::new()
@@ -87,8 +122,9 @@ impl DataDirLock {
             .truncate(false)
             .open(&path)
             .map_err(LockError::Io)?;
-        let meta = file.metadata().map_err(LockError::Io)?;
-        let key = (meta.dev(), meta.ino());
+        let key = key_of(&file, &path).map_err(LockError::Io)?;
+        // Windows: `held_before_open` follows links already, and closing a handle drops no lock.
+        #[cfg(unix)]
         if held.contains(&key) {
             // Reached through another name: never close it (`file` is leaked on purpose).
             std::mem::forget(file);
@@ -100,8 +136,12 @@ impl DataDirLock {
             Err(std::fs::TryLockError::WouldBlock) => return Err(LockError::Held),
             Err(std::fs::TryLockError::Error(e)) => return Err(LockError::Io(e)),
         }
+        #[cfg(unix)]
         set_posix_write_lock(&file)?;
+        #[cfg(unix)]
         held.push(key);
+        #[cfg(windows)]
+        held.push(key.clone());
         drop(held);
         let _ = std::fs::remove_file(dir.join(SIDECAR_FILE));
         Ok(Self {
@@ -136,6 +176,7 @@ impl DataDirLock {
 }
 
 /// `F_SETLK` with `F_WRLCK` over the whole file (`l_start` 0, `l_len` 0), without waiting.
+#[cfg(unix)]
 fn set_posix_write_lock(file: &File) -> Result<(), LockError> {
     use std::os::fd::AsRawFd;
     // SAFETY: `flock` is plain old data; zeroed is a valid value.
@@ -157,7 +198,7 @@ fn set_posix_write_lock(file: &File) -> Result<(), LockError> {
 
 /// `F_GETLK`: the pid of another process holding a POSIX lock on `file`, `None` if none. The
 /// caller's own locks never show (the kernel reports conflicting locks only).
-#[cfg(test)]
+#[cfg(all(test, unix))]
 fn posix_lock_holder(file: &File) -> Option<i32> {
     use std::os::fd::AsRawFd;
     // SAFETY: as above.
@@ -185,6 +226,7 @@ impl Drop for DataDirLock {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn second_acquire_fails_until_the_first_is_dropped() {
         let tmp = tempfile::tempdir().unwrap();
@@ -231,11 +273,13 @@ mod tests {
     }
 
     /// Env var naming the file the probe child queries (see `posix_lock_probe_child`).
+    #[cfg(unix)]
     const PROBE_ENV: &str = "FONDATIOND_TEST_POSIX_LOCK_PROBE";
 
     /// Not a test on its own: run by `another_process_sees_the_holder_pid` as a child process
     /// (POSIX locks are per process, so the holder is invisible to `F_GETLK` from itself).
     /// Prints `holder=<pid>` or `holder=none`.
+    #[cfg(unix)]
     #[test]
     fn posix_lock_probe_child() {
         let Ok(path) = std::env::var(PROBE_ENV) else {
@@ -253,7 +297,8 @@ mod tests {
     const HOLD_KIND_ENV: &str = "FONDATIOND_TEST_LOCK_HOLD_KIND";
 
     /// Not a test on its own: a child that holds a POSIX write lock on the file
-    /// named by `HOLD_ENV`, prints `lock_ready`, and keeps it until its stdin closes.
+    /// named by `HOLD_ENV`, prints `lock_ready`, and keeps it until its stdin closes. Windows
+    /// has only one kind: `File::try_lock`, what the daemon takes.
     #[test]
     fn posix_lock_hold_child() {
         let Ok(path) = std::env::var(HOLD_ENV) else {
@@ -266,9 +311,10 @@ mod tests {
             .truncate(false)
             .open(path)
             .unwrap();
-        if std::env::var(HOLD_KIND_ENV).is_ok_and(|k| k == "flock") {
+        if cfg!(windows) || std::env::var(HOLD_KIND_ENV).is_ok_and(|k| k == "flock") {
             file.try_lock().expect("hold flock");
         } else {
+            #[cfg(unix)]
             set_posix_write_lock(&file).expect("hold");
         }
         println!("lock_ready");
@@ -277,6 +323,7 @@ mod tests {
         drop(file);
     }
 
+    #[cfg(unix)]
     fn probe(path: &Path) -> String {
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
@@ -299,6 +346,7 @@ mod tests {
             .unwrap_or_else(|| panic!("probe printed no holder line: {stdout}"))
     }
 
+    #[cfg(unix)]
     #[test]
     fn another_process_sees_the_holder_pid() {
         let tmp = tempfile::tempdir().unwrap();
@@ -346,6 +394,7 @@ mod tests {
         child.wait().unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_posix_lock_held_by_another_process_means_held() {
         let tmp = tempfile::tempdir().unwrap();
@@ -371,6 +420,43 @@ mod tests {
         ));
         release(child);
         DataDirLock::acquire(tmp.path()).expect("acquire after the older daemon left");
+    }
+
+    /// Windows: a second acquire, in this process or another one, is refused (the second
+    /// `fondationd up` exits with `EXIT_DATA_DIR_LOCKED`); the lock goes with its holder.
+    #[cfg(windows)]
+    #[test]
+    fn second_acquire_is_held() {
+        let tmp = tempfile::tempdir().unwrap();
+        let first = DataDirLock::acquire(tmp.path()).expect("first acquire");
+        assert!(matches!(
+            DataDirLock::acquire(tmp.path()),
+            Err(LockError::Held)
+        ));
+        // The same file under another name (a junction to the directory).
+        let alias = tmp.path().with_extension("alias");
+        let ok = std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(&alias)
+            .arg(tmp.path())
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "mklink /J");
+        assert!(matches!(DataDirLock::acquire(&alias), Err(LockError::Held)));
+        let _ = std::fs::remove_dir(&alias);
+        drop(first);
+
+        let child = hold_in_child(tmp.path(), "flock");
+        assert!(matches!(
+            DataDirLock::acquire(tmp.path()),
+            Err(LockError::Held)
+        ));
+        release(child);
+        DataDirLock::acquire(tmp.path()).expect("acquire after the holder left");
     }
 
     #[test]

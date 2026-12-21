@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,12 +28,17 @@ fun MachineScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(viewModel) { viewModel.navigate.collect(onNavigate) }
 
-    Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = onBack) { Text("Back") }
         Text("Machine", style = MaterialTheme.typography.headlineMedium)
         Text(state.machineName ?: "Unknown computer", style = MaterialTheme.typography.titleMedium)
         Text(connectionText(state.connection))
         Text(if (state.signedIn) "Signed in with Fondation Connect" else "Paired locally, no account")
+        Text(
+            if (state.signedIn) "Notifications come through Fondation Connect."
+            else "Sign in with Fondation Connect to get notifications on this phone.",
+            style = MaterialTheme.typography.bodySmall,
+        )
         state.error?.let { Text(errorText(it), color = MaterialTheme.colorScheme.error) }
         if (state.signedIn) {
             Button(onClick = viewModel::signOut) { Text("Sign out") }

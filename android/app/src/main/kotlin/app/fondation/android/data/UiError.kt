@@ -16,6 +16,10 @@ sealed interface UiError {
     data class Other(val detail: String) : UiError
 }
 
+/** Text for the user: the core's "not attached" (no machine reached yet) reads as such. */
+fun UiError.Other.userText(): String =
+    if (detail == "not attached") "Not connected to your computer yet. Try again in a moment." else detail
+
 /** Failure carried by the [Result] of [FondationRepository.call]. */
 class UiException(val error: UiError, cause: Throwable? = null) : Exception(error.toString(), cause)
 

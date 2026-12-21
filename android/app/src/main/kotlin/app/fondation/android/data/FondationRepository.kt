@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 import uniffi.fondation_client_core.ClientEvent
 import uniffi.fondation_client_core.ClientObserver
 import uniffi.fondation_client_core.ConnectionState
+import uniffi.fondation_client_core.PushPlatform
 import uniffi.fondation_client_core.SecureStore
 import uniffi.fondation_client_core.ShellView
 import uniffi.fondation_client_core.TimelineItemView
@@ -155,7 +156,19 @@ class FondationRepository(
     /** [hasEndpoint] on [Dispatchers.IO], safe to call from the main thread. */
     suspend fun hasRegisteredEndpoint(): Boolean = withContext(Dispatchers.IO) { hasEndpoint() }
 
+    /** Identifier of the machine we are attached to (current endpoint), or null. Off the main thread. */
+    suspend fun currentMachine(): String? = withContext(Dispatchers.IO) { secureStore.get(CURRENT_ENDPOINT_KEY) }
+
+    /** The last "token|machine" pair registered for push, persisted across restarts. */
+    suspend fun lastPushRegistration(): String? = withContext(Dispatchers.IO) { secureStore.get(PUSH_REGISTERED_KEY) }
+
+    suspend fun savePushRegistration(value: String) = withContext(Dispatchers.IO) { secureStore.set(PUSH_REGISTERED_KEY, value) }
+
+    suspend fun registerPushToken(platform: PushPlatform, token: String, sandbox: Boolean): Result<Unit> =
+        call { registerPushToken(platform, token, sandbox) }
+
     private companion object {
+        const val PUSH_REGISTERED_KEY = "push_registered"
         const val ACCOUNT_SESSION_KEY = "account_session"
         const val CURRENT_ENDPOINT_KEY = "current_endpoint"
     }

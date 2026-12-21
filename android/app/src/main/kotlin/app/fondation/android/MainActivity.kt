@@ -1,6 +1,11 @@
 package app.fondation.android
 
+import android.Manifest
+import android.content.Intent
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.mutableStateOf
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -36,19 +41,41 @@ import app.fondation.android.ui.thread.ThreadScreen
 import app.fondation.android.ui.thread.ThreadViewModel
 
 class MainActivity : ComponentActivity() {
+    /** Thread to open, from our own PendingIntent ("threadId") or a system tray tap ("thread_id"). */
+    private val pendingThread = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) readThreadExtra(intent)
         setContent {
             FondationTheme {
-                Surface(modifier = Modifier.fillMaxSize()) { FondationNavHost() }
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    FondationNavHost(pendingThread.value, onThreadHandled = { pendingThread.value = null })
+                }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readThreadExtra(intent)
+    }
+
+    private fun readThreadExtra(intent: Intent?) {
+        val id = intent?.getStringExtra(EXTRA_THREAD_ID) ?: intent?.getStringExtra(EXTRA_THREAD_ID_FCM)
+        if (!id.isNullOrBlank()) pendingThread.value = id
+    }
+
+    companion object {
+        const val EXTRA_THREAD_ID = "threadId"
+        const val EXTRA_THREAD_ID_FCM = "thread_id"
     }
 }
 
 @Composable
-private fun FondationNavHost() {
+private fun FondationNavHost(pendingThread: String?, onThreadHandled: () -> Unit) {
     val navController = rememberNavController()
     val repo = (LocalContext.current.applicationContext as FondationApp).graph.repository
     // Resolved off the main thread (secure store read); blank frame until then.
@@ -63,6 +90,18 @@ private fun FondationNavHost() {
             navController.navigate(route) { popUpTo(navController.graph.id) { inclusive = true } }
         }
     }
+
+    // Opens the thread from a notification once the graph is up and we are not on pairing.
+    LaunchedEffect(pendingThread, start, connection) {
+        val id = pendingThread ?: return@LaunchedEffect
+        if (start == Routes.PAIRING || routeFor(connection) != null) { onThreadHandled(); return@LaunchedEffect }
+        navController.navigate(Routes.thread(id))
+        onThreadHandled()
+    }
+
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
 
     NavHost(navController = navController, startDestination = start) {
         composable(Routes.HOME) {
@@ -92,6 +131,7 @@ private fun FondationNavHost() {
             val graph = (LocalContext.current.applicationContext as FondationApp).graph
             val vm: PairingViewModel = viewModel(factory = graph.pairingViewModelFactory())
             PairingScreen(vm, notice = pairingMessage(connection), onDone = {
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 navController.navigate(Routes.HOME) { popUpTo(navController.graph.id) { inclusive = true } }
             })
         }

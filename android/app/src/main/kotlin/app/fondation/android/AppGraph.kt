@@ -14,7 +14,13 @@ import app.fondation.android.ui.machine.MachineViewModel
 import app.fondation.android.ui.pairing.PairingViewModel
 import app.fondation.android.ui.thread.ThreadViewModel
 import androidx.lifecycle.createSavedStateHandle
+import app.fondation.android.push.PushRegistrar
+import com.google.firebase.messaging.FirebaseMessaging
 import java.io.File
+import kotlin.coroutines.resume
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import uniffi.fondation_client_core.ConnectionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import uniffi.fondation_client_core.FondationClient
@@ -49,6 +55,17 @@ class AppGraph(context: Context) {
         initializer { ThreadViewModel(repository, createSavedStateHandle()) }
     }
 
+    /** Registers the FCM token with the daemon each time the connection comes online. */
+    val pushRegistrar: PushRegistrar by lazy { PushRegistrar(repository, ::fcmToken) }
+
+    init {
+        if (BuildConfig.PUSH_ENABLED) {
+            scope.launch {
+                repository.connection.collect { if (it == ConnectionState.ONLINE) pushRegistrar.onConnected() }
+            }
+        }
+    }
+
     val repository: FondationRepository = FondationRepository(
         clientFactory = { observer ->
             val dir = File(appContext.filesDir, "fondation").apply { mkdirs() }
@@ -69,5 +86,12 @@ private object AndroidLogger : Logger {
             LogLevel.WARN -> Log.w(TAG, message)
             LogLevel.ERROR -> Log.e(TAG, message)
         }
+    }
+}
+
+/** Current FCM token, or null when Firebase cannot provide one. Only call when push is enabled. */
+private suspend fun fcmToken(): String? = suspendCancellableCoroutine { cont ->
+    FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+        cont.resume(if (task.isSuccessful) task.result else null)
     }
 }

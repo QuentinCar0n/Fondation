@@ -1,0 +1,114 @@
+id: ZM2
+title: Mac transitions recorded for frame strips and the frame probe (home and chat, chat to chat, sidebar, right panel, Settings, Usage, PR / Issues, Health, Bots, narrow and large windows, resize during a motion, long chat)
+persona: P2
+lane: [nightly]
+devices: [mac]
+# Fluidity pass 2026-12-21. The whole run is filmed (video/mac-run.mov); each transition is followed by
+# a pause so frame strips can be cut from the film. The Debug frame probe (MacChrome.swift,
+# MacFrameProbe) writes one row per transition to ${out}/ZM2-frames.json: frames, hitches (a frame over
+# 1.5 times the display period), max and p95 frame time in the 700 ms after the action.
+# Run alone: --only ZM2 --no-ios.
+steps:
+  - daemon: { create_thread: { title: "ZM2 long ${uid}" }, as: long }
+  - set: { thread: "${long}" }
+  - daemon: { send: "/echo ZM2 long turn 1" }
+  - daemon: { settle: true }
+  - daemon: { seed_turns: 100 }
+  - daemon: { create_thread: { title: "ZM2 short ${uid}" }, as: short }
+  - set: { thread: "${short}" }
+  - daemon: { send: "/echo ZM2 short reply" }
+  - daemon: { settle: true }
+  - mac: { launch: true, env: { FONDATION_FRAME_PROBE: "${out}/ZM2-frames.json" } }
+  - mac: { tap: "fd.sidebar.newThread" }
+  - mac: { visible: "fd.composer.field", timeout_ms: 8000 }
+  - sleep: 1500
+  - mac: { screenshot: "ZM2-home" }
+  # Home to chat by the first message: the composer travels from the middle to the bottom.
+  - mac: { type: "fd.composer.field", text: "/echo ZM2 first ${uid}" }
+  - sleep: 600
+  - mac: { key: "return" }
+  - mac: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - sleep: 1500
+  - mac: { screenshot: "ZM2-first-chat" }
+  # Chat to home: the composer goes back up.
+  - mac: { tap: "fd.sidebar.newThread" }
+  - sleep: 1500
+  - mac: { screenshot: "ZM2-home-again" }
+  # Home to chat from the sidebar, then chat to chat (the composer stays still).
+  - mac: { tap: "fd.sidebar.thread.${short}" }
+  - mac: { visible: "fd.thread.view", timeout_ms: 8000 }
+  - sleep: 1500
+  - mac: { tap: "fd.sidebar.thread.${long}" }
+  - sleep: 1500
+  - mac: { screenshot: "ZM2-long-chat" }
+  - mac: { tap: "fd.sidebar.thread.${short}" }
+  - sleep: 1500
+  # Long chat to home and back.
+  - mac: { tap: "fd.sidebar.thread.${long}" }
+  - sleep: 1500
+  - mac: { tap: "fd.sidebar.newThread" }
+  - sleep: 1500
+  - mac: { tap: "fd.sidebar.thread.${long}" }
+  - sleep: 1500
+  # Two quick clicks: new chat then a chat 120 ms later; the composer must end at the bottom.
+  - race: [{ mac: { tap: "fd.sidebar.newThread" } }, { mac: { tap: "fd.sidebar.thread.${short}" }, delay_ms: 120 }]
+  - sleep: 1500
+  - mac: { screenshot: "ZM2-double-click" }
+  - mac: { visible: "fd.thread.view", timeout_ms: 3000 }
+  # Sidebar and right panel, twice each.
+  - mac: { key: "cmd+b" }
+  - sleep: 1000
+  - mac: { key: "cmd+b" }
+  - sleep: 1000
+  - mac: { key: "alt+cmd+b" }
+  - sleep: 1200
+  - mac: { key: "alt+cmd+b" }
+  - sleep: 1000
+  # Settings, Usage, PR / Issues, Health, Bots, and back from each.
+  - mac: { key: "cmd+," }
+  - mac: { visible: "fd.settings.view", timeout_ms: 5000 }
+  - sleep: 1200
+  - mac: { key: "esc" }
+  - sleep: 1200
+  - mac: { key: "cmd+u" }
+  - sleep: 1500
+  - mac: { key: "cmd+u" }
+  - sleep: 1200
+  - mac: { tap: "fd.sidebar.activity", optional: true }
+  - sleep: 1500
+  - mac: { tap: "fd.sidebar.activity", optional: true }
+  - sleep: 1200
+  - mac: { press: "Health", optional: true }
+  - sleep: 1500
+  - mac: { press: "Health", optional: true }
+  - sleep: 1200
+  # A bot made only now: a bot's project must not become the new chat's project before this point.
+  - daemon: { post: "/api/bots", body: { name: "Zed", avatar: "🦊", template: "empty", mode: "auto", engine: { kind: "provider", providerInstanceId: "replay", model: "replay" } }, as: zbot, optional: true }
+  - sleep: 1500
+  - mac: { tap: "fd.bots.sidebar.${zbot.json.id}", optional: true, timeout_ms: 3000 }
+  - sleep: 1500
+  - mac: { tap: "fd.sidebar.thread.${short}" }
+  - sleep: 1200
+  # Narrow window (700 pt): home and chat both ways.
+  - mac: { resize: [700, 900] }
+  - sleep: 1000
+  - mac: { tap: "fd.sidebar.newThread" }
+  - sleep: 1500
+  - mac: { screenshot: "ZM2-home-narrow" }
+  - mac: { tap: "fd.sidebar.thread.${short}" }
+  - sleep: 1500
+  - mac: { screenshot: "ZM2-chat-narrow" }
+  # Large window, then a resize during the motion.
+  - mac: { resize: [2200, 1300] }
+  - sleep: 1000
+  - mac: { tap: "fd.sidebar.newThread" }
+  - sleep: 1500
+  - mac: { screenshot: "ZM2-home-large" }
+  - race: [{ mac: { tap: "fd.sidebar.thread.${short}" } }, { mac: { resize: [1300, 900] }, delay_ms: 80 }]
+  - sleep: 1500
+  - mac: { screenshot: "ZM2-resize-during-motion" }
+  - mac: { visible: "fd.thread.view", timeout_ms: 3000 }
+  - mac: { resize: [1600, 1000] }
+  - sleep: 1000
+teardown:
+  - daemon: { delete_bot: "${zbot.json.id}", optional: true }

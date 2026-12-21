@@ -473,6 +473,8 @@ struct FondationMacRootView: View {
         }
         .animation(PanelAnimation.curve(ms: panelAnimationMs), value: showSidebar)
         .animation(PanelAnimation.curve(ms: panelAnimationMs), value: showRightPanel)
+        .modifier(TransitionProbeMarks(threadId: store.selectedThreadId, page: page?.rawValue, settings: showSettings,
+                                       sidebar: showSidebar, rightPanel: showRightPanel))
         .ignoresSafeArea()
         .fPopoverHost()
         .blur(radius: showAddProject || showSearchSheet ? 2 : 0)

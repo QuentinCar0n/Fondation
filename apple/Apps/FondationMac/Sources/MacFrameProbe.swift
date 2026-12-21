@@ -1,0 +1,122 @@
+import AppKit
+import SwiftUI
+
+// MARK: - Frame probe (Debug builds only)
+
+/// Main-thread hitches per transition, for the fluidity proof (design/e2e, scenario ZM2). Debug builds
+/// only, and only when the environment sets `FONDATION_FRAME_PROBE=<json file>`: each transition
+/// (`mark`) opens a window of `FONDATION_FRAME_PROBE_WINDOW_MS` (default 700 ms) during which a display
+/// link times every frame; a frame longer than 1.5 times the display's period counts as a hitch. The file
+/// holds one row per transition, rewritten as each window closes. In Release, `mark` is an empty
+/// function and nothing else exists.
+enum MacFrameProbe {
+    @MainActor static func mark(_ name: String) {
+        #if DEBUG
+        MacFrameProbeRecorder.shared?.mark(name)
+        #endif
+    }
+}
+
+#if DEBUG
+@MainActor
+final class MacFrameProbeRecorder: NSObject {
+    static let shared: MacFrameProbeRecorder? = {
+        guard let path = ProcessInfo.processInfo.environment["FONDATION_FRAME_PROBE"], !path.isEmpty else { return nil }
+        return MacFrameProbeRecorder(path: path)
+    }()
+
+    private let url: URL
+    private let windowMs: Double
+    private var link: CADisplayLink?
+    private var rows: [[String: Any]] = []
+    private var name: String?
+    private var started: CFTimeInterval = 0
+    private var last: CFTimeInterval = 0
+    private var frames: [Double] = []
+    private var period: Double = 1000.0 / 60.0
+    private var token = 0
+
+    private init(path: String) {
+        url = URL(fileURLWithPath: path)
+        windowMs = Double(ProcessInfo.processInfo.environment["FONDATION_FRAME_PROBE_WINDOW_MS"] ?? "") ?? 700
+    }
+
+    func mark(_ name: String) {
+        if self.name != nil { finish() }
+        self.name = name
+        started = CACurrentMediaTime()
+        // The first interval runs from the action itself: the body work it starts is part of it.
+        last = started
+        frames = []
+        if link == nil, let screen = NSScreen.main {
+            let l = screen.displayLink(target: self, selector: #selector(tick(_:)))
+            l.add(to: .main, forMode: .common)
+            link = l
+        }
+        link?.isPaused = false
+        token += 1
+        let mine = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + windowMs / 1000) { [weak self] in
+            guard let self, self.token == mine else { return }
+            self.finish()
+        }
+    }
+
+    @objc private func tick(_ l: CADisplayLink) {
+        let expected = (l.targetTimestamp - l.timestamp) * 1000
+        if expected > 1 { period = expected }
+        // A frame's timestamp is its vsync, which may precede the mark: only time after it counts.
+        let now = max(l.timestamp, last)
+        if last > 0, now > last { frames.append((now - last) * 1000) }
+        last = now
+    }
+
+    private func finish() {
+        guard let name else { return }
+        link?.isPaused = true
+        let budget = period * 1.5
+        let hitches = frames.filter { $0 > budget }
+        let sorted = frames.sorted()
+        let p95 = sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))]
+        rows.append([
+            "transition": name,
+            "frames": frames.count,
+            "period_ms": (period * 100).rounded() / 100,
+            "hitches": hitches.count,
+            "hitch_ms": (hitches.reduce(0) { $0 + ($1 - period) } * 10).rounded() / 10,
+            "max_frame_ms": ((sorted.last ?? 0) * 10).rounded() / 10,
+            "p95_frame_ms": (p95 * 10).rounded() / 10,
+            "window_ms": windowMs,
+            "at": (started * 1000).rounded() / 1000,
+        ])
+        self.name = nil
+        if let data = try? JSONSerialization.data(withJSONObject: rows, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+}
+#endif
+
+/// Marks each window-level transition for the frame probe (Debug builds with FONDATION_FRAME_PROBE only).
+struct TransitionProbeMarks: ViewModifier {
+    let threadId: String?
+    let page: String?
+    let settings: Bool
+    let sidebar: Bool
+    let rightPanel: Bool
+
+    func body(content: Content) -> some View {
+        #if DEBUG
+        content
+            .onChange(of: threadId) { old, new in
+                MacFrameProbe.mark(old == nil ? "home-to-chat" : new == nil ? "chat-to-home" : "chat-to-chat")
+            }
+            .onChange(of: page) { old, new in MacFrameProbe.mark(new.map { "open-\($0)" } ?? "close-\(old ?? "")") }
+            .onChange(of: settings) { _, open in MacFrameProbe.mark(open ? "open-settings" : "close-settings") }
+            .onChange(of: sidebar) { _, open in MacFrameProbe.mark(open ? "show-sidebar" : "hide-sidebar") }
+            .onChange(of: rightPanel) { _, open in MacFrameProbe.mark(open ? "show-right-panel" : "hide-right-panel") }
+        #else
+        content
+        #endif
+    }
+}

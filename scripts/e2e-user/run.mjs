@@ -372,6 +372,8 @@ async function uiAction(name, drv, a, vars, mark) {
   }
   else if (a.openURL !== undefined) r = await drv.openURL?.(a.openURL) ?? { ok: false, error: "openURL: iOS only" };
   else if (a.esc) r = await drv.key("esc");
+  // `resize: [width, height]`: the Mac window's size (ZM2 narrow and large windows, resize during a motion).
+  else if (a.resize !== undefined) r = name === "mac" ? await drv.cmd("resize", a.resize[0], a.resize[1]) : { ok: false, error: "resize: Mac only" };
   else if (a.dump !== undefined) {
     const t = await drv.tree();
     fs.writeFileSync(path.join(OUT, `tree-${name}-${a.dump}.txt`), typeof t?.value === "string" ? t.value : JSON.stringify(t));

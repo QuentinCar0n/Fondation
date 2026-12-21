@@ -68,7 +68,13 @@ class FakeCoreClient : CoreClient {
         createFailure?.let { throw it }
         return CreatedThread("t", "r", options.idempotencyKey ?: "k")
     }
-    override suspend fun answerApproval(threadId: String, requestId: String, approve: Boolean) { approvalCalls.add(Triple(threadId, requestId, approve)) }
+    @Volatile var approvalGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    @Volatile var approvalFailure: Throwable? = null
+    override suspend fun answerApproval(threadId: String, requestId: String, approve: Boolean) {
+        approvalCalls.add(Triple(threadId, requestId, approve))
+        approvalGate?.await()
+        approvalFailure?.let { throw it }
+    }
     override suspend fun answerQuestion(threadId: String, requestId: String, text: String) { questionCalls.add(Triple(threadId, requestId, text)) }
     override suspend fun interrupt(threadId: String) { interrupts.add(threadId) }
     /** Account calls, recorded as "name:args". */

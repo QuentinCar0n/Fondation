@@ -23,6 +23,7 @@ private const val CURSOR = "\u258C"
 @Composable
 fun TimelineRow(
     item: TimelineItemView,
+    sending: Boolean,
     onApprove: (requestId: String, approve: Boolean) -> Unit,
     onAnswer: (requestId: String, text: String) -> Unit,
     modifier: Modifier = Modifier,
@@ -40,8 +41,8 @@ fun TimelineRow(
         TimelineKind.Tool -> Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Text(item.text, Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall)
         }
-        is TimelineKind.Approval -> ApprovalCard(item, kind.pending, onApprove, modifier)
-        is TimelineKind.Question -> QuestionCard(item, kind.pending, onAnswer, modifier)
+        is TimelineKind.Approval -> ApprovalCard(item, kind.pending, sending, onApprove, modifier)
+        is TimelineKind.Question -> QuestionCard(item, kind.pending, sending, onAnswer, modifier)
         TimelineKind.Other -> Text(item.text, modifier, style = MaterialTheme.typography.bodySmall)
     }
 }

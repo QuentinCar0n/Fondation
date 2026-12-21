@@ -18,7 +18,7 @@ import uniffi.fondation_client_core.TimelineItemView
 import uniffi.fondation_client_core.TimelineKind
 
 const val THREAD_ID_KEY = "threadId"
-const val BUSY_MESSAGE = "Le fil est occupé, réessaie à la fin du tour."
+const val BUSY_MESSAGE = "This thread is busy. Try again when the turn ends."
 
 private val RUNNING_STATUSES = setOf("starting", "running", "awaiting_input", "compacting", "awaiting_checkpoint")
 
@@ -38,10 +38,18 @@ data class ThreadState(
     val draft: String = "",
     val sending: Boolean = false,
     val error: UiError? = null,
+    val title: String = "",
+    /** Request ids whose answer is being sent. */
+    val answering: Set<String> = emptySet(),
 )
 
 class ThreadViewModel(private val repo: FondationRepository, savedState: SavedStateHandle) : ViewModel() {
-    private data class Local(val draft: String = "", val sending: Boolean = false, val error: UiError? = null)
+    private data class Local(
+        val draft: String = "",
+        val sending: Boolean = false,
+        val error: UiError? = null,
+        val answering: Set<String> = emptySet(),
+    )
 
     val threadId: String = requireNotNull(savedState.get<String>(THREAD_ID_KEY)) { "missing threadId" }
 
@@ -51,12 +59,9 @@ class ThreadViewModel(private val repo: FondationRepository, savedState: SavedSt
     // Kept while the draft is unchanged, so a retry or a double tap is one message on the daemon.
     private var idempotencyKey: String? = null
 
-    // Requests being answered, so a double tap answers once.
-    private val answering = HashSet<String>()
-
     val state: StateFlow<ThreadState> = combine(timeline, repo.shell, local) { items, shell, l ->
-        val status = shell?.activeThreads?.firstOrNull { it.id == threadId }?.status
-        ThreadState(items, isRunningStatus(status), l.draft, l.sending, l.error)
+        val thread = shell?.activeThreads?.firstOrNull { it.id == threadId }
+        ThreadState(items, isRunningStatus(thread?.status), l.draft, l.sending, l.error, thread?.title.orEmpty(), l.answering)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ThreadState())
 
     init {
@@ -105,11 +110,12 @@ class ThreadViewModel(private val repo: FondationRepository, savedState: SavedSt
 
     private fun answerOnce(requestId: String, block: suspend app.fondation.android.data.CoreClient.() -> Unit) {
         val live = state.value.items.any { it.isActionable() && it.requestId() == requestId }
-        if (!live || !answering.add(requestId)) return
+        if (!live || requestId in local.value.answering) return
+        local.value = local.value.copy(answering = local.value.answering + requestId, error = null)
         viewModelScope.launch {
             val failure = repo.call(block).exceptionOrNull()
-            // A failed answer can be retried; a successful one leaves the set until the card settles.
-            if (failure != null) answering.remove(requestId)
+            // Released when the call returns: a failure, or a card that stays pending, can be answered again.
+            local.value = local.value.copy(answering = local.value.answering - requestId)
             report(failure)
         }
     }

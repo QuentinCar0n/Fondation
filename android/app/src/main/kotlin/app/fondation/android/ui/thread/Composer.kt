@@ -30,6 +30,6 @@ fun Composer(
             maxLines = 5,
         )
         if (running) OutlinedButton(onClick = onStop) { Text("Stop") }
-        else Button(onClick = onSend, enabled = draft.isNotBlank() && !sending) { Text("Envoyer") }
+        else Button(onClick = onSend, enabled = draft.isNotBlank() && !sending) { Text("Send") }
     }
 }

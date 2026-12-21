@@ -73,7 +73,7 @@ public enum CentralMemoryModelPhase: Equatable, Sendable {
 
     init(_ v: AnyCodableValue?) {
         guard case .object(let o)? = v, case .string(let s)? = o["state"] else { self = .missing; return }
-        func num(_ k: String) -> Int64 { if case .number(let n)? = o[k] { return Int64(n) }; return 0 }
+        func num(_ k: String) -> Int64 { if case .number(let n)? = o[k] { return Int64(exactly: n.rounded()) ?? 0 }; return 0 }
         switch s {
         case "downloading": self = .downloading(done: num("done"), total: num("total"))
         case "downloaded": self = .downloaded

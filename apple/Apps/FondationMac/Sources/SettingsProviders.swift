@@ -582,8 +582,12 @@ struct ProvidersSettingsPage: View {
     private func listField(_ list: Binding<[String]>, _ i: Int, placeholder: String, save: @escaping () -> Void) -> some View {
         HStack {
             STextField(placeholder: placeholder, text: Binding(get: { list.wrappedValue[safe: i] ?? "" }, set: { if i < list.wrappedValue.count { list.wrappedValue[i] = $0 } }), width: nil, mono: true, onCommit: save)
-            Button { list.wrappedValue.remove(at: i); save() } label: { Image(systemName: "trash") }
+            Button {
+                guard list.wrappedValue.indices.contains(i) else { return } // a second click before the row leaves
+                list.wrappedValue.remove(at: i); save()
+            } label: { Image(systemName: "trash") }
                 .buttonStyle(.plain).foregroundStyle(FStyle.removed)
+                .accessibilityLabel("Remove")
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
     }

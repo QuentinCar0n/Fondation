@@ -28,7 +28,8 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     os::write_private(path, bytes)
 }
 
-/// Creates the directory (and parents) and restricts it to the current user.
+/// Creates the directory (and any missing parents) and restricts only the target directory
+/// to the current user; parents keep their default permissions.
 pub fn ensure_private_dir(path: &Path) -> io::Result<()> {
     os::ensure_private_dir(path)
 }

@@ -1,32 +1,61 @@
-use std::ffi::c_void;
-use std::fs::{self, OpenOptions};
+use std::ffi::{OsString, c_void};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::io::{AsRawHandle, FromRawHandle};
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 
-use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE, LocalFree};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_SUCCESS, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
+};
 use windows_sys::Win32::Security::Authorization::{
-    GetNamedSecurityInfoW, SE_FILE_OBJECT, SetNamedSecurityInfoW,
+    GetNamedSecurityInfoW, SE_FILE_OBJECT, SetSecurityInfo,
 };
 use windows_sys::Win32::Security::{
-    ACCESS_ALLOWED_ACE, ACL, ACL_REVISION, AddAccessAllowedAceEx, DACL_SECURITY_INFORMATION,
-    EqualSid, GetAce, GetLengthSid, GetSecurityDescriptorControl, GetTokenInformation,
-    InitializeAcl, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SE_DACL_PROTECTED,
-    TOKEN_QUERY, TOKEN_USER, TokenUser,
+    ACCESS_ALLOWED_ACE, ACL, ACL_REVISION, AddAccessAllowedAceEx, CONTAINER_INHERIT_ACE,
+    DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetLengthSid, GetSecurityDescriptorControl,
+    GetTokenInformation, InitializeAcl, InitializeSecurityDescriptor, OBJECT_INHERIT_ACE,
+    PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SE_DACL_PROTECTED,
+    SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR, SetSecurityDescriptorControl,
+    SetSecurityDescriptorDacl, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
+use windows_sys::Win32::Storage::FileSystem::{
+    CREATE_NEW, CreateFileW, FILE_ALL_ACCESS, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, READ_CONTROL, WRITE_DAC,
+};
+use windows_sys::Win32::System::Com::CoTaskMemFree;
+use windows_sys::Win32::System::SystemServices::SECURITY_DESCRIPTOR_REVISION;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows_sys::Win32::UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath};
 
-const CONTAINER_INHERIT_ACE: u32 = 0x2;
-const OBJECT_INHERIT_ACE: u32 = 0x1;
-const FILE_ALL_ACCESS: u32 = 0x001F_01FF;
-
-pub(crate) fn local_app_data() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(dirs::data_local_dir)
-        .unwrap_or_else(|| PathBuf::from("."))
+/// `%LOCALAPPDATA%`, else the known folder; an error rather than a cwd-relative guess (a
+/// scheduled task starts in `C:\Windows\System32`).
+pub(crate) fn local_app_data() -> io::Result<PathBuf> {
+    if let Some(v) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        return Ok(PathBuf::from(v));
+    }
+    unsafe {
+        let mut p: *mut u16 = null_mut();
+        let hr = SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, null_mut(), &mut p);
+        if hr < 0 || p.is_null() {
+            if !p.is_null() {
+                CoTaskMemFree(p.cast());
+            }
+            return Err(io::Error::other(format!(
+                "cannot resolve the LocalAppData folder (HRESULT {hr:#x}) and LOCALAPPDATA is unset"
+            )));
+        }
+        let mut n = 0;
+        while *p.add(n) != 0 {
+            n += 1;
+        }
+        let path = PathBuf::from(OsString::from_wide(std::slice::from_raw_parts(p, n)));
+        CoTaskMemFree(p.cast());
+        Ok(path)
+    }
 }
 
 fn wide(p: &Path) -> Vec<u16> {
@@ -64,7 +93,9 @@ fn current_user_sid() -> io::Result<Vec<u8>> {
     }
 }
 
-fn restrict_with(path: &Path, inherit: u32) -> io::Result<()> {
+/// A one-ACE ACL (full control for the current user, with the given inheritance flags).
+/// `u32` backing keeps it aligned.
+fn owner_only_acl(inherit: u32) -> io::Result<Vec<u32>> {
     let sid = current_user_sid()?;
     let size = size_of::<ACL>() + size_of::<ACCESS_ALLOWED_ACE>() + sid.len();
     let mut acl = vec![0u32; size.div_ceil(4)];
@@ -83,19 +114,44 @@ fn restrict_with(path: &Path, inherit: u32) -> io::Result<()> {
         {
             return Err(io::Error::last_os_error());
         }
-        let w = wide(path);
-        let rc = SetNamedSecurityInfoW(
-            w.as_ptr(),
+    }
+    Ok(acl)
+}
+
+/// Opens `path` without following a reparse point (symlink, junction): the handle is the
+/// object that gets restricted, so a swap after the check cannot redirect the change.
+/// Returns the handle and whether it is a directory.
+fn open_no_follow(path: &Path) -> io::Result<(File, bool)> {
+    let f = OpenOptions::new()
+        .access_mode(READ_CONTROL | WRITE_DAC)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)?;
+    let attrs = f.metadata()?.file_attributes();
+    if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("refusing to follow symlink {}", path.display()),
+        ));
+    }
+    Ok((f, attrs & FILE_ATTRIBUTE_DIRECTORY != 0))
+}
+
+fn restrict_handle(f: &File, inherit: u32) -> io::Result<()> {
+    let mut acl = owner_only_acl(inherit)?;
+    let rc = unsafe {
+        SetSecurityInfo(
+            f.as_raw_handle() as HANDLE,
             SE_FILE_OBJECT,
             DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
             null_mut(),
             null_mut(),
-            acl_ptr,
+            acl.as_mut_ptr() as *mut ACL,
             null_mut(),
-        );
-        if rc != ERROR_SUCCESS {
-            return Err(win_err(rc));
-        }
+        )
+    };
+    if rc != ERROR_SUCCESS {
+        return Err(win_err(rc));
     }
     Ok(())
 }
@@ -112,12 +168,47 @@ fn refuse_symlink(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Creates `path` (it must not exist) already owner-only: the protected one-ACE DACL is in
+/// the creation call, and no sharing is allowed, so there is no moment where the file is
+/// reachable by anyone else.
+fn create_private_new(path: &Path) -> io::Result<File> {
+    let acl = owner_only_acl(0)?;
+    unsafe {
+        let mut sd: SECURITY_DESCRIPTOR = std::mem::zeroed();
+        let psd = &mut sd as *mut SECURITY_DESCRIPTOR as PSECURITY_DESCRIPTOR;
+        if InitializeSecurityDescriptor(psd, SECURITY_DESCRIPTOR_REVISION) == 0
+            || SetSecurityDescriptorDacl(psd, 1, acl.as_ptr() as *const ACL, 0) == 0
+            || SetSecurityDescriptorControl(psd, SE_DACL_PROTECTED, SE_DACL_PROTECTED) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let sa = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: psd,
+            bInheritHandle: 0,
+        };
+        let w = wide(path);
+        let h = CreateFileW(
+            w.as_ptr(),
+            GENERIC_WRITE | READ_CONTROL,
+            0,
+            &sa,
+            CREATE_NEW,
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+            null_mut(),
+        );
+        if h == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(File::from_raw_handle(h as _))
+    }
+}
+
 pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     refuse_symlink(path)?;
     let tmp = crate::secret_file::tmp_path(path);
     let result = (|| {
-        let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        restrict_with(&tmp, 0)?;
+        let mut f = create_private_new(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
@@ -137,13 +228,13 @@ pub(crate) fn ensure_private_dir(path: &Path) -> io::Result<()> {
 }
 
 pub(crate) fn restrict(path: &Path) -> io::Result<()> {
-    refuse_symlink(path)?;
-    let inherit = if fs::metadata(path)?.is_dir() {
+    let (f, is_dir) = open_no_follow(path)?;
+    let inherit = if is_dir {
         CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE
     } else {
         0
     };
-    restrict_with(path, inherit)
+    restrict_handle(&f, inherit)
 }
 
 /// Reads the DACL of `path`: `(ace_count, first ACE is allow for current user, protected)`.
@@ -202,4 +293,49 @@ pub(crate) fn is_private(path: &Path) -> io::Result<bool> {
 #[cfg(test)]
 pub(crate) fn ace_count(path: &Path) -> io::Result<u16> {
     inspect(path).map(|(c, _, _)| c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn temp_file_is_private_before_any_byte_is_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("t");
+        let mut f = create_private_new(&p).unwrap();
+        // Nothing written yet: the DACL must already be the protected owner-only one.
+        assert_eq!(fs::metadata(&p).unwrap().len(), 0);
+        assert!(is_private(&p).unwrap());
+        assert_eq!(ace_count(&p).unwrap(), 1);
+        // And nobody can open it for reading meanwhile (no sharing).
+        assert!(File::open(&p).is_err());
+        f.write_all(b"secret").unwrap();
+    }
+
+    #[test]
+    fn create_private_new_refuses_existing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("t");
+        fs::write(&p, b"x").unwrap();
+        assert!(create_private_new(&p).is_err());
+    }
+
+    #[test]
+    fn restrict_refuses_symlink_on_the_handle() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("target");
+        fs::write(&target, b"x").unwrap();
+        let link = tmp.path().join("link");
+        if std::os::windows::fs::symlink_file(&target, &link).is_err() {
+            eprintln!("symlink creation not permitted here, skipped");
+            return;
+        }
+        assert!(restrict(&link).is_err());
+    }
+
+    #[test]
+    fn local_app_data_resolves() {
+        assert!(local_app_data().unwrap().is_absolute());
+    }
 }

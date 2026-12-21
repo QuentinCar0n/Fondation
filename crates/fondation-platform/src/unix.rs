@@ -46,21 +46,24 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
+/// Opens `path` without following a symlink; the chmod then goes through the handle, so a
+/// swap after the open cannot redirect it. O_NONBLOCK keeps a FIFO from blocking the open.
+fn open_no_follow(path: &Path) -> io::Result<fs::File> {
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+}
+
 pub(crate) fn ensure_private_dir(path: &Path) -> io::Result<()> {
-    refuse_symlink(path)?;
     fs::create_dir_all(path)?;
-    refuse_symlink(path)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+    restrict(path)
 }
 
 pub(crate) fn restrict(path: &Path) -> io::Result<()> {
-    refuse_symlink(path)?;
-    let mode = if fs::metadata(path)?.is_dir() {
-        0o700
-    } else {
-        0o600
-    };
-    fs::set_permissions(path, fs::Permissions::from_mode(mode))
+    let f = open_no_follow(path)?;
+    let mode = if f.metadata()?.is_dir() { 0o700 } else { 0o600 };
+    f.set_permissions(fs::Permissions::from_mode(mode))
 }
 
 pub(crate) fn is_private(path: &Path) -> io::Result<bool> {

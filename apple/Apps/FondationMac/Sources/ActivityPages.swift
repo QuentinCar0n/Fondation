@@ -1987,6 +1987,7 @@ struct UsagePage: View {
     @Bindable var store: FondationStoreViewModel
 
     @State private var report: UsageReport?
+    @State private var loadTask: Task<Void, Never>?
     @State private var loading = false
     @State private var error: String?
     /// Premier balayage des journaux d'agents (rapport `pending`) : fichiers et octets lus.
@@ -2074,9 +2075,16 @@ struct UsagePage: View {
             // Simple mode shows limits only: the cost report (agent log scan) loads in advanced mode.
             if advancedUI { await load() }
         }
-        .onChange(of: advancedUI) { _, on in if on && report == nil { Task { await load() } } }
-        .onChange(of: days) { _, _ in Task { await load() } }
-        .onChange(of: includeAgents) { _, _ in Task { await load() } }
+        .onChange(of: advancedUI) { _, on in if on && report == nil { reload() } }
+        .onChange(of: days) { _, _ in reload() }
+        .onChange(of: includeAgents) { _, _ in reload() }
+    }
+
+    /// One load at a time: a period pressed quickly cancels the load of the one before, so only the
+    /// last choice polls the daemon and fills the page.
+    private func reload() {
+        loadTask?.cancel()
+        loadTask = Task { await load() }
     }
 
     private var modal: some View {
@@ -2120,7 +2128,7 @@ struct UsagePage: View {
                 .accessibilityLabel("Usage metric")
             }
             AUGhostIconButton(glyph: .refresh, size: 14, axLabel: shownTab == "limits" ? "Refresh limits" : "Refresh usage") {
-                if shownTab == "limits" { limitsRevision += 1 } else { Task { await load() } }
+                if shownTab == "limits" { limitsRevision += 1 } else { reload() }
             }
                 .help(shownTab == "limits" ? "Refresh limits" : "Refresh usage")
                 .opacity(loading ? 0.6 : 1)
@@ -2479,7 +2487,7 @@ struct UsagePage: View {
                             Button {
                                 consent = "allowed"
                                 if allowedSources.isEmpty { agentSourcesRaw = "claude,codex" }
-                                if includeAgents { Task { await load() } } else { includeAgents = true }
+                                if includeAgents { reload() } else { includeAgents = true }
                             } label: {
                                 Text("Turn on").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.blue)
                             }
@@ -2557,9 +2565,9 @@ struct UsagePage: View {
             ZStack {
                 Color.black.opacity(0.45).ignoresSafeArea()
                 UsagePricesDialog(store: store, knownModels: report?.byModel ?? [], prefillModel: pricesPrefill,
-                                  onClose: { pricesOpen = false; Task { await load() } })
+                                  onClose: { pricesOpen = false; reload() })
             }
-            .onExitCommand { pricesOpen = false; Task { await load() } }
+            .onExitCommand { pricesOpen = false; reload() }
         }
     }
 
@@ -2719,7 +2727,8 @@ struct UsagePage: View {
         // Another period or agent choice: its own last report (or the spinner when there is none).
         if let last = Self.memory[key] { report = last; error = nil } else { report = nil }
         loading = true
-        defer { loading = false }
+        // A load of a period left meanwhile neither stops the spinner of the new one nor shows its error.
+        defer { if key == memoryKey { loading = false } }
         let agents = includeAgents && consent != "denied"
         var tries = 0
         scan = nil
@@ -2743,7 +2752,7 @@ struct UsagePage: View {
                 tries += 1
                 try? await Task.sleep(for: .seconds(2))
             } catch {
-                if report == nil { self.error = error.localizedDescription }
+                if key == memoryKey, report == nil { self.error = error.localizedDescription }
                 return
             }
         }

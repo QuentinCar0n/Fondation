@@ -154,6 +154,24 @@ impl ProcessTree {
         Ok(ProcessTree { pgid: pid as i32 })
     }
 
+    /// Take over an already running process as the root of a tree. On Unix the tree is the
+    /// process group `pid` leads; a process that is not a group leader is rejected with
+    /// `InvalidInput`.
+    pub fn adopt(pid: u32) -> io::Result<ProcessTree> {
+        check_pid(pid)?;
+        let pgid = unsafe { libc::getpgid(pid as i32) };
+        if pgid < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if pgid != pid as i32 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("pid {pid} is not a process group leader"),
+            ));
+        }
+        Ok(ProcessTree { pgid })
+    }
+
     /// SIGTERM to the whole group.
     pub fn interrupt(&self) -> io::Result<InterruptOutcome> {
         self.signal(libc::SIGTERM)?;
@@ -231,6 +249,15 @@ impl ProcessTree {
         win::attach(pid, handle)
     }
 
+    /// Take over an already running process as the root of a tree: it is put in a new
+    /// kill-on-close Job Object, and every process it starts from then on (detached ones
+    /// included, unless they break away from the job) belongs to the tree. Processes it started
+    /// before the call are not covered. On failure the process is left running.
+    pub fn adopt(pid: u32) -> io::Result<ProcessTree> {
+        check_pid(pid)?;
+        win::adopt(pid)
+    }
+
     /// Ctrl+Break to the child's process group. Needs a console shared with the child; when the
     /// daemon has none, or the call is rejected, the tree is terminated instead and
     /// `InterruptOutcome::Killed` says so.
@@ -276,7 +303,9 @@ mod win {
         JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
         QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
     };
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE, TerminateProcess,
+    };
 
     #[link(name = "ntdll")]
     unsafe extern "system" {
@@ -287,16 +316,16 @@ mod win {
         io::Error::last_os_error()
     }
 
-    /// Put the suspended child in a new kill-on-close job, then resume it. On failure the child
-    /// is terminated.
-    pub fn attach(pid: u32, process: RawHandle) -> io::Result<ProcessTree> {
-        let process = process as HANDLE;
+    /// Create a kill-on-close job and put `process` in it. On failure nothing is left open and
+    /// the process is untouched.
+    ///
+    /// # Safety
+    /// `process` must be a valid handle with `PROCESS_SET_QUOTA | PROCESS_TERMINATE` access.
+    unsafe fn kill_on_close_job(process: HANDLE) -> io::Result<HANDLE> {
         unsafe {
             let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
             if job.is_null() {
-                let e = last();
-                TerminateProcess(process, 1);
-                return Err(e);
+                return Err(last());
             }
             let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = zeroed();
             info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -309,9 +338,40 @@ mod win {
             if ok == 0 || AssignProcessToJobObject(job, process) == 0 {
                 let e = last();
                 CloseHandle(job);
-                TerminateProcess(process, 1);
                 return Err(e);
             }
+            Ok(job)
+        }
+    }
+
+    /// Put an already running process in a new kill-on-close job (no resume).
+    pub fn adopt(pid: u32) -> io::Result<ProcessTree> {
+        unsafe {
+            let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
+            if process.is_null() {
+                return Err(last());
+            }
+            let job = kill_on_close_job(process);
+            CloseHandle(process);
+            Ok(ProcessTree {
+                job: job? as usize,
+                pid,
+            })
+        }
+    }
+
+    /// Put the suspended child in a new kill-on-close job, then resume it. On failure the child
+    /// is terminated.
+    pub fn attach(pid: u32, process: RawHandle) -> io::Result<ProcessTree> {
+        let process = process as HANDLE;
+        unsafe {
+            let job = match kill_on_close_job(process) {
+                Ok(job) => job,
+                Err(e) => {
+                    TerminateProcess(process, 1);
+                    return Err(e);
+                }
+            };
             if NtResumeProcess(process) < 0 {
                 let e = io::Error::other("NtResumeProcess failed");
                 TerminateJobObject(job, 1);
@@ -492,6 +552,57 @@ mod tests {
             .expect("child did not exit after interrupt")
             .unwrap();
         assert!(wait_until(|| !tree.is_alive()).await);
+    }
+
+    #[cfg(windows)]
+    const ADOPT_SCRIPT: &str = "$null = [Console]::In.ReadLine(); $p = Start-Process -PassThru -WindowStyle Hidden ping.exe -ArgumentList '-n','120','127.0.0.1'; Write-Output $p.Id; Start-Sleep 120";
+    #[cfg(not(windows))]
+    const ADOPT_SCRIPT: &str = "read x; sleep 120 & echo $!; wait";
+
+    /// A process spawned without `spawn_tree` and adopted afterwards: what it starts after the
+    /// adoption dies with the tree.
+    #[tokio::test]
+    async fn adopt_kills_children_started_after_adoption() {
+        use tokio::io::AsyncWriteExt;
+        let mut cmd: tokio::process::Command = crate::shell::script_command(ADOPT_SCRIPT).into();
+        cmd.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        #[cfg(unix)]
+        cmd.process_group(0);
+        let mut child = cmd.spawn().unwrap();
+        let tree = ProcessTree::adopt(child.id().unwrap()).unwrap();
+        assert!(tree.is_alive());
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(b"go\n").await.unwrap();
+        stdin.flush().await.unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let line = tokio::time::timeout(Duration::from_secs(20), lines.next_line())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let grandchild: u32 = line.trim().parse().unwrap();
+        assert!(pid_alive(grandchild));
+        tree.kill().unwrap();
+        tokio::time::timeout(Duration::from_secs(10), child.wait())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            wait_until(|| !pid_alive(grandchild)).await,
+            "grandchild survived"
+        );
+        drop(stdin);
+    }
+
+    #[test]
+    fn adopt_rejects_bad_pids() {
+        for pid in [0u32, 1, i32::MAX as u32 + 1] {
+            let e = ProcessTree::adopt(pid).err().unwrap();
+            assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "pid {pid}");
+        }
     }
 
     #[cfg(windows)]

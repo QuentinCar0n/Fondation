@@ -30,9 +30,14 @@
   </ItemGroup>
 
   <Target Name="CheckGenerated" BeforeTargets="CoreCompile;BeforeBuild">
-    <Error Condition="!Exists('$(MSBuildThisFileDirectory)Generated')"
-           Text="Generated bindings are missing. From the repo root run: $(GenCommand)" />
-    <Error Condition="!Exists('$(CoreLibDir)')"
-           Text="No native library directory $(CoreLibDir). Run: cargo build -p fondation-client-core" />
+    <ItemGroup>
+      <GeneratedCs Include="$(MSBuildThisFileDirectory)Generated/*.cs" />
+    </ItemGroup>
+    <Error Condition="'@(GeneratedCs)' == ''"
+           Text="Generated bindings are missing (no Generated/*.cs). From the repo root run: $(GenCommand)" />
+    <Error Condition="$([MSBuild]::IsOSPlatform('Windows')) And !Exists('$(CoreLibDir)/fondation_client_core.dll')"
+           Text="Native library missing: $(CoreLibDir)/fondation_client_core.dll. From the repo root run: cargo build -p fondation-client-core" />
+    <Error Condition="$([MSBuild]::IsOSPlatform('Linux')) And !Exists('$(CoreLibDir)/libfondation_client_core.so')"
+           Text="Native library missing: $(CoreLibDir)/libfondation_client_core.so. From the repo root run: cargo build -p fondation-client-core" />
   </Target>
 </Project>

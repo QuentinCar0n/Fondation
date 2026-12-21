@@ -1,0 +1,60 @@
+package app.fondation.android.data
+
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import uniffi.fondation_client_core.*
+
+/** Pure JVM fake: never touches the native library. */
+class FakeCoreClient : CoreClient {
+    /** Set by the test while it delivers an event on the "core" thread. */
+    val inCallback = ThreadLocal.withInitial { false }
+    val violations = CopyOnWriteArrayList<String>()
+
+    @Volatile var state = ConnectionState.OFFLINE
+    @Volatile var shellValue: ShellView? = null
+    val timelines = HashMap<String, List<TimelineItemView>>()
+    val shellReads = AtomicInteger()
+    val timelineReads = CopyOnWriteArrayList<String>()
+    val starts = AtomicInteger()
+    @Volatile var sendFailure: Throwable? = null
+    @Volatile var createFailure: Throwable? = null
+
+    private fun guard(name: String) {
+        if (inCallback.get()) {
+            violations.add(name)
+            throw IllegalStateException("client call $name during onEvent")
+        }
+    }
+
+    override fun connectionState(): ConnectionState { guard("connectionState"); return state }
+    override suspend fun attach(baseUrl: String, apiToken: String?) { guard("attach") }
+    override suspend fun refreshShell() { guard("refreshShell") }
+    override fun shell(): ShellView? { guard("shell"); shellReads.incrementAndGet(); return shellValue }
+    override fun start() { guard("start"); starts.incrementAndGet() }
+    override fun stop() { guard("stop") }
+    override suspend fun pair(link: String): PairOutcome = PairOutcome.Paired("c")
+    override suspend fun resumePairing(requestId: String): PairOutcome = PairOutcome.Paired("c")
+    override suspend fun openThread(threadId: String) { guard("openThread") }
+    override fun timeline(threadId: String): List<TimelineItemView> {
+        guard("timeline"); timelineReads.add(threadId); return timelines[threadId].orEmpty()
+    }
+    override suspend fun sendMessage(threadId: String, text: String, options: SendOptions): SendReceipt {
+        sendFailure?.let { throw it }
+        return SendReceipt("run", "key")
+    }
+    override suspend fun createThread(
+        projectId: String, providerInstanceId: String, text: String, threadId: String?, options: SendOptions,
+    ): CreatedThread {
+        createFailure?.let { throw it }
+        return CreatedThread("t", "r", "k")
+    }
+    override suspend fun answerApproval(threadId: String, requestId: String, approve: Boolean) {}
+    override suspend fun answerQuestion(threadId: String, requestId: String, text: String) {}
+    override suspend fun interrupt(threadId: String) {}
+    override suspend fun accountRequestCode(serviceUrl: String, email: String) {}
+    override suspend fun accountSignInWithCode(serviceUrl: String, email: String, code: String, deviceName: String?) {}
+    override suspend fun accountMachines(): List<MachineView> = emptyList()
+    override suspend fun attachViaConnect(machineId: String) {}
+    override suspend fun accountSignOut() {}
+    override suspend fun registerPushToken(platform: PushPlatform, token: String, sandbox: Boolean) {}
+}

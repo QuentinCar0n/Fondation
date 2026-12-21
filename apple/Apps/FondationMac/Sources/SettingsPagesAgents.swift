@@ -189,6 +189,15 @@ struct ThreadsSettingsPage: View {
                         set: { v in store.serverBinding(\.maxRuntimeModeCeiling, fallback: nil).wrappedValue = v.isEmpty ? nil : v }
                     ), options: [("", "No ceiling")] + Self.runtimeModes, width: 200, label: "Permission ceiling")
                 }
+                // #12: the two limits of Coordinator Mode, kept by the daemon.
+                SRow("Sub-agents per chat", "In Coordinator Mode, sub-agents of one chat that run at once. The others wait to start.") {
+                    SStepper(value: limit(\.coordinatorMaxChildren, CoordinatorMode.defaultMaxChildren),
+                             range: CoordinatorMode.limitRange, label: "Sub-agents per chat")
+                }
+                SRow("Turns per account", "Turns one provider account runs at once, across every chat. The others wait for a slot.") {
+                    SStepper(value: limit(\.maxTurnsPerAccount, CoordinatorMode.defaultMaxTurnsPerAccount),
+                             range: CoordinatorMode.limitRange, label: "Turns per account")
+                }
             }
         }
         // Section « Text generation » (modèle des titres et textes générés, Advanced ouvert).
@@ -235,6 +244,12 @@ struct ThreadsSettingsPage: View {
         "auto": "Supported providers approve routine actions; others still ask.",
         "full_access": "Allow commands and edits without prompts.",
     ]
+
+    /// A daemon limit (#12) as a stepper value: an older daemon sends none, the default shows.
+    private func limit(_ kp: WritableKeyPath<ServerSettings, Int?>, _ fallback: Int) -> Binding<Int> {
+        let b = store.serverBinding(kp, fallback: nil)
+        return Binding(get: { b.wrappedValue ?? fallback }, set: { b.wrappedValue = $0 })
+    }
 
     private var defaultSelection: String {
         let inst = store.settings?.defaultProviderInstanceId ?? "claude-default"

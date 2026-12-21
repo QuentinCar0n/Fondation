@@ -60,6 +60,7 @@ struct MobileThreadMenuTop: View {
         .pickerStyle(.menu)
         // #12: the per-chat coordinator switch (off by default).
         if let t = thread, CoordinatorMode.canSwitch(t) {
+            let reason = CoordinatorMode.unavailableReason(t, providers: store.providers)
             Toggle(isOn: Binding(get: { t.isCoordinator }, set: { on in
                 Task {
                     if await store.setCoordinatorMode(threadId: t.id, on: on) {
@@ -70,6 +71,8 @@ struct MobileThreadMenuTop: View {
                 Label(CoordinatorMode.title, systemImage: CoordinatorMode.symbol)
             }
             .accessibilityIdentifier("fd.thread.menu.coordinator")
+            .disabled(reason != nil)
+            if let reason { Text(reason) }
         }
     }
 

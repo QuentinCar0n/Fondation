@@ -28,6 +28,8 @@ final class AgentRunRowTests: XCTestCase {
         XCTAssertEqual(AgentRunState(cardStatus: "waiting_for_input"), .waiting)
         XCTAssertEqual(AgentRunState(cardStatus: "waiting_to_start"), .queued)
         XCTAssertEqual(AgentRunState(cardStatus: "paused"), .paused)
+        XCTAssertEqual(AgentRunState(cardStatus: "waiting_for_slot"), .waitingForSlot)
+        XCTAssertEqual(AgentRunText.status(.waitingForSlot, startedAt: nil, endedAt: nil, now: Date(), note: nil), "Waiting for a slot")
     }
 
     func testCoordinatorCardWordsMatchTheDaemonValues() {

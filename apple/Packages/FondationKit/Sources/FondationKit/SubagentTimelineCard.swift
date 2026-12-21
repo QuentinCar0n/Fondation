@@ -12,6 +12,7 @@ struct SubagentTimelineCard: View {
     let child: ThreadSummary?
     let onOpen: (String) -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.timelineStore) private var store
 
     /// A daemon that keeps the card in step with its child (#12) writes its times: the card is then
     /// the truth (it knows "Waiting to start", which an idle child thread cannot tell).
@@ -31,7 +32,10 @@ struct SubagentTimelineCard: View {
         return Date(timeIntervalSince1970: Double(s + Int64(d)) / 1000)
     }
     /// What a waiting agent asks for.
-    private var note: String? { state == .waiting ? SubagentCardState.waitNote(item.kind.pendingRequestKind) : nil }
+    private var note: String? {
+        if item.kind.status == SubagentCardState.promoted { return "Opened as a chat" }
+        return state == .waiting ? SubagentCardState.waitNote(item.kind.pendingRequestKind) : nil
+    }
 
     var body: some View {
         Button {
@@ -51,15 +55,24 @@ struct SubagentTimelineCard: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Subagent, \(title)")
         // [ios-parity2] Thread-work-log: agent row, long press to copy.
-        .accessibilityHint(item.kind.childThreadId != nil ? "Opens this agent's thread. Long press to copy." : "Long press to copy.")
-        .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
-            let text = "Subagent · \(title)"
-            #if os(iOS)
-            UIPasteboard.general.string = text
-            #else
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-            #endif
-        })
+        .accessibilityHint(item.kind.childThreadId != nil ? "Opens this agent's thread. Long press for more." : "Long press to copy.")
+        // [ios-parity2] Long press: copy, and "Open as Chat" (#12) while the card follows its agent.
+        .contextMenu {
+            if SubagentCardState.canPromote(item.kind), let cid = item.kind.childThreadId, let store {
+                Button { Task { await store.promoteSubagent(threadId: cid) } } label: {
+                    Label("Open as Chat", systemImage: "arrow.up.forward.square")
+                }
+            }
+            Button { copy("Subagent · \(title)") } label: { Label("Copy", systemImage: "doc.on.doc") }
+        }
+    }
+
+    private func copy(_ text: String) {
+        #if os(iOS)
+        UIPasteboard.general.string = text
+        #else
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #endif
     }
 }

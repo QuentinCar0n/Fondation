@@ -13,6 +13,8 @@ public enum AgentRunState: Sendable, Equatable {
     case queued
     /// Paused on the account's usage limit.
     case paused
+    /// Its account already runs its maximum of turns (#12, Settings): "Waiting for a slot".
+    case waitingForSlot
 }
 
 public struct AgentRunRow<Trailing: View>: View {
@@ -88,7 +90,7 @@ public struct AgentRunRow<Trailing: View>: View {
             Image(systemName: "exclamationmark.circle").font(.system(size: statusSize, weight: .medium)).foregroundStyle(FStyle.stop)
         case .stopped:
             Image(systemName: "stop.circle").font(.system(size: statusSize)).foregroundStyle(FStyle.textDim(scheme))
-        case .queued:
+        case .queued, .waitingForSlot:
             Image(systemName: "clock").font(.system(size: statusSize - 1)).foregroundStyle(FStyle.textDim(scheme))
         case .paused:
             Image(systemName: "pause.circle").font(.system(size: statusSize)).foregroundStyle(FStyle.textDim(scheme))
@@ -124,6 +126,7 @@ extension AgentRunState {
         case "pending", "running", "starting": self = .working
         case "waiting", "awaiting_input", "awaiting_approval", "waiting_for_input": self = .waiting
         case "waiting_to_start": self = .queued
+        case "waiting_for_slot": self = .waitingForSlot
         case "paused": self = .paused
         case "completed", "done": self = .completed
         case "failed", "error": self = .failed
@@ -148,6 +151,7 @@ public enum AgentRunText {
         case .failed: base = "Failed"
         case .stopped: base = "Stopped"
         case .queued: base = "Waiting to start"
+        case .waitingForSlot: base = "Waiting for a slot"
         case .paused: base = "Paused"
         case .idle: base = "Idle"
         }

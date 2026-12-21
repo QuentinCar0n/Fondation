@@ -934,12 +934,14 @@ public struct ProviderInstanceStatus: Codable, Identifiable, Sendable, Equatable
     public var modelSource: String? = nil
     /// Heure Unix (secondes) de la dernière liste lue chez le fournisseur.
     public var modelsRefreshedAt: Double? = nil
+    /// What the provider can do; read here for coordinator mode (#12).
+    public var capabilities: ProviderCapabilityFlags? = nil
 
     /// Clé de logo : la marque, sinon le driver (`claude`, `codex`), sinon l'id d'instance.
     public var logoKey: String { brand ?? (driverKind == "acp" ? instanceId : driverKind) }
 
     enum CodingKeys: String, CodingKey {
-        case brand, binary
+        case brand, binary, capabilities
         case modelSource = "model_source"
         case modelsRefreshedAt = "models_refreshed_at"
         case instanceId = "instance_id"
@@ -962,6 +964,13 @@ public struct ProviderInstanceStatus: Codable, Identifiable, Sendable, Equatable
     public var appearance: ProviderAppearance {
         ProviderAppearance(accentColor: accentColor, badgeLabel: badgeText ?? badgeLabel, fontDesign: fontDesign, fontWeight: fontWeight)
     }
+}
+
+/// The provider capabilities the apps read (the daemon sends more).
+public struct ProviderCapabilityFlags: Codable, Sendable, Equatable {
+    /// The agent takes Fondation's MCP servers: needed for coordinator mode (#12).
+    public var canInjectMcp: Bool?
+    enum CodingKeys: String, CodingKey { case canInjectMcp = "can_inject_mcp" }
 }
 
 public struct ServerSettings: Codable, Sendable, Equatable {
@@ -988,6 +997,11 @@ public struct ServerSettings: Codable, Sendable, Equatable {
     /// the Mac and the iPhone (#11). Nil: never set (auto); an app then imports its old choice once.
     public var followUpMode: String?
 
+    /// Sub-agents of one coordinator chat that run at once (#12). Nil: an older daemon (4).
+    public var coordinatorMaxChildren: Int?
+    /// Turns one provider account runs at once across every chat (#12). Nil: an older daemon (6).
+    public var maxTurnsPerAccount: Int?
+
     /// Settings > Accounts > When an account reaches its limit.
     public var limitAction: String {
         get { accountLimitAction ?? "offer" }
@@ -1005,6 +1019,8 @@ public struct ServerSettings: Codable, Sendable, Equatable {
         case enablePreviewTunnel = "enable_preview_tunnel"
         case accountLimitAction = "account_limit_action"
         case followUpMode = "follow_up_mode"
+        case coordinatorMaxChildren = "coordinator_max_children"
+        case maxTurnsPerAccount = "max_turns_per_account"
         case keepAwakeWhileWorking = "keep_awake_while_working"
         case streamReasoning = "stream_reasoning"
         case autoCaptureCheckpoints = "auto_capture_checkpoints"

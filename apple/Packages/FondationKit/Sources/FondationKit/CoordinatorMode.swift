@@ -17,6 +17,30 @@ public enum CoordinatorMode {
     public static func canSwitch(_ thread: ThreadSummary) -> Bool {
         thread.linkOrigin != "delegate" && thread.isSideChat != true
     }
+
+    /// Why the switch is off for this chat's provider, if it is: an ACP agent that takes no HTTP
+    /// MCP server cannot reach the sub-agent tools (the daemon refuses the same way).
+    public static func unavailableReason(_ thread: ThreadSummary, providers: [ProviderInstanceStatus]) -> String? {
+        guard !thread.isCoordinator,
+              let p = providers.first(where: { $0.instanceId == thread.providerInstanceId }),
+              p.driverKind == "acp", p.capabilities?.canInjectMcp != true else { return nil }
+        return "\(p.label) can't run sub-agents: it can't use Fondation's tools."
+    }
+
+    /// The chat a notification about `threadId` opens: a coordinator's sub-agent opens its
+    /// coordinator (its card, report and question are there); any other chat opens itself.
+    public static func openTarget(_ threadId: String, threads: [ThreadSummary]) -> String {
+        guard let t = threads.first(where: { $0.id == threadId }), t.linkOrigin == "delegate",
+              let parent = t.parentThreadId,
+              threads.first(where: { $0.id == parent })?.isCoordinator == true else { return threadId }
+        return parent
+    }
+
+    /// Settings > Agents: sub-agents of one coordinator chat that run at once (#12), and turns one
+    /// provider account runs at once. The others wait.
+    public static let defaultMaxChildren = 4
+    public static let defaultMaxTurnsPerAccount = 6
+    public static let limitRange = 1...12
 }
 
 extension FondationStoreViewModel {
@@ -27,6 +51,17 @@ extension FondationStoreViewModel {
             "type": "set_thread_mode",
             "thread_id": threadId,
             "mode": on ? "coordinator" : "normal",
+        ])
+        await refreshShell()
+        return ok
+    }
+
+    /// "Open as Chat" (#12): the sub-agent becomes a chat of its own in the list; its card stays.
+    @discardableResult
+    public func promoteSubagent(threadId: String) async -> Bool {
+        let ok = await postDispatch(failure: "Couldn't open the agent as a chat", [
+            "type": "promote_subagent",
+            "thread_id": threadId,
         ])
         await refreshShell()
         return ok

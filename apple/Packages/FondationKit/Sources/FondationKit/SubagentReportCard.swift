@@ -12,8 +12,18 @@ import AppKit
 public enum SubagentCardState {
     /// The daemon writes the run times on the card (or holds it waiting to start): the card is
     /// the truth. An older daemon leaves them out, and the child thread is read instead.
+    /// A card opened as a chat ("Open as Chat") no longer follows it: its thread is read instead.
     public static func isLive(_ kind: TurnItemKindDTO) -> Bool {
-        kind.startedAtMs != nil || kind.endedAtMs != nil || kind.status == "waiting_to_start"
+        if kind.status == promoted { return false }
+        return kind.startedAtMs != nil || kind.endedAtMs != nil || kind.status == "waiting_to_start"
+    }
+
+    /// Card status of a sub-agent opened as a chat of its own.
+    public static let promoted = "promoted"
+
+    /// "Open as Chat" is offered while the card still follows its sub-agent.
+    public static func canPromote(_ kind: TurnItemKindDTO) -> Bool {
+        kind.childThreadId != nil && kind.status != promoted
     }
 
     /// What a waiting agent asks for, after "Waiting for you".

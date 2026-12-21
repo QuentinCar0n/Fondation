@@ -2,3 +2,5 @@
 src/main/kotlin/uniffi/
 .gradle/
 build/
+.kotlin/
+local.properties

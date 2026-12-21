@@ -110,7 +110,7 @@ Toute la logique client, sans aucune UI. Les apps restent minces : vues et view 
 
 ### 4.4 Erreurs
 
-Un seul enum `ClientError` : `Network`, `Unauthorized`, `Revoked`, `ProtocolMismatch`, `Server { code, message }`. uniffi le traduit en exception native dans chaque langage. Une réponse 401 `client_revoked` efface les jetons dans `SecureStore` et émet `ConnectionStateChanged(Revoked)`. Une version de protocole hors de la plage 1 à 2 émet `ProtocolMismatch` et ne tente pas de se reconnecter en boucle.
+Un seul enum `ClientError` : `Network`, `Unauthorized`, `Revoked`, `ProtocolMismatch`, `Server { code, detail }` (le champ s'appelle `detail` car `message` heurte `Throwable.message` en Kotlin et `Exception.Message` en C#). uniffi le traduit en exception native dans chaque langage. Une réponse 401 `client_revoked` efface les jetons dans `SecureStore` et émet `ConnectionStateChanged(Revoked)`. Une version de protocole hors de la plage 1 à 2 émet `ProtocolMismatch` et ne tente pas de se reconnecter en boucle.
 
 ### 4.5 Tests
 

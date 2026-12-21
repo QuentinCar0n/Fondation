@@ -15,7 +15,7 @@
 - Tout le travail se fait sur les VM : `fondev-linux` pour les tâches 2 à 11, `fondev-win` pour les tâches 1 et 12 (partie C#). Rien n'est construit ni modifié sur le Mac.
 - Branche `feat/client-core`, partie de la branche de base fixée dans le plan des VM (tâche 5).
 - La crate dépend de `fondation-protocol` et `fondation-auth` seulement, côté code. `fondation-remote`, `fondation-store`, `fondation-providers` sont des `dev-dependencies` réservées aux tests.
-- Enum d'erreur unique `ClientError` : `Network`, `Unauthorized`, `Revoked`, `ProtocolMismatch`, `Server { code, message }`.
+- Enum d'erreur unique `ClientError` : `Network`, `Unauthorized`, `Revoked`, `ProtocolMismatch`, `Server { code, detail }` (le champ s'appelle `detail` car `message` heurte `Throwable.message` en Kotlin et `Exception.Message` en C#).
 - Plage de protocole acceptée : `1..=2` (`PROTOCOL_VERSION = 2` dans `crates/fondation-protocol/src/lib.rs:10`).
 - Motif Noise : `Noise_IK_25519_ChaChaPoly_SHA256`, comme `crates/fondation-remote/src/cloud_relay.rs:39`.
 - Backoff de reconnexion identique à `ReconnectBackoff.swift` : premier essai 0,3 s, puis `1 s * 2^(n-2)`, plafond 8 s (2 s si l'hôte est hors ligne), plus 0 à 25 % de gigue.
@@ -65,7 +65,7 @@ git commit -m "Client core: record the uniffi C# async spike result"
 **Interfaces :**
 - Consumes : `UNIFFI_VERSION` (tâche 1).
 - Produces :
-  - `#[derive(uniffi::Error)] pub enum ClientError { Network { detail: String }, Unauthorized, Revoked, ProtocolMismatch { got: u32 }, Server { code: u16, message: String } }`
+  - `#[derive(uniffi::Error)] pub enum ClientError { Network { detail: String }, Unauthorized, Revoked, ProtocolMismatch { got: u32 }, Server { code: u16, detail: String } }`
   - `pub(crate) fn error_from_response(status: u16, body: &serde_json::Value) -> ClientError`
   - `#[uniffi::export(with_foreign)] pub trait SecureStore: Send + Sync { fn get(&self, key: String) -> Option<String>; fn set(&self, key: String, value: String); fn remove(&self, key: String); }`
   - `#[uniffi::export(with_foreign)] pub trait ClientObserver: Send + Sync { fn on_event(&self, event: ClientEvent); }`
@@ -79,7 +79,7 @@ git commit -m "Client core: record the uniffi C# async spike result"
 ```rust
 #[test] fn revoked_401() { assert!(matches!(error_from_response(401, &json!({"error":{"code":"client_revoked"}})), ClientError::Revoked)); }
 #[test] fn plain_401() { assert!(matches!(error_from_response(401, &json!({})), ClientError::Unauthorized)); }
-#[test] fn server_500() { assert!(matches!(error_from_response(500, &json!({"error":{"message":"boom"}})), ClientError::Server { code: 500, ref message } if message == "boom")); }
+#[test] fn server_500() { assert!(matches!(error_from_response(500, &json!({"error":{"message":"boom"}})), ClientError::Server { code: 500, ref detail } if detail == "boom")); }
 ```
 
 Vérifier la forme exacte du corps `client_revoked` dans `crates/fondation-remote/src/local_guard.rs:342-349` et ajuster le JSON du test à cette forme.

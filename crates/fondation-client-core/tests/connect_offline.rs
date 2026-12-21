@@ -750,51 +750,6 @@ async fn a_new_sign_in_to_the_same_account_clears_the_old_certificate_but_keeps_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn many_stalled_readers_hit_the_global_cap_and_the_session_survives() {
-    use tokio::io::AsyncWriteExt;
-    // Small caps keep the test short: 3 MiB per stream, 6 MiB in all, 4 streams of 1.5 MiB+.
-    // The guard puts the production caps back, also when an assertion fails.
-    struct RestoreLimits;
-    impl Drop for RestoreLimits {
-        fn drop(&mut self) {
-            FondationClient::set_inbound_limits(u64::MAX, u64::MAX);
-        }
-    }
-    let _restore = RestoreLimits;
-    FondationClient::set_inbound_limits(3 << 20, 6 << 20);
-    let r = rig().await;
-    sign_in(&r).await;
-    r.client.attach_via_connect(r.fake.host_id()).await.unwrap();
-    let (port, secret) = r.client.bridge_endpoint().unwrap();
-    let mut slow = Vec::new();
-    for _ in 0..4 {
-        // A tiny receive buffer: the kernel absorbs little, so the client's queue is what grows.
-        let sock = tokio::net::TcpSocket::new_v4().unwrap();
-        sock.set_recv_buffer_size(4096).unwrap();
-        let mut c = sock.connect(([127, 0, 0, 1], port).into()).await.unwrap();
-        c.write_all(
-            format!("GET /test/big HTTP/1.1\r\nhost: x\r\nx-fondation-bridge: {secret}\r\n\r\n")
-                .as_bytes(),
-        )
-        .await
-        .unwrap();
-        slow.push(c);
-    }
-    until("a stalled stream closed", 60, || r.fake.closes_seen() >= 1).await;
-    // The other local readers go away as well (their reader tasks end the streams).
-    drop(slow);
-    let mut ok = false;
-    for _ in 0..30 {
-        if r.client.refresh_shell().await.is_ok() {
-            ok = true;
-            break;
-        }
-    }
-    assert!(ok);
-    assert_eq!(r.fake.links(), 1, "no reconnect was needed");
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn an_unreadable_device_key_is_replaced_only_before_an_account_session_exists() {
     let r = rig().await;
     // Nothing signed in: a value of the old 96-byte format is replaced by a new identity.

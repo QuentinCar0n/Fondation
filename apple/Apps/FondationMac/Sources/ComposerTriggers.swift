@@ -1230,6 +1230,7 @@ private struct QueuedMessageRow: View {
                         .buttonStyle(QueueGhostButtonStyle())
                         .accessibilityLabel("Cancel editing queued message")
                 } else {
+                    QueuedFollowUpLabel(threadId: message.threadId, runId: message.id)
                     Button(action: movesCommandFirst ? onMoveToFront : onSendNow) {
                         HStack(spacing: 4) {
                             ComposerIcon(name: "arrow-up", size: 14)

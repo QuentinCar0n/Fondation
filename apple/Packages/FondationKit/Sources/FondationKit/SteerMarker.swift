@@ -59,3 +59,27 @@ struct SteerMarker: View {
         .accessibilityValue(help ?? "")
     }
 }
+
+/// Petite ligne sur un message en file que le daemon a mis en file lui-même (#11) : « Queued: <raison> ».
+/// Rien quand l'utilisateur l'a choisi. La bascule est le « Send now » de la file.
+public struct QueuedFollowUpLabel: View {
+    let threadId: String
+    let runId: String
+    @State private var labels = FollowUpLabels.shared
+
+    public init(threadId: String, runId: String) {
+        self.threadId = threadId
+        self.runId = runId
+    }
+
+    public var body: some View {
+        if let record = labels.queued(thread: threadId, runId: runId), record.decidedBy != "user" {
+            Text(record.help)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .help("Send now to steer the running turn with it instead.")
+                .accessibilityIdentifier("fd.followup.queued")
+        }
+    }
+}

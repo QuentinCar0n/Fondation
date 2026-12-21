@@ -741,6 +741,12 @@ impl FondationClient {
         .await
     }
 
+    /// This device's id in the signed-in account (what a machine names in a push request), or
+    /// `None` without an account session. Reads the secure store only.
+    pub fn account_device_id(&self) -> Option<String> {
+        self.account.session().map(|s| s.device_id)
+    }
+
     /// The machines of the signed-in account.
     pub async fn account_machines(&self) -> Result<Vec<MachineView>, ClientError> {
         let auth = Arc::clone(&self.account);

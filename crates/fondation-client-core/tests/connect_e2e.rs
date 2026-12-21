@@ -463,6 +463,7 @@ async fn client_reaches_a_daemon_through_the_live_relay() {
         .expect("the client's device is pending")
         .clone();
     let cid = pending["id"].as_str().unwrap().to_string();
+    assert_eq!(client.account_device_id().as_deref(), Some(cid.as_str()));
     *cleanup.device_id.lock().unwrap() = Some(cid.clone());
     let cert = mac.sign.sign(&device_cert(
         &cid,

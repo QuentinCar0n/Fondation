@@ -254,6 +254,36 @@ impl FondationClient {
         .await
     }
 
+    /// Writes the daemon's client KV entry `key` (`PUT /api/kv/{key}`), as the iPhone app's
+    /// `putKV` does. `value_json` must be a JSON document; the daemon keeps it as is. Keys are
+    /// what the daemon accepts: 1 to 64 ASCII letters, digits, `.`, `_` or `-`.
+    pub async fn put_kv(&self, key: String, value_json: String) -> Result<(), ClientError> {
+        if !valid_kv_key(&key) {
+            return Err(ClientError::Server {
+                code: 400,
+                detail: "invalid key".into(),
+            });
+        }
+        // The parse error is not echoed: it may quote the value.
+        let value: serde_json::Value =
+            serde_json::from_str(&value_json).map_err(|_| ClientError::Server {
+                code: 400,
+                detail: "invalid JSON value".into(),
+            })?;
+        let transport = crate::client::lock(&self.transport)
+            .clone()
+            .ok_or_else(|| ClientError::InvalidState {
+                detail: "not attached".into(),
+            })?;
+        self.authed(async move {
+            transport
+                .put_json::<serde_json::Value>(&format!("/api/kv/{key}"), &value)
+                .await
+                .map(|_| ())
+        })
+        .await
+    }
+
     /// Door for commands without a typed call yet. The JSON must be an `OrchestrationCommand`;
     /// otherwise `Server { code: 400 }` and nothing is sent.
     pub async fn dispatch_json(&self, command_json: String) -> Result<(), ClientError> {
@@ -265,6 +295,17 @@ impl FondationClient {
             })?;
         self.dispatch(command).await
     }
+}
+
+/// The daemon's rule for `/api/kv/{key}` (`valid_kv_key` in fondation-remote), checked here so
+/// a key never reshapes the request path.
+fn valid_kv_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 64
+        && key != "server"
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
 }
 
 impl FondationClient {
@@ -314,6 +355,16 @@ impl FondationClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kv_keys_follow_the_daemon_rule() {
+        assert!(valid_kv_key(
+            "notifications.devices.0b6f3a52-4f7e-4f2c-9d55-2c1e5d6a7b8c"
+        ));
+        for bad in ["", "server", "a/b", "a b", "../x", "é", &"k".repeat(65)] {
+            assert!(!valid_kv_key(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn keys_are_k_uuid_and_unique() {

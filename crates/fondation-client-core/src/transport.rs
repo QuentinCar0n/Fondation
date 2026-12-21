@@ -101,6 +101,14 @@ impl HttpTransport {
         self.send(self.http.post(self.url(path)).json(body)).await
     }
 
+    pub async fn put_json<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &Value,
+    ) -> Result<T, ClientError> {
+        self.send(self.http.put(self.url(path)).json(body)).await
+    }
+
     /// Port and secret of the loopback bridge when this transport goes through a tunnel.
     pub fn bridge(&self) -> Option<(u16, String)> {
         let tunnel = self._tunnel.as_ref()?;

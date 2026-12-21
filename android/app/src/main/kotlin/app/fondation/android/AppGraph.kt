@@ -27,6 +27,7 @@ class AppGraph(context: Context) {
         },
         scope = scope,
         secureStore = secureStore,
+        log = { Log.w("fondation-core", it) },
     )
 }
 

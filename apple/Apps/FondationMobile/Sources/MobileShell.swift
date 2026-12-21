@@ -1257,7 +1257,7 @@ struct MobileShellView: View {
                     },
                     onStartDictation: { MSGlobalVoice.shared.toggle(key: voiceKey, label: voiceLabel) })
                 MobileComposerSendControl(
-                    store: store, canSend: canSend, followUp: MobileFollowUp(rawValue: followUpSetting) ?? .queue,
+                    store: store, canSend: canSend, followUp: MobileFollowUp(rawValue: store.followUpSetting) ?? .auto,
                     blockedReason: sendBlockedReason, // [threads-B1]
                     draftEmpty: promptText.isEmpty && pendingAttachments.isEmpty && uploads.items.isEmpty && !dictation.recording,
                     onSend: { submit($0) }, sendButton: AnyView(sendButton(size: 36)))
@@ -1495,8 +1495,11 @@ struct MobileShellView: View {
         // SEC3: the picked mode as is ("Auto-accept edits" used to go out as `auto`).
         let mode = RuntimeModes.validated(permission)
         if let tid = store.selectedThreadId, store.selectedThread?.runState.isWorking == true, files.isEmpty {
-            // Tour en cours : Queue (après le tour) ou Steer now (réoriente l'agent).
-            let action = followUp ?? MobileFollowUp(rawValue: followUpSetting) ?? .queue
+            // Tour en cours : le daemon choisit Queue ou Steer (#11) ; un choix du menu est envoyé tel quel.
+            // Un vieux daemon sans la route garde l'ancien chemin et le réglage local.
+            let requested = followUp.map { $0 == .steer || $0 == .queue ? $0.rawValue : "auto" } ?? "auto"
+            let local = MobileFollowUp(rawValue: followUpSetting) ?? .queue
+            let action = followUp.flatMap { $0 == .steer || $0 == .queue ? $0 : nil } ?? (local == .steer ? .steer : .queue)
             // Provider picked for this thread while it works: steer and queue would drop the
             // switch. Sent as a turn, the daemon queues it with its provider (handoff after the turn).
             let send = sendPlan(threadId: tid, threadProvider: store.selectedThread?.providerInstanceId)
@@ -1505,6 +1508,12 @@ struct MobileShellView: View {
                 return
             }
             Task {
+                await store.migrateFollowUpSettingIfNeeded(oldKey: MobileFollowUp.oldSettingKey)
+                let sent = await store.sendFollowUp(threadId: tid, text: text, mode: requested)
+                if !sent.unsupported {
+                    if sent.record == nil, promptText.isEmpty { promptText = text }
+                    return
+                }
                 let ok = action == .steer
                     ? await store.steerRun(threadId: tid, text: text, declinePending: false)
                     : await store.queueTurn(threadId: tid, text: text)

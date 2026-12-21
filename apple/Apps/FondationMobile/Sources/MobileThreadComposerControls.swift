@@ -136,14 +136,20 @@ struct MobileDictationWaveform: View {
 }
 
 /// Suite d'un tour en cours : file d'attente ou réorientation.
+/// Envoi pendant un tour, selon le réglage partagé `follow_up_mode` (#11) : `auto` laisse le daemon
+/// choisir, `ask` ouvre le menu à chaque envoi, `queue` / `steer` fixent le choix.
 enum MobileFollowUp: String {
-    case queue, steer
+    case queue, steer, auto, ask
+    /// Ancien réglage local, importé une fois dans le réglage partagé et lu par un vieux daemon.
+    static let oldSettingKey = "fondation.mobile.followUp"
     var title: String { self == .queue ? "Queue" : "Steer now" }
-    /// Libellé du bouton d'envoi : "Queue" ou "Steer".
-    var sendLabel: String { self == .queue ? "Queue" : "Steer" }
+    /// Libellé du bouton d'envoi : "Queue", "Steer" ou "Send".
+    var sendLabel: String { self == .queue ? "Queue" : self == .steer ? "Steer" : "Send" }
     var subtitle: String { self == .queue ? "Run after the current turn" : "Interrupt what the agent is doing" }
-    var icon: String { self == .queue ? "list.number" : "arrow.turn.left.up" }
+    var icon: String { self == .queue ? "list.number" : self == .steer ? "arrow.turn.left.up" : "arrow.up" }
     var other: MobileFollowUp { self == .queue ? .steer : .queue }
+    /// Les deux choix du menu, celui du réglage en premier.
+    var choices: [MobileFollowUp] { self == .steer ? [.steer, .queue] : [.queue, .steer] }
 }
 
 /// Bouton d'action du composer : "Stop agent" (danger) quand l'agent travaille et que le brouillon est
@@ -179,10 +185,17 @@ struct MobileComposerActionButton: View {
             .buttonStyle(MobileOpacityPress())
             .accessibilityLabel(blockedReason ?? followUp.sendLabel)
             .accessibilityIdentifier("fd.composer.send") // E2E contract
+        } else if working && followUp == .ask {
+            // Ask each time: a tap opens the choice.
+            Menu { choiceMenu } label: {
+                circle(icon: followUp.icon, fill: MStyle.primary, tint: MStyle.onPrimary)
+            }
+            .accessibilityLabel(blockedReason ?? "Choose how to send this message")
+            .accessibilityIdentifier("fd.composer.send") // E2E contract
         } else if working {
             Menu {
                 Section("Choose how to send this message") {
-                    ForEach([followUp, followUp.other], id: \.rawValue) { action in
+                    ForEach(followUp.choices, id: \.rawValue) { action in
                         Button { onSend(action) } label: {
                             Label {
                                 Text(action.title)
@@ -211,6 +224,16 @@ struct MobileComposerActionButton: View {
             .disabled(!canSend)
             .accessibilityLabel(blockedReason ?? "Send")
             .accessibilityIdentifier("fd.composer.send") // E2E contract
+        }
+    }
+
+    private var choiceMenu: some View {
+        Section("Choose how to send this message") {
+            ForEach(followUp.choices, id: \.rawValue) { action in
+                Button { onSend(action) } label: {
+                    Label { Text(action.title); Text(action.subtitle) } icon: { EmptyView() }
+                }
+            }
         }
     }
 

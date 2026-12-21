@@ -26,7 +26,7 @@ struct MobileSettingsDetail: View {
         // Pages existantes, joignables par leur titre (recherche, palette, liens profonds).
         case "Appearance": MobileAppearanceSettings(store: store)
         case "Thread rows": MobileThreadRowsSettings()
-        case "Chat": MobileChatSettings()
+        case "Chat": MobileChatSettings(store: store)
         case "Navigation tabs": MobileNavigationTabsSettings()
         case "Keyboard": MobileKeyboardSettings()
         case "Voice": MobileSettingsVoice(store: store)
@@ -120,7 +120,7 @@ struct MobileGeneralSettings: View {
                 }
                 MobileOpenOnLaunchSection()
                 MSSection {
-                    MSLinkRow(icon: "bubble.left.and.bubble.right", label: "Chat") { MobileChatSettings().msPageChrome("Chat") }
+                    MSLinkRow(icon: "bubble.left.and.bubble.right", label: "Chat") { MobileChatSettings(store: store).msPageChrome("Chat") }
                     MSLinkRow(icon: "text.alignleft", label: "Thread rows", separated: true) { MobileThreadRowsSettings().msPageChrome("Thread rows") }
                     MSLinkRow(icon: "line.3.horizontal", label: "Navigation tabs", separated: true) { MobileNavigationTabsSettings().msPageChrome("Navigation tabs") }
                 }
@@ -133,7 +133,8 @@ struct MobileGeneralSettings: View {
 // MARK: - Chat (SettingsFollowUpRouteScreen.tsx)
 
 struct MobileChatSettings: View {
-    @AppStorage("fondation.mobile.followUp") private var followUp = "queue"
+    var store: FondationStoreViewModel? = nil
+    @AppStorage(MobileFollowUp.oldSettingKey) private var followUp = "queue"
     @AppStorage("fondation.mobile.resizeImages") private var resize = true
     @AppStorage(W4OpenThreads.key) private var openAtLastMessage = false
     @AppStorage(MobileModelPickerPrefs.style) private var modelPicker = "full"
@@ -141,11 +142,7 @@ struct MobileChatSettings: View {
 
     var body: some View {
         MSPage {
-            MSSection("While the agent is running", footer: "Long-press Send to use the other option once.") {
-                MSChoiceGroup(options: [("queue", "Queue", "Your message waits and runs after the current turn finishes."),
-                                        ("steer", "Steer", "Your message reaches the agent right away, changing what it is working on.")],
-                              selection: followUp) { followUp = $0 }
-            }
+            MobileFollowUpSection(store: store, localFollowUp: $followUp)
             // [w4] SettingsFollowUpRouteScreen « Opening threads », lu par le fil à son ouverture.
             MSSection("Opening threads") {
                 MSSwitch(label: "Open threads at your last message",

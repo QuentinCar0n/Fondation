@@ -20,6 +20,8 @@ sealed interface PairingState {
     data object Working : PairingState
     data class WaitingApproval(val verificationCode: String) : PairingState
     data class EmailCodeSent(val email: String) : PairingState
+    /** Signed in, but an approved device of the account must approve this one first. */
+    data class WaitingDeviceApproval(val approvalCode: String?) : PairingState
     data class ChooseMachine(val machines: List<MachineView>, val error: UiError? = null) : PairingState
     data object Done : PairingState
     data class Failed(val error: UiError) : PairingState
@@ -69,9 +71,35 @@ class PairingViewModel(
         launchWork {
             val signedIn = repo.call { accountSignInWithCode(accountUrl, mail, code.trim(), deviceName) }
             if (signedIn.isFailure) return@launchWork fail(signedIn.exceptionOrNull()!!)
-            repo.call { accountMachines() }
-                .onSuccess { _state.value = PairingState.ChooseMachine(it) }
-                .onFailure { fail(it) }
+            loadMachines()
+        }
+    }
+
+    /** "I approved it": checks again now while waiting for the approval of this device. */
+    fun onCheckApproval() {
+        if (_state.value !is PairingState.WaitingDeviceApproval) return
+        launchWork { loadMachines() }
+    }
+
+    /**
+     * Lists the account's machines. A device that is not approved yet is refused (403): wait for
+     * the approval from another device, polling like local pairing does.
+     */
+    private suspend fun loadMachines() {
+        var polls = 0
+        while (true) {
+            val listed = repo.call { accountMachines() }
+            listed.onSuccess { _state.value = PairingState.ChooseMachine(it) }
+            val failure = listed.exceptionOrNull() ?: return
+            val pending = repo.call { accountDevicePending() }.getOrDefault(false)
+            if (!pending) return fail(failure)
+            _state.value = PairingState.WaitingDeviceApproval(repo.call { accountApprovalCode() }.getOrNull())
+            if (polls >= MAX_POLLS) {
+                _state.value = PairingState.Failed(UiError.Other(APPROVAL_TIMEOUT))
+                return
+            }
+            delay(POLL_INTERVAL_MS)
+            polls++
         }
     }
 
@@ -84,6 +112,7 @@ class PairingViewModel(
                 _state.value = if (machines != null) PairingState.ChooseMachine(machines, error) else PairingState.Failed(error)
                 return@launchWork
             }
+            repo.rememberConnectMachine(machineId)
             finish()
         }
     }
@@ -91,7 +120,7 @@ class PairingViewModel(
     private fun canStartPairing(): Boolean {
         val s = _state.value
         return job?.isActive != true && s !is PairingState.Working &&
-            s !is PairingState.WaitingApproval && s !is PairingState.Done
+            s !is PairingState.WaitingApproval && s !is PairingState.WaitingDeviceApproval && s !is PairingState.Done
     }
 
     private fun launchWork(block: suspend () -> Unit) {
@@ -107,7 +136,10 @@ class PairingViewModel(
         var polls = 0
         while (true) {
             when (val o = outcome) {
-                is PairOutcome.Paired -> return finish()
+                is PairOutcome.Paired -> {
+                    repo.rememberPairedMachine()
+                    return finish()
+                }
                 is PairOutcome.PendingApproval -> {
                     _state.value = PairingState.WaitingApproval(o.verificationCode)
                     if (polls >= MAX_POLLS) {
@@ -132,6 +164,7 @@ class PairingViewModel(
         const val PAIR_PREFIX = "fondation://pair?"
         const val POLL_INTERVAL_MS = 2_000L
         const val MAX_POLLS = 60
+        const val APPROVAL_TIMEOUT = "This device was not approved in time. Approve it on another device, then sign in again."
     }
 }
 

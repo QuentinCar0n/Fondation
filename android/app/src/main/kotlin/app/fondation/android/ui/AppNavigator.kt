@@ -2,8 +2,8 @@ package app.fondation.android.ui
 
 import uniffi.fondation_client_core.ConnectionState
 
-/** First destination: the home screen (shell from the cache) when an endpoint is registered. */
-fun startRoute(hasEndpoint: Boolean): String = if (hasEndpoint) Routes.HOME else Routes.PAIRING
+/** First destination: the home screen (shell from the cache) when a machine was chosen (paired or Connect). */
+fun startRoute(hasMachine: Boolean): String = if (hasMachine) Routes.HOME else Routes.PAIRING
 
 /** Final connection states send the user back to pairing; every other state stays where it is. */
 fun routeFor(state: ConnectionState): String? = when (state) {

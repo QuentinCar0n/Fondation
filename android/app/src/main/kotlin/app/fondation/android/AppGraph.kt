@@ -2,6 +2,7 @@ package app.fondation.android
 
 import android.content.Context
 import android.util.Log
+import androidx.core.app.NotificationManagerCompat
 import app.fondation.android.data.FondationRepository
 import app.fondation.android.data.KeystoreSecureStore
 import app.fondation.android.data.UniffiCoreClient
@@ -56,8 +57,18 @@ class AppGraph(context: Context) {
         initializer { ThreadViewModel(repository, createSavedStateHandle()) }
     }
 
-    /** Registers the FCM token with the daemon each time the connection comes online. */
-    val pushRegistrar: PushRegistrar by lazy { PushRegistrar(repository, ::fcmToken) }
+    /**
+     * Registers the FCM token with the account service, and this phone with the attached machine,
+     * each time the connection comes online (needs a Fondation Connect session).
+     */
+    val pushRegistrar: PushRegistrar by lazy {
+        PushRegistrar(
+            repository,
+            ::fcmToken,
+            notificationsEnabled = { NotificationManagerCompat.from(appContext).areNotificationsEnabled() },
+            log = { Log.w("fondation-push", it) },
+        )
+    }
 
     val repository: FondationRepository = FondationRepository(
         clientFactory = { observer ->

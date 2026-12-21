@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -51,10 +53,11 @@ fun PairingScreen(
     LaunchedEffect(Unit) { if (!cameraGranted) askCamera.launch(Manifest.permission.CAMERA) }
 
     var pasted by rememberSaveable { mutableStateOf("") }
-    val busy = state is PairingState.Working || state is PairingState.WaitingApproval
+    val busy = state is PairingState.Working || state is PairingState.WaitingApproval ||
+        state is PairingState.WaitingDeviceApproval
 
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("Pair with your computer", style = MaterialTheme.typography.headlineMedium)
@@ -80,11 +83,26 @@ fun PairingScreen(
                 Text("Approve this device on your computer. It shows the code:")
                 Text(s.verificationCode, style = MaterialTheme.typography.displaySmall)
             }
+            is PairingState.WaitingDeviceApproval -> {
+                Text("Approve this device in Fondation on a device already signed in to your account.")
+                s.approvalCode?.let {
+                    Text("It shows the code:")
+                    Text(it, style = MaterialTheme.typography.displaySmall)
+                }
+                CircularProgressIndicator()
+                Button(onClick = viewModel::onCheckApproval) { Text("I approved it, continue") }
+            }
             is PairingState.Failed -> Text(message(s.error), color = MaterialTheme.colorScheme.error)
             is PairingState.ChooseMachine -> s.error?.let { Text(message(it), color = MaterialTheme.colorScheme.error) }
             else -> {}
         }
-        ConnectSignIn(state, !busy, viewModel::onEmail, viewModel::onEmailCode, viewModel::onMachine)
+        if (state !is PairingState.WaitingDeviceApproval) {
+            ConnectSignIn(state, !busy, viewModel::onEmail, viewModel::onEmailCode, viewModel::onMachine)
+        }
+        Text(
+            "Notifications on this phone need Fondation Connect. A device paired on the local network only gets no push.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 

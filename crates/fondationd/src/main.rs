@@ -81,7 +81,8 @@ enum Commands {
     },
     /// Check local environment, providers, Tailscale IP, and daemon health
     Doctor,
-    /// Manage macOS launchd background service (`com.ultra.fondationd`)
+    /// Manage the logon background service (macOS launchd `com.ultra.fondationd`, Windows
+    /// scheduled task `Fondation\fondationd`)
     Service {
         #[command(subcommand)]
         action: ServiceAction,
@@ -218,10 +219,12 @@ enum ProjectAction {
     Add { name: String, root_path: PathBuf },
 }
 
+/// `~/.fondation/userdata` (Unix), `%LOCALAPPDATA%\Fondation\data` (Windows).
 fn default_data_dir() -> PathBuf {
-    dirs::home_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".fondation/userdata")
+    fondation_platform::paths::default_data_dir().unwrap_or_else(|e| {
+        eprintln!("fondationd: no default data directory ({e}); pass --data-dir");
+        std::process::exit(1);
+    })
 }
 
 /// Fetches the model manifest once an hour (10 s timeout) and keeps it only when
@@ -263,12 +266,6 @@ async fn refresh_model_manifest() {
     }
 }
 
-fn launchd_plist_path() -> PathBuf {
-    dirs::home_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("Library/LaunchAgents/com.ultra.fondationd.plist")
-}
-
 /// Whether this process registers the scripted `replay` agent, decided once from the data
 /// directory (`try_init_runtime`).
 static REPLAY_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -278,9 +275,11 @@ fn replay_enabled() -> bool {
     REPLAY_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// The user's own data directories: the Mac app's and the CLI default.
+/// The user's own data directories: the Mac app's (not on Windows) and the CLI default.
 fn user_data_dirs() -> Vec<PathBuf> {
+    #[cfg_attr(windows, allow(unused_mut))]
     let mut dirs = vec![default_data_dir()];
+    #[cfg(not(windows))]
     if let Some(home) = dirs::home_dir() {
         dirs.push(home.join("Library/Application Support/Fondation"));
     }
@@ -693,11 +692,29 @@ async fn async_main() {
         // The daemon records its spans (Settings > Diagnostics) and exports them over OTLP when set.
         let traces = matches!(cli.command, Commands::Up { .. })
             .then(|| fondation_remote::observability::install(&data_dir));
-        tracing_subscriber::registry()
+        let registry = tracing_subscriber::registry()
             .with(filter)
             .with(tracing_subscriber::fmt::layer())
-            .with(traces)
-            .init();
+            .with(traces);
+        // Windows: no launchd stdout redirection; `up` writes logs\fondationd.log itself.
+        #[cfg(windows)]
+        let registry = registry.with(
+            matches!(cli.command, Commands::Up { .. })
+                .then(|| match log_rotation::daemon_log_file(&data_dir) {
+                    Ok(f) => Some(f),
+                    Err(e) => {
+                        eprintln!("fondationd: no log file: {e}");
+                        None
+                    }
+                })
+                .flatten()
+                .map(|f| {
+                    tracing_subscriber::fmt::layer()
+                        .with_ansi(false)
+                        .with_writer(f)
+                }),
+        );
+        registry.init();
     }
     // A panicking request or task is logged once and isolated; the daemon keeps running. Each
     // panic is also kept, redacted, under diagnostics/panics (OPS2).
@@ -964,58 +981,57 @@ async fn async_main() {
             }
         }
         Commands::Service { action } => {
-            let plist = launchd_plist_path();
+            use fondation_platform::service::{self, ServiceSpec, ServiceStatus};
+            #[cfg(target_os = "macos")]
+            let job = service::launchd_plist_path().display().to_string();
+            #[cfg(not(target_os = "macos"))]
+            let job = service::TASK_NAME.to_string();
+            let fail = |what: &str, e: std::io::Error| -> ! {
+                eprintln!("fondationd service {what}: {e}");
+                std::process::exit(1);
+            };
             match action {
                 ServiceAction::Install { port, share } => {
                     let exe = std::env::current_exe().expect("current_exe");
-                    let mut args_xml = format!(
-                        "    <string>{}</string>\n    <string>up</string>\n    <string>--port</string>\n    <string>{}</string>\n",
-                        exe.display(),
-                        port
-                    );
+                    let mut args = vec!["up".to_string(), "--port".into(), port.to_string()];
                     if share {
-                        args_xml.push_str("    <string>--share</string>\n");
+                        args.push("--share".into());
                     }
-                    let xml = format!(
-                        r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>com.ultra.fondationd</string>
-  <key>ProgramArguments</key>
-  <array>
-{args_xml}  </array>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>{}/fondationd.log</string>
-  <key>StandardErrorPath</key><string>{}/fondationd.err.log</string>
-</dict>
-</plist>
-"#,
-                        data_dir.display(),
-                        data_dir.display()
-                    );
-                    if let Some(parent) = plist.parent() {
-                        let _ = std::fs::create_dir_all(parent);
+                    let spec = ServiceSpec {
+                        exe,
+                        args,
+                        data_dir: data_dir.clone(),
+                    };
+                    if let Err(e) = service::install(&spec) {
+                        fail("install", e);
                     }
-                    std::fs::write(&plist, xml).expect("write plist");
-                    let _ = std::process::Command::new("launchctl")
-                        .args(["unload", &plist.display().to_string()])
-                        .status();
-                    let _ = std::process::Command::new("launchctl")
-                        .args(["load", "-w", &plist.display().to_string()])
-                        .status();
-                    println!("Installed & loaded launchd service at {}", plist.display());
+                    if cfg!(target_os = "macos") {
+                        println!("Installed & loaded launchd service at {job}");
+                    } else {
+                        println!("Installed and started scheduled task {job}");
+                    }
                 }
                 ServiceAction::Uninstall => {
-                    let _ = std::process::Command::new("launchctl")
-                        .args(["unload", "-w", &plist.display().to_string()])
-                        .status();
-                    let _ = std::fs::remove_file(&plist);
-                    println!("Uninstalled launchd service {}", plist.display());
+                    if let Err(e) = service::uninstall() {
+                        fail("uninstall", e);
+                    }
+                    if cfg!(target_os = "macos") {
+                        println!("Uninstalled launchd service {job}");
+                    } else {
+                        println!("Uninstalled scheduled task {job}");
+                    }
                 }
                 ServiceAction::Status => {
-                    println!("Plist installed: {} ({})", plist.exists(), plist.display());
+                    let st = service::status().unwrap_or_else(|e| fail("status", e));
+                    let installed = st != ServiceStatus::NotInstalled;
+                    if cfg!(target_os = "macos") {
+                        println!("Plist installed: {installed} ({job})");
+                    } else {
+                        let running = matches!(st, ServiceStatus::Installed { running: true });
+                        println!(
+                            "Scheduled task installed: {installed}, running: {running} ({job})"
+                        );
+                    }
                 }
             }
         }
@@ -1136,10 +1152,15 @@ mod tests {
 
     #[test]
     fn replay_never_runs_on_the_users_data_unless_asked() {
-        let app_dir = dirs::home_dir()
-            .unwrap()
-            .join("Library/Application Support/Fondation");
-        for user_dir in [app_dir, default_data_dir()] {
+        #[cfg_attr(windows, allow(unused_mut))]
+        let mut user_dirs = vec![default_data_dir()];
+        #[cfg(not(windows))]
+        user_dirs.push(
+            dirs::home_dir()
+                .unwrap()
+                .join("Library/Application Support/Fondation"),
+        );
+        for user_dir in user_dirs {
             for (embedded, debug) in [(false, false), (false, true), (true, false), (true, true)] {
                 assert!(
                     !replay_policy(&user_dir, false, embedded, debug),

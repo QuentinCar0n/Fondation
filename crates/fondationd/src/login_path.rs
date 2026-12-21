@@ -2,14 +2,30 @@
 //! (`/usr/bin:/bin:/usr/sbin:/sbin`), so provider CLIs installed in `~/.local/bin`,
 //! `/opt/homebrew/bin`, etc. are "Not found". Read the user's login-shell PATH
 //! once at startup and merge it with the common install directories.
+//!
+//! Windows: a daemon started by the logon task or by an older session can miss PATH changes
+//! made since (npm and the Claude installer edit the user PATH). Merge in the user PATH of
+//! `HKCU\Environment` and the usual install directories (`%APPDATA%\npm`,
+//! `%LOCALAPPDATA%\Programs\claude`, `%USERPROFILE%\.local\bin`).
 
+#[cfg(unix)]
 use std::path::Path;
+#[cfg(unix)]
 use std::process::{Command, Stdio};
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 const MARK: &str = "__FONDATION_PATH__";
 
+/// PATH separator.
+#[cfg(unix)]
+const SEP: char = ':';
+#[cfg(windows)]
+const SEP: char = ';';
+
 /// Extra directories where provider CLIs are commonly installed.
+#[cfg(unix)]
 fn common_dirs(home: &str) -> Vec<String> {
     vec![
         format!("{home}/.local/bin"),
@@ -25,21 +41,34 @@ fn common_dirs(home: &str) -> Vec<String> {
     ]
 }
 
-/// Merge PATH lists, keeping the first occurrence of each entry.
+/// Merge PATH lists, keeping the first occurrence of each entry. Windows compares entries
+/// without case and without a trailing backslash (`C:\X\` and `c:\x` are one directory).
 pub fn merge_paths(parts: &[&str]) -> String {
     let mut seen = std::collections::HashSet::new();
     let mut out: Vec<&str> = Vec::new();
     for part in parts {
-        for dir in part.split(':') {
-            if !dir.is_empty() && seen.insert(dir) {
+        for dir in part.split(SEP) {
+            if !dir.is_empty() && seen.insert(path_key(dir)) {
                 out.push(dir);
             }
         }
     }
-    out.join(":")
+    out.join(&SEP.to_string())
+}
+
+#[cfg(unix)]
+fn path_key(dir: &str) -> String {
+    dir.to_string()
+}
+
+#[cfg(windows)]
+fn path_key(dir: &str) -> String {
+    let d = dir.trim_end_matches(['\\', '/']);
+    if d.is_empty() { dir } else { d }.to_lowercase()
 }
 
 /// Extract the PATH printed between markers (shell startup files may print noise).
+#[cfg(unix)]
 pub fn parse_marked(out: &str) -> Option<String> {
     let start = out.find(MARK)? + MARK.len();
     let end = start + out[start..].find(MARK)?;
@@ -47,6 +76,7 @@ pub fn parse_marked(out: &str) -> Option<String> {
     (!p.is_empty()).then(|| p.to_string())
 }
 
+#[cfg(unix)]
 fn login_shell_path() -> Option<String> {
     let shell = std::env::var("SHELL")
         .ok()
@@ -79,6 +109,7 @@ fn login_shell_path() -> Option<String> {
 }
 
 /// Enrich this process's PATH. Must run before any other thread starts.
+#[cfg(unix)]
 pub fn enrich_process_path() {
     if std::env::var_os("FONDATION_KEEP_PATH").is_some() {
         return; // tests and sandboxes that deliberately restrict PATH
@@ -104,7 +135,101 @@ pub fn enrich_process_path() {
     }
 }
 
+/// Enrich this process's PATH. Must run before any other thread starts.
+#[cfg(windows)]
+pub fn enrich_process_path() {
+    if std::env::var_os("FONDATION_KEEP_PATH").is_some() {
+        return; // tests and sandboxes that deliberately restrict PATH
+    }
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let current = std::env::var("PATH").unwrap_or_default();
+    let merged = windows_path(
+        &current,
+        var("APPDATA").as_deref(),
+        var("LOCALAPPDATA").as_deref(),
+        var("USERPROFILE").as_deref(),
+        user_registry_path().as_deref(),
+    );
+    if merged != current {
+        // SAFETY: called first thing in `main`, before the tokio runtime or any thread exists.
+        unsafe { std::env::set_var("PATH", merged) };
+    }
+}
+
+/// The current PATH, then the user PATH of the registry, then the usual install directories
+/// of the provider CLIs; each directory once.
+#[cfg(windows)]
+fn windows_path(
+    current: &str,
+    appdata: Option<&str>,
+    local_appdata: Option<&str>,
+    userprofile: Option<&str>,
+    user_path: Option<&str>,
+) -> String {
+    let mut common = Vec::new();
+    if let Some(d) = appdata {
+        common.push(format!(r"{d}\npm"));
+    }
+    if let Some(d) = local_appdata {
+        common.push(format!(r"{d}\Programs\claude"));
+    }
+    if let Some(d) = userprofile {
+        common.push(format!(r"{d}\.local\bin"));
+    }
+    merge_paths(&[current, user_path.unwrap_or(""), &common.join(";")])
+}
+
+/// `Path` of `HKCU\Environment`, `%VAR%` references expanded (`REG_EXPAND_SZ`).
+#[cfg(windows)]
+fn user_registry_path() -> Option<String> {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        HKEY_CURRENT_USER, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW,
+    };
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let (key, name) = (wide("Environment"), wide("Path"));
+    let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ;
+    let mut len: u32 = 0;
+    // SAFETY: valid NUL-terminated strings; a null buffer asks for the size in bytes.
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            flags,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut len,
+        )
+    };
+    if rc != ERROR_SUCCESS || len == 0 {
+        return None;
+    }
+    // Expansion can grow the value between the two calls: leave room.
+    let mut buf = vec![0u16; (len as usize).div_ceil(2) + 1024];
+    let mut len = (buf.len() * 2) as u32;
+    // SAFETY: `buf` holds `len` bytes.
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            flags,
+            std::ptr::null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut len,
+        )
+    };
+    if rc != ERROR_SUCCESS {
+        return None;
+    }
+    let s = String::from_utf16_lossy(&buf[..(len as usize / 2)]);
+    let s = s.trim_end_matches('\0').to_string();
+    (!s.is_empty()).then_some(s)
+}
+
 /// `USER` and `LOGNAME` to set when they are missing or empty: the one present, else `lookup()`.
+#[cfg(unix)]
 fn missing_user_vars(
     user: Option<&str>,
     logname: Option<&str>,
@@ -129,6 +254,7 @@ fn missing_user_vars(
 }
 
 /// Name of the user running the daemon (`id -un`).
+#[cfg(unix)]
 fn current_user_name() -> Option<String> {
     let out = Command::new("/usr/bin/id")
         .arg("-un")
@@ -144,6 +270,7 @@ fn current_user_name() -> Option<String> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn merge_keeps_order_and_dedups() {
         assert_eq!(
@@ -152,6 +279,60 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_path_enrich_adds_npm_dir_once() {
+        let appdata = r"C:\Users\Jean Dupont\AppData\Roaming";
+        let local = r"C:\Users\Jean Dupont\AppData\Local";
+        let profile = r"C:\Users\Jean Dupont";
+        let current = r"C:\Windows\system32;C:\Windows";
+        let user = r"C:\Users\Jean Dupont\AppData\Roaming\npm;C:\Tools";
+        let merged = windows_path(
+            current,
+            Some(appdata),
+            Some(local),
+            Some(profile),
+            Some(user),
+        );
+        assert_eq!(
+            merged,
+            [
+                r"C:\Windows\system32",
+                r"C:\Windows",
+                r"C:\Users\Jean Dupont\AppData\Roaming\npm",
+                r"C:\Tools",
+                r"C:\Users\Jean Dupont\AppData\Local\Programs\claude",
+                r"C:\Users\Jean Dupont\.local\bin",
+            ]
+            .join(";")
+        );
+        // Already there under another case or with a trailing backslash: not added again.
+        let again = windows_path(
+            r"c:\users\jean dupont\appdata\roaming\NPM\;C:\Windows",
+            Some(appdata),
+            None,
+            None,
+            None,
+        );
+        assert_eq!(
+            again,
+            r"c:\users\jean dupont\appdata\roaming\NPM\;C:\Windows"
+        );
+        // Idempotent.
+        assert_eq!(
+            windows_path(
+                &merged,
+                Some(appdata),
+                Some(local),
+                Some(profile),
+                Some(user)
+            ),
+            merged
+        );
+        assert_eq!(merged.matches(r"\npm").count(), 1);
+    }
+
+    #[cfg(unix)]
     #[test]
     fn user_vars_are_filled_only_when_missing() {
         assert!(missing_user_vars(Some("q"), Some("q"), || panic!("no lookup")).is_empty());
@@ -166,6 +347,7 @@ mod tests {
         assert!(missing_user_vars(None, None, || None).is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn parse_ignores_shell_noise() {
         let out = format!("welcome!\n{MARK}/x:/y{MARK}\nbye");

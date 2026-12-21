@@ -192,12 +192,19 @@ impl AccountAuth {
     }
 
     /// Checks the root named by `GET /v1/devices` against the one pinned for this account, and
-    /// pins it the first time. A different root is `RootChanged`: nothing is trusted.
-    pub fn check_root(&self, account_id: &str, devices: &Value) -> Result<(), ClientError> {
+    /// pins it the first time. A different root is `RootChanged`: nothing is trusted. A pin that
+    /// belongs to another account is never overwritten here (sign-in replaces it); that is an
+    /// error. Read-modify-write of the pin: the caller holds `self.lock`.
+    fn check_root_locked(&self, account_id: &str, devices: &Value) -> Result<(), ClientError> {
         let (root_id, root_sign) =
             root_of(devices).ok_or_else(|| net("the account root does not verify"))?;
         let root_sign = certs::b64(&root_sign);
         let mut m = self.cert_json();
+        if let Some(other) = m.get("account_id").and_then(Value::as_str)
+            && other != account_id
+        {
+            return Err(net("the pinned account root belongs to another account"));
+        }
         let pinned = (m.get("account_id").and_then(Value::as_str) == Some(account_id))
             .then(|| {
                 (
@@ -222,35 +229,60 @@ impl AccountAuth {
         }
     }
 
-    /// The device keys, created on first use. A stored value that cannot be read is an error:
-    /// it is never replaced silently (the account would lose this device's identity).
-    pub async fn device_keys(&self) -> Result<Arc<DeviceKeys>, ClientError> {
-        let _g = self.lock.lock().await;
-        self.device_keys_locked()
-    }
-
+    /// A stored value that cannot be decoded (a damaged one, or a format of an older build)
+    /// is replaced by a new identity only while this install has no account session: a device
+    /// that is signed in would lose its identity, so there it is an error that says what to do.
     fn device_keys_locked(&self) -> Result<Arc<DeviceKeys>, ClientError> {
         match self.store.get(DEVICE_KEY.into()) {
-            Some(v) => DeviceKeys::from_store(&v)
-                .map(Arc::new)
-                .ok_or_else(|| net("the stored device identity cannot be read")),
-            None => {
-                let keys = DeviceKeys::generate()?;
-                // Moved out of the wiping wrapper, not copied; read back to prove it was kept.
-                let mut value = keys.to_store();
-                self.store
-                    .set(DEVICE_KEY.into(), std::mem::take(&mut *value));
-                let kept = self
-                    .store
-                    .get(DEVICE_KEY.into())
-                    .map(Zeroizing::new)
-                    .and_then(|v| DeviceKeys::from_store(&v));
-                if kept.is_none_or(|k| k.device_id() != keys.device_id()) {
-                    return Err(net("the secure store did not keep the device identity"));
-                }
-                Ok(Arc::new(keys))
-            }
+            Some(v) => match DeviceKeys::from_store(&v) {
+                Some(k) => Ok(Arc::new(k)),
+                None if self.session().is_some() || !self.cert_json().is_empty() => Err(net(
+                    "the stored device identity cannot be read: sign out and sign in again",
+                )),
+                None => self.generate_keys(),
+            },
+            None => self.generate_keys(),
         }
+    }
+
+    fn generate_keys(&self) -> Result<Arc<DeviceKeys>, ClientError> {
+        let keys = DeviceKeys::generate()?;
+        // Moved out of the wiping wrapper, not copied; read back to prove it was kept.
+        let mut value = keys.to_store();
+        self.store
+            .set(DEVICE_KEY.into(), std::mem::take(&mut *value));
+        let kept = self
+            .store
+            .get(DEVICE_KEY.into())
+            .map(Zeroizing::new)
+            .and_then(|v| DeviceKeys::from_store(&v));
+        if kept.is_none_or(|k| k.device_id() != keys.device_id()) {
+            return Err(net("the secure store did not keep the device identity"));
+        }
+        Ok(Arc::new(keys))
+    }
+
+    /// Forgets the account on this install: the session and the pinned root with the device
+    /// certificate. The device key stays: it is this device's identity, so signing in again
+    /// (to the same or another account) presents the same device instead of creating one more.
+    /// Best effort at the service too (the session's tokens stop working there).
+    pub async fn sign_out(&self) {
+        let _g = self.lock.lock().await;
+        if let Some(s) = self.session() {
+            let _ = tokio::time::timeout(
+                Duration::from_secs(5),
+                self.call(
+                    &s.service_url,
+                    reqwest::Method::POST,
+                    "v1/auth/logout",
+                    Some(&s.access_token),
+                    None,
+                ),
+            )
+            .await;
+        }
+        self.store.remove(SESSION_KEY.into());
+        self.store.remove(DEVICE_CERT_KEY.into());
     }
 
     /// One request to the account service. Error bodies map like the daemon's.
@@ -338,6 +370,12 @@ impl AccountAuth {
         // clean, the same one keeps its pin.
         if self.cert_json().get("account_id").and_then(Value::as_str) != Some(&session.account_id) {
             self.store.remove(DEVICE_CERT_KEY.into());
+        } else {
+            // Same account: the pin stays, the certificate may have been issued again.
+            let mut m = self.cert_json();
+            m.remove("issuer");
+            m.remove("cert_sig");
+            self.save_cert_json(m)?;
         }
         self.save(&session)?;
         if session.approved() {
@@ -363,7 +401,7 @@ impl AccountAuth {
         else {
             return Ok(());
         };
-        self.check_root(&s.account_id, &v)?;
+        self.check_root_locked(&s.account_id, &v)?;
         let mine = v["devices"]
             .as_array()
             .and_then(|a| a.iter().find(|d| d["id"] == s.device_id.as_str()));
@@ -399,7 +437,9 @@ impl AccountAuth {
         };
         let fresh = AccountSession::from_wire(&s.service_url, &v, now_ms())?;
         self.save(&fresh)?;
-        if fresh.approved() && self.cert_json().get("cert_sig").is_none() {
+        // Every refresh of an approved device checks the root again (and keeps the certificate
+        // current): a service that changed the root is noticed here, also by a running tunnel.
+        if fresh.approved() {
             self.sync_device_cert(&fresh).await?;
         }
         Ok(fresh)
@@ -409,6 +449,13 @@ impl AccountAuth {
     /// on every call when `need_approved`: the approval shows up in the next session.
     pub async fn valid_session(&self, need_approved: bool) -> Result<AccountSession, ClientError> {
         let _g = self.lock.lock().await;
+        self.valid_session_locked(need_approved).await
+    }
+
+    async fn valid_session_locked(
+        &self,
+        need_approved: bool,
+    ) -> Result<AccountSession, ClientError> {
         let s = self.session().ok_or(ClientError::Unauthorized)?;
         if s.access_expired(now_ms()) || (need_approved && !s.approved()) {
             return self.refresh_locked(&s).await;
@@ -455,6 +502,62 @@ impl AccountAuth {
             }
             other => other,
         }
+    }
+}
+
+/// What `attach_via_connect` needs to open a tunnel, all read under one hold of the lock.
+pub(crate) struct AttachPlan {
+    pub service_url: String,
+    pub host_noise_pub: [u8; 32],
+    pub keys: Arc<DeviceKeys>,
+}
+
+impl AccountAuth {
+    /// Machine list, device list, root pin check and host certificate check for `host_id`, as one
+    /// step under the account lock: a sign-in as another account cannot slip in between the
+    /// session being read and the pin being checked or written.
+    pub async fn prepare_attach(&self, host_id: &str) -> Result<AttachPlan, ClientError> {
+        let _g = self.lock.lock().await;
+        let mut refreshed = false;
+        let (s, hosts, devices) = loop {
+            let s = self.valid_session_locked(true).await?;
+            let get = |path: &'static str| {
+                self.call(
+                    &s.service_url,
+                    reqwest::Method::GET,
+                    path,
+                    Some(&s.access_token),
+                    None,
+                )
+            };
+            match (get("v1/hosts").await, get("v1/devices").await) {
+                (Ok(h), Ok(d)) => break (s, h, d),
+                (Err(ClientError::Unauthorized), _) | (_, Err(ClientError::Unauthorized))
+                    if !refreshed =>
+                {
+                    refreshed = true;
+                    self.refresh_locked(&s).await?;
+                }
+                (Err(e), _) | (_, Err(e)) => return Err(e),
+            }
+        };
+        let host = hosts["hosts"]
+            .as_array()
+            .and_then(|a| a.iter().find(|h| h["id"] == host_id))
+            .ok_or(ClientError::Server {
+                code: 404,
+                message: "unknown machine".into(),
+            })?;
+        self.check_root_locked(&s.account_id, &devices)?;
+        let root = devices["root_device_id"].as_str().unwrap_or_default();
+        let host_noise_pub = verified_host_noise(host, &devices, root)
+            .ok_or_else(|| net("the machine's certificate does not chain to the account root"))?;
+        let keys = self.device_keys_locked()?;
+        Ok(AttachPlan {
+            service_url: s.service_url,
+            host_noise_pub,
+            keys,
+        })
     }
 }
 
@@ -646,32 +749,13 @@ impl FondationClient {
         let host_id = machine_id.clone();
         let tunnel = self
             .run(async move {
-                let hosts = auth
-                    .authed_json(reqwest::Method::GET, "v1/hosts", None, true)
-                    .await?;
-                let devices = auth
-                    .authed_json(reqwest::Method::GET, "v1/devices", None, true)
-                    .await?;
-                let host = hosts["hosts"]
-                    .as_array()
-                    .and_then(|a| a.iter().find(|h| h["id"] == host_id.as_str()))
-                    .ok_or(ClientError::Server {
-                        code: 404,
-                        message: "unknown machine".into(),
-                    })?;
-                let session = auth.valid_session(true).await?;
-                auth.check_root(&session.account_id, &devices)?;
-                let root = devices["root_device_id"].as_str().unwrap_or_default();
-                let noise = verified_host_noise(host, &devices, root).ok_or_else(|| {
-                    net("the machine's certificate does not chain to the account root")
-                })?;
-                let keys = auth.device_keys().await?;
+                let plan = auth.prepare_attach(&host_id).await?;
                 let tokens: Arc<dyn TokenSource> = auth;
                 Tunnel::start(TunnelParams {
-                    service_url: session.service_url,
+                    service_url: plan.service_url,
                     host_id,
-                    host_noise_pub: noise,
-                    keys,
+                    host_noise_pub: plan.host_noise_pub,
+                    keys: plan.keys,
                     tokens,
                 })
                 .await
@@ -679,15 +763,26 @@ impl FondationClient {
             .await?;
         let identity = format!("connect:{machine_id}");
         let reason = tunnel.close_reason();
-        let transport = HttpTransport::via_tunnel(Arc::new(tunnel), &identity)?;
-        let outcome = self
-            .attach_transport(transport, identity.clone(), vec![identity])
-            .await;
-        let current = crate::client::lock(&self.transport).clone();
-        if let Some(t) = current {
-            self.watch_tunnel(reason, Arc::downgrade(&t));
-        }
-        outcome
+        // The watcher is bound to exactly this transport: if another attach replaces it, a late
+        // end of this tunnel changes nothing.
+        let transport = Arc::new(HttpTransport::via_tunnel(Arc::new(tunnel), &identity)?);
+        self.watch_tunnel(reason, Arc::downgrade(&transport));
+        self.attach_transport(transport, identity.clone(), vec![identity])
+            .await
+    }
+
+    /// Forgets the account on this device: the session, the pinned account root and the device
+    /// certificate are removed (and the service is told, best effort). A Connect tunnel in use
+    /// is closed. The device key is kept: it is this device's identity, so signing in again
+    /// presents the same device. Use this after `ClientError::RootChanged`, then sign in again.
+    pub async fn account_sign_out(&self) -> Result<(), ClientError> {
+        self.drop_tunnel();
+        let auth = Arc::clone(&self.account);
+        self.run(async move {
+            auth.sign_out().await;
+            Ok(())
+        })
+        .await
     }
 }
 

@@ -40,7 +40,7 @@ tokio-util.workspace = true
 socket2 = { version = "0.6", features = ["all"] }
 
 [dev-dependencies]
-fondation-remote = { path = "../fondation-remote" }
+fondation-remote = { path = "../fondation-remote", features = ["test-support"] }
 fondation-store = { path = "../fondation-store" }
 fondation-providers = { path = "../fondation-providers" }
 axum.workspace = true

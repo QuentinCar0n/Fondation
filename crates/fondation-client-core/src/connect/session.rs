@@ -263,3 +263,165 @@ mod tests {
         assert!(!m.over_window());
     }
 }
+
+/// `MuxState` against the daemon's real `MuxSession` (`cloud_mux.rs`, exposed to tests by the
+/// `test-support` feature of fondation-remote): a link that dies mid-conversation, a new Noise
+/// channel resuming the session, retransmission both ways, nothing lost or duplicated.
+#[cfg(test)]
+mod real_daemon {
+    use super::*;
+    use fondation_remote::cloud_mux::{FRAME_DATA, Link, MuxSession};
+    use tokio::sync::mpsc;
+    use tokio_tungstenite::tungstenite::Message;
+
+    const PARAMS: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
+
+    /// A completed Noise_IK pair: (client side, daemon side).
+    fn noise_pair() -> (snow::TransportState, snow::TransportState) {
+        let b = || snow::Builder::new(PARAMS.parse().unwrap());
+        let ck = b().generate_keypair().unwrap();
+        let sk = b().generate_keypair().unwrap();
+        let mut init = b()
+            .local_private_key(&ck.private)
+            .unwrap()
+            .remote_public_key(&sk.public)
+            .unwrap()
+            .build_initiator()
+            .unwrap();
+        let mut resp = b()
+            .local_private_key(&sk.private)
+            .unwrap()
+            .build_responder()
+            .unwrap();
+        let (mut m, mut p) = (vec![0u8; 512], vec![0u8; 512]);
+        let n = init.write_message(b"", &mut m).unwrap();
+        resp.read_message(&m[..n], &mut p).unwrap();
+        let n = resp.write_message(b"", &mut m).unwrap();
+        init.read_message(&m[..n], &mut p).unwrap();
+        (
+            init.into_transport_mode().unwrap(),
+            resp.into_transport_mode().unwrap(),
+        )
+    }
+
+    fn seal(t: &mut snow::TransportState, plain: &[u8]) -> Vec<u8> {
+        let mut buf = vec![0u8; plain.len() + 64];
+        let n = t.write_message(plain, &mut buf).unwrap();
+        buf.truncate(n);
+        buf
+    }
+
+    /// What the daemon sent on a link, as the client's `MuxState` classifies it.
+    fn deliver(
+        rx: &mut mpsc::UnboundedReceiver<Message>,
+        t: &mut snow::TransportState,
+        st: &mut MuxState,
+    ) -> Vec<Vec<u8>> {
+        let mut bodies = Vec::new();
+        while let Ok(Message::Binary(ct)) = rx.try_recv() {
+            let mut buf = vec![0u8; ct.len()];
+            let n = t.read_message(&ct, &mut buf).unwrap();
+            if let Incoming::Frame { body, .. } = st.incoming(&buf[..n]) {
+                bodies.push(body);
+            }
+        }
+        bodies
+    }
+
+    fn hex(b: &[u8]) -> String {
+        b.iter().map(|x| format!("{x:02x}")).collect()
+    }
+
+    #[tokio::test]
+    async fn resume_and_retransmit_against_the_real_mux_session() {
+        let session = MuxSession::new("dev_test", true);
+        let sid = hex(&session.id);
+        let mut st = MuxState::default();
+
+        // Link 1: a new session on both sides.
+        let (mut c1, d1) = noise_pair();
+        let (tx1, mut rx1) = mpsc::unbounded_channel();
+        let e1 = session.attach(
+            Link {
+                prefix: Vec::new(),
+                transport: d1,
+                out: tx1,
+            },
+            0,
+        );
+        let (resumed, again) = st.accept(&json!({"mux":2,"session":sid,"resumed":false,"rx":0}));
+        assert!(!resumed && again.is_empty());
+
+        let mut daemon_got: Vec<Vec<u8>> = Vec::new();
+        let mut client_sends = |st: &mut MuxState,
+                                t: &mut snow::TransportState,
+                                epoch: u64,
+                                kind: FrameKind,
+                                body: &[u8]| {
+            let ct = seal(t, &st.outgoing(1, kind, body));
+            if let Some((_, _, b)) = session.on_cipher(epoch, &ct).unwrap() {
+                daemon_got.push(b);
+            }
+        };
+        client_sends(&mut st, &mut c1, e1, FrameKind::Open, b"");
+        client_sends(&mut st, &mut c1, e1, FrameKind::Data, b"a");
+        client_sends(&mut st, &mut c1, e1, FrameKind::Data, b"b");
+
+        // Daemon to client: r1 arrives, r2 is written to the link but the link dies first.
+        assert!(session.send_now(FRAME_DATA, 1, b"r1"));
+        let mut client_got = deliver(&mut rx1, &mut c1, &mut st);
+        assert_eq!(client_got, vec![b"r1".to_vec()]);
+        assert!(session.send_now(FRAME_DATA, 1, b"r2"));
+        drop(rx1);
+        session.detach(e1);
+        // While detached: the daemon buffers r3, the client registers c (never reaches the daemon).
+        assert!(session.send_now(FRAME_DATA, 1, b"r3"));
+        let _lost = st.outgoing(1, FrameKind::Data, b"c");
+
+        // Link 2 resumes: the hello says what the client received, the reply what the daemon did.
+        let hello = st.hello();
+        assert_eq!(hello["resume"], sid);
+        assert_eq!(hello["rx"], 1);
+        let (mut c2, d2) = noise_pair();
+        let (tx2, mut rx2) = mpsc::unbounded_channel();
+        let e2 = session.attach(
+            Link {
+                prefix: Vec::new(),
+                transport: d2,
+                out: tx2,
+            },
+            hello["rx"].as_u64().unwrap(),
+        );
+        let reply = json!({"mux":2,"session":sid,"resumed":true,"rx":session.rx_count()});
+        let (resumed, retransmit) = st.accept(&reply);
+        assert!(resumed, "the daemon kept the session");
+        assert_eq!(
+            retransmit.len(),
+            1,
+            "only `c` was never received by the daemon"
+        );
+        for plain in retransmit {
+            let ct = seal(&mut c2, &plain);
+            let (_, _, b) = session.on_cipher(e2, &ct).unwrap().unwrap();
+            daemon_got.push(b);
+        }
+
+        // Nothing lost, nothing twice, in order, on both sides.
+        assert_eq!(
+            daemon_got,
+            vec![b"".to_vec(), b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]
+        );
+        client_got.extend(deliver(&mut rx2, &mut c2, &mut st));
+        assert_eq!(
+            client_got,
+            vec![b"r1".to_vec(), b"r2".to_vec(), b"r3".to_vec()]
+        );
+        assert_eq!(session.stats().resumes, 1);
+
+        // The client acknowledges what it got: the daemon drops its buffer.
+        assert!(session.unacked_bytes() > 0);
+        let ack = seal(&mut c2, &st.ack_frame());
+        assert!(session.on_cipher(e2, &ack).unwrap().is_none());
+        assert_eq!(session.unacked_bytes(), 0);
+    }
+}

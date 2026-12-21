@@ -10,6 +10,16 @@
 //! Other local processes can reach a loopback port too, so the first request head of each
 //! accepted connection must carry the per-tunnel secret header (`BRIDGE_HEADER`) that the
 //! client's own HTTP transport adds; any other connection is closed unread.
+//!
+//! Limits of that check, on purpose: only the FIRST request head of a connection is checked and
+//! stripped of the header. The client's transport adds the header to every request, so the
+//! later requests of a keep-alive connection carry it through to the daemon (the daemon is the
+//! trusted end of the tunnel, and the secret is per tunnel and worthless outside this process).
+//! Stripping every head would mean parsing the whole HTTP stream. And at most `HEAD_PERMITS`
+//! connections can be waiting for their head, each for at most `HEAD_TIMEOUT`: a local process
+//! that opens idle connections can make a legitimate connect attempt be refused for a moment
+//! (the client's request then fails and is retried by its caller), but cannot read or inject
+//! anything.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -60,6 +70,38 @@ const HEAD_PERMITS: usize = 32;
 /// Bytes from the daemon waiting for one local socket to take them. A local reader that stalls
 /// past this loses its stream (CLOSE is sent), the session and the other streams carry on.
 pub(crate) const MAX_INBOUND_PENDING: usize = 8 << 20;
+/// The same, summed over all streams: past this the stream holding the most is closed.
+pub(crate) const MAX_INBOUND_TOTAL: usize = 32 << 20;
+
+static INBOUND_PER_STREAM: AtomicUsize = AtomicUsize::new(MAX_INBOUND_PENDING);
+static INBOUND_TOTAL: AtomicUsize = AtomicUsize::new(MAX_INBOUND_TOTAL);
+
+/// Test support: lowers (or restores) the two inbound caps for the whole process.
+pub(crate) fn set_inbound_limits(per_stream: usize, total: usize) {
+    INBOUND_PER_STREAM.store(per_stream, SeqCst);
+    INBOUND_TOTAL.store(total, SeqCst);
+}
+
+/// Which stream to close after `incoming` bytes were queued for `stream`. `pendings` lists every
+/// stream's queued bytes (that stream included). A stream over its own limit goes first;
+/// otherwise, over the global cap, the stream holding the most.
+pub(crate) fn inbound_victim(
+    pendings: &[(u32, usize)],
+    stream: u32,
+    per_stream: usize,
+    total: usize,
+) -> Option<u32> {
+    if pendings
+        .iter()
+        .any(|(s, p)| *s == stream && *p > per_stream)
+    {
+        return Some(stream);
+    }
+    if pendings.iter().map(|(_, p)| *p).sum::<usize>() > total {
+        return pendings.iter().max_by_key(|(_, p)| *p).map(|(s, _)| *s);
+    }
+    None
+}
 
 /// Supplies a valid account access token for each (re)connection.
 pub(crate) trait TokenSource: Send + Sync {
@@ -88,8 +130,9 @@ pub(crate) struct Tunnel {
 pub(crate) enum CloseReason {
     /// The relay (or the account session behind it) refused this device repeatedly.
     AuthRefused,
-    /// Anything else that ended the tunnel.
-    Closed,
+    /// The account root changed under a token refresh (`ClientError::RootChanged`): terminal,
+    /// no retry loop.
+    RootChanged,
 }
 
 impl Drop for Tunnel {
@@ -651,6 +694,12 @@ impl Actor {
                     }
                     Err(f) => {
                         self.host_offline = f.host_offline;
+                        if matches!(f.err, ClientError::RootChanged) {
+                            tracing::warn!("account root changed, closing the tunnel");
+                            self.reason.send_replace(Some(CloseReason::RootChanged));
+                            self.cancel.cancel();
+                            return;
+                        }
                         if matches!(f.err, ClientError::Unauthorized) {
                             auth_failures += 1;
                             if auth_failures >= MAX_AUTH_FAILURES {
@@ -725,10 +774,7 @@ impl Actor {
                     }
                 }
                 cmd = self.cmd_rx.recv() => {
-                    let Some(cmd) = cmd else {
-                        self.reason.send_replace(Some(CloseReason::Closed));
-                        return End::Stop;
-                    };
+                    let Some(cmd) = cmd else { return End::Stop };
                     if self.on_cmd(link, cmd).await.is_err() {
                         return dropped;
                     }
@@ -767,23 +813,31 @@ impl Actor {
             Incoming::Frame { kind, stream, body } => {
                 match kind {
                     FrameKind::Data => {
-                        let mut overflow = false;
                         if let Some(s) = self.streams.get(&stream) {
-                            let pending = s.pending.fetch_add(body.len(), SeqCst) + body.len();
-                            if pending > MAX_INBOUND_PENDING {
-                                overflow = true;
-                            } else if s.writer.send(body).is_err() {
+                            s.pending.fetch_add(body.len(), SeqCst);
+                            if s.writer.send(body).is_err() {
                                 s.abort.cancel();
                                 self.streams.remove(&stream);
                             }
                         }
-                        if overflow {
-                            // The local reader does not keep up: end this stream only. The
-                            // frames still count toward the session ACK.
-                            if let Some(s) = self.streams.remove(&stream) {
+                        // A local reader that does not keep up loses its stream, alone; the
+                        // session and the other streams carry on, and the frames still count
+                        // toward the session ACK.
+                        let pendings: Vec<(u32, usize)> = self
+                            .streams
+                            .iter()
+                            .map(|(id, s)| (*id, s.pending.load(SeqCst)))
+                            .collect();
+                        if let Some(victim) = inbound_victim(
+                            &pendings,
+                            stream,
+                            INBOUND_PER_STREAM.load(SeqCst),
+                            INBOUND_TOTAL.load(SeqCst),
+                        ) {
+                            if let Some(s) = self.streams.remove(&victim) {
                                 s.abort.cancel();
                             }
-                            self.send_frame(link, stream, FrameKind::Close, &[]).await?;
+                            self.send_frame(link, victim, FrameKind::Close, &[]).await?;
                         }
                     }
                     FrameKind::Close => {
@@ -899,6 +953,26 @@ mod tests {
                 "s3cret"
             )
             .is_none()
+        );
+    }
+
+    #[test]
+    fn inbound_victims() {
+        let (per, total) = (10, 30);
+        // Under both limits: nobody.
+        assert_eq!(inbound_victim(&[(1, 5), (3, 5)], 1, per, total), None);
+        // The stream that got the bytes is over its own limit: it goes, whatever the total.
+        assert_eq!(inbound_victim(&[(1, 11), (3, 1)], 1, per, total), Some(1));
+        // Over the total with every stream within its limit: the largest goes, even if it is
+        // not the one that just received.
+        assert_eq!(
+            inbound_victim(&[(1, 9), (3, 10), (5, 9), (7, 4)], 7, per, total),
+            Some(3)
+        );
+        // Exactly at the limits is still fine.
+        assert_eq!(
+            inbound_victim(&[(1, 10), (3, 10), (5, 10)], 5, per, total),
+            None
         );
     }
 

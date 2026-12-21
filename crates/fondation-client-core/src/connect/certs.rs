@@ -1,6 +1,13 @@
 //! Device keys and signed statements of Fondation Connect, byte for byte what the account
 //! service (`services/account/internal/certs`), the daemon (`cloud_certs.rs`) and FondationKit
 //! (`AccountCrypto.swift`) compute. Private keys never appear in errors or logs.
+//!
+//! Stored identity (`device_key`): 64 bytes, base64url: the Noise private key then the signing
+//! seed; the public keys are derived on load. A first pass of this crate stored 96 bytes (public
+//! Noise key included); such a value no longer decodes. On an install with no account session
+//! it is replaced by a new identity before the next sign-in. On a signed-in install it is a
+//! clear error (`account_sign_out()` then sign in again): the device would otherwise change
+//! identity silently.
 
 use std::collections::{HashMap, HashSet};
 

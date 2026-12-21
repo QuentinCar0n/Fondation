@@ -48,7 +48,7 @@ impl FondationClient {
     pub async fn pair(&self, link: String) -> Result<PairOutcome, ClientError> {
         let payload = PairingPayload::parse_uri(link.trim()).map_err(|_| ClientError::Server {
             code: 400,
-            message: "invalid pairing link".into(),
+            detail: "invalid pairing link".into(),
         })?;
         self.exchange(payload, None).await
     }

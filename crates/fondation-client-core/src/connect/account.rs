@@ -439,8 +439,16 @@ impl AccountAuth {
         self.save(&fresh)?;
         // Every refresh of an approved device checks the root again (and keeps the certificate
         // current): a service that changed the root is noticed here, also by a running tunnel.
-        if fresh.approved() {
-            self.sync_device_cert(&fresh).await?;
+        if fresh.approved()
+            && let Err(e) = self.sync_device_cert(&fresh).await
+        {
+            if matches!(e, ClientError::RootChanged) {
+                // Sticky: every later call fails the same way until the user signs out.
+                let mut m = self.cert_json();
+                m.insert("root_changed".into(), json!(true));
+                self.save_cert_json(m)?;
+            }
+            return Err(e);
         }
         Ok(fresh)
     }
@@ -457,6 +465,14 @@ impl AccountAuth {
         need_approved: bool,
     ) -> Result<AccountSession, ClientError> {
         let s = self.session().ok_or(ClientError::Unauthorized)?;
+        if self
+            .cert_json()
+            .get("root_changed")
+            .and_then(Value::as_bool)
+            == Some(true)
+        {
+            return Err(ClientError::RootChanged);
+        }
         if s.access_expired(now_ms()) || (need_approved && !s.approved()) {
             return self.refresh_locked(&s).await;
         }
@@ -546,7 +562,7 @@ impl AccountAuth {
             .and_then(|a| a.iter().find(|h| h["id"] == host_id))
             .ok_or(ClientError::Server {
                 code: 404,
-                message: "unknown machine".into(),
+                detail: "unknown machine".into(),
             })?;
         self.check_root_locked(&s.account_id, &devices)?;
         let root = devices["root_device_id"].as_str().unwrap_or_default();
@@ -579,7 +595,7 @@ pub(crate) fn account_error(status: u16, body: &Value) -> ClientError {
     }
     ClientError::Server {
         code: status,
-        message: message.to_string(),
+        detail: message.to_string(),
     }
 }
 
@@ -724,7 +740,7 @@ impl FondationClient {
         if token.trim().is_empty() {
             return Err(ClientError::Server {
                 code: 400,
-                message: "empty push token".into(),
+                detail: "empty push token".into(),
             });
         }
         let auth = Arc::clone(&self.account);
@@ -835,11 +851,11 @@ mod tests {
         ));
         assert!(matches!(
             account_error(403, &json!({"error":{"code":"device_pending","message":"Approve it."}})),
-            ClientError::Server { code: 403, ref message } if message == "Approve it."
+            ClientError::Server { code: 403, ref detail } if detail == "Approve it."
         ));
         assert!(matches!(
             account_error(400, &json!({"code":"bad","message":"flat"})),
-            ClientError::Server { code: 400, ref message } if message == "flat"
+            ClientError::Server { code: 400, ref detail } if detail == "flat"
         ));
         assert!(matches!(
             account_error(502, &Value::Null),

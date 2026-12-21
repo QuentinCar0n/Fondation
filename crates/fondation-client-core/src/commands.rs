@@ -254,7 +254,7 @@ impl FondationClient {
         let command: OrchestrationCommand =
             serde_json::from_str(&command_json).map_err(|_| ClientError::Server {
                 code: 400,
-                message: "invalid command".into(),
+                detail: "invalid command".into(),
             })?;
         self.dispatch(command).await
     }

@@ -171,7 +171,7 @@ async fn sign_in_machines_attach_and_stream_through_the_tunnel() {
         .await
         .unwrap_err();
     assert!(
-        matches!(err, ClientError::Server { code: 400, ref message } if message == "Wrong code."),
+        matches!(err, ClientError::Server { code: 400, ref detail } if detail == "Wrong code."),
         "{err:?}"
     );
     assert!(r.store.get("account_session".into()).is_none());
@@ -753,6 +753,14 @@ async fn a_new_sign_in_to_the_same_account_clears_the_old_certificate_but_keeps_
 async fn many_stalled_readers_hit_the_global_cap_and_the_session_survives() {
     use tokio::io::AsyncWriteExt;
     // Small caps keep the test short: 3 MiB per stream, 6 MiB in all, 4 streams of 1.5 MiB+.
+    // The guard puts the production caps back, also when an assertion fails.
+    struct RestoreLimits;
+    impl Drop for RestoreLimits {
+        fn drop(&mut self) {
+            FondationClient::set_inbound_limits(u64::MAX, u64::MAX);
+        }
+    }
+    let _restore = RestoreLimits;
     FondationClient::set_inbound_limits(3 << 20, 6 << 20);
     let r = rig().await;
     sign_in(&r).await;
@@ -820,4 +828,28 @@ async fn an_unreadable_device_key_is_replaced_only_before_an_account_session_exi
 
 fn base64_url(b: &[u8]) -> String {
     support::fake_connect::b64(b)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_changed_root_seen_by_a_refresh_sticks_until_sign_out() {
+    let r = rig().await;
+    sign_in(&r).await;
+    r.client.account_machines().await.unwrap();
+    // The service now names another root; the next refresh notices.
+    r.fake.switch_root();
+    let mut session: serde_json::Value =
+        serde_json::from_str(&r.store.get("account_session".into()).unwrap()).unwrap();
+    session["obtained_at_ms"] = serde_json::json!(0);
+    r.store.set("account_session".into(), session.to_string());
+    let e = r.client.account_machines().await.unwrap_err();
+    assert!(matches!(e, ClientError::RootChanged), "{e:?}");
+    let cert: serde_json::Value =
+        serde_json::from_str(&r.store.get("device_cert".into()).unwrap()).unwrap();
+    assert_eq!(cert["root_changed"], true);
+    // The refresh stored a fresh session, yet every call keeps failing the same way.
+    let e = r.client.account_machines().await.unwrap_err();
+    assert!(matches!(e, ClientError::RootChanged), "{e:?}");
+    // Signing out clears it, the pin included.
+    r.client.account_sign_out().await.unwrap();
+    assert!(r.store.get("device_cert".into()).is_none());
 }

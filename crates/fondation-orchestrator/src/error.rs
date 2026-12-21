@@ -66,6 +66,9 @@ pub enum OrchestratorError {
     /// level only.
     #[error("A sub-agent cannot start its own sub-agents.")]
     NestedSubagent,
+    /// "Open as thread" on a chat that is not a sub-agent (#12).
+    #[error("This chat is not a sub-agent.")]
+    NotASubagent,
     /// A command type this build does not know: the client is newer than the daemon.
     #[error(
         "unsupported_command: this command needs a newer Fondation on the Mac. Update it, then try again."

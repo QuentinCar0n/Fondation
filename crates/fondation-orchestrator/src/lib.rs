@@ -10,7 +10,10 @@ mod error;
 pub use error::OrchestratorError;
 
 mod subagents;
-pub use subagents::{DELEGATE_ORIGIN, MAX_RUNNING_CHILDREN, REPORT_RUN_ID};
+pub use subagents::{
+    DELEGATE_ORIGIN, MAX_RUNNING_CHILDREN, REPORT_RUN_ID, max_running_children,
+    set_max_running_children,
+};
 mod thread_runs;
 pub use thread_runs::{
     RECENT_RUNS_PER_THREAD, current_run_id, is_stale_terminal_report, is_superseded_run,
@@ -251,7 +254,7 @@ pub fn decide(
 ) -> Result<Decision, OrchestratorError> {
     let mut d = decide_inner(state, cmd, now_ms)?;
     // #12: each sub-agent card follows its child.
-    subagents::sync_cards(state, &mut d, now_ms);
+    subagents::sync_cards(state, &mut d, max_running_children(), now_ms);
     // Nothing waits any more: the list badge ("Approval" / "Input") goes away with the count.
     for e in &mut d.events {
         if let DomainEvent::ThreadUpserted(t) = e
@@ -1864,11 +1867,20 @@ fn decide_inner(
                 model_id,
                 use_worktree,
             },
+            max_running_children(),
             now_ms,
         ),
 
         OrchestrationCommand::SetThreadMode { thread_id, mode } => {
             subagents::set_mode(state, thread_id, mode, now_ms)
+        }
+
+        OrchestrationCommand::PromoteSubagent { thread_id } => {
+            subagents::promote(state, thread_id, max_running_children(), now_ms)
+        }
+
+        OrchestrationCommand::MarkAccountSlotWait { thread_id, waiting } => {
+            subagents::mark_slot_wait(state, thread_id, waiting, now_ms)
         }
 
         OrchestrationCommand::AddSubagentReport {

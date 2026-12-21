@@ -436,10 +436,22 @@ pub struct ServerSettings {
     /// means `auto`; an app then imports its old local choice once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow_up_mode: Option<FollowUpSetting>,
+    /// Sub-agents of one coordinator chat that run at once (#12); the others wait to start.
+    #[serde(default = "default_coordinator_children")]
+    pub coordinator_max_children: u32,
+    /// Turns one provider account runs at once across every chat (#12); the others wait.
+    #[serde(default = "default_turns_per_account")]
+    pub max_turns_per_account: u32,
 }
 
 fn default_true() -> bool {
     true
+}
+fn default_coordinator_children() -> u32 {
+    4
+}
+fn default_turns_per_account() -> u32 {
+    6
 }
 fn default_worktree_days() -> u32 {
     14
@@ -472,6 +484,8 @@ impl Default for ServerSettings {
             enable_preview_tunnel: true,
             account_limit_action: AccountLimitAction::Offer,
             follow_up_mode: None,
+            coordinator_max_children: 4,
+            max_turns_per_account: 6,
         }
     }
 }
@@ -1767,6 +1781,18 @@ pub enum OrchestrationCommand {
         child_thread_id: String,
         outcome: String,
         summary: String,
+    },
+    /// "Open as thread" (#12): the sub-agent becomes a chat of its own, at the top of the list.
+    /// Its card stays in the parent and still opens it.
+    PromoteSubagent {
+        thread_id: String,
+    },
+    /// The thread's turn waits for a running-turn slot of its provider account, or got one
+    /// (#12). Built by the daemon only.
+    #[serde(skip_deserializing)]
+    MarkAccountSlotWait {
+        thread_id: String,
+        waiting: bool,
     },
     WorktreeBound {
         thread_id: String,

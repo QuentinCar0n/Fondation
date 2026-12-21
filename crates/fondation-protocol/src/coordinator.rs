@@ -48,6 +48,10 @@ pub mod subagent_status {
     pub const COMPLETED: &str = "completed";
     pub const FAILED: &str = "failed";
     pub const CANCELLED: &str = "cancelled";
+    /// The child's turn waits for a free running-turn slot of its provider account.
+    pub const WAITING_FOR_SLOT: &str = "waiting_for_slot";
+    /// The child was opened as a chat of its own: the card stops following it.
+    pub const PROMOTED: &str = "promoted";
 
     /// The child's turn is over: the card shows its end and a report is written.
     pub fn is_terminal(status: &str) -> bool {
@@ -56,7 +60,10 @@ pub mod subagent_status {
 
     /// The child holds one of its chat's running slots.
     pub fn is_live(status: &str) -> bool {
-        matches!(status, RUNNING | WAITING_FOR_INPUT | PAUSED)
+        matches!(
+            status,
+            RUNNING | WAITING_FOR_INPUT | PAUSED | WAITING_FOR_SLOT
+        )
     }
 }
 

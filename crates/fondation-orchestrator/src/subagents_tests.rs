@@ -33,7 +33,7 @@ fn child_moves(s: &mut OrchestratorState, child: &str, run_state: RunState, at: 
     t.run_state = run_state;
     let mut d = Decision::new(Some(child.into()));
     d.events.push(DomainEvent::ThreadUpserted(t));
-    sync_cards(s, &mut d, at);
+    sync_cards(s, &mut d, MAX_RUNNING_CHILDREN, at);
     for e in &d.events {
         match e {
             DomainEvent::ThreadUpserted(t) => {
@@ -270,4 +270,84 @@ fn a_report_lands_in_the_parent_with_the_childs_title() {
             summary: "All 12 tests pass.".into(),
         }
     );
+}
+
+#[test]
+fn a_card_says_when_the_turn_waits_for_an_account_slot() {
+    let mut s = base_state();
+    run(&mut s, delegate_cmd("c1", "t1"), 2000);
+    let wait = |waiting| OrchestrationCommand::MarkAccountSlotWait {
+        thread_id: "c1".into(),
+        waiting,
+    };
+    run(&mut s, wait(true), 2010);
+    assert_eq!(card_status(&s, "c1"), status::WAITING_FOR_SLOT);
+    // A thread update while it waits keeps the wait on the card.
+    child_moves(
+        &mut s,
+        "c1",
+        RunState::Running {
+            run_id: "r".into(),
+            started_at_ms: 2000,
+            pending_steers: vec![],
+        },
+        2020,
+    );
+    assert_eq!(card_status(&s, "c1"), status::WAITING_FOR_SLOT);
+    run(&mut s, wait(false), 2030);
+    assert_eq!(card_status(&s, "c1"), status::RUNNING);
+    // A thread without a card changes nothing.
+    let d = run(
+        &mut s,
+        OrchestrationCommand::MarkAccountSlotWait {
+            thread_id: "t1".into(),
+            waiting: true,
+        },
+        2040,
+    );
+    assert!(d.events.is_empty());
+}
+
+#[test]
+fn open_as_thread_moves_the_child_to_the_list_and_frees_its_slot() {
+    let mut s = base_state();
+    for i in 1..=MAX_RUNNING_CHILDREN + 1 {
+        run(
+            &mut s,
+            delegate_cmd(&format!("c{i}"), "t1"),
+            2000 + i as i64,
+        );
+    }
+    assert_eq!(card_status(&s, "c5"), status::WAITING_TO_START);
+    let promote = |id: &str| OrchestrationCommand::PromoteSubagent {
+        thread_id: id.into(),
+    };
+    let d = run(&mut s, promote("c1"), 2100);
+    let c1 = &s.threads["c1"];
+    assert_eq!(c1.parent_thread_id, None);
+    assert_eq!(c1.link_origin, None);
+    assert_eq!(card_status(&s, "c1"), status::PROMOTED);
+    assert!(
+        d.effects
+            .iter()
+            .any(|e| matches!(e, OutboxEffect::DrainTurnQueue { thread_id } if thread_id == "c5")),
+        "the slot of the promoted child starts the waiting one"
+    );
+    assert_eq!(card_status(&s, "c5"), status::RUNNING);
+    // The promoted chat no longer moves its old card.
+    let d = child_moves(
+        &mut s,
+        "c1",
+        RunState::Completed {
+            run_id: "r".into(),
+            duration_ms: 10,
+        },
+        2200,
+    );
+    assert_eq!(reports(&d), 0);
+    assert_eq!(card_status(&s, "c1"), status::PROMOTED);
+    assert!(matches!(
+        decide(&s, promote("t1"), 2300),
+        Err(OrchestratorError::NotASubagent)
+    ));
 }

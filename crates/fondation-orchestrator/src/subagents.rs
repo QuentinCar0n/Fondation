@@ -7,10 +7,26 @@ use fondation_protocol::{
     TurnItem, TurnItemKind, subagent_status as status,
 };
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use crate::{Decision, OrchestratorError, OrchestratorState, thread_is_working};
 
-/// Children of one chat that run at once (owner decision 4). The others wait to start.
+/// Children of one chat that run at once by default (owner decision 4). The others wait to
+/// start. Settings change it ([`set_max_running_children`]).
 pub const MAX_RUNNING_CHILDREN: usize = 4;
+
+static RUNNING_CHILDREN_LIMIT: AtomicUsize = AtomicUsize::new(MAX_RUNNING_CHILDREN);
+
+/// The `coordinator_max_children` setting, set by the daemon at start and on each save
+/// (at least 1).
+pub fn set_max_running_children(n: usize) {
+    RUNNING_CHILDREN_LIMIT.store(n.max(1), Ordering::Relaxed);
+}
+
+/// Children of one chat that run at once now.
+pub fn max_running_children() -> usize {
+    RUNNING_CHILDREN_LIMIT.load(Ordering::Relaxed)
+}
 
 /// `link_origin` of a sub-agent thread.
 pub const DELEGATE_ORIGIN: &str = "delegate";
@@ -60,6 +76,7 @@ fn card_status<'a>(state: &'a OrchestratorState, child: &str) -> Option<&'a str>
 pub(crate) fn delegate(
     state: &OrchestratorState,
     cmd: Delegate,
+    limit: usize,
     now_ms: i64,
 ) -> Result<Decision, OrchestratorError> {
     let Delegate {
@@ -87,7 +104,7 @@ pub(crate) fn delegate(
     let parent_ord = *state.next_ordinal.get(&parent_thread_id).unwrap_or(&2);
     let run_id = format!("run_{}", uuid::Uuid::now_v7().simple());
     // The chat already runs its maximum: this child waits, its task in its queue.
-    let held = live_children(state, &parent_thread_id, &child_thread_id) >= MAX_RUNNING_CHILDREN;
+    let held = live_children(state, &parent_thread_id, &child_thread_id) >= limit;
 
     let title = format!("[{role}] {}", prompt.chars().take(42).collect::<String>());
     let child = ThreadSummary {
@@ -313,7 +330,7 @@ fn updated_card(
 /// Keeps each sub-agent card in step with its child (#12): every child thread this decision
 /// changes updates its card in the parent. A child whose turn ends gets its report written, and
 /// frees its slot for the oldest sibling waiting to start.
-pub(crate) fn sync_cards(state: &OrchestratorState, d: &mut Decision, now_ms: i64) {
+pub(crate) fn sync_cards(state: &OrchestratorState, d: &mut Decision, limit: usize, now_ms: i64) {
     let carded: Vec<String> = d
         .events
         .iter()
@@ -349,6 +366,10 @@ pub(crate) fn sync_cards(state: &OrchestratorState, d: &mut Decision, now_ms: i6
             continue;
         };
         let (new_status, pending) = match status_of(t) {
+            // A turn still waiting for its account slot stays so until the daemon starts it.
+            Some((status::RUNNING, _)) if old_status == status::WAITING_FOR_SLOT => {
+                (old_status.clone(), None)
+            }
             Some((s, p)) => (s.to_string(), p),
             None => (old_status.clone(), None),
         };
@@ -368,16 +389,46 @@ pub(crate) fn sync_cards(state: &OrchestratorState, d: &mut Decision, now_ms: i6
             outcome: new_status.clone(),
         });
         // Its slot is free: the oldest sibling waiting to start goes.
-        let live = live_children(state, &parent, &t.id) + released.len();
-        if live >= MAX_RUNNING_CHILDREN {
-            continue;
+        release_next(
+            state,
+            &parent,
+            &t.id,
+            limit,
+            now_ms,
+            &mut released,
+            &mut events,
+            &mut effects,
+        );
+    }
+    d.events.extend(events);
+    d.effects.extend(effects);
+}
+
+/// Starts the oldest child of `parent` waiting to start, when the chat runs fewer than `limit`
+/// children without `freed`.
+#[allow(clippy::too_many_arguments)]
+fn release_next(
+    state: &OrchestratorState,
+    parent: &str,
+    freed: &str,
+    limit: usize,
+    now_ms: i64,
+    released: &mut Vec<String>,
+    events: &mut Vec<DomainEvent>,
+    effects: &mut Vec<OutboxEffect>,
+) {
+    {
+        let live = live_children(state, parent, freed) + released.len();
+        if live >= limit {
+            return;
         }
         let next = state
             .subagent_cards
             .iter()
             .filter(|(child, c)| {
                 c.thread_id == parent
-                    && !released.contains(child)
+                    && !released.contains(*child)
+                    && child.as_str() != freed
                     && matches!(&c.kind, TurnItemKind::Subagent { status, .. }
                         if status == status::WAITING_TO_START)
                     && state.threads.get(*child).is_some_and(|ct| {
@@ -402,8 +453,6 @@ pub(crate) fn sync_cards(state: &OrchestratorState, d: &mut Decision, now_ms: i6
             });
         }
     }
-    d.events.extend(events);
-    d.effects.extend(effects);
 }
 
 /// `AddSubagentReport`: the report row in the parent, titled with the child's title.
@@ -465,6 +514,85 @@ pub(crate) fn set_mode(
     thread.mode = mode;
     thread.updated_at_ms = now_ms;
     d.events.push(DomainEvent::ThreadUpserted(thread));
+    Ok(d)
+}
+
+/// `MarkAccountSlotWait`: a sub-agent's card says its turn waits for a free running-turn slot
+/// of its account, then that it runs. Other threads have no card: nothing changes.
+pub(crate) fn mark_slot_wait(
+    state: &OrchestratorState,
+    thread_id: String,
+    waiting: bool,
+    now_ms: i64,
+) -> Result<Decision, OrchestratorError> {
+    let mut d = Decision::new(Some(thread_id.clone()));
+    let Some(t) = state.threads.get(&thread_id).filter(|t| is_subagent(t)) else {
+        return Ok(d);
+    };
+    let Some(card) = state.subagent_cards.get(&thread_id) else {
+        return Ok(d);
+    };
+    let (from, to) = if waiting {
+        (status::RUNNING, status::WAITING_FOR_SLOT)
+    } else {
+        (status::WAITING_FOR_SLOT, status::RUNNING)
+    };
+    if card_status(state, &thread_id) != Some(from) {
+        return Ok(d);
+    }
+    if let Some(c) = updated_card(card, to, None, &t.title, None, now_ms) {
+        d.affected_thread_id = Some(c.thread_id.clone());
+        d.events.push(DomainEvent::TurnItemUpserted(c));
+    }
+    Ok(d)
+}
+
+/// `PromoteSubagent` ("Open as thread"): the sub-agent becomes a chat of its own. Its card in
+/// the parent says so and still opens it; its running slot goes to the oldest sibling waiting
+/// to start, and a task it still waited to start begins now.
+pub(crate) fn promote(
+    state: &OrchestratorState,
+    thread_id: String,
+    limit: usize,
+    now_ms: i64,
+) -> Result<Decision, OrchestratorError> {
+    let mut thread = state
+        .threads
+        .get(&thread_id)
+        .cloned()
+        .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+    if !is_subagent(&thread) {
+        return Err(OrchestratorError::NotASubagent);
+    }
+    let parent = thread.parent_thread_id.take().unwrap_or_default();
+    thread.link_origin = None;
+    thread.updated_at_ms = now_ms;
+    let held = matches!(thread.run_state, RunState::Idle) && thread.queued_turns > 0;
+    let mut d = Decision::new(Some(thread_id.clone()));
+    d.events.push(DomainEvent::ThreadUpserted(thread.clone()));
+    if let Some(card) = state.subagent_cards.get(&thread_id)
+        && let Some(c) = updated_card(card, status::PROMOTED, None, &thread.title, None, now_ms)
+    {
+        d.events.push(DomainEvent::TurnItemUpserted(c));
+    }
+    if held {
+        d.effects.push(OutboxEffect::DrainTurnQueue {
+            thread_id: thread_id.clone(),
+        });
+    }
+    let (mut released, mut events, mut effects) = (Vec::new(), Vec::new(), Vec::new());
+    release_next(
+        state,
+        &parent,
+        &thread_id,
+        limit,
+        now_ms,
+        &mut released,
+        &mut events,
+        &mut effects,
+    );
+    d.events.extend(events);
+    d.effects.extend(effects);
     Ok(d)
 }
 

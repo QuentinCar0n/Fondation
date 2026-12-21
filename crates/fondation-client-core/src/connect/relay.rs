@@ -76,10 +76,18 @@ pub(crate) const MAX_INBOUND_TOTAL: usize = 32 << 20;
 static INBOUND_PER_STREAM: AtomicUsize = AtomicUsize::new(MAX_INBOUND_PENDING);
 static INBOUND_TOTAL: AtomicUsize = AtomicUsize::new(MAX_INBOUND_TOTAL);
 
-/// Test support: lowers (or restores) the two inbound caps for the whole process.
+/// Test support: lowers (or restores) the two inbound caps for the whole process. A value above
+/// the production cap is clamped to it, so passing `usize::MAX` restores.
+#[cfg(any(test, feature = "test-hooks"))]
 pub(crate) fn set_inbound_limits(per_stream: usize, total: usize) {
-    INBOUND_PER_STREAM.store(per_stream, SeqCst);
-    INBOUND_TOTAL.store(total, SeqCst);
+    INBOUND_PER_STREAM.store(per_stream.min(MAX_INBOUND_PENDING), SeqCst);
+    INBOUND_TOTAL.store(total.min(MAX_INBOUND_TOTAL), SeqCst);
+}
+
+/// The caps now in force (per stream, total).
+#[cfg(test)]
+pub(crate) fn inbound_limits() -> (usize, usize) {
+    (INBOUND_PER_STREAM.load(SeqCst), INBOUND_TOTAL.load(SeqCst))
 }
 
 /// Which stream to close after `incoming` bytes were queued for `stream`. `pendings` lists every
@@ -625,7 +633,7 @@ impl Actor {
             return Err(DialFail {
                 err: ClientError::Server {
                     code: 403,
-                    message: format!("this device must be approved on the machine (code {code})"),
+                    detail: format!("this device must be approved on the machine (code {code})"),
                 },
                 host_offline: false,
             });
@@ -923,6 +931,15 @@ impl Actor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inbound_limits_only_go_down() {
+        // Only this test touches the process-wide caps in the lib's unit tests.
+        set_inbound_limits(1 << 20, 2 << 20);
+        assert_eq!(inbound_limits(), (1 << 20, 2 << 20));
+        set_inbound_limits(usize::MAX, usize::MAX);
+        assert_eq!(inbound_limits(), (MAX_INBOUND_PENDING, MAX_INBOUND_TOTAL));
+    }
 
     #[test]
     fn secret_header_is_required_checked_and_stripped() {

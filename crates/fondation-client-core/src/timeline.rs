@@ -539,7 +539,7 @@ impl FondationClient {
         if !valid_thread_id(thread_id) {
             return Err(ClientError::Server {
                 code: 400,
-                message: "invalid thread id".into(),
+                detail: "invalid thread id".into(),
             });
         }
         let transport = lock(&self.transport)

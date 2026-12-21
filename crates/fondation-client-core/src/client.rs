@@ -308,13 +308,17 @@ impl FondationClient {
     }
 
     /// Test support: lowers the tunnel's inbound caps (per stream, total) for the whole process.
+    /// Never raises them past the production caps. Only built with the `test-hooks` feature.
+    #[cfg(feature = "test-hooks")]
     #[doc(hidden)]
     pub fn set_inbound_limits(per_stream: u64, total: u64) {
         crate::connect::relay::set_inbound_limits(per_stream as usize, total as usize);
     }
 
     /// Port and secret of the Connect tunnel's loopback bridge, if attached through one. Test
-    /// support: the bridge is for this client's own transport.
+    /// support: the bridge is for this client's own transport. Only built with the `test-hooks`
+    /// feature.
+    #[cfg(feature = "test-hooks")]
     #[doc(hidden)]
     pub fn bridge_endpoint(&self) -> Option<(u16, String)> {
         lock(&self.transport).as_ref().and_then(|t| t.bridge())

@@ -30,8 +30,8 @@ pub enum ClientError {
     /// the reason a Connect tunnel ends as `Revoked` when its token refresh finds the change.
     #[error("the account root changed")]
     RootChanged,
-    #[error("server error {code}: {message}")]
-    Server { code: u16, message: String },
+    #[error("server error {code}: {detail}")]
+    Server { code: u16, detail: String },
 }
 
 /// Maps an HTTP error response to a `ClientError`.
@@ -58,7 +58,7 @@ pub(crate) fn error_from_response(status: u16, body: &Value) -> ClientError {
         .to_string();
     ClientError::Server {
         code: status,
-        message,
+        detail: message,
     }
 }
 
@@ -92,13 +92,13 @@ mod tests {
     #[test]
     fn server_500() {
         assert!(
-            matches!(error_from_response(500, &json!({"error":{"message":"boom"}})), ClientError::Server { code: 500, ref message } if message == "boom")
+            matches!(error_from_response(500, &json!({"error":{"message":"boom"}})), ClientError::Server { code: 500, ref detail } if detail == "boom")
         );
     }
     #[test]
     fn server_string_error() {
         assert!(
-            matches!(error_from_response(403, &json!({"error":"nope"})), ClientError::Server { code: 403, ref message } if message == "nope")
+            matches!(error_from_response(403, &json!({"error":"nope"})), ClientError::Server { code: 403, ref detail } if detail == "nope")
         );
     }
 }

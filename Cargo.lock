@@ -1365,6 +1365,7 @@ dependencies = [
  "curve25519-dalek",
  "ed25519-dalek",
  "fondation-auth",
+ "fondation-client-core",
  "fondation-protocol",
  "fondation-providers",
  "fondation-remote",

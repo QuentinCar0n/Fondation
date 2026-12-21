@@ -12,6 +12,10 @@ crate-type = ["lib", "cdylib", "staticlib"]
 name = "uniffi-bindgen"
 path = "uniffi-bindgen.rs"
 
+[features]
+# Hidden hooks for this crate's own integration tests (never in a release build).
+test-hooks = []
+
 [dependencies]
 fondation-protocol = { path = "../fondation-protocol" }
 fondation-auth = { path = "../fondation-auth" }
@@ -40,6 +44,8 @@ tokio-util.workspace = true
 socket2 = { version = "0.6", features = ["all"] }
 
 [dev-dependencies]
+# Enables `test-hooks` for the tests only (dev-dependencies are not built for a release).
+fondation-client-core = { path = ".", features = ["test-hooks"] }
 fondation-remote = { path = "../fondation-remote", features = ["test-support"] }
 fondation-store = { path = "../fondation-store" }
 fondation-providers = { path = "../fondation-providers" }

@@ -3,11 +3,13 @@ use serde::{Deserialize, Serialize};
 mod accounts;
 mod device_approval;
 pub mod ext_ui;
+mod follow_up;
 mod lenient;
 mod settings_patch;
 mod wire;
 pub use accounts::*;
 pub use device_approval::DeviceApproval;
+pub use follow_up::FollowUpSetting;
 pub use lenient::lenient_scopes;
 #[cfg(test)]
 use wire::FLAG_ZSTD;
@@ -428,6 +430,10 @@ pub struct ServerSettings {
     /// What happens when an account reaches its usage limit.
     #[serde(default)]
     pub account_limit_action: AccountLimitAction,
+    /// `follow_up_mode`: Queue or Steer for a message sent during a turn. None: never set, which
+    /// means `auto`; an app then imports its old local choice once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_up_mode: Option<FollowUpSetting>,
 }
 
 fn default_true() -> bool {
@@ -463,6 +469,7 @@ impl Default for ServerSettings {
             default_runtime_mode: RuntimeMode::Auto,
             enable_preview_tunnel: true,
             account_limit_action: AccountLimitAction::Offer,
+            follow_up_mode: None,
         }
     }
 }

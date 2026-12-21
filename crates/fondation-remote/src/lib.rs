@@ -31,6 +31,8 @@ mod dispatch_hooks;
 pub(crate) mod ext_host_glue;
 pub mod extension_status;
 pub(crate) mod faults;
+pub(crate) mod follow_up;
+pub(crate) mod follow_up_api;
 pub(crate) mod force_stop;
 pub(crate) mod forge_cache;
 pub(crate) mod git_actions;
@@ -1568,6 +1570,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(merge_conflicts::merge_conflicts_router())
         .merge(workspace_folder::workspace_folder_router().with_state(Arc::clone(rt.core())))
         .merge(turn_queue::turn_queue_router())
+        .merge(follow_up_api::follow_up_router())
         .merge(notice_presence::notice_presence_router())
         .merge(accounts::accounts_router(Arc::clone(&rt)))
         .with_state(rt)

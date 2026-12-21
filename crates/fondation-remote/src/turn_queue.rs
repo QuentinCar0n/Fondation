@@ -169,7 +169,7 @@ fn run_state(rt: &FondationRuntime, thread_id: &str) -> Result<RunState, ApiErro
 }
 
 /// The thread's provider can take a message mid-turn.
-fn thread_can_steer(rt: &FondationRuntime, thread_id: &str) -> bool {
+pub(crate) fn thread_can_steer(rt: &FondationRuntime, thread_id: &str) -> bool {
     rt.thread_provider(thread_id)
         .and_then(|pid| rt.providers.get(&pid))
         .is_some_and(|a| a.capabilities().can_steer_mid_turn)

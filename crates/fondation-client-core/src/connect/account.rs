@@ -446,7 +446,10 @@ impl AccountAuth {
                 // Sticky: every later call fails the same way until the user signs out.
                 let mut m = self.cert_json();
                 m.insert("root_changed".into(), json!(true));
-                self.save_cert_json(m)?;
+                // A store that drops the write must not hide the error to act on.
+                if let Err(save) = self.save_cert_json(m) {
+                    tracing::warn!(error = %save, "could not persist the root change");
+                }
             }
             return Err(e);
         }
@@ -698,7 +701,9 @@ impl FondationClient {
             .await
     }
 
-    /// Signs this device in with the code e-mailed to `email`. The first device of an account
+    /// Signs this device in with the code e-mailed to `email`. A root change noticed earlier
+    /// (`root_changed` in the stored certificate) persists until `account_sign_out`: signing in
+    /// to the same account again does not clear it. The first device of an account
     /// becomes its root; any later one stays pending until an approved device approves it.
     /// `device_name` is how the account lists this device (default: a label for the OS).
     pub async fn account_sign_in_with_code(

@@ -33,19 +33,25 @@ private class NullLogger : Logger {
 }
 
 class SmokeTest {
-    private fun newClient(observer: ClientObserver): FondationClient {
-        val dir = Files.createTempDirectory("fondation-core-smoke").toString()
-        return FondationClient(dir, MemStore(), observer, NullLogger())
-    }
+    private fun newClient(observer: ClientObserver, dir: String): FondationClient =
+        FondationClient(dir, MemStore(), observer, NullLogger())
 
     @Test
-    fun attachToNothingFailsWithNetworkAndReportsTheState() = runBlocking {
+    fun attachToNothingFailsWithNetworkAndReportsTheState() = runBlocking<Unit> {
         val observer = Recorder()
-        val client = newClient(observer)
+        val dir = Files.createTempDirectory("fondation-core-smoke")
+        try {
+            newClient(observer, dir.toString()).use { client -> check(client, observer) }
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
 
-        assertFailsWith<ClientException.Network> {
+    private suspend fun check(client: FondationClient, observer: Recorder) {
+        val failure = assertFailsWith<ClientException.Network> {
             client.attach("http://127.0.0.1:1", null)
         }
+        assertTrue(failure.detail.isNotEmpty(), "empty Network detail")
 
         // A failed attach leaves the client Offline; it was Offline already, so no event is due.
         assertEquals(ConnectionState.OFFLINE, client.connectionState())

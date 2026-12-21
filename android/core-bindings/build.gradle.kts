@@ -24,11 +24,32 @@ kotlin {
     jvmToolchain(21)
 }
 
+val genCommand = "scripts/client-core/gen-bindings.sh kotlin android/core-bindings/src/main/kotlin"
+
+tasks.compileKotlin {
+    doFirst {
+        if (!projectDir.resolve("src/main/kotlin/uniffi").isDirectory) {
+            throw GradleException("Generated bindings are missing. From the repo root run: $genCommand")
+        }
+    }
+}
+
 tasks.test {
     useJUnitPlatform()
-    val libDir = (findProperty("coreLibDir") as String?)
-        ?: rootProject.projectDir.resolve("../../target/debug").canonicalPath
+    // CARGO_TARGET_DIR if set, else <repo>/target; the script builds the debug profile.
+    val targetDir = System.getenv("CARGO_TARGET_DIR")
+        ?: rootProject.projectDir.resolve("../../target").canonicalPath
+    val libDir = (findProperty("coreLibDir") as String?) ?: "$targetDir/debug"
     systemProperty("jna.library.path", libDir)
+    doFirst {
+        val lib = File(libDir)
+        val found = lib.isDirectory && lib.listFiles().orEmpty().any {
+            it.name in setOf("libfondation_client_core.so", "libfondation_client_core.dylib", "fondation_client_core.dll")
+        }
+        if (!found) {
+            throw GradleException("No fondation_client_core library in $libDir. From the repo root run: $genCommand")
+        }
+    }
     testLogging {
         events("passed", "failed", "skipped")
         showStandardStreams = true

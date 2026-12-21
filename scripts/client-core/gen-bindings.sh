@@ -14,6 +14,11 @@ lang=$1
 out=$2
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 profile=${PROFILE:-debug}
+case "$profile" in debug | release) ;; *)
+  echo "PROFILE must be debug or release, got: $profile" >&2
+  exit 2
+  ;;
+esac
 
 case "$lang" in kotlin | csharp) ;; *)
   echo "unknown language: $lang (kotlin or csharp)" >&2
@@ -21,10 +26,14 @@ case "$lang" in kotlin | csharp) ;; *)
   ;;
 esac
 
+# Absolute before the cd below: a relative out-dir is relative to the caller's directory.
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+
 cd "$repo"
 flags=()
 [ "$profile" = release ] && flags+=(--release)
-cargo build -p fondation-client-core "${flags[@]}"
+cargo build -p fondation-client-core ${flags[@]+"${flags[@]}"}
 
 case "$(uname -s)" in
   Darwin) libname=libfondation_client_core.dylib ;;
@@ -34,10 +43,11 @@ esac
 lib="$(cargo metadata --format-version 1 --no-deps | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')/$profile/$libname"
 [ -f "$lib" ] || { echo "library not found: $lib" >&2; exit 1; }
 
-mkdir -p "$out"
 case "$lang" in
   kotlin)
-    cargo run -q -p fondation-client-core "${flags[@]}" --bin uniffi-bindgen -- \
+    # No stale files of an earlier generation.
+    rm -rf "$out/uniffi"
+    cargo run -q -p fondation-client-core ${flags[@]+"${flags[@]}"} --bin uniffi-bindgen -- \
       generate --library "$lib" --language kotlin --out-dir "$out"
     ;;
   csharp)
@@ -49,4 +59,4 @@ case "$lang" in
     ;;
 esac
 echo "library: $lib"
-find "$out" -type f -newer "$lib" -print 2>/dev/null || find "$out" -type f -print
+find "$out" -type f -print

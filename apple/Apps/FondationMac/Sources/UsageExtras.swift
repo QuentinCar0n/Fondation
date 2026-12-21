@@ -141,7 +141,7 @@ struct UsageStat: View {
             Text(label).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
             Text(value).font(.system(size: 16, weight: .medium).monospacedDigit()).foregroundStyle(AU.fg(scheme))
                 .contentTransition(.numericText())
-                .animation(.spring(duration: 0.25), value: value)
+                .animation(FMotion.pick(FMotion.reduced, .spring(duration: 0.25)), value: value)
         }
         .accessibilityElement(children: .combine)
     }

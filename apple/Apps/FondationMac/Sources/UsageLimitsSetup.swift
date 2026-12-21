@@ -157,6 +157,11 @@ struct UsageLimitsList: View {
     @State private var pools: [MacLimitPool]?
     @State private var canManage = true
     @State private var failed: String?
+    /// The limits on screen come from the last report kept (memory or disk) and the daemon did not
+    /// answer the refresh: they are shown as such, never as fresh figures.
+    @State private var stale = false
+    /// "Retry" of the stale notice reads the limits again.
+    @State private var retries = 0
 
     /// Starts from the last report of this daemon, so a reopened sheet shows it with no spinner.
     init(store: FondationStoreViewModel, revision: Int) {
@@ -171,8 +176,14 @@ struct UsageLimitsList: View {
         Group {
             if let pools, !pools.isEmpty {
                 VStack(alignment: .leading, spacing: 28) {
+                    if stale {
+                        ActivityStaleBanner(message: "Showing the last limits read. Couldn't refresh them.") { retries += 1 }
+                            .padding(.bottom, -20)
+                            .transition(.opacity)
+                    }
                     ForEach(Self.groups(pools), id: \.driver) { group($0) }
                 }
+                .animation(FMotion.pick(FMotion.reduced, .easeOut(duration: 0.18)), value: stale)
             } else if pools != nil || failed != nil {
                 VStack(spacing: 4) {
                     // Démon injoignable : aucun environnement à lire.
@@ -186,7 +197,9 @@ struct UsageLimitsList: View {
                 MacLimitsSkeleton().frame(maxWidth: .infinity, alignment: .top).frame(minHeight: 544, alignment: .top)
             }
         }
-        .task(id: "\(store.baseURL.absoluteString)#\(revision)") { await load(fresh: revision > 0) }
+        .task(id: "\(store.baseURL.absoluteString)#\(revision)#\(retries)") { await load(fresh: revision > 0 || retries > 0) }
+        .accessibilityElement(children: .contain)
+        .e2eMarker("fd.usage.limits", value: pools == nil ? (failed == nil ? "loading" : "failed") : stale ? "stale" : pools!.isEmpty ? "empty" : "fresh")
     }
 
     /// "<label>: <n>% left, <t>% of the window left, <resets in>".
@@ -206,8 +219,11 @@ struct UsageLimitsList: View {
             pools = report.pools
             canManage = report.canManageProviders ?? true
             failed = nil
+            stale = false
         }
+        guard !Task.isCancelled else { return }
         if !ok && pools == nil { failed = "Could not load limits." }
+        if !ok && pools != nil { stale = true }
     }
 
     // MARK: Groupes par agent, une carte par fenêtre, une barre par compte
@@ -345,7 +361,7 @@ struct LimitWindowCard: View {
                         Text("\(Int(left.rounded()))%").font(.system(size: 30, weight: .medium).monospacedDigit())
                             .foregroundStyle(FStyle.fg(scheme))
                             .contentTransition(.numericText(value: left))
-                            .animation(.spring(duration: 0.25), value: left)
+                            .animation(FMotion.pick(FMotion.reduced, .spring(duration: 0.25)), value: left)
                         Text("left").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
                         if let avgPace {
                             // Au-dessus du rythme régulier : la consommation monte.

@@ -2094,6 +2094,8 @@ struct UsagePage: View {
             Rectangle().fill(AU.hairline(scheme)).frame(height: 1)
             bodyContent.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .accessibilityElement(children: .contain)
+        .e2eMarker("fd.usage.view", value: shownTab)
         .padding(1)
         .background(shape.fill(FStyle.canvas(scheme)))
         .clipShape(shape)
@@ -2131,11 +2133,14 @@ struct UsagePage: View {
                 if shownTab == "limits" { limitsRevision += 1 } else { reload() }
             }
                 .help(shownTab == "limits" ? "Refresh limits" : "Refresh usage")
+                .accessibilityIdentifier("fd.usage.refresh")
                 .opacity(loading ? 0.6 : 1)
                 .padding(.leading, 8)
-            AUGhostIconButton(glyph: .x, size: 16) {
+            AUGhostIconButton(glyph: .x, size: 16, axLabel: "Close usage") {
                 NotificationCenter.default.post(name: .fondationCommand, object: "back")
             }
+            .help("Close usage")
+            .accessibilityIdentifier("fd.usage.close")
             .padding(.leading, 4)
         }
         .padding(.leading, 20)
@@ -2438,7 +2443,7 @@ struct UsagePage: View {
                     Text(metric == "cost" ? Self.usd(cost) : Self.compact(tokens))
                         .font(.system(size: 36, weight: .semibold).monospacedDigit()).foregroundStyle(AU.fg(scheme))
                         .contentTransition(.numericText(value: metric == "cost" ? cost : Double(tokens)))
-                        .animation(.spring(duration: 0.25), value: metric == "cost" ? cost : Double(tokens))
+                        .animation(FMotion.pick(FMotion.reduced, .spring(duration: 0.25)), value: metric == "cost" ? cost : Double(tokens))
                         .frame(height: 40)
                     Text(metric == "cost" ? "\(sessionText) · API estimate" : sessionText)
                         .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
@@ -2462,7 +2467,7 @@ struct UsagePage: View {
                                 Text(metric == "cost" ? Self.usd(sc) : Self.compact(st))
                                     .font(.system(size: 14).monospacedDigit()).foregroundStyle(AU.fg(scheme))
                                     .contentTransition(.numericText())
-                                    .animation(.spring(duration: 0.25), value: metric == "cost" ? sc : Double(st))
+                                    .animation(FMotion.pick(FMotion.reduced, .spring(duration: 0.25)), value: metric == "cost" ? sc : Double(st))
                             }
                             Text(metric == "cost" ? "\(String(format: "%.1f", share * 100))% of cost · \(Self.compact(st)) tokens"
                                                   : "\(String(format: "%.1f", share * 100))% of tokens · \(Self.usd(sc))")
@@ -2636,7 +2641,7 @@ struct UsagePage: View {
                 }
             }
             // Lignes qui apparaissent, disparaissent ou changent d'ordre (période, mesure, filtre).
-            .animation(.spring(duration: 0.25), value: "\(breakdown)|\(metric)|\(days)|\(provider)|\(models(r).map(\.id).joined())")
+            .animation(FMotion.pick(FMotion.reduced, .spring(duration: 0.25)), value: "\(breakdown)|\(metric)|\(days)|\(provider)|\(models(r).map(\.id).joined())")
         }
     }
 

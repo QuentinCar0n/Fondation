@@ -20,6 +20,9 @@ pub enum OrchestratorError {
     EmptyTurn,
     #[error("plan item not found: {0}")]
     PlanItemNotFound(String),
+    /// `ApprovePlan` on a plan already approved or sent back for revision.
+    #[error("This plan was already answered.")]
+    PlanAlreadyDecided(String),
     #[error("invalid ordinal {0}: the timeline can only be truncated from ordinal 2")]
     InvalidOrdinal(u64),
     #[error("unknown thread list section {0}")]

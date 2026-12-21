@@ -1708,7 +1708,22 @@ fn decide_inner(
                 .plan_items
                 .get(&item_id)
                 .cloned()
-                .ok_or(OrchestratorError::PlanItemNotFound(item_id))?;
+                .ok_or_else(|| OrchestratorError::PlanItemNotFound(item_id.clone()))?;
+            // A plan of another thread, or one already approved or sent back, takes no second
+            // decision: a double click on Approve used to add a second notice, and Approve after
+            // Revise flipped a plan the agent had already been told to rework.
+            if plan_item.thread_id != thread_id {
+                return Err(OrchestratorError::PlanItemNotFound(item_id));
+            }
+            if matches!(
+                plan_item.kind,
+                TurnItemKind::ProposedPlan {
+                    approved: Some(_),
+                    ..
+                }
+            ) {
+                return Err(OrchestratorError::PlanAlreadyDecided(item_id));
+            }
 
             if let TurnItemKind::ProposedPlan {
                 approved: ref mut app,
@@ -4831,6 +4846,63 @@ mod tests {
             Err(OrchestratorError::PendingRequestNotFound("f1".into()))
         );
         assert_eq!(s.threads["t1"].pending_approvals, 0);
+    }
+
+    /// QU2: a plan takes one decision. A second Approve (double click), Approve after Revise, or
+    /// a decision sent on another thread is refused and adds no second notice.
+    #[test]
+    fn a_plan_takes_one_decision_only() {
+        let mut s = base_state();
+        let plan = TurnItem {
+            id: "itm_plan".into(),
+            thread_id: "t1".into(),
+            run_id: "r1".into(),
+            ordinal: 5,
+            created_at_ms: 0,
+            updated_at_ms: 0,
+            kind: TurnItemKind::ProposedPlan {
+                title: "Plan".into(),
+                markdown: "1. Do it".into(),
+                approved: None,
+            },
+        };
+        s.plan_items.insert(plan.id.clone(), plan);
+        let mut t2 = s.threads["t1"].clone();
+        t2.id = "t2".into();
+        s.threads.insert("t2".into(), t2);
+        let decide_plan = |thread: &str, approved: bool| OrchestrationCommand::ApprovePlan {
+            thread_id: thread.into(),
+            item_id: "itm_plan".into(),
+            approved,
+            feedback: Some("Adjust the plan".into()),
+        };
+        assert_eq!(
+            decide(&s, decide_plan("t2", true), 1000).err(),
+            Some(OrchestratorError::PlanItemNotFound("itm_plan".into()))
+        );
+        let d = run(&mut s, decide_plan("t1", false), 1010);
+        let notices = d
+            .events
+            .iter()
+            .filter(|e| {
+                matches!(e, DomainEvent::TurnItemUpserted(i)
+                    if matches!(i.kind, TurnItemKind::SystemNotice { .. }))
+            })
+            .count();
+        assert_eq!(notices, 1);
+        assert!(matches!(
+            s.plan_items["itm_plan"].kind,
+            TurnItemKind::ProposedPlan {
+                approved: Some(false),
+                ..
+            }
+        ));
+        for approved in [false, true] {
+            assert_eq!(
+                decide(&s, decide_plan("t1", approved), 1020).err(),
+                Some(OrchestratorError::PlanAlreadyDecided("itm_plan".into()))
+            );
+        }
     }
 
     /// B10: with two approvals open, answering one keeps the run waiting on the other.

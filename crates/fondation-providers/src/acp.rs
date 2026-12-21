@@ -47,6 +47,9 @@ pub struct AcpStdioAdapter {
 pub(crate) struct ProbeState {
     failure: Option<&'static str>,
     listed_at: Option<u64>,
+    /// The agent takes HTTP MCP servers, as its last `initialize` said: needed for the
+    /// Fondation tools, so for a coordinator chat (#12). `None`: not asked yet.
+    mcp_http: Option<bool>,
 }
 
 pub(crate) fn unix_now() -> u64 {
@@ -275,7 +278,7 @@ impl AcpStdioAdapter {
     ) {
         let dir = std::env::temp_dir().join("fondation-acp-probe");
         let _ = std::fs::create_dir_all(&dir);
-        let outcome = acp_models::probe_outcome(&command, &args, &dir).await;
+        let (outcome, mcp_http) = acp_models::probe_with_mcp(&command, &args, &dir).await;
         let (found, failure) = match outcome {
             acp_models::ProbeOutcome::Session(c) => (c, None),
             acp_models::ProbeOutcome::SignIn => (None, Some("signin")),
@@ -284,6 +287,9 @@ impl AcpStdioAdapter {
         {
             let mut st = probe_state.lock();
             st.failure = failure;
+            if mcp_http.is_some() {
+                st.mcp_http = mcp_http;
+            }
             if failure.is_none() {
                 st.listed_at = Some(unix_now());
             }
@@ -416,6 +422,7 @@ impl ProviderAdapter for AcpStdioAdapter {
         ProviderCapabilities {
             can_resume_session: true,
             can_stream_reasoning: true,
+            can_inject_mcp: self.probe_state.lock().mcp_http == Some(true),
             supported_runtime_modes: vec![RuntimeMode::Supervised, RuntimeMode::FullAccess],
             ..Default::default()
         }
@@ -799,6 +806,7 @@ impl AcpStdioAdapter {
                 }
                 mcp_http = v.pointer("/result/agentCapabilities/mcpCapabilities/http")
                     == Some(&json!(true));
+                self.probe_state.lock().mcp_http = Some(mcp_http);
                 let can_load =
                     v.pointer("/result/agentCapabilities/loadSession") == Some(&json!(true));
                 let mcp = if mcp_http {

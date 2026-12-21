@@ -224,3 +224,74 @@ async fn the_route_takes_only_the_coordinators_own_token() {
         }
     }
 }
+
+#[tokio::test]
+async fn a_long_answer_is_summed_up_by_the_titles_model() {
+    use crate::thread_titles::{GenCommand, Runner};
+    let dir = tempfile::tempdir().unwrap();
+    let rt = seeded(dir.path());
+    rt.store
+        .upsert_provider_config(
+            &fondation_protocol::ProviderInstanceConfig {
+                instance_id: "replay-a".into(),
+                label: "Claude".into(),
+                driver_kind: "claude".into(),
+                binary_path: Some("/bin/fake-claude".into()),
+                args: vec![],
+                default_model: None,
+                enabled: true,
+                appearance: Default::default(),
+            },
+            1,
+        )
+        .unwrap();
+    let seen = Arc::new(parking_lot::Mutex::new(Vec::<GenCommand>::new()));
+    let fake = |answer: Result<&'static str, &'static str>| -> Runner {
+        let seen = Arc::clone(&seen);
+        Arc::new(move |cmd| {
+            seen.lock().push(cmd);
+            Box::pin(async move {
+                answer
+                    .map(|t| {
+                        json!({ "type": "result", "is_error": false, "result": t }).to_string()
+                    })
+                    .map_err(str::to_string)
+            })
+        })
+    };
+    let answer = "Long answer. ".repeat(80);
+    let got = crate::coordinator::summarize_with(
+        &rt,
+        &fake(Ok("Fixed the login tests; all 12 pass.")),
+        "chat_b",
+        "Fix the login tests",
+        &answer,
+    )
+    .await;
+    assert_eq!(got.as_deref(), Some("Fixed the login tests; all 12 pass."));
+    let cmd = seen.lock()[0].clone();
+    assert!(cmd.stdin.contains("Fix the login tests"));
+    let sys = cmd
+        .args
+        .iter()
+        .position(|a| a == "--system-prompt")
+        .unwrap();
+    assert!(cmd.args[sys + 1].contains("summarize"));
+    // The model fails: no summary, the report keeps the cut answer.
+    let got = crate::coordinator::summarize_with(
+        &rt,
+        &fake(Err("Not logged in")),
+        "chat_b",
+        "Fix the login tests",
+        &answer,
+    )
+    .await;
+    assert_eq!(got, None);
+    // A replay chat cannot be refused coordinator mode: only ACP agents without HTTP MCP are.
+    let st = rt.store.load_orchestrator_state().unwrap();
+    let cmd = OrchestrationCommand::SetThreadMode {
+        thread_id: "chat_b".into(),
+        mode: ThreadMode::Coordinator,
+    };
+    assert_eq!(crate::coordinator::mode_refusal(&rt, &st, &cmd), None);
+}

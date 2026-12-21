@@ -171,6 +171,12 @@ impl DispatchExecutor for RemoteDispatch {
         {
             return Err(reason.to_string());
         }
+        // #12: an agent that cannot reach the sub-agent tools cannot coordinate.
+        if let Some(rt) = self.rt.upgrade()
+            && let Some(reason) = crate::coordinator::mode_refusal(&rt, state, &envelope.command)
+        {
+            return Err(reason);
+        }
         Ok(Box::new(notes))
     }
 

@@ -283,6 +283,8 @@ impl FondationRuntime {
             fondation_bots::guard::install(hooks);
             dispatch_hooks::install(&rt, hooks);
         });
+        // #12: the sub-agent and running-turn limits of Settings.
+        coordinator::apply_limits(&rt.store.get_settings().unwrap_or_default());
         rt
     }
 
@@ -659,11 +661,12 @@ impl FondationRuntime {
                 let Some(cwd) = self.existing_thread_dir(&thread_id) else {
                     return self.fail_turn_thread_dir_missing(thread_id, run_id).await;
                 };
-                // #12: at most six running turns per account; the slot is held until the turn ends.
+                // #12: at most `max_turns_per_account` running turns per account (Settings); the
+                // slot is held until the turn ends.
                 let _account_slot = if provider_instance_id == bots_native::NATIVE_INSTANCE_ID {
                     None
                 } else {
-                    coordinator::account_slot(&provider_instance_id).await
+                    Some(coordinator::turn_slot(&self, &provider_instance_id, &thread_id).await)
                 };
                 let (tx, mut rx) = fondation_providers::event_channel();
                 // First-event watchdog: a turn whose agent never answers fails with a reason.
@@ -3132,6 +3135,7 @@ async fn api_put_settings(
     rt.store
         .save_settings(&s, now_ms())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    coordinator::apply_limits(&s);
     Ok(Json(s))
 }
 

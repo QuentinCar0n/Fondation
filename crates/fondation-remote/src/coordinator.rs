@@ -1,21 +1,34 @@
 //! Coordinator chats (#12, `docs/specs/2026-12-21-coordinator-chat.md`), the daemon side:
 //! - the report of a sub-agent's ended turn, added to its parent ([`write_report`]) and handed
 //!   to the coordinator's next turn ([`take_context`]), so it knows without polling;
-//! - the running turns of one provider account, at most [`MAX_TURNS_PER_ACCOUNT`] at once
-//!   ([`account_slot`]).
+//! - the summary of that report, written by the model chosen for thread titles when the answer
+//!   is long ([`summarize_with`]), or the answer cut at [`SUMMARY_MAX_CHARS`];
+//! - the running turns of one provider account, at most `max_turns_per_account` at once
+//!   ([`turn_slot`]), a sub-agent's card saying when its turn waits for a slot;
+//! - the two limits from Settings ([`apply_limits`]).
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
-use fondation_protocol::{CommandEnvelope, OrchestrationCommand, RunState, TurnItemKind};
+use fondation_protocol::{
+    CommandEnvelope, OrchestrationCommand, RunState, ServerSettings, TurnItemKind,
+};
 use fondation_store::FondationStore;
 use parking_lot::Mutex;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::Notify;
 
 use crate::FondationRuntime;
+use crate::thread_titles::{self, Runner};
 
-/// Turns one provider account runs at once, across every thread (owner decision 4).
+/// Turns one provider account runs at once by default, across every thread (owner decision 4).
 pub const MAX_TURNS_PER_ACCOUNT: usize = 6;
+
+/// How long the report waits for the summary model before it uses the cut answer.
+const SUMMARY_TIMEOUT: Duration = Duration::from_secs(45);
+
+const SUMMARY_SYSTEM: &str = "You summarize the work of a coding agent for the person who asked for it. Reply with the summary only.";
 
 /// Longest report summary (characters): the child's last answer is cut there.
 pub const SUMMARY_MAX_CHARS: usize = 400;
@@ -25,16 +38,64 @@ fn pending_key(parent: &str) -> String {
     format!("coordinator_reports:{parent}")
 }
 
-/// `WriteSubagentReport`: the child's last answer, cut to a short summary, becomes a report row
-/// in its parent. A coordinator parent also gets it in its next turn's prompt.
+/// `WriteSubagentReport`: the child's last answer, summed up, becomes a report row in its
+/// parent. A coordinator parent also gets it in its next turn's prompt. A long answer is summed
+/// up by the titles model in the background; the cut answer stands in when it cannot.
 pub(crate) fn write_report(rt: &Arc<FondationRuntime>, parent: &str, child: &str, outcome: &str) {
+    let rt = Arc::clone(rt);
+    let (parent, child, outcome) = (parent.to_string(), child.to_string(), outcome.to_string());
+    match tokio::runtime::Handle::try_current() {
+        Ok(h) => {
+            h.spawn(async move {
+                let runner = thread_titles::spawn_runner();
+                write_report_with(&rt, &runner, &parent, &child, &outcome).await;
+            });
+        }
+        Err(_) => {
+            let summary = plain_summary(&rt, &child, &outcome);
+            add_report(&rt, &parent, &child, &outcome, summary);
+        }
+    }
+}
+
+/// [`write_report`] with the model call given (tests pass a fake CLI).
+pub(crate) async fn write_report_with(
+    rt: &Arc<FondationRuntime>,
+    runner: &Runner,
+    parent: &str,
+    child: &str,
+    outcome: &str,
+) {
+    let mut summary = plain_summary(rt, child, outcome);
+    if outcome == fondation_protocol::subagent_status::COMPLETED
+        && let Some(answer) = last_answer(&rt.store, child)
+        && answer.chars().count() > SUMMARY_MAX_CHARS
+    {
+        let task = first_task(&rt.store, child).unwrap_or_default();
+        match tokio::time::timeout(
+            SUMMARY_TIMEOUT,
+            summarize_with(rt, runner, child, &task, &answer),
+        )
+        .await
+        {
+            Ok(Some(s)) => summary = s,
+            Ok(None) => {}
+            Err(_) => {
+                tracing::info!(child_thread_id = %child, "subagent_summary_timed_out");
+            }
+        }
+    }
+    add_report(rt, parent, child, outcome, summary);
+}
+
+/// The summary without a model: the failure, "Stopped.", or the last answer cut short.
+fn plain_summary(rt: &FondationRuntime, child: &str, outcome: &str) -> String {
     let state = rt.store.load_orchestrator_state().ok();
-    let child_thread = state.as_ref().and_then(|s| s.threads.get(child).cloned());
-    let run_id = child_thread
+    match state
         .as_ref()
-        .and_then(|t| fondation_orchestrator::current_run_id(&t.run_state).map(String::from))
-        .unwrap_or_default();
-    let summary = match child_thread.as_ref().map(|t| &t.run_state) {
+        .and_then(|s| s.threads.get(child))
+        .map(|t| &t.run_state)
+    {
         Some(RunState::Failed { message, .. }) if !message.trim().is_empty() => {
             cut(&format!("Failed: {}", message.trim()))
         }
@@ -42,7 +103,73 @@ pub(crate) fn write_report(rt: &Arc<FondationRuntime>, parent: &str, child: &str
         _ => last_answer(&rt.store, child)
             .map(|t| cut(&t))
             .unwrap_or_else(|| "Finished without a written answer.".into()),
+    }
+}
+
+/// Asks the titles model (Settings, Text generation model) for a short summary of `answer`.
+/// `None`: generation is off, no instance can write it, or the model failed.
+pub(crate) async fn summarize_with(
+    rt: &FondationRuntime,
+    runner: &Runner,
+    child: &str,
+    task: &str,
+    answer: &str,
+) -> Option<String> {
+    let instance = rt
+        .store
+        .load_orchestrator_state()
+        .ok()?
+        .threads
+        .get(child)?
+        .provider_instance_id
+        .clone();
+    let setting = thread_titles::load_setting(rt);
+    let configs = rt.store.list_provider_configs().unwrap_or_default();
+    let target = thread_titles::resolve_target(&setting, &instance, &configs, |id| {
+        rt.providers.get(id).map(|a| a.driver_kind().to_string())
+    })?;
+    let (env, _) = crate::secret_providers::provider_env_of(rt, &target.instance_id).await;
+    let scratch = tempfile::tempdir().ok()?;
+    let mut cmd =
+        thread_titles::command_for(&target, summary_prompt(task, answer), env, scratch.path());
+    if let Some(i) = cmd.args.iter().position(|a| a == "--system-prompt") {
+        cmd.args[i + 1] = SUMMARY_SYSTEM.into();
+    }
+    let driver = cmd.driver;
+    let text = match runner(cmd)
+        .await
+        .and_then(|o| thread_titles::answer_text(driver, &o))
+    {
+        Ok(t) => t,
+        Err(e) => {
+            tracing::info!(child_thread_id = %child, error = %e, "subagent_summary_failed");
+            return None;
+        }
     };
+    let text = text.trim().trim_matches('"').trim();
+    (!text.is_empty()).then(|| cut(text))
+}
+
+/// The prompt of the summary: the task, then the agent's final answer (its head, when long).
+pub(crate) fn summary_prompt(task: &str, answer: &str) -> String {
+    let head = |t: &str, n: usize| t.chars().take(n).collect::<String>();
+    format!(
+        "Summarize what this agent did and found in at most three short sentences, under {SUMMARY_MAX_CHARS} characters. \
+         Say the outcome first. Plain text, no preamble, no markdown.\n\n\
+         Task:\n{}\n\nThe agent's final answer:\n{}",
+        head(task, 1_000),
+        head(answer, 12_000)
+    )
+}
+
+/// The report row, and for a coordinator its line for the next turn.
+fn add_report(rt: &FondationRuntime, parent: &str, child: &str, outcome: &str, summary: String) {
+    let state = rt.store.load_orchestrator_state().ok();
+    let child_thread = state.as_ref().and_then(|s| s.threads.get(child).cloned());
+    let run_id = child_thread
+        .as_ref()
+        .and_then(|t| fondation_orchestrator::current_run_id(&t.run_state).map(String::from))
+        .unwrap_or_default();
     let r = rt.dispatch(CommandEnvelope {
         idempotency_key: format!("report_{child}_{run_id}"),
         command: OrchestrationCommand::AddSubagentReport {
@@ -76,6 +203,15 @@ pub(crate) fn write_report(rt: &Arc<FondationRuntime>, parent: &str, child: &str
             .store
             .put_kv(&key, &serde_json::json!(list), crate::now_ms());
     }
+}
+
+/// The task the child was given: its first message.
+fn first_task(store: &FondationStore, child: &str) -> Option<String> {
+    let page = store.get_thread_page(child, None, 40).ok()?;
+    page.items.iter().find_map(|i| match &i.kind {
+        TurnItemKind::UserMessage { text, .. } => Some(text.clone()),
+        _ => None,
+    })
 }
 
 /// The text of the child's last final answer, if any.
@@ -132,21 +268,118 @@ pub(crate) fn take_context(
     })
 }
 
-static ACCOUNT_SLOTS: LazyLock<Mutex<HashMap<String, Arc<Semaphore>>>> =
-    LazyLock::new(Default::default);
+/// Why `SetThreadMode` to coordinator is refused for this chat, if it is: an ACP agent that
+/// takes no HTTP MCP server cannot reach the `fondation-agents` tools.
+pub(crate) fn mode_refusal(
+    rt: &FondationRuntime,
+    state: &fondation_orchestrator::OrchestratorState,
+    command: &OrchestrationCommand,
+) -> Option<String> {
+    let OrchestrationCommand::SetThreadMode {
+        thread_id,
+        mode: fondation_protocol::ThreadMode::Coordinator,
+    } = command
+    else {
+        return None;
+    };
+    let instance = &state.threads.get(thread_id)?.provider_instance_id;
+    let adapter = rt.providers.get(instance)?;
+    (adapter.driver_kind() == "acp" && !adapter.capabilities().can_inject_mcp).then(|| {
+        format!(
+            "{} cannot use Fondation's tools (it takes no HTTP MCP server), so it cannot run sub-agents.",
+            adapter.label()
+        )
+    })
+}
+
+static TURN_LIMIT: AtomicUsize = AtomicUsize::new(MAX_TURNS_PER_ACCOUNT);
+
+/// Running turns by provider instance, and the signal a freed slot (or a higher limit) sends.
+struct Slots {
+    running: Mutex<HashMap<String, usize>>,
+    freed: Notify,
+}
+
+static SLOTS: LazyLock<Slots> = LazyLock::new(|| Slots {
+    running: Mutex::new(HashMap::new()),
+    freed: Notify::new(),
+});
+
+/// The two limits of Settings (#12): children per coordinator chat, turns per account. Read at
+/// start and after each save; turns that wait try again at once.
+pub(crate) fn apply_limits(s: &ServerSettings) {
+    fondation_orchestrator::set_max_running_children(s.coordinator_max_children as usize);
+    TURN_LIMIT.store((s.max_turns_per_account as usize).max(1), Ordering::Relaxed);
+    SLOTS.freed.notify_waiters();
+}
+
+/// One running-turn slot of a provider account, given back when dropped.
+pub(crate) struct AccountSlot {
+    provider: String,
+}
+
+impl Drop for AccountSlot {
+    fn drop(&mut self) {
+        if let Some(n) = SLOTS.running.lock().get_mut(&self.provider) {
+            *n = n.saturating_sub(1);
+        }
+        SLOTS.freed.notify_waiters();
+    }
+}
+
+fn try_slot(provider: &str) -> Option<AccountSlot> {
+    let mut running = SLOTS.running.lock();
+    let n = running.entry(provider.to_string()).or_default();
+    if *n >= TURN_LIMIT.load(Ordering::Relaxed) {
+        return None;
+    }
+    *n += 1;
+    Some(AccountSlot {
+        provider: provider.to_string(),
+    })
+}
 
 /// One of the account's running-turn slots, held for the whole turn. A turn past the limit
 /// waits here for a slot (owner decision 4).
-pub(crate) async fn account_slot(provider_instance_id: &str) -> Option<OwnedSemaphorePermit> {
-    let sem = ACCOUNT_SLOTS
-        .lock()
-        .entry(provider_instance_id.to_string())
-        .or_insert_with(|| Arc::new(Semaphore::new(MAX_TURNS_PER_ACCOUNT)))
-        .clone();
-    if sem.available_permits() == 0 {
-        tracing::info!(provider = %provider_instance_id, "provider_turn_waits_for_account_slot");
+pub(crate) async fn account_slot(provider_instance_id: &str) -> AccountSlot {
+    loop {
+        let freed = SLOTS.freed.notified();
+        tokio::pin!(freed);
+        freed.as_mut().enable();
+        if let Some(slot) = try_slot(provider_instance_id) {
+            return slot;
+        }
+        freed.await;
     }
-    sem.acquire_owned().await.ok()
+}
+
+/// [`account_slot`] for a thread's turn: while it waits, a sub-agent's card says "Waiting for a
+/// slot".
+pub(crate) async fn turn_slot(
+    rt: &FondationRuntime,
+    provider_instance_id: &str,
+    thread_id: &str,
+) -> AccountSlot {
+    if let Some(slot) = try_slot(provider_instance_id) {
+        return slot;
+    }
+    tracing::info!(provider = %provider_instance_id, thread_id = %thread_id, "provider_turn_waits_for_account_slot");
+    let mark = |waiting: bool| {
+        let _ = rt.dispatch(CommandEnvelope {
+            idempotency_key: format!(
+                "slot_wait_{thread_id}_{waiting}_{}",
+                uuid::Uuid::now_v7().simple()
+            ),
+            command: OrchestrationCommand::MarkAccountSlotWait {
+                thread_id: thread_id.to_string(),
+                waiting,
+            },
+        });
+    };
+    mark(true);
+    let slot = account_slot(provider_instance_id).await;
+    mark(false);
+    slot
 }
 
 #[cfg(test)]
@@ -188,10 +421,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_account_runs_at_most_six_turns() {
+    async fn an_account_runs_at_most_its_limit_of_turns() {
         let mut held = Vec::new();
         for _ in 0..MAX_TURNS_PER_ACCOUNT {
-            held.push(account_slot("test-acct-six").await.unwrap());
+            held.push(account_slot("test-acct-six").await);
         }
         let seventh = tokio::time::timeout(
             std::time::Duration::from_millis(50),
@@ -199,9 +432,22 @@ mod tests {
         )
         .await;
         assert!(seventh.is_err(), "the seventh turn waits");
+        // A freed slot lets a waiting turn go.
+        let waiting = tokio::spawn(account_slot("test-acct-six"));
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        assert!(!waiting.is_finished());
         held.pop();
-        assert!(account_slot("test-acct-six").await.is_some());
+        let got = tokio::time::timeout(std::time::Duration::from_secs(2), waiting).await;
+        assert!(got.is_ok(), "the freed slot went to the waiting turn");
         // Another account is not held by the first.
-        assert!(account_slot("test-acct-other").await.is_some());
+        let _other = account_slot("test-acct-other").await;
+    }
+
+    #[test]
+    fn the_summary_prompt_holds_the_task_and_the_answer() {
+        let p = summary_prompt("Fix the login tests", "All 12 tests pass now.");
+        assert!(p.contains("Fix the login tests"));
+        assert!(p.contains("All 12 tests pass now."));
+        assert!(p.contains("under 400 characters"));
     }
 }

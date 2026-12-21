@@ -283,7 +283,14 @@ fn is_working(kind: &str) -> bool {
 }
 
 /// The notification a run state change calls for (`NoticeThreadWatcher.draft`).
+#[cfg(test)]
 pub fn classify(before: &str, t: &ThreadSummary) -> Option<PushKind> {
+    classify_for(before, t, false)
+}
+
+/// [`classify`], knowing whether `t` is a sub-agent of a coordinator chat (#12): those also
+/// say when they finish or fail, since the coordinator does not speak by itself.
+pub fn classify_for(before: &str, t: &ThreadSummary, coordinator_child: bool) -> Option<PushKind> {
     let after = run_kind(&t.run_state);
     if before == after {
         return None;
@@ -291,7 +298,7 @@ pub fn classify(before: &str, t: &ThreadSummary) -> Option<PushKind> {
     let awaiting = after == "awaiting_input";
     // Subagents speak up only when they wait for the user; side chats are threads of their own.
     let child = t.parent_thread_id.is_some() && !t.is_side_chat;
-    if child && !awaiting {
+    if child && !awaiting && !coordinator_child {
         return None;
     }
     if awaiting {
@@ -548,7 +555,13 @@ impl Watcher {
 
     /// The change a thread update calls for, or None. A thread seen for the first time is only
     /// recorded, except when it already waits for the user.
+    #[cfg(test)]
     pub fn update(&mut self, t: &ThreadSummary) -> Option<Change> {
+        self.update_for(t, false)
+    }
+
+    /// [`Self::update`] for a thread that may be a coordinator's sub-agent ([`classify_for`]).
+    pub fn update_for(&mut self, t: &ThreadSummary, coordinator_child: bool) -> Option<Change> {
         let after = run_kind(&t.run_state);
         let prev = self.seen.get(&t.id).cloned();
         let started = started_at_ms(&t.run_state).or(prev.as_ref().and_then(|p| p.started_at_ms));
@@ -563,7 +576,7 @@ impl Watcher {
         if before == after || t.archived_at_ms.is_some() {
             return None;
         }
-        let mut alert = classify(before, t);
+        let mut alert = classify_for(before, t, coordinator_child);
         if let Some(k) = alert {
             // The same occurrence never alerts twice (a replayed update, a reconnect).
             let id = format!("{}|{}:{}", k.key(&t.id), after, run_id(&t.run_state));
@@ -714,6 +727,22 @@ async fn deliver(rt: Arc<FondationRuntime>, t: ThreadSummary, change: Change) {
     }
 }
 
+/// `t` is a sub-agent of a chat in coordinator mode (#12). Its pushes name the sub-agent; the
+/// phone opens the coordinator chat from them.
+fn coordinator_child(rt: &FondationRuntime, t: &ThreadSummary) -> bool {
+    if t.link_origin.as_deref() != Some(fondation_orchestrator::DELEGATE_ORIGIN) {
+        return false;
+    }
+    let Some(parent) = t.parent_thread_id.as_deref() else {
+        return false;
+    };
+    rt.store
+        .load_orchestrator_state()
+        .ok()
+        .and_then(|s| s.threads.get(parent).map(|p| !p.mode.is_normal()))
+        .unwrap_or(false)
+}
+
 /// Starts the watcher (from `serve_http`). Cheap when nothing is linked: each change reads the
 /// link state and returns.
 pub fn spawn(rt: Arc<FondationRuntime>) {
@@ -726,7 +755,7 @@ pub fn spawn(rt: Arc<FondationRuntime>) {
         loop {
             match rx.recv().await {
                 Ok((_, DomainEvent::ThreadUpserted(t))) => {
-                    if let Some(change) = w.update(&t) {
+                    if let Some(change) = w.update_for(&t, coordinator_child(&rt, &t)) {
                         let linked = cloud_relay::state(&rt).config().status == "linked";
                         if linked {
                             tokio::spawn(deliver(Arc::clone(&rt), t, change));
@@ -744,7 +773,8 @@ pub fn spawn(rt: Arc<FondationRuntime>) {
                     };
                     let linked = cloud_relay::state(&rt).config().status == "linked";
                     for t in shell.active_threads {
-                        if let Some(change) = w.update(&t)
+                        let cc = coordinator_child(&rt, &t);
+                        if let Some(change) = w.update_for(&t, cc)
                             && linked
                         {
                             tokio::spawn(deliver(Arc::clone(&rt), t, change));
@@ -852,6 +882,11 @@ mod tests {
         assert_eq!(classify("running", &t), None);
         t.run_state = awaiting();
         assert_eq!(classify("running", &t), Some(PushKind::Question));
+        // A coordinator's sub-agent also says when it finishes or fails (#12).
+        t.run_state = completed();
+        assert_eq!(classify_for("running", &t, true), Some(PushKind::Finished));
+        t.run_state = awaiting();
+        assert_eq!(classify_for("running", &t, true), Some(PushKind::Question));
         // A side chat is a thread of its own.
         t.is_side_chat = true;
         t.run_state = completed();

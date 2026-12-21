@@ -253,6 +253,7 @@ async fn truncation_rewrites_the_row_of_an_open_thread() {
     })
     .await;
     let from = c.timeline("thr_1".into())[1].ordinal;
+    support::wait_idle(&base, &token, "thr_1").await;
     dispatch(
         &base,
         &token,
@@ -277,6 +278,7 @@ async fn truncation_deletes_the_row_of_a_closed_thread() {
 
     let b = streaming_client(data.path(), &base, &token, false).await;
     assert!(b.timeline("thr_1".into()).is_empty(), "not open here");
+    support::wait_idle(&base, &token, "thr_1").await;
     dispatch(
         &base,
         &token,
@@ -296,6 +298,7 @@ async fn thread_deleted_removes_the_row() {
     let data = tempfile::tempdir().unwrap();
     let _c = streaming_client(data.path(), &base, &token, true).await;
     wait_for("row saved", || cached_items(data.path(), "thr_1").is_some()).await;
+    support::wait_idle(&base, &token, "thr_1").await;
     dispatch(
         &base,
         &token,

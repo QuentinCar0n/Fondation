@@ -110,7 +110,7 @@ fn finished_reply(c: &FondationClient, thread: &str) -> usize {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn approve_unblocks_turn() {
-    let (_daemon, c, events, _data) = setup().await;
+    let (daemon, c, events, _data) = setup().await;
     let thread = c
         .create_thread(
             "p1".into(),
@@ -127,7 +127,7 @@ async fn approve_unblocks_turn() {
         finished_reply(&c, &thread) >= 1
     })
     .await;
-    wait_idle(&c, &thread).await;
+    support::wait_idle(&daemon.url(), &daemon.api_token, &thread).await;
 
     c.send_message(
         thread.clone(),
@@ -190,7 +190,7 @@ async fn an_approval_in_a_thread_that_is_not_open_is_announced_once() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn create_thread_then_message() {
-    let (_daemon, c, _events, _data) = setup().await;
+    let (daemon, c, _events, _data) = setup().await;
     let created = c
         .create_thread(
             "p1".into(),
@@ -207,7 +207,7 @@ async fn create_thread_then_message() {
         finished_reply(&c, &thread) >= 1
     })
     .await;
-    wait_idle(&c, &thread).await;
+    support::wait_idle(&daemon.url(), &daemon.api_token, &thread).await;
     let a = c
         .send_message(thread.clone(), "second".into(), SendOptions::default())
         .await
@@ -216,7 +216,7 @@ async fn create_thread_then_message() {
         finished_reply(&c, &thread) >= 2
     })
     .await;
-    wait_idle(&c, &thread).await;
+    support::wait_idle(&daemon.url(), &daemon.api_token, &thread).await;
     let b = c
         .send_message(thread.clone(), "third".into(), SendOptions::default())
         .await
@@ -236,33 +236,6 @@ async fn create_thread_then_message() {
     c.stop();
 }
 
-/// The reply item is finished a moment before the daemon closes the run, and a message sent in
-/// between is refused (400). Waits until the thread no longer shows an open run.
-async fn wait_idle(c: &FondationClient, thread: &str) {
-    let end = Instant::now() + Duration::from_secs(10);
-    loop {
-        c.refresh_shell().await.unwrap();
-        let working = c
-            .shell()
-            .and_then(|s| s.active_threads.into_iter().find(|t| t.id == thread))
-            .is_some_and(|t| {
-                matches!(
-                    t.status.as_str(),
-                    "starting"
-                        | "running"
-                        | "awaiting_input"
-                        | "compacting"
-                        | "awaiting_checkpoint"
-                )
-            });
-        if !working {
-            return;
-        }
-        assert!(Instant::now() < end, "thread still has an open run");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-}
-
 fn user_items(c: &FondationClient, thread: &str) -> usize {
     c.timeline(thread.into())
         .iter()
@@ -273,7 +246,7 @@ fn user_items(c: &FondationClient, thread: &str) -> usize {
 /// A retry with the values of the receipt is deduped by the daemon: one run, one user message.
 #[tokio::test(flavor = "multi_thread")]
 async fn retry_with_the_receipt_runs_once() {
-    let (_daemon, c, _events, _data) = setup().await;
+    let (daemon, c, _events, _data) = setup().await;
     let created = c
         .create_thread(
             "p1".into(),
@@ -290,7 +263,7 @@ async fn retry_with_the_receipt_runs_once() {
         finished_reply(&c, &thread) >= 1
     })
     .await;
-    wait_idle(&c, &thread).await;
+    support::wait_idle(&daemon.url(), &daemon.api_token, &thread).await;
     let receipt = c
         .send_message(thread.clone(), "once".into(), SendOptions::default())
         .await
@@ -299,7 +272,7 @@ async fn retry_with_the_receipt_runs_once() {
         finished_reply(&c, &thread) >= 2
     })
     .await;
-    wait_idle(&c, &thread).await;
+    support::wait_idle(&daemon.url(), &daemon.api_token, &thread).await;
     let retry = c
         .send_message(
             thread.clone(),

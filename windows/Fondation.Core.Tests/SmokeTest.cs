@@ -48,11 +48,12 @@ public class SmokeTest
             () => client.Attach("http://127.0.0.1:1", null));
         Assert.False(string.IsNullOrEmpty(failure.detail), "empty Network detail");
 
-        // A failed attach leaves the client Offline.
+        // A failed attach leaves the client Offline. The transport stays installed (the client
+        // remains attached), so Start() below runs on it and retries the shell load.
         Assert.Equal(ConnectionState.Offline, client.ConnectionState());
 
-        // start() without a transport goes Connecting, then back Offline; delivery is
-        // asynchronous, so poll with a deadline.
+        // Start() on the transport kept by the failed attach goes Connecting, then back Offline
+        // once the connection fails; delivery is asynchronous, so poll with a deadline.
         var before = observer.Events.Count;
         client.Start();
         var clock = Stopwatch.StartNew();
@@ -70,7 +71,7 @@ public class SmokeTest
     {
         await c.Pair("fondation://pair");
         await c.OpenThread("t");
-        await c.SendMessage("t", "hi", new SendOptions(null, null, null, null));
+        await c.SendMessage("t", "hi", new SendOptions());
         await c.AccountSignOut();
     }
 }

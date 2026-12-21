@@ -582,6 +582,10 @@ public struct TurnItemRow: View {
             SubagentTimelineCard(item: item, child: item.kind.childThreadId.flatMap { callbacks.childThread($0) },
                                  onOpen: { callbacks.onOpenChildThread($0) })
 
+        case "subagent_report":
+            // #12: a sub-agent's result in its parent chat (SubagentReportCard.swift).
+            SubagentReportCard(item: item, onOpen: { callbacks.onOpenChildThread($0) })
+
         case "approval_request":
             // Rangée de la timeline avec ses actions (ReadOnlyThreadTimeline `kf`).
             TimelineApprovalRow(item: item, callbacks: callbacks)

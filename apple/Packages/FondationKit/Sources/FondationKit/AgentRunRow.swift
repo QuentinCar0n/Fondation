@@ -9,6 +9,10 @@ import SwiftUI
 /// What a running-agent row shows about its agent.
 public enum AgentRunState: Sendable, Equatable {
     case working, waiting, completed, failed, stopped, idle
+    /// Held by the chat's limit of running agents (#12): "Waiting to start".
+    case queued
+    /// Paused on the account's usage limit.
+    case paused
 }
 
 public struct AgentRunRow<Trailing: View>: View {
@@ -84,6 +88,10 @@ public struct AgentRunRow<Trailing: View>: View {
             Image(systemName: "exclamationmark.circle").font(.system(size: statusSize, weight: .medium)).foregroundStyle(FStyle.stop)
         case .stopped:
             Image(systemName: "stop.circle").font(.system(size: statusSize)).foregroundStyle(FStyle.textDim(scheme))
+        case .queued:
+            Image(systemName: "clock").font(.system(size: statusSize - 1)).foregroundStyle(FStyle.textDim(scheme))
+        case .paused:
+            Image(systemName: "pause.circle").font(.system(size: statusSize)).foregroundStyle(FStyle.textDim(scheme))
         case .idle:
             Circle().stroke(FStyle.textDim(scheme), lineWidth: 1.2).frame(width: 8, height: 8)
         }
@@ -114,7 +122,9 @@ extension AgentRunState {
     public init(cardStatus: String?) {
         switch cardStatus ?? "running" {
         case "pending", "running", "starting": self = .working
-        case "waiting", "awaiting_input", "awaiting_approval": self = .waiting
+        case "waiting", "awaiting_input", "awaiting_approval", "waiting_for_input": self = .waiting
+        case "waiting_to_start": self = .queued
+        case "paused": self = .paused
         case "completed", "done": self = .completed
         case "failed", "error": self = .failed
         case "cancelled", "interrupted", "stopped": self = .stopped
@@ -137,6 +147,8 @@ public enum AgentRunText {
             else { base = "Done" }
         case .failed: base = "Failed"
         case .stopped: base = "Stopped"
+        case .queued: base = "Waiting to start"
+        case .paused: base = "Paused"
         case .idle: base = "Idle"
         }
         guard let note, !note.isEmpty else { return base }

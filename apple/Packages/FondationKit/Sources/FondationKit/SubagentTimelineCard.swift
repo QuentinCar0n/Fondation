@@ -13,22 +13,31 @@ struct SubagentTimelineCard: View {
     let onOpen: (String) -> Void
     @Environment(\.colorScheme) private var scheme
 
-    private var state: AgentRunState { child.map(AgentRunState.init) ?? AgentRunState(cardStatus: item.kind.status) }
-    private var title: String { AgentRunText.cleanTitle(child?.title, role: item.kind.role) }
+    /// A daemon that keeps the card in step with its child (#12) writes its times: the card is then
+    /// the truth (it knows "Waiting to start", which an idle child thread cannot tell).
+    private var liveCard: Bool { SubagentCardState.isLive(item.kind) }
+    private var state: AgentRunState {
+        if liveCard { return AgentRunState(cardStatus: item.kind.status) }
+        return child.map(AgentRunState.init) ?? AgentRunState(cardStatus: item.kind.status)
+    }
+    private var title: String { AgentRunText.cleanTitle(child?.title ?? item.kind.title, role: item.kind.role) }
     private var startedAt: Date? {
-        let ms = child?.runState.startedAtMs ?? item.createdAtMs
-        return Date(timeIntervalSince1970: Double(ms) / 1000)
+        let ms = liveCard ? item.kind.startedAtMs : (child?.runState.startedAtMs ?? item.createdAtMs)
+        return ms.map { Date(timeIntervalSince1970: Double($0) / 1000) }
     }
     private var endedAt: Date? {
+        if liveCard { return item.kind.endedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) } }
         guard let c = child, let d = c.runState.durationMs, let s = c.runState.startedAtMs else { return nil }
         return Date(timeIntervalSince1970: Double(s + Int64(d)) / 1000)
     }
+    /// What a waiting agent asks for.
+    private var note: String? { state == .waiting ? SubagentCardState.waitNote(item.kind.pendingRequestKind) : nil }
 
     var body: some View {
         Button {
             if let cid = item.kind.childThreadId { onOpen(cid) }
         } label: {
-            AgentRunRow(title: title, state: state, startedAt: startedAt, endedAt: endedAt) {
+            AgentRunRow(title: title, state: state, startedAt: startedAt, endedAt: endedAt, note: note) {
                 if item.kind.childThreadId != nil {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .semibold))

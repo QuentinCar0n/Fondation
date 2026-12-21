@@ -146,9 +146,14 @@ public struct ThreadSummary: Codable, Identifiable, Sendable, Equatable, Hashabl
     public let pendingApprovals: UInt32
     /// Type de demande en attente (`approval`, `user_input`, `secret`...), nil si rien n'attend.
     public let pendingRequestKind: String?
+    /// `coordinator` when the chat hands real work to sub-agents (#12); nil or `normal` otherwise.
+    public let mode: String?
     public let diffAdded: UInt32
     public let diffRemoved: UInt32
     public let updatedAtMs: Int64
+
+    /// The chat is in coordinator mode (#12).
+    public var isCoordinator: Bool { mode == "coordinator" }
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -175,6 +180,7 @@ public struct ThreadSummary: Codable, Identifiable, Sendable, Equatable, Hashabl
         case lastSeq = "last_seq"
         case pendingApprovals = "pending_approvals"
         case pendingRequestKind = "pending_request_kind"
+        case mode
         case diffAdded = "diff_added"
         case diffRemoved = "diff_removed"
         case updatedAtMs = "updated_at_ms"
@@ -326,10 +332,20 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     public let previewPath: String?
     /// `preview_target` as sent: any shape decodes, see `previewTarget`.
     let previewTargetValue: BotJSONValue?
+    /// `subagent` card (#12): start and end of the child's run, what it waits on.
+    public let startedAtMs: Int64?
+    public let endedAtMs: Int64?
+    public let pendingRequestKind: String?
+    /// `subagent_report` (#12): `completed`, `failed` or `cancelled`.
+    public let outcome: String?
 
     enum CodingKeys: String, CodingKey {
         case previewPath = "preview_path"
         case previewTargetValue = "preview_target"
+        case startedAtMs = "started_at_ms"
+        case endedAtMs = "ended_at_ms"
+        case pendingRequestKind = "pending_request_kind"
+        case outcome
         case sender, workflow, preview, trace
         case fields, placeholder, reasons
         case tabId = "tab_id"

@@ -25,5 +25,17 @@ final class AgentRunRowTests: XCTestCase {
         XCTAssertEqual(AgentRunState(cardStatus: "completed"), .completed)
         XCTAssertEqual(AgentRunState(cardStatus: "failed"), .failed)
         XCTAssertEqual(AgentRunState(cardStatus: "cancelled"), .stopped)
+        XCTAssertEqual(AgentRunState(cardStatus: "waiting_for_input"), .waiting)
+        XCTAssertEqual(AgentRunState(cardStatus: "waiting_to_start"), .queued)
+        XCTAssertEqual(AgentRunState(cardStatus: "paused"), .paused)
+    }
+
+    func testCoordinatorCardWordsMatchTheDaemonValues() {
+        XCTAssertEqual(SubagentCardState.waitNote("user_input"), "Has a question")
+        XCTAssertEqual(SubagentCardState.waitNote("approval"), "Needs approval")
+        XCTAssertNil(SubagentCardState.waitNote(nil))
+        XCTAssertEqual(SubagentCardState.outcomeLabel("completed"), "Done")
+        XCTAssertEqual(SubagentCardState.outcomeLabel("failed"), "Failed")
+        XCTAssertEqual(SubagentCardState.outcomeLabel("cancelled"), "Stopped")
     }
 }

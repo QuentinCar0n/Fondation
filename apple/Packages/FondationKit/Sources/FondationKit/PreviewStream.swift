@@ -756,7 +756,7 @@ public struct PreviewStreamView: View {
     }
 }
 
-// MARK: - EXTRA Fondation: "Le site demande ton intervention"
+// MARK: - EXTRA Fondation: "This website needs you"
 
 /// Timeline card for `browser_intervention` items. Not: the app shows the stream and the control
 /// row but does not detect captchas or sign-in pages. The card appears on every connected device.
@@ -771,9 +771,9 @@ struct BrowserInterventionCard: View {
     private func reasonText(_ r: String) -> String {
         switch r {
         case "captcha": return "Captcha"
-        case "password": return "Mot de passe"
-        case "two_factor": return "Code de vérification (2FA)"
-        case "dialog": return "Boîte de dialogue"
+        case "password": return "Password"
+        case "two_factor": return "Verification code (2FA)"
+        case "dialog": return "Dialog"
         default: return r
         }
     }
@@ -783,7 +783,7 @@ struct BrowserInterventionCard: View {
             HStack(spacing: 8) {
                 Image(systemName: resolved ? "checkmark.shield" : "hand.raised.fill")
                     .foregroundStyle(resolved ? Color.secondary : Color.orange)
-                Text(resolved ? "Intervention terminée" : "Le site demande ton intervention")
+                Text(resolved ? "Done, thank you" : "This website needs you")
                     .font(.system(size: 14, weight: .medium))
                     .accessibilityIdentifier("browserInterventionTitle")
             }
@@ -802,11 +802,11 @@ struct BrowserInterventionCard: View {
             }
             if !resolved, let tab = item.kind.tabId {
                 HStack(spacing: 8) {
-                    Button("Prendre la main") { callbacks.onRequestAction(.browserControl(tabId: tab, take: true)) }
+                    Button("Take control") { callbacks.onRequestAction(.browserControl(tabId: tab, take: true)) }
                         // Its own orange (the app accent can be white), the label picked by contrast.
                         .fProminentButton(fill: 0xFF9500, glass: false)
                         .accessibilityIdentifier("browserInterventionTake")
-                    Button("Rendre la main") { callbacks.onRequestAction(.browserControl(tabId: tab, take: false)) }
+                    Button("Hand back") { callbacks.onRequestAction(.browserControl(tabId: tab, take: false)) }
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("browserInterventionRelease")
                 }
@@ -864,10 +864,10 @@ public final class BrowserInterventionNotifier {
             let tid = item["thread_id"] as? String ?? ""
             let title = store.shell?.activeThreads.first(where: { $0.id == tid })?.title ?? ""
             let reasons = (item["reasons"] as? [String] ?? []).map {
-                switch $0 { case "captcha": "captcha"; case "password": "mot de passe"; case "two_factor": "code 2FA"; case "dialog": "dialogue"; default: $0 }
+                switch $0 { case "captcha": "captcha"; case "password": "password"; case "two_factor": "verification code"; case "dialog": "dialog"; default: $0 }
             }
             let c = UNMutableNotificationContent()
-            c.title = "Le site demande ton intervention"
+            c.title = "A website needs you"
             c.body = [title.isEmpty ? nil : title, reasons.isEmpty ? nil : reasons.joined(separator: ", ")].compactMap { $0 }.joined(separator: " · ")
             c.sound = .default
             c.userInfo = ["threadId": tid, "tabId": item["tab_id"] as? String ?? ""]

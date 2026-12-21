@@ -287,7 +287,7 @@ struct MobileShellView: View {
                     Task {
                         let tid = await store.createThread(projectId: pid, title: "#\(issue.number) \(issue.title)",
                                                            provider: sendPlan(threadId: nil, threadProvider: nil, projectId: pid).provider)
-                        await store.sendTurn(text: "Résoudre l'issue #\(issue.number) : \(issue.title)", threadId: tid)
+                        await store.sendTurn(text: "Fix issue #\(issue.number): \(issue.title)", threadId: tid)
                     }
                 }
             }

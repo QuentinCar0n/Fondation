@@ -165,7 +165,7 @@ struct FondationMacApp: App {
                         if let pid = store.activeProject?.id {
                             Task {
                                 let tid = await store.createThread(projectId: pid, title: "#\(issue.number) \(issue.title)")
-                                await store.sendTurn(text: "Résoudre l'issue #\(issue.number) (\(issue.url)) : \(issue.title)", threadId: tid)
+                                await store.sendTurn(text: "Fix issue #\(issue.number) (\(issue.url)): \(issue.title)", threadId: tid)
                             }
                         }
                     }

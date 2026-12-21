@@ -20,8 +20,10 @@ state_load_ms = 25
 idle_rss_mib = 64
 # CPU over the 30 s of quiet. The target is 0: anything above means a loop that never sleeps.
 idle_cpu_pct = 0.5
-# Size of the release binary (stripped, LTO).
-binary_mib = 32
+# Size of the release binary (stripped, LTO). Raised from 32 to 52 on 2026-12-21 by the owner:
+# central memory (#15) links ONNX Runtime statically for local embeddings (fastembed,
+# sqlite-vec), which took the binary to 48.3 MiB in CI.
+binary_mib = 52
 
 # Long histories (--history-threads 200 --history-items 5000, audit PERF1/PERF2). Measured
 # 2026-12-18 on an Apple Silicon Mac (thin-LTO release): state rebuild 49 ms, cached state read

@@ -233,6 +233,9 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: android-actions/setup-android@v3
+        with:
+          # The runner image already has the SDK; the default package list ('tools') no longer exists.
+          packages: ""
       - uses: gradle/actions/wrapper-validation@v4
       - name: Build native libraries (arm64-v8a, x86_64) and Kotlin bindings
         # ANDROID_NDK_HOME is preinstalled on the ubuntu runner image.

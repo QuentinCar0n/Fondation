@@ -46,6 +46,7 @@ struct ChildQuestionRow: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(sending)
+                        .accessibilityIdentifier("fd.child.question.option")
                     }
                 }
             }
@@ -58,6 +59,7 @@ struct ChildQuestionRow: View {
                     .onSubmit { send(text) }
                     .padding(.horizontal, 14).padding(.vertical, 11)
                     .background(FStyle.fg(scheme).opacity(scheme == .dark ? 0.08 : 0.05), in: Capsule())
+                    .accessibilityIdentifier("fd.child.question.field")
                 Button { send(text) } label: {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 16, weight: .semibold))
@@ -67,6 +69,7 @@ struct ChildQuestionRow: View {
                 .buttonStyle(.plain)
                 .disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Send answer to \(title)")
+                .accessibilityIdentifier("fd.child.question.send")
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 8)

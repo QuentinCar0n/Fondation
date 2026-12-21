@@ -12,6 +12,9 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::*;
 
+#[path = "replay_coordinate.rs"]
+mod coordinate;
+
 /// Demande de démonstration à deux questions : un choix multiple d'au moins deux options et un
 /// choix simple avec descriptions, refusable.
 /// Body of the replay agent's `/fail json` failure: a provider API error envelope.
@@ -479,6 +482,36 @@ impl ProviderAdapter for ReplayAdapter {
             }))
             .await;
 
+        // `/coordinate` (#12): a coordinator chat starts one sub-agent per following line
+        // through its `fondation-agents` MCP server, then ends its turn (replay_coordinate.rs).
+        if lower.contains("/coordinate") {
+            let tasks = coordinate::tasks(&req.text);
+            let text = match coordinate::start_all(&req.session_mcp.servers, &tasks).await {
+                Ok(ids) => format!("Started {} sub-agents: {}.", ids.len(), tasks.join("; ")),
+                Err(e) => format!("Could not start sub-agents: {e}"),
+            };
+            let _ = tx
+                .send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now + 1,
+                    updated_at_ms: now + 1,
+                    kind: TurnItemKind::AssistantMessage {
+                        text,
+                        streaming: false,
+                    },
+                }))
+                .await;
+            let _ = tx
+                .send(ProviderEvent::TurnCompleted {
+                    thread_id: req.thread_id,
+                    run_id: req.run_id,
+                })
+                .await;
+            return Ok(());
+        }
         // `/verifyaccount`: the provider asks the user to verify their account.
         if lower.contains("/verifyaccount") {
             let _ = tx.send(ProviderEvent::TurnFailed {

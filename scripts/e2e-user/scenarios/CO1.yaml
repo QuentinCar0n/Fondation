@@ -1,0 +1,24 @@
+id: CO1
+title: Coordinator chat starts two sub-agents, one question answered inline, result cards (Mac and iPhone)
+persona: P4
+lane: [nightly]
+# #12, docs/specs/2026-12-21-coordinator-chat.md. The replay agent of a coordinator chat calls
+# agent_start on its fondation-agents MCP server once per line after /coordinate; the second
+# sub-agent asks a question (/question) that the Mac answers above the composer.
+steps:
+  - daemon: { create_thread: { title: "CO1 coordinator" } }
+  - daemon: { dispatch: { type: set_thread_mode, thread_id: "${thread}", mode: coordinator } }
+  - daemon: { send: "Split this up\n/coordinate\nSummarize the README\nPick the transport /question" }
+  - wait: { daemon: "count(items where kind=='subagent') == 2", timeout_ms: 20000 }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { visible: "fd.child.question", timeout_ms: 15000 }
+  - mac: { press: "fd.child.question.option" }
+  - wait: { daemon: "count(items where kind=='subagent_report') == 2", timeout_ms: 20000 }
+  - mac: { visible: "fd.subagent.report", timeout_ms: 10000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - ios: { visible: "fd.subagent.report", timeout_ms: 15000 }
+checks:
+  - check: { daemon: "count(items where kind=='subagent' && status=='completed') == 2", blocking: true }
+  - check: { daemon: "count(items where kind=='subagent_report' && outcome=='completed') == 2", blocking: true }
+  - mac: { count: "fd.child.question", equals: 0 }
+  - both: { count: "fd.subagent.report", equals: 2 }

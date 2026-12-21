@@ -22,8 +22,16 @@ final class ProvidersCacheTests: XCTestCase {
 
     func testProvidersCacheIsPerDaemon() {
         let a = FondationStoreViewModel.providersCacheURL(for: URL(string: "http://127.0.0.1:7433")!)
-        let b = FondationStoreViewModel.providersCacheURL(for: URL(string: "http://127.0.0.1:50338")!)
+        let b = FondationStoreViewModel.providersCacheURL(for: URL(string: "http://192.168.1.20:7433")!)
         XCTAssertNotEqual(a, b)
+        // On the Mac the loopback daemon is one daemon whatever its port (DaemonIdentity, #8);
+        // on iPhone and iPad each Fondation Connect machine keeps its own loopback port.
+        let otherPort = FondationStoreViewModel.providersCacheURL(for: URL(string: "http://127.0.0.1:50338")!)
+        #if os(macOS)
+        XCTAssertEqual(a, otherPort)
+        #else
+        XCTAssertNotEqual(a, otherPort)
+        #endif
         XCTAssertTrue(a.lastPathComponent.hasPrefix("fondation-providers-cache-v1-"))
         XCTAssertEqual(FondationStoreViewModel.providersRetryDelays.count, 3)
     }

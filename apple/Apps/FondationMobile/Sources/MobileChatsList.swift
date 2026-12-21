@@ -593,7 +593,8 @@ struct MobileChatsListScreen: View {
             .toolbar { listToolbar }
             // The pencil returns to the draft; keep the native edge swipe for Back.
             .navigationBarBackButtonHidden(!sidebar)
-            .toolbar(sidebar ? .automatic : .visible, for: .tabBar) // iPhone: the list is the Chats tab content
+            // iPhone: the tab bar is the Chats tab's (MobileNativeRoot.showsTabBarInChats); the pager
+            // keeps this page alive under the new chat and its chats, so it never asks for the bar itself.
             .modifier(MobileChatsPageHost(enabled: !sidebar, store: store))
         return page
             // Bouton "New chat" (+) : le brouillon part sur le projet filtré (MobileNewChat).

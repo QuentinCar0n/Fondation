@@ -15,21 +15,28 @@ struct MobileChatsPager<Home: View, List: View>: View {
     let enabled: Bool
     @Binding var path: [MobileRoute]
     var onListOpened: () -> Void = {}
+    /// A slide back to the new chat has settled.
+    var onListClosed: () -> Void = {}
     @ViewBuilder let home: (Binding<[MobileRoute]>) -> Home
     @ViewBuilder let list: (Binding<[MobileRoute]>) -> List
 
     /// 0: new chat, 1: list fully in.
     @State private var progress: CGFloat = 0
     @State private var dragging = false
-    @State private var dragStart: CGFloat = 0
+    /// No slide running: the page that is fully covered can leave the screen and VoiceOver.
+    @State private var resting = true
+    @State private var slide = 0
+    @State private var tabBar = MobilePagerTabBar()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(enabled: Bool, path: Binding<[MobileRoute]>, onListOpened: @escaping () -> Void = {},
+         onListClosed: @escaping () -> Void = {},
          @ViewBuilder home: @escaping (Binding<[MobileRoute]>) -> Home,
          @ViewBuilder list: @escaping (Binding<[MobileRoute]>) -> List) {
         self.enabled = enabled
         _path = path
         self.onListOpened = onListOpened
+        self.onListClosed = onListClosed
         self.home = home
         self.list = list
     }
@@ -50,36 +57,24 @@ struct MobileChatsPager<Home: View, List: View>: View {
         if enabled { pager } else { home($path) }
     }
 
-    private var spring: Animation { reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.9) }
+    private var spring: Animation { reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: MobilePagerTabBar.springDuration, bounce: MobilePagerTabBar.springBounce) }
 
+    // Both pages stay alive and laid out the whole time; a slide only moves them (one offset each,
+    // the tab bar with the list) and never changes a page's size or identity. The system tab bar stays
+    // shown on both pages (MobileNativeRoot.showsTabBarInChats), so the safe area never changes during
+    // or at the end of a slide; the new chat lays out against the window's own bottom inset.
     private var pager: some View {
         GeometryReader { geo in
             let width = max(geo.size.width, 1)
             ZStack(alignment: .leading) {
-                home(homePath)
-                    .offset(x: reduceMotion ? 0 : progress * width * 0.22)
-                    .overlay {
-                        // The new chat dims a little under the incoming page.
-                        Color.black.opacity(0.12 * progress).ignoresSafeArea().allowsHitTesting(false)
-                    }
-                    .accessibilityHidden(progress > 0.5)
-                    // Fully covered: drawn at zero opacity, so neither VoiceOver nor the audit finds the
-                    // new chat's texts under the list (its state stays alive).
-                    .opacity(progress >= 1 && !dragging ? 0 : 1)
-                    .overlay(alignment: .leading) {
-                        if !listOpen && path.isEmpty { openEdge(width: width) }
-                    }
-                if listOpen || progress > 0 {
-                    list(listPath)
-                        .offset(x: reduceMotion ? 0 : -(1 - progress) * width)
-                        .opacity(reduceMotion ? progress : 1)
-                        .shadow(color: .black.opacity(progress > 0 && progress < 1 ? 0.18 : 0), radius: 16)
-                        .overlay(alignment: .trailing) {
-                            if listOpen && path.count == 1 { closeEdge(width: width) }
-                        }
-                        .accessibilityAction(.escape) { close() }
-                        .zIndex(1)
-                }
+                homePage(width: width)
+                listPage(width: width)
+            }
+            .background { MobilePagerTabBarLink(motion: tabBar).allowsHitTesting(false).accessibilityHidden(true) }
+            // The width is read by the slides that start outside this layout (a tap, a swipe's end).
+            .onChange(of: width, initial: true) { _, w in
+                tabBar.width = w
+                tabBar.apply(progress, width: w, fade: reduceMotion, animated: false)
             }
         }
         .onAppear {
@@ -89,18 +84,87 @@ struct MobileChatsPager<Home: View, List: View>: View {
             if listOpen, let v = UserDefaults.standard.string(forKey: "FONDATION_PAGER_PROGRESS"), let d = Double(v) {
                 progress = CGFloat(min(max(d, 0), 1))
                 dragging = true
+                resting = false
             }
             #endif
+            tabBar.apply(progress, width: tabBar.width, fade: reduceMotion, animated: false)
         }
+        .onDisappear { tabBar.release() }
         .onChange(of: listOpen) { _, open in
-            guard !dragging else { return }
+            // A swipe already slid there (and set the path): no second slide.
+            guard !dragging, progress != (open ? 1 : 0) else { return }
             if open { onListOpened() }
-            withAnimation(spring) { progress = open ? 1 : 0 }
+            move(to: open ? 1 : 0)
+        }
+        .onChange(of: reduceMotion) { _, _ in tabBar.apply(progress, width: tabBar.width, fade: reduceMotion, animated: false) }
+    }
+
+    private func homePage(width: CGFloat) -> some View {
+        home(homePath)
+            // The tab bar's part of the safe area is the list's, never the new chat's.
+            .safeAreaPadding(.bottom, tabBar.windowBottom)
+            .ignoresSafeArea(.container, edges: .bottom)
+            .offset(x: reduceMotion ? 0 : progress * width * 0.22)
+            .overlay {
+                // The new chat dims a little under the incoming page.
+                Color.black.opacity(0.12 * progress).ignoresSafeArea().allowsHitTesting(false)
+            }
+            .accessibilityHidden(progress > 0.5)
+            // Fully covered and at rest: drawn at zero opacity, so neither VoiceOver nor the audit finds
+            // the new chat's texts under the list (its state stays alive).
+            .opacity(progress >= 1 && resting ? 0 : 1)
+            .overlay(alignment: .leading) {
+                if !listOpen && path.isEmpty { openEdge(width: width) }
+            }
+    }
+
+    private func listPage(width: CGFloat) -> some View {
+        let hidden = progress <= 0 && resting && !listOpen
+        return list(listPath)
+            .background(alignment: .trailing) {
+                // A soft edge on the new chat while the list moves (a gradient, not a shadow: no
+                // offscreen pass at every frame).
+                LinearGradient(colors: [.black.opacity(0.22), .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 18)
+                    .offset(x: 18)
+                    .opacity(progress > 0 && progress < 1 && !reduceMotion ? 1 : 0)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
+            .offset(x: reduceMotion ? 0 : -(1 - progress) * width)
+            .opacity(reduceMotion ? progress : (hidden ? 0 : 1))
+            .overlay(alignment: .trailing) {
+                if listOpen && path.count == 1 { closeEdge(width: width) }
+            }
+            .allowsHitTesting(!hidden)
+            .accessibilityHidden(hidden)
+            .accessibilityAction(.escape) { close() }
+            .zIndex(1)
+    }
+
+    /// Slides to `target` with the interruptible spring, the tab bar with it.
+    private func move(to target: CGFloat) {
+        slide += 1
+        let current = slide
+        resting = false
+        tabBar.apply(target, width: tabBar.width, fade: reduceMotion, animated: true)
+        withAnimation(spring, completionCriteria: .logicallyComplete) { progress = target } completion: {
+            guard slide == current else { return }
+            resting = true
+            if target == 0 { onListClosed() }
         }
     }
 
+    /// Follows the finger, no animation.
+    private func track(_ value: CGFloat) {
+        dragging = true
+        resting = false
+        progress = value
+        tabBar.apply(value, width: tabBar.width, fade: reduceMotion, animated: false)
+    }
+
     private func close() {
-        withAnimation(spring) { progress = 0 }
+        move(to: 0)
         path = []
     }
 
@@ -112,12 +176,11 @@ struct MobileChatsPager<Home: View, List: View>: View {
             .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
                 .onChanged { v in
                     guard v.translation.width > 0 else { return }
-                    dragging = true
-                    progress = min(1, v.translation.width / width)
+                    track(min(1, v.translation.width / width))
                 }
                 .onEnded { v in
                     let open = v.predictedEndTranslation.width > width * 0.45 || progress > 0.5
-                    withAnimation(spring) { progress = open ? 1 : 0 }
+                    move(to: open ? 1 : 0)
                     dragging = false
                     if open { path = [.chatsList]; onListOpened() }
                 })
@@ -133,12 +196,11 @@ struct MobileChatsPager<Home: View, List: View>: View {
             .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
                 .onChanged { v in
                     guard v.translation.width < 0 else { return }
-                    dragging = true
-                    progress = max(0, 1 + v.translation.width / width)
+                    track(max(0, 1 + v.translation.width / width))
                 }
                 .onEnded { v in
                     let close = -v.predictedEndTranslation.width > width * 0.45 || progress < 0.5
-                    withAnimation(spring) { progress = close ? 0 : 1 }
+                    move(to: close ? 0 : 1)
                     dragging = false
                     if close { path = [] }
                 })

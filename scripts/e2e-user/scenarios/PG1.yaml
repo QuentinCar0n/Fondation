@@ -1,0 +1,65 @@
+id: PG1
+title: iPhone pager motion (full list and new chat, by tap and by swipe, both ways), recorded for frame strips
+persona: P1
+lane: [nightly]
+devices: [ios]
+# The full list slides in from the left over the new chat and back. The run video (video/ios-run.mp4)
+# is the evidence: frame strips of each slide show both pages drawn and moving together, the tab bar
+# moving with the list, and the new chat's greeting and composer at the same height during and after
+# the slide. The steps only check where each slide ends.
+simulators: [iPhone]
+steps:
+  - simulator: { appearance: "dark" }
+  - simulator: { content_size: "large" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
+  - ios: { visible: "fd.home.recents", timeout_ms: 10000 }
+  - sleep: 1500
+  - ios: { screenshot: "PG1-home" }
+  # Tap: the account button opens the list, the pencil closes it.
+  - ios: { tap: "fd.chats.avatar" }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 5000 }
+  - sleep: 1500
+  - ios: { screenshot: "PG1-list" }
+  - ios: { tap: "fd.chats.list.close" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1500
+  - ios: { screenshot: "PG1-home-after-tap" }
+  # Swipe: from the left edge of the new chat in, from the right edge of the list back.
+  - ios: { swipe: "edge-right" }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 5000 }
+  - sleep: 1500
+  - ios: { swipe: "edge-left" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1500
+  - ios: { screenshot: "PG1-home-after-swipe" }
+  # A chat from the new chat and Back: the tab bar stays off the new chat (UIKit shows it again on the pop).
+  - ios: { tap: "Discussion simple" }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - sleep: 1000
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1200
+  - ios: { gone: "PR / Issues", timeout_ms: 3000 }
+  - ios: { screenshot: "PG1-home-after-chat" }
+  # Twice more by tap, so the second opening of a list already built is in the video too.
+  - ios: { tap: "fd.chats.avatar" }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 5000 }
+  - sleep: 1200
+  - ios: { tap: "fd.chats.list.close" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1200
+  # Another tab and back: the tab bar is whole on PR / Issues, and still moves with the list.
+  - ios: { tap: "fd.chats.avatar" }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 5000 }
+  - sleep: 1000
+  - ios: { tap: "PR / Issues" }
+  - sleep: 1500
+  - ios: { screenshot: "PG1-pr-tab" }
+  - ios: { tap: "Chats" }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 5000 }
+  - sleep: 1000
+  - ios: { swipe: "edge-left" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1200
+  - ios: { screenshot: "PG1-home-after-tabs" }

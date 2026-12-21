@@ -30,6 +30,9 @@ struct MobileNativeRoot: View {
     /// A chat opened from the home: the home owes a fresh draft (issue #13).
     @State private var homeOwesDraft = false
     @State private var focusHomeComposer = false
+    /// The pencil of the full list: the home composer takes the keyboard once the slide back has
+    /// settled, never during it (the keyboard would hide the tab bar sliding out with the list).
+    @State private var focusHomeAfterSlide = false
     @State private var keyboard = MobileKeyboard.shared
     @State private var showWelcome = false // [ios-misc] MobileMiscWelcome.swift
     @State private var showPalette = false // [ios-misc] MobileMiscCommandPalette.swift
@@ -43,7 +46,7 @@ struct MobileNativeRoot: View {
     var body: some View {
         tabs
         .onChange(of: path) { old, new in
-            if !new.isEmpty { focusHomeComposer = false }
+            if !new.isEmpty { focusHomeComposer = false; focusHomeAfterSlide = false }
             // The home composer's keyboard never follows to the full list or a chat, and a chat's
             // keyboard never comes back to the home (issue #24). The pencil asks for the home
             // composer on purpose: MobileComposerArrival gives it the keyboard once the pop ends.
@@ -123,8 +126,12 @@ struct MobileNativeRoot: View {
 
     /// iPhone tab bar, one rule: shown on the full chats list (the Chats tab content), PR / Issues and
     /// Usage; hidden on the new chat root (the start screen, its composer on the bottom edge) and on every
-    /// screen pushed over the list (thread, Bots, Health...).
-    private var showsTabBarInChats: Bool { path == [.chatsList] }
+    /// screen pushed over the list (thread, Bots, Health...). With the pager, UIKit keeps it shown on the
+    /// new chat root too, so the safe area stays the same through a slide; the pager moves the bar with
+    /// the list and takes it off the new chat (MobileChatsPagerTabBar.swift).
+    private var showsTabBarInChats: Bool { path == [.chatsList] || (pagerEnabled && path.isEmpty) }
+
+    private var pagerEnabled: Bool { phone && !MobileScreensNavigationSections.enabled(hiddenTabsRaw).isEmpty }
 
     /// iPhone (et fenêtre étroite) : accueil Claude avec liste des chats plein écran et barre d'onglets ; iPad : barre latérale.
     private var phone: Bool { !MobileScreensIPad.split(sizeClass) }
@@ -239,8 +246,9 @@ struct MobileNativeRoot: View {
                         MobileChatsListScreen(store: store, onOpen: { path = [.thread($0)] }, onCompose: compose, sidebar: true)
                     }
                 }) {
-                MobileChatsPager(enabled: phone && !MobileScreensNavigationSections.enabled(hiddenTabsRaw).isEmpty,
-                                 path: $path, onListOpened: { tab = .chats }) { stack in
+                MobileChatsPager(enabled: pagerEnabled,
+                                 path: $path, onListOpened: { tab = .chats },
+                                 onListClosed: { if focusHomeAfterSlide { focusHomeAfterSlide = false; focusHomeComposer = true } }) { stack in
                     NavigationStack(path: stack) {
                         chatsRoot
                             .navigationDestination(for: MobileRoute.self) { route in destination(route) }
@@ -306,7 +314,7 @@ struct MobileNativeRoot: View {
     private var chatsListPage: some View {
         // The pencil returns to the existing home draft.
         MobileChatsListScreen(store: store, onOpen: { path.append(.thread($0)) }, onCompose: compose,
-                              onClose: { focusHomeComposer = true; path = [] }, onSettings: showSettings)
+                              onClose: { path = []; focusHomeAfterSlide = true }, onSettings: showSettings)
     }
 
     /// A screen pushed in the Chats stacks.
@@ -435,7 +443,8 @@ struct MobileNativeRoot: View {
         tab = .chats
         if MobileThreadB1ShareInbox.shared.current != nil { path = [.chooseProject]; return }
         guard phone else { if !path.isEmpty { path = [] }; return }
-        focusHomeComposer = true
+        // From the full list (iPhone pager): the keyboard waits for the slide back to settle.
+        if path.first == .chatsList && pagerEnabled { focusHomeAfterSlide = true } else { focusHomeComposer = true }
         homeProjectId = MobileNewChat.projectId
         homeGeneration += 1
         path = []

@@ -7,8 +7,6 @@
 //! - hand the conversation so far to the new provider in the prompt,
 //! - show the handoff inline,
 //! - when picked while a turn runs, wait for that turn and then run on the new provider.
-// The fake CLIs are `#!/usr/bin/env python3` scripts: on Windows their tests are
-// ignored until the daemon resolves them through a `.cmd` wrapper (Task 8).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -82,11 +80,7 @@ for line in sys.stdin:
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let p = dir.join(name);
     std::fs::write(&p, body).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    fondation_providers::agent_process::install_script_fake(&p);
     p
 }
 
@@ -239,7 +233,6 @@ fn log(bin: &Path, name: &str) -> Vec<Value> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn switch_between_claude_accounts_then_to_codex_hands_off_the_conversation() {
     let env = runtime();
     let rt = &env.rt;
@@ -306,7 +299,6 @@ async fn switch_between_claude_accounts_then_to_codex_hands_off_the_conversation
 /// The reported bug: provider picked while a turn runs, then sent. It waits for the running turn,
 /// then runs on the picked provider with the handoff instead of being lost.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn provider_switch_sent_while_a_turn_runs_starts_after_it_on_the_new_provider() {
     let env = runtime();
     let rt = &env.rt;
@@ -344,7 +336,6 @@ async fn provider_switch_sent_while_a_turn_runs_starts_after_it_on_the_new_provi
 /// Switch from the thread settings (`update_thread`), then a plain send: the session of account A
 /// is dropped, the next turn runs on B with the conversation.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn update_thread_switch_then_send_runs_fresh_on_the_new_account() {
     let env = runtime();
     let rt = &env.rt;

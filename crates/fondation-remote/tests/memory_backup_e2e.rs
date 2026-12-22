@@ -2,8 +2,6 @@
 //! path. No real GitHub and no real provider: a fake GitHub API (axum) answers repository lookups
 //! and creation with local bare repositories, and a fake `claude` (Python) records its argv, reads
 //! the `--mcp-config` the daemon gave it and calls `fondation-memory` like Claude Code would.
-// The fake `claude` is a `#!/usr/bin/env python3` script: on Windows its test is
-// ignored until the daemon resolves it through a `.cmd` wrapper (Task 8).
 
 mod app_auth;
 
@@ -125,11 +123,7 @@ async fn spawn_fake_github(root: &Path) -> (String, Arc<Mutex<Vec<String>>>) {
 async fn spawn_daemon(dir: &Path) -> (Arc<FondationRuntime>, String) {
     let bin = dir.join("fake-claude");
     std::fs::write(&bin, FAKE_CLAUDE).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    fondation_providers::agent_process::install_script_fake(&bin);
     let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
     let store = Arc::new(FondationStore::open(dir).unwrap());
     let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());
@@ -218,7 +212,14 @@ async fn wait_log(dir: &Path, marker: &str) -> Vec<String> {
             .map(String::from)
             .collect();
         if lines.iter().any(|l| l.starts_with(marker)) {
-            let _ = std::fs::remove_file(dir.join("log"));
+            // Windows: the fake holds the log open until it exits; a file open there cannot be
+            // removed, so the next turn would read this one's lines.
+            for _ in 0..100 {
+                if std::fs::remove_file(dir.join("log")).is_ok() || !dir.join("log").exists() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
             return lines;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -232,7 +233,6 @@ fn line(lines: &[String], prefix: &str) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn backup_repository_memory_server_and_injection() {
     let tmp = tempfile::tempdir().unwrap();
     let (gh, auth_seen) = spawn_fake_github(tmp.path()).await;

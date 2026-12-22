@@ -10,8 +10,6 @@
 //!
 //! The agent's behaviour comes from the prompt: the last `MODE=<name>` in it. Own test binary:
 //! it sets the first-event limit for the process.
-// The fake agents are `#!/usr/bin/env python3` scripts: on Windows their tests are
-// ignored until the daemon resolves them through a `.cmd` wrapper (Task 8).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -53,11 +51,7 @@ impl Agent {
 
 fn write_exec(path: &Path, body: &str) {
     std::fs::write(path, body).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    fondation_providers::agent_process::install_script_fake(path);
 }
 
 fn bin_dir(root: &Path) -> PathBuf {
@@ -574,7 +568,6 @@ async fn queued_while_busy(agent: Agent) {
 // ---- Crash before any output ----
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn claude_crash_before_output_fails_visibly() {
     expect_failure(
         Agent::Claude,
@@ -586,7 +579,6 @@ async fn claude_crash_before_output_fails_visibly() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn codex_crash_before_output_fails_visibly() {
     expect_failure(
         Agent::Codex,
@@ -598,7 +590,6 @@ async fn codex_crash_before_output_fails_visibly() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn acp_crash_before_output_fails_visibly() {
     expect_failure(
         Agent::Acp,
@@ -628,19 +619,16 @@ async fn crash_partial(agent: Agent) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn claude_crash_mid_stream_keeps_partial_text_and_fails() {
     crash_partial(Agent::Claude).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn codex_crash_mid_stream_keeps_partial_text_and_fails() {
     crash_partial(Agent::Codex).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn acp_crash_mid_stream_keeps_partial_text_and_fails() {
     crash_partial(Agent::Acp).await;
 }
@@ -648,25 +636,21 @@ async fn acp_crash_mid_stream_keeps_partial_text_and_fails() {
 // ---- Hang after progress, then Stop ----
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn claude_hang_after_progress_stops() {
     hang_then_stop(Agent::Claude, "hang_progress").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn claude_hang_ignoring_sigterm_stops_and_next_turn_runs() {
     hang_then_stop(Agent::Claude, "hang_ignore_term").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn codex_hang_after_progress_stops() {
     hang_then_stop(Agent::Codex, "hang_progress").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn acp_hang_after_progress_stops() {
     hang_then_stop(Agent::Acp, "hang_progress").await;
 }
@@ -680,19 +664,16 @@ async fn silent(agent: Agent) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn claude_silent_agent_fails_on_the_watchdog() {
     silent(Agent::Claude).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn codex_silent_agent_fails_on_the_watchdog() {
     silent(Agent::Codex).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn acp_silent_agent_fails_on_the_watchdog() {
     silent(Agent::Acp).await;
 }
@@ -700,19 +681,16 @@ async fn acp_silent_agent_fails_on_the_watchdog() {
 // ---- Garbage, truncated JSON and binary lines ----
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn claude_garbage_lines_are_skipped() {
     expect_success(Agent::Claude, "garbage", "garbage", "survived garbage").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn codex_garbage_lines_are_skipped() {
     expect_success(Agent::Codex, "garbage", "garbage", "survived garbage").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn acp_garbage_lines_are_skipped() {
     expect_success(Agent::Acp, "garbage", "garbage", "survived garbage").await;
 }
@@ -720,19 +698,16 @@ async fn acp_garbage_lines_are_skipped() {
 // ---- Oversized line ----
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn claude_oversized_line_is_dropped_and_the_turn_goes_on() {
     expect_success(Agent::Claude, "oversized", "oversized", "after huge line").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn codex_oversized_line_is_dropped_and_the_turn_goes_on() {
     expect_success(Agent::Codex, "oversized", "oversized", "after huge line").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn acp_oversized_line_is_dropped_and_the_turn_goes_on() {
     expect_success(Agent::Acp, "oversized", "oversized", "after huge line").await;
 }
@@ -740,7 +715,6 @@ async fn acp_oversized_line_is_dropped_and_the_turn_goes_on() {
 // ---- Error result, then a process that does not exit ----
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn claude_error_result_with_slow_exit_fails_in_bounded_time() {
     expect_failure(
         Agent::Claude,
@@ -752,7 +726,6 @@ async fn claude_error_result_with_slow_exit_fails_in_bounded_time() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn codex_error_with_slow_exit_fails_in_bounded_time() {
     expect_failure(
         Agent::Codex,
@@ -764,7 +737,6 @@ async fn codex_error_with_slow_exit_fails_in_bounded_time() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn acp_error_with_slow_exit_fails_in_bounded_time() {
     expect_failure(
         Agent::Acp,
@@ -778,19 +750,16 @@ async fn acp_error_with_slow_exit_fails_in_bounded_time() {
 // ---- Permission request, then Stop ----
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn claude_permission_card_then_stop() {
     permission_then_stop(Agent::Claude).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn codex_permission_card_then_stop() {
     permission_then_stop(Agent::Codex).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn acp_permission_card_then_stop() {
     permission_then_stop(Agent::Acp).await;
 }
@@ -835,13 +804,11 @@ async fn steer_delivered(agent: Agent) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn claude_steer_reaches_the_live_turn() {
     steer_delivered(Agent::Claude).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn codex_steer_reaches_the_live_turn() {
     steer_delivered(Agent::Codex).await;
 }
@@ -849,7 +816,6 @@ async fn codex_steer_reaches_the_live_turn() {
 /// ACP cannot take a steer: it becomes the next turn, runs once the current one ends, and the
 /// message shows once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn acp_steer_becomes_the_next_turn() {
     let c = Chaos::new(Agent::Acp, "steer");
     c.send("r1", "chaos MODE=wait_file");
@@ -894,19 +860,16 @@ async fn acp_steer_becomes_the_next_turn() {
 // ---- Message sent while busy: queued, drained after completion ----
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn claude_message_sent_while_busy_is_queued_then_drained() {
     queued_while_busy(Agent::Claude).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn codex_message_sent_while_busy_is_queued_then_drained() {
     queued_while_busy(Agent::Codex).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn acp_message_sent_while_busy_is_queued_then_drained() {
     queued_while_busy(Agent::Acp).await;
 }
@@ -915,7 +878,6 @@ async fn acp_message_sent_while_busy_is_queued_then_drained() {
 
 /// Two sends racing with the same idempotency key (a client retry) make one turn and one message.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn two_quick_sends_with_the_same_key_make_one_turn() {
     for agent in [Agent::Claude, Agent::Codex, Agent::Acp] {
         let c = Chaos::new(agent, "idem");
@@ -970,7 +932,6 @@ fn late_row(tid: &str, run: &str, id: &str, text: &str, streaming: bool) -> Orch
 /// reopen its reply: neither shows under the next turn; closing its own row still works. After
 /// "Edit from here" the cut run's rows do not come back either.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn stopped_run_adds_no_row_to_the_next_turn_nor_after_edit_from_here() {
     let c = Chaos::new(Agent::Claude, "late_rows");
     c.send("r1", "chaos MODE=hang_progress");
@@ -1137,7 +1098,6 @@ fn restart_phase_a_daemon() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn daemon_restart_mid_turn_closes_the_turn_and_drains_the_queue() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_path_buf();

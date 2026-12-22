@@ -114,7 +114,7 @@ pub fn normalize_clone_url(input: &str) -> Result<String, GitError> {
         return Err(GitError::Repo(format!("invalid repository url: {input:?}")));
     }
     let allowed = ["https://", "http://", "ssh://", "git://", "git@", "file://"];
-    if allowed.iter().any(|p| s.starts_with(p)) || s.starts_with('/') {
+    if allowed.iter().any(|p| s.starts_with(p)) || s.starts_with('/') || is_windows_folder(s) {
         return Ok(s.to_string());
     }
     let parts: Vec<&str> = s.split('/').collect();
@@ -133,10 +133,24 @@ pub fn normalize_clone_url(input: &str) -> Result<String, GitError> {
     )))
 }
 
-/// Nom de dossier déduit de l'URL (`.../fondation.git` donne `fondation`).
+/// A local folder given as a Windows path, as `/...` is one on macOS and Linux: a drive path
+/// (`C:\x`, `C:/x`) or a UNC share (`\\server\share`). Always false off Windows.
+fn is_windows_folder(s: &str) -> bool {
+    cfg!(windows) && Path::new(s).is_absolute()
+}
+
+/// Nom de dossier déduit de l'URL (`.../fondation.git` donne `fondation`, `C:\src\x` donne `x`
+/// sous Windows).
 pub fn repo_name_from_url(url: &str) -> Option<String> {
     let trimmed = url.trim().trim_end_matches('/');
-    let last = trimmed.rsplit(['/', ':']).next()?;
+    #[cfg(windows)]
+    let trimmed = trimmed.trim_end_matches(['/', '\\']);
+    let seps: &[char] = if cfg!(windows) {
+        &['/', ':', '\\']
+    } else {
+        &['/', ':']
+    };
+    let last = trimmed.rsplit(seps).next()?;
     let name = last.trim_end_matches(".git");
     validate_folder_name(name).ok().map(String::from)
 }
@@ -427,6 +441,25 @@ mod tests {
         );
     }
 
+    /// A local folder is a clone source on Windows as on macOS: a drive path (either slash) or
+    /// a UNC share, never a drive-relative or root-relative one.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_folder_is_a_clone_source_windows() {
+        for ok in [
+            r"C:\src\demo",
+            "C:/src/demo",
+            r"\\server\share\demo",
+            r"D:\x\demo.git",
+        ] {
+            assert_eq!(normalize_clone_url(ok).unwrap(), ok);
+            assert_eq!(repo_name_from_url(ok).as_deref(), Some("demo"), "{ok}");
+        }
+        for bad in [r"C:src\demo", r"\src\demo", r"C:\my repo", "-C:\\x"] {
+            assert!(normalize_clone_url(bad).is_err(), "{bad}");
+        }
+    }
+
     #[test]
     fn init_and_clone_local_repo() {
         let tmp = tempfile::tempdir().unwrap();
@@ -469,14 +502,20 @@ mod tests {
 
     #[test]
     fn discovers_projects_from_agent_history() {
-        let home = tempfile::tempdir().unwrap();
+        // Next to the test binary, not in the temp folder: discovery skips `/tmp` (Linux's
+        // temp folder) as scratch.
+        let exe = std::env::current_exe().unwrap();
+        let home = tempfile::tempdir_in(exe.parent().unwrap()).unwrap();
         let proj = home.path().join("work/app");
         fs::create_dir_all(proj.join(".git")).unwrap();
         let cdir = home.path().join(".claude/projects/-work-app");
         fs::create_dir_all(&cdir).unwrap();
         fs::write(
             cdir.join("s1.jsonl"),
-            format!("{{\"type\":\"x\"}}\n{{\"cwd\":\"{}\"}}\n", proj.display()),
+            format!(
+                "{{\"type\":\"x\"}}\n{}\n",
+                serde_json::json!({ "cwd": proj })
+            ),
         )
         .unwrap();
         let xdir = home.path().join(".codex/sessions/2026/12/01");
@@ -484,8 +523,8 @@ mod tests {
         fs::write(
             xdir.join("r.jsonl"),
             format!(
-                "{{\"type\":\"session_meta\",\"payload\":{{\"cwd\":\"{}\"}}}}\n",
-                proj.display()
+                "{}\n",
+                serde_json::json!({ "type": "session_meta", "payload": { "cwd": proj } })
             ),
         )
         .unwrap();

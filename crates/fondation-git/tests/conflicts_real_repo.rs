@@ -30,12 +30,20 @@ fn sh(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
+/// `git init` with LF line endings in the repository's own config, whatever the system or
+/// global `core.autocrlf` (Git for Windows installs `true`): the expected texts are LF.
+fn init(p: &Path) {
+    sh(p, &["init", "-q", "-b", "main"]);
+    sh(p, &["config", "core.autocrlf", "false"]);
+    sh(p, &["config", "core.eol", "lf"]);
+}
+
 /// main : a.txt « 1 2 3 », puis `feature` change la ligne 2 en « F » et main en « M ».
 /// Ajoute b.txt modifié sur feature et supprimé sur main (deleted-by-us côté merge).
 fn repo() -> tempfile::TempDir {
     let d = tempfile::tempdir().unwrap();
     let p = d.path();
-    sh(p, &["init", "-q", "-b", "main"]);
+    init(p);
     sh(p, &["config", "user.name", "t"]);
     sh(p, &["config", "user.email", "t@example.invalid"]);
     sh(p, &["config", "commit.gpgsign", "false"]);
@@ -132,6 +140,60 @@ fn merge_conflict_detect_view_resolve_continue() {
     assert!(done.state.files.is_empty());
     let parents = sh(p, &["log", "-1", "--format=%P"]);
     assert_eq!(parents.split_whitespace().count(), 2, "merge commit");
+}
+
+/// A user's `core.autocrlf=true` checkout (CRLF files, LF blobs): a resolution built from the
+/// conflict view keeps CRLF in the file, as git's own checkout of each side does.
+#[test]
+fn autocrlf_checkout_keeps_crlf_through_the_conflict_view() {
+    let d = repo();
+    let p = d.path();
+    sh(p, &["config", "core.autocrlf", "true"]);
+    sh(p, &["config", "--unset", "core.eol"]);
+    fs::remove_file(p.join("a.txt")).unwrap();
+    sh(p, &["checkout", "--", "a.txt"]);
+    let crlf = |s: &str| s.replace('\n', "\r\n");
+    assert_eq!(
+        fs::read_to_string(p.join("a.txt")).unwrap(),
+        crlf("1\nM\n3\n4\n5\nM6\n7\n")
+    );
+    start_operation(p, "merge", "feature").unwrap();
+    let detail = conflict_file(p, "a.txt").unwrap();
+    assert_eq!(detail.conflict_count, 2);
+    assert!(detail.working.as_deref().unwrap().contains("<<<<<<<"));
+    resolve(
+        p,
+        &ResolveRequest {
+            path: "a.txt".into(),
+            choices: Some(vec!["theirs".into(), "both".into()]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(p.join("a.txt")).unwrap(),
+        crlf("1\nF\n3\n4\n5\nM6\nF6\n7\n")
+    );
+    resolve(
+        p,
+        &ResolveRequest {
+            path: "b.txt".into(),
+            side: Some("theirs".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(p.join("b.txt")).unwrap(),
+        crlf("changed on feature\n")
+    );
+    assert_eq!(continue_operation(p).unwrap().outcome, "done");
+    assert!(sh(p, &["status", "--porcelain"]).trim().is_empty());
+    assert_eq!(
+        sh(p, &["show", "HEAD:a.txt"]),
+        "1\nF\n3\n4\n5\nM6\nF6\n7\n",
+        "the blob stays LF"
+    );
 }
 
 #[test]
@@ -276,7 +338,7 @@ fn rerere_replays_a_known_resolution() {
 fn binary_and_path_guards() {
     let d = tempfile::tempdir().unwrap();
     let p = d.path();
-    sh(p, &["init", "-q", "-b", "main"]);
+    init(p);
     fs::write(p.join("x.bin"), [0u8, 1, 2]).unwrap();
     sh(p, &["add", "."]);
     sh(
@@ -356,7 +418,7 @@ fn binary_and_path_guards() {
 fn pull_summary_reports_pulled_then_synchronized() {
     let up = tempfile::tempdir().unwrap();
     let u = up.path();
-    sh(u, &["init", "-q", "-b", "main"]);
+    init(u);
     fs::write(u.join("f"), "1\n").unwrap();
     sh(u, &["add", "."]);
     sh(u, &["commit", "-qm", "one"]);

@@ -1113,9 +1113,7 @@ fn import_messages(args: &Value, home: &Path) -> Result<(Vec<(String, String)>, 
 }
 
 fn thread_import(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, String> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"));
+    let home = fondation_platform::paths::home_dir_or("/");
     let (mut messages, source) = import_messages(args, &home)?;
     if messages.is_empty() {
         return Err(format!("no user or assistant message found in {source}"));

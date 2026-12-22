@@ -159,7 +159,14 @@ pub fn provider_update_command(
         return Some(cmd.to_string());
     }
     match driver_kind {
+        // Windows runs it in PowerShell: a path goes through `&` in single quotes, and npm is
+        // `npm.cmd` (PowerShell would pick `npm.ps1`, which script policies often block).
+        "claude" if cfg!(windows) => Some(match binary {
+            Some(b) => format!("& '{}' update", b.replace('\'', "''")),
+            None => "claude update".into(),
+        }),
         "claude" => Some(format!("{} update", binary.unwrap_or("claude"))),
+        "codex" if cfg!(windows) => Some("npm.cmd install -g @openai/codex@latest".into()),
         "codex" => Some("npm install -g @openai/codex@latest".into()),
         _ => None,
     }
@@ -267,9 +274,7 @@ async fn run_provider_update(rt: Arc<FondationRuntime>, instance_id: String, com
     );
     let id = instance_id.clone();
     let out = tokio::task::spawn_blocking(move || {
-        std::process::Command::new("/bin/sh")
-            .arg("-c")
-            .arg(&command)
+        fondation_platform::shell::script_command_or("/bin/sh", &["-c"], &command)
             .env("FONDATION_PROVIDER_ID", &id)
             .output()
     })
@@ -837,9 +842,15 @@ mod tests {
         let f = provider_outcome(false, "npm ERR! network\nnpm ERR! timeout\n");
         assert_eq!(f.status, "failed");
         assert_eq!(f.message.as_deref(), Some("npm ERR! timeout"));
+        #[cfg(not(windows))]
         assert_eq!(
             provider_update_command("claude", Some("/opt/claude"), None).as_deref(),
             Some("/opt/claude update")
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            provider_update_command("claude", Some(r"C:\Users\O'Neil\claude.exe"), None).as_deref(),
+            Some(r"& 'C:\Users\O''Neil\claude.exe' update")
         );
         assert_eq!(provider_update_command("replay", None, None), None);
         assert_eq!(

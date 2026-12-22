@@ -67,9 +67,7 @@ pub struct Toolchain {
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"))
+    fondation_platform::paths::home_dir_or("/")
 }
 
 fn is_exec(p: &Path) -> bool {
@@ -96,6 +94,15 @@ fn find_node_uncached() -> Option<PathBuf> {
     {
         return Some(p);
     }
+    // Windows: `node.exe`, then `node.cmd`, in PATH and the usual folders; no login shell.
+    #[cfg(windows)]
+    return fondation_providers::resolve_binary("node");
+    #[cfg(not(windows))]
+    find_node_unix()
+}
+
+#[cfg(not(windows))]
+fn find_node_unix() -> Option<PathBuf> {
     if let Some(p) = which("node") {
         return Some(p);
     }
@@ -198,11 +205,13 @@ pub fn install(data_dir: &Path) -> Result<Toolchain, String> {
         return Ok(t);
     }
     let node = find_node().ok_or_else(|| NODE_MISSING.to_string())?;
+    // Windows: `npm.cmd`; the extensionless `npm` next to it is a `sh` script.
+    let npm_name = if cfg!(windows) { "npm.cmd" } else { "npm" };
     let npm = node
         .parent()
-        .map(|d| d.join("npm"))
+        .map(|d| d.join(npm_name))
         .filter(|p| is_exec(p))
-        .or_else(|| which("npm"))
+        .or_else(|| which(npm_name))
         .ok_or_else(|| NODE_MISSING.to_string())?;
     let dir = tool_dir(data_dir, AGENT_DEVICE_VERSION);
     let parent = dir.parent().unwrap().to_path_buf();
@@ -216,7 +225,7 @@ pub fn install(data_dir: &Path) -> Result<Toolchain, String> {
         .map(|d| d.as_os_str().to_owned())
         .unwrap_or_default();
     if let Some(p) = std::env::var_os("PATH") {
-        path_env.push(":");
+        path_env.push(if cfg!(windows) { ";" } else { ":" });
         path_env.push(p);
     }
     let out = Command::new(&npm)

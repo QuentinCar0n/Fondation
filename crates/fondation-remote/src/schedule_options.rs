@@ -9,7 +9,7 @@
 //! endpoint `POST /api/hooks/{token}`.
 
 use std::collections::HashMap;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -282,9 +282,8 @@ pub fn gate_passes(script: &str, root: &str) -> bool {
     if script.trim().is_empty() {
         return true;
     }
-    let Ok(mut child) = Command::new("/bin/sh")
-        .arg("-c")
-        .arg(script)
+    // `/bin/sh -c` on macOS and Linux, PowerShell on Windows.
+    let Ok(mut child) = fondation_platform::shell::script_command_or("/bin/sh", &["-c"], script)
         .current_dir(root)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -960,8 +959,19 @@ mod tests {
     fn gate_uses_exit_status() {
         let dir = std::env::temp_dir();
         let root = dir.to_str().unwrap();
-        assert!(gate_passes("true", root));
-        assert!(!gate_passes("exit 3", root));
+        // PowerShell on Windows: a native exit code decides there too.
+        let ok = if cfg!(windows) {
+            "cmd /c \"exit 0\""
+        } else {
+            "true"
+        };
+        let fail = if cfg!(windows) {
+            "cmd /c \"exit 3\""
+        } else {
+            "exit 3"
+        };
+        assert!(gate_passes(ok, root));
+        assert!(!gate_passes(fail, root));
         assert!(gate_passes("", root));
     }
 

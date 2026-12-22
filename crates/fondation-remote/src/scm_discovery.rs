@@ -14,6 +14,7 @@ use serde::Serialize;
 pub struct HostDef {
     pub kind: &'static str,
     pub label: &'static str,
+    #[cfg_attr(windows, allow(dead_code))]
     pub probe: &'static str,
     pub hint: &'static str,
 }
@@ -108,16 +109,7 @@ pub fn summarize(def: &HostDef, ok: bool, output: &str) -> HostStatus {
 }
 
 async fn probe(def: &'static HostDef) -> HostStatus {
-    // Le shell de connexion remet le PATH système devant : on replace d'abord celui du démon,
-    // pour sonder le même binaire que `find_binary` (et jamais un autre `gh` que celui servi).
-    let daemon_path = std::env::var("PATH").unwrap_or_default();
-    let run = tokio::process::Command::new("/bin/sh")
-        .arg("-lc")
-        .arg(format!(
-            "PATH=\"$FONDATION_DAEMON_PATH:$PATH\"; export PATH; {}",
-            def.probe
-        ))
-        .env("FONDATION_DAEMON_PATH", daemon_path)
+    let run = probe_command(def)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output();
@@ -128,6 +120,56 @@ async fn probe(def: &'static HostDef) -> HostStatus {
             &String::from_utf8_lossy(&out.stdout),
         ),
         _ => summarize(def, false, ""),
+    }
+}
+
+/// The probe of `def` in a login `sh`.
+#[cfg(not(windows))]
+fn probe_command(def: &HostDef) -> tokio::process::Command {
+    // Le shell de connexion remet le PATH système devant : on replace d'abord celui du démon,
+    // pour sonder le même binaire que `find_binary` (et jamais un autre `gh` que celui servi).
+    let daemon_path = std::env::var("PATH").unwrap_or_default();
+    let mut cmd = tokio::process::Command::new("/bin/sh");
+    cmd.arg("-lc")
+        .arg(format!(
+            "PATH=\"$FONDATION_DAEMON_PATH:$PATH\"; export PATH; {}",
+            def.probe
+        ))
+        .env("FONDATION_DAEMON_PATH", daemon_path);
+    cmd
+}
+
+/// The probe of `def` in PowerShell, with the daemon's PATH: the output of the `sh` probe.
+#[cfg(windows)]
+fn probe_command(def: &HostDef) -> tokio::process::Command {
+    fondation_platform::shell::script_command(&windows_probe(def)).into()
+}
+
+/// `$v` holds the output of the first CLI of the host whose `--version` succeeds (exit 1 when
+/// none does); then the lines the `sh` probe prints.
+#[cfg(windows)]
+fn windows_probe(def: &HostDef) -> String {
+    let clis = match def.kind {
+        "github" => "'gh'",
+        "gitlab" => "'glab'",
+        "gitcafe" => "'cafe'",
+        "forgejo" => "'fj','gt'",
+        "bitbucket" => "'bb'",
+        "azure" => "'az'",
+        _ => "'origin'",
+    };
+    let version = format!(
+        "$v = @(); foreach ($c in @({clis})) {{ $v = @(& $c --version 2>$null); \
+         if ($LASTEXITCODE -eq 0 -and $v.Count) {{ break }} }}; if (-not $v.Count) {{ exit 1 }}"
+    );
+    match def.kind {
+        "github" => format!(
+            "{version}; $a = @(gh auth status 2>&1 | ForEach-Object {{ \"$_\" }} | \
+             Select-String -Pattern 'logged in' | Select-Object -First 1); \
+             if (-not $a.Count) {{ exit 1 }}; $v[0]; $a[0].Line"
+        ),
+        "gitlab" | "azure" => format!("{version}; $v[0]"),
+        _ => format!("{version}; $v"),
     }
 }
 
@@ -162,6 +204,54 @@ pub fn scm_discovery_router() -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Windows probes run in PowerShell: version and account of `gh`, the second CLI of
+    /// Forgejo when the first fails, nothing for a missing CLI.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn probes_run_in_powershell_windows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("Jean Dupont");
+        std::fs::create_dir_all(&bin).unwrap();
+        let gh = "@echo off\r\nif \"%~1\"==\"--version\" goto v\r\necho github.com 1>&2\r\n\
+                  echo   - Logged in to github.com account octo (keyring) 1>&2\r\nexit /b 0\r\n\
+                  :v\r\necho gh version 2.80.0 (2025-01-01)\r\necho https://github.com/cli\r\n";
+        std::fs::write(bin.join("gh.cmd"), gh).unwrap();
+        std::fs::write(bin.join("fj.cmd"), "@exit /b 2\r\n").unwrap();
+        std::fs::write(bin.join("gt.cmd"), "@echo gt version 2.1\r\n").unwrap();
+        let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let path = format!(
+            r"{};{system}\System32;{system}\System32\WindowsPowerShell\v1.0",
+            bin.display()
+        );
+        let run = |def: &'static HostDef| {
+            let mut cmd = probe_command(def);
+            cmd.env("PATH", &path).stdin(Stdio::null());
+            async move {
+                let out = cmd.output().await.unwrap();
+                summarize(
+                    def,
+                    out.status.success(),
+                    &String::from_utf8_lossy(&out.stdout),
+                )
+            }
+        };
+        let github = run(&HOSTS[0]).await;
+        assert!(github.available, "{github:?}");
+        assert_eq!(
+            github.version.as_deref(),
+            Some("gh version 2.80.0 (2025-01-01)")
+        );
+        assert_eq!(github.account.as_deref(), Some("octo"));
+        let forgejo = run(&HOSTS[4]).await;
+        assert_eq!(
+            forgejo.version.as_deref(),
+            Some("gt version 2.1"),
+            "{forgejo:?}"
+        );
+        let gitlab = run(&HOSTS[2]).await;
+        assert!(!gitlab.available, "{gitlab:?}");
+    }
 
     #[test]
     fn missing_cli_shows_install_hint() {

@@ -77,10 +77,13 @@ pub async fn run_command(
     cwd: Option<&str>,
     timeout_s: u64,
 ) -> Result<String, String> {
-    let mut cmd = tokio::process::Command::new("/bin/sh");
-    cmd.arg("-c")
-        .arg(command)
-        .stdin(std::process::Stdio::null())
+    // `/bin/sh -c` on macOS and Linux, PowerShell on Windows.
+    let mut cmd = tokio::process::Command::from(fondation_platform::shell::script_command_or(
+        "/bin/sh",
+        &["-c"],
+        command,
+    ));
+    cmd.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);

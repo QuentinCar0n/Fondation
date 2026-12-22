@@ -43,9 +43,7 @@ pub struct ActivityState {
 
 /// Routeur des écrans activité, avec `$HOME` comme racine de découverte.
 pub fn activity_router(rt: Arc<FondationRuntime>) -> Router {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"));
+    let home = fondation_platform::paths::home_dir_or("/");
     activity_router_with_home(rt, home)
 }
 
@@ -1278,6 +1276,9 @@ const AGENTS: &[AgentDef] = &[
 /// Cherche un exécutable dans PATH puis dans les dossiers usuels (le daemon lancé par l'app
 /// n'hérite pas toujours du PATH du shell).
 pub fn find_binary(name: &str) -> Option<PathBuf> {
+    if cfg!(windows) {
+        return fondation_providers::resolve_binary(name); // `gh.exe`, then `gh.cmd`
+    }
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();

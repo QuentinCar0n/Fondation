@@ -93,19 +93,12 @@ impl UpdateLock {
         #[cfg(windows)]
         {
             use std::os::windows::fs::OpenOptionsExt;
-            const ERROR_ACCESS_DENIED: i32 = 5;
-            const ERROR_SHARING_VIOLATION: i32 = 32;
             const GENERIC_READ_WRITE_DELETE: u32 = 0x8000_0000 | 0x4000_0000 | 0x0001_0000;
             const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
-            // A lock file being deleted (its holder just closed it, a scanner keeps it a moment)
-            // answers access denied: tried again for about 1 s, then reported as it is, never
-            // as another update.
-            const WAITS_MS: [u64; 4] = [100, 200, 300, 400];
             let path = dir.join(UPDATE_LOCK_FILE);
-            let mut tries = 0;
-            loop {
-                // Deleted when the handle closes (the lock dropped, or the process ended).
-                match std::fs::OpenOptions::new()
+            // Deleted when the handle closes (the lock dropped, or the process ended).
+            let open = |path: &Path| {
+                std::fs::OpenOptions::new()
                     .read(true)
                     .write(true)
                     .create(true)
@@ -113,28 +106,47 @@ impl UpdateLock {
                     .access_mode(GENERIC_READ_WRITE_DELETE)
                     .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
                     .share_mode(0)
-                    .open(&path)
-                {
-                    Ok(f) => return Ok(Some(UpdateLock { _file: f })),
-                    Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => {
-                        return Ok(None);
-                    }
-                    Err(e)
-                        if e.raw_os_error() == Some(ERROR_ACCESS_DENIED)
-                            && path.exists()
-                            && tries < WAITS_MS.len() =>
-                    {
-                        std::thread::sleep(std::time::Duration::from_millis(WAITS_MS[tries]));
-                        tries += 1;
-                    }
-                    Err(e) => return Err(e),
-                }
-            }
+                    .open(path)
+            };
+            Ok(acquire_with(&path, open)?.map(|f| UpdateLock { _file: f }))
         }
         #[cfg(not(windows))]
         {
             let _ = dir;
             Ok(Some(UpdateLock {}))
+        }
+    }
+}
+
+/// Waits between tries of a lock file that answers access denied.
+#[cfg(windows)]
+const LOCK_WAITS_MS: [u64; 4] = [100, 200, 300, 400];
+
+/// The lock loop of [`UpdateLock::try_acquire`] around `open`: a sharing violation is another
+/// holder (`None`); access denied on an existing file (its holder just closed it, a scanner
+/// keeps it a moment) is tried again for about 1 s, then reported as it is, never as another
+/// update.
+#[cfg(windows)]
+fn acquire_with<T>(
+    path: &Path,
+    mut open: impl FnMut(&Path) -> std::io::Result<T>,
+) -> std::io::Result<Option<T>> {
+    const ERROR_ACCESS_DENIED: i32 = 5;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    let mut tries = 0;
+    loop {
+        match open(path) {
+            Ok(f) => return Ok(Some(f)),
+            Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => return Ok(None),
+            Err(e)
+                if e.raw_os_error() == Some(ERROR_ACCESS_DENIED)
+                    && path.exists()
+                    && tries < LOCK_WAITS_MS.len() =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(LOCK_WAITS_MS[tries]));
+                tries += 1;
+            }
+            Err(e) => return Err(e),
         }
     }
 }
@@ -196,9 +208,17 @@ fn old_copies(dir: &Path, exe_file: &str) -> Vec<PathBuf> {
 /// still need its old copies to undo itself). Never touches `<exe>.previous`. Returns the
 /// removed files.
 pub fn cleanup_previous(exe_dir: &Path) -> Vec<PathBuf> {
+    cleanup_previous_settling(exe_dir, &|_| {})
+}
+
+/// [`cleanup_previous`], with `settle` run on `exe_dir` under the lock before any temporary
+/// file is removed (the update puts in place a schema record an interrupted update left
+/// waiting).
+pub fn cleanup_previous_settling(exe_dir: &Path, settle: &dyn Fn(&Path)) -> Vec<PathBuf> {
     let Ok(Some(_lock)) = UpdateLock::try_acquire(exe_dir) else {
         return Vec::new();
     };
+    settle(exe_dir);
     let tmps = PROGRAMS.iter().flat_map(|p| {
         [
             update_tmp_name(p),
@@ -379,6 +399,45 @@ mod tests {
         perms.set_readonly(false);
         std::fs::set_permissions(&path, perms).unwrap();
         assert!(UpdateLock::try_acquire(dir.path()).unwrap().is_some());
+    }
+
+    /// Access denied twice, then the file opens: the lock is taken on the third try.
+    #[cfg(windows)]
+    #[test]
+    fn access_denied_then_success_gives_the_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(UPDATE_LOCK_FILE);
+        std::fs::write(&path, b"").unwrap();
+        let mut calls = 0;
+        let got = acquire_with(&path, |_| {
+            calls += 1;
+            if calls <= 2 {
+                Err(std::io::Error::from_raw_os_error(5))
+            } else {
+                Ok(calls)
+            }
+        })
+        .unwrap();
+        assert_eq!(got, Some(3));
+        assert_eq!(calls, 3);
+    }
+
+    /// Access denied every time: error 5 after exactly one try plus one per wait.
+    #[cfg(windows)]
+    #[test]
+    fn access_denied_every_time_gives_error_5_after_all_tries() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(UPDATE_LOCK_FILE);
+        std::fs::write(&path, b"").unwrap();
+        let mut calls = 0;
+        let err = acquire_with(&path, |_| -> std::io::Result<()> {
+            calls += 1;
+            Err(std::io::Error::from_raw_os_error(5))
+        })
+        .unwrap_err();
+        assert_eq!(err.raw_os_error(), Some(5));
+        assert_eq!(calls, LOCK_WAITS_MS.len() + 1);
+        assert_eq!(calls, 5);
     }
 
     #[test]

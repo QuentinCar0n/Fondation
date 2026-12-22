@@ -735,3 +735,78 @@ fn a_release_archive_installs_both_programs() {
     record_previous_schema(&exe, 9).unwrap();
     assert_eq!(previous_schema(&exe), Some(9));
 }
+
+/// A stop between the move of the new `.previous` and the move of its record: the next start
+/// puts the waiting record in place, since it names that very file.
+#[test]
+fn a_waiting_record_of_this_previous_is_put_in_place_at_the_next_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let (exe, _) = updated_once(d);
+    // The update to v3 moved its copy of v2 to `.previous`, then the machine stopped.
+    std::fs::write(backup_path(&exe), b"daemon v2").unwrap();
+    let waiting = d.join("fondationd.exe.previous.schema.tmp");
+    let text = record_text(8, &backup_path(&exe), Some("0.3.0")).unwrap();
+    std::fs::write(&waiting, text).unwrap();
+    assert!(rollback_check(&exe).is_err());
+    cleanup_previous(d);
+    assert!(!waiting.exists());
+    assert_eq!(previous_schema(&exe), Some(8));
+    rollback_check(&exe).unwrap();
+}
+
+/// A waiting record that names another file is removed, never put in place.
+#[test]
+fn a_waiting_record_of_another_file_is_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let (exe, _) = updated_once(d);
+    let waiting = d.join("fondationd.exe.previous.schema.tmp");
+    std::fs::write(&waiting, "8\nsha256 00\n").unwrap();
+    cleanup_previous(d);
+    assert!(!waiting.exists());
+    assert_eq!(previous_schema(&exe), Some(7));
+    rollback_check(&exe).unwrap();
+}
+
+/// The older `.previous` cannot be read just now (held without read sharing) when the commit
+/// fails before anything moved: the older rollback point is kept, not dropped as a mismatch.
+#[test]
+fn an_older_previous_that_cannot_be_read_now_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let (exe, launcher) = updated_once(d);
+    let hold = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0x4)
+        .open(backup_path(&exe))
+        .unwrap();
+    let rename = failing_rename(vec![(
+        d.join("fondationd-launcher.exe.previous.tmp"),
+        backup_path(&launcher),
+    )]);
+    let point = install_programs_with(
+        &[(&exe, b"daemon v3"), (&launcher, b"launcher v3")],
+        Some(8),
+        &ok,
+        &rename,
+    )
+    .unwrap();
+    drop(hold);
+    assert!(matches!(point, RollbackPoint::Older { .. }), "{point:?}");
+    assert_rollback_point_kept(&exe, &launcher);
+    rollback_check(&exe).unwrap();
+}
+
+/// Without a schema the new `.previous` has no record, so the install says no rollback is
+/// possible instead of a complete rollback point.
+#[test]
+fn an_install_without_a_schema_says_no_rollback_is_possible() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("fondationd.exe");
+    std::fs::write(&exe, b"v1").unwrap();
+    let point = install_programs(&[(&exe, b"v2")], None, &ok).unwrap();
+    let warning = point.warning().expect("a warning");
+    assert!(warning.contains("no rollback is possible"), "{warning}");
+    assert!(rollback_check(&exe).is_err());
+}

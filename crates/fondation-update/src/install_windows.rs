@@ -339,25 +339,81 @@ fn file_sha256(path: &Path) -> std::io::Result<String> {
     Ok(format!("{:x}", h.finalize()))
 }
 
+/// Why [`record_check`] did not find a record that names the `.previous`.
+enum RecordProblem {
+    /// No record, a record of another form, or one that names another file.
+    Mismatch(String),
+    /// The `.previous` or its record cannot be read just now (held by another process): it
+    /// may well match.
+    Unreadable(String),
+}
+
 /// Whether `exe`'s `.previous` has a readable schema record that names this very file.
 pub(crate) fn record_matches(exe: &Path) -> Result<(), String> {
-    let text = std::fs::read_to_string(previous_schema_path(exe))
-        .map_err(|_| "it has no database schema record".to_string())?;
+    record_check(exe).map_err(|p| match p {
+        RecordProblem::Mismatch(why) | RecordProblem::Unreadable(why) => why,
+    })
+}
+
+fn record_check(exe: &Path) -> Result<(), RecordProblem> {
+    use RecordProblem::{Mismatch, Unreadable};
+    let text = match std::fs::read_to_string(previous_schema_path(exe)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(Mismatch("it has no database schema record".into()));
+        }
+        Err(e) => {
+            return Err(Unreadable(format!(
+                "its database schema record cannot be read now ({e})"
+            )));
+        }
+    };
     let mut lines = text.lines();
     if lines
         .next()
         .and_then(|l| l.trim().parse::<u32>().ok())
         .is_none()
     {
-        return Err("its database schema record cannot be read".into());
+        return Err(Mismatch("its database schema record cannot be read".into()));
     }
     let Some(want) = text.lines().find_map(|l| l.strip_prefix("sha256 ")) else {
-        return Err("its database schema record does not name it".into());
+        return Err(Mismatch(
+            "its database schema record does not name it".into(),
+        ));
     };
     match file_sha256(&backup_path(exe)) {
         Ok(got) if got == want.trim() => Ok(()),
-        Ok(_) => Err("its database schema record belongs to another binary".into()),
-        Err(e) => Err(format!("it cannot be read ({e})")),
+        Ok(_) => Err(Mismatch(
+            "its database schema record belongs to another binary".into(),
+        )),
+        Err(e) => Err(Unreadable(format!("it cannot be read ({e})"))),
+    }
+}
+
+/// At the start, under the update lock: a schema record an update left waiting
+/// (`<exe>.previous.schema.tmp`) takes the place of the record when it names the daemon's
+/// `.previous` as it is now (the machine stopped between the move of `.previous` and the move
+/// of its record). Any other waiting record is left to the cleanup, which removes it.
+pub(crate) fn settle_waiting_record(dir: &Path) {
+    let exe = dir.join(fondation_platform::daemon::DAEMON_EXE);
+    let waiting = schema_tmp_path(&exe);
+    let Ok(text) = std::fs::read_to_string(&waiting) else {
+        return;
+    };
+    if text
+        .lines()
+        .next()
+        .and_then(|l| l.trim().parse::<u32>().ok())
+        .is_none()
+    {
+        return;
+    }
+    let Some(want) = text.lines().find_map(|l| l.strip_prefix("sha256 ")) else {
+        return;
+    };
+    if file_sha256(&backup_path(&exe)).is_ok_and(|got| got == want.trim()) {
+        // Replaces the record of the older `.previous`, which no longer exists.
+        let _ = rename_retry(&waiting, &previous_schema_path(&exe));
     }
 }
 
@@ -389,7 +445,9 @@ fn commit_previous(
         .map(|(t, _)| t.clone())
         .chain([schema_tmp.clone()])
         .collect();
-    let older_whole = backup_path(first).exists() && record_matches(first).is_ok();
+    // An older `.previous` that cannot be read just now is not a mismatch: it stays.
+    let older_whole = backup_path(first).exists()
+        && !matches!(record_check(first), Err(RecordProblem::Mismatch(_)));
     let older_version = record_version(first);
     // Nothing moved yet: the older set stays as it was.
     let kept = |why: String| {
@@ -441,6 +499,17 @@ fn commit_previous(
     if let Err(e) = schema_step {
         let why = format!("its database schema could not be kept: {e}");
         return drop_rollback_point(exes, &tmps, why, rename);
+    }
+    if schema.is_none() || first_staged.is_none() {
+        // No record names the new `.previous`: the rollback refuses it.
+        return RollbackPoint::None {
+            why: if schema.is_none() {
+                "no database schema was given for it".into()
+            } else {
+                "there was no program to keep".into()
+            },
+            left: Vec::new(),
+        };
     }
     RollbackPoint::Complete
 }

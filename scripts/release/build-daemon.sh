@@ -3,12 +3,15 @@
 #   scripts/release/build-daemon.sh macos-universal OUT_DIR   # arm64 + x86_64, lipo
 #   scripts/release/build-daemon.sh macos-host OUT_DIR        # this Mac's architecture only
 #   scripts/release/build-daemon.sh linux OUT_DIR             # this Linux machine's architecture
+#   scripts/release/build-daemon.sh windows OUT_DIR           # x86_64-pc-windows-msvc (Git Bash)
 # Produces OUT_DIR/fondationd-<platform> (raw binary used by self-update) and
 # OUT_DIR/fondationd-<platform>.tar.gz (binary + LICENSE + NOTICE + README.md).
+# windows produces only OUT_DIR/fondationd-x86_64-pc-windows-msvc.zip (fondationd.exe,
+# fondationd-launcher.exe, LICENSE, NOTICE, README.md), which is also the self-update artifact.
 # Honors FONDATION_UPDATE_PUBKEY, FONDATION_GIT_COMMIT, FONDATION_BUILD_VERSION, CARGO_TARGET_DIR.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-KIND="${1:?platform: macos-universal | macos-host | linux}"
+KIND="${1:?platform: macos-universal | macos-host | linux | windows}"
 OUT="${2:?output directory}"
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
@@ -38,6 +41,38 @@ case "$KIND" in
     build ""
     NAME="fondationd-linux-$(uname -m | sed 's/arm64/aarch64/')"
     cp "$TARGET_DIR/release/fondationd" "$OUT/$NAME"
+    ;;
+  windows)
+    # Static C runtime: a fresh Windows 10 may lack vcruntime140.dll. Only this build gets the
+    # flag (with --target, build scripts and proc macros are left alone).
+    TRIPLE=x86_64-pc-windows-msvc
+    export RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+crt-static"
+    cargo build --release --locked -p fondationd -p fondationd-launcher --target "$TRIPLE"
+    REL="$TARGET_DIR/$TRIPLE/release"
+    for exe in fondationd.exe fondationd-launcher.exe; do
+      # The import table names its DLLs in plain ASCII: none may be the VC++ runtime.
+      if grep -a -i -o -E '(vcruntime|msvcp)[0-9a-z_]*\.dll' "$REL/$exe" | sort -u | grep .; then
+        echo "$exe links the VC++ runtime dynamically" >&2
+        exit 1
+      fi
+    done
+    "$REL/fondationd.exe" --version
+    ZIP=fondationd-x86_64-pc-windows-msvc.zip
+    STAGE="$(mktemp -d)"
+    cp "$REL/fondationd.exe" "$REL/fondationd-launcher.exe" "$STAGE/"
+    cp LICENSE NOTICE README.md "$STAGE/" 2>/dev/null || true
+    rm -f "$OUT/$ZIP"
+    # Windows' own bsdtar (zip is not on windows-latest): -a picks zip from the name. The
+    # programs sit at the root of the archive, by their exact names.
+    (cd "$STAGE" && /c/Windows/System32/tar.exe -a -c -f "$OUT/$ZIP" -- *)
+    # What a user gets: the programs taken out of the zip run from another folder.
+    CHECK="$(mktemp -d)"
+    /c/Windows/System32/tar.exe -x -f "$OUT/$ZIP" -C "$CHECK"
+    "$CHECK/fondationd.exe" --version
+    test -f "$CHECK/fondationd-launcher.exe"
+    rm -rf "$STAGE" "$CHECK"
+    echo "built $OUT/$ZIP"
+    exit 0
     ;;
   *) echo "unknown platform $KIND" >&2; exit 2 ;;
 esac

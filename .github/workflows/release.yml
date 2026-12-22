@@ -142,6 +142,31 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  daemon-windows:
+    name: fondationd Windows x86_64
+    needs: prepare
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      FONDATION_GIT_COMMIT: ${{ needs.prepare.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # fondationd.exe and fondationd-launcher.exe (static C runtime) in one zip, also the
+      # self-update artifact. No Authenticode signature: the signed manifest covers the zip.
+      - name: Build
+        run: scripts/release/build-daemon.sh windows dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: daemon-windows
+          path: dist/
+          if-no-files-found: error
+
   mac-app:
     name: Fondation.app (sign, notarize, DMG)
     needs: [prepare, daemon-macos]
@@ -285,7 +310,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [prepare, daemon-macos, daemon-linux, mac-app]
+    needs: [prepare, daemon-macos, daemon-linux, daemon-windows, mac-app]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -333,6 +358,7 @@ jobs:
             --artifact "x86_64-macos=dist/fondationd-macos-universal" \
             --artifact "x86_64-linux=dist/fondationd-linux-x86_64" \
             --artifact "aarch64-linux=dist/fondationd-linux-aarch64" \
+            --artifact "x86_64-windows=dist/fondationd-x86_64-pc-windows-msvc.zip" \
             --out-dir dist
           "$REL" verify-manifest --pubkey "$("$REL" pubkey)" --manifest dist/fondationd-manifest.json
           "$REL" appcast --version "$VERSION" --build "$BUILD" --channel "$CHANNEL" \

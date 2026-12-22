@@ -17,8 +17,7 @@ use fondation_git::forge::{
     fetch_pr_diff_page, fetch_pr_list_extras, fetch_viewer_login, run_gh,
 };
 use fondation_git::sources::{
-    DiscoveredProject, GithubRepo, clone_repo, discover_projects, init_new_project,
-    list_github_repos, view_github_repo,
+    GithubRepo, clone_repo, init_new_project, list_github_repos, view_github_repo,
 };
 use fondation_protocol::{
     CommandEnvelope, DiffFile, IssueSummary, OrchestrationCommand, ProviderInstanceConfig,
@@ -39,6 +38,8 @@ pub struct ActivityState {
     pub rt: Arc<FondationRuntime>,
     /// Dossier personnel lu pour "Find my projects" et l'usage des agents (surchargé en test).
     pub home: PathBuf,
+    /// Where "Find my projects" never looks (`sources::scratch_places`; none in tests).
+    pub scratch: Vec<PathBuf>,
 }
 
 /// Routeur des écrans activité, avec `$HOME` comme racine de découverte.
@@ -48,6 +49,15 @@ pub fn activity_router(rt: Arc<FondationRuntime>) -> Router {
 }
 
 pub fn activity_router_with_home(rt: Arc<FondationRuntime>, home: PathBuf) -> Router {
+    let scratch = fondation_git::sources::scratch_places();
+    activity_router_with(rt, home, scratch)
+}
+
+pub fn activity_router_with(
+    rt: Arc<FondationRuntime>,
+    home: PathBuf,
+    scratch: Vec<PathBuf>,
+) -> Router {
     Router::new()
         .route("/api/activity/pull-requests", get(api_all_prs))
         .route("/api/activity/issues", get(api_all_issues))
@@ -82,7 +92,10 @@ pub fn activity_router_with_home(rt: Arc<FondationRuntime>, home: PathBuf) -> Ro
             get(api_issue_comments),
         )
         .route("/api/usage", get(api_usage))
-        .route("/api/sources/discover", get(api_discover))
+        .route(
+            "/api/sources/discover",
+            get(crate::activity_discover::api_discover),
+        )
         .route("/api/sources/github-repos", get(api_github_repos))
         .route("/api/sources/github-repo", get(api_github_repo))
         .route("/api/sources/new-project", post(api_new_project))
@@ -93,10 +106,10 @@ pub fn activity_router_with_home(rt: Arc<FondationRuntime>, home: PathBuf) -> Ro
         .route("/api/agents/catalog", get(api_agent_catalog))
         .route("/api/agents/{id}/install", post(api_agent_install))
         .route("/api/agents/{id}/enable", post(api_agent_enable))
-        .with_state(ActivityState { rt, home })
+        .with_state(ActivityState { rt, home, scratch })
 }
 
-fn internal<E: std::fmt::Display>(e: E) -> ApiError {
+pub(crate) fn internal<E: std::fmt::Display>(e: E) -> ApiError {
     (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
 }
 
@@ -800,49 +813,18 @@ async fn api_usage(
 
 // ── Sources : Add project ──
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DiscoveredEntry {
-    #[serde(flatten)]
-    pub project: DiscoveredProject,
-    pub already_added: bool,
-}
-
 #[derive(Deserialize)]
 pub struct LimitQuery {
-    limit: Option<usize>,
+    pub(crate) limit: Option<usize>,
 }
 
-fn existing_roots(rt: &FondationRuntime) -> Result<Vec<(String, String)>, ApiError> {
+pub(crate) fn existing_roots(rt: &FondationRuntime) -> Result<Vec<(String, String)>, ApiError> {
     let st = rt.store.load_orchestrator_state().map_err(internal)?;
     Ok(st
         .projects
         .values()
         .map(|p| (p.id.clone(), p.root_path.clone()))
         .collect())
-}
-
-async fn api_discover(
-    State(s): State<ActivityState>,
-    Query(q): Query<LimitQuery>,
-) -> Result<Json<Vec<DiscoveredEntry>>, ApiError> {
-    let limit = q.limit.unwrap_or(50).clamp(1, 500);
-    let home = s.home.clone();
-    let found = tokio::task::spawn_blocking(move || discover_projects(&home, limit))
-        .await
-        .map_err(internal)?;
-    let roots: HashSet<String> = existing_roots(&s.rt)?
-        .into_iter()
-        .map(|(_, r)| normalize_root(&r))
-        .collect();
-    Ok(Json(
-        found
-            .into_iter()
-            .map(|p| DiscoveredEntry {
-                already_added: roots.contains(&normalize_root(&p.path)),
-                project: p,
-            })
-            .collect(),
-    ))
 }
 
 async fn api_github_repos(Query(q): Query<LimitQuery>) -> Result<Json<Vec<GithubRepo>>, ApiError> {
@@ -874,7 +856,7 @@ async fn api_github_repo(Query(q): Query<RepoQuery>) -> Result<Json<GithubRepo>,
         .map_err(bad)
 }
 
-fn normalize_root(p: &str) -> String {
+pub(crate) fn normalize_root(p: &str) -> String {
     std::fs::canonicalize(p)
         .map(|c| c.to_string_lossy().to_string())
         .unwrap_or_else(|_| p.trim_end_matches('/').to_string())
@@ -1453,15 +1435,15 @@ mod tests {
         let rt = FondationRuntime::new(id, store, assets, reg, 0);
         Harness {
             _dir: dir,
-            // Next to the test binary: discovery skips `/tmp` (Linux's temp folder) as scratch.
-            home: tempfile::tempdir_in(std::env::current_exe().unwrap().parent().unwrap()).unwrap(),
+            home: tempfile::tempdir().unwrap(),
             rt,
         }
     }
 
     impl Harness {
         fn app(&self) -> Router {
-            activity_router_with_home(Arc::clone(&self.rt), self.home.path().to_path_buf())
+            // No scratch place, so the temp folder holding the home is searched.
+            activity_router_with(Arc::clone(&self.rt), self.home.path().into(), Vec::new())
         }
     }
 

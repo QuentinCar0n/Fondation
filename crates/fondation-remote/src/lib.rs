@@ -1,5 +1,6 @@
 pub mod accounts;
 pub(crate) mod activity;
+mod activity_discover;
 pub(crate) mod agent_browser;
 #[cfg(all(test, windows))]
 mod home_prefix_tests;

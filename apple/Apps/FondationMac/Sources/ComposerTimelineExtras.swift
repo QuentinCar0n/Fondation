@@ -2338,3 +2338,112 @@ struct ComposerSubmitAnswerButton: View {
     /// "Comments can contain up to N characters" ("Shorten comment" au-delà).
     static let maxComment = 2000
 }
+
+/// The composer's light zoom while it travels between the home (middle) and a chat (bottom), in
+/// FondationMacApp's conversationStage: it dips to 97 % and springs back, so the move reads as one object
+/// changing place. Restarted from its current value when the trigger flips mid-way. Reduce Motion: the
+/// composer neither moves nor zooms, it fades in at its new place.
+struct ComposerTravel: ViewModifier {
+    let trigger: Bool
+    let reduceMotion: Bool
+
+    struct Frame {
+        var scale: CGFloat = 1
+        var opacity: Double = 1
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .transaction { t in if reduceMotion { t.animation = nil } }
+            .keyframeAnimator(initialValue: Frame(), trigger: trigger) { view, f in
+                view.scaleEffect(f.scale).opacity(f.opacity)
+            } keyframes: { _ in
+                KeyframeTrack(\.scale) {
+                    CubicKeyframe(reduceMotion ? 1 : 0.97, duration: 0.12)
+                    SpringKeyframe(1, duration: 0.24, spring: .snappy)
+                }
+                KeyframeTrack(\.opacity) {
+                    MoveKeyframe(reduceMotion ? 0 : 1)
+                    LinearKeyframe(1, duration: 0.18)
+                }
+            }
+    }
+}
+
+/// The home's greeting above the composer (FondationMacApp homeGreeting): the question with the project
+/// picker, then "or start without a project", or the triage hero.
+struct MacHomeGreetingView: View {
+    @Environment(\.colorScheme) private var scheme
+    let triage: Bool
+    let project: Project?
+    let projects: [Project]
+    let shortcut: String
+    let onPick: (String) -> Void
+    let onAdd: () -> Void
+    let onStartWithout: () -> Void
+
+    var body: some View {
+        if triage { TriageDraftHero() } else {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                if project?.isNoProject == true {
+                    Text("What should we work on")
+                } else {
+                Text(project == nil ? "What should we build" : "What should we build in ")
+                }
+                if let project, !project.isNoProject {
+                    DraftProjectPicker(project: project, projects: projects, shortcut: shortcut,
+                                       onPick: onPick, onAdd: onAdd, onStartWithout: onStartWithout)
+                }
+                Text("?")
+            }
+            .font(.system(size: 30))
+            .kerning(-0.75)
+            .foregroundStyle(FStyle.fg(scheme))
+            .frame(height: 36)
+            .padding(.bottom, 8)
+            NoProjectSubtitle(project: project, projects: projects, shortcut: shortcut,
+                              onPick: onPick, onStartWithout: onStartWithout, onAdd: onAdd)
+                .frame(height: 24)
+                .padding(.bottom, 16)
+        }
+        }
+    }
+}
+
+/// The row under the home composer: workspace (local or new worktree), repositories, branch.
+struct MacHomeFooter<Picker: View>: View {
+    let store: FondationStoreViewModel
+    let projectId: String?
+    @Binding var useWorktree: Bool
+    @Binding var repositories: [ProjectRepository]
+    let popovers: ShellPopoverFlags
+    @ViewBuilder let branchPicker: () -> Picker
+
+    var body: some View {
+        HStack(spacing: 4) {
+            WorkspaceMenuButton(useWorktree: $useWorktree, previous: store.previousWorktree(projectId: projectId))
+                .task(id: projectId) {
+                    guard let pid = projectId else { repositories = []; return }
+                    repositories = (try? await CloneToMachineAPI.repositories(base: store.baseURL, projectId: pid)) ?? []
+                }
+            // "Repositories in the new worktree" pour un projet à plusieurs dépôts, en New worktree.
+            if useWorktree, let pid = projectId, repositories.count > 1 {
+                WorktreeRepositoriesButton(projectId: pid, choices: repositories)
+            }
+            Spacer(minLength: 4)
+            PopoverFlagHost(flags: popovers, flag: \.newBranch) { open in
+                Button { open.wrappedValue.toggle() } label: {
+                    ComposerFooterLabel(icon: .branch, text: store.gitStatus?.branch ?? "main", active: open.wrappedValue)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Branch: \(store.gitStatus?.branch ?? "main")")
+                .fPopover(isPresented: open, id: "newBranch", placement: .aboveTrailing) { branchPicker() }
+            }
+            // Permission mode: shield chip in the composer row (ComposerPermissionChip, THR-3).
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+        .frame(height: 32)
+    }
+}

@@ -217,6 +217,8 @@ export class MacDriver {
   async tree() { return this.cmd("dump", 40); }
 
   startVideo(file) {
+    // Kept so a relaunch inside a scenario (run.mjs `launch`) films the new window too.
+    this.videoFile = file;
     const w = execFileSync(this.axBin, [String(this.pid), "windowid"], { encoding: "utf8" }).trim();
     this.video = spawn("screencapture", ["-v", "-x", `-l${w}`, file], { stdio: ["pipe", "ignore", "ignore"] });
   }

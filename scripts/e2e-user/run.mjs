@@ -368,7 +368,12 @@ async function uiAction(name, drv, a, vars, mark) {
   else if (a.terminate) r = name === "ios" ? await drv.terminate() : (await drv.quit(), { ok: true });
   else if (a.launch !== undefined) {
     if (name === "ios") r = await drv.launch(Array.isArray(a.launch) ? a.launch : [], a.env ?? {});
-    else { await drv.quit(); drv.env = a.env ?? {}; await drv.launch(); r = { ok: true }; }
+    else {
+      // The run's film follows the relaunched window: one more file per relaunch (mac-run-<n>.mov).
+      const film = drv.video ? drv.videoFile : null;
+      await drv.quit(); drv.env = a.env ?? {}; await drv.launch(); r = { ok: true };
+      if (film) drv.startVideo(film.replace(/(-\d+)?\.mov$/, `-${Date.now()}.mov`));
+    }
   }
   else if (a.openURL !== undefined) r = await drv.openURL?.(a.openURL) ?? { ok: false, error: "openURL: iOS only" };
   else if (a.esc) r = await drv.key("esc");

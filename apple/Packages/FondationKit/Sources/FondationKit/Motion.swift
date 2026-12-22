@@ -16,6 +16,8 @@ public enum FMotion {
     public static var bounce: Animation { reduced ? fade : .spring(duration: 0.35, bounce: 0.3) }
     /// Panels and drawers sliding in or out.
     public static var panel: Animation { reduced ? fade : .snappy(duration: 0.32) }
+    /// One object changing place across a page change (the Mac composer between home and chat): short, barely bouncy.
+    public static var travel: Animation { reduced ? fade : .spring(duration: 0.34, bounce: 0.1) }
     /// Light fade: tab changes, and every curve under Reduce Motion.
     public static let fade = Animation.easeInOut(duration: 0.18)
 

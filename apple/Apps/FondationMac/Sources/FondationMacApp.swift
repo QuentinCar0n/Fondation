@@ -390,6 +390,9 @@ struct FondationMacRootView: View {
     @State private var scrollTarget: String?
     /// Hauteur des bannières et du composer flottant posés sur le bas du fil.
     @State private var floatingComposerInset: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Height of the composer itself (home and chat stage): places it in the middle of the home by an offset.
+    @State private var stageComposerHeight: CGFloat = 112
     /// SwiftUI timeline: the reader is at the end, so a growing reply keeps the view there (TimelineFollow).
     @State private var timelineFollowsEnd = true
     /// The reader is scrolling the timeline: only then does a move up stop following the end.
@@ -478,7 +481,10 @@ struct FondationMacRootView: View {
         .ignoresSafeArea()
         .fPopoverHost()
         .blur(radius: showAddProject || showSearchSheet ? 2 : 0)
+        // Settings and Usage fade in and out (they cut hard before the fluidity pass, 2026-12-21). The
+        // fade is scoped to the overlay: nothing under it (the timeline) animates with it.
         .overlay {
+            ZStack {
             if showSettings {
                 ZStack {
                     Color.black.opacity(0.8).ignoresSafeArea()
@@ -492,10 +498,13 @@ struct FondationMacRootView: View {
                 .ignoresSafeArea()
                 .transition(.opacity)
             }
+            }
+            .animation(FMotion.fade, value: showSettings)
         }
         .overlay {
             // Usage est une modale 1280x960 centrée qui assombrit toute la fenêtre, comme Settings.
             // UsagePage se positionne elle-même au centre de la fenêtre ; son bouton fermer poste "back".
+            ZStack {
             if page == .usage {
                 ZStack {
                     Color.black.opacity(0.8).ignoresSafeArea()
@@ -505,6 +514,8 @@ struct FondationMacRootView: View {
                 .ignoresSafeArea()
                 .transition(.opacity)
             }
+            }
+            .animation(FMotion.fade, value: page == .usage)
         }
         .overlay {
             // Palette ⌘K : même dialogue que "Add project", fond noir 64 %.
@@ -2102,6 +2113,12 @@ struct FondationMacRootView: View {
                 BotThreadIssueBar(store: store, botId: id)
             }
             ZStack(alignment: .topTrailing) {
+                if columnPage == nil {
+                    chatOrHome
+                }
+                // Pages (PR / Issues, Health, Automation, a bot) fade in over the chat and out of it, short and
+                // calm; the fade is scoped to this layer, so the chat under it never animates with it.
+                ZStack {
                 if let page = columnPage {
                     Group {
                         switch page {
@@ -2122,69 +2139,11 @@ struct FondationMacRootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     // Les fonds des pages débordent dans la zone sûre du titre et masquaient l'en-tête.
                     .clipped()
-                } else if store.selectedThreadId == nil {
-                    if showNoProjectsHero { NoProjectsHero(onAdd: { showAddProject = true }, onStartWithout: startDraftWithoutProject) } else { newThreadView }
-                } else if store.shell != nil, store.selectedThread == nil,
-                          let sid = store.selectedThreadId, !store.settledThreads.contains(where: { $0.id == sid }) {
-                    // Thread introuvable dans les environnements connectés.
-                    ThreadUnavailableView(onOpenEnvironments: { openSettings(.environments) })
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    GeometryReader { geo in
-                        let (left, width) = newThreadColumn(full: geo.size.width)
-                        // Composer flottant (Claude, Codex ; même idiome que l'iPhone) : le fil prend toute la
-                        // hauteur et défile sous le composer, posé par-dessus avec un fondu vers le fond du thème.
-                        VStack(spacing: 0) {
-                            if showFind { findBar }
-                            ZStack(alignment: .bottom) {
-                                timeline(left: left, width: width)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    // [bots] A bot's approval cards are drawn in its thread (design v4).
-                                    .environment(\.timelineBotApprovalItem, botApprovalItem)
-                                VStack(spacing: 0) {
-                                    ThreadBannerStack(store: store, state: banners, children: childThreads,
-                                                      onOpenItem: { id in scrollTarget = id },
-                                                      onOpenThread: { open($0) },
-                                                      onOpenSettings: { openSettings($0) })
-                                        .frame(width: width)
-                                        .padding(.leading, left)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.bottom, 6)
-                                    if let sid = store.selectedThreadId, store.isThreadArchived(sid) { // read-only (thread_archived)
-                                        ArchivedThreadComposerBar { await store.unarchiveFromThread(sid) }.frame(width: width).padding(.leading, left).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 20)
-                                    } else {
-                                    ComposerShell(cx: cx, store: store, width: width, prompt: promptBinding) { composerCore() }
-                                        .frame(width: width)
-                                        .padding(.leading, left)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.bottom, composerContext && store.selectedThread != nil ? 0 : 20)
-                                    if composerContext, let thread = store.selectedThread {
-                                        ComposerContextRow(thread: thread)
-                                            .frame(width: width).padding(.leading, left)
-                                            .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 14)
-                                    }
-                                    }
-                                }
-                                .background(alignment: .bottom) {
-                                    // Fondu court, sous le composer seulement : au-dessus, le fil reste visible à
-                                    // travers le verre dépoli du composer.
-                                    LinearGradient(stops: [.init(color: FStyle.canvas(scheme).opacity(0), location: 0),
-                                                           .init(color: FStyle.canvas(scheme).opacity(0.9), location: 1)],
-                                                   startPoint: .top, endPoint: .bottom)
-                                        .frame(height: 34)
-                                        .allowsHitTesting(false)
-                                }
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                                    if abs(h - floatingComposerInset) > 0.5 { floatingComposerInset = h }
-                                }
-                            }
-                        }
-                    }
-                    // E2E bench (scripts/e2e-user/CONTRACT.md): the open thread and its run state.
-                    .accessibilityElement(children: .contain)
-                    .e2eMarker("fd.thread.view", value: store.selectedThreadId ?? "")
-                    .overlay(alignment: .topLeading) { E2EThreadStatusMarker(kind: store.selectedThread?.runState.kind ?? "") }
+                    .background(FStyle.canvas(scheme))
+                    .transition(.opacity)
                 }
+                }
+                .animation(FMotion.fade, value: columnPage)
 
                 if showEnvCard && columnPage == nil && page != .bot && !showNoProjectsHero && !showRightPanel { // ne recouvre pas le panneau Diff
                     environmentCard
@@ -2576,74 +2535,128 @@ struct FondationMacRootView: View {
     /// Écran "nouveau thread" : question centrée, composer centré, ligne de contexte dessous.
     private var draftProject: Project? {
         if let id = draftProjectId, let p = store.shell?.projects.first(where: { $0.id == id }) { return p }
+        // A bot's project is reserved for its bot: a new chat never starts there (the daemon refuses it,
+        // "Bot projects are reserved for their bot"), even when the bot's thread was the last one active.
+        if let p = store.activeProject, p.isBotProject { return sidebarProjects.first }
         return store.activeProject
     }
 
-    private var newThreadView: some View {
-        let project = draftProject
-        return GeometryReader { geo in
-            // Largeur max 736, centrée ; si la carte environnement chevauche, le bloc se cale à 32 pt à sa gauche.
-            let (left, width) = newThreadColumn(full: geo.size.width)
-            // Bloc (titre 36 + 8 + sous-titre 24 + 16 + composer 112 + ligne 32) : haut du titre à 367 pt pour 1061 pt.
-            let top = max(24, (geo.size.height - 228) / 2 - 49.5)
-            VStack(spacing: 0) {
-                if cx.triage { TriageDraftHero() } else {
-                HStack(spacing: 0) {
-                    if project?.isNoProject == true {
-                        Text("What should we work on")
-                    } else {
-                    Text(project == nil ? "What should we build" : "What should we build in ")
-                    }
-                    if let project, !project.isNoProject {
-                        DraftProjectPicker(project: project, projects: sidebarProjects, shortcut: shortcutGlyph("chat.newWithoutProject"),
-                                           onPick: { draftProjectId = $0 }, onAdd: { showAddProject = true },
-                                           onStartWithout: startDraftWithoutProject)
-                    }
-                    Text("?")
-                }
-                .font(.system(size: 30))
-                .kerning(-0.75)
-                .foregroundStyle(FStyle.fg(scheme))
-                .frame(height: 36)
-                .padding(.bottom, 8)
-                NoProjectSubtitle(project: project, projects: sidebarProjects, shortcut: shortcutGlyph("chat.newWithoutProject"),
-                                  onPick: { draftProjectId = $0 }, onStartWithout: startDraftWithoutProject, onAdd: { showAddProject = true })
-                    .frame(height: 24)
-                    .padding(.bottom, 16)
-                }
-
-                ComposerShell(cx: cx, store: store, width: width, prompt: promptBinding, newThread: true) { composerCore(newThread: true) }
-
-                HStack(spacing: 4) {
-                    WorkspaceMenuButton(useWorktree: $useWorktree, previous: store.previousWorktree(projectId: draftProject?.id))
-                        .task(id: draftProject?.id) {
-                            guard let pid = draftProject?.id else { draftRepositories = []; return }
-                            draftRepositories = (try? await CloneToMachineAPI.repositories(base: store.baseURL, projectId: pid)) ?? []
-                        }
-                    // "Repositories in the new worktree" pour un projet à plusieurs dépôts, en New worktree.
-                    if useWorktree, let pid = draftProject?.id, draftRepositories.count > 1 {
-                        WorktreeRepositoriesButton(projectId: pid, choices: draftRepositories)
-                    }
-                    Spacer(minLength: 4)
-                    PopoverFlagHost(flags: popovers, flag: \.newBranch) { open in
-                        Button { open.wrappedValue.toggle() } label: {
-                            ComposerFooterLabel(icon: .branch, text: store.gitStatus?.branch ?? "main", active: open.wrappedValue)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Branch: \(store.gitStatus?.branch ?? "main")")
-                        .fPopover(isPresented: open, id: "newBranch", placement: .aboveTrailing) { branchPicker }
-                    }
-                    // Permission mode: shield chip in the composer row (ComposerPermissionChip, THR-3).
-                }
-                .padding(.horizontal, 8)
-                .padding(.top, 8)
-                .frame(height: 32)
-            }
-            .frame(width: width)
-            .padding(.leading, left)
-            .padding(.top, top)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    /// The column without a page: the no-projects hero, a thread that cannot be found, or the stage of
+    /// the home and the chats.
+    @ViewBuilder private var chatOrHome: some View {
+        if store.selectedThreadId == nil && showNoProjectsHero {
+            NoProjectsHero(onAdd: { showAddProject = true }, onStartWithout: startDraftWithoutProject)
+        } else if store.shell != nil, store.selectedThreadId != nil, store.selectedThread == nil,
+                  let sid = store.selectedThreadId, !store.settledThreads.contains(where: { $0.id == sid }) {
+            // Thread introuvable dans les environnements connectés.
+            ThreadUnavailableView(onOpenEnvironments: { openSettings(.environments) })
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            conversationStage
         }
+    }
+
+    /// Home and chat share one composer, never rebuilt (text, focus, popovers stay): it travels between the
+    /// home's middle and the chat's bottom (ComposerTravel); the timeline fades in under it.
+    private var conversationStage: some View {
+        let home = store.selectedThreadId == nil
+        return GeometryReader { geo in
+            let (left, width) = newThreadColumn(full: geo.size.width)
+            ZStack(alignment: .top) {
+                // The timeline layer animates only its own arrival and departure (a fade).
+                ZStack {
+                if !home {
+                    // Composer flottant (Claude, Codex ; même idiome que l'iPhone) : le fil prend toute la
+                    // hauteur et défile sous le composer, posé par-dessus avec un fondu vers le fond du thème.
+                    VStack(spacing: 0) {
+                        if showFind { findBar }
+                        timeline(left: left, width: width)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            // [bots] A bot's approval cards are drawn in its thread (design v4).
+                            .environment(\.timelineBotApprovalItem, botApprovalItem)
+                    }
+                    // E2E bench (scripts/e2e-user/CONTRACT.md): the open thread and its run state.
+                    .accessibilityElement(children: .contain)
+                    .e2eMarker("fd.thread.view", value: store.selectedThreadId ?? "")
+                    .overlay(alignment: .topLeading) { E2EThreadStatusMarker(kind: store.selectedThread?.runState.kind ?? "") }
+                    .transition(.opacity)
+                }
+                }
+                .animation(FMotion.fade, value: home)
+                composerStage(home: home, left: left, width: width, height: geo.size.height)
+                    .animation(FMotion.travel, value: home)
+            }
+        }
+    }
+
+    /// The composer column: banners and composer in a chat, greeting, composer and workspace row on the home.
+    private func composerStage(home: Bool, left: CGFloat, width: CGFloat, height: CGFloat) -> some View {
+        // Bloc (titre 36 + 8 + sous-titre 24 + 16 + composer 112 + ligne 32) : haut du titre à 367 pt pour 1061 pt.
+        let homeTop = max(24, (height - 228) / 2 - 49.5)
+        // Always laid out at the bottom; on the home an offset (a render transform, no layout per frame)
+        // lifts it so the composer sits under the greeting (title 36 + 8 + subtitle 24 + 16).
+        let homeLift = min(0, homeTop + 84 - (height - 32 - stageComposerHeight))
+        let archivedId = store.selectedThreadId.flatMap { store.isThreadArchived($0) ? $0 : nil }
+        let contextThread = composerContext && !home ? store.selectedThread : nil
+        return VStack(spacing: 0) {
+            if home {
+                homeGreeting.frame(width: width).transition(.opacity)
+            } else {
+                ThreadBannerStack(store: store, state: banners, children: childThreads,
+                                  onOpenItem: { id in scrollTarget = id },
+                                  onOpenThread: { open($0) },
+                                  onOpenSettings: { openSettings($0) })
+                    .frame(width: width)
+                    .padding(.bottom, 6)
+                    .transition(.opacity)
+            }
+            if let sid = archivedId { // read-only (thread_archived)
+                ArchivedThreadComposerBar { await store.unarchiveFromThread(sid) }.frame(width: width)
+            } else {
+                ComposerShell(cx: cx, store: store, width: width, prompt: promptBinding, newThread: home) { composerCore(newThread: home) }
+                    .frame(width: width)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                        if abs(h - stageComposerHeight) > 0.5 { stageComposerHeight = h }
+                    }
+                    .modifier(ComposerTravel(trigger: home, reduceMotion: reduceMotion))
+            }
+            if home {
+                homeFooter.frame(width: width).transition(.opacity)
+            } else if let thread = contextThread {
+                ComposerContextRow(thread: thread).frame(width: width).transition(.opacity)
+            }
+        }
+        .padding(.leading, left)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, home ? 0 : contextThread != nil ? 14 : 20)
+        .background(alignment: .bottom) {
+            // Fondu court, sous le composer seulement : au-dessus, le fil reste visible à
+            // travers le verre dépoli du composer.
+            LinearGradient(stops: [.init(color: FStyle.canvas(scheme).opacity(0), location: 0),
+                                   .init(color: FStyle.canvas(scheme).opacity(0.9), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 34)
+                .opacity(home ? 0 : 1)
+                .allowsHitTesting(false)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+            if !home, abs(h - floatingComposerInset) > 0.5 { floatingComposerInset = h }
+        }
+        // Reduce Motion: the lift jumps (no travel) while the composer fades in at its new place.
+        .animation(reduceMotion ? nil : FMotion.travel) { $0.offset(y: home ? homeLift : 0) }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    }
+
+    private var homeGreeting: some View {
+        MacHomeGreetingView(triage: cx.triage, project: draftProject, projects: sidebarProjects,
+                            shortcut: shortcutGlyph("chat.newWithoutProject"), onPick: { draftProjectId = $0 },
+                            onAdd: { showAddProject = true }, onStartWithout: startDraftWithoutProject)
+    }
+
+    /// The row under the home composer: workspace, repositories, branch (MacHomeFooter).
+    private var homeFooter: some View {
+        MacHomeFooter(store: store, projectId: draftProject?.id, useWorktree: $useWorktree,
+                      repositories: $draftRepositories, popovers: popovers) { branchPicker }
     }
 
     /// `--chat-content-max-width` (46rem par défaut, 72rem en "wide", 100 % en "full"), gouttière
@@ -2713,21 +2726,10 @@ struct FondationMacRootView: View {
             ThreadLoadFailedView(message: failure.message) { Task { await store.retryThreadLoad() } }
                 .padding(.top, 160)
         } else {
-            newThreadPrompt
+            // The page is on its way (another chat was just opened): an empty canvas, never the old
+            // "Start a new thread" prompt, which flashed between two chats.
+            Color.clear.frame(maxWidth: .infinity, minHeight: 1)
         }
-    }
-
-    private var newThreadPrompt: some View {
-        VStack(spacing: 8) {
-            Text("Start a new thread")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(FStyle.textStrong(scheme))
-            Text((UIMode.isAdvanced ? "Ask anything. @ files, $ skills, / commands" : "Ask anything. @ files, / commands"))
-                .font(FStyle.body)
-                .foregroundStyle(FStyle.textMuted(scheme))
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 220)
     }
 
     @ViewBuilder private func row(_ item: TurnItem, threadId: String) -> some View {

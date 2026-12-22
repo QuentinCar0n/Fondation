@@ -344,11 +344,13 @@ fn wait_status(states: &[&RunState], any: bool) -> &'static str {
     }
 }
 
-fn last_assistant_text(rt: &FondationRuntime, tid: &str) -> Option<String> {
+/// The newest assistant text of `tid`, and whether its row is still being written (a Claude
+/// reply shows while it is written: a wait that times out may read it half done).
+fn last_assistant_text(rt: &FondationRuntime, tid: &str) -> Option<(String, bool)> {
     let page = rt.store.get_thread_page(tid, None, 20).ok()?;
     page.items.iter().rev().find_map(|i| match &i.kind {
-        TurnItemKind::AssistantMessage { text, .. } if !text.trim().is_empty() => {
-            Some(text.clone())
+        TurnItemKind::AssistantMessage { text, streaming } if !text.trim().is_empty() => {
+            Some((text.clone(), *streaming))
         }
         _ => None,
     })
@@ -375,16 +377,22 @@ async fn background_wait(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Val
         .iter()
         .filter_map(|t| state.threads.get(t))
         .map(|t| {
-            json!({
+            let last = last_assistant_text(rt, &t.id);
+            let mut v = json!({
                 "thread_id": t.id,
                 "title": t.title,
                 "status": run_status(&t.run_state),
                 "working": is_working(&t.run_state),
                 "pending_request_kind": t.pending_request_kind,
                 "queued_turns": t.queued_turns,
-                "last_assistant_message": last_assistant_text(rt, &t.id),
+                "last_assistant_message": last.as_ref().map(|(text, _)| text),
                 "output": rt.store.get_kv(&output_key(&t.id)).ok().flatten(),
-            })
+            });
+            // Only for a reply still being written; nothing else changes for the callers.
+            if last.is_some_and(|(_, streaming)| streaming) {
+                v["last_assistant_streaming"] = json!(true);
+            }
+            v
         })
         .collect();
     Ok(json!({

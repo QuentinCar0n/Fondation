@@ -86,6 +86,11 @@ pub enum ProcessError {
 fn resolve_command(dir: &Path, command: &str) -> Option<PathBuf> {
     let direct = PathBuf::from(command);
     if direct.is_absolute() {
+        #[cfg(windows)]
+        return with_exe(vec![direct], command)
+            .into_iter()
+            .find(|p| p.is_file());
+        #[cfg(not(windows))]
         return direct.is_file().then_some(direct);
     }
     let mut candidates = vec![dir.join(command)];
@@ -102,7 +107,48 @@ fn resolve_command(dir: &Path, command: &str) -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("PATH") {
         candidates.extend(std::env::split_paths(&path).map(|p| p.join(command)));
     }
+    // Windows: `fondation-ext-echo` is built as `fondation-ext-echo.exe`.
+    #[cfg(windows)]
+    let candidates = with_exe(candidates, command);
     candidates.into_iter().find(|p| p.is_file())
+}
+
+/// Each candidate as `<candidate>.exe` first, then as written, when `command` has no extension.
+#[cfg(windows)]
+fn with_exe(candidates: Vec<PathBuf>, command: &str) -> Vec<PathBuf> {
+    if Path::new(command).extension().is_some() {
+        return candidates;
+    }
+    candidates
+        .into_iter()
+        .flat_map(|p| {
+            let mut exe = p.clone().into_os_string();
+            exe.push(".exe");
+            [PathBuf::from(exe), p]
+        })
+        .collect()
+}
+
+/// A manifest's bare command is found as `<command>.exe` next to it (Windows).
+#[cfg(all(test, windows))]
+#[test]
+fn from_manifest_finds_the_exe_of_a_bare_command_windows() {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = include_str!("../../../fondation-ext-echo/manifest.toml").replace(
+        "command = \"fondation-ext-echo\"",
+        "command = \"fondation-ext-zz-test\"",
+    );
+    std::fs::write(dir.path().join("manifest.toml"), manifest).unwrap();
+    assert!(matches!(
+        ProcessExtension::from_manifest(dir.path()),
+        Err(ProcessError::CommandNotFound(_))
+    ));
+    std::fs::write(dir.path().join("fondation-ext-zz-test.exe"), "").unwrap();
+    let ext = ProcessExtension::from_manifest(dir.path()).unwrap();
+    assert_eq!(
+        ext.inner.command,
+        dir.path().join("fondation-ext-zz-test.exe")
+    );
 }
 
 impl ProcessExtension {

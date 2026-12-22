@@ -105,10 +105,6 @@ fn real_path(path: &Path) -> Result<PathBuf, String> {
                 out.pop();
             }
             Part::Name(name) => {
-                #[cfg(windows)]
-                if is_device_name(&name) {
-                    return Err(windows_name_refusal(&name));
-                }
                 let next = out.join(&name);
                 match std::fs::symlink_metadata(&next) {
                     Ok(meta) if meta.file_type().is_symlink() => {
@@ -120,12 +116,22 @@ fn real_path(path: &Path) -> Result<PathBuf, String> {
                             .map_err(|e| format!("cannot read a symbolic link: {}", e.kind()))?;
                         push_front(&mut todo, &target)?;
                     }
+                    // A device name is a real file or folder where one exists (Windows 11
+                    // allows `aux`, `con.txt`); anything else found there is the device.
+                    #[cfg(windows)]
+                    Ok(meta) if is_device_name(&name) && !meta.is_file() && !meta.is_dir() => {
+                        return Err(windows_name_refusal(&name));
+                    }
                     Ok(_) => out = on_disk(&out, next),
                     #[cfg(windows)]
-                    Err(e) if missing(&e) && changed_by_windows(&name) => {
+                    Err(e)
+                        if missing(&e) && (changed_by_windows(&name) || is_device_name(&name)) =>
+                    {
                         return Err(windows_name_refusal(&name));
                     }
                     Err(e) if missing(&e) => out = next,
+                    #[cfg(windows)]
+                    Err(_) if is_device_name(&name) => return Err(windows_name_refusal(&name)),
                     Err(e) => return Err(format!("cannot resolve the path: {}", e.kind())),
                 }
             }
@@ -173,15 +179,19 @@ fn changed_by_windows(name: &std::ffi::OsStr) -> bool {
     name.ends_with(['.', ' ']) || name.contains(':')
 }
 
-/// A device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`..`COM9`, `LPT1`..`LPT9`, also with the
-/// superscript digits), alone or with an extension and trailing dots or spaces: Windows opens
-/// the device, not a file of that name.
+/// A device name (`CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM1`..`COM9`,
+/// `LPT1`..`LPT9`, also with the superscript digits), alone or with an extension and trailing
+/// dots or spaces. Refused where no file or folder of that name exists: Windows would open the
+/// device, not a file of that name (Windows 11 lets a real `aux` folder or `con.txt` exist).
 #[cfg(windows)]
 fn is_device_name(name: &std::ffi::OsStr) -> bool {
     let name = name.to_string_lossy();
     let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ');
     let upper = stem.to_ascii_uppercase();
-    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+    if matches!(
+        upper.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
         return true;
     }
     let mut chars = stem.chars();
@@ -528,6 +538,12 @@ pub(crate) mod tests {
             r"~\COM1\x",
             r"~\lpt9.log",
             r"~\real\Aux",
+            "~\\COM\u{b9}",
+            "~\\lpt\u{b2}.txt",
+            "~\\real\\Com\u{b3}\\x",
+            r"~\CONIN$",
+            r"~\conout$",
+            r"~\real\CONIN$.txt",
         ] {
             let e = resolve(&home, raw, &home).unwrap_err();
             assert!(e.contains("Windows"), "{raw}: {e}");
@@ -538,6 +554,45 @@ pub(crate) mod tests {
         );
         assert!(resolve(&home, r"~\console\x", &home).is_ok());
         assert!(resolve(&home, r"~\com10", &home).is_ok());
+    }
+
+    /// Windows 11 lets a project hold a real folder `aux` or files `aux.rs`, `con.txt`: what
+    /// exists on disk as a file, a folder or a link resolves (read, write, shell cwd), and the
+    /// same names stay refused where nothing exists. Windows 10 refuses to make them.
+    #[cfg(windows)]
+    #[test]
+    fn existing_files_and_folders_with_device_names_resolve_windows() {
+        let tmp = tempdir();
+        let home = canon(tmp.path());
+        let made = fs::create_dir(home.join("aux"))
+            .and_then(|()| fs::write(home.join("aux").join("notes.txt"), "x"))
+            .and_then(|()| fs::write(home.join("aux.rs"), "x"))
+            .and_then(|()| fs::write(home.join("con.txt"), "x"));
+        if made.is_err() || !home.join("aux").join("notes.txt").is_file() {
+            eprintln!("skipped: this Windows does not make files or folders named like devices");
+            return;
+        }
+        let aux = home.join("aux");
+        assert_eq!(resolve(&home, r"~\aux", &home).unwrap(), aux);
+        assert_eq!(
+            resolve(&home, r"~\aux\notes.txt", &home).unwrap(),
+            aux.join("notes.txt")
+        );
+        assert_eq!(
+            resolve(&home, r"~\aux\new.txt", &home).unwrap(),
+            aux.join("new.txt")
+        );
+        assert_eq!(
+            resolve(&home, r"~\aux.rs", &home).unwrap(),
+            home.join("aux.rs")
+        );
+        assert_eq!(
+            resolve(&home, r"~\con.txt", &home).unwrap(),
+            home.join("con.txt")
+        );
+        for missing in [r"~\aux\nul", r"~\prn", r"~\aux\com1.txt", r"~\con.md"] {
+            assert!(resolve(&home, missing, &home).is_err(), "{missing}");
+        }
     }
 
     /// Windows: only drive paths resolve; device, volume, `GLOBALROOT` and share paths fail

@@ -30,11 +30,11 @@ steps:
   - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
   - ios: { tap: "fd.thread.menu" }
   - ios: { tap: "Terminal", timeout_ms: 5000 }
-  - ios: { visible: "fd.panel.close", timeout_ms: 8000 }
+  - ios: { visible: "Terminal input", timeout_ms: 8000 }
   - sleep: 1000
   - ios: { openURL: "fondation://thread/${thread}" }
   - ios: { visible: "fd.question.card", timeout_ms: 10000 }
-  - ios: { gone: "fd.panel.close", timeout_ms: 5000 }
+  - ios: { gone: "Terminal input", timeout_ms: 5000 }
   - sleep: 800
   - ios: { screenshot: "LK1-question-over-terminal" }
   - ios: { tap: "QUIC 0-RTT (Recommandé)" }
@@ -43,7 +43,7 @@ steps:
   - ios: { tap: "#BackButton" }
   - ios: { visible: "fd.thread.view", timeout_ms: 5000 }
   - sleep: 1500
-  - ios: { count: "fd.panel.close", equals: 0, timeout_ms: 2000 }
+  - ios: { count: "Terminal input", equals: 0, timeout_ms: 2000 }
   - ios: { tap: "fd.thread.menu" }
   - ios: { tap: "Terminal", timeout_ms: 5000 }
-  - ios: { visible: "fd.panel.close", timeout_ms: 8000 }
+  - ios: { visible: "Terminal input", timeout_ms: 8000 }

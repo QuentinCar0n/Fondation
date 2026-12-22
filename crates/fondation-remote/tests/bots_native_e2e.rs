@@ -158,6 +158,18 @@ fn anthropic_screenshot() -> Value {
     })
 }
 
+/// Anthropic turn asking for one shell command (the tool step where there is no computer use).
+fn anthropic_shell() -> Value {
+    json!({
+        "id": "msg_e2e_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+        "content": [
+            { "type": "text", "text": "Let me check." },
+            { "type": "tool_use", "id": "toolu_e2e_1", "name": "shell", "input": { "command": "echo ok" } }
+        ],
+        "stop_reason": "tool_use", "stop_details": null, "usage": usage(),
+    })
+}
+
 /// Anthropic final answer.
 fn anthropic_done(text: &str) -> Value {
     json!({
@@ -564,12 +576,18 @@ async fn native_key_routes_never_echo_the_key() {
     assert_eq!(xai(&d.vendors().await.0), false);
 }
 
+/// A native turn in the bot's home thread: its tool row, answer, journal, cost and requests. The
+/// tool step is a screenshot where there is computer use, a shell command on Windows.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 async fn native_bot_turn_shows_in_home_thread() {
     let dir = tempfile::tempdir().unwrap();
+    let first = if cfg!(windows) {
+        anthropic_shell()
+    } else {
+        anthropic_screenshot()
+    };
     let vendor = FakeVendor::start(vec![
-        (anthropic_screenshot(), None),
+        (first, None),
         (anthropic_done("Captured: a TextEdit window."), None),
     ])
     .await;
@@ -600,27 +618,46 @@ async fn native_bot_turn_shows_in_home_thread() {
         })
         .collect();
     assert_eq!(users, ["Prends une capture"], "{:?}", page.items);
-    let tool = page
-        .items
-        .iter()
-        .find_map(|i| match &i.kind {
-            TurnItemKind::DynamicTool {
-                name,
-                status,
-                server,
-                ..
-            } => Some((name.clone(), status.clone(), server.clone())),
-            _ => None,
-        })
-        .expect("tool row");
-    assert_eq!(
-        tool,
-        (
-            "mcp__fondation-computer__screenshot".to_string(),
-            "completed".to_string(),
-            Some("fondation-computer".to_string())
-        )
-    );
+    if cfg!(windows) {
+        let command = page
+            .items
+            .iter()
+            .find_map(|i| match &i.kind {
+                TurnItemKind::CommandExecution {
+                    command, exit_code, ..
+                } => Some((command.clone(), *exit_code)),
+                _ => None,
+            })
+            .expect("command row");
+        assert_eq!(
+            command,
+            ("echo ok".to_string(), Some(0)),
+            "{:?}",
+            page.items
+        );
+    } else {
+        let tool = page
+            .items
+            .iter()
+            .find_map(|i| match &i.kind {
+                TurnItemKind::DynamicTool {
+                    name,
+                    status,
+                    server,
+                    ..
+                } => Some((name.clone(), status.clone(), server.clone())),
+                _ => None,
+            })
+            .expect("tool row");
+        assert_eq!(
+            tool,
+            (
+                "mcp__fondation-computer__screenshot".to_string(),
+                "completed".to_string(),
+                Some("fondation-computer".to_string())
+            )
+        );
+    }
     let last_text = page.items.iter().rev().find_map(|i| match &i.kind {
         TurnItemKind::AssistantMessage {
             text,
@@ -638,7 +675,8 @@ async fn native_bot_turn_shows_in_home_thread() {
 
     let journal = d.journal(&bot).await;
     assert_eq!(journal.len(), 1, "{journal:?}");
-    assert_eq!(journal[0].tool, "screenshot");
+    let want = if cfg!(windows) { "shell" } else { "screenshot" };
+    assert_eq!(journal[0].tool, want);
 
     // Today's spend: both requests, through the daemon's own router and ledger.
     let cost = d

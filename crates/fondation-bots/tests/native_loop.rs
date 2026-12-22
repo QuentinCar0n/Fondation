@@ -1110,20 +1110,21 @@ fn haiku_rig() -> Rig {
     r
 }
 
+/// Screenshots where there is computer use, shell commands on Windows: the steps only carry
+/// the token counts.
 fn haiku_script() -> Vec<Result<ModelReply, ModelError>> {
+    let step = |id: &str| {
+        if COMPUTER_USE_SUPPORTED {
+            member(id, "screenshot", json!({}))
+        } else {
+            custom(id, "shell", json!({"command": "echo step"}))
+        }
+    };
     vec![
         // 90 000 + 10 output: 9 000 + 5 micro-dollars.
-        Ok(reply_with(
-            vec![custom("c1", "shell", json!({"command": "echo one"}))],
-            StopKind::ToolUse,
-            90_000,
-        )),
+        Ok(reply_with(vec![step("c1")], StopKind::ToolUse, 90_000)),
         // 110 000 + 10 output, over 100 000: 5 x (11 000 + 5) = 55 025 micro-dollars.
-        Ok(reply_with(
-            vec![custom("c2", "shell", json!({"command": "echo two"}))],
-            StopKind::ToolUse,
-            110_000,
-        )),
+        Ok(reply_with(vec![step("c2")], StopKind::ToolUse, 110_000)),
         // 95 000 + 10 output: 9 500 + 5 micro-dollars.
         Ok(reply_with(vec![text("done")], StopKind::EndTurn, 95_000)),
     ]
@@ -1136,7 +1137,11 @@ async fn haiku_turn_crossing_100k_bills_the_long_tier_on_that_request_only() {
     let out = r.run(&client, &CancellationToken::new()).await;
     assert!(matches!(out, TurnOutcome::Done { .. }), "{out:?}");
     assert_eq!(client.sent(), 3);
-    assert_eq!(r.gate.journal.lock().len(), 2);
+    if COMPUTER_USE_SUPPORTED {
+        assert_eq!(r.gate.computer_calls.lock().len(), 2);
+    } else {
+        assert_eq!(r.gate.journal.lock().len(), 2);
+    }
     let day = r.ledger.get(BOT, &r.today()).unwrap();
     assert_eq!(day.requests, 3);
     assert_eq!(day.micro_usd, 9_005 + 55_025 + 9_505);
@@ -1152,8 +1157,12 @@ async fn daily_cap_stops_at_the_long_tier_spend() {
     let out = r.run(&client, &CancellationToken::new()).await;
     assert_eq!(out, TurnOutcome::LimitReached(COST_LIMIT_LABEL.into()));
     assert_eq!(client.sent(), 2);
-    // The second reply's command never ran.
-    assert_eq!(r.gate.journal.lock().len(), 1);
+    // The second reply's screenshot (command on Windows) never ran.
+    if COMPUTER_USE_SUPPORTED {
+        assert_eq!(r.gate.computer_calls.lock().len(), 1);
+    } else {
+        assert_eq!(r.gate.journal.lock().len(), 1);
+    }
     assert_eq!(
         r.ledger.get(BOT, &r.today()).unwrap().micro_usd,
         9_005 + 55_025

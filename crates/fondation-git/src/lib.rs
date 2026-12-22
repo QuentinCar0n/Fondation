@@ -2013,6 +2013,9 @@ mod tests {
     fn repo_with_commit(p: &Path) {
         fs::create_dir_all(p).unwrap();
         git(p, &["init", "-q", "-b", "main"]);
+        // LF files whatever the system `core.autocrlf` (Git for Windows installs `true`).
+        git(p, &["config", "core.autocrlf", "false"]);
+        git(p, &["config", "core.eol", "lf"]);
         git(p, &["config", "user.email", "test@fondation.dev"]);
         git(p, &["config", "user.name", "Fondation"]);
         git(p, &["config", "commit.gpgsign", "false"]);
@@ -2108,6 +2111,33 @@ mod tests {
         assert_eq!(out(p, &["branch", "--show-current"]).trim(), "main");
         assert!(svc.restore_checkpoint(p, "--help").is_err());
         assert!(svc.restore_checkpoint(p, "refs/fondation/none").is_err());
+    }
+
+    /// A user's `core.autocrlf=true` checkout: the files a restore puts back keep CRLF, and
+    /// the checkpoint itself holds LF blobs, as a commit of that checkout would.
+    #[test]
+    fn restore_checkpoint_keeps_crlf_of_an_autocrlf_checkout() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        repo_with_commit(p);
+        git(p, &["config", "core.autocrlf", "true"]);
+        git(p, &["config", "--unset", "core.eol"]);
+        let svc = GitService::default();
+        fs::write(p.join("a.txt"), "a\r\nturn1\r\n").unwrap();
+        fs::write(p.join("new.txt"), "turn1\r\n").unwrap();
+        let cp1 = svc.capture_checkpoint(p, "t1", 1).unwrap();
+        let blob = format!("{}:a.txt", cp1.git_ref);
+        assert_eq!(out(p, &["cat-file", "blob", &blob]), "a\nturn1\n");
+        fs::write(p.join("a.txt"), "a\r\nturn1\r\nturn2\r\n").unwrap();
+        fs::remove_file(p.join("new.txt")).unwrap();
+
+        svc.restore_checkpoint(p, &cp1.git_ref).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(p.join("a.txt")).unwrap(),
+            "a\r\nturn1\r\n"
+        );
+        assert_eq!(fs::read_to_string(p.join("new.txt")).unwrap(), "turn1\r\n");
     }
 
     #[test]

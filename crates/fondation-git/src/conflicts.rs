@@ -554,6 +554,27 @@ pub fn compose(
     Ok(out)
 }
 
+/// `text` (built from the blobs, LF under `core.autocrlf=true`) with CRLF line ends when the
+/// file git wrote for the conflict ends every line with CRLF, so a resolution keeps the line
+/// ends of the user's checkout. Unchanged for an LF or mixed file.
+fn with_line_endings_of(working: &str, text: String) -> String {
+    let lines = working.matches('\n').count();
+    let crlf_file = lines > 0 && working.matches("\r\n").count() == lines;
+    if !crlf_file {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len() + text.len() / 16);
+    let mut prev = '\0';
+    for c in text.chars() {
+        if c == '\n' && prev != '\r' {
+            out.push('\r');
+        }
+        out.push(c);
+        prev = c;
+    }
+    out
+}
+
 /// Première ligne (1-based) qui ressemble à un marqueur de conflit.
 pub fn marker_line(text: &str) -> Option<usize> {
     let mut opened = None;
@@ -598,11 +619,15 @@ pub fn resolve(cwd: &Path, req: &ResolveRequest) -> Result<ConflictState, GitErr
         if detail.binary {
             return Err(GitError::Repo("binary file: pick ours or theirs".into()));
         }
-        Some(compose(
+        let text = compose(
             &detail.segments,
             choices,
             &req.custom.clone().unwrap_or_default(),
-        )?)
+        )?;
+        Some(match detail.working.as_deref() {
+            Some(working) => with_line_endings_of(working, text),
+            None => text,
+        })
     } else if req.mark_only {
         None
     } else {

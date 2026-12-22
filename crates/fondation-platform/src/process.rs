@@ -107,6 +107,46 @@ pub fn spawn_tree_std(
     }
 }
 
+/// Windows: lets Ctrl+C reach this process again and, by inheritance, every process it starts
+/// afterwards. A process created with `CREATE_NEW_PROCESS_GROUP` (as [`spawn_tree_std`] starts
+/// the daemon) ignores Ctrl+C, and so does each child it starts: Ctrl+C was dead in the app's
+/// terminals. Call before any child starts. With `swallow`, a last console handler also takes
+/// Ctrl+C and Ctrl+Break, so one sent to the whole console (`GenerateConsoleCtrlEvent` with
+/// group 0) does not end this process; close, logoff and shutdown still go to the next handler.
+/// Elsewhere: nothing.
+pub fn accept_ctrl_c(swallow: bool) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        win::accept_ctrl_c(swallow)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = swallow;
+        Ok(())
+    }
+}
+
+/// One ancestor of this process: its pid and executable name (`fondationd-launcher.exe`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ancestor {
+    pub pid: u32,
+    pub exe: String,
+}
+
+/// Windows: the parent of this process, its parent, and so on (one Toolhelp snapshot). A parent
+/// created after its child holds a reused pid: the walk stops there, as at a parent that has
+/// exited or cannot be opened. Elsewhere: empty.
+pub fn ancestors() -> io::Result<Vec<Ancestor>> {
+    #[cfg(windows)]
+    {
+        win::ancestors()
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(Vec::new())
+    }
+}
+
 #[cfg(windows)]
 type RawHandle = *mut std::ffi::c_void;
 #[cfg(not(windows))]
@@ -426,6 +466,110 @@ mod win {
         }
     }
 
+    /// Returns TRUE (handled) for Ctrl+C and Ctrl+Break only.
+    unsafe extern "system" fn swallow_ctrl_c(ctrl: u32) -> i32 {
+        use windows_sys::Win32::System::Console::CTRL_C_EVENT;
+        i32::from(ctrl == CTRL_C_EVENT || ctrl == CTRL_BREAK_EVENT)
+    }
+
+    pub fn accept_ctrl_c(swallow: bool) -> io::Result<()> {
+        use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+        // SAFETY: a null routine with FALSE only clears the "ignore Ctrl+C" flag; the routine
+        // registered next is a plain function that lives as long as the process.
+        unsafe {
+            if SetConsoleCtrlHandler(None, 0) == 0 {
+                return Err(last());
+            }
+            if swallow && SetConsoleCtrlHandler(Some(swallow_ctrl_c), 1) == 0 {
+                return Err(last());
+            }
+        }
+        Ok(())
+    }
+
+    /// Creation time of `pid` (FILETIME as u64), `None` when it cannot be opened.
+    fn creation_time(pid: u32) -> Option<u64> {
+        use windows_sys::Win32::Foundation::FILETIME;
+        use windows_sys::Win32::System::Threading::{
+            GetProcessTimes, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        // SAFETY: the handle is checked and closed; the FILETIMEs are ours.
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return None;
+            }
+            let (mut c, mut e, mut k, mut u): (FILETIME, FILETIME, FILETIME, FILETIME) =
+                (zeroed(), zeroed(), zeroed(), zeroed());
+            let ok = GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u);
+            CloseHandle(h);
+            (ok != 0).then(|| (u64::from(c.dwHighDateTime) << 32) | u64::from(c.dwLowDateTime))
+        }
+    }
+
+    pub fn ancestors() -> io::Result<Vec<super::Ancestor>> {
+        use std::collections::HashMap;
+        use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+        use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+            TH32CS_SNAPPROCESS,
+        };
+        use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+        // pid -> (parent pid, exe name)
+        let mut table: HashMap<u32, (u32, String)> = HashMap::new();
+        // SAFETY: the snapshot handle is checked and closed; the entry is ours, sized.
+        let me = unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snap == INVALID_HANDLE_VALUE {
+                return Err(last());
+            }
+            let mut e: PROCESSENTRY32W = zeroed();
+            e.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+            let mut ok = Process32FirstW(snap, &mut e);
+            while ok != 0 {
+                let name = &e.szExeFile;
+                let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+                table.insert(
+                    e.th32ProcessID,
+                    (
+                        e.th32ParentProcessID,
+                        String::from_utf16_lossy(&name[..len]),
+                    ),
+                );
+                ok = Process32NextW(snap, &mut e);
+            }
+            CloseHandle(snap);
+            GetCurrentProcessId()
+        };
+        let mut out = Vec::new();
+        let mut pid = me;
+        let Some(mut child_start) = creation_time(pid) else {
+            return Ok(out);
+        };
+        for _ in 0..64 {
+            let Some(&(ppid, _)) = table.get(&pid) else {
+                break;
+            };
+            if ppid == 0 || ppid == pid {
+                break;
+            }
+            let (Some((_, exe)), Some(start)) = (table.get(&ppid), creation_time(ppid)) else {
+                break;
+            };
+            // Created after its "child": the parent exited and its pid went to a new process.
+            if start > child_start {
+                break;
+            }
+            out.push(super::Ancestor {
+                pid: ppid,
+                exe: exe.clone(),
+            });
+            pid = ppid;
+            child_start = start;
+        }
+        Ok(out)
+    }
+
     pub fn kill_pid(pid: u32) -> io::Result<()> {
         unsafe {
             let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
@@ -682,5 +826,48 @@ mod tests {
     fn signal_pid_graceful_unsupported_on_windows() {
         let e = signal_pid(std::process::id(), true).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::Unsupported);
+    }
+
+    /// Run by `ancestors_name_the_parent_first` in a child process: prints `pid:exe` per line.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "child process of ancestors_name_the_parent_first"]
+    fn ancestors_child() {
+        for a in ancestors().unwrap() {
+            println!("ancestor={}:{}", a.pid, a.exe);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ancestors_name_the_parent_first() {
+        let exe = std::env::current_exe().unwrap();
+        let out = std::process::Command::new(&exe)
+            .args([
+                "--exact",
+                "process::tests::ancestors_child",
+                "--ignored",
+                "--nocapture",
+            ])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        let list: Vec<&str> = text
+            .lines()
+            .filter_map(|l| l.strip_prefix("ancestor="))
+            .collect();
+        let me = format!(
+            "{}:{}",
+            std::process::id(),
+            exe.file_name().unwrap().to_string_lossy()
+        );
+        assert_eq!(list.first().copied(), Some(me.as_str()), "{text}");
+        // This process's own parent comes next (cargo or the shell that ran the tests).
+        let mine = ancestors().unwrap();
+        assert!(!mine.is_empty());
+        assert_eq!(
+            list.get(1),
+            Some(&&*format!("{}:{}", mine[0].pid, mine[0].exe))
+        );
     }
 }

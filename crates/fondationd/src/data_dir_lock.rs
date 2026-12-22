@@ -152,9 +152,13 @@ impl DataDirLock {
     }
 
     /// Publishes this process and its listening port, atomically (temp file, then rename).
-    pub fn write_sidecar(&self, port: u16) -> std::io::Result<()> {
-        #[cfg_attr(not(windows), allow(unused_mut))]
-        let mut body = serde_json::json!({ "pid": std::process::id(), "port": port });
+    /// Without a port (Windows, store unavailable) clients find no daemon to talk to, but
+    /// `service install` still learns who holds the directory.
+    pub fn write_sidecar(&self, port: Option<u16>) -> std::io::Result<()> {
+        let mut body = serde_json::json!({ "pid": std::process::id() });
+        if let Some(port) = port {
+            body["port"] = port.into();
+        }
         // Windows: started by the launcher (the logon task), so `service install` can tell its
         // own daemon from one started by hand.
         #[cfg(windows)]
@@ -284,7 +288,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join(SIDECAR_FILE);
         let lock = DataDirLock::acquire(tmp.path()).unwrap();
-        lock.write_sidecar(7480).unwrap();
+        lock.write_sidecar(Some(7480)).unwrap();
         let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(v["pid"], std::process::id());
         assert_eq!(v["port"], 7480);
@@ -297,6 +301,19 @@ mod tests {
         assert!(leftovers.is_empty());
         drop(lock);
         assert!(!path.exists());
+    }
+
+    /// Store unavailable on Windows: a sidecar without a port, which `live_daemon` ignores.
+    #[test]
+    fn a_sidecar_without_port_names_only_the_pid() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lock = DataDirLock::acquire(tmp.path()).unwrap();
+        lock.write_sidecar(None).unwrap();
+        let text = std::fs::read_to_string(tmp.path().join(SIDECAR_FILE)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["pid"], std::process::id());
+        assert!(v.get("port").is_none(), "{text}");
+        assert_eq!(crate::cli_daemon::sidecar_port(tmp.path()), None);
     }
 
     /// Env var naming the file the probe child queries (see `posix_lock_probe_child`).
@@ -381,7 +398,7 @@ mod tests {
         let lock = DataDirLock::acquire(tmp.path()).unwrap();
         assert_eq!(probe(&path), std::process::id().to_string());
         // Writing the sidecar opens other files of the directory, never the lock file.
-        lock.write_sidecar(7480).unwrap();
+        lock.write_sidecar(Some(7480)).unwrap();
         lock.remove_sidecar();
         assert_eq!(probe(&path), std::process::id().to_string());
         drop(lock);

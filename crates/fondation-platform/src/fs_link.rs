@@ -156,6 +156,43 @@ mod tests {
         assert!(real.is_dir());
     }
 
+    /// A file symlink that cannot be deleted now: the file call's own error comes back (here
+    /// a sharing violation, the link being held open without delete sharing), not the
+    /// folder call's "not a directory"; the target stays. A read-only attribute (`attrib +R
+    /// /L`) makes no error any more (std's `remove_file` deletes read-only files), and as
+    /// SYSTEM a denying ACL does not either (backup semantics with the restore privilege), so
+    /// an open handle is the refusal every account gets.
+    #[cfg(windows)]
+    #[test]
+    fn remove_link_reports_why_a_file_symlink_stays_windows() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        const FILE_SHARE_READ: u32 = 1;
+        const ERROR_SHARING_VIOLATION: i32 = 32;
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("target.txt");
+        std::fs::write(&target, b"keep").unwrap();
+        let link = d.path().join("link.txt");
+        if std::os::windows::fs::symlink_file(&target, &link).is_err() {
+            eprintln!("skipped: this account may not make a file symlink");
+            return;
+        }
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(&link)
+            .unwrap();
+        let e = remove_link(&link).unwrap_err();
+        assert_eq!(e.raw_os_error(), Some(ERROR_SHARING_VIOLATION), "{e}");
+        assert_ne!(e.kind(), io::ErrorKind::NotADirectory, "{e}");
+        assert_eq!(std::fs::read(&target).unwrap(), b"keep");
+        drop(held);
+        remove_link(&link).unwrap();
+        assert!(std::fs::symlink_metadata(&link).is_err());
+        assert!(target.exists());
+    }
+
     /// A junction whose target is gone is still removed, and a missing path gives the real
     /// error (not found), not the one of another call.
     #[cfg(windows)]

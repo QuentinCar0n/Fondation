@@ -14,7 +14,8 @@ public enum ThreadPageCache {
     /// Threads kept per daemon; the least recently written go first.
     public static let maxThreads = 80
 
-    /// Writes happen on iOS only: the Mac talks to a daemon on the same machine.
+    /// Writes happen on iOS only: the Mac talks to a daemon on the same machine, and keeps its
+    /// copies in memory (`RecentThreadPages`).
     public static var enabled: Bool {
         #if os(iOS)
         return true
@@ -22,6 +23,9 @@ public enum ThreadPageCache {
         return false
         #endif
     }
+
+    /// Where the copies are not written to disk, the store keeps them in memory (`RecentThreadPages`).
+    static var keepsInMemory: Bool { !enabled }
 
     private static let queue = DispatchQueue(label: "fondation.thread-page-cache", qos: .utility)
 

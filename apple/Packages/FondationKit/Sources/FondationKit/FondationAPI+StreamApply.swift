@@ -136,6 +136,7 @@ extension FondationStoreViewModel {
     /// The timeline lost every item from ordinal `from` on (checkpoint revert): they leave the page
     /// shown, if it is that thread's.
     func applyTruncation(threadId: String, from: UInt64) {
+        recentPages.forget(threadId) // the copy kept for the next opening still has the cut items
         guard let page = currentPage, page.thread.id == threadId else { return }
         currentPage = Self.truncating(page, from: from)
     }

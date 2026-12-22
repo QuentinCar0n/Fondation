@@ -977,7 +977,7 @@ struct ThreadHoverPreview: ViewModifier {
     @Binding var card: String?
     let suppressed: Bool
     let projectName: String
-    let base: URL
+    let store: FondationStoreViewModel
 
     func body(content: Content) -> some View {
         content
@@ -985,13 +985,18 @@ struct ThreadHoverPreview: ViewModifier {
                 hovered = inside ? thread.id : (hovered == thread.id ? nil : hovered)
                 if inside {
                     let id = thread.id
+                    // The pointer rests on the row: its messages are fetched now, so a click shows them
+                    // at once. A pointer that only crosses the list fetches nothing.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                        if hovered == id { Task { await store.prefetchThread(thread) } }
+                    }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                         if hovered == id && !suppressed { card = id }
                     }
                 } else if card == thread.id { card = nil }
             }
             .popover(isPresented: Binding(get: { card == thread.id }, set: { if !$0, card == thread.id { card = nil } }), arrowEdge: .trailing) {
-                ThreadHoverCard(thread: thread, projectName: projectName, base: base)
+                ThreadHoverCard(thread: thread, projectName: projectName, base: store.baseURL)
             }
     }
 }

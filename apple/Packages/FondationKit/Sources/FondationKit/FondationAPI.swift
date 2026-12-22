@@ -45,11 +45,12 @@ public final class FondationStoreViewModel {
     /// Thread choisi d'après le cache disque (peut venir d'un autre démon) : oublié s'il n'existe pas ici.
     private var cacheSelectedId: String?
     public var currentPage: TimelinePage? {
-        didSet { currentPageDidChange() }
+        didSet { currentPageDidChange(from: oldValue) }
     }
     /// `currentPage` came from the on-device thread cache, not yet from the daemon.
     public internal(set) var currentPageIsCached = false
     @ObservationIgnored var settingCachedPage = false
+    @ObservationIgnored var recentPages = RecentThreadPages()
     @ObservationIgnored var pageCacheWrite: Task<Void, Never>?
     public var sideChatThreadId: String?
     public var sideChatPage: TimelinePage?
@@ -536,6 +537,7 @@ public final class FondationStoreViewModel {
             failedAttempts = 0
             didAutoSelect = false
             currentPage = nil
+            recentPages = RecentThreadPages()
             settledThreads = []
             settledLoaded = false
             // Command ids belong to the daemon that was left: its outputs cannot be shown again.
@@ -948,8 +950,8 @@ public final class FondationStoreViewModel {
             // Thread absent du démon (id resté dans les préférences, thread supprimé) : pas d'erreur de
             // décodage affichée, l'app revient à la liste (notification `fondationThreadNotFound`).
             if let http = resp as? HTTPURLResponse, http.statusCode == 404 {
-                ThreadPageCache.remove(base: baseURL, threadId: threadId)
                 if selectedThreadId == threadId { selectedThreadId = nil; currentPage = nil }
+                forgetCachedPage(threadId: threadId)
                 if threadLoadFailure?.threadId == threadId { threadLoadFailure = nil }
                 NotificationCenter.default.post(name: .fondationThreadNotFound, object: threadId)
                 return
@@ -960,7 +962,7 @@ public final class FondationStoreViewModel {
             if beforeOrdinal != nil, let existing = currentPage, existing.thread.id == threadId {
                 self.currentPage = Self.mergingEarlier(page, into: existing)
             } else {
-                self.currentPage = keepingOlderWindows(Self.keepingNewerItems(page, over: currentPage))
+                self.currentPage = keepingOlderWindows(Self.keepingNewerItems(page, over: currentPageIsCached ? nil : currentPage))
             }
             if beforeOrdinal == nil { threadPageLoaded(threadId) }
             if includeDiff {

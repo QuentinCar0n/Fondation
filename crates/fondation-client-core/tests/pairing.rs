@@ -326,21 +326,6 @@ async fn denied_clears_pending() {
     assert!(store.keys_with_prefix("client_token:").is_empty());
 }
 
-/// Binds `addr` again (a freed port can take a moment) and closes every connection it gets.
-async fn hold_port(addr: std::net::SocketAddr) -> tokio::task::JoinHandle<()> {
-    for _ in 0..50 {
-        if let Ok(l) = tokio::net::TcpListener::bind(addr).await {
-            return tokio::spawn(async move {
-                while let Ok((conn, _)) = l.accept().await {
-                    drop(conn);
-                }
-            });
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    panic!("{addr} not free after the stop");
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn network_error_keeps_pending() {
     let mut d = support::TestDaemon::start().await;
@@ -352,10 +337,9 @@ async fn network_error_keeps_pending() {
     let PairOutcome::PendingApproval { request_id, .. } = c.pair(uri).await.unwrap() else {
         panic!("not pending")
     };
+    // The stopped daemon keeps its port and drops every connection (`TestDaemon::stop`), so
+    // no other test's daemon can answer here.
     d.stop().await;
-    // The freed port could be taken by the daemon of another test of this binary, which then
-    // answers 401 (seen in CI): hold it with a listener that drops every connection.
-    let _hole = hold_port(d.addr).await;
     for _ in 0..2 {
         let err = c.resume_pairing(request_id.clone()).await.unwrap_err();
         let ClientError::Network { detail } = err else {

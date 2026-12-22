@@ -9,6 +9,7 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use fondation_auth::{AssetStore, HostIdentity};
@@ -26,6 +27,10 @@ pub struct TestDaemon {
     /// Kept across restarts: see `stop()`.
     store: Arc<FondationStore>,
     server_rt: Option<tokio::runtime::Runtime>,
+    /// A clone of the listening socket, kept for the whole life of the value (see `stop()`).
+    port: std::net::TcpListener,
+    /// The loop that drops every connection while the daemon is stopped, and its stop flag.
+    hole: Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>,
 }
 
 fn new_server_runtime() -> tokio::runtime::Runtime {
@@ -37,26 +42,18 @@ fn new_server_runtime() -> tokio::runtime::Runtime {
         .unwrap()
 }
 
-/// Opens the store on `dir` and serves it on `bind`, all on `server_rt`.
+/// Opens the store on `dir` and serves it on `socket` (a clone of the daemon's listening
+/// socket), all on `server_rt`.
 async fn launch(
     server_rt: &tokio::runtime::Runtime,
     dir: std::path::PathBuf,
-    bind: SocketAddr,
+    socket: std::net::TcpListener,
     store: Option<Arc<FondationStore>>,
 ) -> (SocketAddr, Arc<FondationRuntime>, String) {
+    socket.set_nonblocking(true).unwrap();
     server_rt
         .spawn(async move {
-            let mut listener = None;
-            for _ in 0..50 {
-                match TcpListener::bind(bind).await {
-                    Ok(l) => {
-                        listener = Some(l);
-                        break;
-                    }
-                    Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
-                }
-            }
-            let listener = listener.expect("bind test daemon port");
+            let listener = TcpListener::from_std(socket).expect("test daemon listener");
             let addr = listener.local_addr().unwrap();
             let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
             let store = match store {
@@ -83,13 +80,10 @@ impl TestDaemon {
     pub async fn start() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let server_rt = new_server_runtime();
-        let (addr, runtime, api_token) = launch(
-            &server_rt,
-            dir.path().to_path_buf(),
-            "127.0.0.1:0".parse().unwrap(),
-            None,
-        )
-        .await;
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let socket = port.try_clone().unwrap();
+        let (addr, runtime, api_token) =
+            launch(&server_rt, dir.path().to_path_buf(), socket, None).await;
         Self {
             addr,
             api_token,
@@ -97,6 +91,8 @@ impl TestDaemon {
             store: Arc::clone(&runtime.store),
             runtime: Some(runtime),
             server_rt: Some(server_rt),
+            port,
+            hole: None,
         }
     }
 
@@ -108,8 +104,14 @@ impl TestDaemon {
         format!("http://{}", self.addr)
     }
 
-    /// Cuts the daemon: every open socket (WebSockets included) is closed, the listener is
-    /// freed and the old `FondationRuntime` is dropped (waited for).
+    /// Cuts the daemon: every open socket (WebSockets included) is closed and the old
+    /// `FondationRuntime` is dropped (waited for).
+    ///
+    /// The port is never freed, not even for a moment: another test of the same binary binds
+    /// `127.0.0.1:0` for its own daemon and could get it, and a client of this daemon would
+    /// then be answered by that one (a 401 instead of a network error, seen in CI). So the
+    /// listening socket stays open through the clone in `port`, and a loop drops every
+    /// connection it gets until `restart()` serves it again.
     ///
     /// The `FondationStore` is deliberately not reopened by `restart()`: after the runtime
     /// is gone, ~11 other holders keep the store alive (process-wide statics and detached
@@ -120,6 +122,9 @@ impl TestDaemon {
         let weak = self.runtime.take().map(|rt| Arc::downgrade(&rt));
         if let Some(rt) = self.server_rt.take() {
             rt.shutdown_background(); // drops every task; does not block inside async code
+        }
+        if self.hole.is_none() {
+            self.hole = Some(drop_connections(self.port.try_clone().unwrap()));
         }
         if let Some(weak) = weak {
             for _ in 0..100 {
@@ -135,11 +140,12 @@ impl TestDaemon {
     /// Starts a fresh runtime on the same port and data dir (after `stop`).
     pub async fn restart(&mut self) {
         self.stop().await;
+        self.close_hole();
         let server_rt = new_server_runtime();
         let (_, runtime, token) = launch(
             &server_rt,
             self.dir.path().to_path_buf(),
-            self.addr,
+            self.port.try_clone().unwrap(),
             Some(Arc::clone(&self.store)),
         )
         .await;
@@ -147,6 +153,31 @@ impl TestDaemon {
         self.api_token = token;
         self.server_rt = Some(server_rt);
     }
+
+    fn close_hole(&mut self) {
+        if let Some((stop, thread)) = self.hole.take() {
+            stop.store(true, Ordering::SeqCst);
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Accepts and drops every connection on `socket` until the flag is set.
+fn drop_connections(
+    socket: std::net::TcpListener,
+) -> (Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+    socket.set_nonblocking(true).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&stop);
+    let thread = std::thread::spawn(move || {
+        while !flag.load(Ordering::SeqCst) {
+            match socket.accept() {
+                Ok((conn, _)) => drop(conn),
+                Err(_) => std::thread::sleep(Duration::from_millis(10)),
+            }
+        }
+    });
+    (stop, thread)
 }
 
 /// The brief's tuple. The daemon stays up until the process ends (its runtime is leaked).
@@ -164,6 +195,7 @@ impl Drop for TestDaemon {
         if let Some(rt) = self.server_rt.take() {
             rt.shutdown_background();
         }
+        self.close_hole();
     }
 }
 

@@ -365,7 +365,7 @@ pub(crate) fn shim_script(text: &str) -> Option<String> {
         }
         let low = l.to_ascii_lowercase();
         marks |= low == "set pathext=%pathext:;.js;=;%" || low.starts_with("if exist ");
-        let own = OWN_LINES.contains(&low.as_str()) || low.starts_with(r#"set "node_path="#);
+        let own = OWN_LINES.contains(&low.as_str()) || node_path_value(l).is_some();
         if !own {
             return None;
         }
@@ -400,17 +400,49 @@ fn shim_line_script(line: &str) -> Option<(String, bool)> {
     (runs_node && script_like && !rel.contains(['%', '"'])).then(|| (rel.to_string(), bare))
 }
 
+/// The value of a cmd-shim `SET "NODE_PATH=<value>"` line (`@` optional, already stripped or
+/// not), the line ending right after the closing quote and the value free of `"&|<>^`. `None`
+/// for any other line, so a chained command after it never passes for one of the shim's lines.
+#[cfg(any(windows, test))]
+fn node_path_value(line: &str) -> Option<&str> {
+    const PREFIX: &str = "set \"node_path=";
+    let l = line.trim();
+    let l = l.strip_prefix('@').unwrap_or(l);
+    let head = l.get(..PREFIX.len())?;
+    if !head.eq_ignore_ascii_case(PREFIX) {
+        return None;
+    }
+    let value = l[PREFIX.len()..].strip_suffix('"')?;
+    (!value.contains(['"', '&', '|', '<', '>', '^'])).then_some(value)
+}
+
 /// pnpm's `@SET "NODE_PATH=<dirs>"` (the branch where `NODE_PATH` is not set yet): `Some(None)`
-/// without one, `None` for a value Fondation cannot read (a `%` in it).
+/// without one. `None` (the `.cmd` goes through cmd.exe) for a value Fondation cannot read (a
+/// `%` in it), or unless there is exactly one such line and one ELSE line that is exactly
+/// `%NODE_PATH%;` followed by the same value.
 #[cfg(any(windows, test))]
 pub(crate) fn shim_node_path(text: &str) -> Option<Option<String>> {
-    let Some(line) = text.lines().map(str::trim).find(|l| {
-        l.to_ascii_uppercase().starts_with("@SET \"NODE_PATH=") && !l.contains("%NODE_PATH%")
-    }) else {
-        return Some(None);
-    };
-    let value = line["@SET \"NODE_PATH=".len()..].strip_suffix('"')?;
-    (!value.contains('%')).then(|| Some(value.to_string()))
+    const ELSE: &str = "%node_path%;";
+    let (mut first, mut appended) = (Vec::new(), Vec::new());
+    for line in text.lines() {
+        let l = line.trim();
+        let l = l.strip_prefix('@').unwrap_or(l).trim();
+        let head = l.get(.."set \"node_path=".len());
+        if head.is_some_and(|h| h.eq_ignore_ascii_case("set \"node_path=")) {
+            let value = node_path_value(l)?;
+            match value.get(..ELSE.len()) {
+                Some(head) if head.eq_ignore_ascii_case(ELSE) => {
+                    appended.push(&value[ELSE.len()..])
+                }
+                _ => first.push(value),
+            }
+        }
+    }
+    match (first.as_slice(), appended.as_slice()) {
+        ([], []) => Some(None),
+        ([v], [a]) if v == a && !v.contains('%') => Some(Some(v.to_string())),
+        _ => None,
+    }
 }
 
 #[cfg(feature = "test-support")]
@@ -457,6 +489,37 @@ mod tests {
             shim_script(&OLD_SHIM.replace("@SETLOCAL\r\n", "@SETLOCAL\r\n  call x.cmd\r\n")),
             None
         );
+        // pnpm's NODE_PATH lines: a command chained after either one, or an ELSE value that is
+        // not the IF value, and cmd.exe runs the shim, so what it does still happens.
+        let dir = r"C:\Users\Jean\AppData\Local\pnpm\global\5\node_modules";
+        let if_line = format!("@SET \"NODE_PATH={dir}\"");
+        let else_line = format!("@SET \"NODE_PATH=%NODE_PATH%;{dir}\"");
+        let is_shim = |t: &str| shim_script(t).is_some() && shim_node_path(t).is_some();
+        assert!(is_shim(PNPM_SHIM));
+        for (from, to) in [
+            (
+                if_line.clone(),
+                r#"@SET "NODE_PATH=C:\x" & SET NODE_OPTIONS=--max-old-space-size=8192 & rem ""#
+                    .to_string(),
+            ),
+            (
+                else_line.clone(),
+                r#"@SET "NODE_PATH=%NODE_PATH%;C:\x" & SET NODE_OPTIONS=--x & rem ""#.to_string(),
+            ),
+            (
+                else_line.clone(),
+                r#"@SET "NODE_PATH=%NODE_PATH%;C:\other\node_modules""#.to_string(),
+            ),
+        ] {
+            let text = PNPM_SHIM.replace(&from, &to);
+            assert_ne!(text, PNPM_SHIM);
+            assert!(!is_shim(&text), "{to}");
+        }
+        // Without the `@`, the line still sets NODE_PATH, as cmd.exe would.
+        let plain = PNPM_SHIM.replace(&if_line, &if_line[1..]);
+        assert_ne!(plain, PNPM_SHIM);
+        assert!(shim_script(&plain).is_some());
+        assert_eq!(shim_node_path(&plain), Some(Some(dir.to_string())));
     }
 
     #[test]

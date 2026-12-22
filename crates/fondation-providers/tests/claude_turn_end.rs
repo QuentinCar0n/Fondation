@@ -191,7 +191,10 @@ async fn turns_run_through_an_npm_shim_and_a_plain_cmd() {
     // The parent may already have it (some terminals set it): only the start sets it here.
     // SAFETY: no other test of this binary reads or writes this variable; std serializes the
     // change with the spawns of the other tests.
-    unsafe { std::env::remove_var("NoDefaultCurrentDirectoryInExePath") };
+    #[cfg(windows)]
+    unsafe {
+        std::env::remove_var("NoDefaultCurrentDirectoryInExePath")
+    };
     for launcher in [Launcher::NpmShim, Launcher::PlainCmd] {
         let dir = TempDir::new();
         let p = dir.0.join("claude");

@@ -198,7 +198,7 @@ async fn run_shell_with_env(
         .envs(shell_env(base_env, redactor));
     // Windows: the script itself travels in the environment just cleared.
     #[cfg(windows)]
-    cmd.env(fondation_platform::shell::SCRIPT_VAR, command);
+    cmd.envs([fondation_platform::shell::script_env(command)]);
     let (mut child, tree) = spawn_tree(&mut cmd)?;
     // The command keeps copies of the pipe's write end: drop them, or the read never ends.
     drop(cmd);

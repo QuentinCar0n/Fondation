@@ -13,7 +13,9 @@ use std::process::Command;
 /// The exit code follows GitHub Actions' rule for PowerShell steps: a non-zero
 /// `$LASTEXITCODE` (the last native command, or a `.ps1` that called `exit`) is the exit code,
 /// even when cmdlets ran after it; else a failed last statement gives 1; else 0. A native
-/// command that exited 0 but wrote to stderr through `2>&1` counts as success.
+/// command that exited 0 but wrote to stderr through `2>&1` counts as success. A top-level
+/// `return` ends the script as its end would. The script always comes with a final new line
+/// ([`script_text`]), so an empty one is a blank line and succeeds silently.
 #[cfg(windows)]
 const PS_WRAPPER: &str = "$ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch {}
@@ -21,18 +23,30 @@ $OutputEncoding = [Text.UTF8Encoding]::new($false)
 if ($null -eq $env:FONDATION_SCRIPT) { [Console]::Error.WriteLine('Fondation: the script is missing (FONDATION_SCRIPT was cleared from the environment).'); exit 1 }
 try { $null = [scriptblock]::Create($env:FONDATION_SCRIPT) } catch { $m = $_.Exception.InnerException; if (-not $m) { $m = $_.Exception }; [Console]::Error.WriteLine($m.Message); exit 1 }
 $fondationBlock = [scriptblock]::Create($env:FONDATION_SCRIPT + [char]10 + '$global:fondationOk = $?')
-Remove-Item Env:\\FONDATION_SCRIPT
+Remove-Item Env:\\FONDATION_SCRIPT -ErrorAction SilentlyContinue
 $global:LASTEXITCODE = 0
 $Error.Clear()
+$global:fondationOk = $true
 . $fondationBlock
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 if (-not $global:fondationOk -and -not ($Error.Count -and ([string]$Error[0].FullyQualifiedErrorId) -like 'NativeCommandError*')) { exit 1 }
 exit 0";
 
 /// Windows: the variable [`script_command`] passes the script in. A caller that clears the
-/// command's environment must set it again (`cmd.env(SCRIPT_VAR, script)`); without it the
+/// command's environment must set it again (`cmd.env(SCRIPT_VAR, script_text(script))`); without it the
 /// command fails with exit 1 and says so, it never runs an empty script.
 pub const SCRIPT_VAR: &str = "FONDATION_SCRIPT";
+
+/// The value of [`SCRIPT_VAR`] for `script`: the script and a final new line (never empty, so
+/// Windows never drops the variable).
+pub fn script_text(script: &str) -> String {
+    format!("{script}\n")
+}
+
+/// The `(name, value)` pair of [`SCRIPT_VAR`] for `script`, to set it again after `env_clear`.
+pub fn script_env(script: &str) -> (&'static str, String) {
+    (SCRIPT_VAR, script_text(script))
+}
 
 /// Exit-code rule of scripts on Windows, for the docs that list `$env:NAME` variables.
 pub const WINDOWS_EXIT_RULE: &str = "On Windows the script runs in PowerShell: a non-zero \
@@ -54,7 +68,7 @@ pub fn script_command(script: &str) -> Command {
             "-Command",
             PS_WRAPPER,
         ])
-        .env(SCRIPT_VAR, script);
+        .env(SCRIPT_VAR, script_text(script));
         c
     }
     #[cfg(not(windows))]
@@ -251,6 +265,10 @@ mod tests {
         );
         assert_eq!(code("Write-Error boom"), Some(1));
         assert_eq!(code("exit 5"), Some(5));
+        // A top-level `return` ends the script like the end of the file.
+        assert_eq!(code("Write-Output ok; return"), Some(0));
+        assert_eq!(code("return 5"), Some(0));
+        assert_eq!(code("cmd /c exit 4\nreturn"), Some(4));
     }
 
     /// Errors name the user's own lines, never Fondation's wrapper; the script text is not
@@ -292,7 +310,28 @@ mod tests {
         assert!(String::from_utf8_lossy(&out.stderr).contains("script is missing"));
     }
 
-    /// A script's tree: killing it ends the grandchildren too (Windows); a plain spawn elsewhere.
+    /// An empty script succeeds silently, as `sh -c ''` does, with or without a console.
+    #[cfg(windows)]
+    #[test]
+    fn empty_script_gives_0_and_prints_nothing_windows() {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        for detached in [false, true] {
+            let mut cmd = script_command("");
+            if detached {
+                cmd.creation_flags(DETACHED_PROCESS);
+            }
+            let out = cmd.output().unwrap();
+            assert_eq!(out.status.code(), Some(0), "detached {detached}: {out:?}");
+            assert!(
+                out.stdout.is_empty() && out.stderr.is_empty(),
+                "detached {detached}: {out:?}"
+            );
+        }
+    }
+
+    /// A script's tree: killing it ends the grandchildren too (Windows only: Unix spawns plainly).
+    #[cfg(windows)]
     #[test]
     fn spawn_script_kill_ends_the_whole_tree() {
         let script = if cfg!(windows) {

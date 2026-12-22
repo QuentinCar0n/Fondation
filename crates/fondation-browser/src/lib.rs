@@ -354,7 +354,6 @@ impl Browser {
         if let Some(pid) = child.id() {
             live_browsers().lock().insert(pid);
         }
-        #[cfg(unix)]
         stop_browsers_on_exit_signals();
         let stderr = child.stderr.take().ok_or("no stderr")?;
         let mut lines = BufReader::new(stderr).lines();
@@ -467,11 +466,43 @@ pub fn host_handles_exit_signals() {
 pub fn stop_all_browsers() {
     let pids: Vec<u32> = live_browsers().lock().drain().collect();
     for pid in pids {
+        #[cfg(windows)]
+        let _ = fondation_platform::process::signal_pid(pid, false);
+        #[cfg(not(windows))]
         let _ = std::process::Command::new("/bin/kill")
             .arg("-9")
             .arg(pid.to_string())
             .status();
     }
+}
+
+/// Windows: Ctrl+C, Ctrl+Break and the console closing stop every browser first, then end the
+/// process with `STATUS_CONTROL_C_EXIT`, as their default handling would. A host that handles
+/// them itself ([`host_handles_exit_signals`], `fondationd up`) stops the browsers in its own
+/// shutdown: nothing is listened to here then, so a Ctrl+C the daemon ignores on purpose (one
+/// sent to the console it shares with agents) never stops the browsers.
+#[cfg(windows)]
+fn stop_browsers_on_exit_signals() {
+    static ONCE: OnceLock<()> = OnceLock::new();
+    ONCE.get_or_init(|| {
+        if HOST_HANDLES_EXIT_SIGNALS.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        use tokio::signal::windows::{ctrl_break, ctrl_close};
+        tokio::spawn(async {
+            let (Ok(mut brk), Ok(mut close)) = (ctrl_break(), ctrl_close()) else {
+                return;
+            };
+            tokio::select! {
+                r = tokio::signal::ctrl_c() => if r.is_err() { return },
+                _ = brk.recv() => {}
+                _ = close.recv() => {}
+            }
+            stop_all_browsers();
+            const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
+            std::process::exit(STATUS_CONTROL_C_EXIT as i32);
+        });
+    });
 }
 
 /// `kill_on_drop` does not run when the daemon is stopped by a signal, which left Chromium running
@@ -572,5 +603,20 @@ mod tests {
         assert!(c[0].path.to_string_lossy().contains("1255"));
         assert!(c.iter().any(|x| x.kind == "chrome"));
         assert!(!c[0].needs_headless_flag());
+    }
+
+    /// Windows has no `/bin/kill`: a registered browser is ended through the platform.
+    #[cfg(windows)]
+    #[test]
+    fn stop_all_browsers_kills_on_windows() {
+        let mut child = std::process::Command::new("ping.exe")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        live_browsers().lock().insert(child.id());
+        stop_all_browsers();
+        assert!(!child.wait().unwrap().success());
+        assert!(!live_browsers().lock().contains(&child.id()));
     }
 }

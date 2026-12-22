@@ -178,6 +178,10 @@ impl ProtectedRoots {
     /// `home` is the user's home folder; `data_dir` is the daemon's `store.data_dir()` (a daemon
     /// started with `--data-dir` elsewhere is covered too).
     pub fn load(home: &Path, data_dir: &Path) -> Self {
+        // Resolved once: every location below starts from the home's long form, so a short
+        // name in it (`C:\Users\RUNNER~1`) is looked up once, not once per location.
+        let home_path = home;
+        let home = &canonical(home).unwrap_or_else(|| home.to_path_buf());
         let mut secret: Vec<Root> = SECRET_HOME_DIRS
             .iter()
             .map(|d| Root::new(&home.join(d)))
@@ -189,7 +193,7 @@ impl ProtectedRoots {
             .map(|p| Root::new(&home.join(p)))
             .collect();
         Self {
-            home_path: home.to_path_buf(),
+            home_path: home_path.to_path_buf(),
             data_dir: data_dir.to_path_buf(),
             home: Root::new(home),
             secret,
@@ -382,7 +386,7 @@ mod tests {
 
     /// A bot folder (`bot/` with `work/`), an allowed folder, an outside folder and a home.
     struct Fixture {
-        _tmp: tempfile::TempDir,
+        _tmp: crate::engine_native::paths::tests::TestDir,
         bot_dir: PathBuf,
         work: PathBuf,
         allowed: PathBuf,
@@ -399,7 +403,7 @@ mod tests {
     }
 
     fn fixture() -> Fixture {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = crate::engine_native::paths::tests::tempdir();
         let root = tmp.path().to_path_buf();
         let bot_dir = root.join("bot");
         let work = bot_dir.join("work");
@@ -754,6 +758,53 @@ mod tests {
             Path::new("/a/b")
         ));
     }
+    /// Folders written with their 8.3 alias (`C:\Users\X\ONEDRI~1`, `C:\PROGRA~1`) meet the
+    /// rules of their long name, for a file that exists and a new file in an existing folder,
+    /// in each tool: a protected folder stays refused, a credential folder stays carded, and an
+    /// allowed folder works either way round.
+    #[cfg(windows)]
+    #[test]
+    fn short_names_meet_the_folder_rules_windows() {
+        let f = fixture();
+        let userdata = f.home.join(".fondation").join("userdata");
+        let ssh = f.home.join(".ssh");
+        let wide = f.outside.join("Allowed Long Folder");
+        for d in [&userdata, &ssh, &wide] {
+            fs::create_dir_all(d).unwrap();
+        }
+        fs::write(userdata.join("notes.txt"), "s").unwrap();
+        fs::write(ssh.join("id"), "k").unwrap();
+        let short = fondation_platform::fs_identity::short_path;
+        let (Some(fondation), Some(ssh_short), Some(wide_short)) =
+            (short(&f.home.join(".fondation")), short(&ssh), short(&wide))
+        else {
+            eprintln!("skipped: no 8.3 names on this volume");
+            return;
+        };
+        for p in [
+            fondation.join("userdata").join("notes.txt"),
+            fondation.join("userdata").join("new.txt"),
+        ] {
+            assert_refused_everywhere(&f, &f.bot_dir, &p);
+        }
+        for p in [ssh_short.join("id"), ssh_short.join("new")] {
+            assert_eq!(write(&f, BotMode::Auto, &p), Decision::AskCard, "{p:?}");
+            let call = NativeToolCall::ReadFile { path: &p };
+            let b = bot(BotMode::Auto, &[&f.allowed]);
+            assert_eq!(local(&b, &f, &call, false), Decision::AskCard, "{p:?}");
+        }
+        assert_eq!(shell(&f, BotMode::Auto, &ssh_short), Decision::AskCard);
+        for (allowed, used) in [(&wide_short, &wide), (&wide, &wide_short)] {
+            let b = bot(BotMode::Auto, &[allowed]);
+            for p in [used.join("x.txt"), used.join("new").join("x.txt")] {
+                let call = NativeToolCall::WriteFile { path: &p };
+                assert_eq!(local(&b, &f, &call, false), Decision::Execute, "{p:?}");
+            }
+            let call = NativeToolCall::Shell { cwd: used };
+            assert_eq!(local(&b, &f, &call, false), Decision::Execute, "{used:?}");
+        }
+    }
+
     fn assert_refused_everywhere(f: &Fixture, bot_dir: &Path, path: &Path) {
         let roots = f.roots();
         for mode in MODES {

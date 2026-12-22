@@ -44,6 +44,15 @@ pub fn resolve(base: &Path, raw: &str, home: &Path) -> Result<PathBuf, String> {
 /// one that cannot be resolved, is never inside.
 pub fn is_within(path: &Path, root: &Path) -> bool {
     match (canonical(path), canonical(root)) {
+        (Some(path), Some(root)) if cfg!(windows) => {
+            // Windows names ignore case: compare the components folded.
+            let fold = |p: &Path| -> Vec<String> {
+                p.components()
+                    .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+                    .collect()
+            };
+            fold(&path).starts_with(&fold(&root))
+        }
         (Some(path), Some(root)) => path.starts_with(root),
         _ => false,
     }
@@ -89,7 +98,7 @@ fn real_path(path: &Path) -> Result<PathBuf, String> {
                             .map_err(|e| format!("cannot read a symbolic link: {}", e.kind()))?;
                         push_front(&mut todo, &target)?;
                     }
-                    Ok(_) => out = next,
+                    Ok(_) => out = on_disk(&out, next),
                     Err(e) if missing(&e) => out = next,
                     Err(e) => return Err(format!("cannot resolve the path: {}", e.kind())),
                 }
@@ -97,6 +106,35 @@ fn real_path(path: &Path) -> Result<PathBuf, String> {
         }
     }
     Ok(out)
+}
+
+/// `next` (an existing component under `out`) as it is named on disk. Windows: a name that
+/// may be an 8.3 alias (`PROGRA~1`, `ONEDRI~1`: Windows makes every alias with a `~`) or that
+/// ends with the dot or space Windows drops (`OneDrive.`) becomes the long name of what it
+/// opens, so the folder rules see the folder it names; a name that cannot be read is kept as
+/// written. Other names are kept, and case is ignored where paths are compared. An alias set
+/// by hand without `~` (`fsutil file setshortname`, administrators only) is not looked up:
+/// protected folders still match it by identity, and an allowed folder written so does not
+/// match (a card). Unix: `next`.
+fn on_disk(out: &Path, next: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    if next
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_none_or(may_be_an_alias)
+        && let Some(name) = fondation_platform::fs_identity::disk_name(&next)
+    {
+        return out.join(name);
+    }
+    let _ = out;
+    next
+}
+
+/// A name Windows may resolve to another one: with a `~` (an 8.3 alias), or ending with a dot
+/// or a space.
+#[cfg(windows)]
+fn may_be_an_alias(name: &str) -> bool {
+    name.contains('~') || name.ends_with(['.', ' '])
 }
 
 /// One step of the walk (`.` is dropped when the path is split).
@@ -172,6 +210,33 @@ pub(crate) mod tests {
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
+    /// A temp folder, reached on Windows through its 8.3 alias when the volume makes one (a
+    /// CI runner's temp folder is `C:\Users\RUNNER~1\...`), so these tests meet short names
+    /// as the tools do there.
+    pub(crate) struct TestDir {
+        _dir: tempfile::TempDir,
+        path: PathBuf,
+    }
+
+    impl TestDir {
+        pub(crate) fn path(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    pub(crate) fn tempdir() -> TestDir {
+        let dir = tempfile::Builder::new()
+            .prefix("fondation-long-")
+            .tempdir()
+            .unwrap();
+        #[cfg(windows)]
+        let path = fondation_platform::fs_identity::short_path(dir.path())
+            .unwrap_or_else(|| dir.path().to_path_buf());
+        #[cfg(unix)]
+        let path = dir.path().to_path_buf();
+        TestDir { _dir: dir, path }
+    }
+
     /// `fs::canonicalize`, without the `\\?\` that Windows adds (resolved paths name a drive as
     /// `C:`).
     pub(crate) fn canon(p: &Path) -> PathBuf {
@@ -184,7 +249,7 @@ pub(crate) mod tests {
 
     #[test]
     fn relative_starts_at_base_and_tilde_is_home() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempdir();
         let base = tmp.path().join("work");
         let home = tmp.path().join("home");
         fs::create_dir_all(&base).unwrap();
@@ -211,7 +276,7 @@ pub(crate) mod tests {
 
     #[test]
     fn refuses_nul_empty_relative_base_and_tilde_user() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempdir();
         let base = tmp.path();
         // Windows: `~\x` is under home, `~user` still refused below.
         #[cfg(windows)]
@@ -230,7 +295,7 @@ pub(crate) mod tests {
 
     #[test]
     fn dotdot_climbs_out_of_base() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempdir();
         let base = tmp.path().join("a/b");
         fs::create_dir_all(&base).unwrap();
         assert_eq!(
@@ -248,7 +313,7 @@ pub(crate) mod tests {
     #[cfg(unix)]
     #[test]
     fn symlinks_are_followed_at_every_step() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempdir();
         let inside = tmp.path().join("inside");
         let outside = tmp.path().join("outside");
         fs::create_dir_all(inside.join("sub")).unwrap();
@@ -286,7 +351,7 @@ pub(crate) mod tests {
     #[cfg(unix)]
     #[test]
     fn link_loops_are_refused() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempdir();
         symlink(tmp.path().join("b"), tmp.path().join("a")).unwrap();
         symlink(tmp.path().join("a"), tmp.path().join("b")).unwrap();
         assert!(resolve(tmp.path(), "a/x", tmp.path()).is_err());
@@ -296,7 +361,7 @@ pub(crate) mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_drive_is_kept_and_normalized() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempdir();
         let base = tmp.path().join("a");
         fs::create_dir_all(&base).unwrap();
         let real = canon(&base);
@@ -336,7 +401,7 @@ pub(crate) mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_non_drive_prefixes_fail_closed() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempdir();
         let real = canon(tmp.path());
         assert!(canonical(&real).is_some());
         assert!(canonical(Path::new(&format!(r"\\?\{}", real.display()))).is_some());
@@ -373,7 +438,7 @@ pub(crate) mod tests {
     #[cfg(unix)]
     #[test]
     fn within_resolves_links_on_both_sides() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempdir();
         let real = tmp.path().join("real");
         let other = tmp.path().join("other");
         fs::create_dir_all(&real).unwrap();

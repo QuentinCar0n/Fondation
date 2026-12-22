@@ -138,8 +138,7 @@ case, since removed (design/e2e/2026-12-21-c-robust2).
 
 ## Also seen, outside this pass
 
-- The bench daemon's Usage page showed the owner's real account names and limits (Claude, SKA,
-  Augura) when no fixture is given: the usage limits route reads this Mac's real accounts. Report
-  for agent D (daemon).
+- The bench daemon's Usage page showed the owner's real account names and limits when no fixture
+  is given. Agent D fixed it meanwhile (c10ffecb: the bench daemon returns no account card).
 - XCUITest lists the new chat page's controls while the full list covers it; VoiceOver does not
   (checked with the accessibility dump). Not a user-facing bug.

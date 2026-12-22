@@ -266,6 +266,39 @@ jobs:
         shell: pwsh
         run: scripts/client-core/windows-smoke.ps1
 
+  windows-daemon:
+    name: fondationd on Windows (clippy, tests)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Hosted runners sometimes lose github.com for a few seconds ("Couldn't connect to server",
+      # "early EOF"): one more checkout after a pause instead of a red run.
+      - uses: actions/checkout@v5
+        id: checkout
+        continue-on-error: true
+      - name: Wait before the second checkout
+        if: steps.checkout.outcome == 'failure'
+        run: sleep 45
+      - uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Build fondationd
+        run: cargo build --locked -p fondationd
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The extension binaries (fondation-ext-echo...) are loaded by tests from target/debug,
+      # and `cargo test` alone builds a binary only for crates with integration tests.
+      - name: cargo build --workspace --bins
+        run: cargo build --workspace --bins --locked
+      - name: cargo test --workspace
+        run: cargo test --locked --workspace --no-fail-fast
+
   apple:
     name: Apple apps (unsigned)
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}

@@ -122,6 +122,6 @@ steps:
   - sleep: 600
   - mac: { screenshot: "BT2-min-window" }
   - mac: { visible: "fd.composer.field" }
-  - mac: { resize: [1440, 900], optional: true }
+  - mac: { resize: [1600, 1000], optional: true }
 checks:
   - check: { daemon: "count(items where kind=='user_message') == 1", blocking: true }

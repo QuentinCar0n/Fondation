@@ -126,6 +126,26 @@ func activate() {
     usleep(200_000)
 }
 
+/// Brings the app forward and checks that it has the keyboard: key events go to the front app, so
+/// with another app in front they would type there. Tries for 2 s, then refuses.
+func activateForKeys() throws {
+    activate()
+    for i in 0..<10 {
+        if frontPid() == pid { return }
+        if i % 3 == 2 { NSRunningApplication(processIdentifier: pid)?.activate() }
+        usleep(200_000)
+    }
+    let other = frontPid().flatMap { NSRunningApplication(processIdentifier: $0)?.localizedName } ?? "another app"
+    throw Failure(code: 4, message: "refused: \(other) is in front, the keys would go there")
+}
+func frontPid() -> pid_t? {
+    var v: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute as CFString, &v) == .success,
+          let v, CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+    var p: pid_t = 0
+    return AXUIElementGetPid(v as! AXUIElement, &p) == .success ? p : nil
+}
+
 /// Brings the app forward and checks that the topmost window at `p` is the app's.
 func ensureOnTop(_ p: CGPoint) throws {
     NSRunningApplication(processIdentifier: pid)?.unhide()
@@ -204,7 +224,7 @@ func key(_ combo: String) throws {
         }
     }
     guard let code else { throw Failure(code: 64, message: "no key in \(combo)") }
-    activate()
+    try activateForKeys()
     postKey(code, flags: flags)
 }
 
@@ -267,7 +287,7 @@ func run(_ a: [String]) throws -> String {
         if cmd == "click" { try click(p) } else { try ensureOnTop(p); glide(to: p) }
         return "\(cmd) \(Int(p.x)) \(Int(p.y))"
     case "esc":
-        activate()
+        try activateForKeys()
         postKey(53, flags: [])
         return "" // prints nothing, as before
     case "move":
@@ -290,7 +310,7 @@ func run(_ a: [String]) throws -> String {
     case "type":
         guard a.count > 2 else { throw Failure(code: 64, message: "usage: type <text> <string>") }
         let e = try element(a, 1)
-        activate()
+        try activateForKeys()
         if AXUIElementSetAttributeValue(e, kAXFocusedAttribute as CFString, kCFBooleanTrue) != .success
             || (attr(e, kAXFocusedAttribute) as? Bool) != true {
             guard let f = frame(e) else { throw Failure(code: 5, message: "cannot focus: no frame") }

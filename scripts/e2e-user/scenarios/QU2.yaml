@@ -38,8 +38,8 @@ steps:
   - mac: { press: "iOS" }
   - mac: { press: "macOS" }
   - race:
-      - mac: { press: "fd.composer.send" }
-      - mac: { press: "fd.composer.send", timeout_ms: 300, optional: true }
+      - mac: { press: "AXButton||Submit answer" }
+      - mac: { press: "AXButton||Submit answer", timeout_ms: 300, optional: true }
         delay_ms: 60
   - wait: { daemon: "count(items where kind=='user_input_request' && answer == 'iOS, macOS') == 1 && run.state == 'completed'", timeout_ms: 10000 }
   - check: { daemon: "count(items where kind=='user_message') == 1", blocking: true }

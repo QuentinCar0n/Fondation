@@ -46,7 +46,7 @@ steps:
   - sleep: 600
   - mac: { screenshot: "US3-narrow" }
   - mac: { visible: "fd.usage.close" }
-  - mac: { resize: [1440, 900], optional: true }
+  - mac: { resize: [1600, 1000], optional: true }
   - daemon: { settings: { theme: "system" } }
   # Daemon restarted while the page is open: the page stays, then reads again.
   - daemon: { restart: "SIGTERM" }

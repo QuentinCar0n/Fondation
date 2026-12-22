@@ -28,6 +28,10 @@ Everything else: **not collected**. In particular:
   only when the user turns on a connector, and sent only to the user's own Mac. Not collected.
 - User Content (prompts, answers, code, files, screenshots of the Mac): stays between the user's
   devices. Not collected.
+- Central memory (facts the user or the agents keep, shown on the iPhone's Memory page): stored
+  on the user's Mac, sent only to the user's own agents (Claude Code, Codex) under the user's
+  account, and to the user's own backup repository encrypted. Not collected. The memory model is
+  downloaded by the Mac from Hugging Face, never by the iPhone.
 - Usage Data, Analytics, Advertising Data: none. Fondation sends no analytics.
 - Device ID: none. Push notification tokens are stored by the account service to deliver the
   user's own notifications; Apple does not count them as a device identifier for tracking.

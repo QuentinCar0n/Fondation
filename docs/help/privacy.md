@@ -21,6 +21,16 @@ Fondation sends no analytics or product usage data.
   relay. Traffic is end-to-end encrypted between your devices; the relay only passes encrypted
   bytes and cannot read them. The account service knows your email and the devices you linked, and
   sends notifications to your phone through Apple.
+- **Central memory.** Memories are kept in a local database on your Mac. At the start of a turn,
+  the memories that match your message are sent with it to the agent you use. At the end of a
+  turn, the model chosen for thread titles (one of your agents) reads your message and the answer
+  to propose memories, which wait for your approval; you can turn this off in Settings > Memory.
+  Turns that used a health, finance or secret tool are never read.
+- **Memory model.** To search memories by meaning, Fondation downloads a model
+  (multilingual-e5-small, about 135 MB) once from Hugging Face. Memories are embedded on your Mac
+  and never sent for this. Intel Macs skip this model and search by words only.
+- **Memory backup (optional).** Threads go to the private git repository you choose; your
+  memories go there too, encrypted with a key that stays in your Keychain.
 - **Updates.** The Mac checks for new versions of Fondation.
 - **Bot channels (optional).** A bot connected to Telegram talks to Telegram's servers.
 

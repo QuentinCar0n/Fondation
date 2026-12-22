@@ -13,7 +13,7 @@ public enum PrivacyPolicy {
         public let paragraphs: [String]
     }
 
-    public static let updated = "December 14, 2026"
+    public static let updated = "December 21, 2026"
 
     public static let summary = "Fondation runs on machines you own. Your threads, files and settings stay on them. Fondation's own servers are only used by the optional features below, and they never store the content of your threads."
 
@@ -36,10 +36,16 @@ public enum PrivacyPolicy {
             "Your profile image is resized and stored in the account database. Only your own signed-in account can fetch it; there is no public link.",
             "The account service runs on Microsoft Azure in the United States, with database backups kept for 7 days. Sign-in emails are sent through Azure Communication Services. The account service never stores thread, message, file or prompt content.",
         ]),
+        Section(id: "memory", title: "Central memory", symbol: "brain.head.profile", paragraphs: [
+            "Memories (facts about you, your projects and your chats that agents may reuse) are stored in a local database on the machine where the daemon runs. Memories that look like a secret or health data are refused.",
+            "At the start of a turn, the memories that match your message are added to what is sent to the agent you use, under that agent's terms.",
+            "At the end of a turn, the model chosen for thread titles reads your message, the agent's final answer and related memories to propose new memories, which wait for your approval. That model is one of your own agents, under its terms. Turns that used a health, finance or secret tool are never read. You can turn this off in Settings > Memory.",
+            "To search memories by meaning, the daemon downloads a model (multilingual-e5-small, about 135 MB) once from Hugging Face. Your memories are embedded on your machine and never sent for this.",
+        ]),
         Section(id: "backup", title: "Memory backup", symbol: "externaldrive.badge.icloud", paragraphs: [
             "Memory backup is off by default.",
             "When you turn it on, your threads are exported as Markdown, with detected secrets masked, and pushed to a private GitHub repository or another git remote that you choose. Public GitHub repositories are refused.",
-            "Fondation does not encrypt the backup: it is protected by the access rules of the repository you chose. Fondation servers are not involved.",
+            "Fondation does not encrypt the threads in the backup: they are protected by the access rules of the repository you chose. Your central memories are added to the backup encrypted (XChaCha20-Poly1305), with a key kept in your Keychain and never in the repository. Fondation servers are not involved.",
         ]),
         Section(id: "updates", title: "Updates and telemetry", symbol: "arrow.down.circle", paragraphs: [
             "The Mac app checks GitHub Releases for updates once a day (Sparkle), and the daemon checks GitHub Releases for new versions. The daemon also downloads the public list of models from GitHub. Like any web request, these send your IP address and the app version; if you gave Fondation a GitHub token, update checks use it.",

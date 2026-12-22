@@ -28,6 +28,12 @@ in the `VERSION` file; `scripts/release/bump-version.sh` propagates it to Cargo 
 - **The Dock and app icon badge counts only what is left to read.** A request you already answered,
   and the notices of an archived or deleted chat or of a closed pull request, no longer stay in
   the count.
+- **The plan is there when you open a long chat.** An agent that works for long on one step no longer
+  leaves its plan above the part of the chat that opens first, with Claude and with Codex.
+- **Code is monospaced again in replies on the iPhone and the iPad.** The font setting replaced it.
+- **Usage fills the iPhone screen when there is no limit to show.** Black bands stood on both sides.
+- **"Relaunch Mac app" on the iPhone tells the right state at the end.** It could say for a moment
+  that the relaunch was done and the app closed.
 - **Settings fits a small window on the Mac.** The General page no longer pushes the sidebar and the
   Close button out of view.
 

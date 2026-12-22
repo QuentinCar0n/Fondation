@@ -9,8 +9,8 @@
 //! | `TodoWrite` (older CLI, or `CLAUDE_CODE_ENABLE_TASKS=0`) | replaces the list |
 //!
 //! These calls never get a tool row: a turn that changes the plan has one `TodoList` item, updated
-//! in place, as with Codex, and posted again when it changes far below its row ([`REPOST_AFTER`]; the
-//! apps show the last one of a turn). A change counts once its result says it worked. Claude keeps its tasks
+//! in place, as with Codex, and posted again when the turn goes far below its row ([`REPOST_AFTER`];
+//! the apps show the last one of a turn). A change counts once its result says it worked. Claude keeps its tasks
 //! for the whole session and later turns name them by id only, so the list lives per thread,
 //! between turns. After a daemon restart it is empty until Claude lists its tasks or makes new
 //! ones; until then an update of an unknown task stays an ordinary tool row.
@@ -22,7 +22,7 @@ use fondation_protocol::{TodoEntry, TurnItem, TurnItemKind};
 use parking_lot::Mutex;
 use serde_json::Value;
 
-/// Tool calls after which a change posts the plan again, further down. The apps open a chat on its
+/// Tool calls after which the plan is posted again, further down, changed or not. The apps open a chat on its
 /// last 80 rows and a tool call can bring three (thinking, text, tool).
 const REPOST_AFTER: usize = 25;
 
@@ -122,6 +122,22 @@ impl TodoBoard {
     }
 }
 
+/// Whether a plan row still has steps to do.
+pub(crate) fn is_open_plan(item: &TurnItem) -> bool {
+    matches!(&item.kind, TurnItemKind::TodoList { items } if items.iter().any(|t| t.status != "completed"))
+}
+
+/// The same plan as a new row, at the end of the turn.
+pub(crate) fn posted_again(item: &TurnItem, now_ms: i64) -> TurnItem {
+    TurnItem {
+        id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+        ordinal: 0,
+        created_at_ms: now_ms,
+        updated_at_ms: now_ms.max(item.updated_at_ms + 1),
+        ..item.clone()
+    }
+}
+
 /// Task id of "Task #12 created successfully: ...".
 fn id_in(result_text: &str) -> Option<String> {
     let rest = result_text.strip_prefix("Task #")?;
@@ -181,6 +197,18 @@ impl TurnTodos {
             self.tools_since_post += 1;
         }
         mine
+    }
+
+    /// The plan in a new row when the turn went far below the last one: an agent can work for long
+    /// on one step. A plan with nothing left to do stays where it is.
+    pub fn keep_near(&mut self, now_ms: i64) -> Option<TurnItem> {
+        if self.tools_since_post < REPOST_AFTER || !self.item.as_ref().is_some_and(is_open_plan) {
+            return None;
+        }
+        self.tools_since_post = 0;
+        let item = self.item.as_mut()?;
+        *item = posted_again(item, now_ms);
+        Some(item.clone())
     }
 
     /// Whether this result answers a call taken by [`Self::on_call`].
@@ -375,6 +403,37 @@ mod tests {
         assert_eq!(steps(Some(far.clone())), [s("A", "completed")]);
         let next = create(&mut t, "2", "B").unwrap();
         assert_eq!(next.id, far.id, "one row until it is far again");
+    }
+
+    /// One step can take a hundred tool calls: the plan follows without a change, while it is open.
+    #[test]
+    fn an_open_plan_that_does_not_change_follows_the_turn() {
+        let boards = TodoBoards::default();
+        let mut t = boards.turn("t", false);
+        let posted = |t: &mut TurnTodos, n: usize| {
+            let mut rows = vec![];
+            for _ in 0..n {
+                assert!(!t.on_call("Bash", "b", &json!({"command": "ls"})));
+                rows.extend(t.keep_near(5));
+            }
+            rows
+        };
+        assert!(posted(&mut t, 100).is_empty(), "no plan, no row");
+        let first = create(&mut t, "1", "A").unwrap();
+        let again = posted(&mut t, 100);
+        assert_eq!(again.len(), 100 / REPOST_AFTER);
+        assert!(
+            again
+                .iter()
+                .all(|i| i.id != first.id && i.kind == first.kind)
+        );
+        let done = update(&mut t, json!({"taskId": "1", "status": "completed"})).unwrap();
+        assert_eq!(
+            done.id,
+            again.last().unwrap().id,
+            "a change goes to the last row"
+        );
+        assert!(posted(&mut t, 100).is_empty(), "nothing left to do");
     }
 
     /// Claude can create a task and start it in the same message, before any result came back.

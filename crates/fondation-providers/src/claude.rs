@@ -569,6 +569,10 @@ impl ClaudeCliAdapter {
                                         };
                                         tool_items.insert(tool_key, item.clone());
                                         let _ = tx.send(ProviderEvent::ItemUpserted(item)).await;
+                                        if let Some(plan) = todos.keep_near(now_ms()) {
+                                            let _ =
+                                                tx.send(ProviderEvent::ItemUpserted(plan)).await;
+                                        }
                                     }
                                     _ => {}
                                 }

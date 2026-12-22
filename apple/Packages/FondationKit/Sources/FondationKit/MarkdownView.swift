@@ -749,6 +749,8 @@ struct MarkdownCodeBlock: View {
                     }
                 }
             }
+            // Settings > Appearance > Font (rounded, serif) is for the text, not for code.
+            .fontDesign(style.monoName == nil ? .monospaced : nil)
             .textSelection(.enabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

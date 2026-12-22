@@ -22,6 +22,7 @@ struct MobileMemorySettings: View {
         .msPageInfo()
         .scrollIndicators(.hidden)
         .background(MStyle.screen.ignoresSafeArea())
+        .tint(MStyle.primary)
         .navigationTitle("Memory")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.refresh(); await central.refresh() }

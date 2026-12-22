@@ -214,6 +214,8 @@ struct MobileScreensUsageLimits: View {
                 MobileLimitsSkeleton().transition(.opacity)
             }
         }
+        // A short note alone must not narrow the page: its background would stop at the text's edges.
+        .frame(maxWidth: .infinity)
         // Only the placeholder (or an error) giving way to the first values fades. A new answer over
         // values already on screen never moves the cards: a different set of accounts swaps in place,
         // and each figure or bar that keeps its identity eases to its new value on its own.

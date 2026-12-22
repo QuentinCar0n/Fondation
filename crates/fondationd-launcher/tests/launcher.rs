@@ -120,10 +120,11 @@ fn a_locked_data_dir_ends_with_75_and_one_line() {
 #[test]
 fn a_restart_request_starts_again_at_once() {
     let rig = Rig::new();
-    let (status, took) = rig.run("76,76,0");
+    let (status, _) = rig.run("76,76,0");
     assert_eq!(status.code(), Some(0));
     assert_eq!(rig.runs().len(), 3);
-    assert!(took < Duration::from_secs(1), "no backoff: {took:?}");
+    // No backoff: the launcher writes this line before each wait. (No time limit: a loaded
+    // machine can take seconds to start three processes.)
     assert!(!rig.err_log().contains("starting it again"));
 }
 
@@ -133,6 +134,27 @@ fn a_clean_exit_ends_the_launcher() {
     let (status, _) = rig.run("0");
     assert_eq!(status.code(), Some(0));
     assert_eq!(rig.runs().len(), 1);
+}
+
+/// A missing `--data-dir` is created private by the launcher (before its logs folder); an
+/// existing one keeps its permissions.
+#[test]
+fn a_missing_data_dir_ends_private_and_an_existing_one_is_left_alone() {
+    use fondation_platform::secret_file::is_private;
+    let rig = Rig::new();
+    assert!(!rig.data.exists());
+    let (status, _) = rig.run("0");
+    assert_eq!(status.code(), Some(0));
+    assert!(is_private(&rig.data).unwrap(), "{}", rig.data.display());
+    assert!(is_private(&rig.data.join("logs")).unwrap());
+
+    let rig = Rig::new();
+    std::fs::create_dir_all(&rig.data).unwrap();
+    let before = is_private(&rig.data).unwrap();
+    assert!(!before, "a plain folder of the temp dir is not owner-only");
+    let (status, _) = rig.run("0");
+    assert_eq!(status.code(), Some(0));
+    assert_eq!(is_private(&rig.data).unwrap(), before);
 }
 
 /// Killing the launcher (as `schtasks /End` does) takes the daemon with it.

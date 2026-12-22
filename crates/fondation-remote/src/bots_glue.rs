@@ -813,6 +813,10 @@ pub const SETTING_TOKEN_REFUSED: &str = "Changing bots settings needs the Fondat
 /// Refusal of a price change without the API token while it is required (401).
 pub const PRICE_TOKEN_REFUSED: &str = "Changing model prices needs the Fondation API token (Authorization: Bearer), even on this Mac.";
 
+/// Refusal of a usage-limit reset without the API token while it is required (401).
+pub const RESET_TOKEN_REFUSED: &str =
+    "Using a usage reset needs the Fondation API token (Authorization: Bearer), even on this Mac.";
+
 /// Refusal of a settings import or undo without the API token while it is required (401).
 pub const IMPORT_TOKEN_REFUSED: &str = "Importing or undoing imported settings needs the Fondation API token (Authorization: Bearer), even on this Mac.";
 /// Keys only the settings import writes (`settings_import`: its backup, last run and the client
@@ -966,6 +970,16 @@ pub fn price_write_refused(rt: &FondationRuntime) -> Option<&'static str> {
         tracing::warn!("price_write_without_token_refused");
     }
     refused.then_some(PRICE_TOKEN_REFUSED)
+}
+
+/// Refusal of a usage-limit reset (`usage_limit_reset`) from a local request without the API
+/// token, under the rule of [`needs_local_token`]: it spends a credit and cannot be undone.
+pub fn reset_redeem_refused(rt: &FondationRuntime) -> Option<&'static str> {
+    let refused = guarded_write_token_refused(rt);
+    if refused {
+        tracing::warn!("usage_reset_without_token_refused");
+    }
+    refused.then_some(RESET_TOKEN_REFUSED)
 }
 
 /// Helper relaunches asked by the daemon's supervisor (tests only).

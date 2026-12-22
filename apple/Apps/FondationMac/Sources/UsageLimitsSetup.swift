@@ -116,7 +116,7 @@ struct MacLimitAccount: Decodable, Identifiable, Equatable {
     var email: String? = nil
     var error: String? = nil
     /// Banked resets of the account.
-    var resetCredits: MacResetCredits? = nil
+    var resetCredits: UsageResetCredits? = nil
     var id: String { key }
     enum CodingKeys: String, CodingKey { case key, label, plan, windows, email, error, resetCredits = "reset_credits" }
 }
@@ -259,7 +259,19 @@ struct UsageLimitsList: View {
         let windows: [LimitWindowGroup]
         /// Comptes sans fenêtre (non connectés, erreur) : leur message.
         let notes: [(String, String)]
-        let credits: [(MacLimitPool, MacLimitAccount, MacResetCredits)]
+        /// Resets the provider offers, one card each.
+        let resets: [Reset]
+    }
+
+    struct Reset: Identifiable {
+        let pool: MacLimitPool
+        let account: MacLimitAccount
+        let choice: UsageResetChoice
+        var id: String { "\(pool.id)/\(account.key)/\(choice.id)" }
+        /// What is left of the limits it refills.
+        var level: Double {
+            choice.level(remaining: Dictionary(account.windows.map { ($0.id, $0.remaining) }, uniquingKeysWith: min))
+        }
     }
 
     static func driverLabel(_ d: String) -> String {
@@ -289,12 +301,12 @@ struct UsageLimitsList: View {
             var entries: [String: [Entry]] = [:]
             var meta: [String: (String, Int)] = [:]
             var notes: [(String, String)] = []
-            var credits: [(MacLimitPool, MacLimitAccount, MacResetCredits)] = []
+            var resets: [Reset] = []
             for p in ps {
                 if p.accounts.isEmpty { notes.append((p.label, "No accounts reported.")) }
                 for a in p.accounts {
                     if a.windows.isEmpty, let e = a.error { notes.append((p.label, e)) }
-                    if let c = a.resetCredits { credits.append((p, a, c)) }
+                    resets += (a.resetCredits?.choices ?? []).map { Reset(pool: p, account: a, choice: $0) }
                     for w in a.windows {
                         if entries[w.id] == nil { winOrder.append(w.id); meta[w.id] = (w.label, w.windowMinutes ?? Int.max) }
                         let same = p.sameAccountAs.flatMap { k in ps.first { $0.key == k }?.label }
@@ -307,7 +319,7 @@ struct UsageLimitsList: View {
                 let ml = meta[l.element]!.1, mr = meta[r.element]!.1
                 return ml != mr ? ml < mr : l.offset < r.offset
             }.map { LimitWindowGroup(id: $0.element, label: meta[$0.element]!.0, minutes: meta[$0.element]!.1, entries: entries[$0.element] ?? []) }
-            return DriverGroup(driver: d, label: driverLabel(d), windows: wins, notes: notes, credits: credits)
+            return DriverGroup(driver: d, label: driverLabel(d), windows: wins, notes: notes, resets: resets)
         }
     }
 
@@ -327,8 +339,13 @@ struct UsageLimitsList: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .modifier(LimitCardChrome())
             }
-            ForEach(g.credits, id: \.1.key) { _, acc, c in
-                MacResetCreditsSection(base: store.baseURL, accountKey: acc.key, credits: c, canManage: canManage)
+            ForEach(g.resets) { r in
+                UsageResetCard(choice: r.choice, account: Set(g.resets.map(\.account.key)).count > 1 ? r.pool.label : nil,
+                               accountKey: r.account.key, base: store.baseURL, level: r.level,
+                               accent: LimitBar.accent(r.pool), canManage: canManage) { await load(fresh: false) }
+                    .padding(.horizontal, 18).padding(.vertical, 14)
+                    .modifier(LimitCardChrome())
+                    .transition(.opacity)
             }
         }
     }
@@ -423,9 +440,12 @@ struct LimitBar: View {
         return "\(max(1, mi))m"
     }
 
-    private var accent: Color {
-        if let c = entry.pool.accentColor.flatMap(Color.init(providerHex:)) { return c }
-        switch entry.pool.driver {
+    private var accent: Color { Self.accent(entry.pool) }
+
+    /// The color of the account, else of its provider.
+    static func accent(_ pool: MacLimitPool) -> Color {
+        if let c = pool.accentColor.flatMap(Color.init(providerHex:)) { return c }
+        switch pool.driver {
         case "claude": return FStyle.hex(0xD97757)
         case "codex": return FStyle.hex(0x8B8B8B)
         case "antigravity": return FStyle.hex(0x4C8BF5)

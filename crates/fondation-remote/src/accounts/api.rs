@@ -144,6 +144,17 @@ pub(crate) fn limit_book(rt: &FondationRuntime) -> LimitBook {
         .unwrap_or_default()
 }
 
+/// The limits of `instances` were refilled: none of them is skipped any more.
+pub(crate) fn forget_limits(rt: &FondationRuntime, instances: &[String], now_ms: i64) {
+    let mut book = limit_book(rt);
+    let forgotten = instances.iter().filter(|i| book.forget(i)).count();
+    if forgotten > 0
+        && let Ok(v) = serde_json::to_value(&book)
+    {
+        let _ = rt.store.put_kv(LIMIT_BOOK_KEY, &v, now_ms);
+    }
+}
+
 /// `CLAUDE_CONFIG_DIR` / `CODEX_HOME` of an external instance.
 fn external_dir(cfg: &ProviderInstanceConfig) -> Option<PathBuf> {
     match cfg.driver_kind.as_str() {

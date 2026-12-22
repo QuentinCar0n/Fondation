@@ -63,35 +63,12 @@ struct MobileScreensLimitAccount: Decodable, Identifiable, Equatable {
     let windows: [MobileScreensLimitWindow]
     let observedAtMs: Int64
     var email: String? = nil
-    var resetCredits: MobileScreensResetCredits? = nil
+    var resetCredits: UsageResetCredits? = nil
     /// Pourquoi les limites n'ont pas pu être lues (fenêtres vides).
     var error: String? = nil
     var id: String { key }
     enum CodingKeys: String, CodingKey {
         case key, label, plan, windows, email, error, observedAtMs = "observed_at_ms", resetCredits = "reset_credits"
-    }
-}
-
-/// ServerProviderResetCredits (resets mis de côté sur le compte).
-struct MobileScreensResetCredits: Decodable, Equatable {
-    let availableCount: Int
-    let nextExpiresAtMs: Int64?
-    let restoresPercent: Int?
-    enum CodingKeys: String, CodingKey {
-        case availableCount = "available_count", nextExpiresAtMs = "next_expires_at_ms", restoresPercent = "restores_percent"
-    }
-
-    /// resetCreditChoices (forme non compacte).
-    func summary(now: Date) -> String {
-        if availableCount == 0 { return "No reset credits banked" }
-        let noun = availableCount == 1 ? "reset credit" : "reset credits"
-        if let e = nextExpiresAtMs {
-            let s = max(0, Int(Double(e) / 1000 - now.timeIntervalSince1970))
-            let d = s / 86400, h = (s % 86400) / 3600
-            let left = d > 0 ? "\(d)d \(h)h" : "\(max(1, h))h"
-            return "\(availableCount) \(noun) banked · next expires in \(left), \(MobileDateText.exact(ms: e, now: now))"
-        }
-        return "\(availableCount) \(noun) banked"
     }
 }
 
@@ -113,66 +90,24 @@ struct MobileScreensAccountLabel: View {
     }
 }
 
-/// Ligne de résumé, bouton "Use reset", alerte "Use a reset credit?", ligne d'état.
-struct MobileScreensResetCreditsCard: View {
+/// A reset the provider offers, in a card of the Limits page.
+struct MobileUsageResetCard: View {
+    let pool: MobileScreensLimitPool
+    let account: MobileScreensLimitAccount
+    let choice: UsageResetChoice
+    var showsAccount = false
     let base: URL
-    let accountKey: String
-    let credits: MobileScreensResetCredits
-    /// canManageProviders (UsageLimitsSection.tsx:328).
-    var canManage = true
-    @State private var confirming = false
-    @State private var busy = false
-    @State private var status: String?
+    let canManage: Bool
+    let onChange: @MainActor () async -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Reset credits").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
-            if let p = credits.restoresPercent {
-                Text("Restores \(p)% of the pool").font(.scaled(14)).foregroundStyle(MStyle.muted)
-            }
-            HStack(spacing: 12) {
-                Text(credits.summary(now: .now)).font(.scaled(12)).monospacedDigit().foregroundStyle(MStyle.muted)
-                if credits.availableCount > 0 && canManage {
-                    Button { confirming = true } label: {
-                        Text(busy ? "Using…" : "Use reset").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
-                            .padding(.horizontal, 12).frame(minHeight: 44)
-                            .background(MStyle.fg.opacity(0.12), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(busy)
-                }
-            }
-            if !canManage {
-                Text("This connection cannot manage provider accounts.").font(.scaled(12)).foregroundStyle(MStyle.tertiary)
-            }
-            if let status { Text(status).font(.scaled(14)).foregroundStyle(MStyle.fg) }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
-        .alert("Use a reset credit?", isPresented: $confirming) {
-            Button("Cancel", role: .cancel) {}
-            Button("Use credit") { Task { await redeem() } }
-        } message: {
-            Text("This redeems one credit on your account and clears the current rate-limit windows. It cannot be undone.")
-        }
-    }
-
-    private func redeem() async {
-        busy = true
-        status = nil
-        var req = URLRequest(url: base.appendingPathComponent("api/usage/limits/reset-credit"))
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["account": accountKey])
-        let result = try? await DaemonClient.shared.data(for: req)
-        busy = false
-        if let (d, r) = result {
-            let text = String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            status = (r as? HTTPURLResponse)?.statusCode == 200 ? (text.isEmpty ? "Reset applied." : text) : (text.isEmpty ? "Could not use the reset credit." : text)
-        } else {
-            status = "Could not reach the environment."
-        }
+        UsageResetCard(choice: choice, account: showsAccount ? account.label : nil, accountKey: account.key, base: base,
+                       level: choice.level(remaining: Dictionary(account.windows.map { ($0.id, $0.remaining) }, uniquingKeysWith: min)),
+                       accent: MobileLimitBar.accent(pool), canManage: canManage, onChange: onChange)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
+            .transition(.opacity)
     }
 }
 
@@ -204,7 +139,9 @@ struct MobileScreensLimitPool: Decodable, Identifiable, Equatable {
 private struct MobileScreensLimitsReport: Decodable {
     let pools: [MobileScreensLimitPool]
     var canManageProviders: Bool? = nil
-    enum CodingKeys: String, CodingKey { case pools, canManageProviders = "can_manage_providers" }
+    /// The daemon served its last report and reads the accounts again.
+    var refreshing: Bool? = nil
+    enum CodingKeys: String, CodingKey { case pools, canManageProviders = "can_manage_providers", refreshing }
 }
 
 struct MobileScreensUsageLimits: View {
@@ -299,7 +236,7 @@ struct MobileScreensUsageLimits: View {
         .navigationDestination(item: $account) { t in
             if let pool = pools?.first(where: { $0.id == t.pool }), let acc = pool.accounts.first(where: { $0.key == t.account }) {
                 MobileScreensUsageAccountScreen(pool: pool, account: acc, windowId: t.window, environment: store.shell?.environment.name ?? "This environment", showUsed: showUsed,
-                                                canManage: canManage, base: store.baseURL)
+                                                canManage: canManage, base: store.baseURL, onReset: loadAfterReset)
                     .mobileZoomDestination(.usage(t.pool)) // [motion]
             } else {
                 Text("This account is no longer reporting limits on the selected environments.")
@@ -310,7 +247,17 @@ struct MobileScreensUsageLimits: View {
         }
     }
 
-    private func load() async {
+    /// A reset was used: asks again until the daemon has read the new limits.
+    private func loadAfterReset() async {
+        for _ in 0..<10 {
+            guard await load(), !Task.isCancelled else { return }
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
+    /// True while the daemon says newer limits are on their way.
+    @discardableResult
+    private func load() async -> Bool {
         do {
             #if DEBUG
             // Simulator captures: the fixture answers after a network-like delay.
@@ -321,7 +268,7 @@ struct MobileScreensUsageLimits: View {
                 let report = try JSONDecoder().decode(MobileScreensLimitsReport.self, from: d)
                 try? d.write(to: Self.cacheURL(for: store.baseURL), options: .atomic)
                 apply(report)
-                return
+                return false
             }
             #endif
             let (d, r) = try await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/usage/limits"))
@@ -335,14 +282,16 @@ struct MobileScreensUsageLimits: View {
             try? d.write(to: Self.cacheURL(for: store.baseURL), options: .atomic)
             apply(report)
             staleFrom = nil
+            return report.refreshing == true
         } catch {
             // Leaving the page or switching environment cancels the request: not a failed refresh.
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return false }
             if pools != nil {
                 staleFrom = store.shell?.environment.name ?? "This environment"
             } else {
                 self.error = FondationErrorText.describe(error)
             }
+            return false
         }
     }
 
@@ -398,6 +347,15 @@ struct MobileScreensUsageLimits: View {
         let windows: [WindowGroup]
         /// Comptes sans fenêtre (non connectés, erreur) : nom et message.
         let notes: [(String, String)]
+        /// Resets the provider offers, one card each.
+        let resets: [Reset]
+    }
+
+    struct Reset: Identifiable {
+        let pool: MobileScreensLimitPool
+        let account: MobileScreensLimitAccount
+        let choice: UsageResetChoice
+        var id: String { "\(pool.id)/\(account.key)/\(choice.id)" }
     }
 
     static func driverLabel(_ d: String) -> String {
@@ -441,7 +399,10 @@ struct MobileScreensUsageLimits: View {
                 let ml = meta[l.element]?.minutes ?? .max, mr = meta[r.element]?.minutes ?? .max
                 return ml != mr ? ml < mr : l.offset < r.offset
             }.map { WindowGroup(id: $0.element, label: meta[$0.element]?.label ?? $0.element, entries: entries[$0.element] ?? []) }
-            return DriverGroup(driver: d, label: driverLabel(d), windows: wins, notes: notes)
+            let resets = (byDriver[d] ?? []).flatMap { p in
+                p.accounts.flatMap { a in (a.resetCredits?.choices ?? []).map { Reset(pool: p, account: a, choice: $0) } }
+            }
+            return DriverGroup(driver: d, label: driverLabel(d), windows: wins, notes: notes, resets: resets)
         }
     }
 
@@ -463,6 +424,11 @@ struct MobileScreensUsageLimits: View {
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
+            }
+            ForEach(g.resets) { r in
+                MobileUsageResetCard(pool: r.pool, account: r.account, choice: r.choice,
+                                     showsAccount: Set(g.resets.map(\.account.key)).count > 1,
+                                     base: store.baseURL, canManage: canManage, onChange: loadAfterReset)
             }
         }
         .transition(.opacity)
@@ -534,7 +500,7 @@ struct MobileScreensUsageLimits: View {
         var parts = ["Segment \(index + 1)", account, showUsed ? "\(w.used)% used" : "\(w.remaining)% left"]
         if let timeLeft { parts.append("\(showUsed ? 100 - timeLeft : timeLeft)% of the window left") }
         if let resetsIn { parts.append(resetsIn) }
-        if credits > 0 { parts.append(credits == 1 ? "1 reset credit banked" : "\(credits) reset credits banked") }
+        if credits > 0 { parts.append(credits == 1 ? "1 reset available" : "\(credits) resets available") }
         return parts.joined(separator: ", ")
     }
 
@@ -661,6 +627,7 @@ struct MobileScreensUsageAccountScreen: View {
     let showUsed: Bool
     var canManage = true
     var base: URL? = nil
+    var onReset: @MainActor () async -> Void = {}
     @State private var revealed = false
 
     var body: some View {
@@ -670,8 +637,10 @@ struct MobileScreensUsageAccountScreen: View {
                 header
                 ForEach(orderedWindows) { w in windowCard(w) }
                 sourceCard
-                if let credits = account.resetCredits, let base {
-                    MobileScreensResetCreditsCard(base: base, accountKey: account.key, credits: credits, canManage: canManage)
+                if let base {
+                    ForEach(account.resetCredits?.choices ?? []) { choice in
+                        MobileUsageResetCard(pool: pool, account: account, choice: choice, base: base, canManage: canManage, onChange: onReset)
+                    }
                 }
             }
             .padding(20)

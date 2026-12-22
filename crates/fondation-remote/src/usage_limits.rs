@@ -30,8 +30,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -44,17 +43,20 @@ use crate::usage_limit_codex_targets::{codex_targets, read_codex_profiles};
 pub fn usage_limits_router() -> Router<Arc<FondationRuntime>> {
     Router::new()
         .route("/api/usage/limits", get(api_limits))
-        .route("/api/usage/limits/reset-credit", post(api_reset_credit))
+        .merge(crate::usage_limit_reset::router())
 }
 
-/// Banked resets of an account.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+/// Banked resets of an account (redeemed by `usage_limit_reset`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct ResetCredits {
     pub available_count: u32,
     #[serde(default)]
     pub next_expires_at_ms: Option<i64>,
     #[serde(default)]
     pub restores_percent: Option<u32>,
+    /// The kinds of reset to choose from (Claude). Empty: one kind, redeemed without an id (Codex).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<crate::usage_limit_reset::ResetOption>,
 }
 
 /// Optional overlay `~/.fondation/usage-limits-extra.json` : `{ "<account key>": { "email": "...",
@@ -312,11 +314,11 @@ fn claude_spend_percent(v: &Value) -> Option<f64> {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct ClaudeTarget {
-    key: String,
+pub(crate) struct ClaudeTarget {
+    pub(crate) key: String,
     label: String,
     /// None: the default folder (`~/.claude`, Keychain item without suffix).
-    config_dir: Option<PathBuf>,
+    pub(crate) config_dir: Option<PathBuf>,
 }
 
 /// Keychain service of a Claude Code config folder.
@@ -352,7 +354,7 @@ fn normalize_dir(p: PathBuf) -> PathBuf {
 /// default folder without one), the default folder when no instance uses it, then the Claude
 /// instances another desktop agent app lists with a `homePath` whose folder no card covers yet. Two instances on the same folder
 /// keep two cards; `read_limits` asks that account only once.
-fn claude_targets(
+pub(crate) fn claude_targets(
     home: &Path,
     configs: &[fondation_protocol::ProviderInstanceConfig],
     legacy_settings: Option<&Value>,
@@ -430,9 +432,9 @@ fn claude_targets(
 }
 
 /// Fields of the Claude Code credentials JSON the request needs. Never logged.
-struct ClaudeCredentials {
-    access_token: String,
-    expires_at_ms: Option<i64>,
+pub(crate) struct ClaudeCredentials {
+    pub(crate) access_token: String,
+    pub(crate) expires_at_ms: Option<i64>,
     subscription: Option<String>,
 }
 
@@ -492,7 +494,10 @@ pub fn parse_claude_credentials_json(text: &str) -> Option<(String, Option<i64>,
     ))
 }
 
-async fn read_claude_credentials(home: &Path, target: &ClaudeTarget) -> Option<ClaudeCredentials> {
+pub(crate) async fn read_claude_credentials(
+    home: &Path,
+    target: &ClaudeTarget,
+) -> Option<ClaudeCredentials> {
     let to_creds = |(access_token, expires_at_ms, subscription)| ClaudeCredentials {
         access_token,
         expires_at_ms,
@@ -526,7 +531,7 @@ async fn read_claude_credentials(home: &Path, target: &ClaudeTarget) -> Option<C
 }
 
 /// The folder's `.claude.json` (default: `~/.claude.json`).
-fn claude_json(home: &Path, target: &ClaudeTarget) -> Option<Value> {
+pub(crate) fn claude_json(home: &Path, target: &ClaudeTarget) -> Option<Value> {
     let path = match &target.config_dir {
         Some(d) => d.join(".claude.json"),
         None => home.join(".claude.json"),
@@ -554,7 +559,7 @@ fn claude_plan_label(subscription: Option<&str>) -> String {
     }
 }
 
-const CLAUDE_USER_AGENT: &str = "claude-code/2.1.273";
+pub(crate) const CLAUDE_USER_AGENT: &str = "claude-code/2.1.273";
 
 async fn probe_claude(
     http: &reqwest::Client,
@@ -581,14 +586,14 @@ async fn probe_claude(
         account: config.as_ref().and_then(claude_account_hash),
         token: Some(sha256(creds.access_token.as_bytes())),
     };
-    let acc = probe_claude_usage(http, acc, creds).await;
+    let acc = probe_claude_usage(http, acc, &creds).await;
     (acc, identity)
 }
 
 async fn probe_claude_usage(
     http: &reqwest::Client,
     mut acc: LimitAccount,
-    creds: ClaudeCredentials,
+    creds: &ClaudeCredentials,
 ) -> LimitAccount {
     acc.plan = Some(claude_plan_label(creds.subscription.as_deref()));
     if creds.expires_at_ms.is_some_and(|e| e < now_ms()) {
@@ -602,7 +607,6 @@ async fn probe_claude_usage(
         .header("user-agent", CLAUDE_USER_AGENT)
         .send()
         .await;
-    drop(creds);
     match res {
         Err(_) => acc.error = Some("Could not reach Anthropic to read limits.".into()),
         Ok(r) if r.status() == 401 || r.status() == 403 => {
@@ -622,6 +626,15 @@ async fn probe_claude_usage(
                 acc.windows = claude_usage_windows(&v);
                 if acc.windows.is_empty() {
                     acc.error = Some("Claude did not return usable limits.".into());
+                } else {
+                    // A second, optional read: when it fails, the bars stay and no reset is offered.
+                    acc.reset_credits = crate::usage_limit_reset::read_claude_offer(
+                        http,
+                        crate::usage_limit_reset::ANTHROPIC_API,
+                        &creds.access_token,
+                        now_ms(),
+                    )
+                    .await;
                 }
             }
             Err(_) => acc.error = Some("Claude did not return usable limits.".into()),
@@ -752,14 +765,14 @@ pub fn codex_rate_limits(
                     .unwrap_or(0)
                     .max(0) as u32,
                 next_expires_at_ms: next,
-                restores_percent: None,
+                ..Default::default()
             }
         });
     (windows, plan, credits)
 }
 
 /// Executable by name: `PATH`, then the usual install folders (the app's helper gets a short PATH).
-fn find_binary(home: &Path, name: &str) -> Option<PathBuf> {
+pub(crate) fn find_binary(home: &Path, name: &str) -> Option<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
@@ -773,7 +786,7 @@ fn find_binary(home: &Path, name: &str) -> Option<PathBuf> {
     dirs.into_iter().map(|d| d.join(name)).find(|p| p.is_file())
 }
 
-struct CodexRpc {
+pub(crate) struct CodexRpc {
     child: tokio::process::Child,
     stdin: tokio::process::ChildStdin,
     lines: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
@@ -789,7 +802,7 @@ impl CodexRpc {
     }
 
     /// `Ok(result)` or `Err(error message)`.
-    async fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+    pub(crate) async fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
         self.next_id += 1;
         let id = self.next_id;
         self.send(json!({ "id": id, "method": method, "params": params }))
@@ -821,10 +834,12 @@ impl CodexRpc {
     }
 }
 
-async fn codex_session(
+/// `codex app-server` started on the account of `codex_home` and initialized. It is killed when
+/// the value is dropped.
+pub(crate) async fn codex_open(
     binary: &Path,
     codex_home: Option<&Path>,
-) -> Result<(Value, Option<Value>), String> {
+) -> Result<CodexRpc, String> {
     let mut cmd = Command::new(binary);
     cmd.arg("app-server")
         .current_dir(std::env::temp_dir())
@@ -859,6 +874,14 @@ async fn codex_session(
     )
     .await?;
     let _ = rpc.send(json!({ "method": "initialized" })).await;
+    Ok(rpc)
+}
+
+async fn codex_session(
+    binary: &Path,
+    codex_home: Option<&Path>,
+) -> Result<(Value, Option<Value>), String> {
+    let mut rpc = codex_open(binary, codex_home).await?;
     let account = rpc.request("account/read", json!({})).await?;
     let signed_in = account.get("account").is_some_and(|a| a.is_object());
     let limits = if signed_in {
@@ -1266,23 +1289,6 @@ async fn futures_join_all<F: std::future::Future>(
         .collect()
 }
 
-#[derive(Debug, Deserialize)]
-pub struct ResetCreditRequest {
-    pub account: String,
-}
-
-/// consumeResetCredit. Fondation has no provider account API: nothing is redeemed and nothing is
-/// charged; the client shows this answer as the status line under "Reset credits".
-async fn api_reset_credit(Json(req): Json<ResetCreditRequest>) -> (StatusCode, String) {
-    (
-        StatusCode::NOT_IMPLEMENTED,
-        format!(
-            "Fondation cannot redeem resets for {} yet. Use the provider's app to redeem it.",
-            req.account
-        ),
-    )
-}
-
 #[derive(Debug, Deserialize, Default)]
 struct LimitsQuery {
     /// `fresh=1` reads now unless the last read is under 10 s old.
@@ -1301,27 +1307,27 @@ const LIMITS_CACHE_VERSION: u32 = 2;
 /// Last report, kept in memory and on disk. `accounts` names the Claude cards it was read for:
 /// when the instances change, the report is read again before it is served.
 #[derive(Clone, Serialize, Deserialize)]
-struct CachedLimits {
+pub(crate) struct CachedLimits {
     version: u32,
     accounts: String,
     observed_ms: i64,
-    report: LimitsReport,
+    pub(crate) report: LimitsReport,
 }
 
 #[derive(Default)]
-struct LimitsCache {
+pub(crate) struct LimitsCache {
     loaded: bool,
-    entry: Option<CachedLimits>,
-    refreshing: bool,
+    pub(crate) entry: Option<CachedLimits>,
+    pub(crate) refreshing: bool,
 }
 
-fn cache() -> &'static parking_lot::Mutex<LimitsCache> {
+pub(crate) fn cache() -> &'static parking_lot::Mutex<LimitsCache> {
     static CACHE: std::sync::OnceLock<parking_lot::Mutex<LimitsCache>> = std::sync::OnceLock::new();
     CACHE.get_or_init(|| parking_lot::Mutex::new(LimitsCache::default()))
 }
 
 /// Held while reading: concurrent reads share one (and one Keychain prompt).
-fn read_lock() -> &'static tokio::sync::Mutex<()> {
+pub(crate) fn read_lock() -> &'static tokio::sync::Mutex<()> {
     static LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
     LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
@@ -1345,7 +1351,7 @@ fn save_cached(data_dir: &Path, entry: &CachedLimits) {
 }
 
 /// Which Claude cards a report covers (keys and folders), to notice added or removed instances.
-fn accounts_fingerprint(
+pub(crate) fn accounts_fingerprint(
     home: &Path,
     configs: &[fondation_protocol::ProviderInstanceConfig],
 ) -> String {
@@ -1367,7 +1373,7 @@ fn accounts_fingerprint(
 }
 
 /// Reads every account now and stores the result. Callers hold `read_lock`.
-async fn read_and_store(
+pub(crate) async fn read_and_store(
     data_dir: &Path,
     home: &Path,
     configs: &[fondation_protocol::ProviderInstanceConfig],
@@ -1543,11 +1549,7 @@ async fn api_limits(
         &mut report,
         &rt.store.list_provider_configs().unwrap_or_default(),
     );
-    report.can_manage_providers = Some(
-        std::env::var("FONDATION_PROVIDERS_MANAGE")
-            .map(|v| v != "0")
-            .unwrap_or(true),
-    );
+    report.can_manage_providers = Some(crate::usage_limit_reset::can_manage_providers());
     Json(report)
 }
 

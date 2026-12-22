@@ -72,6 +72,29 @@ pub fn set_auto_resume(
 /// Resumes every paused thread whose reset time has passed and whose auto-resume is on.
 /// Returns the ids of the threads it resumed.
 pub fn resume_due(rt: &Arc<FondationRuntime>, now_ms: i64) -> Vec<String> {
+    resume_paused(rt, now_ms, |_, reset_at_ms| reset_at_ms <= now_ms)
+}
+
+/// The limits of `instances` were refilled before their reset time: their paused threads whose
+/// auto-resume is on resume now. Returns the ids of the threads it resumed.
+pub(crate) fn resume_after_reset(
+    rt: &Arc<FondationRuntime>,
+    instances: &[String],
+    now_ms: i64,
+) -> Vec<String> {
+    crate::accounts::api::forget_limits(rt, instances, now_ms);
+    resume_paused(rt, now_ms, |instance, _| {
+        instances.iter().any(|i| i == instance)
+    })
+}
+
+/// Sends "Continue" to the paused threads whose auto-resume is on and for which
+/// `due(provider instance, reset time)` says so.
+fn resume_paused(
+    rt: &Arc<FondationRuntime>,
+    now_ms: i64,
+    due: impl Fn(&str, i64) -> bool,
+) -> Vec<String> {
     let Ok(state) = rt.store.load_orchestrator_state() else {
         return vec![];
     };
@@ -92,7 +115,11 @@ pub fn resume_due(rt: &Arc<FondationRuntime>, now_ms: i64) -> Vec<String> {
             continue;
         }
         let thread_snoozed = thread.snoozed_until_ms.is_some_and(|until| until > now_ms);
-        if !auto_resume || *snoozed || thread_snoozed || *reset_at_ms > now_ms {
+        if !auto_resume
+            || *snoozed
+            || thread_snoozed
+            || !due(&thread.provider_instance_id, *reset_at_ms)
+        {
             continue;
         }
         let ok = rt.dispatch(CommandEnvelope {
@@ -298,6 +325,26 @@ mod tests {
             vec!["thr_plain".to_string()]
         );
         assert_eq!(auto_resume_of(&rt, "thr_home"), Some(true), "still paused");
+    }
+
+    /// A reset used early resumes the threads of that account only, without waiting for the old
+    /// reset time, and never one whose auto-resume is off.
+    #[tokio::test]
+    async fn a_reset_resumes_the_threads_of_its_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+        let later = crate::now_ms() + 3_600_000;
+        paused_thread(&rt, "thr_on", later, true);
+        paused_thread(&rt, "thr_off", later, false);
+        paused_thread_with(&rt, "thr_home", later, true, Some("bot:bot_x"));
+        let now = crate::now_ms();
+        assert!(resume_after_reset(&rt, &["codex-default".into()], now).is_empty());
+        assert_eq!(
+            resume_after_reset(&rt, &["claude-default".into()], now),
+            vec!["thr_on".to_string()]
+        );
+        assert_eq!(auto_resume_of(&rt, "thr_off"), Some(false));
+        assert_eq!(auto_resume_of(&rt, "thr_home"), Some(true));
     }
 
     #[tokio::test]

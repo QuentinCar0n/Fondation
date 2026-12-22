@@ -47,6 +47,11 @@ impl LimitBook {
             .filter(|until| *until > now_ms)
     }
 
+    /// The instance's limits were refilled: it is no longer skipped. False when it was not.
+    pub fn forget(&mut self, instance: &str) -> bool {
+        self.instances.remove(instance).is_some()
+    }
+
     fn last_limited(&self, instance: &str) -> Option<i64> {
         self.instances.get(instance).map(|l| l.last_limited_at_ms)
     }

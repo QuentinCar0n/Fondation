@@ -124,6 +124,7 @@ pub(crate) mod turn_retry;
 pub(crate) mod turn_watchdog;
 pub mod usage_limit;
 pub(crate) mod usage_limit_codex_targets;
+pub(crate) mod usage_limit_reset;
 pub(crate) mod usage_limit_sources;
 pub(crate) mod usage_limits;
 pub(crate) mod usage_limits_test_config;

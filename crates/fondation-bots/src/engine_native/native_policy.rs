@@ -787,13 +787,51 @@ mod tests {
         ] {
             assert_refused_everywhere(&f, &f.bot_dir, &p);
         }
+        // The home is allowed: only the credential rule cards these.
+        let home_allowed = bot(BotMode::Auto, &[&f.home]);
+        let card = |call: NativeToolCall<'_>| local(&home_allowed, &f, &call, false);
         for p in [ssh_short.join("id"), ssh_short.join("new")] {
-            assert_eq!(write(&f, BotMode::Auto, &p), Decision::AskCard, "{p:?}");
-            let call = NativeToolCall::ReadFile { path: &p };
-            let b = bot(BotMode::Auto, &[&f.allowed]);
-            assert_eq!(local(&b, &f, &call, false), Decision::AskCard, "{p:?}");
+            assert_eq!(
+                card(NativeToolCall::WriteFile { path: &p }),
+                Decision::AskCard,
+                "{p:?}"
+            );
+            assert_eq!(
+                card(NativeToolCall::ReadFile { path: &p }),
+                Decision::AskCard,
+                "{p:?}"
+            );
         }
-        assert_eq!(shell(&f, BotMode::Auto, &ssh_short), Decision::AskCard);
+        assert_eq!(
+            card(NativeToolCall::Shell { cwd: &ssh_short }),
+            Decision::AskCard
+        );
+        // A credential location that does not exist yet, reached through the home's short
+        // name (the fixture's root is reached by its 8.3 alias) while the roots were loaded
+        // from the long home, as the daemon's `HOME` is: carded too.
+        assert!(f.home.to_string_lossy().contains('~'), "{:?}", f.home);
+        let long_home = crate::engine_native::paths::tests::canon(&f.home);
+        let long_roots = ProtectedRoots::load(&long_home, &f.data);
+        let by_long = |call: NativeToolCall<'_>| {
+            let origin = InboxOrigin::Local;
+            decide_native(&home_allowed, &f.bot_dir, &call, false, origin, &long_roots)
+        };
+        let aws = f.home.join(".aws");
+        let creds = aws.join("credentials");
+        assert_eq!(
+            by_long(NativeToolCall::WriteFile { path: &creds }),
+            Decision::AskCard
+        );
+        assert_eq!(
+            by_long(NativeToolCall::Shell { cwd: &aws }),
+            Decision::AskCard
+        );
+        // The same folder outside the credential list runs: the card above is that rule.
+        let plain = f.home.join("notes").join("x.txt");
+        assert_eq!(
+            card(NativeToolCall::WriteFile { path: &plain }),
+            Decision::Execute
+        );
         for (allowed, used) in [(&wide_short, &wide), (&wide, &wide_short)] {
             let b = bot(BotMode::Auto, &[allowed]);
             for p in [used.join("x.txt"), used.join("new").join("x.txt")] {

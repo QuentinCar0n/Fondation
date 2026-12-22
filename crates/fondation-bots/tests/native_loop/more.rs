@@ -105,3 +105,63 @@ async fn key_never_reaches_tool_result_or_items() {
         assert!(!entry.tool.contains(KEY), "{}", entry.tool);
     }
 }
+
+/// Windows: with the home allowed in Auto, a path part Windows would create under another name
+/// (`.aws.` is made as `.aws`, `.npmrc.` as `.npmrc`, `.netrc ` as `.netrc`, `.kube::$INDEX_ALLOCATION`
+/// as `.kube`) or a device name never reaches a tool: write_file and the shell cwd fail with a
+/// text, nothing is carded, and no file or folder appears in the home.
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_names_windows_would_change_never_reach_a_tool() {
+    let mut r = rig(BotMode::Auto);
+    let home = r.cfg.home.clone();
+    r.turn.bot = with_folders(BotMode::Auto, &[&home]);
+    let paths = [
+        r"~\.aws.\credentials",
+        r"~\.npmrc.",
+        "~\\.netrc ",
+        r"~\.kube::$INDEX_ALLOCATION\config",
+        r"~\CON",
+        r"~\nul.txt",
+    ];
+    let cwds = [
+        r"~\.aws.",
+        "~\\.netrc ",
+        r"~\.kube::$INDEX_ALLOCATION",
+        r"~\NUL",
+    ];
+    let mut calls: Vec<_> = paths
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            custom(
+                &format!("w{i}"),
+                "write_file",
+                json!({"path": p, "content": "x"}),
+            )
+        })
+        .collect();
+    calls.extend(cwds.iter().enumerate().map(|(i, c)| {
+        custom(
+            &format!("s{i}"),
+            "shell",
+            json!({"command": "Set-Content made.txt x", "cwd": c}),
+        )
+    }));
+    let client = FakeClient::new(vec![tool_reply(calls), end_reply("ok")]);
+    r.run(&client, &CancellationToken::new()).await;
+    let results = tool_results(&client.requests.lock()[1]);
+    assert_eq!(results.len(), paths.len() + cwds.len());
+    for o in &results {
+        assert!(o.is_error, "{}", o.text);
+        assert!(o.text.contains("Windows"), "{}", o.text);
+    }
+    assert!(r.gate.approvals.lock().is_empty());
+    let left: Vec<_> = std::fs::read_dir(&home)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    assert!(!r.cfg.work_dir.join("made.txt").exists());
+}

@@ -728,6 +728,9 @@ fn main() {
     #[cfg(windows)]
     if matches!(cli.command, Commands::Up { .. }) {
         update_leftovers();
+        // A `fondationd update` from the command line may replace this program while it runs:
+        // its self-update then asks for a restart instead of updating again.
+        fondation_remote::self_update::remember_own_binary();
     }
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(worker_threads())

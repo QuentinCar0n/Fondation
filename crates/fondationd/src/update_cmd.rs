@@ -37,9 +37,8 @@ fn resolved_exe() -> Result<PathBuf, String> {
 async fn run_inner(args: UpdateArgs) -> Result<i32, String> {
     let exe = resolved_exe()?;
     if args.rollback {
-        restore_database_for_rollback(&exe, &args.data_dir)?;
-        fondation_update::rollback(&exe)?;
-        println!("Restored the previous fondationd at {}.", exe.display());
+        run_rollback(&exe, &args.data_dir)?;
+        println!("Restored the previous fondationd at {}.", shown(&exe));
         return Ok(0);
     }
     let embedded = fondation_update::is_embedded_in_app(&exe);
@@ -114,23 +113,73 @@ async fn run_inner(args: UpdateArgs) -> Result<i32, String> {
     fondation_update::verify_artifact(&bytes, &manifest.version, artifact, key)?;
     println!("Checksum and signature OK ({} bytes)", bytes.len());
     let version = manifest.version.clone();
-    fondation_update::install_release(&exe, &bytes, &|p| {
-        fondation_update::version_health_check(p, &version)
-    })?;
-    record_previous_schema(&exe);
-    println!(
-        "Updated {} from {CURRENT_VERSION} to {next}.",
-        exe.display()
-    );
+    {
+        // One update at a time in this folder (Windows), to the schema record.
+        let _lock = fondation_update::lock_updates(&exe)?;
+        let warning = fondation_update::install_release(
+            &exe,
+            &bytes,
+            fondation_store::migrations::SCHEMA_VERSION,
+            &|p| fondation_update::version_health_check(p, &version),
+        )?;
+        // Windows records the schema with the new `.previous` (install_release).
+        #[cfg(not(windows))]
+        record_previous_schema(&exe);
+        if let Some(w) = warning {
+            eprintln!("warning: {w}");
+        }
+    }
+    println!("Updated {} from {CURRENT_VERSION} to {next}.", shown(&exe));
     println!(
         "The previous binary is kept as {} (fondationd update --rollback).",
-        fondation_update::backup_path(&exe).display()
+        shown(&fondation_update::backup_path(&exe))
     );
+    #[cfg(not(windows))]
     println!("Restart running daemons to use it, for example: fondationd service install");
+    #[cfg(windows)]
+    println!(
+        "A running fondationd keeps the previous version until it restarts: restart it from the Fondation app, or run schtasks /End /TN \"{task}\" then schtasks /Run /TN \"{task}\" (signing out and back in works too).",
+        task = fondation_platform::service::TASK_NAME
+    );
     Ok(0)
 }
 
+/// A path as printed: on Windows without the `\\?\` prefix `canonicalize` adds.
+fn shown(path: &Path) -> String {
+    fondation_update::shown(path)
+}
+
+/// `fondationd update --rollback`: under the folder's update lock, a previous binary must be
+/// kept (and on Windows both programs must be movable) before anything changes; then the
+/// database goes back, then the programs.
+///
+/// The database goes back first on purpose: a stop in the middle then leaves a binary that can
+/// open it (the current one migrates it again), and the same command, run again, finishes the
+/// rollback. When the programs cannot be swapped after the database went back, the message says
+/// so, with where the migrated database is.
+fn run_rollback(exe: &Path, data_dir: &Path) -> Result<(), String> {
+    let _lock = fondation_update::lock_updates(exe)?;
+    fondation_update::rollback_check(exe)?;
+    let restored = restore_database_for_rollback(exe, data_dir)?;
+    match fondation_update::rollback(exe) {
+        Ok(note) => {
+            if let Some(note) = note {
+                println!("{note}");
+            }
+            Ok(())
+        }
+        Err(e) => Err(match restored {
+            Some((schema, aside)) => format!(
+                "The database is back at schema {schema} (the migrated one is kept at {}), but the previous programs could not be put in place. {e} Run `fondationd update --rollback` again to finish the rollback.",
+                shown(&aside)
+            ),
+            None => e,
+        }),
+    }
+}
+
 /// Records the schema this binary writes next to the copy kept as `<exe>.previous` (REL2).
+#[cfg(not(windows))]
 pub fn record_previous_schema(exe: &Path) {
     let schema = fondation_store::migrations::SCHEMA_VERSION;
     if let Err(e) = fondation_update::record_previous_schema(exe, schema) {
@@ -140,22 +189,33 @@ pub fn record_previous_schema(exe: &Path) {
 
 /// REL2: before the binary goes back, the database goes back to the schema that binary reads,
 /// from the copy taken before the migration. Done first: if it fails, nothing changed and the
-/// current binary still opens the database. Needs the daemon stopped.
-fn restore_database_for_rollback(exe: &Path, data_dir: &Path) -> Result<(), String> {
+/// current binary still opens the database. Needs the daemon stopped. The schema restored and
+/// where the migrated database went, when it went back.
+fn restore_database_for_rollback(
+    exe: &Path,
+    data_dir: &Path,
+) -> Result<Option<(u32, PathBuf)>, String> {
     use fondation_store::migrations::backup;
     let Some(schema) = fondation_update::previous_schema(exe) else {
         println!(
             "The previous fondationd was kept by an older update that did not record its database schema; the database is left as is."
         );
-        return Ok(());
+        return Ok(None);
     };
     let Some(copy) = backup::rollback_plan(data_dir, schema)? else {
-        return Ok(());
+        return Ok(None);
     };
     let _lock = crate::data_dir_lock::DataDirLock::acquire(data_dir).map_err(|e| match e {
+        #[cfg(not(windows))]
         crate::data_dir_lock::LockError::Held => format!(
             "A fondationd is running on {}. Stop it first (fondationd service uninstall, or quit the app), then run the rollback again.",
             data_dir.display()
+        ),
+        #[cfg(windows)]
+        crate::data_dir_lock::LockError::Held => format!(
+            "A fondationd is running on {}. Stop it first (schtasks /End /TN \"{}\", or fondationd service uninstall), then run the rollback again.",
+            shown(data_dir),
+            fondation_platform::service::TASK_NAME
         ),
         crate::data_dir_lock::LockError::Io(e) => {
             format!("Could not lock {}: {e}", data_dir.display())
@@ -164,10 +224,10 @@ fn restore_database_for_rollback(exe: &Path, data_dir: &Path) -> Result<(), Stri
     let aside = backup::restore(data_dir, &copy)?;
     println!(
         "Restored the database at schema {schema} from {}. The migrated database is kept at {}.",
-        copy.display(),
-        aside.display()
+        shown(&copy),
+        shown(&aside)
     );
-    Ok(())
+    Ok(Some((schema, aside)))
 }
 
 #[cfg(test)]
@@ -187,6 +247,64 @@ mod tests {
         drop(conn);
         drop(fondation_store::FondationStore::open(dir).unwrap());
         assert!(backup::backup_path(dir, 0).exists());
+    }
+
+    /// Item 3: without a previous binary the rollback stops before the database goes back.
+    #[test]
+    fn a_rollback_without_a_previous_binary_leaves_the_database() {
+        let data = tempfile::tempdir().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        migrated_data_dir(data.path());
+        let exe = bin
+            .path()
+            .join(format!("fondationd{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&exe, b"new").unwrap();
+        // A schema left by an update whose `.previous` is gone.
+        fondation_update::record_previous_schema(&exe, 0).unwrap();
+        let err = run_rollback(&exe, data.path()).unwrap_err();
+        assert_eq!(err, "No previous version is kept next to this binary.");
+        assert_eq!(
+            backup::current_version(data.path()).unwrap(),
+            Some(SCHEMA_VERSION)
+        );
+    }
+
+    /// Item 3: the programs cannot be swapped after the database went back: the message says
+    /// where the database is and that the same command finishes the rollback, which it does.
+    #[cfg(windows)]
+    #[test]
+    fn a_rollback_that_cannot_swap_says_how_to_finish() {
+        let data = tempfile::tempdir().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        migrated_data_dir(data.path());
+        let exe = bin.path().join("fondationd.exe");
+        std::fs::write(&exe, b"new").unwrap();
+        std::fs::write(fondation_update::backup_path(&exe), b"old").unwrap();
+        fondation_update::record_previous_schema(&exe, 0).unwrap();
+        // The check passes, but the swap finds no free old name: a folder with a file inside
+        // takes each of them.
+        for n in 0..1000 {
+            let name = fondation_platform::exe_swap::old_name("fondationd.exe", n);
+            std::fs::create_dir(bin.path().join(&name)).unwrap();
+            std::fs::write(bin.path().join(&name).join("x"), b"").unwrap();
+        }
+        let err = run_rollback(&exe, data.path()).unwrap_err();
+        assert!(err.contains("The database is back at schema 0"), "{err}");
+        assert!(
+            err.contains("Run `fondationd update --rollback` again"),
+            "{err}"
+        );
+        assert!(err.contains("the programs were left as they were"), "{err}");
+        assert_eq!(backup::current_version(data.path()).unwrap(), Some(0));
+        assert_eq!(std::fs::read(&exe).unwrap(), b"new");
+        // Free the names: the same command finishes, the database is left where it is.
+        for n in 0..1000 {
+            let name = fondation_platform::exe_swap::old_name("fondationd.exe", n);
+            std::fs::remove_dir_all(bin.path().join(name)).unwrap();
+        }
+        run_rollback(&exe, data.path()).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"old");
+        assert_eq!(backup::current_version(data.path()).unwrap(), Some(0));
     }
 
     #[test]

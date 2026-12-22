@@ -320,7 +320,7 @@ public struct TimelineFailureRow: View {
                 Text(Self.relative(date))
             }
             .font(.system(size: textSize - 1.5))
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
             .lineLimit(stacked ? nil : 1)
             .fixedSize(horizontal: !stacked, vertical: true)
             .help(TimestampFormat.current.dayTime(date))

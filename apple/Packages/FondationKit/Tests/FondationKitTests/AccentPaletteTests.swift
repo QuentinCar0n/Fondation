@@ -15,6 +15,8 @@ import FondationWidgetCore
                 let fill = AccentMath.controlFill(accent, on: page)
                 #expect(AccentMath.contrast(fill, page) >= 3, "accent \(String(accent, radix: 16)) dark=\(dark)")
                 #expect(AccentMath.contrast(AccentMath.bestOn(fill), fill) >= 4.5, "label on \(String(fill, radix: 16))")
+                // "Details" next to Retry is text on the page.
+                #expect(AccentMath.contrast(AccentMath.readableOn(page, preferred: accent), page) >= 4.5, "details \(String(accent, radix: 16)) dark=\(dark)")
             }
         }
         // A readable accent is kept as is.

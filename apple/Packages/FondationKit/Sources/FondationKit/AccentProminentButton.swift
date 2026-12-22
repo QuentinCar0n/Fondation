@@ -24,9 +24,19 @@ private struct AccentProminentButton: ViewModifier {
     let glass: Bool
     let fill: UInt32?
     @Environment(\.colorScheme) private var scheme
+    #if os(macOS)
+    /// An inactive window greys the button: a label coloured for the accent disappears on that grey.
+    @Environment(\.controlActiveState) private var activeState
+    private var greyed: Bool { activeState == .inactive }
+    #else
+    private var greyed: Bool { false }
+    #endif
 
     private var tint: Color { fill.map { FStyle.hex($0) } ?? FStyle.accent(scheme) }
-    private var label: Color { fill.map { FStyle.hex(AccentMath.bestOn($0)) } ?? FStyle.onAccent(scheme) }
+    private var label: AnyShapeStyle {
+        if greyed { return AnyShapeStyle(.primary) }
+        return AnyShapeStyle(fill.map { FStyle.hex(AccentMath.bestOn($0)) } ?? FStyle.onAccent(scheme))
+    }
 
     @ViewBuilder
     func body(content: Content) -> some View {

@@ -344,13 +344,16 @@ fn walk_jsonl_recursive(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, i64)>)
 }
 
 struct Acc {
+    /// The cwd as first recorded (the map key is [`path_key`] of it).
+    path: String,
     sources: Vec<String>,
     sessions: u32,
     last: i64,
 }
 
 fn add_hit(map: &mut HashMap<String, Acc>, cwd: String, source: &str, sessions: u32, last: i64) {
-    let e = map.entry(cwd).or_insert(Acc {
+    let e = map.entry(path_key(&cwd)).or_insert(Acc {
+        path: cwd,
         sources: Vec::new(),
         sessions: 0,
         last: 0,
@@ -362,10 +365,65 @@ fn add_hit(map: &mut HashMap<String, Acc>, cwd: String, source: &str, sessions: 
     e.last = e.last.max(last);
 }
 
+/// Where scratch folders live, never suggested by discovery: `/private/tmp` and `/tmp` on
+/// macOS and Linux (compared as text, as always), the temp folder on Windows.
+pub fn scratch_places() -> Vec<PathBuf> {
+    if cfg!(windows) {
+        vec![std::env::temp_dir()]
+    } else {
+        vec![PathBuf::from("/private/tmp"), PathBuf::from("/tmp")]
+    }
+}
+
+/// The key of a recorded cwd: the text itself on macOS and Linux; on Windows `\` for `/`,
+/// lower case and no trailing separator, so two spellings of one folder are one project.
+fn path_key(path: &str) -> String {
+    if cfg!(windows) {
+        let k = path.replace('/', "\\").to_lowercase();
+        match k.trim_end_matches('\\') {
+            t if t.ends_with(':') => format!("{t}\\"),
+            t => t.to_string(),
+        }
+    } else {
+        path.to_string()
+    }
+}
+
+fn is_root(path: &str) -> bool {
+    if cfg!(windows) {
+        Path::new(path).parent().is_none()
+    } else {
+        path == "/"
+    }
+}
+
+/// Inside the other app's state folder (`/.t3/` in the path; either separator on Windows).
+fn is_state_dir(key: &str) -> bool {
+    if cfg!(windows) {
+        key.contains("\\.t3\\")
+    } else {
+        key.contains(LEGACY_STATE_DIR)
+    }
+}
+
+/// Under the scratch place `place`: a text prefix on macOS and Linux, as always; on Windows the
+/// place itself or a folder below it, compared by [`path_key`].
+fn is_under(key: &str, path: &str, place: &Path) -> bool {
+    let place = place.to_string_lossy();
+    if cfg!(windows) {
+        let place = path_key(&place);
+        key == place || key.starts_with(&format!("{}\\", place.trim_end_matches('\\')))
+    } else {
+        path.starts_with(&*place)
+    }
+}
+
 /// "Find my projects" : lit l'historique Claude Code (`~/.claude/projects`) et Codex
 /// (`~/.codex/sessions`), garde les dossiers qui existent encore, les plus récents d'abord.
-/// Lecture seule ; seules les premières lignes de chaque session sont lues.
-pub fn discover_projects(home: &Path, limit: usize) -> Vec<DiscoveredProject> {
+/// Lecture seule ; seules les premières lignes de chaque session sont lues. Never suggested:
+/// the home itself, a root, the other app's state folder and anything under one of `scratch`
+/// (the daemon passes [`scratch_places`]).
+pub fn discover_projects(home: &Path, limit: usize, scratch: &[PathBuf]) -> Vec<DiscoveredProject> {
     let mut map: HashMap<String, Acc> = HashMap::new();
 
     // Claude Code : un dossier par cwd, des sessions .jsonl dedans.
@@ -401,16 +459,13 @@ pub fn discover_projects(home: &Path, limit: usize) -> Vec<DiscoveredProject> {
         }
     }
 
-    let home_str = home.to_string_lossy().to_string();
+    let home_key = path_key(&home.to_string_lossy());
     let mut out: Vec<DiscoveredProject> = map
         .into_iter()
-        .filter(|(path, _)| path != &home_str && path != "/" && Path::new(path).is_dir())
-        .filter(|(path, _)| {
-            !path.contains(LEGACY_STATE_DIR)
-                && !path.starts_with("/private/tmp")
-                && !path.starts_with("/tmp")
-        })
-        .map(|(path, a)| {
+        .filter(|(key, a)| key != &home_key && !is_root(&a.path) && Path::new(&a.path).is_dir())
+        .filter(|(key, a)| !is_state_dir(key) && !scratch.iter().any(|s| is_under(key, &a.path, s)))
+        .map(|(_, a)| {
+            let path = a.path;
             let p = Path::new(&path);
             DiscoveredProject {
                 name: p
@@ -527,10 +582,8 @@ mod tests {
 
     #[test]
     fn discovers_projects_from_agent_history() {
-        // Next to the test binary, not in the temp folder: discovery skips `/tmp` (Linux's
-        // temp folder) as scratch.
-        let exe = std::env::current_exe().unwrap();
-        let home = tempfile::tempdir_in(exe.parent().unwrap()).unwrap();
+        // No scratch place: the temp folder holding this home is not skipped.
+        let home = tempfile::tempdir().unwrap();
         let proj = home.path().join("work/app");
         fs::create_dir_all(proj.join(".git")).unwrap();
         let cdir = home.path().join(".claude/projects/-work-app");
@@ -558,12 +611,73 @@ mod tests {
         fs::create_dir_all(&gone).unwrap();
         fs::write(gone.join("s.jsonl"), "{\"cwd\":\"/definitely/not/here\"}\n").unwrap();
 
-        let found = discover_projects(home.path(), 10);
+        let found = discover_projects(home.path(), 10, &[]);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].name, "app");
         assert!(found[0].is_git);
         assert_eq!(found[0].session_count, 2);
         assert!(found[0].sources.contains(&"claude".to_string()));
         assert!(found[0].sources.contains(&"codex".to_string()));
+    }
+
+    /// One Claude session per cwd, in `home`.
+    fn claude_sessions(home: &Path, cwds: &[String]) {
+        for (i, cwd) in cwds.iter().enumerate() {
+            let dir = home.join(".claude").join("projects").join(format!("p{i}"));
+            fs::create_dir_all(&dir).unwrap();
+            let line = serde_json::json!({ "cwd": cwd });
+            fs::write(dir.join("s.jsonl"), format!("{line}\n")).unwrap();
+        }
+    }
+
+    /// The other app's state folder, a scratch place and the home itself are never suggested.
+    /// On Windows the filters take either separator and any case, and one folder recorded
+    /// with two spellings is one project.
+    #[test]
+    fn discovery_skips_state_scratch_and_home() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let app = h.join("work").join("app");
+        let state = h.join(".t3").join("w").join("p");
+        let scratch = h.join("scratch");
+        for d in [&app, &state, &scratch.join("p")] {
+            fs::create_dir_all(d).unwrap();
+        }
+        let text = |p: &Path| p.to_string_lossy().into_owned();
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut cwds = vec![text(&app), text(&state), text(&scratch.join("p")), text(h)];
+        #[cfg(windows)]
+        {
+            let other = |p: &Path| text(p).to_uppercase().replace('\\', "/");
+            cwds.extend([
+                other(&app),
+                other(&state),
+                other(&scratch.join("p")),
+                other(h),
+            ]);
+        }
+        claude_sessions(h, &cwds);
+        #[cfg(windows)]
+        let scratch = PathBuf::from(text(&scratch).to_uppercase());
+        let found = discover_projects(h, 10, &[scratch]);
+        let paths: Vec<&str> = found.iter().map(|p| p.path.as_str()).collect();
+        assert_eq!(paths.len(), 1, "{paths:?}");
+        assert_eq!(found[0].name.to_lowercase(), "app");
+        assert_eq!(found[0].session_count, if cfg!(windows) { 2 } else { 1 });
+    }
+
+    /// The scratch places of the system: `/tmp` and `/private/tmp` on macOS and Linux, the
+    /// temp folder on Windows.
+    #[test]
+    fn scratch_places_of_this_system() {
+        let places = scratch_places();
+        if cfg!(windows) {
+            assert_eq!(places, [std::env::temp_dir()]);
+        } else {
+            assert_eq!(
+                places,
+                [PathBuf::from("/private/tmp"), PathBuf::from("/tmp")]
+            );
+        }
     }
 }

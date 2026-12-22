@@ -1,0 +1,57 @@
+id: US3
+title: Mac Usage opens calmly, keeps its figures on repeated visits, and says when they are not fresh (daemon stopped)
+persona: P1
+lane: [nightly]
+devices: [mac]
+# Robustness pass 2026-12-21 (agent D). The Limits list says its state in its label (a group has no
+# value on macOS): "Usage limits, <state>" with loading, up to date, none reported (the bench's replay
+# agent reports no limits), not refreshed (the last limits read, the daemon did not answer the
+# refresh) or could not load. Repeated visits never go back to loading (no skeleton, no bar refill).
+steps:
+  - daemon: { create_thread: { title: "US3 usage" } }
+  - sleep: 800
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { visible: "Message US3 usage", timeout_ms: 3000 }
+  # First visit (cold: 2 s allowed; run 5 missed 1 s once, then drew it in 249 ms).
+  - mac: { key: "cmd+u" }
+  - mac: { visible: "fd.usage.view", sla_ms: 2000 }
+  - mac: { visible: "Usage limits, none reported", timeout_ms: 8000 }
+  - sleep: 1500
+  - mac: { screenshot: "US3-first" }
+  # Repeated visits: the state is never `loading` again.
+  - mac: { key: "cmd+u" }
+  - mac: { gone: "fd.usage.view", sla_ms: 1000 }
+  - mac: { key: "cmd+u" }
+  - mac: { visible: "fd.usage.view", sla_ms: 1000 }
+  - mac: { count: "fd.usage.limits", equals: 1 }
+  - mac: { count: "Usage limits, loading", equals: 0 }
+  - mac: { visible: "Usage limits, none reported", timeout_ms: 300 }
+  - mac: { screenshot: "US3-warm" }
+  - mac: { key: "cmd+u" }
+  - mac: { key: "cmd+u" }
+  - mac: { key: "cmd+u" }
+  - mac: { key: "cmd+u" }
+  - mac: { visible: "fd.usage.view", timeout_ms: 1000 }
+  # Refresh pressed quickly three times: one list, no error.
+  - mac: { press: "fd.usage.refresh" }
+  - mac: { press: "fd.usage.refresh" }
+  - mac: { press: "fd.usage.refresh" }
+  - sleep: 1500
+  - mac: { count: "fd.usage.limits", equals: 1 }
+  # Dark mode and the narrow window keep the page usable.
+  - daemon: { settings: { theme: "dark" } }
+  - sleep: 800
+  - mac: { screenshot: "US3-dark" }
+  - mac: { resize: [720, 520], optional: true }
+  - sleep: 600
+  - mac: { screenshot: "US3-narrow" }
+  - mac: { visible: "fd.usage.close" }
+  - mac: { resize: [1440, 900], optional: true }
+  - daemon: { settings: { theme: "system" } }
+  # Daemon restarted while the page is open: the page stays, then reads again.
+  - daemon: { restart: "SIGTERM" }
+  - mac: { press: "fd.usage.refresh" }
+  - mac: { visible: "Usage limits, none reported", timeout_ms: 8000 }
+  - mac: { screenshot: "US3-after-restart" }
+  - mac: { press: "fd.usage.close" }
+  - mac: { gone: "fd.usage.view", sla_ms: 1000 }

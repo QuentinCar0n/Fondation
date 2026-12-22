@@ -1,0 +1,127 @@
+id: BT2
+title: Mac buttons answer at once and Back or Escape returns to the right place (sidebar, chat, panel, Usage, Settings)
+persona: P4
+lane: [nightly]
+devices: [mac]
+# Button pass 2026-12-21 (agent D), docs/qa/2026-12-21-mac-buttons.md. Each press is followed by the
+# element that proves its screen, under an SLA (sla_ms counts from the press, AX polling included),
+# then by the way back. The `dump` steps keep the accessibility tree of each screen: the button table
+# lists from them every button without a label.
+steps:
+  - daemon: { create_thread: { title: "BT2 first" } }
+  - set: { first: "${thread}" }
+  - daemon: { send: "/echo first chat" }
+  - daemon: { settle: true }
+  - daemon: { create_thread: { title: "BT2 second" } }
+  - set: { second: "${thread}" }
+  - daemon: { send: "/echo second chat" }
+  - daemon: { settle: true }
+  - sleep: 800
+
+  # Sidebar rows: a click opens the chat at once; two quick clicks on two rows end on the second.
+  - mac: { tap: "fd.sidebar.thread.${first}" }
+  - mac: { visible: "Message BT2 first", sla_ms: 1500 }
+  - mac: { dump: "BT2-chat" }
+  - race:
+      - mac: { tap: "fd.sidebar.thread.${second}" }
+      - mac: { tap: "fd.sidebar.thread.${first}" }
+        delay_ms: 80
+      - mac: { tap: "fd.sidebar.thread.${second}" }
+        delay_ms: 160
+  - mac: { visible: "Message BT2 second", timeout_ms: 3000 }
+  # Back (cmd+[) returns to the chat seen before.
+  - mac: { key: "cmd+[" }
+  - mac: { visible: "Message BT2 first", sla_ms: 1500 }
+  - mac: { key: "cmd+]" }
+  - mac: { visible: "Message BT2 second", sla_ms: 1500 }
+
+  # Chat header menu, composer model and mode pickers: each opens, Escape closes it, the chat stays.
+  - mac: { press: "fd.thread.menu" }
+  - sleep: 400
+  - mac: { dump: "BT2-thread-menu" }
+  - mac: { key: "esc" }
+  - mac: { press: "fd.composer.model" }
+  - sleep: 400
+  - mac: { dump: "BT2-model-menu" }
+  - mac: { screenshot: "BT2-model-menu" }
+  - mac: { key: "esc" }
+  - mac: { visible: "Message BT2 second", timeout_ms: 2000 }
+
+  # Right panel: New tab, Files, Terminal; cmd+w closes the active tab.
+  - mac: { press: "fd.panel.newTab" }
+  - mac: { visible: "fd.panel.launcher", sla_ms: 1500 }
+  - mac: { dump: "BT2-panel-launcher" }
+  - mac: { press: "fd.panel.launcher.files" }
+  - mac: { visible: "fd.panel.tab.files", sla_ms: 1500 }
+  - mac: { screenshot: "BT2-panel-files" }
+  - mac: { press: "fd.panel.newTab" }
+  - mac: { press: "fd.panel.launcher.terminal" }
+  - mac: { visible: "fd.panel.tab.terminal", sla_ms: 2000 }
+  - mac: { dump: "BT2-panel-terminal" }
+  # Inside the terminal cmd+w closes the terminal pane, not the tab: the tab's own close button does.
+  - mac: { press: "fd.panel.tabClose.terminal" }
+  - mac: { gone: "fd.panel.tab.terminal", timeout_ms: 3000 }
+  - mac: { press: "fd.panel.tab.files" }
+  - mac: { key: "cmd+w" }
+  - mac: { gone: "fd.panel.tab.files", timeout_ms: 3000 }
+
+  # Usage: cmd+u opens it at once, its figures carry their state, Escape or Close returns to the chat.
+  - mac: { key: "cmd+u" }
+  - mac: { visible: "fd.usage.view", sla_ms: 1000 }
+  - mac: { visible: "fd.usage.limits", timeout_ms: 8000 }
+  - mac: { dump: "BT2-usage" }
+  - mac: { screenshot: "BT2-usage" }
+  - mac: { press: "fd.usage.refresh" }
+  - mac: { visible: "fd.usage.limits", timeout_ms: 8000 }
+  - mac: { press: "fd.usage.close" }
+  - mac: { gone: "fd.usage.view", sla_ms: 1000 }
+  - mac: { visible: "Message BT2 second", timeout_ms: 2000 }
+  - mac: { key: "cmd+u" }
+  - mac: { visible: "fd.usage.view", sla_ms: 1000 }
+  - mac: { key: "cmd+u" }
+  - mac: { gone: "fd.usage.view", sla_ms: 1000 }
+
+  # Settings: cmd+, opens it, every page of the sidebar answers at once, Escape closes it.
+  - mac: { key: "cmd+," }
+  - mac: { visible: "fd.settings.view", sla_ms: 1500 }
+  - mac: { dump: "BT2-settings" }
+  - mac: { press: "fd.settings.nav.account" }
+  - mac: { visible: "Settings, Account", sla_ms: 1000 }
+  - mac: { press: "fd.settings.nav.general" }
+  - mac: { visible: "Settings, General", sla_ms: 1000 }
+  - mac: { press: "fd.settings.nav.notifications" }
+  - mac: { visible: "Settings, Notifications", sla_ms: 1000 }
+  - mac: { press: "fd.settings.nav.agents" }
+  - mac: { visible: "Settings, Agents", sla_ms: 1000 }
+  - mac: { dump: "BT2-settings-agents" }
+  - mac: { press: "fd.settings.nav.projects" }
+  - mac: { visible: "Settings, Projects", sla_ms: 1000 }
+  - mac: { press: "fd.settings.nav.extensions", optional: true }
+  - mac: { press: "fd.settings.nav.about" }
+  - mac: { visible: "Settings, About", sla_ms: 1000 }
+  - mac: { dump: "BT2-settings-about" }
+  - mac: { key: "esc" }
+  - mac: { gone: "fd.settings.view", timeout_ms: 2000 }
+  - mac: { visible: "Message BT2 second", timeout_ms: 2000 }
+
+  # Command palette and find bar open and close with Escape.
+  - mac: { key: "cmd+k" }
+  - sleep: 500
+  - mac: { dump: "BT2-palette" }
+  - mac: { screenshot: "BT2-palette" }
+  - mac: { key: "esc" }
+  - mac: { key: "cmd+f" }
+  - sleep: 500
+  - mac: { dump: "BT2-find" }
+  - mac: { key: "esc" }
+
+  # New chat from the sidebar, then the window at its smallest size still shows the composer.
+  - mac: { press: "fd.sidebar.newThread" }
+  - mac: { visible: "fd.composer.field", sla_ms: 1500 }
+  - mac: { resize: [600, 400], optional: true }
+  - sleep: 600
+  - mac: { screenshot: "BT2-min-window" }
+  - mac: { visible: "fd.composer.field" }
+  - mac: { resize: [1440, 900], optional: true }
+checks:
+  - check: { daemon: "count(items where kind=='user_message') == 1", blocking: true }

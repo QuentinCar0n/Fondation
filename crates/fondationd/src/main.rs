@@ -263,6 +263,17 @@ async fn refresh_model_manifest() {
     }
 }
 
+/// Keeps the providers' live model lists fresh without an app open: every 30 minutes a status
+/// pass lets each provider read its list again when older than its cache (Claude `initialize`,
+/// `codex debug models`). A model the provider adds to the account shows at the next
+/// `GET /api/providers` (model picker, Settings > Providers).
+async fn refresh_provider_models(providers: Arc<ProviderRegistry>) {
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(30 * 60)).await;
+        let _ = providers.list_statuses().await;
+    }
+}
+
 fn launchd_plist_path() -> PathBuf {
     dirs::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
@@ -835,6 +846,7 @@ async fn async_main() {
                 println!("Pairing URI: {}", payload.to_uri());
             }
             tokio::spawn(refresh_model_manifest());
+            tokio::spawn(refresh_provider_models(Arc::clone(&rt.providers)));
             // Page Usage : index des journaux d'agents gardé sur disque, préchauffé au démarrage.
             fondation_usage::scan::set_scan_cache_path(
                 data_dir.join(fondation_remote::usage_summary::SCAN_FILE),

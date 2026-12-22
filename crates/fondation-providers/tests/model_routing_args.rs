@@ -243,12 +243,12 @@ async fn claude_second_account_runs_with_its_config_dir() {
 async fn claude_without_model_uses_the_instance_default_not_the_cli_default() {
     let dir = TempDir::new();
     let claude = ClaudeCliAdapter::new("claude-default", Some(fake(&dir.0, "claude")));
-    assert_eq!(claude.default_model().as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(claude.default_model().as_deref(), Some("claude-opus-5-6"));
     for model in [None, Some("Default"), Some("")] {
         let r = turn(&dir.0, &claude, request(&dir.0, model, effort("medium"))).await;
         assert_eq!(
             flag(&argv(&r), "--model").as_deref(),
-            Some("claude-opus-5-5"),
+            Some("claude-opus-5-6"),
             "{model:?}"
         );
     }
@@ -259,8 +259,9 @@ async fn claude_display_names_and_aliases_become_slugs() {
     let dir = TempDir::new();
     let claude = ClaudeCliAdapter::new("claude-default", Some(fake(&dir.0, "claude")));
     for (sent, want) in [
+        ("Claude Opus 5.6", "claude-opus-5-6"),
+        ("opus", "claude-opus-5-6"),
         ("Claude Opus 5.5", "claude-opus-5-5"),
-        ("opus", "claude-opus-5-5"),
         ("Claude Fable 5.2", "claude-fable-5-2"),
         ("haiku-5.5", "claude-haiku-5-5"),
     ] {
@@ -274,6 +275,7 @@ async fn claude_effort_follows_the_model_profile() {
     let dir = TempDir::new();
     let claude = ClaudeCliAdapter::new("claude-default", Some(fake(&dir.0, "claude")));
     let cases = [
+        ("claude-opus-5-6", "xhigh", Some("xhigh")),
         ("claude-opus-5-5", "xhigh", Some("xhigh")),
         ("claude-haiku-5-5", "max", Some("max")),
         // Legacy threads: Sonnet 4.6 maps max to high, Opus 4.6 has no xhigh, Haiku 4.5 has no effort.

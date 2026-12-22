@@ -66,6 +66,8 @@ pub(crate) struct ClaudeRunOutcome {
     /// Error text of an `is_error` result line.
     result_error: Option<String>,
     stderr_tail: String,
+    /// Assistant text or a tool call reached the timeline.
+    output: bool,
 }
 
 pub struct ClaudeCliAdapter {
@@ -83,6 +85,9 @@ pub struct ClaudeCliAdapter {
     permissions: claude_permissions::PermissionRegistry,
     /// Stdin of each running turn, for steered messages.
     live: Mutex<HashMap<String, ClaudeLive>>,
+    /// Models the CLI offers to this instance's account (`initialize` answer) and the models
+    /// the account refused in a real turn ([`claude_models::LiveCatalogCache`]).
+    live_catalog: Arc<claude_models::LiveCatalogCache>,
 }
 
 impl ClaudeCliAdapter {
@@ -91,14 +96,56 @@ impl ClaudeCliAdapter {
             id: id.into(),
             label: "Claude Code".into(),
             binary: binary.unwrap_or_else(|| PathBuf::from("claude")),
-            // Model manifest `providers.claudeAgent.defaults.chat` (Opus 5.5 today).
+            // Model manifest `providers.claudeAgent.defaults.chat` (Opus 5.6 today).
             default_model: model_catalog::default_model("claudeAgent"),
             running_pids: Mutex::new(HashMap::new()),
             config_dir: None,
             cli_version: Mutex::new(None),
             permissions: Default::default(),
             live: Mutex::new(HashMap::new()),
+            live_catalog: Default::default(),
         }
+    }
+
+    /// Default model for a turn without one and for the picker: the configured default (manifest
+    /// or instance config), whatever the live list says (the CLI runs models it does not list),
+    /// unless the account refused it in a real turn: then its fallback.
+    fn effective_default(&self) -> Option<String> {
+        let version = self.cli_version.lock().clone();
+        self.live_catalog
+            .effective_default(self.default_model.clone(), version.as_deref())
+    }
+
+    fn fallback_model(&self, rejected: &str) -> Option<String> {
+        let version = self.cli_version.lock().clone();
+        self.live_catalog.fallback(rejected, version.as_deref())
+    }
+
+    /// Failure of a Claude run that did not succeed (code, message, detail).
+    fn classify(&self, req: &TurnRequest, out: &ClaudeRunOutcome) -> claude_session::ClaudeFailure {
+        let config_root = claude_session::claude_config_root(&req.env, self.config_dir.as_deref());
+        let default_root = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude"));
+        let model = claude_turn_model(req.model_id.as_deref(), self.effective_default().as_deref());
+        claude_session::classify_failure(&claude_session::FailureInput {
+            exit_code: out.exit_code,
+            result_error: out.result_error.as_deref(),
+            stderr_tail: &out.stderr_tail,
+            config_dir: config_root
+                .as_deref()
+                .filter(|r| Some(*r) != default_root.as_deref()),
+            model: model.as_deref(),
+        })
+    }
+
+    /// Reads the CLI's model list again behind the caller when it is older than the TTL.
+    fn refresh_live_catalog_behind(&self) {
+        claude_models::refresh_behind(&self.live_catalog, &self.binary, self.config_dir.as_deref());
+    }
+
+    /// Time limit of the model list probe (tests use a short one).
+    pub fn with_model_probe_timeout(self, timeout: std::time::Duration) -> Self {
+        self.live_catalog.set_timeout(timeout);
+        self
     }
 
     /// Reads `CLAUDE_CONFIG_DIR=<path>` from the instance args (`~` expands to $HOME).
@@ -156,7 +203,7 @@ impl ClaudeCliAdapter {
 
         // Always sends a model: without one in the turn, the instance default (the model the
         // picker shows), never the CLI's own default. Aliases and display names become slugs.
-        let model = claude_turn_model(req.model_id.as_deref(), self.default_model.as_deref());
+        let model = claude_turn_model(req.model_id.as_deref(), self.effective_default().as_deref());
         if let Some(m) = model.as_deref() {
             cmd.args(["--model", m]);
         }
@@ -340,8 +387,9 @@ impl ClaudeCliAdapter {
                 let kind = val.get("type").and_then(Value::as_str).unwrap_or("");
                 // The CLI's own error text ("Not logged in · Please run /login") comes as a synthetic
                 // assistant message before the error result: the failure row says it, not a reply.
-                let api_error_message =
-                    val.get("is_api_error_message").and_then(Value::as_bool) == Some(true);
+                let api_error_message = val.get("is_api_error_message").and_then(Value::as_bool)
+                    == Some(true)
+                    || (!any_text && claude_models::model_error_message(&val));
                 // A sub-agent's own lines (Task tool): its text and tools are not the reply.
                 let sub_agent = val.get("parent_tool_use_id").is_some_and(|p| !p.is_null());
                 match kind {
@@ -718,6 +766,7 @@ impl ClaudeCliAdapter {
             resume_missing: resume.is_some() && resume_missing && !success,
             result_error,
             stderr_tail,
+            output: any_text || !tool_items.is_empty(),
         })
     }
 }
@@ -984,12 +1033,23 @@ impl ProviderAdapter for ClaudeCliAdapter {
         "claude"
     }
     fn default_model(&self) -> Option<String> {
-        self.default_model.clone()
+        self.effective_default()
     }
     fn models(&self) -> Vec<ModelDescriptor> {
-        // Model manifest (bundled, local copy or refreshed), filtered by the installed CLI.
+        // The CLI's live list for this account first, then the model manifest (bundled, local
+        // copy or refreshed) filtered by the installed CLI.
         let version = self.cli_version.lock().clone();
-        model_catalog::claude_models(version.as_deref())
+        let live = self.live_catalog.catalog();
+        model_catalog::claude_models_with_live(version.as_deref(), live.as_ref())
+    }
+    fn model_source(&self) -> Option<(String, Option<u64>)> {
+        // "agent": listed live by the provider (Settings shows "Listed live by ... · 2 min ago").
+        self.live_catalog.source()
+    }
+    async fn refresh_models(&self) {
+        // Past the TTL; a failed probe keeps the last good list.
+        claude_models::refresh_now(&self.live_catalog, &self.binary, self.config_dir.as_deref())
+            .await;
     }
     fn capabilities(&self) -> ProviderCapabilities {
         ProviderCapabilities {
@@ -1026,6 +1086,8 @@ impl ProviderAdapter for ClaudeCliAdapter {
                 if !v.is_empty() {
                     *self.cli_version.lock() = Some(v.clone());
                 }
+                // Healthy: the account's model list is read behind this call when missing or old.
+                self.refresh_live_catalog_behind();
                 (true, if v.is_empty() { None } else { Some(v) })
             }
             _ => (false, None),
@@ -1052,6 +1114,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
             with_lost_session_replay(&mut req);
         }
         let mut turn_started = false;
+        let mut resume = resume;
         let mut out = self
             .run_claude_once(&req, resume.as_deref(), &tx, &mut turn_started)
             .await?;
@@ -1063,15 +1126,63 @@ impl ProviderAdapter for ClaudeCliAdapter {
                 "claude resume target not found, retrying without --resume"
             );
             with_lost_session_replay(&mut req);
+            resume = None;
             out = self
                 .run_claude_once(&req, None, &tx, &mut turn_started)
                 .await?;
         }
 
+        // The account refused the model before any reply: remembered as refused (the default
+        // moves to its fallback) and the turn runs again once on the fallback, with a notice,
+        // instead of failing every message. The thread's stored model is not rewritten.
+        let asked = claude_turn_model(req.model_id.as_deref(), self.effective_default().as_deref())
+            .map(|m| m.split('[').next().unwrap_or(&m).to_string());
+        if !out.success
+            && !out.rate_limited
+            && !out.output
+            && let Some(model) = asked.clone()
+            && self.classify(&req, &out).code == "model_not_found"
+        {
+            self.live_catalog.refuse(&model);
+            if let Some(fallback) = self.fallback_model(&model) {
+                tracing::warn!(
+                    thread_id = %req.thread_id,
+                    model = %model,
+                    fallback = %fallback,
+                    "claude_model_rejected_fallback"
+                );
+                let now = now_ms();
+                let _ = tx
+                    .send(ProviderEvent::ItemUpserted(TurnItem {
+                        id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                        thread_id: req.thread_id.clone(),
+                        run_id: req.run_id.clone(),
+                        ordinal: 0,
+                        created_at_ms: now,
+                        updated_at_ms: now,
+                        kind: TurnItemKind::SystemNotice {
+                            level: "warning".into(),
+                            message: claude_models::fallback_notice(&model, &fallback),
+                        },
+                    }))
+                    .await;
+                req.model_id = Some(fallback);
+                out = self
+                    .run_claude_once(&req, resume.as_deref(), &tx, &mut turn_started)
+                    .await?;
+            }
+        }
+
         if out.rate_limited {
             return Ok(());
         }
+        let used = claude_turn_model(req.model_id.as_deref(), self.effective_default().as_deref())
+            .map(|m| m.split('[').next().unwrap_or(&m).to_string());
         if out.success {
+            // Access arrived (or never left): the model is offered again as the default.
+            if let Some(m) = &used {
+                self.live_catalog.accept(m);
+            }
             let _ = tx
                 .send(ProviderEvent::TurnCompleted {
                     thread_id: req.thread_id,
@@ -1079,19 +1190,13 @@ impl ProviderAdapter for ClaudeCliAdapter {
                 })
                 .await;
         } else {
-            let config_root =
-                claude_session::claude_config_root(&req.env, self.config_dir.as_deref());
-            let default_root = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude"));
-            let model = claude_turn_model(req.model_id.as_deref(), self.default_model.as_deref());
-            let failure = claude_session::classify_failure(&claude_session::FailureInput {
-                exit_code: out.exit_code,
-                result_error: out.result_error.as_deref(),
-                stderr_tail: &out.stderr_tail,
-                config_dir: config_root
-                    .as_deref()
-                    .filter(|r| Some(*r) != default_root.as_deref()),
-                model: model.as_deref(),
-            });
+            let failure = self.classify(&req, &out);
+            if failure.code == "model_not_found"
+                && !out.output
+                && let Some(m) = &used
+            {
+                self.live_catalog.refuse(m);
+            }
             tracing::warn!(
                 thread_id = %req.thread_id,
                 exit_code = ?out.exit_code,
@@ -1163,7 +1268,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
         cmd.current_dir(&req.cwd)
             .args(["-p", "--verbose", "--output-format", "stream-json"])
             .args(["--resume", req.provider_session_id.as_str()]);
-        let model = claude_turn_model(req.model_id.as_deref(), self.default_model.as_deref());
+        let model = claude_turn_model(req.model_id.as_deref(), self.effective_default().as_deref());
         if let Some(m) = model.as_deref() {
             cmd.args(["--model", m]);
         }

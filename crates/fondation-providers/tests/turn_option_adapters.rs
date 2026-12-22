@@ -207,7 +207,7 @@ async fn fast_mode_and_agent_reach_the_provider_processes() {
 
 #[test]
 fn model_descriptors_say_where_fast_and_agent_exist() {
-    // Model manifest: Fast on Opus 5.5 and Fable 5.2, not on Sonnet or Haiku.
+    // Model manifest: Fast on Opus 5.5 and Fable 5.2, not on Opus 5.6 (Google Cloud only), Sonnet or Haiku.
     let claude = ClaudeCliAdapter::new("c", None).models();
     let fast: Vec<_> = claude
         .iter()

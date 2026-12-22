@@ -812,7 +812,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let rt = runtime(dir.path());
         seed(&rt);
-        let models = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
+        let models = ["claude-opus-5-6", "claude-sonnet-5-5", "claude-haiku-5-5"];
         let mut worktrees = Vec::new();
         for (i, m) in models.iter().enumerate() {
             let st = rt.store.load_orchestrator_state().unwrap();

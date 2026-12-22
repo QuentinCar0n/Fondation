@@ -37,7 +37,13 @@ impl NativeVendor {
     /// Models offered for this vendor, the default first.
     pub fn models(self) -> &'static [&'static str] {
         match self {
-            Self::Anthropic => &["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+            Self::Anthropic => &[
+                "claude-opus-5-6",
+                "claude-opus-5-5",
+                "claude-sonnet-5-6",
+                "claude-sonnet-5-5",
+                "claude-haiku-5-5",
+            ],
             Self::Xai => &["grok-4.7", "grok-4.3"],
             Self::Openai => &["gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-terra"],
         }
@@ -128,7 +134,7 @@ mod tests {
 
     #[test]
     fn vendor_catalog_values() {
-        assert_eq!(NativeVendor::Anthropic.default_model(), "claude-opus-5-5");
+        assert_eq!(NativeVendor::Anthropic.default_model(), "claude-opus-5-6");
         assert_eq!(NativeVendor::Xai.default_model(), "grok-4.7");
         assert_eq!(NativeVendor::Openai.default_model(), "gpt-6.2-sol");
         assert_eq!(
@@ -143,7 +149,13 @@ mod tests {
         assert_eq!(NativeVendor::Xai.vault_name(), "BOT_XAI_API_KEY");
         assert_eq!(
             NativeVendor::Anthropic.models(),
-            &["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+            &[
+                "claude-opus-5-6",
+                "claude-opus-5-5",
+                "claude-sonnet-5-6",
+                "claude-sonnet-5-5",
+                "claude-haiku-5-5"
+            ]
         );
         assert_eq!(
             NativeVendor::from_slug("openai"),

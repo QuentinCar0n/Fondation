@@ -608,6 +608,7 @@ pub fn codex_effort(opts: Option<&TurnModelOptions>) -> Option<&'static str> {
 mod replay;
 pub use replay::*;
 mod claude;
+pub mod claude_models;
 pub use claude::*;
 mod codex;
 pub use codex::*;

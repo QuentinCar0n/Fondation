@@ -20,7 +20,7 @@ use serde_json::Value;
 /// Published copy of the bundled manifest in the Fondation repository.
 pub const MANIFEST_URL: &str = "https://raw.githubusercontent.com/QuentinCar0n/Fondation/main/crates/fondation-providers/src/model-manifest.json";
 
-/// Model manifest snapshot (`updatedAt` 2026-12-12), used until a newer copy is found.
+/// Model manifest snapshot (`updatedAt` 2026-12-21), used until a newer copy is found.
 const BUNDLED: &str = include_str!("model-manifest.json");
 
 /// Copy of the manifest an earlier desktop install may keep under `$HOME`; read when newer.
@@ -225,6 +225,25 @@ fn profile_context(profile: Option<&Value>) -> u32 {
         .unwrap_or(200_000) as u32
 }
 
+/// Picker descriptor of a manifest Claude model.
+fn claude_descriptor(m: &Value, x: &Value) -> Option<ModelDescriptor> {
+    let id = str_of(x, "slug")?.to_string();
+    let profile = claude_profile(m, x);
+    let (efforts, default_effort) = profile_efforts(profile);
+    Some(ModelDescriptor {
+        label: str_of(x, "name")
+            .map(String::from)
+            .unwrap_or_else(|| id.clone()),
+        context_window: profile_context(profile),
+        supports_reasoning: true,
+        supports_fast_mode: profile_has(profile, "fastMode"),
+        efforts,
+        default_effort,
+        id,
+        ..Default::default()
+    })
+}
+
 /// Current Claude models of the manifest that the installed CLI can run, in manifest order.
 pub fn claude_models(cli_version: Option<&str>) -> Vec<ModelDescriptor> {
     let m = current();
@@ -232,28 +251,213 @@ pub fn claude_models(cli_version: Option<&str>) -> Vec<ModelDescriptor> {
         .into_iter()
         .filter(|x| str_of(x, "status") == Some("current"))
         .filter(|x| version_ok(x, "claudeCode", cli_version))
-        .filter_map(|x| {
-            let id = str_of(x, "slug")?.to_string();
-            let profile = claude_profile(&m, x);
-            let (efforts, default_effort) = profile_efforts(profile);
-            Some(ModelDescriptor {
-                label: str_of(x, "name")
-                    .map(String::from)
-                    .unwrap_or_else(|| id.clone()),
-                context_window: profile_context(profile),
-                supports_reasoning: true,
-                supports_fast_mode: profile_has(profile, "fastMode"),
-                efforts,
-                default_effort,
-                id,
-                ..Default::default()
-            })
-        })
+        .filter_map(|x| claude_descriptor(&m, x))
         .collect()
 }
 
+/// Models the Claude CLI offers to its account, read from its `initialize` control answer
+/// (`response.response.models`): no turn, no token.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ClaudeLiveCatalog {
+    /// One entry per slug, in the CLI's order.
+    pub models: Vec<ClaudeLiveModel>,
+    /// Slug of the CLI's own `default` entry (the account's default model).
+    pub default_slug: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ClaudeLiveModel {
+    pub slug: String,
+    /// "Claude Opus 5.7" from the description ("Opus 5.7 · ..."), when the CLI gives one.
+    pub label: Option<String>,
+    pub supports_effort: bool,
+    /// `supportedEffortLevels` limited to [`EFFORT_ORDER`], in that order.
+    pub efforts: Vec<String>,
+    pub supports_fast_mode: bool,
+    /// Context window the CLI states (a `[1m]` variant, or a token count field).
+    pub context_window: Option<u32>,
+}
+
+/// `claude-opus-5-5-20261117[1m]` -> `claude-opus-5-5`: no `[..]` suffix, no date suffix.
+fn live_slug(raw: &str) -> Option<String> {
+    let base = raw.trim().split('[').next().unwrap_or_default().trim();
+    let base = match base.rsplit_once('-') {
+        Some((head, tail)) if tail.len() == 8 && tail.chars().all(|c| c.is_ascii_digit()) => head,
+        _ => base,
+    };
+    let slug = canonical_claude_model(base);
+    slug.starts_with("claude-").then_some(slug)
+}
+
+fn live_label(entry: &Value) -> Option<String> {
+    let name = str_of(entry, "description")
+        .and_then(|d| d.split(" \u{b7} ").next())
+        .map(str::trim)
+        .filter(|n| !n.is_empty() && n.chars().any(|c| c.is_ascii_digit()) && n.len() <= 40)
+        .or_else(|| {
+            str_of(entry, "displayName")
+                .map(str::trim)
+                .filter(|n| n.chars().any(|c| c.is_ascii_digit()))
+        })?;
+    Some(if name.starts_with("Claude ") {
+        name.to_string()
+    } else {
+        format!("Claude {name}")
+    })
+}
+
+/// Parses the `initialize` control answer of `claude --input-format stream-json` (the whole
+/// `control_response` line, or only its `response.response`). `None` when it holds no model.
+pub fn parse_claude_initialize(answer: &Value) -> Option<ClaudeLiveCatalog> {
+    let list = answer
+        .pointer("/response/response/models")
+        .or_else(|| answer.pointer("/response/models"))
+        .or_else(|| answer.get("models"))
+        .and_then(Value::as_array)?;
+    let mut out = ClaudeLiveCatalog::default();
+    for entry in list {
+        let value = str_of(entry, "value").unwrap_or_default();
+        let raw = str_of(entry, "resolvedModel")
+            .filter(|r| !r.trim().is_empty())
+            .unwrap_or(value);
+        let Some(slug) = live_slug(raw) else {
+            continue;
+        };
+        let one_million = raw.contains("[1m]") || value.contains("[1m]");
+        if value == "default" {
+            out.default_slug.get_or_insert_with(|| slug.clone());
+        }
+        let stated = ["contextWindow", "contextWindowTokens", "maxContextTokens"]
+            .iter()
+            .find_map(|k| entry.get(*k).and_then(Value::as_u64))
+            .map(|n| n as u32)
+            .or(one_million.then_some(1_000_000));
+        if let Some(have) = out.models.iter_mut().find(|m| m.slug == slug) {
+            // `[1m]` variant of a model already listed: the window grows, no second row.
+            if stated > have.context_window {
+                have.context_window = stated;
+            }
+            continue;
+        }
+        let levels: Vec<&str> = entry
+            .get("supportedEffortLevels")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let supports_effort = entry
+            .get("supportsEffort")
+            .and_then(Value::as_bool)
+            .unwrap_or(!levels.is_empty());
+        out.models.push(ClaudeLiveModel {
+            label: if value == "default" {
+                None
+            } else {
+                live_label(entry)
+            },
+            supports_effort,
+            efforts: EFFORT_ORDER
+                .iter()
+                .filter(|e| supports_effort && levels.contains(e))
+                .map(|e| e.to_string())
+                .collect(),
+            supports_fast_mode: entry
+                .get("supportsFastMode")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            context_window: stated,
+            slug,
+        });
+    }
+    (!out.models.is_empty()).then_some(out)
+}
+
+/// `claude-opus-5-7` -> "Claude Opus 5.7" (an unknown slug without a CLI description).
+fn label_from_slug(slug: &str) -> String {
+    let mut words: Vec<String> = Vec::new();
+    let mut version: Vec<&str> = Vec::new();
+    for part in slug.split('-') {
+        if part.chars().all(|c| c.is_ascii_digit()) && !part.is_empty() {
+            version.push(part);
+        } else {
+            let mut c = part.chars();
+            if let Some(f) = c.next() {
+                words.push(f.to_ascii_uppercase().to_string() + c.as_str());
+            }
+        }
+    }
+    if !version.is_empty() {
+        words.push(version.join("."));
+    }
+    words.join(" ")
+}
+
+/// Family (`opus`, `sonnet`, `haiku`, `fable`) of a Claude slug.
+fn claude_family(slug: &str) -> Option<&str> {
+    slug.strip_prefix("claude-")?.split('-').next()
+}
+
+/// Newest manifest model of the same family (manifest order: newest first).
+fn family_model<'a>(m: &'a Value, slug: &str) -> Option<&'a Value> {
+    let family = claude_family(slug)?;
+    models_of(m, "claudeAgent").into_iter().find(|x| {
+        str_of(x, "slug").and_then(claude_family) == Some(family) && claude_profile(m, x).is_some()
+    })
+}
+
+/// Claude models for the picker: the CLI's live list first (account and CLI version), each
+/// described by the manifest when it knows the slug, otherwise from the CLI answer and the
+/// family's newest manifest profile; then the manifest's current models the CLI can run. No
+/// duplicates. Without a live list, the manifest alone ([`claude_models`]).
+pub fn claude_models_with_live(
+    cli_version: Option<&str>,
+    live: Option<&ClaudeLiveCatalog>,
+) -> Vec<ModelDescriptor> {
+    let manifest_rows = claude_models(cli_version);
+    let Some(live) = live else {
+        return manifest_rows;
+    };
+    let m = current();
+    let mut out: Vec<ModelDescriptor> = Vec::new();
+    for e in &live.models {
+        if out.iter().any(|d| d.id == e.slug) {
+            continue;
+        }
+        let known = models_of(&m, "claudeAgent")
+            .into_iter()
+            .find(|x| str_of(x, "slug") == Some(e.slug.as_str()));
+        if let Some(d) = known.and_then(|x| claude_descriptor(&m, x)) {
+            out.push(d);
+            continue;
+        }
+        let family = family_model(&m, &e.slug);
+        let profile = family.and_then(|x| claude_profile(&m, x));
+        let (_, family_default) = profile_efforts(profile);
+        let default_effort = family_default
+            .filter(|d| e.efforts.contains(d))
+            .or_else(|| e.efforts.iter().find(|x| x.as_str() == "medium").cloned());
+        out.push(ModelDescriptor {
+            label: e.label.clone().unwrap_or_else(|| label_from_slug(&e.slug)),
+            context_window: e.context_window.unwrap_or_else(|| profile_context(profile)),
+            supports_reasoning: true,
+            supports_fast_mode: e.supports_fast_mode,
+            efforts: e.efforts.clone(),
+            default_effort,
+            id: e.slug.clone(),
+            ..Default::default()
+        });
+    }
+    for d in manifest_rows {
+        if !out.iter().any(|x| x.id == d.id) {
+            out.push(d);
+        }
+    }
+    out
+}
+
 /// Model slug for what a picker or an old thread sent: the slug itself, an alias (`opus`,
-/// `opus-5.5`), or the display name (`Claude Opus 5.5`). An unknown id is returned as is (custom
+/// `opus-5.6`), or the display name (`Claude Opus 5.6`). An unknown id is returned as is (custom
 /// model, or a newer CLI model the manifest does not list yet). A `[1m]` suffix is kept.
 pub fn canonical_claude_model(raw: &str) -> String {
     let trimmed = raw.trim();
@@ -448,6 +652,7 @@ mod tests {
             .map(|m| m.id)
             .collect();
         for want in [
+            "claude-opus-5-6",
             "claude-opus-5-5",
             "claude-sonnet-5-5",
             "claude-fable-5-2",
@@ -461,7 +666,7 @@ mod tests {
         );
         assert_eq!(
             default_model("claudeAgent").as_deref(),
-            Some("claude-opus-5-5")
+            Some("claude-opus-5-6")
         );
     }
 
@@ -473,6 +678,7 @@ mod tests {
             .map(|m| m.id)
             .collect();
         assert!(!ids.contains(&"claude-fable-5-2".to_string()), "{ids:?}");
+        assert!(ids.contains(&"claude-opus-5-6".to_string()));
         assert!(ids.contains(&"claude-opus-5-5".to_string()));
     }
 
@@ -480,6 +686,16 @@ mod tests {
     fn profiles_give_effort_defaults_and_fast_mode() {
         let all = claude_models(None);
         let get = |id: &str| all.iter().find(|m| m.id == id).unwrap().clone();
+        // Opus 5.6: same efforts as 5.5, but Fast mode only on Google Cloud (not via the CLI).
+        let opus56 = get("claude-opus-5-6");
+        assert_eq!(opus56.label, "Claude Opus 5.6");
+        assert!(!opus56.supports_fast_mode);
+        assert_eq!(
+            opus56.efforts,
+            vec!["low", "medium", "high", "xhigh", "max"]
+        );
+        assert_eq!(opus56.default_effort.as_deref(), Some("medium"));
+        assert_eq!(opus56.context_window, 1_000_000);
         let opus = get("claude-opus-5-5");
         assert_eq!(opus.label, "Claude Opus 5.5");
         assert!(opus.supports_fast_mode);
@@ -495,8 +711,12 @@ mod tests {
 
     #[test]
     fn aliases_and_display_names_become_slugs() {
+        assert_eq!(canonical_claude_model("Claude Opus 5.6"), "claude-opus-5-6");
+        assert_eq!(canonical_claude_model("opus"), "claude-opus-5-6");
+        assert_eq!(canonical_claude_model("opus-5.6"), "claude-opus-5-6");
+        assert_eq!(canonical_claude_model("claude-opus-5.6"), "claude-opus-5-6");
         assert_eq!(canonical_claude_model("Claude Opus 5.5"), "claude-opus-5-5");
-        assert_eq!(canonical_claude_model("opus"), "claude-opus-5-5");
+        assert_eq!(canonical_claude_model("opus-5.5"), "claude-opus-5-5");
         assert_eq!(canonical_claude_model("sonnet-5.5"), "claude-sonnet-5-5");
         assert_eq!(
             canonical_claude_model("claude-fable-5-2"),
@@ -511,6 +731,14 @@ mod tests {
 
     #[test]
     fn effort_follows_each_profile() {
+        assert_eq!(
+            claude_effort(Some("claude-opus-5-6"), "max").as_deref(),
+            Some("max")
+        );
+        assert_eq!(
+            claude_effort(Some("claude-opus-5-6"), "xhigh").as_deref(),
+            Some("xhigh")
+        );
         assert_eq!(
             claude_effort(Some("claude-opus-5-5"), "max").as_deref(),
             Some("max")

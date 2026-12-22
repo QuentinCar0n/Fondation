@@ -65,6 +65,13 @@ Fondation vise **10 drivers dédiés + tout agent ACP** (via le registre ACP ou 
 - Sentinelle `"Default"` : jamais envoyée brute au provider (réinitialise la sélection de modèle de la session).
 - Publicité paresseuse (*lazy config advertisement*) : attendre que la session annonce ses modèles/options (effort, thinking, fast mode) avant d'appliquer un réglage enregistré.
 
+### Listes de modèles en direct
+- Un modèle qu'un fournisseur ouvre au compte apparaît sans mise à jour de l'app ni du manifeste. Codex : `codex debug models`. Agents ACP : sonde `session/new`. Claude : la réponse du CLI à une requête de contrôle `initialize` (`--input-format stream-json`, sans tour ni token), lue avec le binaire et le `CLAUDE_CONFIG_DIR` de l'instance (`crates/fondation-providers/src/claude_models.rs`).
+- Cache de 10 minutes par instance, relu derrière les appels de statut (jamais bloquant), tout de suite sur `POST /api/providers/refresh`, et par le démon toutes les 30 minutes. Délai de 15 s ; un échec garde la dernière liste.
+- Liste Claude affichée : les modèles du CLI d'abord (décrits par le manifeste quand il connaît le slug ; sinon nom, efforts, Fast et contexte tirés de la réponse du CLI et du profil le plus récent de la même famille), puis les modèles `current` du manifeste que le CLI accepte. Sans doublon.
+- Modèle par défaut Claude : celui du manifeste (ou de la config de l'instance), même absent de la liste du CLI (le CLI fait tourner des modèles qu'il ne liste pas). Seul un refus réel (`model_not_found` sans réponse) le change : le tour repart une fois sur le défaut du CLI ou, à défaut, le modèle courant de la même famille, avec un avis ; le défaut suit ce repli jusqu'à un succès sur le modèle refusé ou une liste du CLI qui le nomme. Le modèle enregistré d'un thread n'est jamais réécrit.
+- Les apps relisent `GET /api/providers` à l'ouverture de Settings › Providers, à chaque reconnexion et au lancement (`refreshModels`).
+
 ---
 
 ## 4. Modes de Permissions & d'Interaction

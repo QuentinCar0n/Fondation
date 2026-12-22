@@ -546,9 +546,10 @@ async fn native_bot_turn_shows_in_home_thread() {
         .unwrap();
     assert_eq!(anthropic["hasKey"], true, "{vendors}");
     assert_eq!(anthropic["label"], "Anthropic");
-    assert_eq!(anthropic["defaultModel"], "claude-opus-5-5");
+    assert_eq!(anthropic["defaultModel"], "claude-opus-5-6");
     assert_eq!(anthropic["secretId"], "BOT_ANTHROPIC_API_KEY");
-    assert_eq!(anthropic["models"][0], "claude-opus-5-5");
+    assert_eq!(anthropic["models"][0], "claude-opus-5-6");
+    assert_eq!(anthropic["models"][1], "claude-opus-5-5");
     let xai = |v: &Value| {
         v.as_array()
             .unwrap()
@@ -643,7 +644,7 @@ async fn native_bot_turn_shows_in_home_thread() {
         requests[0].headers.get("x-api-key").map(String::as_str),
         Some(ANTHROPIC_KEY)
     );
-    assert_eq!(requests[0].body["model"], "claude-opus-5-5");
+    assert_eq!(requests[0].body["model"], "claude-opus-5-6");
 
     // The hidden adapter is never listed.
     let providers = d.get("/api/providers").await;

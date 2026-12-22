@@ -525,6 +525,11 @@ mod tests {
         };
         let usd = request_cost_usd(NativeVendor::Anthropic, r, &u);
         assert!(close(usd, 4.0 + 2.0 + 0.4 + 1.0), "{usd}");
+        // Opus 5.6 is priced like Opus 5.5.
+        let r = rates_for("claude-opus-5-6", &[]).unwrap();
+        let usd = request_cost_usd(NativeVendor::Anthropic, r, &u);
+        assert!(close(usd, 4.0 + 2.0 + 0.4 + 1.0), "{usd}");
+        assert_eq!(r.long_context, None);
     }
 
     #[test]
@@ -721,6 +726,9 @@ mod tests {
         assert_eq!(rates_for("mystery-1", &[]), None);
         // Display pricing knows the family; the native engine does not.
         assert_eq!(rates_for("claude-opus-5-5-fast", &[]), None);
+        // No `-fast` row for Opus 5.6 (Fast mode only on Google Cloud), no prefix match either.
+        assert_eq!(rates_for("claude-opus-5-6-fast", &[]), None);
+        assert_eq!(rates_for("claude-opus-5-60", &[]), None);
         assert_eq!(rates_for("grok-4-codex", &[]), None);
     }
 

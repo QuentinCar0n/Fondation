@@ -1,22 +1,42 @@
 //! File identity and hard link count.
 //!
-//! Unix reads `st_dev`/`st_ino` and `st_nlink` from `stat` or `lstat`. Windows wraps an open
-//! handle in `same_file::Handle` (volume serial number and file index) and reads
-//! `nNumberOfLinks` from `GetFileInformationByHandle`; a handle that must not follow a link is
-//! opened with `FILE_FLAG_OPEN_REPARSE_POINT`.
+//! Unix reads `st_dev`/`st_ino` and `st_nlink` from `stat` or `lstat`. Windows reads the
+//! volume serial number and the 128-bit file id (`GetFileInformationByHandleEx` with
+//! `FileIdInfo`): the 64-bit file index of `GetFileInformationByHandle` is not unique on ReFS,
+//! which a Dev Drive uses. Where the system gives no 128-bit id, the 64-bit index is used and
+//! the identity says so ([`FileId::is_exact`]). `nNumberOfLinks` comes from
+//! `GetFileInformationByHandle`; a handle that must not follow a link is opened with
+//! `FILE_FLAG_OPEN_REPARSE_POINT`.
 
 use std::io;
 use std::path::Path;
 
 /// The identity of a file system object, comparable with `==`. On Windows it holds the object
-/// open (no access right, sharing read, write and delete), so keep it no longer than needed.
+/// open (no access right, sharing read, write and delete), so that its id cannot go to
+/// another object while it is compared; keep it no longer than needed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileId(Inner);
 
 #[cfg(unix)]
 type Inner = (u64, u64);
 #[cfg(windows)]
-type Inner = std::sync::Arc<same_file::Handle>;
+type Inner = win::Id;
+
+impl FileId {
+    /// True when the identity is the system's full one: always on Unix; on Windows the 128-bit
+    /// file id. False for the 64-bit index fallback, which a caller deciding access should
+    /// back with a name check.
+    pub fn is_exact(&self) -> bool {
+        #[cfg(unix)]
+        {
+            true
+        }
+        #[cfg(windows)]
+        {
+            self.0.exact
+        }
+    }
+}
 
 /// The identity of `path`; with `follow_links` false, a final link (or Windows reparse point)
 /// is named itself rather than its target.
@@ -33,16 +53,20 @@ pub fn file_id(path: &Path, follow_links: bool) -> io::Result<FileId> {
     }
     #[cfg(windows)]
     {
-        let f = win::open_meta(path, follow_links)?;
-        Ok(FileId(std::sync::Arc::new(same_file::Handle::from_file(
-            f,
-        )?)))
+        win::identity(win::open_meta(path, follow_links)?).map(FileId)
     }
 }
 
 /// Whether `a` and `b` name the same file system object (links followed).
 pub fn same_file(a: &Path, b: &Path) -> io::Result<bool> {
-    same_file::is_same_file(a, b)
+    #[cfg(unix)]
+    {
+        same_file::is_same_file(a, b)
+    }
+    #[cfg(windows)]
+    {
+        Ok(file_id(a, true)? == file_id(b, true)?)
+    }
 }
 
 /// The number of hard links of `path` itself (a final link is not followed).
@@ -84,6 +108,13 @@ pub fn same_name(a: &std::ffi::OsStr, b: &std::ffi::OsStr) -> bool {
     unsafe { CompareStringOrdinal(a.as_ptr(), la, b.as_ptr(), lb, 1) == CSTR_EQUAL }
 }
 
+/// Whether the folder `dir` tells names apart by case (`fsutil file setCaseSensitiveInfo`,
+/// read with `FileCaseSensitiveInfo`). False when it cannot be read.
+#[cfg(windows)]
+pub fn is_case_sensitive_dir(dir: &Path) -> bool {
+    win::open_meta(dir, true).is_ok_and(|f| win::case_sensitive(&f))
+}
+
 /// The 8.3 form of an existing path (`GetShortPathNameW`), or `None` when the volume gives no
 /// shorter one.
 #[cfg(windows)]
@@ -105,6 +136,83 @@ mod win {
         BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
         GetFileInformationByHandle,
     };
+
+    /// Volume serial number and file id, plus the handle that keeps the object alive.
+    #[derive(Debug, Clone)]
+    pub(crate) struct Id {
+        volume: u64,
+        id: [u8; 16],
+        pub(super) exact: bool,
+        _held: std::sync::Arc<File>,
+    }
+
+    impl PartialEq for Id {
+        fn eq(&self, other: &Self) -> bool {
+            (self.volume, self.id, self.exact) == (other.volume, other.id, other.exact)
+        }
+    }
+
+    impl Eq for Id {}
+
+    /// The 128-bit id from `FileIdInfo` when the system gives a non-zero one, else the 64-bit
+    /// index of `GetFileInformationByHandle` (marked not exact).
+    pub(super) fn identity(f: File) -> io::Result<Id> {
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_ID_INFO, FileIdInfo, GetFileInformationByHandleEx,
+        };
+        // SAFETY: zeroed is a valid out-buffer of the size given; the handle is open.
+        let mut info: FILE_ID_INFO = unsafe { std::mem::zeroed() };
+        let ok = unsafe {
+            GetFileInformationByHandleEx(
+                f.as_raw_handle(),
+                FileIdInfo,
+                (&raw mut info).cast(),
+                std::mem::size_of::<FILE_ID_INFO>() as u32,
+            )
+        } != 0;
+        let (volume, id, exact) = if ok && info.FileId.Identifier != [0u8; 16] {
+            (info.VolumeSerialNumber, info.FileId.Identifier, true)
+        } else {
+            let b = by_handle(&f)?;
+            let index = (u64::from(b.nFileIndexHigh) << 32) | u64::from(b.nFileIndexLow);
+            let mut id = [0u8; 16];
+            id[..8].copy_from_slice(&index.to_le_bytes());
+            (u64::from(b.dwVolumeSerialNumber), id, false)
+        };
+        Ok(Id {
+            volume,
+            id,
+            exact,
+            _held: std::sync::Arc::new(f),
+        })
+    }
+
+    pub(super) fn case_sensitive(f: &File) -> bool {
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_CASE_SENSITIVE_INFO, FileCaseSensitiveInfo, GetFileInformationByHandleEx,
+        };
+        // SAFETY: zeroed is a valid out-buffer of the size given; the handle is open.
+        let mut info: FILE_CASE_SENSITIVE_INFO = unsafe { std::mem::zeroed() };
+        let ok = unsafe {
+            GetFileInformationByHandleEx(
+                f.as_raw_handle(),
+                FileCaseSensitiveInfo,
+                (&raw mut info).cast(),
+                std::mem::size_of::<FILE_CASE_SENSITIVE_INFO>() as u32,
+            )
+        } != 0;
+        use windows_sys::Win32::System::SystemServices::FILE_CS_FLAG_CASE_SENSITIVE_DIR;
+        ok && info.Flags & FILE_CS_FLAG_CASE_SENSITIVE_DIR != 0
+    }
+
+    fn by_handle(f: &File) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
+        // SAFETY: zeroed is a valid out-buffer; the handle is open for the call.
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        if unsafe { GetFileInformationByHandle(f.as_raw_handle(), &mut info) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(info)
+    }
 
     /// A handle for reading metadata only: no access right, folders allowed.
     pub(super) fn open_meta(path: &Path, follow_links: bool) -> io::Result<File> {
@@ -154,12 +262,7 @@ mod win {
     }
 
     pub(super) fn link_count(f: &File) -> io::Result<u64> {
-        // SAFETY: zeroed is a valid out-buffer; the handle is open for the call.
-        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
-        if unsafe { GetFileInformationByHandle(f.as_raw_handle(), &mut info) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(u64::from(info.nNumberOfLinks))
+        Ok(u64::from(by_handle(f)?.nNumberOfLinks))
     }
 }
 
@@ -188,6 +291,8 @@ mod tests {
                 file_id(tmp.path(), follow).unwrap()
             );
         }
+        // NTFS (and ReFS) give the 128-bit id; Unix identities are always exact.
+        assert!(file_id(&a, true).unwrap().is_exact());
         assert!(link_count(&tmp.path().join("missing")).is_err());
         assert!(file_id(&tmp.path().join("missing"), true).is_err());
     }
@@ -210,6 +315,27 @@ mod tests {
             }
             None => eprintln!("skipped: no 8.3 names on this volume"),
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn case_sensitive_folder_is_seen_windows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cs = tmp.path().join("cs");
+        std::fs::create_dir(&cs).unwrap();
+        assert!(!is_case_sensitive_dir(&cs));
+        let _ = std::process::Command::new("fsutil")
+            .args(["file", "setCaseSensitiveInfo"])
+            .arg(&cs)
+            .arg("enable")
+            .output();
+        if !std::fs::create_dir(cs.join("a"))
+            .is_ok_and(|()| std::fs::create_dir(cs.join("A")).is_ok())
+        {
+            eprintln!("skipped: no case-sensitive folder here (fsutil setCaseSensitiveInfo)");
+            return;
+        }
+        assert!(is_case_sensitive_dir(&cs));
     }
 
     #[cfg(windows)]

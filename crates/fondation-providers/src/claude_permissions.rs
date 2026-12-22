@@ -35,7 +35,8 @@ pub fn protect_files(paths: Vec<std::path::PathBuf>) {
 }
 
 /// `permissions.deny` rules for the protected files: `Read` and `Edit` on each absolute path
-/// (`//` marks an absolute path in Claude rules), and `Bash` on any command naming the file.
+/// (`//` marks an absolute path in Claude rules), and `Bash` (on Windows also `PowerShell`) on
+/// any command naming the file.
 /// The Bash rule matches the command text only: a command that builds the name (a glob, a
 /// variable, a script) still gets through, so it narrows the gap without closing it.
 pub fn protected_deny_rules() -> Vec<String> {
@@ -66,13 +67,18 @@ pub fn deny_rules_for(paths: &[std::path::PathBuf]) -> Vec<String> {
         .flat_map(|p| {
             let name = p.file_name().map(|n| n.to_string_lossy().to_string());
             let p = rule_path(p);
-            let bash = name
-                .filter(|n| !n.is_empty())
-                .map(|n| format!("Bash(*{n}*)"));
+            let name = name.filter(|n| !n.is_empty());
+            let bash = name.as_ref().map(|n| format!("Bash(*{n}*)"));
+            // Windows: Claude Code's PowerShell tool has its own rules; `Read` only covers the
+            // cmdlets it reads paths from (not `[IO.File]::ReadAllText`).
+            let powershell = name
+                .filter(|_| cfg!(windows))
+                .map(|n| format!("PowerShell(*{n}*)"));
             [
                 Some(format!("Read(/{p})")),
                 Some(format!("Edit(/{p})")),
                 bash,
+                powershell,
             ]
         })
         .flatten()
@@ -414,6 +420,7 @@ mod protected_tests {
                 "Read(//c/Users/Jean Dupont/AppData/Local/Fondation/data/api-token)".to_string(),
                 "Edit(//c/Users/Jean Dupont/AppData/Local/Fondation/data/api-token)".to_string(),
                 "Bash(*api-token*)".to_string(),
+                "PowerShell(*api-token*)".to_string(),
             ]
         );
     }

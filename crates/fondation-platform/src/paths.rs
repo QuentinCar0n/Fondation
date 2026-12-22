@@ -3,6 +3,21 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// A path as the user reads it: on Windows without the `\\?\` prefix of canonical paths.
+pub fn shown(path: &Path) -> String {
+    let s = path.display().to_string();
+    #[cfg(windows)]
+    {
+        if let Some(unc) = s.strip_prefix(r"\\?\UNC\") {
+            return format!(r"\\{unc}");
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            return rest.to_string();
+        }
+    }
+    s
+}
+
 /// Unix: `~/.fondation/userdata`. Windows: `%LOCALAPPDATA%\Fondation\data`.
 ///
 /// Windows: an error if `%LOCALAPPDATA%` and the known folder are both unavailable.
@@ -100,6 +115,17 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 mod tests {
     use super::*;
     use crate::secret_file;
+
+    #[cfg(windows)]
+    #[test]
+    fn shown_paths_have_no_verbatim_prefix() {
+        assert_eq!(
+            shown(Path::new(r"\\?\C:\Users\Zoé\bin")),
+            r"C:\Users\Zoé\bin"
+        );
+        assert_eq!(shown(Path::new(r"\\?\UNC\srv\share\x")), r"\\srv\share\x");
+        assert_eq!(shown(Path::new(r"C:\plain")), r"C:\plain");
+    }
 
     #[test]
     fn home_prefix_is_slash_everywhere_and_backslash_on_windows() {

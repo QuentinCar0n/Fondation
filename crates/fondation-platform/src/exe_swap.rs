@@ -78,8 +78,9 @@ pub fn previous_schema_tmp_name(exe_file: &str) -> String {
 pub const UPDATE_LOCK_FILE: &str = "fondationd.update.lock";
 
 /// One update at a time in a program folder (Windows): `fondationd.update.lock` opened with no
-/// sharing at all. Windows closes the handle when the process ends, so a crash never leaves
-/// the folder locked. Elsewhere it holds nothing (the Unix update is one rename).
+/// sharing at all, deleted on close. Windows closes the handle when the process ends, so a
+/// crash never leaves the folder locked nor the file behind. Elsewhere it holds nothing (the
+/// Unix update is one rename).
 #[derive(Debug)]
 pub struct UpdateLock {
     #[cfg(windows)]
@@ -93,11 +94,16 @@ impl UpdateLock {
         {
             use std::os::windows::fs::OpenOptionsExt;
             const ERROR_SHARING_VIOLATION: i32 = 32;
+            const GENERIC_READ_WRITE_DELETE: u32 = 0x8000_0000 | 0x4000_0000 | 0x0001_0000;
+            const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+            // Deleted when the handle closes (the lock dropped, or the process ended).
             match std::fs::OpenOptions::new()
                 .read(true)
                 .write(true)
                 .create(true)
                 .truncate(false)
+                .access_mode(GENERIC_READ_WRITE_DELETE)
+                .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
                 .share_mode(0)
                 .open(dir.join(UPDATE_LOCK_FILE))
             {
@@ -145,7 +151,7 @@ pub fn free_old_path(dir: &Path, exe_file: &str) -> std::io::Result<PathBuf> {
     }
     Err(std::io::Error::other(format!(
         "no free name to move {exe_file} aside in {}",
-        dir.display()
+        crate::paths::shown(dir)
     )))
 }
 
@@ -330,7 +336,10 @@ mod tests {
         let first = UpdateLock::try_acquire(dir.path()).unwrap();
         assert!(first.is_some());
         assert!(UpdateLock::try_acquire(dir.path()).unwrap().is_none());
+        assert!(dir.path().join(UPDATE_LOCK_FILE).exists());
         drop(first);
+        // The file goes with the lock.
+        assert!(!dir.path().join(UPDATE_LOCK_FILE).exists());
         assert!(UpdateLock::try_acquire(dir.path()).unwrap().is_some());
     }
 

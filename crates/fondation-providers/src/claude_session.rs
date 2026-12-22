@@ -60,7 +60,7 @@ pub fn claude_config_root(
 
 /// `~/` at the start of a configured path expands to `$HOME`.
 pub(crate) fn expand_home(raw: &str) -> PathBuf {
-    if let Some(rest) = raw.strip_prefix("~/")
+    if let Some(rest) = fondation_platform::paths::strip_home_prefix(raw)
         && let Some(home) = std::env::var_os("HOME")
     {
         return PathBuf::from(home).join(rest);

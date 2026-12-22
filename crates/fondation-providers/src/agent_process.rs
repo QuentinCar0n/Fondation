@@ -5,7 +5,8 @@
 //!
 //! Windows: a name resolves to `<name>.exe`, then `<name>.cmd`, in `PATH` and the usual install
 //! folders, never to the extensionless file npm also installs (a `sh` script). A standard npm
-//! `.cmd` shim starts `node.exe` with its script directly; any other `.cmd` runs through
+//! `.cmd` shim starts `node.exe` with its script directly, a one-line launcher wrapper
+//! (`@"<prog.exe>" "%~dp0<script>" %*`) its program; any other `.cmd` runs through
 //! `cmd.exe /c` (Rust's std quotes the arguments for it and refuses one it cannot pass safely,
 //! which then fails the spawn with that reason). Each turn's process is the root of a process
 //! tree (a Job Object): Stop interrupts it with Ctrl+Break, a forced stop or the end of the turn
@@ -22,9 +23,9 @@ use tokio::process::{Child, Command};
 pub fn agent_command(bin: &Path) -> Command {
     let path = crate::exe(bin);
     #[cfg(windows)]
-    if let Some((node, script)) = npm_shim_target(&path) {
-        let mut cmd = Command::new(node);
-        cmd.arg(script);
+    if let Some((program, args)) = npm_shim_target(&path).or_else(|| wrapper_target(&path)) {
+        let mut cmd = Command::new(program);
+        cmd.args(args);
         return cmd;
     }
     Command::new(path)
@@ -36,7 +37,24 @@ pub fn agent_command(bin: &Path) -> Command {
 pub fn spawn_agent(cmd: &mut Command) -> std::io::Result<(Child, AgentTree)> {
     #[cfg(windows)]
     {
-        let (child, tree) = fondation_platform::process::spawn_tree(cmd)?;
+        let (child, tree) = fondation_platform::process::spawn_tree(cmd).map_err(|e| {
+            let program = Path::new(cmd.as_std().get_program());
+            let batch = program
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("cmd") || x.eq_ignore_ascii_case("bat"));
+            if batch && e.kind() == std::io::ErrorKind::InvalidInput {
+                std::io::Error::new(
+                    e.kind(),
+                    format!(
+                        "{} is a batch file and cmd.exe cannot be given these arguments safely \
+                         ({e}); install the agent's .exe or its npm package",
+                        program.display()
+                    ),
+                )
+            } else {
+                e
+            }
+        })?;
         let pid = child.id();
         if let Some(pid) = pid {
             trees().lock().insert(pid, tree);
@@ -133,7 +151,7 @@ pub(crate) fn existing_windows(path: &Path) -> Option<PathBuf> {
 /// `"%_prog%"  "%dp0%\<script>" %*`, `%_prog%` being `node.exe` next to the shim when present,
 /// else `node`. `None` for anything else (not a `.cmd`, another form, no `node.exe` found).
 #[cfg(windows)]
-pub(crate) fn npm_shim_target(cmd: &Path) -> Option<(PathBuf, PathBuf)> {
+pub(crate) fn npm_shim_target(cmd: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
     let is_cmd = cmd
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("cmd"));
@@ -154,7 +172,54 @@ pub(crate) fn npm_shim_target(cmd: &Path) -> Option<(PathBuf, PathBuf)> {
         crate::resolve_binary("node")
             .filter(|n| n.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))?
     };
-    Some((node, script))
+    Some((node, vec![script]))
+}
+
+/// A one-line `.cmd` wrapper `@"C:\...\prog.exe" [flags] "%~dp0<script>" %*` (a launcher
+/// running a script next to it): the program and its arguments, started without `cmd.exe` so
+/// the agent's arguments reach it exactly. `None` for any other `.cmd`.
+#[cfg(windows)]
+pub(crate) fn wrapper_target(cmd: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
+    if !cmd
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("cmd"))
+    {
+        return None;
+    }
+    let text = std::fs::read_to_string(cmd).ok()?;
+    let (program, flags, rel) = wrapper_parts(&text)?;
+    let program = PathBuf::from(program);
+    let script = cmd.parent()?.join(rel);
+    if !program.is_absolute() || !program.is_file() || !script.is_file() {
+        return None;
+    }
+    let mut args: Vec<PathBuf> = flags.into_iter().map(PathBuf::from).collect();
+    args.push(script);
+    Some((program, args))
+}
+
+/// `(program, flags, script)` of a one-line wrapper `@"<program>" <flags> "%~dp0<script>" %*`,
+/// the flags plain words (`-3`); blank lines and `@echo off` around it are allowed.
+#[cfg(any(windows, test))]
+pub(crate) fn wrapper_parts(text: &str) -> Option<(String, Vec<String>, String)> {
+    let mut lines = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.eq_ignore_ascii_case("@echo off"));
+    let line = lines.next()?;
+    if lines.next().is_some() {
+        return None;
+    }
+    let rest = line.strip_prefix('@').unwrap_or(line).strip_prefix('"')?;
+    let end = rest.find('"')?;
+    let program = &rest[..end];
+    let rest = rest[end + 1..].strip_suffix("%*")?.trim_end();
+    let (flags, script) = rest.rsplit_once(" \"%~dp0")?;
+    let script = script.strip_suffix('"')?;
+    let flags: Vec<String> = flags.split_whitespace().map(str::to_string).collect();
+    let plain = |s: &str| !s.is_empty() && !s.contains(['%', '"', '&', '|', '<', '>', '^']);
+    (plain(program) && plain(script) && flags.iter().all(|f| plain(f)))
+        .then(|| (program.to_string(), flags, script.to_string()))
 }
 
 /// The script of a standard npm shim, relative to its folder (`node_modules\x\cli.js`).
@@ -232,6 +297,32 @@ mod tests {
         assert_eq!(shim_script(&other), None);
     }
 
+    #[test]
+    fn reads_a_one_line_launcher_wrapper() {
+        let text = "@\"C:\\Program Files\\Python313\\python.exe\" -3 \"%~dp0claude\" %*\r\n";
+        assert_eq!(
+            wrapper_parts(text),
+            Some((
+                r"C:\Program Files\Python313\python.exe".to_string(),
+                vec!["-3".to_string()],
+                "claude".to_string()
+            ))
+        );
+        let bare = "@echo off\r\n\"C:\\py.exe\" \"%~dp0tool.py\" %*\r\n";
+        assert_eq!(
+            wrapper_parts(bare).map(|p| p.2),
+            Some("tool.py".to_string())
+        );
+        for other in [
+            "@\"C:\\py.exe\" \"%~dp0a\" %*\r\necho more\r\n",
+            "@\"C:\\py.exe\" \"%~dp0a\" --x %*\r\n",
+            "@\"C:\\py.exe\" %FOO% \"%~dp0a\" %*\r\n",
+            "@C:\\py.exe \"%~dp0a\" %*\r\n",
+        ] {
+            assert_eq!(wrapper_parts(other), None, "{other}");
+        }
+    }
+
     /// `claude.cmd` from npm starts `node.exe` with the shim's script, both under a folder with a
     /// space; no extensionless `claude` (the npm `sh` script) is ever taken.
     #[cfg(windows)]
@@ -255,9 +346,9 @@ mod tests {
             existing_windows(&npm.join("claude")),
             Some(npm.join("claude.cmd"))
         );
-        let (node, script) = npm_shim_target(&found).unwrap();
+        let (node, args) = npm_shim_target(&found).unwrap();
         assert_eq!(node, npm.join("node.exe"));
-        assert_eq!(script, pkg.join("cli.js"));
+        assert_eq!(args, [pkg.join("cli.js")]);
         let cmd = agent_command(&found);
         assert_eq!(cmd.as_std().get_program(), npm.join("node.exe").as_os_str());
         let args: Vec<_> = cmd.as_std().get_args().collect();

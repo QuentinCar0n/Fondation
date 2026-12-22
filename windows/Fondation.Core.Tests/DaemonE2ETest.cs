@@ -36,6 +36,9 @@ public class DaemonE2ETest
     private static readonly string[] Busy = ["starting", "running", "awaiting_input", "compacting"];
 
     private readonly ITestOutputHelper output;
+    // The client and the thread a timeout describes.
+    private FondationClient? watched;
+    private string? watchedThread;
     private readonly string? signals = Environment.GetEnvironmentVariable("FONDATION_E2E_SIGNALS");
 
     public DaemonE2ETest(ITestOutputHelper output) => this.output = output;
@@ -55,6 +58,7 @@ public class DaemonE2ETest
         try
         {
             using var client = new FondationClient(dir.FullName, new MemStore(), observer, new NullLogger());
+            watched = client;
             await PairApproved(client, link);
             client.Start();
             await Until("the client online with the project", TimeSpan.FromSeconds(60),
@@ -65,6 +69,7 @@ public class DaemonE2ETest
             var clock = Stopwatch.StartNew();
             var created = await client.CreateThread(project.id, provider, "Réponds juste OK", null, options);
             var thread = created.threadId;
+            watchedThread = thread;
             await client.OpenThread(thread);
             var first = await Reply(client, thread, 0);
             Note($"first turn: {clock.ElapsedMilliseconds} ms, reply \"{first.text.Trim()}\"");
@@ -94,6 +99,7 @@ public class DaemonE2ETest
             var tool = await client.CreateThread(project.id, provider,
                 "Lance la commande `echo bonjour` dans le terminal, puis crée le fichier fait.txt contenant OK dans le dossier courant. Réponds juste FINI.",
                 null, new SendOptions(modelId: model, runtimeMode: "full_access"));
+            watchedThread = tool.threadId;
             await client.OpenThread(tool.threadId);
             await Reply(client, tool.threadId, 0);
             var items = client.Timeline(tool.threadId);
@@ -105,6 +111,7 @@ public class DaemonE2ETest
             // The daemon killed by its process id and started again by the launcher: the thread
             // is still there and the client reconnects.
             var before = observer.Events.Count;
+            watchedThread = thread;
             await Step("restart", TimeSpan.FromSeconds(120));
             await Until("the client back online", TimeSpan.FromSeconds(120), () =>
                 observer.Events.Skip(before).Any(e => e is ClientEvent.ConnectionStateChanged
@@ -164,18 +171,26 @@ public class DaemonE2ETest
 
     private static string Short(string text) => text.Length > 300 ? text[..300] + "..." : text;
 
-    private static Task Until(string what, TimeSpan limit, Func<bool> done) =>
+    private Task Until(string what, TimeSpan limit, Func<bool> done) =>
         Until<object>(what, limit, () => done() ? new object() : null);
 
-    private static async Task<T> Until<T>(string what, TimeSpan limit, Func<T?> probe) where T : class
+    private async Task<T> Until<T>(string what, TimeSpan limit, Func<T?> probe) where T : class
     {
         var clock = Stopwatch.StartNew();
         while (true)
         {
             if (probe() is { } value) return value;
-            if (clock.Elapsed > limit) throw new TimeoutException($"waited {limit} for {what}");
+            if (clock.Elapsed > limit) throw new TimeoutException($"waited {limit} for {what}{Watched()}");
             await Task.Delay(200);
         }
+    }
+
+    /// <summary>The watched thread's status and timeline, for a timeout.</summary>
+    private string Watched()
+    {
+        if (watched is null || watchedThread is null) return "";
+        var status = watched.Shell()?.activeThreads.FirstOrDefault(x => x.id == watchedThread)?.status ?? "not in the shell";
+        return $"\nthread {watchedThread} status {status}, connection {watched.ConnectionState()}\n{Describe(watched.Timeline(watchedThread))}";
     }
 
     /// <summary>Asks the script for <paramref name="name"/> and waits for its answer.</summary>

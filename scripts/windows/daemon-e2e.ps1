@@ -20,8 +20,13 @@ the full scenario, the npm pass one turn. At the end the launcher is stopped and
 the run may remain; no log of the run may hold the sign-in token.
 
 Everything is removed in the finally block: the folder, the Defender exclusion (-ExcludeData),
-Claude Code's session folders of the run. No scheduled task is created. Kills only by process
-id. Runs in Windows PowerShell 5.1 and in PowerShell 7. Not run in CI.
+Claude Code's session folders of the run (~\.claude\projects). No scheduled task is created.
+Kills only by process id. Runs in Windows PowerShell 5.1 and in PowerShell 7. Not run in CI.
+
+~\.claude.json is not edited: every running Claude Code (the user's own sessions too) rewrites
+it whole and without a lock, so a read-modify-write here could drop one of their updates.
+Claude Code 2.1 in print mode (-p, what the daemon runs) writes no entry of the run folder in
+it; the run fails if the file ever names the run, so a change of that is seen, not hidden.
 
 Needs: Git for Windows (bash), the Rust toolchain, the .NET 9 SDK, uniffi-bindgen-cs (as
 scripts/client-core/windows-smoke.ps1), Claude Code signed in (claude auth login) or
@@ -63,7 +68,10 @@ $e = [char]0xE9
 $runId = 'fondation-e2e-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 # A space and an accent in every path of the run.
 $root = Join-Path ([IO.Path]::GetTempPath()) "$runId d${e}mon"
+# The sign-in token is read once and leaves this script's environment at once: only the
+# launcher (Get-UserEnv) and `claude auth status` get it back; builds, npm and dotnet never do.
 $token = $env:CLAUDE_CODE_OAUTH_TOKEN
+Remove-Item env:CLAUDE_CODE_OAUTH_TOKEN -ErrorAction SilentlyContinue
 $agentNames = @('claude.exe', 'node.exe', 'cmd.exe', 'powershell.exe', 'pwsh.exe', 'bash.exe')
 $taskName = '\Fondation\fondationd'
 $http = New-Object System.Net.Http.HttpClient
@@ -71,7 +79,7 @@ $http.Timeout = [TimeSpan]::FromSeconds(60)
 
 $state = @{
     Launcher = $null; DaemonPid = 0; Base = ''; ApiToken = ''; Test = $null
-    Exclusions = @(); EnvSet = @(); Timings = [ordered]@{}; Seen = @{}
+    Exclusions = @(); EnvSet = @(); Timings = [ordered]@{}; Seen = @{}; Data = ''; Pass = ''
 }
 
 function Write-Step([string]$Text) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $Text) }
@@ -149,6 +157,7 @@ function Get-UserEnv([string[]]$PathFirst) {
     $gitUsr = (Join-Path (Split-Path (Split-Path (Get-Command git.exe).Source)) 'usr\bin').TrimEnd('\')
     $kept = @($vars['Path'] -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ne $gitUsr })
     $vars['Path'] = (@($PathFirst) + $kept) -join ';'
+    if ($token) { $vars['CLAUDE_CODE_OAUTH_TOKEN'] = $token }
     $vars['TEMP'] = Join-Path $root 'tmp'
     $vars['TMP'] = $vars['TEMP']
     $vars
@@ -299,6 +308,48 @@ function Approve-Pairing {
     }
 }
 
+# The sign-in token and the daemon's API token replaced by ***.
+function Hide-Secrets([string]$Text) {
+    if ($token) { $Text = $Text.Replace($token, '***') }
+    if ($state.ApiToken) { $Text = $Text.Replace($state.ApiToken, '***') }
+    $Text
+}
+
+function Get-Short($Value, [int]$Max) {
+    $text = [string]$Value
+    if ($Value -isnot [string]) { $text = $Value | ConvertTo-Json -Depth 8 -Compress }
+    if ($text.Length -gt $Max) { $text = $text.Substring(0, $Max) + '...' }
+    Hide-Secrets $text
+}
+
+# A failed pass, while its daemon still runs: the threads with their state and timeline, the
+# processes under the launcher, the end of every log of the data folder.
+function Show-Failure {
+    if (-not $state.Launcher -or $state.Launcher.HasExited) { return }
+    Write-Step "[$($state.Pass)] failed: what the daemon shows"
+    try {
+        $shell = Invoke-Api GET '/api/shell'
+        foreach ($t in @($shell.active_threads)) {
+            if ($null -eq $t) { continue }
+            Write-Host "  thread $($t.id): $(Get-Short $t 1500)"
+            $page = Invoke-Api GET "/api/threads/$($t.id)?limit=400"
+            if ($page.PSObject.Properties['thread']) { Write-Host "    state: $(Get-Short $page.thread 2000)" }
+            foreach ($i in @($page.items)) {
+                if ($null -ne $i) { Write-Host "    item $(Get-Short $i 400)" }
+            }
+        }
+    } catch { Write-Host "  daemon API: $(Hide-Secrets "$_")" }
+    $all = Get-Procs
+    foreach ($p in Get-Descendants $state.Launcher.Id $all) {
+        Write-Host "  process $($p.ProcessId) (parent $($p.ParentProcessId)) $($p.Name): $(Get-Short $p.CommandLine 300)"
+    }
+    $logs = Join-Path $state.Data 'logs'
+    foreach ($f in @(Get-ChildItem $logs -File -ErrorAction SilentlyContinue)) {
+        Write-Host "  --- last 80 lines of $($f.Name)"
+        Get-Content $f.FullName -Tail 80 -Encoding UTF8 | ForEach-Object { Write-Host "  $(Hide-Secrets $_)" }
+    }
+}
+
 function Write-Answer([string]$Signals, [string]$Name, [bool]$Ok, [string]$Text) {
     $suffix = 'failed'
     if ($Ok) { $suffix = 'done' }
@@ -341,6 +392,8 @@ function Invoke-Pass([string]$Name, [string]$Scenario, [string[]]$PathFirst, [st
         $state.Exclusions += $data
         Write-Step "Defender exclusion added on $data"
     }
+    $state.Data = $data
+    $state.Pass = $Name
     $port = Get-FreePort
     $state.Base = "http://127.0.0.1:$port"
     $state.ApiToken = ''
@@ -473,10 +526,17 @@ try {
         # names the package's own program (or node on its script, for older packages).
         Invoke-Pass 'npm' 'turn' @($npm.Prefix, $npm.Node) $npm.Shim $programs
     }
+    $claudeJson = Join-Path $env:USERPROFILE '.claude.json'
+    if ((Test-Path $claudeJson) -and (Select-String -Path $claudeJson -SimpleMatch $runId -Quiet)) {
+        throw "$claudeJson names this run's folder ($runId); remove those entries by hand"
+    }
     $state.Timings['total-ms'] = $total.ElapsedMilliseconds
     foreach ($k in $state.Timings.Keys) { Write-Step ("{0}: {1}" -f $k, $state.Timings[$k]) }
     if ($Summary) { $state.Timings | ConvertTo-Json | Set-Content -Path $Summary -Encoding UTF8 }
     Write-Step 'PASS'
+} catch {
+    Show-Failure
+    throw
 } finally {
     foreach ($k in $state.EnvSet) { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
     if ($state.Test -and -not $state.Test.HasExited) {
@@ -500,3 +560,6 @@ try {
     if ((Test-Task) -ne $taskBefore) { Write-Warning "the scheduled task $taskName changed during the run" }
     $http.Dispose()
 }
+# Reached only when nothing threw: the last native command (schtasks /Query, which answers 1
+# when no task is there) must not become the exit code of the script.
+exit 0

@@ -724,9 +724,14 @@ fn try_init_runtime(data_dir: &Path, port: u16) -> Result<Arc<FondationRuntime>,
 }
 
 fn main() {
-    // Very first, before any thread exists: the launcher's flag is read once and kept out of
-    // the environment of terminals and agents.
-    fondation_platform::daemon::take_supervised_env();
+    // Before any thread exists (parsing starts none): the launcher's flag is read once and kept
+    // out of the environment of terminals and agents; on Windows a supervised `up` puts its pid
+    // there instead (`FONDATION_DAEMON_PID`, for `service install` and `uninstall`).
+    let cli = Cli::parse();
+    fondation_platform::daemon::take_supervised_env_for_up(matches!(
+        cli.command,
+        Commands::Up { .. }
+    ));
     // Before any thread exists: give a GUI-launched daemon the user's real PATH.
     login_path::enrich_process_path();
     tokio::runtime::Builder::new_multi_thread()
@@ -734,7 +739,7 @@ fn main() {
         .enable_all()
         .build()
         .expect("tokio runtime")
-        .block_on(async_main());
+        .block_on(async_main(cli));
 }
 
 /// Async worker threads. Tokio starts one per core (18 on an M5 Max), all idle at rest: the
@@ -750,9 +755,8 @@ fn worker_threads() -> usize {
         .unwrap_or_else(|| cores.min(4))
 }
 
-async fn async_main() {
+async fn async_main(cli: Cli) {
     let t0 = Instant::now();
-    let cli = Cli::parse();
     // Windows, before any child starts: the launcher starts the daemon in a new process group,
     // which ignores Ctrl+C and passes that on to every terminal and agent. Under the launcher a
     // console-wide Ctrl+C or Ctrl+Break is also taken here (see `stop_signal`).

@@ -179,7 +179,15 @@ fn redact_home_prefix(s: &str, prefix: &str) -> String {
     out
 }
 
-/// `needle` replaced by `with` wherever it appears, ASCII case ignored.
+/// Where a profile name ends: a path separator, a quote, a colon, a parenthesis, a space.
+#[cfg(any(windows, test))]
+fn ends_a_name(c: char) -> bool {
+    matches!(c, '\\' | '/' | '"' | '\'' | ':' | ')') || c.is_whitespace()
+}
+
+/// `needle` replaced by `with` wherever it appears as a whole name, ASCII case ignored: the
+/// match ends the text or is followed by [`ends_a_name`] (`C:\Users\Jean` is not replaced
+/// inside `C:\Users\Jeanne`).
 #[cfg(any(windows, test))]
 fn replace_ignore_ascii_case(s: &str, needle: &str, with: &str) -> String {
     let (b, n) = (s.as_bytes(), needle.as_bytes());
@@ -192,6 +200,8 @@ fn replace_ignore_ascii_case(s: &str, needle: &str, with: &str) -> String {
         // `needle` is a whole `&str`: a match starts and ends on character boundaries.
         if b.get(i..i + n.len())
             .is_some_and(|w| w.eq_ignore_ascii_case(n))
+            && s.get(i + n.len()..)
+                .is_some_and(|after| after.chars().next().is_none_or(ends_a_name))
             && let Some(before) = s.get(copied..i)
         {
             out.push_str(before);
@@ -229,17 +239,18 @@ fn redact_windows_profiles(s: &str) -> String {
         }
         let name_start = i + PREFIX.len();
         let rest = s.get(name_start..).unwrap_or_default();
-        let mut end = rest
-            .find(|c: char| matches!(c, '\\' | '/' | '"' | '\'' | ':' | ')') || c.is_whitespace())
-            .unwrap_or(rest.len());
-        // `C:\Users\D:\...`: the letter before the colon is the next drive, left to the next
-        // match.
-        if rest.as_bytes().get(end) == Some(&b':')
-            && end >= 1
+        let mut end = rest.find(ends_a_name).unwrap_or(rest.len());
+        // `C:\Users\D:\Users\...`: the letter before `:\Users\` is the next drive, left to the
+        // next match. Any other colon (`C:\Users\Jean:x`) ends the name whole.
+        if end >= 1
             && rest
                 .as_bytes()
                 .get(end - 1)
                 .is_some_and(u8::is_ascii_alphabetic)
+            && rest
+                .as_bytes()
+                .get(end..end + PREFIX.len())
+                .is_some_and(|w| w.eq_ignore_ascii_case(PREFIX))
         {
             end -= 1;
         }
@@ -434,6 +445,43 @@ mod tests {
         assert_eq!(replace_ignore_ascii_case("Zoé zoé", "ZOé", "~"), "~ ~");
         assert_eq!(replace_ignore_ascii_case("abc", "", "~"), "abc");
         assert_eq!(replace_ignore_ascii_case("é", "éé", "~"), "é");
+        // A longer name that only starts with the profile's is not cut.
+        let jean = r"C:\Users\Jean";
+        assert_eq!(
+            replace_ignore_ascii_case(r"C:\Users\Jeanne\x C:\Users\jean\y", jean, "~"),
+            r"C:\Users\Jeanne\x ~\y"
+        );
+        assert_eq!(
+            replace_ignore_ascii_case(r"C:\Users\Jean: C:\Users\Jean", jean, "~"),
+            "~: ~"
+        );
+    }
+
+    /// The whole name goes before a colon; only `X:\Users\` after it is a next drive.
+    #[test]
+    fn windows_profile_names_go_whole_before_a_colon() {
+        assert_eq!(redact_windows_profiles(r"C:\Users\Jean:x"), "~:x");
+        assert_eq!(redact_windows_profiles(r"C:\Users\Jean: boom"), "~: boom");
+        assert_eq!(
+            redact_windows_profiles(r"C:\Users\JeanD:\Users\Zoé\y"),
+            r"~~\y"
+        );
+        assert_eq!(redact_windows_profiles(r"C:\Users\D:\x"), r"~:\x");
+        assert_eq!(redact_windows_profiles(r"C:\Users\D:\Users\x"), "~~");
+    }
+
+    /// The current profile `C:\Users\Jean` does not stop inside `C:\Users\Jeanne`.
+    #[cfg(windows)]
+    #[test]
+    fn windows_current_profile_is_a_whole_name() {
+        assert_eq!(
+            redact_with_home(
+                r"open C:\Users\Jeanne\x and C:\Users\Jean\y",
+                Some(r"C:\Users\Jean"),
+                2000
+            ),
+            r"open ~\x and ~\y"
+        );
     }
 
     /// Windows: panic records and log tails hide the current profile exactly (`USERPROFILE`),

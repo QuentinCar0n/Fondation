@@ -20,9 +20,11 @@ mod import_settings;
 mod log_filter;
 mod log_rotation;
 mod login_path;
+mod service_cmd;
 mod update_cmd;
 
-/// Resolves on the first SIGTERM or SIGINT, with its name.
+/// Resolves on the first SIGTERM or SIGINT, with its name. Windows: Ctrl+C, Ctrl+Break, the
+/// console closing, logoff, shutdown, or a restart asked in process (`host_app::stop_requested`).
 async fn stop_signal() -> &'static str {
     #[cfg(unix)]
     {
@@ -38,7 +40,44 @@ async fn stop_signal() -> &'static str {
             }
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use tokio::signal::windows::{ctrl_break, ctrl_close, ctrl_logoff, ctrl_shutdown};
+        // A handler that cannot be installed never fires.
+        let brk = async {
+            match ctrl_break() {
+                Ok(mut s) => s.recv().await,
+                Err(_) => std::future::pending().await,
+            }
+        };
+        let close = async {
+            match ctrl_close() {
+                Ok(mut s) => s.recv().await,
+                Err(_) => std::future::pending().await,
+            }
+        };
+        let logoff = async {
+            match ctrl_logoff() {
+                Ok(mut s) => s.recv().await,
+                Err(_) => std::future::pending().await,
+            }
+        };
+        let shutdown = async {
+            match ctrl_shutdown() {
+                Ok(mut s) => s.recv().await,
+                Err(_) => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => "CTRL_C",
+            _ = brk => "CTRL_BREAK",
+            _ = close => "CTRL_CLOSE",
+            _ = logoff => "CTRL_LOGOFF",
+            _ = shutdown => "CTRL_SHUTDOWN",
+            _ = fondation_remote::host_app::stop_requested() => "restart",
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = tokio::signal::ctrl_c().await;
         "SIGINT"
@@ -312,6 +351,15 @@ fn replay_only() -> bool {
 /// Server mode only: one daemon per data directory. A second `fondationd up` on the same directory
 /// ends here with one line and `EXIT_DATA_DIR_LOCKED`, before it touches the store or the index.
 fn lock_data_dir_or_exit(data_dir: &Path) -> Arc<data_dir_lock::DataDirLock> {
+    // Windows: a data directory created here is private to the user; an existing one is left as is.
+    #[cfg(windows)]
+    if let Err(e) = data_dir_lock::create_private_if_missing(data_dir) {
+        eprintln!(
+            "fondationd: cannot create data directory {}: {e}",
+            data_dir.display()
+        );
+        std::process::exit(1);
+    }
     match data_dir_lock::DataDirLock::acquire(data_dir) {
         Ok(lock) => Arc::new(lock),
         Err(data_dir_lock::LockError::Held) => {
@@ -711,6 +759,7 @@ async fn async_main() {
                 .map(|f| {
                     tracing_subscriber::fmt::layer()
                         .with_ansi(false)
+                        .fmt_fields(log_rotation::FileFields::default())
                         .with_writer(f)
                 }),
         );
@@ -908,7 +957,20 @@ async fn async_main() {
                     // "Restart Fondation service" from a phone, with no launchd job to start
                     // the daemon again (host_app.rs): start afresh in place.
                     if fondation_remote::host_app::reexec_requested() {
+                        // Windows: the launcher starts the daemon again; without it, the lock
+                        // goes first so the new process can take it.
+                        #[cfg(windows)]
+                        {
+                            if fondation_platform::daemon::supervised() {
+                                println!("Fondation daemon restarting through its launcher");
+                                std::process::exit(
+                                    fondation_platform::daemon::EXIT_RESTART_REQUESTED,
+                                );
+                            }
+                            lock.release();
+                        }
                         println!("Fondation daemon restarting in place");
+
                         let err = fondation_remote::host_app::reexec_self();
                         eprintln!("fondationd: restart in place failed: {err}");
                     }
@@ -980,8 +1042,24 @@ async fn async_main() {
                 );
             }
         }
+        // Windows: the scheduled task, with its checks (service_cmd.rs).
+        #[cfg(windows)]
+        Commands::Service { action } => {
+            let action = match action {
+                ServiceAction::Install { port, share } => {
+                    service_cmd::Action::Install { port, share }
+                }
+                ServiceAction::Uninstall => service_cmd::Action::Uninstall,
+                ServiceAction::Status => service_cmd::Action::Status,
+            };
+            std::process::exit(
+                service_cmd::run(action, &data_dir, explicit_data_dir.as_deref()).await,
+            );
+        }
+        #[cfg(not(windows))]
         Commands::Service { action } => {
             use fondation_platform::service::{self, ServiceSpec, ServiceStatus};
+
             #[cfg(target_os = "macos")]
             let job = service::launchd_plist_path().display().to_string();
             #[cfg(not(target_os = "macos"))]
@@ -993,10 +1071,8 @@ async fn async_main() {
             match action {
                 ServiceAction::Install { port, share } => {
                     let exe = std::env::current_exe().expect("current_exe");
-                    let mut args = vec!["up".to_string(), "--port".into(), port.to_string()];
-                    if share {
-                        args.push("--share".into());
-                    }
+                    // The plist never named the data directory: it keeps its text.
+                    let args = service_cmd::service_args(port, share, None);
                     let spec = ServiceSpec {
                         exe,
                         args,

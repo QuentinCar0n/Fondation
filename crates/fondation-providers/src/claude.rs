@@ -76,7 +76,14 @@ pub(crate) struct ClaudeRunOutcome {
     /// Error text of an `is_error` result line.
     result_error: Option<String>,
     stderr_tail: String,
+    /// The CLI ended at once, before any output, refusing `--include-partial-messages`.
+    partial_flag_refused: bool,
 }
+
+/// What identifies the Claude program a turn starts: the resolved binary and the files it runs
+/// (an npm shim's program, a launcher's script), each with its modification time. Another
+/// program, or the same one updated, gives another value.
+type BinaryIdentity = Vec<(PathBuf, Option<std::time::SystemTime>)>;
 
 pub struct ClaudeCliAdapter {
     id: String,
@@ -93,6 +100,9 @@ pub struct ClaudeCliAdapter {
     permissions: claude_permissions::PermissionRegistry,
     /// Stdin of each running turn, for steered messages.
     live: Mutex<HashMap<String, ClaudeLive>>,
+    /// The binary that refused `--include-partial-messages` (an older CLI whose version was not
+    /// known yet): its turns run without the flag until it changes.
+    partial_refused: Mutex<Option<BinaryIdentity>>,
 }
 
 impl ClaudeCliAdapter {
@@ -108,7 +118,40 @@ impl ClaudeCliAdapter {
             cli_version: Mutex::new(None),
             permissions: Default::default(),
             live: Mutex::new(HashMap::new()),
+            partial_refused: Mutex::new(None),
         }
+    }
+
+    fn binary_identity(&self) -> BinaryIdentity {
+        let cmd = crate::agent_process::agent_command(&self.binary);
+        let std_cmd = cmd.as_std();
+        let mut files = vec![
+            crate::exe(&self.binary),
+            PathBuf::from(std_cmd.get_program()),
+        ];
+        files.extend(
+            std_cmd
+                .get_args()
+                .map(PathBuf::from)
+                .filter(|p| p.is_file()),
+        );
+        files
+            .into_iter()
+            .map(|p| {
+                let modified = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
+                (p, modified)
+            })
+            .collect()
+    }
+
+    /// Whether this turn gives `--include-partial-messages`: not to a CLI known to be older than
+    /// 1.0.108, nor to the very binary that refused it.
+    fn partial_messages_flag(&self) -> bool {
+        if !claude_partial::supports_partial_messages(self.cli_version.lock().as_deref()) {
+            return false;
+        }
+        let refused = self.partial_refused.lock().clone();
+        refused.is_none_or(|id| id != self.binary_identity())
     }
 
     /// Reads `CLAUDE_CONFIG_DIR=<path>` from the instance args (`~` expands to $HOME).
@@ -163,7 +206,10 @@ impl ClaudeCliAdapter {
         // The reply's text while it is written, and signs of life before it: without them a
         // reply that takes more than the first-output limit to write sends nothing. Only for a
         // CLI that has the option (1.0.108 and later), else the turn would fail.
-        if claude_partial::supports_partial_messages(self.cli_version.lock().as_deref()) {
+        // A CLI whose version is not known yet gets it too; if it refuses it, `run_turn` runs
+        // the turn again without it (`partial_flag_refused`).
+        let partial_flag = self.partial_messages_flag();
+        if partial_flag {
             cmd.arg("--include-partial-messages");
         }
         if let Some(sid) = resume {
@@ -250,6 +296,8 @@ impl ClaudeCliAdapter {
         let mut activity_sent: Option<std::time::Instant> = None;
         // The session id last bound: every line carries it, it is sent once.
         let mut bound_sid: Option<String> = None;
+        // A line came on stdout: the CLI took its arguments.
+        let mut any_output = false;
         let mut any_text = false;
         let mut rate_limited = false;
         let mut result_error: Option<String> = None;
@@ -284,7 +332,10 @@ impl ClaudeCliAdapter {
                 next.await
             };
             let line = match read {
-                Ok(Some(line)) => line,
+                Ok(Some(line)) => {
+                    any_output = true;
+                    line
+                }
                 Ok(None) => break,
                 Err(e) => {
                     read_error = Some(e);
@@ -309,13 +360,33 @@ impl ClaudeCliAdapter {
                         claude_partial::stream_event(&val),
                         Some(claude_partial::StreamEvent::TextDelta(_))
                     );
-                let whole_message = main_line
-                    && val.get("type").and_then(Value::as_str) == Some("assistant")
-                    && val.get("is_api_error_message").and_then(Value::as_bool) != Some(true);
-                if live.pending() && !main_delta && !whole_message {
+                let assistant_line =
+                    main_line && val.get("type").and_then(Value::as_str) == Some("assistant");
+                let api_error =
+                    val.get("is_api_error_message").and_then(Value::as_bool) == Some(true);
+                let whole_message = assistant_line && !api_error;
+                // The attempt being written is dropped (a new API message, or the CLI's error
+                // text): its text is not sent, and a row that showed it goes back to the text that
+                // stands, or empty when nothing stands.
+                let dropped = (assistant_line && api_error)
+                    || (main_line
+                        && matches!(
+                            claude_partial::stream_event(&val),
+                            Some(claude_partial::StreamEvent::MessageStart)
+                        ));
+                if dropped {
+                    if live.shown() {
+                        let _ = tx
+                            .send(claude_partial::standing_row(req, &msg_id, &accumulated))
+                            .await;
+                    }
+                    live.clear();
+                } else if live.pending() && !main_delta && !whole_message {
                     live.mark_sent(std::time::Instant::now());
                     let text = claude_partial::shown(&accumulated, live.text());
-                    let _ = tx.send(streaming_row(req, &msg_id, text)).await;
+                    let _ = tx
+                        .send(claude_partial::streaming_row(req, &msg_id, text))
+                        .await;
                 }
                 usage.observe(&val);
                 if let Some(at) = claude_session::rate_limit_event_reset_ms(&val, now_ms()) {
@@ -399,7 +470,9 @@ impl ClaudeCliAdapter {
                                 if live.due(len, now) {
                                     live.mark_sent(now);
                                     let text = claude_partial::shown(&accumulated, live.text());
-                                    let _ = tx.send(streaming_row(req, &msg_id, text)).await;
+                                    let _ = tx
+                                        .send(claude_partial::streaming_row(req, &msg_id, text))
+                                        .await;
                                 }
                             }
                             // Thinking, tool input, a block that starts, a sub-agent's text:
@@ -798,6 +871,11 @@ impl ClaudeCliAdapter {
             exit_code: status.and_then(|s| s.code()),
             rate_limited,
             resume_missing: resume.is_some() && resume_missing && !success,
+            partial_flag_refused: partial_flag
+                && !success
+                && !any_output
+                && claude_session::refused_option(&stderr_tail).as_deref()
+                    == Some("--include-partial-messages"),
             result_error,
             stderr_tail,
         })
@@ -993,22 +1071,6 @@ pub(crate) async fn close_question_items(
     }
 }
 
-/// The reply row of `id` with `text`, still being written.
-fn streaming_row(req: &TurnRequest, id: &str, text: String) -> ProviderEvent {
-    ProviderEvent::ItemUpserted(TurnItem {
-        id: id.to_string(),
-        thread_id: req.thread_id.clone(),
-        run_id: req.run_id.clone(),
-        ordinal: 0,
-        created_at_ms: now_ms(),
-        updated_at_ms: now_ms(),
-        kind: TurnItemKind::AssistantMessage {
-            text,
-            streaming: true,
-        },
-    })
-}
-
 /// Warning row for an agent message dropped for its size ([`line_reader::MAX_LINE_BYTES`]).
 pub(crate) fn oversized_line_notice(req: &TurnRequest, agent: &str) -> ProviderEvent {
     let now = now_ms();
@@ -1151,6 +1213,18 @@ impl ProviderAdapter for ClaudeCliAdapter {
         let mut out = self
             .run_claude_once(&req, resume.as_deref(), &tx, &mut turn_started)
             .await?;
+        if out.partial_flag_refused {
+            // An older CLI: the same turn again without the flag, which this binary keeps
+            // until it changes. The user sees one turn.
+            tracing::info!(
+                thread_id = %req.thread_id,
+                "claude refused --include-partial-messages, running the turn without it"
+            );
+            *self.partial_refused.lock() = Some(self.binary_identity());
+            out = self
+                .run_claude_once(&req, resume.as_deref(), &tx, &mut turn_started)
+                .await?;
+        }
         if out.resume_missing {
             // Retried once without `--resume`, with the conversation replayed: the new session id
             // is bound by the retry.

@@ -53,12 +53,23 @@ if scenario == "basic":
     time.sleep(0.5)
     text("trois\n")
     whole("un\ndeux\ntrois\n")
-elif scenario in ("restart", "restart_stop"):
+elif scenario == "restart":
     start(); text("Voici"); time.sleep(0.2); text(" la"); ping()
     start(); text("Voici"); time.sleep(0.2); text(" la"); time.sleep(0.2); text(" liste"); ping()
-    if scenario == "restart_stop":
-        time.sleep(30)
     whole("Voici la liste")
+elif scenario == "restart_stop":
+    # The last two deltas within 20 ms of the one before: only the flush at the ping shows them.
+    start(); text("Voici"); time.sleep(0.2); text(" la"); ping()
+    start(); text("Voici"); time.sleep(0.01); text(" la"); time.sleep(0.01); text(" liste"); ping()
+    time.sleep(30)
+    whole("Voici la liste")
+elif scenario == "api_error":
+    # " la" comes within 20 ms of "Voici": still waiting when the attempt fails.
+    start(); text("Voici"); time.sleep(0.01); text(" la")
+    emit({"type": "assistant", "session_id": "sid", "is_api_error_message": True,
+          "message": {"content": [{"type": "text", "text": "API Error: 529 overloaded"}]}})
+    emit({"type": "result", "subtype": "error_during_execution", "is_error": True,
+          "session_id": "sid", "result": "API Error: 529 overloaded"})
 elif scenario == "burst":
     start()
     for _ in range(50):
@@ -214,11 +225,37 @@ async fn a_message_that_starts_again_is_not_shown_twice() {
         texts.iter().all(|(_, _, t)| !t.contains("laVoici")),
         "{texts:?}"
     );
-    assert!(
-        texts.iter().any(|(_, s, t)| *s && t == "Voici la liste"),
-        "the deltas before the ping went out: {texts:?}"
-    );
+    // The row that showed the first attempt went back to empty (nothing else stands) before the
+    // second attempt.
+    let gone = texts.iter().position(|(_, s, t)| !*s && t.is_empty());
+    let first = texts.iter().position(|(_, _, t)| t == "Voici la");
+    assert!(gone.is_some() && first < gone, "{texts:?}");
     assert_eq!(texts.last().unwrap().2, "Voici la liste");
+}
+
+/// The CLI's error text ends the attempt: its waiting deltas are not sent, and the row that
+/// showed "Voici" goes back to empty, since no text stands.
+#[tokio::test]
+async fn an_attempt_ended_by_an_api_error_is_taken_back() {
+    let (seen, _) = run("api_error").await;
+    let texts = replies(&seen);
+    assert!(
+        texts.iter().any(|(_, _, t)| t == "Voici"),
+        "the first delta was shown: {texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .all(|(_, _, t)| !t.contains("Voici la") && !t.contains("API Error")),
+        "{texts:?}"
+    );
+    let (_, streaming, last) = texts.last().unwrap();
+    assert!(last.is_empty() && !streaming, "{texts:?}");
+    assert!(
+        seen.iter()
+            .any(|e| matches!(e, ProviderEvent::TurnFailed { .. })),
+        "the turn still fails"
+    );
 }
 
 /// The same, cut by a stop before the whole message: the row holds the second attempt only, and

@@ -38,7 +38,6 @@ struct MobileWave19QuestionAnswerField: View {
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showPhotos = false
     @State private var showFiles = false
-    @State private var uploading = 0
     @State private var failure: (title: String, message: String)?
 
     private var attachments: [AssetRef] { drafts.attachments(requestId) }
@@ -55,10 +54,12 @@ struct MobileWave19QuestionAnswerField: View {
                         .foregroundStyle(MStyle.fg)
                         .frame(width: 36, height: 36)
                         .background(MStyle.groupedCard, in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .disabled(disabled)
                 .accessibilityLabel("Add attachment")
-                if uploading > 0 {
+                if drafts.isUploading(requestId) {
                     ProgressView().controlSize(.small)
                     Text("Preparing attachment").font(.scaled(12)).foregroundStyle(MStyle.muted)
                 }
@@ -71,14 +72,20 @@ struct MobileWave19QuestionAnswerField: View {
                     }
                 }
             }
-            MobilePasteTextField(text: $text, placeholder: "Or type a custom answer", focusOnAppear: false) { result in
-                pasted(result)
-            }
-            .frame(minHeight: 44, maxHeight: 120)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
-            .disabled(disabled)
+            // Reserve enough space for a wrapping placeholder even after typing.
+            Text("Or type a custom answer")
+                .font(.body).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .hidden().accessibilityHidden(true)
+                .overlay {
+                    MobilePasteTextField(text: $text, placeholder: "Or type a custom answer", focusOnAppear: false) { result in
+                        pasted(result)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
+                .disabled(disabled)
         }
         .onAppear {
             #if DEBUG
@@ -89,10 +96,10 @@ struct MobileWave19QuestionAnswerField: View {
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
             photoItems = []
-            Task { await pickPhotos(items) }
+            prepare { await pickPhotos(items) }
         }
         .sheet(isPresented: $showFiles) {
-            MobileDocumentPicker { urls in Task { await pickFiles(urls) } }
+            MobileDocumentPicker { urls in prepare { await pickFiles(urls) } }
                 .ignoresSafeArea()
                 .presentationDetents([.medium, .large])
         }
@@ -118,6 +125,14 @@ struct MobileWave19QuestionAnswerField: View {
         .background(MStyle.groupedCard, in: Capsule())
     }
 
+    private func prepare(_ operation: @escaping @MainActor () async -> Void) {
+        drafts.beginUpload(requestId)
+        Task {
+            defer { drafts.endUpload(requestId) }
+            await operation()
+        }
+    }
+
     private var room: Int { max(0, MobileWave19QuestionAttachmentsHook.limit - attachments.count) }
 
     /// Envoie au démon puis ajoute au brouillon ; renvoie (refusés par la limite, erreur d'envoi).
@@ -125,8 +140,6 @@ struct MobileWave19QuestionAnswerField: View {
         let fitting = Array(files.prefix(room))
         var rejected = files.count - fitting.count
         var error: String?
-        uploading += fitting.count
-        defer { uploading -= fitting.count }
         for f in fitting {
             if let ref = await store.uploadAttachment(filename: f.name, mime: f.mime, data: f.data) {
                 rejected += drafts.append(requestId, [ref], limit: MobileWave19QuestionAttachmentsHook.limit)
@@ -167,7 +180,7 @@ struct MobileWave19QuestionAnswerField: View {
 
     private func pasted(_ result: MobilePastedImages.Result) {
         guard !disabled else { return }
-        Task {
+        prepare {
             let files = result.images.enumerated().map { (name: "pasted-image-\($0.offset + 1).png", mime: "image/png", data: $0.element) }
             let r = files.isEmpty ? (rejected: 0, error: nil) : await add(files)
             // Erreurs de lecture puis « Too many attachments. », séparées par une ligne vide.

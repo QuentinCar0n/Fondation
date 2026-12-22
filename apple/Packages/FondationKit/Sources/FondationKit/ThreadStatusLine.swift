@@ -117,6 +117,14 @@ public struct ThreadStatusLine: Equatable, Sendable {
         return line
     }
 
+    /// Only a live, answerable card can take the place of the phone's message composer.
+    /// Old requests can remain in history after a cancellation or a run change.
+    public static func answerCard(thread: ThreadSummary, items: [TurnItem]) -> TurnItem? {
+        guard thread.runState.isAwaitingInput, let run = thread.runState.runId,
+              thread.pendingRequestKind == nil || isQuestion(thread) else { return nil }
+        return items.last { $0.threadId == thread.id && $0.runId == run && isOpenQuestion($0) }
+    }
+
     /// The thread waits on a question (the daemon also counts it in pending_approvals).
     static func isQuestion(_ t: ThreadSummary) -> Bool {
         t.pendingRequestKind == "user_input"
@@ -139,10 +147,12 @@ public struct ThreadStatusLine: Equatable, Sendable {
     }
 
     static func openQuestion(_ items: [TurnItem]) -> TurnItem? {
-        items.last {
-            $0.kind.type == "user_input_request" && $0.kind.requestId != nil
-                && $0.kind.answer == nil && $0.kind.answers == nil && $0.kind.answered != true
-        }
+        items.last(where: isOpenQuestion)
+    }
+
+    private static func isOpenQuestion(_ item: TurnItem) -> Bool {
+        item.kind.type == "user_input_request" && item.kind.requestId != nil
+            && item.kind.answer == nil && item.kind.answers == nil && item.kind.answered != true
     }
 
     /// What the approval is for: the command when there is one, else the request's title.

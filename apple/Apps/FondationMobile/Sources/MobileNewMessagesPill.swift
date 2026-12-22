@@ -7,6 +7,7 @@ import SwiftUI
 // pages loaded above never count.
 
 struct MobileScrollToEndControl: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var store: FondationStoreViewModel
     let threadId: String
     let action: () -> Void
@@ -21,7 +22,7 @@ struct MobileScrollToEndControl: View {
                     Label(count == 1 ? "1 new message" : "\(count) new messages", systemImage: "arrow.down")
                         .font(.scaled(13, weight: .semibold))
                         .foregroundStyle(MStyle.fg)
-                        .contentTransition(.numericText(value: Double(count)))
+                        .contentTransition(reduceMotion ? .identity : .numericText(value: Double(count)))
                         .padding(.horizontal, 12)
                         .frame(height: 28)
                         .background(.regularMaterial, in: Capsule())
@@ -32,12 +33,12 @@ struct MobileScrollToEndControl: View {
                 .buttonStyle(MobileOpacityPress())
                 .accessibilityLabel(count == 1 ? "1 new message. Scroll to end" : "\(count) new messages. Scroll to end")
                 .accessibilityIdentifier("fd.thread.newMessages")
-                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)))
             } else {
                 MobileScrollToEndButton(action: action)
             }
         }
-        .animation(MobileMotion.spring, value: count > 0)
+        .animation(reduceMotion ? MobileMotion.fade : MobileMotion.spring, value: count > 0)
         .onAppear { if baseline == nil { baseline = lastOrdinal } }
         .onChange(of: store.currentPage?.thread.id) { _, _ in baseline = lastOrdinal }
     }

@@ -17,8 +17,17 @@ public final class QuestionAnswerAttachments {
 
     /// Brouillons par demande.
     public private(set) var drafts: [String: [AssetRef]] = [:]
+    private var uploads: [String: Int] = [:]
 
     public init() {}
+
+    /// A picker or paste may still be reading data before the first file is uploaded.
+    public func beginUpload(_ requestId: String) { uploads[requestId, default: 0] += 1 }
+    public func endUpload(_ requestId: String) {
+        guard let count = uploads[requestId] else { return }
+        uploads[requestId] = count > 1 ? count - 1 : nil
+    }
+    public func isUploading(_ requestId: String) -> Bool { uploads[requestId] != nil }
 
     public func attachments(_ requestId: String) -> [AssetRef] { drafts[requestId] ?? [] }
 

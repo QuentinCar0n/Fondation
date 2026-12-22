@@ -107,6 +107,32 @@ struct ThreadStatusLineTests {
         #expect(ThreadStatusLine.strip(thread: q, items: [])?.kind == .needsAnswer)
     }
 
+    @Test func onlyAnActionableQuestionReplacesTheComposer() {
+        let thread = Self.thread(run: ["kind": "awaiting_input", "run_id": "r1"], pending: 1, requestKind: "user_input")
+        let request = ["type": "user_input_request", "request_id": "q1"]
+        let live = Self.item("current", ordinal: 2, request)
+        let stale = Self.item("old", run: "r0", ordinal: 1, request)
+        let answered = Self.item("answered", ordinal: 3, ["type": "user_input_request", "request_id": "q2", "answer": "yes"])
+        let approval = Self.item("approval", ordinal: 4, ["type": "approval_request", "request_id": "a1"])
+        #expect(ThreadStatusLine.answerCard(thread: thread, items: [stale, live])?.id == "current")
+        #expect(ThreadStatusLine.answerCard(thread: thread, items: [stale, answered, approval]) == nil)
+        #expect(ThreadStatusLine.answerCard(thread: thread, items: []) == nil)
+        #expect(ThreadStatusLine.answerCard(thread: Self.thread(run: ["kind": "running", "run_id": "r1"]), items: [live]) == nil)
+        let approving = Self.thread(run: ["kind": "awaiting_input", "run_id": "r1"], pending: 2, requestKind: "approval")
+        #expect(ThreadStatusLine.answerCard(thread: approving, items: [approval, live]) == nil)
+    }
+
+    @MainActor @Test func answerWaitsForAllItsAttachmentsButNotOtherQuestions() {
+        let drafts = QuestionAnswerAttachments()
+        drafts.beginUpload("first")
+        drafts.beginUpload("first")
+        drafts.endUpload("first")
+        #expect(drafts.isUploading("first"))
+        #expect(!drafts.isUploading("second"))
+        drafts.endUpload("first")
+        #expect(!drafts.isUploading("first"))
+    }
+
     @Test func failureRowOwnsRecoveryAndAnOffscreenFailureCanBeLocated() {
         let failed = Self.thread(run: ["kind": "failed", "message": "boom", "run_id": "r1"])
         for code in ["provider_error", "daemon_restarted"] {

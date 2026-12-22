@@ -11,8 +11,13 @@ public struct ThreadStatusStrip: View {
     let readOnly: Bool
     /// Space under the line when it shows (none when it does not).
     let bottomInset: CGFloat
-    /// The thread is scrolled away from its end: a failure there shows here too (issue #6).
     let awayFromEnd: Bool
+    #if os(iOS)
+    @ScaledMetric(relativeTo: .footnote) private var statusSize: CGFloat = 13
+    @Environment(\.dynamicTypeSize) private var typeSize
+    #else
+    private let statusSize: CGFloat = 12
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
@@ -43,7 +48,7 @@ public struct ThreadStatusStrip: View {
             if let line {
                 content(line)
                     .padding(.bottom, bottomInset)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
             }
         }
         .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: line)
@@ -73,14 +78,19 @@ public struct ThreadStatusStrip: View {
             if line.kind == .failed, let retry = retryAction() {
                 Button("Retry", action: retry)
                     .buttonStyle(.plain)
-                    .font(.system(size: Self.fontSize, weight: .semibold))
+                    .font(.system(size: statusSize, weight: .semibold))
                     .foregroundStyle(.tint)
                     .accessibilityIdentifier("fd.thread.statusLine.retry")
             }
             #endif
         }
         .padding(.horizontal, 12)
+        #if os(iOS)
+        .frame(minHeight: 32)
+        .padding(.vertical, typeSize.isAccessibilitySize ? 4 : 0)
+        #else
         .frame(height: 32)
+        #endif
         // Opaque, not Liquid Glass: the line floats over the scrolling transcript, and on glass its
         // text fell under the contrast minimum whatever its colour (XCUITest audit, scenario G2).
         .background(Capsule().fill(Color(white: scheme == .dark ? 0.15 : 0.96)))
@@ -100,9 +110,9 @@ public struct ThreadStatusStrip: View {
         case .needsApproval, .needsAnswer:
             Circle().fill(FStatus.needsYouColor).frame(width: 7, height: 7)
         case .failed:
-            Image(systemName: line.symbol).font(.system(size: Self.fontSize - 1, weight: .semibold)).foregroundStyle(.red)
+            Image(systemName: line.symbol).font(.system(size: statusSize - 1, weight: .semibold)).foregroundStyle(.red)
         case .readOnly:
-            Image(systemName: line.symbol).font(.system(size: Self.fontSize - 1)).foregroundStyle(.secondary)
+            Image(systemName: line.symbol).font(.system(size: statusSize - 1)).foregroundStyle(.secondary)
         }
     }
 
@@ -124,12 +134,12 @@ public struct ThreadStatusStrip: View {
 
     private func row(title: String, titleColor: Color, parts: [String]) -> some View {
         HStack(spacing: 0) {
-            Text(title).fontWeight(.semibold).foregroundStyle(titleColor)
+            Text(title).fontWeight(.semibold).foregroundStyle(titleColor).layoutPriority(1)
             ForEach(Array(parts.enumerated()), id: \.offset) { _, p in
                 Text(" · " + p).foregroundStyle(Color.primary.opacity(0.75)).monospacedDigit() // .secondary failed contrast (G2)
             }
         }
-        .font(.system(size: Self.fontSize))
+        .font(.system(size: statusSize))
         .lineLimit(1)
         .truncationMode(.tail)
     }
@@ -138,7 +148,8 @@ public struct ThreadStatusStrip: View {
         NotificationCenter.default.post(name: .fondationJumpToThreadEnd, object: threadId)
     }
 
-    /// Retry of the failed turn, with the timeline row's rules: nothing newer since the failure.
+    #if os(macOS)
+    /// On iOS only the timeline row offers Retry, including resume after restart.
     private func retryAction() -> (() -> Void)? {
         let items = self.items
         guard let failure = items.last(where: { $0.kind.type == "error" }),
@@ -151,10 +162,6 @@ public struct ThreadStatusStrip: View {
         }
     }
 
-    #if os(macOS)
-    static let fontSize: CGFloat = 12
-    #else
-    static let fontSize: CGFloat = 13
     #endif
 }
 

@@ -71,14 +71,15 @@ struct MobileComposerPromptField: View {
     /// returns false (nothing to send) so Return inserts its line break.
     var onReturnSend: (() -> Bool)? = nil
     @AppStorage(MobilePref.enterSends.key) private var enterSends = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         TextField(placeholder, text: $text, axis: .vertical)
             .textFieldStyle(.plain)
-            .font(.system(size: isPad ? 14 : 17))
+            .font(isPad ? .subheadline : .body)
             .foregroundStyle(FStyle.fg(scheme))
-            .lineLimit(1...(isPad ? 8 : 6))
+            .lineLimit(1...(typeSize.isAccessibilitySize ? 3 : (isPad ? 8 : 6)))
             .focused(focused)
             .frame(minHeight: isPad ? 46 : 26, alignment: .topLeading)
             .padding(.horizontal, isPad ? 16 : 14)

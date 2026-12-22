@@ -103,6 +103,7 @@ public struct TimelineFailureStreaks: Equatable, Sendable {
 /// A failed turn of the feed, wired to the store: account name, repeat count, Retry.
 public struct TimelineFailureItemRow: View {
     @Environment(\.timelineStore) private var store
+    @Environment(\.timelineCanOperateThread) private var canOperate
     let item: TurnItem
     let onSwitchAccount: (() -> Void)?
 
@@ -127,7 +128,7 @@ public struct TimelineFailureItemRow: View {
         // A restart's row resumes the agent's session instead of sending the message again.
         let restart = item.kind.code == RestartResume.code
         let canRetry = (restart || (prompt?.kind.text?.isEmpty == false && sameAccount)) && !answeredSince
-            && page?.thread.runState.isWorking != true && store != nil
+            && page?.thread.runState.isWorking != true && store != nil && canOperate
         TimelineFailureRow(
             item: item,
             providerName: provider?.label ?? providerId.map(Self.fallbackName),
@@ -190,11 +191,14 @@ public struct TimelineFailureRow: View {
     }
 
     #if os(iOS)
-    private let textSize: CGFloat = 14
-    private let titleSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .subheadline) private var textSize: CGFloat = 14
+    @ScaledMetric(relativeTo: .headline) private var titleSize: CGFloat = 15
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var stacked: Bool { typeSize.isAccessibilitySize }
     #else
     private let textSize: CGFloat = 13
     private let titleSize: CGFloat = 14
+    private let stacked = false
     #endif
 
     private var code: String { item.kind.code ?? "" }
@@ -257,18 +261,24 @@ public struct TimelineFailureRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             glyph
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                let header = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                     : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                header {
                     Text(title)
                         .font(.system(size: titleSize, weight: .semibold))
                         .foregroundStyle(.primary)
-                        .lineLimit(2)
+                        .lineLimit(stacked ? nil : 2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     meta
                 }
                 Text(reason)
                     .font(.system(size: textSize))
                     .foregroundStyle(.secondary)
+                    #if os(iOS)
+                    .fixedSize(horizontal: false, vertical: true)
+                    #else
                     .lineLimit(showDetails ? nil : 1)
+                    #endif
                     .truncationMode(.tail)
                     .textSelection(.enabled)
                     #if os(macOS)
@@ -293,7 +303,7 @@ public struct TimelineFailureRow: View {
     /// WorkLogLine icon slot: 24 pt, glyph one point under the title size.
     private var glyph: some View {
         Image(systemName: isRestart ? "arrow.clockwise" : isUsageLimit ? "clock" : "exclamationmark.triangle")
-            .font(.system(size: titleSize - 1, weight: .regular))
+            .font(.system(size: min(titleSize - 1, 17), weight: .regular))
             .foregroundStyle(glyphTint)
             .frame(width: 24, height: 18)
             .accessibilityHidden(true)
@@ -311,28 +321,32 @@ public struct TimelineFailureRow: View {
             }
             .font(.system(size: textSize - 1.5))
             .foregroundStyle(.tertiary)
-            .lineLimit(1)
-            .fixedSize()
+            .lineLimit(stacked ? nil : 1)
+            .fixedSize(horizontal: !stacked, vertical: true)
             .help(TimestampFormat.current.dayTime(date))
         }
     }
 
     /// Retry first, as a button; the other ways out stay quiet.
     private var actions: some View {
-        HStack(spacing: 12) {
-            if let onRetry {
-                FErrorRetryButton(action: onRetry)
-                    .help(isRestart ? "Resume \(name)'s session where it stopped" : "Send the same message again to \(name)")
-            }
-            if let onSwitchAccount, Self.suggestsSwitch(code: code) {
-                FailureRowAction(title: "Switch account", size: textSize - 1, action: onSwitchAccount)
-            }
-            if let raw = item.kind.verificationUrl, let url = URL(string: raw) {
-                FailureRowAction(title: "Verify account", size: textSize - 1) { openURL(url) }
-            }
-            FErrorDetailsToggle(open: $showDetails)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { actionButtons }
+            VStack(alignment: .leading, spacing: 8) { actionButtons }
         }
-        .fixedSize()
+    }
+
+    @ViewBuilder private var actionButtons: some View {
+        if let onRetry {
+            FErrorRetryButton(action: onRetry)
+                .help(isRestart ? "Resume \(name)'s session where it stopped" : "Send the same message again to \(name)")
+        }
+        if let onSwitchAccount, Self.suggestsSwitch(code: code) {
+            FailureRowAction(title: "Switch account", size: textSize - 1, action: onSwitchAccount)
+        }
+        if let raw = item.kind.verificationUrl, let url = URL(string: raw) {
+            FailureRowAction(title: "Verify account", size: textSize - 1) { openURL(url) }
+        }
+        FErrorDetailsToggle(open: $showDetails)
     }
 
     /// "now", "5 min ago", "2 hr ago", "Dec 14".
@@ -367,7 +381,7 @@ private struct FailureRowAction: View {
             .font(.system(size: size, weight: .medium))
             .foregroundStyle(hover ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
             #if os(iOS)
-            .frame(minHeight: 30)
+            .frame(minHeight: 44)
             #endif
             .contentShape(Rectangle())
         }

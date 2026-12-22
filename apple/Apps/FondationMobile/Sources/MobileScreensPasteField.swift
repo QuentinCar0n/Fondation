@@ -50,7 +50,6 @@ struct MobilePasteTextField: UIViewRepresentable {
     func makeUIView(context: Context) -> PasteTextView {
         let v = PasteTextView()
         v.delegate = context.coordinator
-        v.font = .systemFont(ofSize: 17)
         v.backgroundColor = .clear
         v.textContainerInset = .zero
         v.textContainer.lineFragmentPadding = 0
@@ -89,14 +88,19 @@ struct MobilePasteTextField: UIViewRepresentable {
 
         override init(frame: CGRect, textContainer: NSTextContainer?) {
             super.init(frame: frame, textContainer: textContainer)
+            font = .preferredFont(forTextStyle: .body)
+            adjustsFontForContentSizeCategory = true
             placeholderLabel.textColor = .placeholderText
-            placeholderLabel.font = .systemFont(ofSize: 17)
+            placeholderLabel.font = font
+            placeholderLabel.adjustsFontForContentSizeCategory = true
+            placeholderLabel.numberOfLines = 0
             placeholderLabel.isAccessibilityElement = false
             placeholderLabel.translatesAutoresizingMaskIntoConstraints = false
             addSubview(placeholderLabel)
             NSLayoutConstraint.activate([
-                placeholderLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
-                placeholderLabel.topAnchor.constraint(equalTo: topAnchor),
+                placeholderLabel.leadingAnchor.constraint(equalTo: frameLayoutGuide.leadingAnchor),
+                placeholderLabel.trailingAnchor.constraint(equalTo: frameLayoutGuide.trailingAnchor),
+                placeholderLabel.topAnchor.constraint(equalTo: frameLayoutGuide.topAnchor),
             ])
         }
 

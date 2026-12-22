@@ -129,7 +129,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
         c.apply(model)
         if scrollToEndToken != c.lastScrollToken {
             c.lastScrollToken = scrollToEndToken
-            c.scrollToEnd(animated: true)
+            c.scrollToEnd(animated: !context.environment.accessibilityReduceMotion)
         }
         c.onFocusAway = onFocusAway
         if c.focusId != focusId {
@@ -138,7 +138,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
         }
         if focusRequest != c.lastFocusRequest {
             c.lastFocusRequest = focusRequest
-            if let focusId { c.scrollTo(id: focusId, animated: true) }
+            if let focusId { c.scrollTo(id: focusId, animated: !context.environment.accessibilityReduceMotion) }
         }
     }
 
@@ -183,6 +183,10 @@ struct MobileTimelineCollection: UIViewRepresentable {
                 openThread = thread
                 openAnchorDone = false
                 heldAnchor = nil
+            } else if let openAnchor, openAnchor != id, heldAnchor?.id == openAnchor {
+                // The question was answered. Stop pinning the now shorter answer
+                // history above the next reply.
+                heldAnchor = nil
             }
             openAnchor = id
         }
@@ -190,9 +194,12 @@ struct MobileTimelineCollection: UIViewRepresentable {
         /// Pose l'ancre en haut de l'écran dès que sa ligne existe ; sans ancre, rien ne change (fin du fil).
         private func applyOpenAnchor() {
             if applyRestore() { return }
-            guard !openAnchorDone, let id = openAnchor, index[id] != nil else { return }
+            guard !openAnchorDone, !userDragged, let id = openAnchor, index[id] != nil else { return }
             openAnchorDone = true
-            DispatchQueue.main.async { [weak self] in _ = self?.scrollToTop(id: id) }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !userDragged, openAnchor == id else { return }
+                _ = scrollToTop(id: id)
+            }
         }
 
         /// Position restaurée (crash, éviction) : prime sur l'ancre d'ouverture. Un geste de l'utilisateur
@@ -931,6 +938,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
 
         func scrollToEnd(animated: Bool) {
             guard let sv = scroll, !ids.isEmpty, sv.bounds.width > 0 else { return }
+            scrollTarget = nil
             heldAnchor = nil
             adjusting = true
             measureTail()
@@ -1014,6 +1022,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
         }
 
         func scrollViewWillBeginDragging(_ s: UIScrollView) {
+            scrollTarget = nil
             userDragged = true
             heldAnchor = nil
         }

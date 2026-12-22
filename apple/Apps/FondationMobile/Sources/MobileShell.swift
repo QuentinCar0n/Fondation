@@ -14,6 +14,7 @@ struct MobileShellView: View {
     @UIModeSetting private var uiMode // simple or advanced (composer placeholder)
     @Environment(\.mobileBotChrome) private var botChrome // [bots] MobileBotChrome.swift
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var store: FondationStoreViewModel
     let voice: VoiceController
     /// Coque native (MobileNativeRoot) : écran poussé dans la pile "Chats", sans tiroir ni en-tête web.
@@ -1192,7 +1193,7 @@ struct MobileShellView: View {
         VStack(alignment: .leading, spacing: 0) {
             MobileComposerHeader(
                 voice: voice,
-                showsReadAloud: voice.currentText != nil && !newThread, // ReadAloudBar pendant la lecture à voix haute.
+                showsReadAloud: voice.currentText != nil && !newThread && (isPad || composerExpanded), // ReadAloudBar inside only when expanded or on iPad; otherwise the one above the composer shows (never both).
                 freshSessionThreadId: store.selectedThreadId.flatMap { freshSessionThreads.contains($0) ? $0 : nil },
                 onDismissFreshSession: { freshSessionThreads.remove($0) },
                 quote: replyQuote,
@@ -1929,7 +1930,13 @@ struct MobileShellView: View {
 
     /// [w4] Réglages > Chat > « Open threads at your last message » : ligne du dernier message de l'utilisateur.
     private func openAnchorId(threadId: String) -> String? {
-        guard W4OpenThreads.atLastUserMessage, let page = store.currentPage, page.thread.id == threadId else { return nil }
+        guard let page = store.currentPage, page.thread.id == threadId else { return nil }
+        // A large question can be taller than the viewport. Start at its prompt,
+        // not its dismiss button. Explicit reading-position restoration still wins.
+        if let question = ThreadStatusLine.answerCard(thread: page.thread, items: page.items) {
+            return question.id
+        }
+        guard W4OpenThreads.atLastUserMessage else { return nil }
         let run = page.thread.runState.isWorking ? page.thread.runState.runId : nil
         return W4OpenThreads.anchorId(TimelineBlock.cached(page.items, workingRunId: run))
     }
@@ -1967,7 +1974,7 @@ struct MobileShellView: View {
                         .frame(maxWidth: .infinity, alignment: .trailing) // calm chrome: at the edge, off the text
                         .padding(.trailing, 12).padding(.bottom, 8)
                 }
-                .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
             }
         }
     }
@@ -2038,11 +2045,24 @@ struct MobileShellView: View {
                     if let anchor = MobileEarlierHistory.shared.anchorBlockId {
                         MobileEarlierHistory.shared.anchorBlockId = nil
                         proxy.scrollTo(anchor, anchor: .top)
+                    } else if let page = store.currentPage, page.thread.id == threadId,
+                              let question = ThreadStatusLine.answerCard(thread: page.thread, items: page.items) {
+                        proxy.scrollTo(question.id, anchor: .top)
                     } else {
                         proxy.scrollTo("bottom", anchor: .bottom)
                     }
                 }
-                .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+                .onAppear {
+                    if let anchor = openAnchorId(threadId: threadId) {
+                        proxy.scrollTo(anchor, anchor: .top)
+                    } else {
+                        proxy.scrollTo("bottom", anchor: .bottom)
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .fondationJumpToThreadEnd)) { note in
+                    guard note.object as? String == threadId else { return }
+                    withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
                 // floating-working-control.tsx : "Scroll to end" dès que la fin du fil n'est plus visible.
                 .onScrollGeometryChange(for: Bool.self) { g in
                     g.contentSize.height - (g.contentOffset.y + g.containerSize.height) > 240
@@ -2051,10 +2071,10 @@ struct MobileShellView: View {
                 }
                 .overlay(alignment: .bottom) {
                     if showScrollToEnd {
-                        MobileScrollToEndButton { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
+                        MobileScrollToEndButton { withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("bottom", anchor: .bottom) } }
                             .frame(maxWidth: .infinity, alignment: .trailing)
                             .padding(.trailing, 12).padding(.bottom, 8)
-                            .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
                     }
                 }
             }
@@ -2229,6 +2249,11 @@ struct MobileShellView: View {
                     // Archived (here or on another device): read-only, the daemon refuses a turn.
                     ArchivedThreadComposerBar(fontSize: 15) { await store.unarchiveFromThread(threadId) }
                         .padding(.bottom, 8)
+                } else if let page = store.currentPage, page.thread.id == threadId,
+                          ThreadStatusLine.answerCard(thread: page.thread, items: page.items) != nil {
+                    // Keep the message draft in the shell. Only the request card edits
+                    // and submits an answer (including attachments and multi-part forms).
+                    EmptyView()
                 } else {
                     // Composer iPhone à deux niveaux (style app Claude) : champ arrondi en haut, rangée d'accessoires
                     // dessous ; replié ou non, le champ est directement saisissable.
@@ -2342,7 +2367,7 @@ struct MobileShellView: View {
                     Haptics.play(.approval(mode: mode))
                     Task { await store.respondApproval(requestId: reqId, mode: mode, feedback: fb) }
                 },
-                onAnswerQuestion: { reqId, ans in Task { await store.respondUserInput(requestId: reqId, answer: ans) } },
+                onAnswerQuestion: { reqId, ans in Task { await store.respondUserInput(threadId: threadId, requestId: reqId, answer: ans) } },
                 onSubmitSecret: { reqId, sec, kc in Task { await store.respondSecret(requestId: reqId, secretValue: sec, saveToKeychain: kc) } },
                 onApprovePlan: { itemId, ok, fb in Task { await store.approvePlan(itemId: itemId, approved: ok, feedback: fb) } },
                 onRollbackCheckpoint: { cpId in Task { await store.rollbackCheckpoint(threadId: threadId, checkpointId: cpId) } },

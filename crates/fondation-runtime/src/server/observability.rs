@@ -203,13 +203,27 @@ pub struct Running {
 
 static RUNNING: OnceLock<Running> = OnceLock::new();
 
+/// The daemon's logs folder: `<data_dir>/logs`; on Windows `fondation_platform::paths::logs_dir`,
+/// where `fondationd` also writes its plain log.
+fn logs_dir_of(data_dir: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        fondation_platform::paths::logs_dir(data_dir)
+    }
+    #[cfg(not(windows))]
+    {
+        data_dir.join("logs")
+    }
+}
+
 /// Builds the recording layer for `fondationd` and starts its writer/exporter thread.
 pub fn install(data_dir: &Path) -> TraceLayer {
     let env = |k: &str| std::env::var(k).ok();
     let settings = load_settings(data_dir);
+    let logs_dir = logs_dir_of(data_dir);
     let running = Running {
-        logs_dir: data_dir.join("logs"),
-        trace_path: data_dir.join("logs").join(TRACE_FILE),
+        trace_path: logs_dir.join(TRACE_FILE),
+        logs_dir,
         traces: resolve_endpoint(Signal::Traces, &settings, &env),
         metrics: resolve_endpoint(Signal::Metrics, &settings, &env),
         logs: resolve_endpoint(Signal::Logs, &settings, &env),
@@ -1255,5 +1269,19 @@ mod tests {
             read_diagnostics(&dir.path().join("none.ndjson"), 1000)["error"]["kind"],
             "trace-file-not-found"
         );
+    }
+
+    /// Windows: the trace file sits in the same logs folder as the daemon's plain log.
+    #[cfg(windows)]
+    #[test]
+    fn windows_logs_folder_follows_the_platform_rule() {
+        let default = fondation_platform::paths::default_data_dir().unwrap();
+        assert_eq!(
+            logs_dir_of(&default),
+            fondation_platform::paths::logs_dir(&default)
+        );
+        assert!(logs_dir_of(&default).ends_with(r"Fondation\logs"));
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(logs_dir_of(tmp.path()), tmp.path().join("logs"));
     }
 }

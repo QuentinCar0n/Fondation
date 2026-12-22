@@ -56,5 +56,19 @@ Primer Octicons (https://github.com/primer/octicons), MIT License, Copyright (c)
 Inc. GitHub and the GitHub mark are trademarks of GitHub, Inc., used only to label the GitHub
 sign-in method.
 
+-------------------------------------------------------------------------------
+Third-party code and model: central memory (fondationd)
+-------------------------------------------------------------------------------
+
+fondationd links ONNX Runtime (https://onnxruntime.ai) statically, MIT License, Copyright (c)
+Microsoft Corporation, through the ort crate (MIT OR Apache-2.0) and fastembed
+(https://github.com/Anush008/fastembed-rs, Apache-2.0). Intel Mac builds leave them out.
+fondationd also links sqlite-vec (https://github.com/asg017/sqlite-vec), MIT OR Apache-2.0,
+Copyright (c) Alex Garcia.
+
+The embedding model multilingual-e5-small (https://huggingface.co/intfloat/multilingual-e5-small,
+MIT License, Copyright (c) Microsoft Corporation, Liang Wang et al.) is not shipped with
+Fondation: fondationd downloads it from Hugging Face on first use.
+
 Rust crates and Swift packages used by Fondation keep their own licenses (mostly MIT or
 Apache-2.0); see Cargo.lock and the Swift package manifests for the full list.

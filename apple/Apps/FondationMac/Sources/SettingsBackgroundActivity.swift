@@ -519,6 +519,10 @@ struct OpenSourceLicensesSheet: View {
      {"name":"zstd","license":"MIT"},{"name":"parking_lot","license":"MIT OR Apache-2.0"},
      {"name":"uuid","license":"MIT OR Apache-2.0"},{"name":"thiserror","license":"MIT OR Apache-2.0"},
      {"name":"tracing","license":"MIT"},{"name":"Sparkle","license":"MIT"},
+     {"name":"ONNX Runtime","license":"MIT","notice":"Copyright (c) Microsoft Corporation. Linked into fondationd for local memory search (not on Intel Macs)."},
+     {"name":"ort","license":"MIT OR Apache-2.0"},{"name":"fastembed","license":"Apache-2.0"},
+     {"name":"sqlite-vec","license":"MIT OR Apache-2.0","notice":"Copyright (c) Alex Garcia."},
+     {"name":"multilingual-e5-small (model)","license":"MIT","notice":"Copyright (c) Microsoft Corporation. Downloaded from Hugging Face on first use, not shipped with Fondation."},
      {"name":"Lucide icons","license":"ISC"}
     ]
     """#

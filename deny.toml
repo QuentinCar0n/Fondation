@@ -17,6 +17,10 @@ ignore = [
     # no fixed release; replacing it touches every date computation, so it waits for its own
     # change. Remove this entry when chrono is replaced or the advisory is withdrawn.
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained (no vulnerability, no fixed release); replacement not chosen yet" },
+    # fxhash (via ptr_hash, tk-encode, tokenizers, fastembed: local memory embeddings, #15):
+    # unmaintained, no vulnerability; it only hashes tokenizer tables built from the pinned model.
+    # Remove this entry when tokenizers drops it.
+    { id = "RUSTSEC-2025-0057", reason = "fxhash unmaintained (no vulnerability), pulled by tokenizers for fastembed" },
 ]
 
 [licenses]

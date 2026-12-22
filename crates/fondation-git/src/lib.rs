@@ -998,6 +998,9 @@ impl GitService {
                 .unwrap_or(&full)
                 .to_string_lossy()
                 .to_string();
+            // `/` between folders on every system, the form of a path inside a repository.
+            #[cfg(windows)]
+            let rel = rel.replace('\\', "/");
             entries.push(FileEntry {
                 name,
                 path: rel,
@@ -2111,6 +2114,26 @@ mod tests {
         assert_eq!(out(p, &["branch", "--show-current"]).trim(), "main");
         assert!(svc.restore_checkpoint(p, "--help").is_err());
         assert!(svc.restore_checkpoint(p, "refs/fondation/none").is_err());
+    }
+
+    /// The relative paths of a listing use `/` between folders on every system, as git's.
+    #[cfg(windows)]
+    #[test]
+    fn list_entries_of_a_subfolder_use_slashes_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        fs::create_dir_all(p.join("src").join("bin")).unwrap();
+        fs::write(p.join("src").join("main.rs"), "fn main() {}").unwrap();
+        let svc = GitService::default();
+        let paths: Vec<String> = svc
+            .list_entries(p, "src")
+            .unwrap()
+            .into_iter()
+            .map(|e| e.path)
+            .collect();
+        assert_eq!(paths, ["src/bin", "src/main.rs"]);
+        let nested = svc.list_entries(p, "src/bin").unwrap();
+        assert!(nested.is_empty());
     }
 
     /// A user's `core.autocrlf=true` checkout: the files a restore puts back keep CRLF, and

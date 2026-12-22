@@ -37,9 +37,10 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 # The log file, reopened after rotation (log_rotation.rs).
 tracing-appender.workspace = true
-# HKCU\Environment (login_path.rs), process times and memory (bench.rs).
+# HKCU\Environment and its expansion (login_path.rs), process times and memory (bench.rs).
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
+    "Win32_System_Environment",
     "Win32_System_ProcessStatus",
     "Win32_System_Registry",
     "Win32_System_Threading",

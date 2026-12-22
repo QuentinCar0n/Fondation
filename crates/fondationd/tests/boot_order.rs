@@ -66,6 +66,21 @@ async fn listener_answers_health_before_index_rebuild_ends() {
         "health answered after {healthy_after:?}"
     );
     assert_eq!(during["search_rebuilding"], true, "{during}");
+    // Windows: `up` writes its own log, in `<data_dir>\logs` for a data dir that is not the
+    // default one.
+    #[cfg(windows)]
+    {
+        let log = dir.path().join("logs").join("fondationd.log");
+        let t1 = Instant::now();
+        while std::fs::metadata(&log).map_or(0, |m| m.len()) == 0 {
+            assert!(
+                t1.elapsed() < Duration::from_secs(10),
+                "{} is missing or empty",
+                log.display()
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
 
     let mut done = false;
     while t0.elapsed() < Duration::from_secs(30) {

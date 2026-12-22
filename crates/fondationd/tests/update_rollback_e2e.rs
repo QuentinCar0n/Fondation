@@ -24,6 +24,7 @@ fn kv(conn: &rusqlite::Connection, key: &str) -> Option<String> {
     .ok()
 }
 
+#[cfg_attr(windows, ignore = "Task 9: replace a running exe")]
 #[test]
 fn rollback_with_the_real_binary_restores_binary_and_database() {
     if SCHEMA_VERSION == 0 {

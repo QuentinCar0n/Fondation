@@ -32,6 +32,9 @@ your iPhone or iPad. Everything stays on your machines: no account is required.
   and AGENTS.md, and the conversation backup keeps an encrypted copy. Search finds memories by
   meaning, in every language, with a small model downloaded once (about 135 MB); on Intel Macs
   it finds them by their words only.
+- **The agent's plan stays in view.** The steps of Claude and Codex show as one card that follows the
+  work. Send a message while steps are left, and the plan moves under it until the agent posts a new
+  one. Every step on the Mac, one row that opens with a tap on the iPhone.
 - **Coordinator chats.** Turn on Coordinator Mode in a chat's menu and the agent can start
   sub-agents that work in the background. Each sub-agent has a live card in the chat, answers its
   questions above the composer, and opens as a chat of its own.

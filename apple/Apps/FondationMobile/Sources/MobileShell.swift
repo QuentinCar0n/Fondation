@@ -1763,6 +1763,8 @@ struct MobileShellView: View {
         case .item(let item):
             // [chat-ui] `latest` : la dernière réponse change de barre d'actions quand une nouvelle arrive.
             return MobileTimelineToken(items: [item], outputs: [item.kind.commandId.flatMap { store.commandOutputs[$0] }],
+                                       // A plan stops turning when its turn ends, without any change to the item.
+                                       running: item.kind.type == "todo_list" && item.runId == TimelineDebug.workingRunId(store.currentPage),
                                        latest: item.id == latestAssistantId)
         case .work(_, let items, let dur, let running):
             return MobileTimelineToken(items: items, outputs: items.map { $0.kind.commandId.flatMap { store.commandOutputs[$0] } },

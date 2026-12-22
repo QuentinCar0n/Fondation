@@ -4,6 +4,7 @@ pub mod claude_hooks;
 pub mod claude_permissions;
 pub mod claude_questions;
 pub mod claude_session;
+pub mod claude_todos;
 pub mod claude_tools;
 pub mod codex_approvals;
 pub mod codex_items;

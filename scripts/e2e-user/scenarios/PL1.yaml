@@ -1,0 +1,68 @@
+id: PL1
+title: An open plan follows the next message ("Plan from before your last message"), then goes back
+persona: P2
+lane: [nightly]
+devices: [mac, ios]
+simulators: [iPhone]
+# The demo provider's /todo leaves a plan with 2 of 3 steps done; /hang keeps the next turn running.
+# The plan must show once: under the new message while the agent works, back in its turn after Stop.
+steps:
+  - daemon: { create_thread: { title: "PL1 plan" } }
+  - daemon: { send: "/todo" }
+  - daemon: { settle: true }
+  - check: { daemon: "count(items where kind=='todo_list') == 1", blocking: true }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { visible: "AXButton||Plan, 2 of 3", timeout_ms: 8000 }
+  - mac: { screenshot: "PL1-still" }
+  - simulator: { appearance: "dark", content_size: "large" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.plan.toggle", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "PL1-still" }
+
+  # The next message: the plan is carried under it.
+  - daemon: { send: "please run /hang" }
+  - wait: { daemon: "run.state == 'running'", timeout_ms: 8000 }
+  - mac: { visible: "Plan from before your last message, 2 of 3", timeout_ms: 8000 }
+  - mac: { count: "Plan from before your last message, 2 of 3", equals: 1 }
+  - mac: { gone: "AXButton||Plan, 2 of 3", timeout_ms: 3000 }
+  - mac: { screenshot: "PL1-carried" }
+  - mac: { press: "fd.plan.toggle" }
+  - sleep: 600
+  - mac: { screenshot: "PL1-carried-folded" }
+  - mac: { press: "fd.plan.toggle" }
+  # Light, then dark again: the theme is the daemon's setting, read at launch.
+  - daemon: { settings: { theme: "light" } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - mac: { visible: "Plan from before your last message, 2 of 3", timeout_ms: 15000 }
+  - sleep: 3500
+  - mac: { screenshot: "PL1-carried-light" }
+  - daemon: { settings: { theme: "dark" } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - mac: { visible: "Plan from before your last message, 2 of 3", timeout_ms: 15000 }
+  - ios: { visible: "#b2-thinking-row", timeout_ms: 8000 }
+  - ios: { count: "fd.plan.toggle", equals: 1 }
+  - sleep: 1500
+  - ios: { screenshot: "PL1-carried" }
+  - ios: { tap: "fd.plan.toggle" }
+  - sleep: 800
+  - ios: { screenshot: "PL1-carried-open" }
+  - audit: { screen: "plan-carried-open-dark", debt: [dynamicType, hitRegion] }
+  - simulator: { appearance: "light" }
+  - sleep: 1500
+  - ios: { screenshot: "PL1-carried-open-light" }
+
+  # Stop: the plan goes back to its own turn.
+  - ios: { tap: "fd.composer.stop" }
+  - wait: { daemon: "run.state != 'running'", timeout_ms: 8000 }
+  - mac: { gone: "Plan from before your last message, 2 of 3", timeout_ms: 5000 }
+  - mac: { visible: "AXButton||Plan, 2 of 3", timeout_ms: 5000 }
+  - mac: { screenshot: "PL1-back" }
+  - sleep: 1500
+  - ios: { screenshot: "PL1-back" }
+  # The returned card has its own room: it was drawn over the rows around it.
+  - ios: { above: "Ran 1 command", below: "fd.plan.toggle" }
+teardown:
+  - daemon: { settings: { theme: "dark" } }
+  - mac: { launch: true, env: {} }
+  - simulator: { appearance: "dark", content_size: "large" }

@@ -431,9 +431,7 @@ public struct TurnItemRow: View {
                 .accessibilityIdentifier("fd.plan.card")
 
         case "todo_list":
-            // Calm plan card, the same on Mac and iOS (FondationTimelineStyle.swift).
-            let steps = FChecklist.steps(item.kind.items ?? [])
-            FChecklistCard(intro: FChecklist.intro(steps), steps: steps)
+            FPlanCard(item: item) // one design on Mac, one on iPhone and iPad (PlanCard.swift)
 
         case "command_execution":
             VStack(alignment: .leading, spacing: 4) {

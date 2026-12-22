@@ -341,6 +341,13 @@ async function uiAction(name, drv, a, vars, mark) {
     const f = q?.value?.frame, want = a.size ?? 44;
     r = { ok: !!f && f.width >= want - 0.5 && f.height >= want - 0.5, value: f, error: `${a.min_size}: ${f ? `${Math.round(f.width)}x${Math.round(f.height)}` : "not found"}, wanted ${want}x${want}` };
   }
+  else if (a.above !== undefined) {
+    // `above: <target>, below: <target>`: the first one ends before the second one starts (rows drawn over each other, PL1).
+    const frame = async (t) => (await drv.cmd({ op: "query", ...(t.startsWith("fd.") ? { id: t } : t.startsWith("#") ? { id: t.slice(1) } : { label: t }) }))?.value?.frame;
+    const up = name === "ios" ? await frame(a.above) : null, down = name === "ios" ? await frame(a.below) : null;
+    const end = up ? Math.round(up.y + up.height) : null, start = down ? Math.round(down.y) : null;
+    r = { ok: end !== null && start !== null && end <= start + 1, value: { end, start }, error: name === "ios" ? `${a.above} ends at ${end ?? "?"}, ${a.below} starts at ${start ?? "?"}` : "above: iOS only" };
+  }
   else if (a.type !== undefined) r = await drv.type(a.type, String(a.text ?? ""));
   else if (a.key !== undefined) r = await drv.key(a.key);
   else if (a.visible !== undefined) r = await drv.wait(a.visible, timeout);

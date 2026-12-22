@@ -1447,6 +1447,7 @@ name = "fondation-git"
 version = "0.2.0"
 dependencies = [
  "fondation-auth",
+ "fondation-platform",
  "fondation-protocol",
  "gix",
  "parking_lot 0.12.5",

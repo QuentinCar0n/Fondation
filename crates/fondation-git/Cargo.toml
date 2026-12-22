@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 fondation-protocol = { path = "../fondation-protocol" }
 fondation-auth = { path = "../fondation-auth" }
+fondation-platform = { path = "../fondation-platform" }
 gix.workspace = true
 thiserror.workspace = true
 tempfile.workspace = true

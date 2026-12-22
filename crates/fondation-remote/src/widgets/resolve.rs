@@ -91,7 +91,9 @@ pub async fn run_command(
     if let Some(d) = dir.filter(|d| std::path::Path::new(d).is_dir()) {
         cmd.current_dir(d);
     }
-    let child = cmd.spawn().map_err(|e| format!("could not start: {e}"))?;
+    // Windows: in a process tree, killed whole at the time limit (when `_tree` drops).
+    let (child, _tree) = fondation_platform::shell::spawn_script_tokio(&mut cmd)
+        .map_err(|e| format!("could not start: {e}"))?;
     let out = tokio::time::timeout(
         Duration::from_secs(timeout_s.clamp(1, COMMAND_MAX_TIMEOUT)),
         child.wait_with_output(),

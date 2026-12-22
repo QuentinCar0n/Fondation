@@ -126,7 +126,10 @@ pub struct LayoutEnv<'a> {
 /// `FONDATION_WORKTREE_PROJECT_PATH`, `FONDATION_WORKTREE_BRANCH`, `FONDATION_WORKTREE_BASE` and
 /// `FONDATION_WORKTREE_REPOSITORIES` (one per line) as environment variables, also under the
 /// legacy prefix. It runs in `/bin/sh` on macOS and Linux (`$FONDATION_WORKTREE_ROOT`) and in
-/// PowerShell on Windows, where they read `$env:FONDATION_WORKTREE_ROOT`.
+/// PowerShell on Windows, where they read `$env:FONDATION_WORKTREE_ROOT`. There a non-zero
+/// `$LASTEXITCODE` (the last native command, or a `.ps1` that called `exit`) is the exit code,
+/// even when cmdlets ran after it; else a failed last statement gives 1; else 0
+/// (`fondation_platform::shell::WINDOWS_EXIT_RULE`).
 pub fn run(
     cmd: &str,
     env: &LayoutEnv<'_>,
@@ -151,10 +154,11 @@ pub fn run(
         command.env(format!("FONDATION_{name}"), value);
         command.env(format!("{LEGACY_ENV_PREFIX}{name}"), value);
     }
-    let spawned = command.spawn();
+    // Windows: in a process tree, so the time limit ends what the command started too.
+    let spawned = fondation_platform::shell::spawn_script(&mut command);
     // The command holds the write ends of the output pipe: the reader ends once they close.
     drop(command);
-    let mut child = spawned.map_err(|e| e.to_string())?;
+    let (mut child, tree) = spawned.map_err(|e| e.to_string())?;
     let reader = std::thread::spawn(move || {
         use std::io::BufRead;
         std::io::BufReader::new(out)
@@ -168,6 +172,7 @@ pub fn run(
             break s;
         }
         if start.elapsed() > timeout {
+            let _ = tree.kill();
             let _ = child.kill();
             let _ = child.wait();
             return Err(format!(
@@ -385,6 +390,43 @@ mod tests {
         assert!(err.contains("exited with 3"), "{err}");
         let slow = run("Start-Sleep 10", &env, Duration::from_millis(500), |_| {}).unwrap_err();
         assert!(slow.contains("ran longer"), "{slow}");
+    }
+
+    /// Past its time limit the layout command's whole tree is killed (Windows), not only
+    /// PowerShell: a grandchild it started does not outlive it.
+    #[cfg(windows)]
+    #[test]
+    fn worktree_layout_timeout_kills_the_tree_windows() {
+        let root = project("{}");
+        let wt = root.join("wt");
+        let pid_file = root.join("grandchild.pid");
+        let env = LayoutEnv {
+            project_root: &root,
+            worktree_root: &wt,
+            branch: "fondation/x",
+            base: None,
+            repositories: &[],
+        };
+        let script = format!(
+            "$p = Start-Process -PassThru -WindowStyle Hidden ping.exe -ArgumentList '-n','60','127.0.0.1'\n\
+             Set-Content -LiteralPath '{}' $p.Id\nStart-Sleep 60",
+            pid_file.display()
+        );
+        let err = run(&script, &env, Duration::from_secs(5), |_| {}).unwrap_err();
+        assert!(err.contains("ran longer"), "{err}");
+        let pid: u32 = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let t0 = std::time::Instant::now();
+        while fondation_platform::process::live_image(pid).is_some() {
+            assert!(
+                t0.elapsed() < Duration::from_secs(10),
+                "grandchild {pid} survived"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     #[cfg(unix)]

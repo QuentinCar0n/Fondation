@@ -279,24 +279,30 @@ pub fn once_due(opts: &ScheduleOptions, now_ms: i64, last_run_ms: Option<i64>) -
 
 /// Runs the gate script in `root` with a 60 s limit. The agent starts only if it exits 0.
 pub fn gate_passes(script: &str, root: &str) -> bool {
+    gate_passes_within(script, root, Duration::from_secs(60))
+}
+
+/// [`gate_passes`] with a time limit. Windows: the script runs in a process tree, so the limit
+/// ends what it started too.
+fn gate_passes_within(script: &str, root: &str, limit: Duration) -> bool {
     if script.trim().is_empty() {
         return true;
     }
     // `/bin/sh -c` on macOS and Linux, PowerShell on Windows.
-    let Ok(mut child) = fondation_platform::shell::script_command_or("/bin/sh", &["-c"], script)
-        .current_dir(root)
+    let mut cmd = fondation_platform::shell::script_command_or("/bin/sh", &["-c"], script);
+    cmd.current_dir(root)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
+        .stderr(Stdio::null());
+    let Ok((mut child, tree)) = fondation_platform::shell::spawn_script(&mut cmd) else {
         return false;
     };
     let started = Instant::now();
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return status.success(),
-            Ok(None) if started.elapsed() > Duration::from_secs(60) => {
+            Ok(None) if started.elapsed() > limit => {
+                let _ = tree.kill();
                 let _ = child.kill();
                 return false;
             }
@@ -973,6 +979,33 @@ mod tests {
         assert!(gate_passes(ok, root));
         assert!(!gate_passes(fail, root));
         assert!(gate_passes("", root));
+    }
+
+    /// Past the limit the gate fails and its whole tree is killed (Windows).
+    #[cfg(windows)]
+    #[test]
+    fn gate_timeout_kills_the_tree_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("grandchild.pid");
+        let script = format!(
+            "$p = Start-Process -PassThru -WindowStyle Hidden ping.exe -ArgumentList '-n','60','127.0.0.1'\nSet-Content -LiteralPath '{}' $p.Id\nStart-Sleep 60",
+            pid_file.display()
+        );
+        let root = dir.path().to_str().unwrap();
+        assert!(!gate_passes_within(&script, root, Duration::from_secs(5)));
+        let pid: u32 = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let t0 = Instant::now();
+        while fondation_platform::process::live_image(pid).is_some() {
+            assert!(
+                t0.elapsed() < Duration::from_secs(10),
+                "grandchild {pid} survived"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     mod fresh_session {

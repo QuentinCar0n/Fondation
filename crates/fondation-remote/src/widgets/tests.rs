@@ -316,3 +316,29 @@ fn increment_stays_within_min_and_max() {
     apply_action(&mut s, &initial, &more).unwrap();
     assert_eq!(s["glasses"], json!(8));
 }
+
+/// A command source past its time limit is killed with what it started (Windows).
+#[cfg(windows)]
+#[tokio::test]
+async fn command_source_timeout_kills_the_tree_windows() {
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("grandchild.pid");
+    let command = format!(
+        "$p = Start-Process -PassThru -WindowStyle Hidden ping.exe -ArgumentList '-n','60','127.0.0.1'\nSet-Content -LiteralPath '{}' $p.Id\nStart-Sleep 60",
+        pid_file.display()
+    );
+    let err = super::resolve::run_command(&command, None, 3)
+        .await
+        .unwrap_err();
+    assert!(err.contains("timed out"), "{err}");
+    let pid: u32 = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let t0 = std::time::Instant::now();
+    while fondation_platform::process::live_image(pid).is_some() {
+        assert!(t0.elapsed().as_secs() < 10, "grandchild {pid} survived");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}

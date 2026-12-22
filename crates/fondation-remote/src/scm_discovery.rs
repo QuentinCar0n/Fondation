@@ -16,7 +16,24 @@ pub struct HostDef {
     pub label: &'static str,
     #[cfg_attr(windows, allow(dead_code))]
     pub probe: &'static str,
+    /// The CLIs of the host, tried in this order (the Windows probe).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub clis: &'static [&'static str],
     pub hint: &'static str,
+    /// The install hint on Windows, when it differs (winget instead of brew).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub windows_hint: Option<&'static str>,
+}
+
+impl HostDef {
+    /// The install hint for this platform.
+    pub fn install_hint(&self) -> &'static str {
+        #[cfg(windows)]
+        if let Some(h) = self.windows_hint {
+            return h;
+        }
+        self.hint
+    }
 }
 
 pub const HOSTS: &[HostDef] = &[
@@ -24,43 +41,65 @@ pub const HOSTS: &[HostDef] = &[
         kind: "github",
         label: "GitHub",
         probe: "gh --version | head -1 && gh auth status 2>&1 | grep -m1 -i 'logged in'",
+        clis: &["gh"],
         hint: "Install the GitHub CLI (`brew install gh`), then run `gh auth login`.",
+        windows_hint: Some(
+            "Install the GitHub CLI (`winget install GitHub.cli`), then run `gh auth login`.",
+        ),
     },
     HostDef {
         kind: "origin",
         label: "Cursor Origin",
         probe: "origin --version",
+        clis: &["origin"],
         hint: "Install the Origin CLI with `curl -fsSL https://downloads.cursor.com/origin/install.sh | sh`, then run `origin auth login`.",
+        windows_hint: Some(
+            "Install the Origin CLI (its install script is for macOS and Linux), then run `origin auth login`.",
+        ),
     },
     HostDef {
         kind: "gitlab",
         label: "GitLab",
         probe: "glab --version | head -1",
+        clis: &["glab"],
         hint: "Install the GitLab command-line tool (`glab`) from https://gitlab.com/gitlab-org/cli or your package manager (for example `brew install glab`).",
+        windows_hint: Some(
+            "Install the GitLab command-line tool (`glab`) from https://gitlab.com/gitlab-org/cli (for example `winget install GLab.GLab`).",
+        ),
     },
     HostDef {
         kind: "gitcafe",
         label: "GitCafe",
         probe: "cafe --version",
+        clis: &["cafe"],
         hint: "Install the GitCafe CLI with `bun install -g @gitcafe/cli`, then run `cafe auth login --host https://git.cafe/api`.",
+        windows_hint: None,
     },
     HostDef {
         kind: "forgejo",
         label: "Forgejo / Gitea",
         probe: "fj --version || gt --version",
+        clis: &["fj", "gt"],
         hint: "Install `fj` 0.6 or later from https://codeberg.org/forgejo-contrib/forgejo-cli and run `fj --host <server-url> auth add-token`, or install `gt` 2.0 or later from https://gitea.com/gitea/cli and run `gt auth login --host <server-url>` for each Forgejo or Gitea server.",
+        windows_hint: None,
     },
     HostDef {
         kind: "bitbucket",
         label: "Bitbucket",
         probe: "bb --version",
+        clis: &["bb"],
         hint: "Install a Bitbucket CLI and sign in, or set an app password on the server.",
+        windows_hint: None,
     },
     HostDef {
         kind: "azure",
         label: "Azure DevOps",
         probe: "az --version 2>/dev/null | head -1",
+        clis: &["az"],
         hint: "Install the Azure CLI (`brew install azure-cli`) and the azure-devops extension, then run `az login`.",
+        windows_hint: Some(
+            "Install the Azure CLI (`winget install Microsoft.AzureCLI`) and the azure-devops extension, then run `az login`.",
+        ),
     },
 ];
 
@@ -92,7 +131,7 @@ pub fn summarize(def: &HostDef, ok: bool, output: &str) -> HostStatus {
             .map(|a| a.split_whitespace().next().unwrap_or(a).to_string())
     });
     let summary = if !available {
-        format!("Not available on this server: {}", def.hint)
+        format!("Not available on this server: {}", def.install_hint())
     } else if let Some(a) = &account {
         format!("Authenticated as {a}")
     } else {
@@ -109,11 +148,17 @@ pub fn summarize(def: &HostDef, ok: bool, output: &str) -> HostStatus {
 }
 
 async fn probe(def: &'static HostDef) -> HostStatus {
-    let run = probe_command(def)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output();
-    match tokio::time::timeout(Duration::from_secs(5), run).await {
+    let mut cmd = probe_command(def);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    // Windows: in a process tree, killed whole past the limit (when `_tree` drops).
+    #[cfg(windows)]
+    cmd.kill_on_drop(true);
+    let Ok((child, _tree)) = fondation_platform::shell::spawn_script_tokio(&mut cmd) else {
+        return summarize(def, false, "");
+    };
+    match tokio::time::timeout(Duration::from_secs(5), child.wait_with_output()).await {
         Ok(Ok(out)) => summarize(
             def,
             out.status.success(),
@@ -149,15 +194,12 @@ fn probe_command(def: &HostDef) -> tokio::process::Command {
 /// none does); then the lines the `sh` probe prints.
 #[cfg(windows)]
 fn windows_probe(def: &HostDef) -> String {
-    let clis = match def.kind {
-        "github" => "'gh'",
-        "gitlab" => "'glab'",
-        "gitcafe" => "'cafe'",
-        "forgejo" => "'fj','gt'",
-        "bitbucket" => "'bb'",
-        "azure" => "'az'",
-        _ => "'origin'",
-    };
+    let clis = def
+        .clis
+        .iter()
+        .map(|c| format!("'{c}'"))
+        .collect::<Vec<_>>()
+        .join(",");
     let version = format!(
         "$v = @(); foreach ($c in @({clis})) {{ $v = @(& $c --version 2>$null); \
          if ($LASTEXITCODE -eq 0 -and $v.Count) {{ break }} }}; if (-not $v.Count) {{ exit 1 }}"
@@ -251,6 +293,31 @@ mod tests {
         );
         let gitlab = run(&HOSTS[2]).await;
         assert!(!gitlab.available, "{gitlab:?}");
+    }
+
+    /// Every host names its CLIs; on Windows the probe tries them and the hints never say brew.
+    #[test]
+    fn every_host_names_its_clis_and_a_hint_for_this_platform() {
+        for def in HOSTS {
+            assert!(!def.clis.is_empty(), "{}", def.kind);
+            #[cfg(windows)]
+            {
+                assert!(!def.install_hint().contains("brew"), "{}", def.kind);
+                let probe = windows_probe(def);
+                assert!(
+                    def.clis.iter().all(|c| probe.contains(&format!("'{c}'"))),
+                    "{probe}"
+                );
+            }
+            #[cfg(not(windows))]
+            assert_eq!(def.install_hint(), def.hint);
+        }
+        #[cfg(windows)]
+        assert!(
+            HOSTS[0]
+                .install_hint()
+                .contains("winget install GitHub.cli")
+        );
     }
 
     #[test]

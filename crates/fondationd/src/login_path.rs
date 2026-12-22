@@ -171,16 +171,19 @@ pub fn ensure_home() {
     }
 }
 
-/// The `HOME` to set: the profile when `HOME` is missing or empty and the profile is not.
+/// The `HOME` to set: the profile when `HOME` is not usable on Windows (missing, empty or a
+/// Git Bash form like `/c/Users/x`, as `fondation_platform::paths::windows_home_from` judges
+/// it) and the profile is.
 #[cfg(any(windows, test))]
 fn home_to_set(
     home: Option<&std::ffi::OsStr>,
     profile: Option<&std::ffi::OsStr>,
 ) -> Option<std::ffi::OsString> {
-    if home.is_some_and(|h| !h.is_empty()) {
+    use fondation_platform::paths::windows_home_from;
+    if windows_home_from(home, None).is_some() {
         return None;
     }
-    profile.filter(|p| !p.is_empty()).map(ToOwned::to_owned)
+    windows_home_from(None, profile).map(Into::into)
 }
 
 /// The current PATH, then the user PATH of the registry, then the usual install directories
@@ -324,6 +327,7 @@ mod tests {
         assert_eq!(home_to_set(None, profile), want);
         assert_eq!(home_to_set(Some(OsStr::new("")), profile), want);
         assert_eq!(home_to_set(Some(OsStr::new(r"D:\home")), profile), None);
+        assert_eq!(home_to_set(Some(OsStr::new("/c/Users/x")), profile), want);
         assert_eq!(home_to_set(None, None), None);
         assert_eq!(home_to_set(None, Some(OsStr::new(""))), None);
     }

@@ -375,11 +375,33 @@ fn add_hit(map: &mut HashMap<String, Acc>, cwd: String, source: &str, sessions: 
 /// Where scratch folders live, never suggested by discovery: `/private/tmp` and `/tmp` on
 /// macOS and Linux (compared as text, as always), the temp folder on Windows.
 pub fn scratch_places() -> Vec<PathBuf> {
-    if cfg!(windows) {
-        vec![std::env::temp_dir()]
-    } else {
+    #[cfg(windows)]
+    {
+        scratch_places_for(&std::env::temp_dir())
+    }
+    #[cfg(not(windows))]
+    {
         vec![PathBuf::from("/private/tmp"), PathBuf::from("/tmp")]
     }
+}
+
+/// Windows: the temp folder `temp` as given, and in its long and short (8.3) forms, since a
+/// cwd may be recorded in any of them (`C:\Users\RUNNER~1\...` and `C:\Users\runneradmin\...`
+/// are one folder).
+#[cfg(windows)]
+fn scratch_places_for(temp: &Path) -> Vec<PathBuf> {
+    let long = fs::canonicalize(temp)
+        .ok()
+        .map(|p| PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\")));
+    let short = fondation_platform::fs_identity::short_path(long.as_deref().unwrap_or(temp));
+    let mut places = vec![temp.to_path_buf()];
+    for p in [long, short].into_iter().flatten() {
+        let key = path_key(&p.to_string_lossy());
+        if !places.iter().any(|q| path_key(&q.to_string_lossy()) == key) {
+            places.push(p);
+        }
+    }
+    places
 }
 
 /// The key of a recorded cwd: the text itself on macOS and Linux; on Windows `\` for `/`,
@@ -677,13 +699,58 @@ mod tests {
         assert_eq!(found[0].session_count, if cfg!(windows) { 2 } else { 1 });
     }
 
-    /// The scratch places of the system: `/tmp` and `/private/tmp` on macOS and Linux, the
-    /// temp folder on Windows.
+    /// Windows: the daemon's scratch places hide a folder under the real temp folder whatever
+    /// its spelling there: the short (8.3) or long form, `/` or `\`, any case.
+    #[cfg(windows)]
+    #[test]
+    fn the_temp_folder_is_scratch_in_any_spelling_windows() {
+        let home = tempfile::tempdir().unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let proj = scratch.path().join("proj");
+        fs::create_dir_all(&proj).unwrap();
+        let long = fs::canonicalize(&proj).unwrap();
+        let long = PathBuf::from(long.to_string_lossy().trim_start_matches(r"\\?\"));
+        let spelled = fondation_platform::fs_identity::short_path(&long).unwrap_or(long);
+        let cwd = spelled.to_string_lossy().to_uppercase().replace('\\', "/");
+        claude_sessions(home.path(), &[cwd.clone()]);
+        assert_eq!(discover_projects(home.path(), 10, &[]).len(), 1, "{cwd}");
+        let found = discover_projects(home.path(), 10, &scratch_places());
+        assert!(found.is_empty(), "{cwd}: {found:?}");
+    }
+
+    /// Windows: a temp folder given by its short form also hides what is recorded under its
+    /// long form, and the other way round.
+    #[cfg(windows)]
+    #[test]
+    fn a_temp_folder_is_scratch_in_its_short_and_long_forms_windows() {
+        let home = tempfile::tempdir().unwrap();
+        let base = tempfile::tempdir().unwrap();
+        let temp = base.path().join("Fondation Scratch Long");
+        fs::create_dir_all(temp.join("proj")).unwrap();
+        let long = fs::canonicalize(&temp).unwrap();
+        let long = PathBuf::from(long.to_string_lossy().trim_start_matches(r"\\?\"));
+        let Some(short) = fondation_platform::fs_identity::short_path(&long) else {
+            eprintln!("skipped: no 8.3 names on this volume");
+            return;
+        };
+        for (given, recorded) in [(&short, &long), (&long, &short)] {
+            claude_sessions(
+                home.path(),
+                &[recorded.join("proj").to_string_lossy().into_owned()],
+            );
+            assert_eq!(discover_projects(home.path(), 10, &[]).len(), 1);
+            let found = discover_projects(home.path(), 10, &scratch_places_for(given));
+            assert!(found.is_empty(), "{given:?} {recorded:?}: {found:?}");
+        }
+    }
+
+    /// The scratch places of the system: `/tmp` and `/private/tmp` on macOS and Linux; on
+    /// Windows the temp folder, as given and in its long and short forms.
     #[test]
     fn scratch_places_of_this_system() {
         let places = scratch_places();
         if cfg!(windows) {
-            assert_eq!(places, [std::env::temp_dir()]);
+            assert!(places.contains(&std::env::temp_dir()), "{places:?}");
         } else {
             assert_eq!(
                 places,

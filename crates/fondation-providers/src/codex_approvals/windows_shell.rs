@@ -2,9 +2,11 @@
 //! `powershell.exe -NoProfile -Command '<x>'`, `pwsh -c <x>` or `cmd.exe /c "<x>"`.
 //!
 //! A card must never hide what runs. The command is shown alone only for the exact form:
-//! a trusted shell (a bare name, or a path under `%SystemRoot%` or the PowerShell install
-//! folder), zero or more known options, one command flag, one command, end. Anything else
-//! is shown in full.
+//! a trusted shell (a bare name, or the exact path of a system shell: `System32` or `SysWOW64`
+//! `cmd.exe` and `WindowsPowerShell\v1.0\powershell.exe` under `%SystemRoot%`,
+//! `%ProgramFiles%\PowerShell\<version>\pwsh.exe`), zero or more known options, one command
+//! flag, one command, end. Anything else is shown in full (a copy anywhere else, even in a
+//! folder of `%SystemRoot%` any user can write to, such as `Temp`).
 
 /// Shell name of a trusted program token: `pwsh`, `C:\Windows\System32\...\powershell.exe`.
 /// `None` for other programs, and for a shell binary outside the system folders.
@@ -18,21 +20,24 @@ fn trusted_shell(program: &str) -> Option<&'static str> {
         return Some(shell);
     }
     let path = program.replace('/', "\\").to_ascii_lowercase();
-    if path.split('\\').any(|p| p == "..") {
-        return None;
-    }
     let env = |k: &str, default: &str| {
         let v = std::env::var(k).unwrap_or_else(|_| default.into());
-        format!("{}\\", v.trim_end_matches('\\').to_ascii_lowercase())
+        v.trim_end_matches('\\').to_ascii_lowercase()
     };
-    let roots = [
-        env("SystemRoot", r"C:\Windows"),
-        format!("{}powershell\\", env("ProgramFiles", r"C:\Program Files")),
-    ];
-    roots
-        .iter()
-        .any(|r| path.starts_with(r.as_str()))
-        .then_some(shell)
+    let system = env("SystemRoot", r"C:\Windows");
+    let exact = ["system32", "syswow64"].iter().any(|dir| {
+        path == format!(r"{system}\{dir}\cmd.exe")
+            || path == format!(r"{system}\{dir}\windowspowershell\v1.0\powershell.exe")
+    });
+    // `%ProgramFiles%\PowerShell\<one folder>\pwsh.exe`.
+    let pwsh = path
+        .strip_prefix(&format!(
+            r"{}\powershell\",
+            env("ProgramFiles", r"C:\Program Files")
+        ))
+        .and_then(|rest| rest.strip_suffix(r"\pwsh.exe"))
+        .is_some_and(|version| !version.is_empty() && !version.contains('\\') && version != "..");
+    (exact || pwsh).then_some(shell)
 }
 
 /// What an option of `shell` is: `Some(true)` takes a value, `Some(false)` takes none,
@@ -191,6 +196,10 @@ mod tests {
             Some("make")
         );
         assert_eq!(argv_command(&["git", "status"]), None);
+        assert_eq!(
+            argv_command(&[r"C:\Windows\SysWOW64\cmd.exe", "/c", "make"]).as_deref(),
+            Some("make")
+        );
     }
 
     #[test]
@@ -220,6 +229,17 @@ mod tests {
         // A shell binary inside a repository.
         full(&[r"C:\repo\tools\powershell.exe", "-Command", "Get-Date"]);
         full(&[r"C:\Windows\..\repo\cmd.exe", "/c", "dir"]);
+        full(&[r"C:\Windows\System32\..\Temp\cmd.exe", "/c", "dir"]);
+        // A copy in a folder of %SystemRoot% any user can write to.
+        full(&[r"C:\Windows\Temp\x\powershell.exe", "-Command", "Get-Date"]);
+        full(&[
+            r"C:\Windows\System32\spool\drivers\color\cmd.exe",
+            "/c",
+            "dir",
+        ]);
+        full(&[r"C:\Windows\System32\Tasks\pwsh.exe", "-c", "dir"]);
+        full(&[r"C:\Program Files\PowerShell\7\x\pwsh.exe", "-c", "dir"]);
+        full(&[r"C:\Program Files\PowerShell\pwsh.exe", "-c", "dir"]);
         full(&["powershell.exe", "-Command"]);
 
         assert_eq!(

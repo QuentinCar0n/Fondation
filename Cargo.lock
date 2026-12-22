@@ -1795,9 +1795,11 @@ name = "fondation-providers"
 version = "0.2.0"
 dependencies = [
  "async-trait",
+ "fondation-platform",
  "fondation-protocol",
  "parking_lot 0.12.5",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

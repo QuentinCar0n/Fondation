@@ -1,0 +1,128 @@
+id: QU2
+title: Mac questions and plans take one answer (double click, answer twice, other chat, stop, daemon restart)
+persona: P4
+lane: [nightly]
+devices: [mac]
+# Robustness pass 2026-12-21 (agent D). Each part asserts the daemon's record, not only a picture:
+# one answer per question, one decision per plan, a second answer refused, a question of another
+# chat answered on its own chat, a stopped turn or a restarted daemon closes the card on the Mac.
+steps:
+  # 1. Single choice, option clicked twice in a row: one answer, one reply.
+  - daemon: { create_thread: { title: "QU2 single", mode: supervised } }
+  - set: { single: "${thread}" }
+  - sleep: 800
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { visible: "Message QU2 single", timeout_ms: 3000 }
+  - daemon: { send: "/question" }
+  - wait: { daemon: "run.state == 'awaiting_input'", timeout_ms: 8000 }
+  - mac: { visible: "fd.question.card", timeout_ms: 8000 }
+  - mac: { screenshot: "QU2-single-open" }
+  - race:
+      - mac: { press: "QUIC 0-RTT" }
+      - mac: { press: "QUIC 0-RTT", timeout_ms: 300, optional: true }
+        delay_ms: 60
+  - wait: { daemon: "count(items where kind=='user_input_request' && answer != null) == 1 && run.state == 'completed'", timeout_ms: 10000 }
+  - mac: { gone: "fd.question.card", timeout_ms: 5000 }
+  - let: { req: "question.request_id" }
+  # The daemon refuses a second answer to the same question.
+  - daemon: { post: "/api/dispatch", body: { idempotency_key: "qu2_again_1", command: { type: respond_user_input, thread_id: "${thread}", request_id: "${req}", answer: "again" } }, optional: true }
+  - check: { daemon: "vars.response.status >= 400", blocking: true }
+  - check: { daemon: "count(items where kind=='assistant_message' && text.includes('Choix enregistré')) == 1", blocking: true }
+
+  # 2. Multiple choice: two boxes, Submit pressed twice.
+  - daemon: { create_thread: { title: "QU2 multi", mode: supervised } }
+  - sleep: 800
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - daemon: { send: "/question multi" }
+  - mac: { visible: "fd.question.card", timeout_ms: 8000 }
+  - mac: { press: "iOS" }
+  - mac: { press: "macOS" }
+  - race:
+      - mac: { press: "fd.composer.send" }
+      - mac: { press: "fd.composer.send", timeout_ms: 300, optional: true }
+        delay_ms: 60
+  - wait: { daemon: "count(items where kind=='user_input_request' && answer == 'iOS, macOS') == 1 && run.state == 'completed'", timeout_ms: 10000 }
+  - check: { daemon: "count(items where kind=='user_message') == 1", blocking: true }
+
+  # 3. Plan: Approve clicked twice, then Revise: one decision kept, a second one refused.
+  - daemon: { create_thread: { title: "QU2 plan", mode: supervised } }
+  - sleep: 800
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - daemon: { send: "/plan" }
+  - wait: { daemon: "count(items where kind=='proposed_plan') == 1 && run.state == 'completed'", timeout_ms: 8000 }
+  - mac: { visible: "fd.plan.approve", timeout_ms: 8000 }
+  - mac: { screenshot: "QU2-plan-open" }
+  - race:
+      - mac: { press: "fd.plan.approve" }
+      - mac: { press: "fd.plan.approve", timeout_ms: 300, optional: true }
+        delay_ms: 60
+  - wait: { daemon: "count(items where kind=='proposed_plan' && approved === true) == 1", timeout_ms: 8000 }
+  - mac: { gone: "fd.plan.revise", timeout_ms: 5000 }
+  - let: { plan: "items.find((i) => i.kind.type == 'proposed_plan').id" }
+  - daemon: { post: "/api/dispatch", body: { idempotency_key: "qu2_plan_again", command: { type: approve_plan, thread_id: "${thread}", item_id: "${plan}", approved: false, feedback: "again" } }, optional: true }
+  - check: { daemon: "vars.response.status >= 400", blocking: true }
+  - check: { daemon: "count(items where kind=='proposed_plan' && approved === true) == 1", blocking: true }
+
+  # 4. A question arrives on a chat that is not on screen: the Mac shows it there, answered there.
+  - daemon: { create_thread: { title: "QU2 elsewhere", mode: supervised } }
+  - set: { elsewhere: "${thread}" }
+  - sleep: 800
+  - mac: { tap: "fd.sidebar.thread.${single}" }
+  - daemon: { send: "/question" }
+  - wait: { daemon: "run.state == 'awaiting_input'", timeout_ms: 8000 }
+  - sleep: 800
+  - mac: { count: "fd.question.card", equals: 0 }
+  - mac: { value: "fd.sidebar.thread.${elsewhere}", equals: "awaiting_input", timeout_ms: 8000 }
+  - mac: { tap: "fd.sidebar.thread.${elsewhere}" }
+  - mac: { visible: "fd.question.card", timeout_ms: 8000 }
+  - mac: { press: "WebSocket binaire zstd" }
+  - wait: { daemon: "count(items where kind=='user_input_request' && answer == 'WebSocket binaire zstd') == 1", timeout_ms: 10000 }
+
+  # 5. Answered from another device (the iPhone) while the card is open on the Mac: the card goes,
+  # the Mac shows no error and sends nothing.
+  - daemon: { create_thread: { title: "QU2 other device", mode: supervised } }
+  - sleep: 800
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - daemon: { send: "/question" }
+  - mac: { visible: "fd.question.card", timeout_ms: 8000 }
+  - let: { req: "question.request_id" }
+  - daemon: { dispatch: { type: respond_user_input, thread_id: "${thread}", request_id: "${req}", answer: "From the phone" } }
+  - mac: { gone: "fd.question.card", timeout_ms: 5000 }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 8000 }
+  - check: { daemon: "count(items where kind=='user_input_request' && answer == 'From the phone') == 1", blocking: true }
+
+  # 6. The Mac app quits and opens again with a question pending: the card is back and answers.
+  - daemon: { create_thread: { title: "QU2 relaunch", mode: supervised } }
+  - sleep: 800
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - daemon: { send: "/question" }
+  - mac: { visible: "fd.question.card", timeout_ms: 8000 }
+  - mac: { launch: true, env: {} }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { visible: "fd.question.card", timeout_ms: 10000 }
+  - mac: { press: "QUIC 0-RTT" }
+  - wait: { daemon: "count(items where kind=='user_input_request' && answer != null) == 1 && run.state == 'completed'", timeout_ms: 10000 }
+
+  # 7. The turn is stopped while the question is open: the card goes away, no answer is recorded.
+  - daemon: { create_thread: { title: "QU2 stop", mode: supervised } }
+  - sleep: 800
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - daemon: { send: "/question" }
+  - mac: { visible: "fd.question.card", timeout_ms: 8000 }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${thread}", reason: "user" } }
+  - wait: { daemon: "run.state == 'cancelled'", timeout_ms: 8000 }
+  - mac: { gone: "fd.question.card", timeout_ms: 5000 }
+  - mac: { visible: "fd.composer.field" }
+
+  # 8. The daemon restarts with a question open: the card closes on the Mac, the chat takes a new message.
+  - daemon: { create_thread: { title: "QU2 restart", mode: supervised } }
+  - sleep: 800
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - daemon: { send: "/question" }
+  - mac: { visible: "fd.question.card", timeout_ms: 8000 }
+  - daemon: { restart: "SIGTERM" }
+  - wait: { daemon: "count(items where kind=='user_input_request' && answer == null) == 0", timeout_ms: 20000 }
+  - mac: { gone: "fd.question.card", timeout_ms: 20000 }
+  - mac: { screenshot: "QU2-after-restart" }
+  - daemon: { send: "/echo still here" }
+  - wait: { daemon: "count(items where kind=='assistant_message' && text.includes('still here')) >= 1", timeout_ms: 15000 }

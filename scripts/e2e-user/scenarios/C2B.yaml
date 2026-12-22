@@ -1,0 +1,109 @@
+id: C2B
+title: iPhone button pass, second part (thread menu, + menu, model sheet, files, PR / Issues filters, Bots, Settings pages)
+persona: P1
+lane: [nightly]
+devices: [ios]
+# Second button pass of 2026-12-21 (docs/qa/2026-12-21-ios-buttons.md). Each press asserts the page,
+# sheet or menu it opens; system permission prompts (camera, photos, microphone) are not pressed.
+steps:
+  - simulator: { appearance: "dark" }
+  - simulator: { content_size: "large" }
+  # ── Thread header menu.
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.pinned}"] }
+  - ios: { value: "fd.thread.view", equals: "${seed.pinned}", timeout_ms: 10000 }
+  - sleep: 1000
+  - ios: { screenshot: "C2B-thread" }
+  - ios: { visible: "#BackButton", timeout_ms: 3000 }
+  - ios: { min_size: "#BackButton" }
+  - ios: { tap: "fd.thread.menu" }
+  - ios: { visible: "Rename", timeout_ms: 5000 }
+  - ios: { screenshot: "C2B-thread-menu" }
+  - ios: { tap: "Rename" }
+  - ios: { visible: "Cancel", timeout_ms: 5000 }
+  - ios: { screenshot: "C2B-rename" }
+  - ios: { tap: "Cancel" }
+  - ios: { gone: "Cancel", timeout_ms: 5000 }
+  - ios: { tap: "fd.thread.menu" }
+  - ios: { tap: "Files", timeout_ms: 5000 }
+  - ios: { visible: "fd.panel.close", timeout_ms: 8000 }
+  - ios: { screenshot: "C2B-files" }
+  - ios: { tap: "fd.panel.close" }
+  - ios: { gone: "fd.panel.close", timeout_ms: 5000 }
+  # ── Composer + menu and the model sheet.
+  - ios: { tap: "fd.composer.mode" }
+  - ios: { visible: "Connectors", timeout_ms: 5000 }
+  - ios: { screenshot: "C2B-plus-menu" }
+  - ios: { tap: "Connectors" }
+  - sleep: 1200
+  - ios: { screenshot: "C2B-connectors" }
+  - ios: { tap: "Done", optional: true, timeout_ms: 3000 }
+  - ios: { tap: "Close", optional: true, timeout_ms: 2000 }
+  - ios: { visible: "fd.composer.mode", timeout_ms: 5000 }
+  - ios: { tap: "fd.composer.mode" }
+  - ios: { tap: "Skills", timeout_ms: 5000 }
+  - sleep: 1200
+  - ios: { screenshot: "C2B-skills" }
+  - ios: { tap: "Done", optional: true, timeout_ms: 3000 }
+  - ios: { tap: "Close", optional: true, timeout_ms: 2000 }
+  - ios: { visible: "fd.composer.model", timeout_ms: 5000 }
+  - ios: { tap: "fd.composer.model" }
+  - sleep: 1200
+  - ios: { screenshot: "C2B-model-sheet" }
+  - ios: { tap: "Done", optional: true, timeout_ms: 3000 }
+  - ios: { tap: "Close", optional: true, timeout_ms: 2000 }
+  - ios: { visible: "fd.composer.model", timeout_ms: 5000 }
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  # ── PR / Issues: segments and filter chips.
+  - ios: { launch: ["-FONDATION_TAB", "prs"] }
+  - ios: { visible: "fd.activity.kind.issues", timeout_ms: 15000 }
+  - ios: { min_size: "fd.activity.kind.issues" }
+  - ios: { tap: "fd.activity.kind.issues" }
+  - sleep: 800
+  - ios: { screenshot: "C2B-issues" }
+  - ios: { tap: "fd.activity.kind.pullRequests" }
+  - ios: { tap: "Saved views", timeout_ms: 5000 }
+  - sleep: 800
+  - ios: { screenshot: "C2B-saved-views" }
+  - ios: { tap: "More filters", optional: true, timeout_ms: 3000 }
+  - sleep: 800
+  - ios: { screenshot: "C2B-more-filters" }
+  # ── Usage.
+  - ios: { launch: ["-FONDATION_TAB", "usage"] }
+  - sleep: 2500
+  - ios: { screenshot: "C2B-usage" }
+  # ── Bots.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list"] }
+  - ios: { visible: "fd.chats.more.bots", timeout_ms: 15000 }
+  - ios: { min_size: "fd.chats.more.bots" }
+  - ios: { tap: "fd.chats.more.bots" }
+  - ios: { visible: "fd.bots.create", timeout_ms: 8000 }
+  - ios: { tap: "fd.bots.create" }
+  - sleep: 1200
+  - ios: { screenshot: "C2B-new-bot" }
+  - ios: { tap: "Cancel", optional: true, timeout_ms: 3000 }
+  - ios: { tap: "Close", optional: true, timeout_ms: 2000 }
+  - ios: { tap: "#BackButton", timeout_ms: 5000 }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 5000 }
+  # ── Settings pages: one row pressed on each.
+  - ios: { tap: "fd.settings.open" }
+  - ios: { tap: "fd.account.signin.settings", timeout_ms: 3000, optional: true }
+  - ios: { visible: "fd.settings.close", timeout_ms: 5000 }
+  # Not Notifications: the bell of the list under the sheet has the same label (NT1 covers it).
+  - ios: { tap: "General" }
+  - sleep: 900
+  - ios: { screenshot: "C2B-settings-general" }
+  - ios: { tap: "#BackButton" }
+  - ios: { tap: "Extensions" }
+  - sleep: 900
+  - ios: { screenshot: "C2B-settings-extensions" }
+  - ios: { tap: "#BackButton" }
+  - ios: { tap: "Chats & projects" }
+  - sleep: 900
+  - ios: { screenshot: "C2B-settings-chats" }
+  - ios: { tap: "#BackButton" }
+  - ios: { tap: "Advanced" }
+  - sleep: 900
+  - ios: { screenshot: "C2B-settings-advanced" }
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.settings.close", timeout_ms: 5000 }

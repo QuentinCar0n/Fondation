@@ -16,6 +16,8 @@ steps:
   - daemon: { get: "/api/threads/${thread}/queue", as: queue }
   - check: { daemon: "JSON.stringify(vars.queue.json).includes('\"is_held\":true')" }
   - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  # The iPhone shows the queue as a pill; the message is in the sheet it opens.
+  - ios: { tap: "Open queue, 1 message", timeout_ms: 5000 }
   - ios: { visible: "queued follow-up", timeout_ms: 5000 }
   - mac: { press: "Resume", optional: true }
   - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase()=='queued follow-up') == 1 && run.state == 'completed'", timeout_ms: 10000 }

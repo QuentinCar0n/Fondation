@@ -1,0 +1,23 @@
+id: LK1
+title: iPhone chat opened by a link or a notification comes to the front when Settings is open
+persona: P1
+lane: [nightly]
+devices: [ios]
+# QU1 on iPhone Duo (2026-12-21): the question opened under the Settings sheet left open.
+steps:
+  - simulator: { appearance: "dark" }
+  - simulator: { content_size: "large" }
+  - daemon: { create_thread: { title: "LK1 question", mode: supervised } }
+  - daemon: { send: "/question LK1" }
+  - wait: { daemon: "thread.pending_request_kind == 'user_input'", timeout_ms: 10000 }
+  - ios: { launch: ["-FONDATION_TAB", "settings"] }
+  - ios: { visible: "fd.settings.close", timeout_ms: 15000 }
+  - sleep: 1000
+  - ios: { openURL: "fondation://thread/${thread}" }
+  - ios: { visible: "fd.question.card", timeout_ms: 10000 }
+  - ios: { gone: "fd.settings.close", timeout_ms: 5000 }
+  - sleep: 800
+  - ios: { screenshot: "LK1-question-in-front" }
+  - ios: { tap: "QUIC 0-RTT (Recommandé)" }
+  - ios: { tap: "Submit answers" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }

@@ -1,0 +1,54 @@
+id: OP1
+title: Mac chat opens with its messages at the click, daemon frozen (already opened, hovered first, never opened)
+persona: P1
+lane: [nightly]
+devices: [mac]
+# Owner report of 2026-12-21: a chat clicked in the sidebar showed an empty page, then its messages.
+# The daemon is frozen before each click: the messages on screen can only come from the app's own copy.
+steps:
+  - daemon: { create_thread: { title: "OP1 one" } }
+  - set: { one: "${thread}" }
+  - daemon: { send: "/echo alpha-${uid}" }
+  - daemon: { settle: true }
+  - daemon: { create_thread: { title: "OP1 two" } }
+  - set: { two: "${thread}" }
+  - daemon: { send: "/echo bravo-${uid}" }
+  - daemon: { settle: true }
+  - daemon: { create_thread: { title: "OP1 three" } }
+  - set: { three: "${thread}" }
+  - daemon: { send: "/echo charlie-${uid}" }
+  - daemon: { settle: true }
+  - sleep: 1500
+  # Opened once each, with the daemon running.
+  - mac: { tap: "fd.sidebar.thread.${one}" }
+  - mac: { visible: "alpha-${uid}", timeout_ms: 5000 }
+  - mac: { tap: "fd.sidebar.thread.${two}" }
+  - mac: { visible: "bravo-${uid}", timeout_ms: 5000 }
+  - sleep: 500
+  # Already opened: its messages show with the daemon frozen, and the other chat's are gone.
+  - daemon: { freeze: true }
+  - mac: { tap: "fd.sidebar.thread.${one}" }
+  - mac: { visible: "alpha-${uid}", timeout_ms: 1000 }
+  - mac: { gone: "bravo-${uid}", timeout_ms: 1000 }
+  - mac: { count: "fd.message.user", equals: 1 }
+  - mac: { screenshot: "OP1-already-opened" }
+  - daemon: { freeze: false }
+  - sleep: 1500
+  # Never opened, the pointer rested on its row first.
+  - mac: { hover: "fd.sidebar.thread.${three}" }
+  - sleep: 800
+  - daemon: { freeze: true }
+  - mac: { tap: "fd.sidebar.thread.${three}" }
+  - mac: { visible: "charlie-${uid}", timeout_ms: 1000 }
+  - mac: { count: "fd.message.user", equals: 1 }
+  - mac: { screenshot: "OP1-hovered-first" }
+  - daemon: { freeze: false }
+  - sleep: 1500
+  # A run that ended while another chat was open leaves no Stop button behind.
+  - set: { thread: "${one}" }
+  - daemon: { send: "/echo delta-${uid}" }
+  - daemon: { settle: true }
+  - sleep: 800
+  - mac: { tap: "fd.sidebar.thread.${one}" }
+  - mac: { visible: "delta-${uid}", timeout_ms: 3000 }
+  - mac: { count: "fd.composer.stop", equals: 0 }

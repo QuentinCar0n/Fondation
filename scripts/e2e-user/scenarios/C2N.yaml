@@ -1,0 +1,25 @@
+id: C2N
+title: iPhone message sent while the network is cut reaches the daemon once
+persona: P3
+lane: [nightly]
+devices: [ios]
+# Button pass 2 of 2026-12-21: Send pressed during a 10 s cut of the phone's link (bench proxy).
+# The message must arrive once when the link is back, never twice and never lost.
+steps:
+  - simulator: { appearance: "dark" }
+  - daemon: { create_thread: { title: "C2N cut ${uid}" }, as: cut }
+  - set: { thread: "${cut}" }
+  - ios: { launch: ["-FONDATION_THREAD", "${cut}"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - ios: { type: "fd.composer.field", text: "/echo C2N cut ${uid}" }
+  - net: { cut_ms: 10000 }
+  - ios: { tap: "fd.composer.send" }
+  - sleep: 1500
+  - ios: { screenshot: "C2N-sent-while-cut" }
+  - wait: { daemon: "count(items where kind=='user_message') == 1", timeout_ms: 40000 }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 30000 }
+  - sleep: 4000
+  - check: { daemon: "count(items where kind=='user_message') == 1", blocking: true }
+  - ios: { gone: "fd.connection.banner", timeout_ms: 20000 }
+  - ios: { count: "fd.message.user", equals: 1, timeout_ms: 5000 }
+  - ios: { screenshot: "C2N-after" }

@@ -475,41 +475,10 @@ fn run_in_session(
     }
 }
 
-/// Newest running app of an iOS simulator from `launchctl list` (pure, unit-tested): the app a
-/// panel tap most likely just opened. Skips the agent-device runner and system helpers.
-pub fn newest_app(launchctl: &str) -> Option<String> {
-    launchctl
-        .lines()
-        .filter_map(|l| {
-            let mut cols = l.split('\t');
-            let pid: u32 = cols.next()?.trim().parse().ok()?;
-            let label = cols.nth(1)?.trim();
-            let bundle = label
-                .strip_prefix("UIKitApplication:")?
-                .split('[')
-                .next()?
-                .to_string();
-            // View services (iMessage apps under Safari) and Spotlight run beside the app in front.
-            let helper = bundle.starts_with("com.callstack.agentdevice")
-                || bundle.contains("WidgetRenderer")
-                || bundle.contains("ViewService")
-                || bundle == "com.apple.Spotlight"
-                || bundle == "com.apple.springboard";
-            (!helper).then_some((pid, bundle))
-        })
-        .max_by_key(|(pid, _)| *pid)
-        .map(|(_, b)| b)
-}
-
 /// Text needs the session bound to the app in front. After the panel opened an app by tapping
 /// its icon, the session still targets the home screen: attach it to that app (no relaunch).
 fn attach_front_app(data_dir: &Path, id: &str) -> Result<(), String> {
-    let out = Command::new("xcrun")
-        .args(["simctl", "spawn", id, "launchctl", "list"])
-        .output()
-        .map_err(|e| e.to_string())?;
-    let app = newest_app(&String::from_utf8_lossy(&out.stdout))
-        .ok_or_else(|| "No app is open on the device.".to_string())?;
+    let app = crate::front_app::front_app(id)?;
     run_cli(data_dir, "ios", id, &["open".into(), app]).map(|_| ())
 }
 
@@ -1656,18 +1625,6 @@ mod tests {
         ];
         assert_eq!(image_size(&jpeg), Some((1206, 2622)));
         assert_eq!(image_size(b"nope"), None);
-    }
-
-    #[test]
-    fn newest_app_skips_helpers() {
-        let l = "46145\t0\tUIKitApplication:com.apple.Preferences[e90d][rb-legacy]\n43172\t0\tUIKitApplication:com.apple.Spotlight[487e]\n50000\t0\tUIKitApplication:com.callstack.agentdevice.runner.uitests.xctrunner[d596]\n49000\t0\tUIKitApplication:com.apple.chrono.WidgetRenderer-Default[f0d1]\n-\t0\tUIKitApplication:com.x.y[1]\n";
-        assert_eq!(newest_app(l).as_deref(), Some("com.apple.Preferences"));
-        assert_eq!(newest_app(""), None);
-        let safari = "24378\t0\tUIKitApplication:com.apple.Spotlight[2c12][rb-legacy]\n24385\t0\tUIKitApplication:com.apple.mobilesafari[8bea][rb-legacy]\n24446\t0\tUIKitApplication:com.apple.iMessageAppsViewService[5aaa][rb-legacy]\n";
-        assert_eq!(
-            newest_app(safari).as_deref(),
-            Some("com.apple.mobilesafari")
-        );
     }
 
     #[test]

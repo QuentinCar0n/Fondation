@@ -58,8 +58,12 @@ export class MacDriver {
         try { fs.rmSync(path.join(os.homedir(), "Library/Caches", `fondation-shell-cache-v3-${key}.json`)); } catch { /* none */ }
       }
     }
+    // The bench app has the icon of the installed app: without this its scenarios' notices
+    // ("106") showed in the Dock as if they were the user's. `<false/>`, not NO: an argument is a
+    // string unless it is a plist value, and the app reads this key as a Bool.
+    const noBadge = ["-pref.notify.dockBadge", "<false/>"];
     const fd = fs.openSync(this.logPath, "a");
-    this.app = spawn(exe, firstRun || resume ? [] : ["-onboarding.completed", "YES"], {
+    this.app = spawn(exe, firstRun || resume ? noBadge : ["-onboarding.completed", "YES", ...noBadge], {
       env: { ...process.env, FONDATION_DAEMON_URL: this.daemon.base, FONDATION_DAEMON_TOKEN_FILE: this.daemon.tokenFile, ...this.env },
       stdio: ["ignore", fd, fd], detached: true,
     });

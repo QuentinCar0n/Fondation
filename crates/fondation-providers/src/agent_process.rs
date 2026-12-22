@@ -154,7 +154,8 @@ pub async fn short_output(
 ) -> std::io::Result<std::process::Output> {
     #[cfg(windows)]
     {
-        cmd.kill_on_drop(true);
+        // stdin null, as `output()` gives it.
+        cmd.stdin(std::process::Stdio::null()).kill_on_drop(true);
         let (child, _tree) = spawn_agent(cmd)?;
         tokio::time::timeout(limit, child.wait_with_output())
             .await
@@ -322,34 +323,81 @@ pub(crate) fn wrapper_parts(text: &str) -> Option<(String, Vec<String>, String)>
         .then(|| (program.to_string(), flags, script.to_string()))
 }
 
-/// The script of a cmd-shim `.cmd`, relative to its folder (`node_modules\x\cli.js`): the last
-/// line that runs `node` on `"%dp0%\<script>" %*` or `"%~dp0\<script>" %*`, node being
-/// `"%_prog%"` (npm), `"%~dp0\node.exe"` or a bare `node` (pnpm, yarn, older npm).
+/// The script of a cmd-shim `.cmd`, relative to its folder (`node_modules\x\cli.js`). Every
+/// line must be one cmd-shim writes (npm, pnpm, yarn, older npm): its own `IF`/`SET`/`GOTO`
+/// lines, and the lines that run node on `"%dp0%\<script>" %*` or `"%~dp0\<script>" %*`, node
+/// being `"%_prog%"`, `"%~dp0\node.exe"` or a bare `node`. A bare `node` also needs cmd-shim's
+/// marks (`SET PATHEXT=%PATHEXT:;.JS;=;%` or `IF EXIST "%~dp0\node.exe"`). Any other line
+/// (`call`, another `set`, a command before `node`) and the `.cmd` goes through cmd.exe.
 #[cfg(any(windows, test))]
 pub(crate) fn shim_script(text: &str) -> Option<String> {
-    text.lines().rev().find_map(shim_line_script)
+    const OWN_LINES: [&str; 18] = [
+        "",
+        "echo off",
+        "goto start",
+        ":find_dp0",
+        "set dp0=%~dp0",
+        "exit /b",
+        ":start",
+        "setlocal",
+        "call :find_dp0",
+        "endlocal",
+        r#"if exist "%dp0%\node.exe" ("#,
+        r#"if exist "%~dp0\node.exe" ("#,
+        r#"set "_prog=%dp0%\node.exe""#,
+        r#"set "_prog=node""#,
+        ") else (",
+        ")",
+        "set pathext=%pathext:;.js;=;%",
+        "if not defined node_path (",
+    ];
+    let (mut rel, mut bare_node, mut marks) = (None::<String>, false, false);
+    for line in text.lines() {
+        let l = line.trim();
+        let l = l.strip_prefix('@').unwrap_or(l).trim();
+        if let Some((r, bare)) = shim_line_script(l) {
+            if rel.as_ref().is_some_and(|x| *x != r) {
+                return None;
+            }
+            rel = Some(r);
+            bare_node |= bare;
+            continue;
+        }
+        let low = l.to_ascii_lowercase();
+        marks |= low == "set pathext=%pathext:;.js;=;%" || low.starts_with("if exist ");
+        let own = OWN_LINES.contains(&low.as_str()) || low.starts_with(r#"set "node_path="#);
+        if !own {
+            return None;
+        }
+    }
+    if bare_node && !marks {
+        return None;
+    }
+    rel
 }
 
+/// `(script, bare node)` of one cmd-shim line that runs node, `@` already stripped.
 #[cfg(any(windows, test))]
-fn shim_line_script(line: &str) -> Option<String> {
-    let body = line
-        .trim()
-        .strip_suffix("%*")?
-        .trim_end()
-        .strip_suffix('"')?;
+fn shim_line_script(line: &str) -> Option<(String, bool)> {
+    let body = line.strip_suffix("%*")?.trim_end().strip_suffix('"')?;
     let (before, rel) = ["\"%dp0%\\", "\"%~dp0\\"]
         .iter()
         .filter_map(|p| body.rfind(p).map(|i| (&body[..i], &body[i + p.len()..])))
         .max_by_key(|(before, _)| before.len())?;
-    let node = before.trim_end();
-    let runs_node = ["\"%_prog%\"", "\"%~dp0\\node.exe\"", "\"%dp0%\\node.exe\""]
-        .iter()
-        .any(|n| node.ends_with(n))
-        || node.rsplit([' ', '@', '(']).next() == Some("node");
+    let node = before.trim().to_ascii_lowercase();
+    let bare = node == "node";
+    let runs_node = bare
+        || [
+            r#""%_prog%""#,
+            r#"endlocal & goto #_undefined_# 2>nul || title %comspec% & "%_prog%""#,
+            r#""%~dp0\node.exe""#,
+            r#""%dp0%\node.exe""#,
+        ]
+        .contains(&node.as_str());
     let script_like = [".js", ".mjs", ".cjs"]
         .iter()
         .any(|x| rel.to_ascii_lowercase().ends_with(x));
-    (runs_node && script_like && !rel.contains(['%', '"'])).then(|| rel.to_string())
+    (runs_node && script_like && !rel.contains(['%', '"'])).then(|| (rel.to_string(), bare))
 }
 
 /// pnpm's `@SET "NODE_PATH=<dirs>"` (the branch where `NODE_PATH` is not set yet): `Some(None)`
@@ -392,6 +440,24 @@ mod tests {
 
     /// The older cmd-shim form (npm before 7, yarn).
     const OLD_SHIM: &str = "@IF EXIST \"%~dp0\\node.exe\" (\r\n  \"%~dp0\\node.exe\"  \"%~dp0\\node_modules\\yarn\\bin\\yarn.js\" %*\r\n) ELSE (\r\n  @SETLOCAL\r\n  @SET PATHEXT=%PATHEXT:;.JS;=;%\r\n  node  \"%~dp0\\node_modules\\yarn\\bin\\yarn.js\" %*\r\n)\r\n";
+
+    /// A `.cmd` that sets something up before `node`, or a bare `node` without cmd-shim's own
+    /// marks, is not a shim: it goes through cmd.exe, so what it sets up still happens.
+    #[test]
+    fn a_cmd_that_does_more_than_cmd_shim_is_not_a_shim() {
+        for text in [
+            "@set NODE_OPTIONS=--max-old-space-size=8192 & node \"%~dp0\\cli.js\" %*\r\n",
+            "@node \"%~dp0\\cli.js\" %*\r\n",
+            "@SETLOCAL\r\n@SET NODE_OPTIONS=--x\r\n@SET PATHEXT=%PATHEXT:;.JS;=;%\r\nnode  \"%~dp0\\cli.js\" %*\r\n",
+            "@call \"%~dp0\\setup.cmd\"\r\n@IF EXIST \"%~dp0\\node.exe\" (\r\n  \"%~dp0\\node.exe\"  \"%~dp0\\cli.js\" %*\r\n)\r\n",
+        ] {
+            assert_eq!(shim_script(text), None, "{text}");
+        }
+        assert_eq!(
+            shim_script(&OLD_SHIM.replace("@SETLOCAL\r\n", "@SETLOCAL\r\n  call x.cmd\r\n")),
+            None
+        );
+    }
 
     #[test]
     fn reads_pnpm_yarn_and_older_cmd_shims() {
@@ -565,13 +631,16 @@ mod tests {
             .err()
             .expect("std refuses the argument");
         assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput);
-        assert_eq!(
-            e.to_string(),
-            format!(
-                "{} is a batch file and cmd.exe cannot be given these arguments safely \
-                 (batch file arguments are invalid); install the agent's .exe or its npm package",
-                bat.display()
-            )
+        // Ours around std's own reason (whose text std does not promise).
+        let text = e.to_string();
+        let start = format!(
+            "{} is a batch file and cmd.exe cannot be given these arguments safely (",
+            bat.display()
+        );
+        assert!(text.starts_with(&start), "{text}");
+        assert!(
+            text.ends_with("); install the agent's .exe or its npm package"),
+            "{text}"
         );
     }
 

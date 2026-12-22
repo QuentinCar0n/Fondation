@@ -160,7 +160,7 @@ pub fn resolve_binary(cmd: &str) -> Option<PathBuf> {
 
 /// The absolute entries of a Windows `PATH`.
 #[cfg(windows)]
-pub(crate) fn windows_path_dirs(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
+fn windows_path_dirs(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
     dirs.into_iter().filter(|d| d.is_absolute()).collect()
 }
 

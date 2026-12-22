@@ -496,25 +496,33 @@ mod tests {
         let else_line = format!("@SET \"NODE_PATH=%NODE_PATH%;{dir}\"");
         let is_shim = |t: &str| shim_script(t).is_some() && shim_node_path(t).is_some();
         assert!(is_shim(PNPM_SHIM));
-        for (from, to) in [
-            (
-                if_line.clone(),
-                r#"@SET "NODE_PATH=C:\x" & SET NODE_OPTIONS=--max-old-space-size=8192 & rem ""#
-                    .to_string(),
-            ),
-            (
-                else_line.clone(),
-                r#"@SET "NODE_PATH=%NODE_PATH%;C:\x" & SET NODE_OPTIONS=--x & rem ""#.to_string(),
-            ),
-            (
-                else_line.clone(),
-                r#"@SET "NODE_PATH=%NODE_PATH%;C:\other\node_modules""#.to_string(),
-            ),
+        // A chained line is not one of the shim's own lines: `shim_script` refuses it by the
+        // character rule alone, even with both lines chained alike (equal values).
+        let chain = r#"" & SET NODE_OPTIONS=--max-old-space-size=8192 & rem ""#;
+        let chained_if = format!("@SET \"NODE_PATH={dir}{chain}");
+        let chained_else = format!("@SET \"NODE_PATH=%NODE_PATH%;{dir}{chain}");
+        for text in [
+            PNPM_SHIM.replace(&if_line, &chained_if),
+            PNPM_SHIM.replace(&else_line, &chained_else),
+            PNPM_SHIM
+                .replace(&if_line, &chained_if)
+                .replace(&else_line, &chained_else),
         ] {
-            let text = PNPM_SHIM.replace(&from, &to);
             assert_ne!(text, PNPM_SHIM);
-            assert!(!is_shim(&text), "{to}");
+            assert_eq!(shim_script(&text), None, "{text}");
+            assert!(!is_shim(&text), "{text}");
         }
+        let both = PNPM_SHIM
+            .replace(&if_line, &chained_if)
+            .replace(&else_line, &chained_else);
+        assert_eq!(shim_node_path(&both), None);
+        // An ELSE value that is not the IF value.
+        let other = PNPM_SHIM.replace(
+            &else_line,
+            r#"@SET "NODE_PATH=%NODE_PATH%;C:\other\node_modules""#,
+        );
+        assert_ne!(other, PNPM_SHIM);
+        assert!(!is_shim(&other));
         // Without the `@`, the line still sets NODE_PATH, as cmd.exe would.
         let plain = PNPM_SHIM.replace(&if_line, &if_line[1..]);
         assert_ne!(plain, PNPM_SHIM);

@@ -50,6 +50,8 @@ fn wait_with_limit(child: Child, limit: Duration) -> std::process::Output {
     }
 }
 
+/// The hook exists in Windows debug builds only.
+#[cfg(debug_assertions)]
 #[test]
 fn a_supervised_daemon_exits_76_on_the_restart_after_a_self_update() {
     let tmp = tempfile::tempdir().unwrap();

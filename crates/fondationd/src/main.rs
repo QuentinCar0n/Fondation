@@ -723,6 +723,8 @@ fn main() {
         cli.command,
         Commands::Up { .. }
     ));
+    #[cfg(all(windows, debug_assertions))]
+    take_restart_after_update_hook();
     // Before any thread exists: give a GUI-launched daemon the user's real PATH, and on Windows
     // a HOME (the logon task starts it without one).
     login_path::ensure_home();
@@ -740,6 +742,24 @@ fn main() {
         .build()
         .expect("tokio runtime")
         .block_on(async_main(cli));
+}
+
+/// Windows debug builds: `FONDATION_TEST_RESTART_AFTER_UPDATE=1` was set at start.
+#[cfg(all(windows, debug_assertions))]
+static RESTART_AFTER_UPDATE_HOOK: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Windows debug builds: reads the test hook once and removes it from the environment, so the
+/// daemon started again after the restart does not restart again. Before any thread exists.
+#[cfg(all(windows, debug_assertions))]
+fn take_restart_after_update_hook() {
+    const VAR: &str = "FONDATION_TEST_RESTART_AFTER_UPDATE";
+    let Some(value) = std::env::var_os(VAR) else {
+        return;
+    };
+    RESTART_AFTER_UPDATE_HOOK.store(value == "1", std::sync::atomic::Ordering::SeqCst);
+    // SAFETY: called at the start of `main`, before any thread exists.
+    unsafe { std::env::remove_var(VAR) };
 }
 
 /// What `fondationd up` does once its graceful shutdown is over.
@@ -964,10 +984,11 @@ async fn async_main(cli: Cli) {
             if let Some(ts) = detect_tailscale_ip_passive() {
                 println!("Tailscale IP (passive): {ts}");
             }
-            // Test hook (scratch data directories only, as the replay agent): the restart a
-            // self-update asks once the new binary is installed (`windows_update_e2e`).
-            if replay_enabled()
-                && std::env::var("FONDATION_TEST_RESTART_AFTER_UPDATE").is_ok_and(|v| v == "1")
+            // Test hook, Windows debug builds only, never on the user's data folder: the restart
+            // a self-update asks once the new binary is installed (`windows_update_e2e`).
+            #[cfg(all(windows, debug_assertions))]
+            if RESTART_AFTER_UPDATE_HOOK.load(std::sync::atomic::Ordering::SeqCst)
+                && replay_policy(&data_dir, false, false, true)
             {
                 fondation_remote::self_update::restart_on_new_binary();
             }

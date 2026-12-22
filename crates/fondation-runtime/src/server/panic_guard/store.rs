@@ -129,6 +129,10 @@ pub fn redact_with_home(s: &str, home: Option<&str>, max_chars: usize) -> String
     }
     out = redact_home_prefix(&out, "/Users/");
     out = redact_home_prefix(&out, "/home/");
+    #[cfg(windows)]
+    {
+        out = redact_windows_profiles(&out);
+    }
     out = redact_quoted(&out);
     out = out
         .split('\n')
@@ -161,6 +165,35 @@ fn redact_home_prefix(s: &str, prefix: &str) -> String {
         rest = &after[end..];
     }
     out.push_str(rest);
+    out
+}
+
+/// Windows: `C:\Users\<name>` (any drive, any case) becomes `~` wherever it appears.
+#[cfg(windows)]
+fn redact_windows_profiles(s: &str) -> String {
+    const PREFIX: &str = r":\users\";
+    let lower = s.to_ascii_lowercase();
+    let mut out = String::with_capacity(s.len());
+    let mut pos = 0;
+    while let Some(i) = lower[pos..].find(PREFIX).map(|i| pos + i) {
+        // A drive letter just before `:\Users\`.
+        let drive = i
+            .checked_sub(1)
+            .filter(|&d| s.as_bytes()[d].is_ascii_alphabetic());
+        let Some(d) = drive else {
+            out.push_str(&s[pos..i + PREFIX.len()]);
+            pos = i + PREFIX.len();
+            continue;
+        };
+        out.push_str(&s[pos..d]);
+        let after = &s[i + PREFIX.len()..];
+        let end = after
+            .find(|c: char| matches!(c, '\\' | '/' | '"' | '\'' | ':' | ')') || c.is_whitespace())
+            .unwrap_or(after.len());
+        out.push('~');
+        pos = i + PREFIX.len() + end;
+    }
+    out.push_str(&s[pos..]);
     out
 }
 
@@ -212,7 +245,7 @@ pub fn log_tail(path: &Path, max: u64) -> Option<String> {
     {
         text = text[nl + 1..].to_string();
     }
-    let home = std::env::var("HOME").ok();
+    let home = home_for_logs();
     Some(
         text.lines()
             .map(|l| redact_with_home(l, home.as_deref(), 2000))
@@ -221,12 +254,38 @@ pub fn log_tail(path: &Path, max: u64) -> Option<String> {
     )
 }
 
+/// The home folder log tails hide: `HOME`, `USERPROFILE` on Windows.
+fn home_for_logs() -> Option<String> {
+    #[cfg(windows)]
+    {
+        std::env::var("USERPROFILE").ok()
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var("HOME").ok()
+    }
+}
+
+/// Where the daemon's plain logs are: the data directory, the logs folder on Windows (the
+/// daemon writes them there itself, `fondation_platform::paths::logs_dir`).
+fn plain_logs_dir(data_dir: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        fondation_platform::paths::logs_dir(data_dir)
+    }
+    #[cfg(not(windows))]
+    {
+        data_dir.to_path_buf()
+    }
+}
+
 /// Everything the export endpoint answers, from a data directory.
 pub fn export_value(data_dir: &Path) -> Value {
     let panics = load(&data_dir.join(PANICS_DIR));
     let mut logs = serde_json::Map::new();
+    let logs_dir = plain_logs_dir(data_dir);
     for name in LOG_FILES {
-        if let Some(t) = log_tail(&data_dir.join(name), LOG_TAIL_BYTES) {
+        if let Some(t) = log_tail(&logs_dir.join(name), LOG_TAIL_BYTES) {
             logs.insert((*name).to_string(), Value::String(t));
         }
     }
@@ -317,7 +376,9 @@ mod tests {
     #[test]
     fn export_value_lists_panics_and_logs() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("fondationd.log"), "hello\n").unwrap();
+        let logs = plain_logs_dir(dir.path());
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::write(logs.join("fondationd.log"), "hello\n").unwrap();
         let rec = PanicRecord {
             id: "1".into(),
             timestamp_ms: 1,
@@ -333,5 +394,34 @@ mod tests {
         assert_eq!(v["panics"][0]["message"], "boom");
         assert_eq!(v["log_tails"]["fondationd.log"], "hello");
         assert!(v["log_tails"].get("fondationd.err.log").is_none());
+    }
+
+    /// Windows: the log tails come from the logs folder, and hide the profile folders.
+    #[cfg(windows)]
+    #[test]
+    fn windows_log_tails_come_from_the_logs_folder_and_hide_profiles() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        let profile = std::env::var("USERPROFILE").unwrap();
+        std::fs::write(
+            logs.join("fondationd.err.log"),
+            format!(
+                "open {profile}\\AppData\\x failed\nread c:\\USERS\\Jean\\notes.txt and D:\\Users\\Zoé\\y\nkept C:\\Windows\\z\n"
+            ),
+        )
+        .unwrap();
+        // Not read from the data directory itself any more.
+        std::fs::write(dir.path().join("fondationd.log"), "stale\n").unwrap();
+        let v = export_value(dir.path());
+        assert!(v["log_tails"].get("fondationd.log").is_none(), "{v}");
+        let tail = v["log_tails"]["fondationd.err.log"].as_str().unwrap();
+        assert!(tail.contains(r"open ~\AppData\x failed"), "{tail}");
+        assert!(tail.contains(r"read ~\notes.txt and ~\y"), "{tail}");
+        assert!(tail.contains(r"kept C:\Windows\z"), "{tail}");
+        assert!(!tail.contains("Jean") && !tail.contains("Zoé"), "{tail}");
+        if let Some(name) = std::path::Path::new(&profile).file_name() {
+            assert!(!tail.contains(&*name.to_string_lossy()), "{tail}");
+        }
     }
 }

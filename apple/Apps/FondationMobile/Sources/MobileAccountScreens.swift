@@ -172,6 +172,7 @@ struct MobileAccountSignIn: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .font(MSType.body).padding(.horizontal, 16).frame(minHeight: MSMetrics.hig.minRow)
                         .focused($focused)
+                        .accessibilityLabel("E-mail address") // the placeholder alone left the field unnamed (BT1)
                         .accessibilityIdentifier("account.email")
                     MSSeparator()
                     MSTextButton(label: "Continue with e-mail", disabled: !email.contains("@") || account.busy, fullWidth: true) {

@@ -691,6 +691,7 @@ struct MobileSettingsSearch: ViewModifier {
                 .focused($focused)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
+                .accessibilityLabel("Search settings")
                 .accessibilityIdentifier("fd.settings.search")
             if !query.isEmpty {
                 Button { query = "" } label: {

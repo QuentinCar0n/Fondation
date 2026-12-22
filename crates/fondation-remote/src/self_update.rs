@@ -973,12 +973,23 @@ mod tests {
         }
     }
 
+    /// Puts the shared update state back to its default when dropped, so a test that sets it
+    /// (through `finish_update`) leaves it as it found it, even when it panics.
+    struct ResetUpdateState;
+
+    impl Drop for ResetUpdateState {
+        fn drop(&mut self) {
+            channel().lock().state = UpdateState::default();
+        }
+    }
+
     /// Item 10: the end of a self-update installs the verified artifact, then restarts; a
     /// failed install never restarts. The restart is a closure, so no restart flag is set; the
     /// shared update state, set to "resuming" by the success path, is put back to its default
-    /// at the end.
+    /// by [`ResetUpdateState`].
     #[tokio::test]
     async fn the_end_of_a_self_update_installs_then_restarts() {
+        let _reset = ResetUpdateState;
         use std::sync::atomic::{AtomicBool, Ordering};
         let dir = tempfile::tempdir().unwrap();
         let exe = dir
@@ -1025,13 +1036,13 @@ mod tests {
             assert_eq!(got.lock().len(), 1);
             assert!(!restarted.load(Ordering::SeqCst));
         }
-        channel().lock().state = UpdateState::default();
     }
 
     /// Round 2, item 1: a program file replaced during the download (a `fondationd update`
     /// from the command line) is seen under the lock, and the installer is never called.
     #[tokio::test]
     async fn a_program_replaced_during_the_download_is_not_updated_again() {
+        let _reset = ResetUpdateState;
         use std::sync::atomic::{AtomicBool, Ordering};
         let dir = tempfile::tempdir().unwrap();
         let exe = dir
@@ -1071,7 +1082,6 @@ mod tests {
             .await
             .unwrap();
         assert!(installed.load(Ordering::SeqCst));
-        channel().lock().state = UpdateState::default();
     }
 
     /// Item 5: a daemon whose program file was replaced under it (a `fondationd update` from

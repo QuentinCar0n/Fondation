@@ -90,7 +90,7 @@ fn temp_dir() -> TempDir {
 fn adapter(dir: &Path) -> Arc<AcpStdioAdapter> {
     let p = dir.join("fake-agent");
     std::fs::write(&p, FAKE_AGENT).unwrap();
-    fondation_providers::agent_process::install_script_fake(&p);
+    fondation_providers::agent_process::test_support::install_script_fake(&p);
     Arc::new(AcpStdioAdapter::new(
         "fake-acp",
         "Fake",

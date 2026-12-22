@@ -116,7 +116,7 @@ impl CodexAppServerAdapter {
         tx: &mpsc::Sender<ProviderEvent>,
     ) -> Result<CodexRunEnd, ProviderError> {
         let efforts = self.supported_efforts(model);
-        let (mut child, _tree) = crate::agent_process::spawn_agent(
+        let (mut child, tree) = crate::agent_process::spawn_agent(
             self.command()
                 .arg("app-server")
                 .envs(req.env.iter().cloned())
@@ -378,6 +378,7 @@ impl CodexAppServerAdapter {
                 &stderr_tail,
             ));
         }
+        tree.finish(exited.is_some() && failure.is_none());
         Ok(CodexRunEnd { failure, output })
     }
 }
@@ -615,7 +616,7 @@ impl ProviderAdapter for CodexAppServerAdapter {
         &self,
         req: &CompactionRequest,
     ) -> Result<CompactionOutcome, ProviderError> {
-        let (mut child, _tree) = crate::agent_process::spawn_agent(
+        let (mut child, tree) = crate::agent_process::spawn_agent(
             self.command()
                 .arg("app-server")
                 .envs(req.env.iter().cloned())
@@ -682,7 +683,8 @@ impl ProviderAdapter for CodexAppServerAdapter {
                 "Codex did not finish compacting within 5 minutes".into(),
             )),
         };
-        let _ = stop_child_gracefully(&mut child, &stdin).await;
+        let exited = stop_child_gracefully(&mut child, &stdin).await;
+        tree.finish(exited.is_some() && out.is_ok());
         let tail = bounded_stderr_tail(stderr_task).await;
         out.map_err(|e| match e {
             ProviderError::Unavailable(m) if !tail.trim().is_empty() => ProviderError::Unavailable(

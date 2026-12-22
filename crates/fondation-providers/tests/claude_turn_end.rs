@@ -58,7 +58,7 @@ impl Drop for TempDir {
 fn fake(dir: &Path, script: &str) -> PathBuf {
     let p = dir.join("claude");
     std::fs::write(&p, script).unwrap();
-    fondation_providers::agent_process::install_script_fake(&p);
+    fondation_providers::agent_process::test_support::install_script_fake(&p);
     p
 }
 
@@ -133,4 +133,75 @@ async fn an_error_result_still_waits_for_the_exit_and_fails() {
         }
     }
     assert!(failed);
+}
+
+const LATE_MARKER_CLAUDE: &str = r#"#!/usr/bin/env python3
+import json, os, sys, time
+if sys.argv[1:] == ["--version"]:
+    print("2.1.346 (Claude Code)"); sys.exit(0)
+sys.stdin.readline()
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": "sid", "result": "done"}))
+sys.stdout.flush()
+# A SessionEnd hook that finishes 3 s after the result.
+time.sleep(3)
+open(os.path.join(os.getcwd(), "session-end.marker"), "w").write("ok")
+"#;
+
+/// The CLI keeps its grace after `result`: on Windows its process tree is held until it exits,
+/// so a SessionEnd hook that ends 3 s later still runs to its end.
+#[tokio::test]
+async fn the_cli_finishes_its_work_after_the_result() {
+    let dir = TempDir::new();
+    let adapter = ClaudeCliAdapter::new("claude-default", Some(fake(&dir.0, LATE_MARKER_CLAUDE)));
+    let (tx, _rx) = fondation_providers::event_channel();
+    adapter
+        .run_turn(request(&dir.0), tx)
+        .await
+        .expect("turn runs");
+    let marker = dir.0.join("session-end.marker");
+    let start = Instant::now();
+    while !marker.is_file() {
+        assert!(
+            start.elapsed() < Duration::from_secs(15),
+            "the CLI was ended before its hook finished"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+const QUICK_CLAUDE: &str = r#"#!/usr/bin/env python3
+import json, sys
+if sys.argv[1:] == ["--version"]:
+    print("2.1.346 (Claude Code)"); sys.exit(0)
+sys.stdin.readline()
+print(json.dumps({"type": "assistant", "session_id": "sid", "message": {"content": [{"type": "text", "text": "hi"}]}}))
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": "sid", "result": "hi"}))
+"#;
+
+/// A turn whose CLI is started through a standard npm shim (node.exe and the script, without
+/// cmd.exe) and through a plain `.cmd` (cmd.exe). Unix: the script itself both times.
+#[tokio::test]
+async fn turns_run_through_an_npm_shim_and_a_plain_cmd() {
+    use fondation_providers::agent_process::test_support::{Launcher, install_script_fake_as};
+    for launcher in [Launcher::NpmShim, Launcher::PlainCmd] {
+        let dir = TempDir::new();
+        let p = dir.0.join("claude");
+        std::fs::write(&p, QUICK_CLAUDE).unwrap();
+        install_script_fake_as(&p, launcher);
+        let adapter = ClaudeCliAdapter::new("claude-default", Some(p));
+        let (tx, mut rx) = fondation_providers::event_channel();
+        adapter
+            .run_turn(request(&dir.0), tx)
+            .await
+            .unwrap_or_else(|e| panic!("{launcher:?}: {e}"));
+        let mut completed = false;
+        while let Ok(e) = rx.try_recv() {
+            match e {
+                ProviderEvent::TurnCompleted { .. } => completed = true,
+                ProviderEvent::TurnFailed { message, .. } => panic!("{launcher:?}: {message}"),
+                _ => {}
+            }
+        }
+        assert!(completed, "{launcher:?}");
+    }
 }

@@ -85,7 +85,7 @@ fn fake(dir: &Path, name: &str) -> PathBuf {
     let p = dir.join(name);
     std::fs::write(&p, FAKE_CLI).unwrap();
     std::fs::write(dir.join("catalog.json"), CATALOG).unwrap();
-    fondation_providers::agent_process::install_script_fake(&p);
+    fondation_providers::agent_process::test_support::install_script_fake(&p);
     p
 }
 
@@ -415,7 +415,7 @@ async fn opencode_publishes_its_models_over_acp_and_the_pick_reaches_the_session
     let dir = TempDir::new();
     let bin = dir.0.join("opencode");
     std::fs::write(&bin, FAKE_OPENCODE).unwrap();
-    fondation_providers::agent_process::install_script_fake(&bin);
+    fondation_providers::agent_process::test_support::install_script_fake(&bin);
     let oc = AcpStdioAdapter::new(
         "opencode-acp",
         "OpenCode (ACP)",
@@ -516,7 +516,7 @@ async fn acp_session_updates_are_liveness_and_retry_notices_a_status() {
     let dir = TempDir::new();
     let bin = dir.0.join("opencode");
     std::fs::write(&bin, FAKE_OPENCODE).unwrap();
-    fondation_providers::agent_process::install_script_fake(&bin);
+    fondation_providers::agent_process::test_support::install_script_fake(&bin);
     let oc = AcpStdioAdapter::new(
         "opencode-acp",
         "OpenCode",

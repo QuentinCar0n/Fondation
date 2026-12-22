@@ -67,7 +67,7 @@ fn setup(mode: &str) -> (TempDir, TurnRequest, PathBuf) {
     std::fs::create_dir_all(&d).unwrap();
     let bin = d.join("codex");
     std::fs::write(&bin, FAKE_CODEX).unwrap();
-    fondation_providers::agent_process::install_script_fake(&bin);
+    fondation_providers::agent_process::test_support::install_script_fake(&bin);
     let req = TurnRequest {
         thread_id: "t".into(),
         run_id: "r".into(),

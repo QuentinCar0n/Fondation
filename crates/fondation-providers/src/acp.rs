@@ -137,6 +137,9 @@ pub fn resolve_binary(cmd: &str) -> Option<PathBuf> {
     let path_dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
+    // Windows: an empty or relative entry (`;;`, `.`) would search the current folder.
+    #[cfg(windows)]
+    let path_dirs = windows_path_dirs(path_dirs);
     let dirs = path_dirs.into_iter().chain(common_bin_dirs());
     // Windows: `<name>.exe` in any folder, then `<name>.cmd`; a name given with its extension
     // is looked up as is.
@@ -150,6 +153,12 @@ pub fn resolve_binary(cmd: &str) -> Option<PathBuf> {
     }
     #[cfg(not(windows))]
     dirs.map(|d| d.join(cmd)).find(|p| is_executable(p))
+}
+
+/// The absolute entries of a Windows `PATH`.
+#[cfg(windows)]
+pub(crate) fn windows_path_dirs(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
+    dirs.into_iter().filter(|d| d.is_absolute()).collect()
 }
 
 /// What to spawn for `bin`: its resolved path, else the name as given (the spawn error then says
@@ -475,7 +484,7 @@ impl ProviderAdapter for AcpStdioAdapter {
         mut req: TurnRequest,
         tx: mpsc::Sender<ProviderEvent>,
     ) -> Result<(), ProviderError> {
-        let (mut child, _tree) = crate::agent_process::spawn_agent(
+        let (mut child, tree) = crate::agent_process::spawn_agent(
             crate::agent_process::agent_command(Path::new(&self.command))
                 .args(&self.args)
                 .envs(req.env.iter().cloned())
@@ -554,6 +563,7 @@ impl ProviderAdapter for AcpStdioAdapter {
                 Some((f.code, f.message, f.detail))
             }
         };
+        tree.finish(status.is_some() && failure.is_none());
         match failure {
             None => {
                 let _ = tx

@@ -106,7 +106,7 @@ impl Drop for TempDir {
 fn adapter(dir: &Path) -> Arc<ClaudeCliAdapter> {
     let p = dir.join("claude");
     std::fs::write(&p, FAKE_CLAUDE).unwrap();
-    fondation_providers::agent_process::install_script_fake(&p);
+    fondation_providers::agent_process::test_support::install_script_fake(&p);
     Arc::new(ClaudeCliAdapter::new("claude-default", Some(p)))
 }
 

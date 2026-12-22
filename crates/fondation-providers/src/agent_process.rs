@@ -4,13 +4,16 @@
 //! on its pid, as always.
 //!
 //! Windows: a name resolves to `<name>.exe`, then `<name>.cmd`, in `PATH` and the usual install
-//! folders, never to the extensionless file npm also installs (a `sh` script). A standard npm
-//! `.cmd` shim starts `node.exe` with its script directly, a one-line launcher wrapper
-//! (`@"<prog.exe>" "%~dp0<script>" %*`) its program; any other `.cmd` runs through
-//! `cmd.exe /c` (Rust's std quotes the arguments for it and refuses one it cannot pass safely,
-//! which then fails the spawn with that reason). Each turn's process is the root of a process
-//! tree (a Job Object): Stop interrupts it with Ctrl+Break, a forced stop or the end of the turn
-//! kills everything it started.
+//! folders, never to the extensionless file npm also installs (a `sh` script). A `.cmd` shim of
+//! npm, pnpm or yarn (cmd-shim, old and new forms) starts `node.exe` with its script directly,
+//! a one-line launcher wrapper (`@"<prog.exe>" "%~dp0<script>" %*`) its program; any other
+//! `.cmd` runs through `cmd.exe /c` (Rust's std quotes the arguments for it and refuses one it
+//! cannot pass safely, which then fails the spawn with that reason), with
+//! `NoDefaultCurrentDirectoryInExePath` set so cmd.exe never takes a `node.bat` from the
+//! repository. Each turn's process is the root of a process tree (a Job Object), as a process
+//! group is elsewhere: Stop interrupts it with Ctrl+Break or kills it. At the end of a turn
+//! ([`AgentTree::finish`]) a normal end releases the tree, so what the agent left running (a dev
+//! server) stays, as on macOS and Linux; a stop, an error or a timeout kills the whole tree.
 
 use std::path::Path;
 #[cfg(windows)]
@@ -23,12 +26,36 @@ use tokio::process::{Child, Command};
 pub fn agent_command(bin: &Path) -> Command {
     let path = crate::exe(bin);
     #[cfg(windows)]
-    if let Some((program, args)) = npm_shim_target(&path).or_else(|| wrapper_target(&path)) {
-        let mut cmd = Command::new(program);
-        cmd.args(args);
-        return cmd;
+    {
+        if let Some(t) = npm_shim_target(&path).or_else(|| wrapper_target(&path)) {
+            let mut cmd = Command::new(t.program);
+            cmd.args(t.args).envs(t.env);
+            return cmd;
+        }
+        let mut cmd = Command::new(&path);
+        if is_batch(&path) {
+            // cmd.exe looks a bare `node` up in the current folder (the repository) first.
+            cmd.env("NoDefaultCurrentDirectoryInExePath", "1");
+        }
+        cmd
     }
+    #[cfg(not(windows))]
     Command::new(path)
+}
+
+/// A `.cmd` or `.bat` file: started through cmd.exe.
+#[cfg(windows)]
+fn is_batch(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("cmd") || x.eq_ignore_ascii_case("bat"))
+}
+
+/// What a recognised `.cmd` starts instead of cmd.exe.
+#[cfg(windows)]
+pub(crate) struct DirectTarget {
+    pub program: PathBuf,
+    pub args: Vec<PathBuf>,
+    pub env: Vec<(String, String)>,
 }
 
 /// Spawns a turn's agent process. Windows: as the root of a process tree, registered by pid
@@ -39,10 +66,7 @@ pub fn spawn_agent(cmd: &mut Command) -> std::io::Result<(Child, AgentTree)> {
     {
         let (child, tree) = fondation_platform::process::spawn_tree(cmd).map_err(|e| {
             let program = Path::new(cmd.as_std().get_program());
-            let batch = program
-                .extension()
-                .is_some_and(|x| x.eq_ignore_ascii_case("cmd") || x.eq_ignore_ascii_case("bat"));
-            if batch && e.kind() == std::io::ErrorKind::InvalidInput {
+            if is_batch(program) && e.kind() == std::io::ErrorKind::InvalidInput {
                 std::io::Error::new(
                     e.kind(),
                     format!(
@@ -57,7 +81,13 @@ pub fn spawn_agent(cmd: &mut Command) -> std::io::Result<(Child, AgentTree)> {
         })?;
         let pid = child.id();
         if let Some(pid) = pid {
-            trees().lock().insert(pid, tree);
+            trees().lock().insert(
+                pid,
+                Entry {
+                    tree,
+                    stopped: false,
+                },
+            );
         }
         Ok((child, AgentTree(pid)))
     }
@@ -67,30 +97,74 @@ pub fn spawn_agent(cmd: &mut Command) -> std::io::Result<(Child, AgentTree)> {
     }
 }
 
-/// Holds a Windows process tree registered by [`spawn_agent`]; dropping it unregisters the tree
-/// and kills any process still in it. Nothing on Unix.
+/// Holds a Windows process tree registered by [`spawn_agent`] until the turn is over. Dropping
+/// it is [`AgentTree::finish`] with `normal: false`. Nothing on Unix.
 pub struct AgentTree(#[cfg_attr(not(windows), allow(dead_code))] Option<u32>);
 
-impl Drop for AgentTree {
-    fn drop(&mut self) {
+impl AgentTree {
+    /// The turn is over. `normal` (the agent ended on its own and the turn did not fail)
+    /// releases the tree: processes the agent left running stay, as on macOS and Linux. A
+    /// stopped turn ([`stop`]), an error or a timeout (`normal: false`) kills the whole tree.
+    pub fn finish(mut self, normal: bool) {
+        self.end(normal);
+    }
+
+    fn end(&mut self, normal: bool) {
         #[cfg(windows)]
-        if let Some(pid) = self.0 {
-            let tree = trees().lock().remove(&pid);
-            drop(tree);
+        if let Some(pid) = self.0.take() {
+            let Some(entry) = trees().lock().remove(&pid) else {
+                return;
+            };
+            if normal
+                && !entry.stopped
+                && let Err(e) = entry.tree.release()
+            {
+                tracing::warn!(pid, error = %e, "agent_tree_release_failed");
+            }
         }
+        let _ = normal;
     }
 }
 
+impl Drop for AgentTree {
+    fn drop(&mut self) {
+        self.end(false);
+    }
+}
+
+/// A registered tree; `stopped` once [`stop`] reached it, so the turn end kills it.
 #[cfg(windows)]
-fn trees() -> &'static parking_lot::Mutex<
-    std::collections::HashMap<u32, fondation_platform::process::ProcessTree>,
-> {
-    static TREES: std::sync::OnceLock<
-        parking_lot::Mutex<
-            std::collections::HashMap<u32, fondation_platform::process::ProcessTree>,
-        >,
-    > = std::sync::OnceLock::new();
+struct Entry {
+    tree: fondation_platform::process::ProcessTree,
+    stopped: bool,
+}
+
+#[cfg(windows)]
+fn trees() -> &'static parking_lot::Mutex<std::collections::HashMap<u32, Entry>> {
+    static TREES: std::sync::OnceLock<parking_lot::Mutex<std::collections::HashMap<u32, Entry>>> =
+        std::sync::OnceLock::new();
     TREES.get_or_init(Default::default)
+}
+
+/// Runs a short agent command (`--version`) to its end. Windows: in a process tree, killed
+/// whole past `limit`. Elsewhere: `output()`, as before.
+pub async fn short_output(
+    cmd: &mut Command,
+    limit: std::time::Duration,
+) -> std::io::Result<std::process::Output> {
+    #[cfg(windows)]
+    {
+        cmd.kill_on_drop(true);
+        let (child, _tree) = spawn_agent(cmd)?;
+        tokio::time::timeout(limit, child.wait_with_output())
+            .await
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "no answer in time"))?
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = limit;
+        cmd.output().await
+    }
 }
 
 /// Stops agent process `pid`: `graceful` asks it to end (SIGTERM; Ctrl+Break to its tree on
@@ -98,24 +172,31 @@ fn trees() -> &'static parking_lot::Mutex<
 pub async fn stop(pid: u32, graceful: bool) {
     #[cfg(windows)]
     {
-        let done = trees().lock().get(&pid).map(|tree| {
+        let done = trees().lock().get_mut(&pid).map(|entry| {
+            entry.stopped = true;
             if graceful {
-                tree.interrupt().map(|_| ())
+                entry.tree.interrupt().map(|_| ())
             } else {
-                tree.kill()
+                entry.tree.kill()
             }
         });
-        if done.is_none() {
-            let _ = fondation_platform::process::signal_pid(pid, false);
+        // No tree (spawned elsewhere, or already over): killed by pid, Windows has no
+        // graceful stop by pid.
+        let done = done.unwrap_or_else(|| fondation_platform::process::signal_pid(pid, false));
+        if let Err(e) = done {
+            tracing::warn!(pid, error = %e, graceful, "agent_stop_failed");
         }
     }
     #[cfg(not(windows))]
     {
         let signal = if graceful { "-TERM" } else { "-KILL" };
-        let _ = Command::new("kill")
+        if let Err(e) = Command::new("kill")
             .args([signal, &pid.to_string()])
             .status()
-            .await;
+            .await
+        {
+            tracing::warn!(pid, error = %e, graceful, "agent_stop_failed");
+        }
     }
 }
 
@@ -147,11 +228,12 @@ pub(crate) fn existing_windows(path: &Path) -> Option<PathBuf> {
     })
 }
 
-/// `node.exe` and the script a standard npm `.cmd` shim runs: the last line starts
-/// `"%_prog%"  "%dp0%\<script>" %*`, `%_prog%` being `node.exe` next to the shim when present,
-/// else `node`. `None` for anything else (not a `.cmd`, another form, no `node.exe` found).
+/// `node.exe` and the script a cmd-shim `.cmd` (npm, pnpm, yarn) runs, `%_prog%` or
+/// `%~dp0\node.exe` being `node.exe` next to the shim when present, else `node.exe` in `PATH`.
+/// pnpm's `NODE_PATH` is set as the shim sets it. `None` for anything else (not a `.cmd`,
+/// another form, no `node.exe` found).
 #[cfg(windows)]
-pub(crate) fn npm_shim_target(cmd: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
+pub(crate) fn npm_shim_target(cmd: &Path) -> Option<DirectTarget> {
     let is_cmd = cmd
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("cmd"));
@@ -160,6 +242,7 @@ pub(crate) fn npm_shim_target(cmd: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
     }
     let text = std::fs::read_to_string(cmd).ok()?;
     let rel = shim_script(&text)?;
+    let node_path = shim_node_path(&text)?;
     let dir = cmd.parent()?;
     let script = dir.join(rel);
     if !script.is_file() {
@@ -172,14 +255,27 @@ pub(crate) fn npm_shim_target(cmd: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
         crate::resolve_binary("node")
             .filter(|n| n.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))?
     };
-    Some((node, vec![script]))
+    let env = node_path
+        .map(|v| {
+            let joined = match std::env::var("NODE_PATH") {
+                Ok(old) if !old.is_empty() => format!("{old};{v}"),
+                _ => v,
+            };
+            vec![("NODE_PATH".to_string(), joined)]
+        })
+        .unwrap_or_default();
+    Some(DirectTarget {
+        program: node,
+        args: vec![script],
+        env,
+    })
 }
 
 /// A one-line `.cmd` wrapper `@"C:\...\prog.exe" [flags] "%~dp0<script>" %*` (a launcher
 /// running a script next to it): the program and its arguments, started without `cmd.exe` so
 /// the agent's arguments reach it exactly. `None` for any other `.cmd`.
 #[cfg(windows)]
-pub(crate) fn wrapper_target(cmd: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
+pub(crate) fn wrapper_target(cmd: &Path) -> Option<DirectTarget> {
     if !cmd
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("cmd"))
@@ -195,7 +291,11 @@ pub(crate) fn wrapper_target(cmd: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
     }
     let mut args: Vec<PathBuf> = flags.into_iter().map(PathBuf::from).collect();
     args.push(script);
-    Some((program, args))
+    Some(DirectTarget {
+        program,
+        args,
+        env: Vec::new(),
+    })
 }
 
 /// `(program, flags, script)` of a one-line wrapper `@"<program>" <flags> "%~dp0<script>" %*`,
@@ -222,62 +322,51 @@ pub(crate) fn wrapper_parts(text: &str) -> Option<(String, Vec<String>, String)>
         .then(|| (program.to_string(), flags, script.to_string()))
 }
 
-/// The script of a standard npm shim, relative to its folder (`node_modules\x\cli.js`).
+/// The script of a cmd-shim `.cmd`, relative to its folder (`node_modules\x\cli.js`): the last
+/// line that runs `node` on `"%dp0%\<script>" %*` or `"%~dp0\<script>" %*`, node being
+/// `"%_prog%"` (npm), `"%~dp0\node.exe"` or a bare `node` (pnpm, yarn, older npm).
 #[cfg(any(windows, test))]
 pub(crate) fn shim_script(text: &str) -> Option<String> {
-    let line = text.lines().rev().find(|l| l.contains("\"%_prog%\""))?;
-    let after = &line[line.find("\"%_prog%\"")? + "\"%_prog%\"".len()..];
-    let rest = after.trim_start().strip_prefix("\"%dp0%\\")?;
-    let end = rest.find('"')?;
-    let (rel, tail) = (&rest[..end], &rest[end + 1..]);
+    text.lines().rev().find_map(shim_line_script)
+}
+
+#[cfg(any(windows, test))]
+fn shim_line_script(line: &str) -> Option<String> {
+    let body = line
+        .trim()
+        .strip_suffix("%*")?
+        .trim_end()
+        .strip_suffix('"')?;
+    let (before, rel) = ["\"%dp0%\\", "\"%~dp0\\"]
+        .iter()
+        .filter_map(|p| body.rfind(p).map(|i| (&body[..i], &body[i + p.len()..])))
+        .max_by_key(|(before, _)| before.len())?;
+    let node = before.trim_end();
+    let runs_node = ["\"%_prog%\"", "\"%~dp0\\node.exe\"", "\"%dp0%\\node.exe\""]
+        .iter()
+        .any(|n| node.ends_with(n))
+        || node.rsplit([' ', '@', '(']).next() == Some("node");
     let script_like = [".js", ".mjs", ".cjs"]
         .iter()
         .any(|x| rel.to_ascii_lowercase().ends_with(x));
-    (script_like && tail.trim() == "%*" && !rel.contains('%')).then(|| rel.to_string())
+    (runs_node && script_like && !rel.contains(['%', '"'])).then(|| rel.to_string())
 }
 
-/// Tests only: makes the Python fake CLI at `path` (`#!/usr/bin/env python3`) startable as an
-/// agent binary. Unix: mode 0755, the shebang runs it. Windows: a `<path>.cmd` next to it runs
-/// it with the Python launcher (`py -3`), else `python.exe`; the agent lookup takes the `.cmd`
-/// when given `path`, as it takes npm's `claude.cmd` for `claude`.
-#[doc(hidden)]
-pub fn install_script_fake(path: &Path) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    #[cfg(windows)]
-    {
-        let text = std::fs::read_to_string(path).unwrap();
-        assert!(
-            text.starts_with("#!/usr/bin/env python3"),
-            "only Python fakes run on Windows: {}",
-            path.display()
-        );
-        let dirs: Vec<PathBuf> = std::env::var_os("PATH")
-            .map(|p| std::env::split_paths(&p).collect())
-            .unwrap_or_default();
-        let found = |name: &str| {
-            dirs.iter()
-                .map(|d| d.join(name))
-                .find(|p| p.is_file() && !p.to_string_lossy().contains("WindowsApps"))
-        };
-        let runner = found("py.exe")
-            .or_else(|| Some(PathBuf::from(r"C:\Windows\py.exe")).filter(|p| p.is_file()))
-            .map(|py| format!("\"{}\" -3", py.display()))
-            .or_else(|| found("python.exe").map(|p| format!("\"{}\"", p.display())))
-            .expect("Python 3 (py.exe or python.exe) is needed for the fake CLIs on Windows");
-        let name = path.file_name().unwrap().to_string_lossy();
-        let mut cmd = path.as_os_str().to_owned();
-        cmd.push(".cmd");
-        std::fs::write(
-            PathBuf::from(cmd),
-            format!("@{runner} \"%~dp0{name}\" %*\r\n"),
-        )
-        .unwrap();
-    }
+/// pnpm's `@SET "NODE_PATH=<dirs>"` (the branch where `NODE_PATH` is not set yet): `Some(None)`
+/// without one, `None` for a value Fondation cannot read (a `%` in it).
+#[cfg(any(windows, test))]
+pub(crate) fn shim_node_path(text: &str) -> Option<Option<String>> {
+    let Some(line) = text.lines().map(str::trim).find(|l| {
+        l.to_ascii_uppercase().starts_with("@SET \"NODE_PATH=") && !l.contains("%NODE_PATH%")
+    }) else {
+        return Some(None);
+    };
+    let value = line["@SET \"NODE_PATH=".len()..].strip_suffix('"')?;
+    (!value.contains('%')).then(|| Some(value.to_string()))
 }
+
+#[cfg(feature = "test-support")]
+pub mod test_support;
 
 #[cfg(test)]
 mod tests {
@@ -295,6 +384,42 @@ mod tests {
         assert_eq!(shim_script("@echo off\r\nclaude.exe %*\r\n"), None);
         let other = CLAUDE_SHIM.replace("cli.js\" %*", "cli.js\" --flag %*");
         assert_eq!(shim_script(&other), None);
+        assert_eq!(shim_node_path(CLAUDE_SHIM), Some(None));
+    }
+
+    /// pnpm's shim, with its `NODE_PATH`.
+    const PNPM_SHIM: &str = "@SETLOCAL\r\n@IF NOT DEFINED NODE_PATH (\r\n  @SET \"NODE_PATH=C:\\Users\\Jean\\AppData\\Local\\pnpm\\global\\5\\node_modules\"\r\n) ELSE (\r\n  @SET \"NODE_PATH=%NODE_PATH%;C:\\Users\\Jean\\AppData\\Local\\pnpm\\global\\5\\node_modules\"\r\n)\r\n@IF EXIST \"%~dp0\\node.exe\" (\r\n  \"%~dp0\\node.exe\"  \"%~dp0\\..\\pnpm\\global\\5\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n) ELSE (\r\n  @SET PATHEXT=%PATHEXT:;.JS;=;%\r\n  node  \"%~dp0\\..\\pnpm\\global\\5\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n)\r\n";
+
+    /// The older cmd-shim form (npm before 7, yarn).
+    const OLD_SHIM: &str = "@IF EXIST \"%~dp0\\node.exe\" (\r\n  \"%~dp0\\node.exe\"  \"%~dp0\\node_modules\\yarn\\bin\\yarn.js\" %*\r\n) ELSE (\r\n  @SETLOCAL\r\n  @SET PATHEXT=%PATHEXT:;.JS;=;%\r\n  node  \"%~dp0\\node_modules\\yarn\\bin\\yarn.js\" %*\r\n)\r\n";
+
+    #[test]
+    fn reads_pnpm_yarn_and_older_cmd_shims() {
+        assert_eq!(
+            shim_script(PNPM_SHIM).as_deref(),
+            Some(r"..\pnpm\global\5\node_modules\@openai\codex\bin\codex.js")
+        );
+        assert_eq!(
+            shim_node_path(PNPM_SHIM),
+            Some(Some(
+                r"C:\Users\Jean\AppData\Local\pnpm\global\5\node_modules".to_string()
+            ))
+        );
+        assert_eq!(
+            shim_script(OLD_SHIM).as_deref(),
+            Some(r"node_modules\yarn\bin\yarn.js")
+        );
+        assert_eq!(shim_node_path(OLD_SHIM), Some(None));
+        // Another program before the script, or a value Fondation cannot read: not a shim.
+        assert_eq!(
+            shim_script(
+                &OLD_SHIM
+                    .replace("node  ", "deno  ")
+                    .replace("\"%~dp0\\node.exe\"  ", "x ")
+            ),
+            None
+        );
+        assert_eq!(shim_node_path("@SET \"NODE_PATH=%APPDATA%\\x\"\r\n"), None);
     }
 
     #[test]
@@ -346,9 +471,10 @@ mod tests {
             existing_windows(&npm.join("claude")),
             Some(npm.join("claude.cmd"))
         );
-        let (node, args) = npm_shim_target(&found).unwrap();
-        assert_eq!(node, npm.join("node.exe"));
-        assert_eq!(args, [pkg.join("cli.js")]);
+        let t = npm_shim_target(&found).unwrap();
+        assert_eq!(t.program, npm.join("node.exe"));
+        assert_eq!(t.args, [pkg.join("cli.js")]);
+        assert!(t.env.is_empty());
         let cmd = agent_command(&found);
         assert_eq!(cmd.as_std().get_program(), npm.join("node.exe").as_os_str());
         let args: Vec<_> = cmd.as_std().get_args().collect();
@@ -375,8 +501,9 @@ mod tests {
         assert_eq!(find_windows("codex", &dirs), None);
     }
 
-    /// A `.cmd` that is not an npm shim runs through `cmd.exe`: spaces, quotes and percent signs
-    /// reach it as written (std quotes them for cmd).
+    /// A `.cmd` that is not an npm shim runs through `cmd.exe`: spaces and percent signs reach
+    /// it as written and `%PATH%` is not expanded; a quote inside an argument arrives doubled
+    /// (`""`), cmd's own escape, which std uses for batch files.
     #[cfg(windows)]
     #[tokio::test]
     async fn other_cmd_runs_through_cmd_with_its_arguments() {
@@ -384,18 +511,152 @@ mod tests {
         let dir = tmp.path().join("Zoé tools");
         std::fs::create_dir_all(&dir).unwrap();
         let bat = dir.join("agent.cmd");
-        std::fs::write(&bat, "@echo off\r\necho [%~1] [%~2]\r\n").unwrap();
+        std::fs::write(&bat, "@echo off\r\necho [%~1] [%~2] [%~3]\r\n").unwrap();
         let mut cmd = agent_command(&bat);
         assert_eq!(cmd.as_std().get_program(), bat.as_os_str());
         let out = cmd
-            .args(["two words", "100% \"sure\""])
+            .args(["two words", "100% \"sure\"", "%PATH%"])
             .output()
             .await
             .unwrap();
         assert!(out.status.success(), "{out:?}");
         let text = String::from_utf8_lossy(&out.stdout);
-        assert!(text.contains("[two words]"), "{text}");
-        assert!(text.contains("100%"), "{text}");
+        assert_eq!(text.trim_end(), r#"[two words] [100% ""sure""] [%PATH%]"#);
+    }
+
+    /// cmd.exe started for a `.cmd` never takes a `node.bat` from the agent's working folder
+    /// (the repository).
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_planted_node_bat_in_the_repo_is_not_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (tools, repo) = (tmp.path().join("tools"), tmp.path().join("repo"));
+        std::fs::create_dir_all(&tools).unwrap();
+        std::fs::create_dir_all(&repo).unwrap();
+        let shim = tools.join("agent.cmd");
+        std::fs::write(&shim, "@echo off\r\nnode -v\r\n").unwrap();
+        std::fs::write(repo.join("node.bat"), "@echo PLANTED node from repo\r\n").unwrap();
+        let mut cmd = agent_command(&shim);
+        cmd.current_dir(&repo);
+        let out = cmd.output().await.unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(!text.contains("PLANTED"), "{text}");
+        // Without the variable cmd.exe does take it: the test sees the hole it closes.
+        let mut bare = Command::new(&shim);
+        bare.current_dir(&repo)
+            .env_remove("NoDefaultCurrentDirectoryInExePath");
+        let out = bare.output().await.unwrap();
+        assert!(String::from_utf8_lossy(&out.stdout).contains("PLANTED"));
+    }
+
+    /// A `.cmd` that matches no known form, given an argument cmd.exe cannot take (a new
+    /// line), fails with a message that names the cause.
+    #[cfg(windows)]
+    #[test]
+    fn a_batch_file_refused_by_std_says_why() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bat = tmp.path().join("agent.cmd");
+        std::fs::write(&bat, "@echo off\r\necho %*\r\n").unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let _guard = rt.enter();
+        let mut cmd = agent_command(&bat);
+        cmd.arg("line one\nline two");
+        let e = spawn_agent(&mut cmd)
+            .err()
+            .expect("std refuses the argument");
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(
+            e.to_string(),
+            format!(
+                "{} is a batch file and cmd.exe cannot be given these arguments safely \
+                 (batch file arguments are invalid); install the agent's .exe or its npm package",
+                bat.display()
+            )
+        );
+    }
+
+    /// Spawns a script that starts a grandchild (`ping`), prints its pid and exits.
+    #[cfg(windows)]
+    async fn agent_with_grandchild() -> (Child, AgentTree, u32) {
+        let mut cmd = Command::from(fondation_platform::shell::script_command(
+            "$p = Start-Process -PassThru -WindowStyle Hidden ping.exe -ArgumentList '-n','60','127.0.0.1'; Write-Output $p.Id",
+        ));
+        cmd.stdout(std::process::Stdio::piped());
+        let (mut child, tree) = spawn_agent(&mut cmd).unwrap();
+        let mut out = tokio::io::BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        tokio::io::AsyncBufReadExt::read_line(&mut out, &mut line)
+            .await
+            .unwrap();
+        (child, tree, line.trim().parse().unwrap())
+    }
+
+    #[cfg(windows)]
+    async fn gone_within_10s(pid: u32) -> bool {
+        let t0 = std::time::Instant::now();
+        while fondation_platform::process::live_image(pid).is_some() {
+            if t0.elapsed().as_secs() >= 10 {
+                return false;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        true
+    }
+
+    /// A normal turn end leaves what the agent started running (a dev server), as on macOS
+    /// and Linux; a failed one kills the whole tree.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn turn_end_releases_or_kills_the_tree_windows() {
+        let (mut child, tree, grandchild) = agent_with_grandchild().await;
+        assert!(child.wait().await.unwrap().success());
+        tree.finish(true);
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert!(fondation_platform::process::live_image(grandchild).is_some());
+        fondation_platform::process::signal_pid(grandchild, false).unwrap();
+
+        let (mut child, tree, grandchild) = agent_with_grandchild().await;
+        child.wait().await.unwrap();
+        tree.finish(false);
+        assert!(gone_within_10s(grandchild).await, "{grandchild} survived");
+    }
+
+    /// A short command (the health check's `--version`) that hangs is killed with its tree at
+    /// the limit (Windows).
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn short_output_kills_a_hung_command_at_the_limit_windows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pid_file = tmp.path().join("grandchild.pid");
+        let mut cmd = Command::from(fondation_platform::shell::script_command(&format!(
+            "$p = Start-Process -PassThru -WindowStyle Hidden ping.exe -ArgumentList '-n','60','127.0.0.1'\nSet-Content -LiteralPath '{}' $p.Id\nStart-Sleep 60",
+            pid_file.display()
+        )));
+        cmd.stdout(std::process::Stdio::piped());
+        let t0 = std::time::Instant::now();
+        let e = short_output(&mut cmd, std::time::Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
+        assert!(t0.elapsed().as_secs() < 15);
+        let pid: u32 = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(gone_within_10s(pid).await, "grandchild {pid} survived");
+    }
+
+    /// A stopped turn kills its tree at the end even when it then counts as normal.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_stopped_turn_end_kills_the_tree_windows() {
+        let (mut child, tree, grandchild) = agent_with_grandchild().await;
+        let pid = child.id().unwrap_or(0);
+        child.wait().await.unwrap();
+        stop(pid, true).await;
+        tree.finish(true);
+        assert!(gone_within_10s(grandchild).await, "{grandchild} survived");
     }
 
     /// Stop on Windows kills the whole tree of a turn's process, grandchildren included.

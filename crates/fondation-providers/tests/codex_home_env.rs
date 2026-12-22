@@ -58,7 +58,7 @@ impl Drop for TempDir {
 fn fake(dir: &Path) -> PathBuf {
     let p = dir.join("codex");
     std::fs::write(&p, FAKE_CODEX).unwrap();
-    fondation_providers::agent_process::install_script_fake(&p);
+    fondation_providers::agent_process::test_support::install_script_fake(&p);
     p
 }
 

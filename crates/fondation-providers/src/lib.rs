@@ -759,6 +759,17 @@ mod acp_auth_tests {
         assert!(reg.get("opencode").is_some(), "its old threads still route");
     }
 
+    /// Windows: empty and relative `PATH` entries never make the lookup search the current folder.
+    #[cfg(windows)]
+    #[test]
+    fn relative_path_entries_are_ignored_windows() {
+        let dirs = std::env::split_paths(r"C:\a;;.;tools;C:\b").collect();
+        assert_eq!(
+            crate::acp::windows_path_dirs(dirs),
+            [PathBuf::from(r"C:\a"), PathBuf::from(r"C:\b")]
+        );
+    }
+
     #[test]
     fn resolve_binary_finds_executables_only() {
         let dir = std::env::temp_dir().join(format!("fondation-resolve-{}", std::process::id()));

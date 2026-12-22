@@ -529,15 +529,16 @@ pub async fn probe(command: &str, args: &[String], cwd: &Path) -> Option<AcpMode
 
 /// [`probe`] that also tells a sign-in request and a silent agent apart.
 pub async fn probe_outcome(command: &str, args: &[String], cwd: &Path) -> ProbeOutcome {
-    let Ok(mut child) = crate::agent_process::agent_command(Path::new(command))
-        .args(args)
-        .current_dir(cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-    else {
+    // Windows: in a process tree, killed whole when the probe returns or times out.
+    let Ok((mut child, _tree)) = crate::agent_process::spawn_agent(
+        crate::agent_process::agent_command(Path::new(command))
+            .args(args)
+            .current_dir(cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true),
+    ) else {
         return ProbeOutcome::NoReply;
     };
     let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {

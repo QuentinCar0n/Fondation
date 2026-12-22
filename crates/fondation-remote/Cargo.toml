@@ -69,6 +69,7 @@ test-support = []
 
 [dev-dependencies]
 fondation-runtime = { path = "../fondation-runtime", features = ["test-support"] }
+fondation-providers = { path = "../fondation-providers", features = ["test-support"] }
 fondation-auth = { path = "../fondation-auth" }
 tempfile.workspace = true
 tokio-tungstenite.workspace = true

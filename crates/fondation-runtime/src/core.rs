@@ -389,7 +389,6 @@ impl CoreRuntime {
     }
 }
 
-
 /// Name of this machine for clients: `HOSTNAME`, then `HOST`; on Windows then `COMPUTERNAME`
 /// (set for every session) and `Windows`; elsewhere `Mac`.
 fn machine_name(var: impl Fn(&str) -> Option<String>) -> String {

@@ -381,7 +381,10 @@ fn binary_and_path_guards() {
             "m",
         ],
     );
-    // Pas d'identité configurée : le merge s'arrête sur le conflit avant tout commit.
+    // The merge stops on the conflict before any commit. Git still wants an identity to
+    // start it, and a CI runner has no global one: the repository gets its own.
+    sh(p, &["config", "user.name", "t"]);
+    sh(p, &["config", "user.email", "t@e"]);
     let r = start_operation(p, "merge", "o").unwrap();
     assert_eq!(r.outcome, "conflicts");
     let detail = conflict_file(p, "x.bin").unwrap();

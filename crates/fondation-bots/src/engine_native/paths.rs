@@ -41,38 +41,103 @@ pub fn resolve(base: &Path, raw: &str, home: &Path) -> Result<PathBuf, String> {
 
 /// True when `path` lies inside `root` (or is `root`), both resolved like [`resolve`] first,
 /// compared component by component: `/a/bc` is not inside `/a/b`. A relative path or root, or
-/// one that cannot be resolved, is never inside. Windows ignores case as Windows does: an
-/// existing root is matched by identity against the path's existing ancestors (so a
-/// case-sensitive folder or a name NTFS does not fold, like the Kelvin sign, stays apart), a
-/// missing root by its text with `CompareStringOrdinal` ignoring case.
+/// one that cannot be resolved, is never inside. See [`Ancestry::contains`] for Windows.
 pub fn is_within(path: &Path, root: &Path) -> bool {
-    match (canonical(path), canonical(root)) {
-        (Some(path), Some(root)) => within(&path, &root),
-        _ => false,
-    }
+    Ancestry::of(path).is_some_and(|a| a.contains(root))
 }
 
-#[cfg(unix)]
-fn within(path: &Path, root: &Path) -> bool {
-    path.starts_with(root)
+/// A resolved path and, on Windows, the identities of its existing ancestors, read once so
+/// that one decision tests several folders against the same path.
+pub struct Ancestry {
+    path: PathBuf,
+    /// `(number of components, identity)` of each existing ancestor, the path itself first.
+    #[cfg(windows)]
+    ids: Vec<(usize, fondation_platform::fs_identity::FileId)>,
 }
 
-#[cfg(windows)]
-fn within(path: &Path, root: &Path) -> bool {
-    use fondation_platform::fs_identity::{file_id, same_name};
-    if let Ok(root_id) = file_id(root, true) {
-        return path
-            .ancestors()
-            .any(|a| file_id(a, true).is_ok_and(|id| id == root_id));
+impl Ancestry {
+    /// `path` resolved like [`resolve`]; `None` when it cannot be.
+    pub fn of(path: &Path) -> Option<Self> {
+        canonical(path).map(Self::of_resolved)
     }
-    let (mut p, mut r) = (path.components(), root.components());
-    loop {
-        match (r.next(), p.next()) {
-            (None, _) => return true,
-            (Some(_), None) => return false,
-            (Some(a), Some(b)) if same_name(a.as_os_str(), b.as_os_str()) => {}
-            _ => return false,
+
+    /// A path already resolved (the policy's `real`).
+    pub fn of_resolved(path: PathBuf) -> Self {
+        #[cfg(windows)]
+        {
+            let parts: Vec<_> = path.components().collect();
+            let ids = (1..=parts.len())
+                .rev()
+                .filter_map(|n| {
+                    let prefix: PathBuf = parts[..n].iter().collect();
+                    fondation_platform::fs_identity::file_id(&prefix, true)
+                        .ok()
+                        .map(|id| (n, id))
+                })
+                .collect();
+            Self { path, ids }
         }
+        #[cfg(unix)]
+        {
+            Self { path }
+        }
+    }
+
+    /// Whether the path lies inside `root` (resolved first). Unix: component by component.
+    /// Windows, as Windows names work: the deepest existing folder of `root` (`root` itself
+    /// when it exists) must be one of the path's existing ancestors by identity (128-bit
+    /// file id; with only the 64-bit index, the names must also agree under Windows' case
+    /// rule), and the parts of `root` below it that do not exist must follow in the path,
+    /// compared with Windows' case rule, or exactly in a case-sensitive folder. So a
+    /// case-sensitive folder, or a name NTFS does not fold like the Kelvin sign, stays apart.
+    pub fn contains(&self, root: &Path) -> bool {
+        let Some(root) = canonical(root) else {
+            return false;
+        };
+        #[cfg(unix)]
+        {
+            self.path.starts_with(root)
+        }
+        #[cfg(windows)]
+        {
+            self.contains_windows(&root)
+        }
+    }
+
+    #[cfg(windows)]
+    fn contains_windows(&self, root: &Path) -> bool {
+        use fondation_platform::fs_identity::{file_id, is_case_sensitive_dir, same_name};
+        let rc: Vec<_> = root.components().collect();
+        let pc: Vec<_> = self.path.components().collect();
+        let prefix = |parts: &[Component<'_>]| parts.iter().collect::<PathBuf>();
+        let Some((k, base)) = (1..=rc.len())
+            .rev()
+            .find_map(|k| file_id(&prefix(&rc[..k]), true).ok().map(|id| (k, id)))
+        else {
+            return false;
+        };
+        let rest = &rc[k..];
+        let exact = !rest.is_empty() && is_case_sensitive_dir(&prefix(&rc[..k]));
+        let agree = |a: &[Component<'_>], b: &[Component<'_>]| {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b)
+                    .all(|(x, y)| same_name(x.as_os_str(), y.as_os_str()))
+        };
+        self.ids
+            .iter()
+            .filter(|(n, id)| *id == base && (id.is_exact() || agree(&pc[..*n], &rc[..k])))
+            .any(|(n, _)| {
+                let tail = &pc[*n..];
+                tail.len() >= rest.len()
+                    && rest.iter().zip(tail).all(|(r, p)| {
+                        if exact {
+                            r.as_os_str() == p.as_os_str()
+                        } else {
+                            same_name(r.as_os_str(), p.as_os_str())
+                        }
+                    })
+            })
     }
 }
 
@@ -516,6 +581,16 @@ pub(crate) mod tests {
         }
         assert!(is_within(&cs.join("proj").join("x"), &cs.join("proj")));
         assert!(!is_within(&cs.join("Proj").join("x"), &cs.join("proj")));
+        // A missing allowed folder in a case-sensitive folder: its parent matches by
+        // identity, the rest exactly, so an existing `Other` does not stand for `other`.
+        fs::create_dir_all(cs.join("Other")).unwrap();
+        assert!(!is_within(&cs.join("Other").join("x"), &cs.join("other")));
+        assert!(is_within(&cs.join("other").join("x"), &cs.join("other")));
+        // In a folder that ignores case, the same missing name matches either way.
+        assert!(is_within(
+            &root.join("Missing").join("x"),
+            &root.join("missing")
+        ));
     }
 
     /// Windows: a part that is not on disk and that Windows would create under another name

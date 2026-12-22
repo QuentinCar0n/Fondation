@@ -45,7 +45,7 @@
 //! These lists guard the `read_file` and `write_file` tools only. A shell the policy lets run
 //! (Auto in its folders, Full access, or a card the user approves) can still read any of them.
 
-use super::paths::{canonical, is_within};
+use super::paths::{Ancestry, canonical, is_within};
 use crate::inbox::InboxOrigin;
 use crate::model::{Bot, BotMode};
 use crate::policy::{Decision, RefuseReason, effective_mode};
@@ -115,12 +115,13 @@ pub enum NativeToolCall<'a> {
     WriteFile { path: &'a Path },
 }
 
-/// A protected location: its identity when it existed at load, and its resolved text with
-/// every component case folded (used when it did not exist, and always as a second check).
+/// A protected location: its identity when it existed at load, and its resolved text (used
+/// when it did not exist, and always as a second check), compared without case: folded on
+/// macOS and Linux, with Windows' own rule (`fs_identity::same_name`) on Windows.
 #[derive(Debug, Clone)]
 struct Root {
     id: Option<FileId>,
-    folded: Vec<String>,
+    folded: Parts,
 }
 
 impl Root {
@@ -133,14 +134,15 @@ impl Root {
     }
 
     fn matches(&self, node: &Node) -> bool {
-        matches!((&self.id, &node.id), (Some(a), Some(b)) if a == b) || self.folded == node.folded
+        matches!((&self.id, &node.id), (Some(a), Some(b)) if a == b)
+            || same_parts(&self.folded, &node.folded)
     }
 }
 
 /// One step of an ancestor walk: a path (resolved) and its identity when it exists.
 struct Node {
     id: Option<FileId>,
-    folded: Vec<String>,
+    folded: Parts,
 }
 
 /// Whether `home` can be the native engine's home folder: absolute, not the file system root
@@ -291,10 +293,12 @@ pub fn decide_native(
     if roots.is_credential(&real) {
         return Decision::AskCard;
     }
+    // The path's ancestors are read once for every folder tested below.
+    let path = Ancestry::of_resolved(real);
     match *call {
         NativeToolCall::ReadFile { .. } if origin == InboxOrigin::Local => Decision::Execute,
         NativeToolCall::ReadFile { .. } => {
-            if is_within(&real, bot_dir) || in_allowed_folder(bot, &real) {
+            if path.contains(bot_dir) || in_allowed_folder(bot, &path) {
                 Decision::Execute
             } else {
                 Decision::AskCard
@@ -303,12 +307,12 @@ pub fn decide_native(
         // A webhook turn cards every write: `MEMORY.md` reaches every later system prompt and
         // a script left in `work/` runs under a later Auto shell (SPEC section 6).
         NativeToolCall::WriteFile { .. } if origin != InboxOrigin::Local => Decision::AskCard,
-        NativeToolCall::WriteFile { .. } if is_within(&real, bot_dir) => Decision::Execute,
-        NativeToolCall::WriteFile { .. } => by_mode(mode, in_allowed_folder(bot, &real)),
+        NativeToolCall::WriteFile { .. } if path.contains(bot_dir) => Decision::Execute,
+        NativeToolCall::WriteFile { .. } => by_mode(mode, in_allowed_folder(bot, &path)),
         // Only the working folder is judged: the command itself may read or write any path.
         // Accepted by design, as for a provider thread in Auto (SPEC section 4.1).
         NativeToolCall::Shell { .. } => {
-            let confined = is_within(&real, &bot_dir.join("work")) || in_allowed_folder(bot, &real);
+            let confined = path.contains(&bot_dir.join("work")) || in_allowed_folder(bot, &path);
             by_mode(mode, confined)
         }
     }
@@ -323,13 +327,13 @@ fn by_mode(mode: BotMode, in_folders: bool) -> Decision {
     }
 }
 
-fn in_allowed_folder(bot: &Bot, path: &Path) -> bool {
+fn in_allowed_folder(bot: &Bot, path: &Ancestry) -> bool {
     bot.policy
         .allowed_folders
         .iter()
         .map(Path::new)
         .filter(|f| f.is_absolute())
-        .any(|f| is_within(path, f))
+        .any(|f| path.contains(f))
 }
 
 /// A regular file with more than one hard link (links not followed: `real` is resolved).
@@ -338,10 +342,40 @@ fn has_hard_links(real: &Path) -> bool {
         && link_count(real).is_ok_and(|n| n > 1)
 }
 
-fn fold(path: &Path) -> Vec<String> {
+/// A path's components for a text comparison: lower case on macOS and Linux, as written on
+/// Windows (compared there by [`same_parts`]).
+#[cfg(unix)]
+type Parts = Vec<String>;
+#[cfg(windows)]
+type Parts = Vec<std::ffi::OsString>;
+
+fn fold(path: &Path) -> Parts {
     path.components()
-        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+        .map(|c| {
+            #[cfg(unix)]
+            {
+                c.as_os_str().to_string_lossy().to_lowercase()
+            }
+            #[cfg(windows)]
+            {
+                c.as_os_str().to_os_string()
+            }
+        })
         .collect()
+}
+
+fn same_parts(a: &Parts, b: &Parts) -> bool {
+    #[cfg(unix)]
+    {
+        a == b
+    }
+    #[cfg(windows)]
+    {
+        a.len() == b.len()
+            && a.iter()
+                .zip(b)
+                .all(|(x, y)| fondation_platform::fs_identity::same_name(x, y))
+    }
 }
 
 fn file_name_folded(path: &Path) -> String {

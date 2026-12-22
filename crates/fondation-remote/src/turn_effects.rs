@@ -427,6 +427,10 @@ mod power {
             None
         }
     }
+    /// Nothing to release here; the guard still ends at the same `drop` calls as on macOS.
+    impl Drop for Assertion {
+        fn drop(&mut self) {}
+    }
 }
 
 #[cfg(test)]

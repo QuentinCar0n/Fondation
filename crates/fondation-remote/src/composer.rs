@@ -146,7 +146,11 @@ fn walk_files(root: &Path, cap: usize) -> Vec<String> {
                     stack.push(p);
                 }
             } else if let Ok(rel) = p.strip_prefix(root) {
-                out.push(rel.to_string_lossy().to_string());
+                // `/` on every system, as git lists them and as the apps match them.
+                let rel = rel.to_string_lossy().to_string();
+                #[cfg(windows)]
+                let rel = rel.replace('\\', "/");
+                out.push(rel);
                 if out.len() >= cap {
                     out.sort();
                     return out;

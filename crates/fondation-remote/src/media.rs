@@ -1140,6 +1140,15 @@ mod tests {
         assert_eq!(percent_decode("a%20b%zz%"), "a b%zz%");
     }
 
+    /// A file that exists outside every root, given by its absolute path.
+    fn system_file() -> String {
+        #[cfg(windows)]
+        let file = std::env::var("SystemRoot").unwrap() + r"\System32\drivers\etc\hosts";
+        #[cfg(unix)]
+        let file = "/etc/passwd".to_string();
+        file
+    }
+
     #[tokio::test]
     async fn refuses_paths_outside_the_roots() {
         let f = fixture();
@@ -1149,6 +1158,16 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(f.base.join("secret.png"), f.root.join("design/link.png"))
             .unwrap();
+        // A file symlink needs the right to make one (an administrator or Developer Mode);
+        // without it there is no link to refuse and the case is left out.
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_file(
+            f.base.join("secret.png"),
+            f.root.join("design/link.png"),
+        )
+        .is_ok();
+        #[cfg(unix)]
+        let linked = true;
         let cases = [
             ("../secret.png".to_string(), StatusCode::FORBIDDEN),
             ("design/../../secret.png".to_string(), StatusCode::FORBIDDEN),
@@ -1159,10 +1178,13 @@ mod tests {
             ("design/link.png".to_string(), StatusCode::FORBIDDEN),
             ("notes.txt".to_string(), StatusCode::UNSUPPORTED_MEDIA_TYPE),
             ("design/missing.png".to_string(), StatusCode::NOT_FOUND),
-            ("/etc/passwd".to_string(), StatusCode::FORBIDDEN),
+            (system_file(), StatusCode::FORBIDDEN),
             ("design/ok.png".to_string(), StatusCode::OK),
         ];
         for (path, want) in cases {
+            if path == "design/link.png" && !linked {
+                continue;
+            }
             let (status, _, body) = get(
                 &f.app,
                 &format!("/api/media?thread=thr&path={}", enc(&path)),

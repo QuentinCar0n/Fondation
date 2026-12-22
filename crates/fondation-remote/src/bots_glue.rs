@@ -2534,10 +2534,10 @@ mod tests {
             req
         };
         let view = format!("/api/bots/{BOT}/channels");
-        let off = r#"{"enabled":false,"allowedHandles":[]}"#;
+        let off = r#"{"enabled":false,"allowedUserIds":[]}"#;
         let routes = [
             ("GET", view.clone(), ""),
-            ("PUT", format!("/api/bots/{BOT}/channels/imessage"), off),
+            ("PUT", format!("/api/bots/{BOT}/channels/telegram"), off),
             ("DELETE", format!("/api/bots/{BOT}/channels/telegram"), ""),
             (
                 "POST",
@@ -2575,7 +2575,7 @@ mod tests {
             let resp = app(Some(host.clone()))
                 .oneshot(req(
                     "PUT",
-                    &format!("/api/bots/{BOT}/channels/imessage"),
+                    &format!("/api/bots/{BOT}/channels/telegram"),
                     off,
                     tunnel,
                     token,
@@ -2890,10 +2890,12 @@ mod tests {
 
     #[test]
     fn native_home_needs_an_absolute_home() {
-        assert_eq!(
-            native_home(Some("/Users/q".into())),
-            Some(PathBuf::from("/Users/q"))
-        );
+        let home = if cfg!(windows) {
+            r"C:\Users\q"
+        } else {
+            "/Users/q"
+        };
+        assert_eq!(native_home(Some(home.into())), Some(PathBuf::from(home)));
         for bad in [None, Some("".into()), Some("relative/home".into())] {
             assert_eq!(native_home(bad.clone()), None, "{bad:?}");
         }

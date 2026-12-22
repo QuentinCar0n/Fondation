@@ -154,6 +154,7 @@ impl Daemon {
     }
 
     /// Polls the status until the relaunch is finished, like the phone does.
+    #[cfg(target_os = "macos")]
     async fn finished(&self) -> Value {
         for _ in 0..200 {
             let s = self.status().await;

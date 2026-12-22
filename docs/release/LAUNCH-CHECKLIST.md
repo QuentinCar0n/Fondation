@@ -1,8 +1,11 @@
 # Launch checklist: Fondation 0.2.0
 
-The morning procedure for the first public release. Everything not listed here is already done:
-version 0.2.0 everywhere, CHANGELOG and What's New notes, update public key committed, secret
-`UPDATE_SIGNING_KEY` set, release workflow checked (actionlint, shellcheck, local rehearsal).
+The procedure for the first public release (evening of 2026-12-21). Everything not listed here
+is already done: version 0.2.0 everywhere, CHANGELOG and What's New notes dated 2026-12-21 (with
+central memory, coordinator chats, Queue or Steer and background dictation), update public key
+committed, secret `UPDATE_SIGNING_KEY` set (the only secret set on 2026-12-21: steps 1 and 2 add
+the six others), release workflow checked (actionlint, shellcheck, local rehearsal of
+2026-12-21 with the universal daemon).
 
 Run the commands from the repository checkout, with `gh` signed in. Never paste a secret in a
 terminal history: the `gh secret set NAME` commands below prompt for the value or read a file.
@@ -11,11 +14,11 @@ terminal history: the `gh secret set NAME` commands below prompt for the value o
 
 | Do | Expected |
 | --- | --- |
-| Make sure `feat/bots` is merged into `main` and CI is green on `main` (Actions > CI). | Green run on the merge commit. |
+| Make sure `feat/bots` is merged into `main` (merge commit, not squash) and CI is green on `main` (Actions > CI). The scheduled "Merge train" run of 2026-12-21 failed before opening its pull request: open it by hand (`gh pr create --base main --head feat/bots`) or merge locally. | Green run on the merge commit, including "fondationd on Linux" and "cargo deny". |
 | `git switch main && git pull` | Up to date. |
 | `scripts/release/check-version.sh` | `version 0.2.0 consistent (Apple 0.2.0 build 20099)` |
 | `scripts/check-release-notes.sh --strict && echo ok` | `ok` |
-| `gh secret list` | `UPDATE_SIGNING_KEY` listed. |
+| `gh secret list` | `UPDATE_SIGNING_KEY` listed (the other six come in steps 1 and 2). |
 | Save `.release-keys/update-signing-key` in your password manager (secure note), if not done. | Losing it means users must reinstall by hand. |
 
 Rollback: nothing to undo.
@@ -125,7 +128,7 @@ git tag -f -a v0.2.0 -m "Fondation v0.2.0" && git push -f origin v0.2.0
 | Do | Expected |
 | --- | --- |
 | Open https://github.com/QuentinCar0n/Fondation/releases/tag/v0.2.0 | Notes = CHANGELOG 0.2.0 section; assets: `Fondation-0.2.0.dmg`, `appcast.xml`, 3 `fondationd-*` binaries and `.tar.gz`, `fondationd-manifest.json` and `.sig`, `install.sh`, `SHA256SUMS`. Marked Latest. |
-| Download the DMG, open it, drag Fondation to Applications, open it. | No Gatekeeper warning. |
+| Download the DMG, open it, drag Fondation to Applications, open it. Your own Mac already runs a local 0.2.0 (build 20099, the same version and build): Sparkle and `fondationd update` see nothing newer, so install this DMG by hand. Its daemon migrates the database once (schema 4 to 5) and keeps the old file in `~/Library/Application Support/Fondation/backups/state-v4.sqlite`. | No Gatekeeper warning. Your chats are all there. |
 | `spctl -a -vv /Applications/Fondation.app` | `accepted`, `source=Notarized Developer ID` |
 | `curl -fsSL https://github.com/QuentinCar0n/Fondation/releases/latest/download/appcast.xml \| grep -c sparkle:edSignature` | `1` |
 | `curl -fsSL https://github.com/QuentinCar0n/Fondation/releases/latest/download/install.sh \| sh` then `~/.local/bin/fondationd --version` | `fondationd 0.2.0 (<commit>)` |
@@ -148,6 +151,14 @@ backwards, so never re-publish a lower version.
 Rollback: TestFlight > build > Expire Build.
 
 ## Known limits of 0.2.0
+
+- Intel Macs: ort-sys has no prebuilt ONNX Runtime for x86_64 macOS, so the Intel slice of
+  `fondationd` is built without local embeddings. On an Intel Mac, memory search uses keywords
+  only and the Memory page says "Search by meaning is not available on this Mac". Apple silicon
+  and Linux search by meaning.
+- The memory model (multilingual-e5-small, about 135 MB) is not in the DMG: each daemon downloads
+  it from huggingface.co on first memory recall. A network that blocks Hugging Face leaves memory
+  on keywords, with the error on the Memory page.
 
 - The Mac app ships without a provisioning profile: Sign in with Apple and passkeys are
   unavailable on the Mac (e-mail and GitHub sign-in work).

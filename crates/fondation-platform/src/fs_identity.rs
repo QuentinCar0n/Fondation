@@ -58,13 +58,35 @@ pub fn link_count(path: &Path) -> io::Result<u64> {
     }
 }
 
+/// The name the last component of `path` has on disk: its long name (never an 8.3 alias such
+/// as `PROGRA~1`), in its own case, without the trailing dots or spaces Windows ignores.
+/// `None` when it cannot be read or the name holds a wildcard of `FindFirstFileW`.
+#[cfg(windows)]
+pub fn disk_name(path: &Path) -> Option<std::ffi::OsString> {
+    let last = path.file_name()?.to_string_lossy();
+    if last.contains(['*', '?', '<', '>', '"']) {
+        return None;
+    }
+    win::find_name(path)
+}
+
+/// The 8.3 form of an existing path (`GetShortPathNameW`), or `None` when the volume gives no
+/// shorter one.
+#[cfg(windows)]
+pub fn short_path(path: &Path) -> Option<std::path::PathBuf> {
+    let short = win::short_path(path)?;
+    (short != path).then_some(short)
+}
+
 #[cfg(windows)]
 mod win {
+    use std::ffi::OsString;
     use std::fs::File;
     use std::io;
+    use std::os::windows::ffi::OsStringExt;
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use windows_sys::Win32::Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
         GetFileInformationByHandle,
@@ -80,6 +102,41 @@ mod win {
             .access_mode(0)
             .custom_flags(flags)
             .open(path)
+    }
+
+    fn wide(path: &Path) -> Vec<u16> {
+        use std::os::windows::ffi::OsStrExt;
+        path.as_os_str().encode_wide().chain(Some(0)).collect()
+    }
+
+    pub(super) fn find_name(path: &Path) -> Option<OsString> {
+        use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FindClose, FindFirstFileW, WIN32_FIND_DATAW,
+        };
+        let name = wide(path);
+        // SAFETY: zeroed is a valid out-buffer; `name` is NUL-terminated and outlives the call.
+        let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
+        let h = unsafe { FindFirstFileW(name.as_ptr(), &mut data) };
+        if h == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        // SAFETY: `h` is the search handle just opened.
+        unsafe { FindClose(h) };
+        let len = data.cFileName.iter().position(|&c| c == 0)?;
+        (len > 0).then(|| OsString::from_wide(&data.cFileName[..len]))
+    }
+
+    pub(super) fn short_path(path: &Path) -> Option<PathBuf> {
+        use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+        let long = wide(path);
+        let mut buf = vec![0u16; 32_768];
+        // SAFETY: both buffers are valid for the lengths given; `long` is NUL-terminated.
+        let n = unsafe { GetShortPathNameW(long.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) };
+        if n == 0 || n as usize >= buf.len() {
+            return None;
+        }
+        Some(PathBuf::from(OsString::from_wide(&buf[..n as usize])))
     }
 
     pub(super) fn link_count(f: &File) -> io::Result<u64> {
@@ -119,6 +176,26 @@ mod tests {
         }
         assert!(link_count(&tmp.path().join("missing")).is_err());
         assert!(file_id(&tmp.path().join("missing"), true).is_err());
+    }
+
+    /// The on-disk name of a folder reached by its 8.3 alias or another case is its long name.
+    #[cfg(windows)]
+    #[test]
+    fn disk_name_is_the_long_name_windows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let long = tmp.path().join("Fondation Long Folder");
+        std::fs::create_dir(&long).unwrap();
+        let other_case = tmp.path().join("fondation LONG folder");
+        assert_eq!(disk_name(&other_case).unwrap(), "Fondation Long Folder");
+        assert_eq!(disk_name(&tmp.path().join("missing")), None);
+        assert_eq!(disk_name(&tmp.path().join("Fond*")), None);
+        match short_path(&long) {
+            Some(short) => {
+                assert_ne!(short.file_name(), long.file_name());
+                assert_eq!(disk_name(&short).unwrap(), "Fondation Long Folder");
+            }
+            None => eprintln!("skipped: no 8.3 names on this volume"),
+        }
     }
 
     #[cfg(windows)]

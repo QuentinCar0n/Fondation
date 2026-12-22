@@ -11,8 +11,9 @@ use fondation_platform::exe_swap::{UpdateLock, restore_missing};
 
 use super::*;
 use crate::install::{
-    backup_path, cleanup_previous, install_binary, install_release, install_with_rollback,
-    lock_updates, previous_schema, record_previous_schema, rollback, rollback_check,
+    RollbackPoint, backup_path, cleanup_previous, install_binary, install_release,
+    install_with_rollback, lock_updates, previous_schema, record_previous_schema, rollback,
+    rollback_check,
 };
 
 /// Stays running (its image mapped, so Windows refuses to replace or delete it) until its
@@ -396,8 +397,6 @@ fn an_undo_that_fails_is_reported() {
     assert_rollback_point_kept(&exe, &launcher);
 }
 
-/// Item 3: the rollback is checked before anything moves: a previous version must exist, and
-/// both programs must be movable.
 /// Round 2, item 3: the second branch of `undo`: the new daemon goes back out, but the running
 /// copy cannot be renamed back in its place.
 #[test]
@@ -445,6 +444,7 @@ fn commit_failing_on(d: &Path, fail: Vec<(PathBuf, PathBuf)>) -> (PathBuf, PathB
         &rename,
     )
     .unwrap()
+    .warning()
     .expect("a warning");
     // The update itself is installed.
     assert_eq!(read(&exe), b"daemon v3");
@@ -517,6 +517,62 @@ fn a_commit_failing_after_its_first_step_leaves_no_rollback_point() {
     }
 }
 
+/// Round 3, item 1: the commit fails on the daemon's copy, and the daemon's older `.previous`
+/// can be neither removed nor renamed aside (held open): it stays with its own schema, and is
+/// what the rollback restores; the launcher's new copy goes.
+#[test]
+fn a_daemon_copy_that_cannot_be_dropped_keeps_its_own_schema() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let (exe, launcher) = updated_once(d);
+    let hold = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0x1)
+        .open(backup_path(&exe))
+        .unwrap();
+    let rename = failing_rename(vec![(
+        d.join("fondationd.exe.previous.tmp"),
+        backup_path(&exe),
+    )]);
+    let warning = install_programs_with(
+        &[(&exe, b"daemon v3"), (&launcher, b"launcher v3")],
+        Some(8),
+        &ok,
+        &rename,
+    )
+    .unwrap()
+    .warning()
+    .expect("a warning");
+    drop(hold);
+    assert_eq!(read(&backup_path(&exe)), b"daemon v1");
+    assert_eq!(previous_schema(&exe), Some(7), "{warning}");
+    assert!(!backup_path(&launcher).exists());
+    assert!(
+        warning.contains("version kept by the update before"),
+        "{warning}"
+    );
+    rollback_check(&exe).unwrap();
+}
+
+/// Round 3, item 1: on Windows the rollback refuses a daemon `.previous` without a schema
+/// record, or with the record of another binary.
+#[test]
+fn the_rollback_refuses_a_previous_without_its_own_schema() {
+    let dir = tempfile::tempdir().unwrap();
+    let (exe, _) = updated_once(dir.path());
+    rollback_check(&exe).unwrap();
+    // The record names another binary than the one kept.
+    std::fs::write(backup_path(&exe), b"daemon from elsewhere").unwrap();
+    let err = rollback_check(&exe).unwrap_err();
+    assert!(err.contains("schema"), "{err}");
+    assert!(err.contains("Nothing was changed"), "{err}");
+    // No record at all.
+    std::fs::remove_file(dir.path().join("fondationd.exe.previous.schema")).unwrap();
+    let err = rollback_check(&exe).unwrap_err();
+    assert!(err.contains("schema"), "{err}");
+    assert_eq!(read(&dir.path().join("fondationd.exe")), b"daemon v2");
+}
+
 /// Round 2, item 2: a first update whose commit fails at once has no older set to keep.
 #[test]
 fn a_first_update_whose_commit_fails_says_no_rollback_is_possible() {
@@ -537,11 +593,14 @@ fn a_first_update_whose_commit_fails_says_no_rollback_is_possible() {
         &rename,
     )
     .unwrap()
+    .warning()
     .unwrap();
     assert_no_rollback_point(&exe, &launcher);
     assert!(warning.contains("no rollback is possible"), "{warning}");
 }
 
+/// Item 3: the rollback is checked before anything moves: a previous version must exist, and
+/// both programs must be movable.
 #[test]
 fn the_rollback_check_runs_before_anything_moves() {
     let dir = tempfile::tempdir().unwrap();
@@ -655,12 +714,21 @@ fn a_release_archive_installs_both_programs() {
         w.write_all(bytes).unwrap();
     }
     let zip = w.finish().unwrap().into_inner();
-    install_release(&exe, &zip, 5, &ok).unwrap();
+    assert_eq!(
+        install_release(&exe, &zip, 5, "0.2.0", &ok).unwrap(),
+        RollbackPoint::Complete
+    );
+    // An update of this code always leaves a record naming its `.previous`, with its version.
+    rollback_check(&exe).unwrap();
+    let record =
+        std::fs::read_to_string(dir.path().join("fondationd.exe.previous.schema")).unwrap();
+    assert!(record.starts_with("5\nsha256 "), "{record}");
+    assert!(record.ends_with("version 0.2.0\n"), "{record}");
     assert_eq!(read(&exe), b"d2");
     assert_eq!(read(&dir.path().join("fondationd-launcher.exe")), b"l2");
     assert_eq!(previous_schema(&exe), Some(5));
     // A broken archive changes nothing.
-    assert!(install_release(&exe, b"not a zip", 6, &ok).is_err());
+    assert!(install_release(&exe, b"not a zip", 6, "0.2.0", &ok).is_err());
     assert_eq!(read(&exe), b"d2");
     assert_eq!(previous_schema(&exe), Some(5));
     // `record_previous_schema` still writes the file the rollback reads.

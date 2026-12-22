@@ -24,7 +24,7 @@ pub use fetch::{Source, fetch_bytes, fetch_verified_manifest, resolve_source};
 #[cfg(windows)]
 pub use install::install_programs;
 pub use install::{
-    UpdateGuard, backup_path, cleanup_previous, install_binary, install_release,
+    RollbackPoint, UpdateGuard, backup_path, cleanup_previous, install_binary, install_release,
     install_with_rollback, lock_updates, previous_schema, record_previous_schema, rollback,
     rollback_check, shown, version_health_check,
 };

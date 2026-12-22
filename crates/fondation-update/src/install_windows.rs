@@ -28,7 +28,7 @@ use fondation_platform::exe_swap::{
     free_old_path, previous_schema_tmp_name, previous_tmp_name, rename_retry, update_tmp_name,
 };
 
-use crate::install::{backup_path, previous_schema_path, shown};
+use crate::install::{RollbackPoint, backup_path, previous_schema_path, shown};
 
 /// The rename every step goes through (a test passes one that fails on purpose).
 type Rename<'a> = &'a dyn Fn(&Path, &Path) -> std::io::Result<()>;
@@ -200,18 +200,46 @@ pub fn install_programs(
     programs: &[(&Path, &[u8])],
     previous_schema: Option<u32>,
     health: &dyn Fn(&Path) -> Result<(), String>,
-) -> Result<Option<String>, String> {
-    install_programs_with(programs, previous_schema, health, &rename_retry)
+) -> Result<RollbackPoint, String> {
+    install_inner(programs, previous_schema, None, health, &rename_retry)
 }
 
+/// [`install_programs`], with the version of the first program being kept (recorded with its
+/// `.previous`, told when a later update keeps the older rollback point).
+pub fn install_programs_keeping(
+    programs: &[(&Path, &[u8])],
+    previous_schema: u32,
+    previous_version: &str,
+    health: &dyn Fn(&Path) -> Result<(), String>,
+) -> Result<RollbackPoint, String> {
+    install_inner(
+        programs,
+        Some(previous_schema),
+        Some(previous_version),
+        health,
+        &rename_retry,
+    )
+}
+
+#[cfg(test)]
 pub(crate) fn install_programs_with(
     programs: &[(&Path, &[u8])],
     previous_schema: Option<u32>,
     health: &dyn Fn(&Path) -> Result<(), String>,
     rename: Rename,
-) -> Result<Option<String>, String> {
+) -> Result<RollbackPoint, String> {
+    install_inner(programs, previous_schema, None, health, rename)
+}
+
+fn install_inner(
+    programs: &[(&Path, &[u8])],
+    previous_schema: Option<u32>,
+    previous_version: Option<&str>,
+    health: &dyn Fn(&Path) -> Result<(), String>,
+    rename: Rename,
+) -> Result<RollbackPoint, String> {
     let Some((first, _)) = programs.first() else {
-        return Ok(None);
+        return Ok(RollbackPoint::Complete);
     };
     let dir = dir_of(first);
     let tmps: Vec<PathBuf> = programs.iter().map(|(exe, _)| tmp_path(exe)).collect();
@@ -269,21 +297,90 @@ pub(crate) fn install_programs_with(
         ));
     }
     let exes: Vec<&Path> = programs.iter().map(|(exe, _)| *exe).collect();
-    Ok(commit_previous(&exes, &staged, previous_schema, rename))
+    Ok(commit_previous(
+        &exes,
+        &staged,
+        previous_schema,
+        previous_version,
+        rename,
+    ))
+}
+
+/// The schema record of a daemon `.previous`: its schema, the SHA-256 of the exact file it
+/// describes, and its version when known. `fondationd update --rollback` on Windows accepts a
+/// `.previous` only with a record that names it ([`record_matches`]), so a `.previous` and a
+/// schema of two versions are never restored together. Every Windows update of this code
+/// writes one; no Windows release older than this format exists.
+pub(crate) fn record_text(
+    schema: u32,
+    previous: &Path,
+    version: Option<&str>,
+) -> std::io::Result<String> {
+    let mut text = format!("{schema}\nsha256 {}\n", file_sha256(previous)?);
+    if let Some(v) = version {
+        text.push_str(&format!("version {v}\n"));
+    }
+    Ok(text)
+}
+
+fn file_sha256(path: &Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut f = std::fs::File::open(path)?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(format!("{:x}", h.finalize()))
+}
+
+/// Whether `exe`'s `.previous` has a readable schema record that names this very file.
+pub(crate) fn record_matches(exe: &Path) -> Result<(), String> {
+    let text = std::fs::read_to_string(previous_schema_path(exe))
+        .map_err(|_| "it has no database schema record".to_string())?;
+    let mut lines = text.lines();
+    if lines
+        .next()
+        .and_then(|l| l.trim().parse::<u32>().ok())
+        .is_none()
+    {
+        return Err("its database schema record cannot be read".into());
+    }
+    let Some(want) = text.lines().find_map(|l| l.strip_prefix("sha256 ")) else {
+        return Err("its database schema record does not name it".into());
+    };
+    match file_sha256(&backup_path(exe)) {
+        Ok(got) if got == want.trim() => Ok(()),
+        Ok(_) => Err("its database schema record belongs to another binary".into()),
+        Err(e) => Err(format!("it cannot be read ({e})")),
+    }
+}
+
+/// The version a daemon's schema record names, if any.
+fn record_version(exe: &Path) -> Option<String> {
+    std::fs::read_to_string(previous_schema_path(exe))
+        .ok()?
+        .lines()
+        .find_map(|l| l.strip_prefix("version ").map(|v| v.trim().to_string()))
 }
 
 /// The update passed its last check: the staged copies take the place of `.previous`, then
-/// the schema of the first program, in this order: the other programs' copies (the launcher),
-/// the first program's (the daemon), the schema. `.previous` and its schema never describe two
-/// versions: the commit stops at its first failure. Before anything moved, the older set stays
-/// whole; after, the copies that no longer match are removed and no rollback is possible for
-/// this update. `Some(text)` says which.
+/// the schema record of the first program, in this order: the other programs' copies (the
+/// launcher), the first program's (the daemon), the record. `.previous` and its record never
+/// describe two versions: the commit stops at its first failure. Before anything moved, the
+/// older set stays whole; after, what no longer matches goes ([`drop_rollback_point`]).
 fn commit_previous(
     exes: &[&Path],
     staged: &[(PathBuf, PathBuf)],
     schema: Option<u32>,
+    version: Option<&str>,
     rename: Rename,
-) -> Option<String> {
+) -> RollbackPoint {
     let first = exes[0];
     let schema_path = previous_schema_path(first);
     let schema_tmp = schema_tmp_path(first);
@@ -292,22 +389,28 @@ fn commit_previous(
         .map(|(t, _)| t.clone())
         .chain([schema_tmp.clone()])
         .collect();
-    let older_set = backup_path(first).exists();
+    let older_whole = backup_path(first).exists() && record_matches(first).is_ok();
+    let older_version = record_version(first);
     // Nothing moved yet: the older set stays as it was.
     let kept = |why: String| {
         remove_all(&tmps);
-        Some(if older_set {
-            format!(
-                "The update is installed, but its rollback point could not be kept ({why}); `fondationd update --rollback` goes back to the version kept by the update before."
-            )
+        if older_whole {
+            RollbackPoint::Older {
+                why,
+                version: older_version.clone(),
+                left: Vec::new(),
+            }
         } else {
-            drop_rollback_point(exes, &schema_path, &tmps, why)
-        })
+            drop_rollback_point(exes, &tmps, why, rename)
+        }
     };
-    if let Some(s) = schema.filter(|_| staged.iter().any(|(_, p)| *p == backup_path(first)))
-        && let Err(e) = write_synced(&schema_tmp, format!("{s}\n").as_bytes())
-    {
-        return kept(format!("its database schema could not be written: {e}"));
+    let first_staged = staged.iter().find(|(_, p)| *p == backup_path(first));
+    if let (Some(s), Some((staged_copy, _))) = (schema, first_staged) {
+        let written = record_text(s, staged_copy, version)
+            .and_then(|text| write_synced(&schema_tmp, text.as_bytes()));
+        if let Err(e) = written {
+            return kept(format!("its database schema could not be written: {e}"));
+        }
     }
     let mut moved_any = false;
     for exe in exes.iter().skip(1).chain([&first]) {
@@ -323,7 +426,7 @@ fn commit_previous(
             Err(e) => {
                 let why = format!("{} could not be kept: {e}", file_name(&prev));
                 return if moved_any {
-                    Some(drop_rollback_point(exes, &schema_path, &tmps, why))
+                    drop_rollback_point(exes, &tmps, why, rename)
                 } else {
                     kept(why)
                 };
@@ -337,41 +440,69 @@ fn commit_previous(
     };
     if let Err(e) = schema_step {
         let why = format!("its database schema could not be kept: {e}");
-        return Some(drop_rollback_point(exes, &schema_path, &tmps, why));
+        return drop_rollback_point(exes, &tmps, why, rename);
     }
-    None
+    RollbackPoint::Complete
 }
 
-/// The rollback point no longer matches: every `.previous` of `exes` and the schema go.
+/// The rollback point no longer matches. The daemon's `.previous` goes first (removed, or
+/// renamed aside to `.previous.tmp`, which the next start removes); only once it is gone does
+/// its schema record go. When it cannot be moved at all, the record stays: if it names that
+/// file, that daemon is still a whole rollback point, else `update --rollback` refuses it
+/// ([`record_matches`]). The other programs' `.previous` go too.
 fn drop_rollback_point(
     exes: &[&Path],
-    schema_path: &Path,
     tmps: &[PathBuf],
     why: String,
-) -> String {
+    rename: Rename,
+) -> RollbackPoint {
     remove_all(tmps);
+    let first = exes[0];
+    let daemon_prev = backup_path(first);
     let mut left = Vec::new();
-    for p in exes
-        .iter()
-        .map(|e| backup_path(e))
-        .chain([schema_path.to_path_buf()])
-    {
-        if let Err(e) = std::fs::remove_file(&p)
-            && e.kind() != std::io::ErrorKind::NotFound
-        {
+    let gone = |p: &Path| match std::fs::remove_file(p) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    };
+    let daemon_gone = match gone(&daemon_prev) {
+        Ok(()) => true,
+        Err(e) => {
+            let aside = previous_tmp_path(first);
+            match rename(&daemon_prev, &aside) {
+                Ok(()) => {
+                    let _ = std::fs::remove_file(&aside);
+                    true
+                }
+                Err(_) => {
+                    left.push(format!("{} ({e})", shown(&daemon_prev)));
+                    false
+                }
+            }
+        }
+    };
+    for p in exes.iter().skip(1).map(|e| backup_path(e)) {
+        if let Err(e) = gone(&p) {
             left.push(format!("{} ({e})", shown(&p)));
         }
     }
-    let mut text = format!(
-        "The update is installed, but its rollback point could not be kept ({why}); no rollback is possible for this update."
-    );
-    if !left.is_empty() {
-        text.push_str(&format!(
-            " Remove by hand what no longer matches: {}.",
-            left.join(", ")
-        ));
+    if daemon_gone {
+        let schema = previous_schema_path(first);
+        if let Err(e) = gone(&schema) {
+            left.push(format!("{} ({e})", shown(&schema)));
+        }
+        return RollbackPoint::None { why, left };
     }
-    text
+    if record_matches(first).is_ok() {
+        // The daemon's older copy and its own record are still whole.
+        left.retain(|l| !l.starts_with(&shown(&daemon_prev)));
+        return RollbackPoint::Older {
+            why,
+            version: record_version(first),
+            left,
+        };
+    }
+    RollbackPoint::None { why, left }
 }
 
 /// Before a rollback touches anything: the first program has a `.previous`, and every program
@@ -382,6 +513,12 @@ pub fn rollback_check(exes: &[&Path]) -> Result<(), String> {
     };
     if !backup_path(first).exists() {
         return Err("No previous version is kept next to this binary.".into());
+    }
+    if let Err(why) = record_matches(first) {
+        return Err(format!(
+            "The previous version kept as {} cannot be restored safely: {why}, so the database it reads is not known. Nothing was changed.",
+            file_name(&backup_path(first))
+        ));
     }
     for exe in exes.iter().filter(|e| backup_path(e).exists()) {
         for p in [exe.to_path_buf(), backup_path(exe)] {

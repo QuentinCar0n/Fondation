@@ -113,27 +113,23 @@ async fn run_inner(args: UpdateArgs) -> Result<i32, String> {
     fondation_update::verify_artifact(&bytes, &manifest.version, artifact, key)?;
     println!("Checksum and signature OK ({} bytes)", bytes.len());
     let version = manifest.version.clone();
-    {
+    let rollback_point = {
         // One update at a time in this folder (Windows), to the schema record.
         let _lock = fondation_update::lock_updates(&exe)?;
-        let warning = fondation_update::install_release(
+        let state = fondation_update::install_release(
             &exe,
             &bytes,
             fondation_store::migrations::SCHEMA_VERSION,
+            CURRENT_VERSION,
             &|p| fondation_update::version_health_check(p, &version),
         )?;
         // Windows records the schema with the new `.previous` (install_release).
         #[cfg(not(windows))]
         record_previous_schema(&exe);
-        if let Some(w) = warning {
-            eprintln!("warning: {w}");
-        }
-    }
+        state
+    };
     println!("Updated {} from {CURRENT_VERSION} to {next}.", shown(&exe));
-    println!(
-        "The previous binary is kept as {} (fondationd update --rollback).",
-        shown(&fondation_update::backup_path(&exe))
-    );
+    println!("{}", rollback_line(&rollback_point, &exe));
     #[cfg(not(windows))]
     println!("Restart running daemons to use it, for example: fondationd service install");
     #[cfg(windows)]
@@ -142,6 +138,18 @@ async fn run_inner(args: UpdateArgs) -> Result<i32, String> {
         task = fondation_platform::service::TASK_NAME
     );
     Ok(0)
+}
+
+/// The one sentence about `fondationd update --rollback` after an update: the copy kept when
+/// the rollback point is complete (always on macOS and Linux), else what is true instead.
+fn rollback_line(state: &fondation_update::RollbackPoint, exe: &Path) -> String {
+    match state.warning() {
+        None => format!(
+            "The previous binary is kept as {} (fondationd update --rollback).",
+            shown(&fondation_update::backup_path(exe))
+        ),
+        Some(text) => text,
+    }
 }
 
 /// A path as printed: on Windows without the `\\?\` prefix `canonicalize` adds.
@@ -305,6 +313,59 @@ mod tests {
         run_rollback(&exe, data.path()).unwrap();
         assert_eq!(std::fs::read(&exe).unwrap(), b"old");
         assert_eq!(backup::current_version(data.path()).unwrap(), Some(0));
+    }
+
+    /// Round 3, item 2: one true sentence for each state of the rollback point.
+    #[test]
+    fn the_rollback_line_tells_the_state_of_the_rollback_point() {
+        use fondation_update::RollbackPoint;
+        let exe = Path::new("bin").join("fondationd");
+        let complete = rollback_line(&RollbackPoint::Complete, &exe);
+        assert!(
+            complete.starts_with("The previous binary is kept as "),
+            "{complete}"
+        );
+        assert!(
+            complete.ends_with(" (fondationd update --rollback)."),
+            "{complete}"
+        );
+        let older = rollback_line(
+            &RollbackPoint::Older {
+                why: "disk full".into(),
+                version: Some("0.1.9".into()),
+                left: Vec::new(),
+            },
+            &exe,
+        );
+        assert!(!older.contains("The previous binary is kept"), "{older}");
+        assert!(
+            older.contains("goes back to the version kept by the update before (0.1.9)"),
+            "{older}"
+        );
+        let unknown = rollback_line(
+            &RollbackPoint::Older {
+                why: "disk full".into(),
+                version: None,
+                left: Vec::new(),
+            },
+            &exe,
+        );
+        assert!(
+            unknown.contains("the version kept by the update before."),
+            "{unknown}"
+        );
+        let none = rollback_line(
+            &RollbackPoint::None {
+                why: "disk full".into(),
+                left: Vec::new(),
+            },
+            &exe,
+        );
+        assert!(!none.contains("The previous binary is kept"), "{none}");
+        assert!(
+            none.contains("no rollback is possible for this update"),
+            "{none}"
+        );
     }
 
     #[test]

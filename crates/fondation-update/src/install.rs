@@ -156,27 +156,30 @@ pub use fondation_platform::exe_swap::cleanup_previous;
 /// release zip; `fondationd.exe` and `fondationd-launcher.exe` (next to `exe`) are read from
 /// it ([`crate::package::read_package`]) and installed as one unit, the launcher last, and
 /// `schema` (the one this binary writes) is recorded with the new `.previous` once the update
-/// has passed its last check. `Ok(Some(text))`: installed, with a warning to show.
+/// has passed its last check, with `version` (the one this binary is). `Ok(state)`: installed,
+/// with the rollback point it leaves ([`RollbackPoint::Complete`] on macOS and Linux).
 pub fn install_release(
     exe: &Path,
     artifact: &[u8],
     schema: u32,
+    version: &str,
     health: &dyn Fn(&Path) -> Result<(), String>,
-) -> Result<Option<String>, String> {
+) -> Result<RollbackPoint, String> {
     #[cfg(windows)]
     {
         let package = crate::package::read_package(artifact)?;
         let launcher = launcher_path(exe);
-        install_programs(
+        crate::install_windows::install_programs_keeping(
             &[(exe, &package.daemon), (&launcher, &package.launcher)],
-            Some(schema),
+            schema,
+            version,
             health,
         )
     }
     #[cfg(not(windows))]
     {
-        let _ = schema;
-        install_with_rollback(exe, artifact, health).map(|()| None)
+        let _ = (schema, version);
+        install_with_rollback(exe, artifact, health).map(|()| RollbackPoint::Complete)
     }
 }
 
@@ -204,6 +207,52 @@ pub fn lock_updates(exe: &Path) -> Result<UpdateGuard, String> {
 
 pub use fondation_platform::paths::shown;
 
+/// The rollback point an installed update leaves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RollbackPoint {
+    /// The replaced programs are kept as `.previous`, with the daemon's schema record.
+    Complete,
+    /// This update's copies could not be kept; the older rollback point is whole, of
+    /// `version` when it was recorded.
+    Older {
+        why: String,
+        version: Option<String>,
+        left: Vec<String>,
+    },
+    /// No rollback is possible for this update; `left`: what to remove by hand.
+    None { why: String, left: Vec<String> },
+}
+
+impl RollbackPoint {
+    /// What to tell the user when the rollback point is not complete.
+    pub fn warning(&self) -> Option<String> {
+        let by_hand = |left: &[String]| {
+            if left.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " Remove by hand what no longer matches: {}.",
+                    left.join(", ")
+                )
+            }
+        };
+        match self {
+            RollbackPoint::Complete => None,
+            RollbackPoint::Older { why, version, left } => Some(format!(
+                "The update is installed, but its rollback point could not be kept ({why}); `fondationd update --rollback` goes back to the version kept by the update before{}.{}",
+                version
+                    .as_deref()
+                    .map_or_else(String::new, |v| format!(" ({v})")),
+                by_hand(left)
+            )),
+            RollbackPoint::None { why, left } => Some(format!(
+                "The update is installed, but its rollback point could not be kept ({why}); no rollback is possible for this update.{}",
+                by_hand(left)
+            )),
+        }
+    }
+}
+
 /// Windows: the launcher next to `exe`.
 #[cfg(windows)]
 fn launcher_path(exe: &Path) -> PathBuf {
@@ -217,14 +266,23 @@ pub(crate) fn previous_schema_path(exe: &Path) -> PathBuf {
 /// Records the database schema version `<exe>.previous` writes. Called by the binary that ran
 /// the update (the one kept as `<exe>.previous`) with its own schema version.
 pub fn record_previous_schema(exe: &Path, schema: u32) -> std::io::Result<()> {
+    // Windows: the record also names the `.previous` it describes (its SHA-256).
+    #[cfg(windows)]
+    if backup_path(exe).is_file() {
+        let text = crate::install_windows::record_text(schema, &backup_path(exe), None)?;
+        return std::fs::write(previous_schema_path(exe), text);
+    }
     std::fs::write(previous_schema_path(exe), format!("{schema}\n"))
 }
 
 /// The database schema version `<exe>.previous` writes, when the update that kept it recorded
 /// it. `None` for a binary kept by an older update.
 pub fn previous_schema(exe: &Path) -> Option<u32> {
+    // The first line (Windows records more lines after it).
     std::fs::read_to_string(previous_schema_path(exe))
         .ok()?
+        .lines()
+        .next()?
         .trim()
         .parse()
         .ok()

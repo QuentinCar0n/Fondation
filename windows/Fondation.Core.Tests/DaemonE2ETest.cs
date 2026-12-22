@@ -33,7 +33,8 @@ public class DaemonE2ETest
 {
     internal const string LinkVar = "FONDATION_E2E_PAIR_LINK";
     private static readonly TimeSpan TurnLimit = TimeSpan.FromMinutes(5);
-    private static readonly string[] Busy = ["starting", "running", "awaiting_input", "compacting"];
+    private static readonly string[] Busy =
+        ["starting", "running", "awaiting_input", "compacting", "awaiting_checkpoint"];
 
     private readonly ITestOutputHelper output;
     // The client and the thread a timeout describes.
@@ -89,10 +90,17 @@ public class DaemonE2ETest
             var streaming = await Until("the first streaming text of the long reply", TurnLimit, () =>
                 client.Timeline(thread).FirstOrDefault(i => i.ordinal > second.ordinal
                     && i.kind is TimelineKind.Assistant && i.text.Length > 0));
-            Note($"stopping the turn while it streams (streaming={streaming.streaming})");
+            // The reply must still be in the writing when it is stopped, else nothing is proven.
+            Assert.True(streaming.streaming, $"the reply was no longer being written\n{Describe(client.Timeline(thread))}");
+            Note($"stopping the turn while it streams ({streaming.text.Length} characters shown)");
             await client.Interrupt(thread);
-            await Until("the stopped thread settled", TimeSpan.FromSeconds(30), () => Settled(client, thread));
-            await Step("stopped", TimeSpan.FromSeconds(30));
+            // The script counts its 10 s from the stop itself.
+            Request("stopped", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString());
+            await Until("the stopped thread cancelled", TimeSpan.FromSeconds(30), () =>
+                client.Shell()?.activeThreads.FirstOrDefault(x => x.id == thread)?.status == "cancelled");
+            await Until("the stopped reply no longer streaming", TimeSpan.FromSeconds(30), () =>
+                client.Timeline(thread).Any(i => i.id == streaming.id && !i.streaming));
+            await Answer("stopped", TimeSpan.FromSeconds(30));
 
             // One command and one file in the project folder, whose path holds a space and an accent.
             var file = Path.Combine(project.rootPath, "fait.txt");
@@ -196,8 +204,23 @@ public class DaemonE2ETest
     /// <summary>Asks the script for <paramref name="name"/> and waits for its answer.</summary>
     private async Task Step(string name, TimeSpan limit)
     {
+        Request(name, "");
+        await Answer(name, limit);
+    }
+
+    /// <summary>Asks the script for <paramref name="name"/>, with <paramref name="content"/>.</summary>
+    private void Request(string name, string content)
+    {
         Assert.False(string.IsNullOrEmpty(signals), "FONDATION_E2E_SIGNALS is not set");
-        File.WriteAllText(Path.Combine(signals!, name + ".request"), "");
+        // Written aside then moved, so the script never reads half a file.
+        var path = Path.Combine(signals!, name + ".request");
+        File.WriteAllText(path + ".tmp", content);
+        File.Move(path + ".tmp", path);
+    }
+
+    /// <summary>Waits for the script's answer to <paramref name="name"/>.</summary>
+    private async Task Answer(string name, TimeSpan limit)
+    {
         var done = Path.Combine(signals!, name + ".done");
         var failed = Path.Combine(signals!, name + ".failed");
         await Until($"the script's answer to {name}", limit, () => File.Exists(done) || File.Exists(failed));

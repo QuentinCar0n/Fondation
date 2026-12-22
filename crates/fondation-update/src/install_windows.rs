@@ -355,12 +355,29 @@ pub(crate) fn record_matches(exe: &Path) -> Result<(), String> {
     })
 }
 
+/// Another process holds `path` just now: a sharing (32) or lock (33) violation, or access
+/// denied (5) on a file that is there. Any other error (bytes that are not text, a folder in its
+/// place) is no such case.
+fn held_now(e: &std::io::Error, path: &Path) -> bool {
+    match e.raw_os_error() {
+        Some(32 | 33) => true,
+        Some(5) => path.is_file(),
+        _ => false,
+    }
+}
+
 fn record_check(exe: &Path) -> Result<(), RecordProblem> {
     use RecordProblem::{Mismatch, Unreadable};
-    let text = match std::fs::read_to_string(previous_schema_path(exe)) {
+    let record = previous_schema_path(exe);
+    let text = match std::fs::read_to_string(&record) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Err(Mismatch("it has no database schema record".into()));
+        }
+        Err(e) if !held_now(&e, &record) => {
+            return Err(Mismatch(format!(
+                "its database schema record cannot be read ({e})"
+            )));
         }
         Err(e) => {
             return Err(Unreadable(format!(
@@ -381,12 +398,14 @@ fn record_check(exe: &Path) -> Result<(), RecordProblem> {
             "its database schema record does not name it".into(),
         ));
     };
-    match file_sha256(&backup_path(exe)) {
+    let previous = backup_path(exe);
+    match file_sha256(&previous) {
         Ok(got) if got == want.trim() => Ok(()),
         Ok(_) => Err(Mismatch(
             "its database schema record belongs to another binary".into(),
         )),
-        Err(e) => Err(Unreadable(format!("it cannot be read ({e})"))),
+        Err(e) if held_now(&e, &previous) => Err(Unreadable(format!("it cannot be read ({e})"))),
+        Err(e) => Err(Mismatch(format!("it cannot be read ({e})"))),
     }
 }
 

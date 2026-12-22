@@ -810,3 +810,39 @@ fn an_install_without_a_schema_says_no_rollback_is_possible() {
     assert!(warning.contains("no rollback is possible"), "{warning}");
     assert!(rollback_check(&exe).is_err());
 }
+
+/// Only a file held by another process (sharing or lock violation, or access denied on a file
+/// that is there) is "cannot be read now"; a corrupt record or a folder in place of the
+/// `.previous` is a mismatch.
+#[test]
+fn only_a_held_file_cannot_be_read_now() {
+    let dir = tempfile::tempdir().unwrap();
+    let (exe, _) = updated_once(dir.path());
+    assert!(record_check(&exe).is_ok());
+    let hold = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0x4)
+        .open(backup_path(&exe))
+        .unwrap();
+    assert!(matches!(
+        record_check(&exe),
+        Err(RecordProblem::Unreadable(_))
+    ));
+    drop(hold);
+    // A record that is not UTF-8.
+    let record = dir.path().join("fondationd.exe.previous.schema");
+    let good = std::fs::read(&record).unwrap();
+    std::fs::write(&record, [0xff, 0xfe, 0x00, 0x37]).unwrap();
+    assert!(matches!(
+        record_check(&exe),
+        Err(RecordProblem::Mismatch(_))
+    ));
+    std::fs::write(&record, good).unwrap();
+    // A folder where the `.previous` should be.
+    std::fs::remove_file(backup_path(&exe)).unwrap();
+    std::fs::create_dir(backup_path(&exe)).unwrap();
+    assert!(matches!(
+        record_check(&exe),
+        Err(RecordProblem::Mismatch(_))
+    ));
+}

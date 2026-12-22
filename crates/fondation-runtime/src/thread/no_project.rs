@@ -40,8 +40,8 @@ pub fn default_root() -> PathBuf {
     {
         return PathBuf::from(p);
     }
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
-    PathBuf::from(home).join(".fondation").join("no-project")
+    let home = fondation_platform::paths::home_dir_or("/tmp");
+    home.join(".fondation").join("no-project")
 }
 
 /// Returns the built-in project, creating it (and its folder) the first time.

@@ -39,9 +39,7 @@ pub struct WorkspaceFolderResult {
 }
 
 fn home_dir() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"))
+    fondation_platform::paths::home_dir_or("/")
 }
 
 /// Resolves `~`, rejects relative paths, hidden components and missing folders.
@@ -49,7 +47,7 @@ pub fn validate_folder(raw: &str, home: &Path) -> Result<PathBuf, ApiError> {
     let raw = raw.trim();
     let p = if raw == "~" {
         home.to_path_buf()
-    } else if let Some(rest) = raw.strip_prefix("~/") {
+    } else if let Some(rest) = fondation_platform::paths::strip_home_prefix(raw) {
         home.join(rest)
     } else {
         PathBuf::from(raw)

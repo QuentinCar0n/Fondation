@@ -732,7 +732,9 @@ fn main() {
         cli.command,
         Commands::Up { .. }
     ));
-    // Before any thread exists: give a GUI-launched daemon the user's real PATH.
+    // Before any thread exists: give a GUI-launched daemon the user's real PATH, and on Windows
+    // a HOME (the logon task starts it without one).
+    login_path::ensure_home();
     login_path::enrich_process_path();
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(worker_threads())

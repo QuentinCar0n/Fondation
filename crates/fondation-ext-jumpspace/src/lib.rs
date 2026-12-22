@@ -49,6 +49,9 @@
 //! - Logs: session start and end (device name, duration, via). Never a frame, a key, typed
 //!   text or the clipboard.
 
+// Unix only (`desktop.sock`); fondation-remote depends on it only on Unix.
+#![cfg(unix)]
+
 pub mod extension;
 pub mod hub;
 pub mod protocol;

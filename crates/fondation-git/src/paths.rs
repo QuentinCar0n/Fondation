@@ -49,11 +49,10 @@ fn stays_inside(root: &Path, path: &Path) -> bool {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn links_out_of_the_project_are_refused() {
         let dir = tempfile::tempdir().unwrap();

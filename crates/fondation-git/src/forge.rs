@@ -1848,200 +1848,6 @@ mod tests {
         assert_eq!(d.comments[0].body, "fixed");
     }
 
-    /// Faux `gh` : journalise chaque appel (une ligne d'arguments) et répond `headRefOid`.
-    fn fake_gh(dir: &Path, head: &str) -> (std::path::PathBuf, std::path::PathBuf) {
-        use std::os::unix::fs::PermissionsExt;
-        let log = dir.join("calls.log");
-        let gh = dir.join("gh");
-        std::fs::write(
-            &gh,
-            format!(
-                "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$1 $2\" in\n  'pr view') echo '{{\"id\":\"PR_kw7\",\"headRefOid\":\"{head}\"}}' ;;\n  *) echo merged ;;\nesac\n",
-                log.display()
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-        (gh, log)
-    }
-
-    fn calls(log: &Path) -> Vec<String> {
-        std::fs::read_to_string(log)
-            .unwrap_or_default()
-            .lines()
-            .map(str::to_string)
-            .collect()
-    }
-
-    /// `gh` factice : la PR a une fusion automatique armée, le compte n'a que la lecture.
-    #[test]
-    fn pr_detail_reads_auto_merge_and_viewer_permission() {
-        use std::os::unix::fs::PermissionsExt;
-        let d = tempfile::tempdir().unwrap();
-        let gh = d.path().join("gh");
-        std::fs::write(
-            &gh,
-            "#!/bin/sh\ncase \"$1 $2\" in\n  'pr view') echo '{\"number\":9,\"title\":\"t\",\"state\":\"OPEN\",\"autoMergeRequest\":{\"mergeMethod\":\"SQUASH\"}}' ;;\n  'repo view') echo '{\"viewerPermission\":\"READ\"}' ;;\nesac\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let p = fetch_pr_detail(&gh, d.path(), 9).unwrap();
-        assert_eq!(p.auto_merge_method.as_deref(), Some("SQUASH"));
-        assert_eq!(p.viewer_permission.as_deref(), Some("READ"));
-        assert!(pr_view_args(9).join(" ").contains("autoMergeRequest"));
-        // Sans fusion armée : champ absent du JSON.
-        let none = parse_pr_detail(&json!({"number": 1, "autoMergeRequest": null}));
-        assert_eq!(none.auto_merge_method, None);
-        assert!(
-            !serde_json::to_string(&none)
-                .unwrap()
-                .contains("auto_merge_method")
-        );
-    }
-
-    #[test]
-    fn guarded_merge_same_head_passes_match_head_commit() {
-        let d = tempfile::tempdir().unwrap();
-        let (gh, log) = fake_gh(d.path(), "0f9e8d7c6b5a4f3e");
-        let out =
-            guarded_merge(&gh, d.path(), 7, "squash", false, Some("0f9e8d7c6b5a4f3e")).unwrap();
-        assert_eq!(out, "merged");
-        let c = calls(&log);
-        assert_eq!(c[0], "pr view 7 --json headRefOid");
-        assert_eq!(
-            c[1],
-            "pr merge 7 --squash --match-head-commit 0f9e8d7c6b5a4f3e"
-        );
-        assert_eq!(c.len(), 2);
-    }
-
-    #[test]
-    fn guarded_merge_changed_head_never_calls_merge() {
-        let d = tempfile::tempdir().unwrap();
-        let (gh, log) = fake_gh(d.path(), "1111111aaaaaaa");
-        let e =
-            guarded_merge(&gh, d.path(), 7, "squash", false, Some("0f9e8d7c6b5a4f3e")).unwrap_err();
-        assert!(matches!(e, GitError::Conflict(ref m) if m == MERGE_HEAD_CHANGED));
-        assert!(
-            calls(&log).iter().all(|l| !l.starts_with("pr merge")),
-            "{:?}",
-            calls(&log)
-        );
-    }
-
-    #[test]
-    fn guarded_merge_missing_head_never_calls_gh() {
-        let d = tempfile::tempdir().unwrap();
-        let (gh, log) = fake_gh(d.path(), "0f9e8d7c6b5a4f3e");
-        let e = guarded_merge(&gh, d.path(), 7, "merge", false, None).unwrap_err();
-        assert!(matches!(e, GitError::Conflict(_)));
-        assert!(calls(&log).is_empty());
-    }
-
-    #[test]
-    fn guarded_update_branch_pins_expected_head_oid() {
-        let d = tempfile::tempdir().unwrap();
-        let (gh, log) = fake_gh(d.path(), "0f9e8d7c6b5a4f3e");
-        guarded_update_branch(&gh, d.path(), 7, true, Some("0f9e8d7c6b5a4f3e")).unwrap();
-        let c = calls(&log);
-        assert_eq!(c[0], "pr view 7 --json id,headRefOid");
-        assert!(
-            c[1].starts_with("api graphql -f id=PR_kw7 -f oid=0f9e8d7c6b5a4f3e -f method=REBASE"),
-            "{}",
-            c[1]
-        );
-        // Tête changée : aucune mutation.
-        let (gh2, log2) = fake_gh(&d.path().join("x").tap_mkdir(), "2222222bbbbbbb");
-        let e =
-            guarded_update_branch(&gh2, d.path(), 7, false, Some("0f9e8d7c6b5a4f3e")).unwrap_err();
-        assert!(matches!(e, GitError::Conflict(_)));
-        assert!(calls(&log2).iter().all(|l| !l.starts_with("api graphql")));
-    }
-
-    /// Faux `gh` pour la revue et la pagination : journalise ses arguments (JSON, un appel par
-    /// ligne), sert 75 fichiers par pages de 30, refuse le diff complet (HTTP 406) et fait
-    /// échouer la page 2 tant que le fichier drapeau `failpage2` existe.
-    fn fake_forge(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
-        use std::os::unix::fs::PermissionsExt;
-        let log = dir.join("calls.log");
-        let gh = dir.join("gh");
-        let script = r#"#!/usr/bin/env python3
-import json, os, sys
-a = sys.argv[1:]
-d = os.path.dirname(os.path.abspath(__file__))
-open(os.path.join(d, "calls.log"), "a").write(json.dumps(a) + "\n")
-if a[:2] == ["pr", "diff"]:
-    sys.stderr.write("HTTP 406: Sorry, the diff exceeded the maximum number of files (300).\n"); sys.exit(1)
-if a[:1] == ["api"] and "/files?" in a[1]:
-    page = int(a[1].rsplit("page=", 1)[1])
-    if page == 2 and os.path.exists(os.path.join(d, "failpage2")):
-        sys.stderr.write("HTTP 502: Bad Gateway\n"); sys.exit(1)
-    files = [{"filename": "src/f%03d.rs" % i, "status": "added" if i % 2 else "modified", "additions": 1, "deletions": 0,
-              "patch": "@@ -0,0 +1 @@\n+line %d" % i} for i in range(75)]
-    print(json.dumps(files[(page - 1) * 30: page * 30])); sys.exit(0)
-if a[:3] == ["api", "-X", "POST"]:
-    print(json.dumps({"id": 1, "state": "COMMENTED"})); sys.exit(0)
-sys.exit(1)
-"#;
-        std::fs::write(&gh, script).unwrap();
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-        (gh, log)
-    }
-
-    fn json_calls(log: &Path) -> Vec<Vec<String>> {
-        calls(log)
-            .iter()
-            .map(|l| serde_json::from_str(l).unwrap())
-            .collect()
-    }
-
-    #[test]
-    fn review_with_line_comments_sends_them_in_one_rest_call() {
-        let d = tempfile::tempdir().unwrap();
-        let (gh, log) = fake_forge(d.path());
-        let action: GhAction = serde_json::from_value(json!({
-            "action": "pr_review", "number": 44, "event": "comment", "body": "",
-            "expected_head_sha": "0f9e8d7c6b5a4f3e2d1c",
-            "comments": [
-                {"path": "Sources/Vault/Unlock.swift", "line": 5, "body": "Why not keep Touch ID?"},
-                {"path": "Sources/Vault/Unlock.swift", "line": 4, "side": "LEFT", "body": "--old line"}
-            ]
-        })).unwrap();
-        let args = action.args().unwrap();
-        run_gh(&gh, d.path(), &args).unwrap();
-        let c = json_calls(&log);
-        assert_eq!(c.len(), 1);
-        assert_eq!(
-            c[0],
-            [
-                "api",
-                "-X",
-                "POST",
-                "repos/{owner}/{repo}/pulls/44/reviews",
-                "-f",
-                "event=COMMENT",
-                "-f",
-                "commit_id=0f9e8d7c6b5a4f3e2d1c",
-                "-f",
-                "comments[][path]=Sources/Vault/Unlock.swift",
-                "-F",
-                "comments[][line]=5",
-                "-f",
-                "comments[][side]=RIGHT",
-                "-f",
-                "comments[][body]=Why not keep Touch ID?",
-                "-f",
-                "comments[][path]=Sources/Vault/Unlock.swift",
-                "-F",
-                "comments[][line]=4",
-                "-f",
-                "comments[][side]=LEFT",
-                "-f",
-                "comments[][body]=--old line",
-            ]
-        );
-    }
-
     #[test]
     fn review_with_line_comments_maps_verdicts_and_validates() {
         let a = |j: Value| serde_json::from_value::<GhAction>(j).unwrap().args();
@@ -2082,53 +1888,247 @@ sys.exit(1)
         );
     }
 
-    #[test]
-    fn diff_pages_fall_back_to_file_list_and_retry_a_failed_page() {
-        let d = tempfile::tempdir().unwrap();
-        let (gh, log) = fake_forge(d.path());
-        let p1 = fetch_pr_diff_page(&gh, d.path(), 44, None).unwrap();
-        assert_eq!(p1.files.len(), 30);
-        assert_eq!(p1.next_page, Some(2));
-        assert_eq!(p1.files[1].path, "src/f001.rs");
-        assert_eq!(p1.files[1].status, "added");
-        assert_eq!(p1.files[1].hunks[0].lines[0].new_line, Some(1));
-        std::fs::write(d.path().join("failpage2"), "").unwrap();
-        assert!(fetch_pr_diff_page(&gh, d.path(), 44, Some(2)).is_err());
-        std::fs::remove_file(d.path().join("failpage2")).unwrap();
-        let p2 = fetch_pr_diff_page(&gh, d.path(), 44, Some(2)).unwrap();
-        assert_eq!((p2.files.len(), p2.next_page), (30, Some(3)));
-        let p3 = fetch_pr_diff_page(&gh, d.path(), 44, Some(3)).unwrap();
-        assert_eq!((p3.files.len(), p3.next_page), (15, None));
-        let c = json_calls(&log);
-        assert_eq!(c[0], ["pr", "diff", "44", "--color=never"]);
-        assert_eq!(
-            c[1],
-            [
-                "api",
-                "repos/{owner}/{repo}/pulls/44/files?per_page=30&page=1"
-            ]
-        );
-        assert_eq!(
-            c[2][1],
-            "repos/{owner}/{repo}/pulls/44/files?per_page=30&page=2"
-        );
-        assert_eq!(
-            c[3][1],
-            "repos/{owner}/{repo}/pulls/44/files?per_page=30&page=2"
-        );
-        assert_eq!(
-            c[4][1],
-            "repos/{owner}/{repo}/pulls/44/files?per_page=30&page=3"
-        );
-    }
+    /// The `gh` fakes are sh and python scripts: Unix only.
+    #[cfg(unix)]
+    mod gh_fakes {
+        use super::*;
 
-    trait TapMkdir {
-        fn tap_mkdir(self) -> std::path::PathBuf;
-    }
-    impl TapMkdir for std::path::PathBuf {
-        fn tap_mkdir(self) -> std::path::PathBuf {
-            std::fs::create_dir_all(&self).unwrap();
-            self
+        /// Faux `gh` : journalise chaque appel (une ligne d'arguments) et répond `headRefOid`.
+        fn fake_gh(dir: &Path, head: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+            use std::os::unix::fs::PermissionsExt;
+            let log = dir.join("calls.log");
+            let gh = dir.join("gh");
+            std::fs::write(
+                &gh,
+                format!(
+                    "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$1 $2\" in\n  'pr view') echo '{{\"id\":\"PR_kw7\",\"headRefOid\":\"{head}\"}}' ;;\n  *) echo merged ;;\nesac\n",
+                    log.display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+            (gh, log)
+        }
+
+        fn calls(log: &Path) -> Vec<String> {
+            std::fs::read_to_string(log)
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_string)
+                .collect()
+        }
+
+        /// `gh` factice : la PR a une fusion automatique armée, le compte n'a que la lecture.
+        #[test]
+        fn pr_detail_reads_auto_merge_and_viewer_permission() {
+            use std::os::unix::fs::PermissionsExt;
+            let d = tempfile::tempdir().unwrap();
+            let gh = d.path().join("gh");
+            std::fs::write(
+                &gh,
+                "#!/bin/sh\ncase \"$1 $2\" in\n  'pr view') echo '{\"number\":9,\"title\":\"t\",\"state\":\"OPEN\",\"autoMergeRequest\":{\"mergeMethod\":\"SQUASH\"}}' ;;\n  'repo view') echo '{\"viewerPermission\":\"READ\"}' ;;\nesac\n",
+            )
+            .unwrap();
+            std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let p = fetch_pr_detail(&gh, d.path(), 9).unwrap();
+            assert_eq!(p.auto_merge_method.as_deref(), Some("SQUASH"));
+            assert_eq!(p.viewer_permission.as_deref(), Some("READ"));
+            assert!(pr_view_args(9).join(" ").contains("autoMergeRequest"));
+            // Sans fusion armée : champ absent du JSON.
+            let none = parse_pr_detail(&json!({"number": 1, "autoMergeRequest": null}));
+            assert_eq!(none.auto_merge_method, None);
+            assert!(
+                !serde_json::to_string(&none)
+                    .unwrap()
+                    .contains("auto_merge_method")
+            );
+        }
+
+        #[test]
+        fn guarded_merge_same_head_passes_match_head_commit() {
+            let d = tempfile::tempdir().unwrap();
+            let (gh, log) = fake_gh(d.path(), "0f9e8d7c6b5a4f3e");
+            let out =
+                guarded_merge(&gh, d.path(), 7, "squash", false, Some("0f9e8d7c6b5a4f3e")).unwrap();
+            assert_eq!(out, "merged");
+            let c = calls(&log);
+            assert_eq!(c[0], "pr view 7 --json headRefOid");
+            assert_eq!(
+                c[1],
+                "pr merge 7 --squash --match-head-commit 0f9e8d7c6b5a4f3e"
+            );
+            assert_eq!(c.len(), 2);
+        }
+
+        #[test]
+        fn guarded_merge_changed_head_never_calls_merge() {
+            let d = tempfile::tempdir().unwrap();
+            let (gh, log) = fake_gh(d.path(), "1111111aaaaaaa");
+            let e = guarded_merge(&gh, d.path(), 7, "squash", false, Some("0f9e8d7c6b5a4f3e"))
+                .unwrap_err();
+            assert!(matches!(e, GitError::Conflict(ref m) if m == MERGE_HEAD_CHANGED));
+            assert!(
+                calls(&log).iter().all(|l| !l.starts_with("pr merge")),
+                "{:?}",
+                calls(&log)
+            );
+        }
+
+        #[test]
+        fn guarded_merge_missing_head_never_calls_gh() {
+            let d = tempfile::tempdir().unwrap();
+            let (gh, log) = fake_gh(d.path(), "0f9e8d7c6b5a4f3e");
+            let e = guarded_merge(&gh, d.path(), 7, "merge", false, None).unwrap_err();
+            assert!(matches!(e, GitError::Conflict(_)));
+            assert!(calls(&log).is_empty());
+        }
+
+        #[test]
+        fn guarded_update_branch_pins_expected_head_oid() {
+            let d = tempfile::tempdir().unwrap();
+            let (gh, log) = fake_gh(d.path(), "0f9e8d7c6b5a4f3e");
+            guarded_update_branch(&gh, d.path(), 7, true, Some("0f9e8d7c6b5a4f3e")).unwrap();
+            let c = calls(&log);
+            assert_eq!(c[0], "pr view 7 --json id,headRefOid");
+            assert!(
+                c[1].starts_with(
+                    "api graphql -f id=PR_kw7 -f oid=0f9e8d7c6b5a4f3e -f method=REBASE"
+                ),
+                "{}",
+                c[1]
+            );
+            // Tête changée : aucune mutation.
+            let x = d.path().join("x");
+            std::fs::create_dir_all(&x).unwrap();
+            let (gh2, log2) = fake_gh(&x, "2222222bbbbbbb");
+            let e = guarded_update_branch(&gh2, d.path(), 7, false, Some("0f9e8d7c6b5a4f3e"))
+                .unwrap_err();
+            assert!(matches!(e, GitError::Conflict(_)));
+            assert!(calls(&log2).iter().all(|l| !l.starts_with("api graphql")));
+        }
+
+        /// Faux `gh` pour la revue et la pagination : journalise ses arguments (JSON, un appel par
+        /// ligne), sert 75 fichiers par pages de 30, refuse le diff complet (HTTP 406) et fait
+        /// échouer la page 2 tant que le fichier drapeau `failpage2` existe.
+        fn fake_forge(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+            use std::os::unix::fs::PermissionsExt;
+            let log = dir.join("calls.log");
+            let gh = dir.join("gh");
+            let script = r#"#!/usr/bin/env python3
+    import json, os, sys
+    a = sys.argv[1:]
+    d = os.path.dirname(os.path.abspath(__file__))
+    open(os.path.join(d, "calls.log"), "a").write(json.dumps(a) + "\n")
+    if a[:2] == ["pr", "diff"]:
+        sys.stderr.write("HTTP 406: Sorry, the diff exceeded the maximum number of files (300).\n"); sys.exit(1)
+    if a[:1] == ["api"] and "/files?" in a[1]:
+        page = int(a[1].rsplit("page=", 1)[1])
+        if page == 2 and os.path.exists(os.path.join(d, "failpage2")):
+            sys.stderr.write("HTTP 502: Bad Gateway\n"); sys.exit(1)
+        files = [{"filename": "src/f%03d.rs" % i, "status": "added" if i % 2 else "modified", "additions": 1, "deletions": 0,
+                  "patch": "@@ -0,0 +1 @@\n+line %d" % i} for i in range(75)]
+        print(json.dumps(files[(page - 1) * 30: page * 30])); sys.exit(0)
+    if a[:3] == ["api", "-X", "POST"]:
+        print(json.dumps({"id": 1, "state": "COMMENTED"})); sys.exit(0)
+    sys.exit(1)
+    "#;
+            std::fs::write(&gh, script).unwrap();
+            std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+            (gh, log)
+        }
+
+        fn json_calls(log: &Path) -> Vec<Vec<String>> {
+            calls(log)
+                .iter()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect()
+        }
+
+        #[test]
+        fn review_with_line_comments_sends_them_in_one_rest_call() {
+            let d = tempfile::tempdir().unwrap();
+            let (gh, log) = fake_forge(d.path());
+            let action: GhAction = serde_json::from_value(json!({
+                "action": "pr_review", "number": 44, "event": "comment", "body": "",
+                "expected_head_sha": "0f9e8d7c6b5a4f3e2d1c",
+                "comments": [
+                    {"path": "Sources/Vault/Unlock.swift", "line": 5, "body": "Why not keep Touch ID?"},
+                    {"path": "Sources/Vault/Unlock.swift", "line": 4, "side": "LEFT", "body": "--old line"}
+                ]
+            })).unwrap();
+            let args = action.args().unwrap();
+            run_gh(&gh, d.path(), &args).unwrap();
+            let c = json_calls(&log);
+            assert_eq!(c.len(), 1);
+            assert_eq!(
+                c[0],
+                [
+                    "api",
+                    "-X",
+                    "POST",
+                    "repos/{owner}/{repo}/pulls/44/reviews",
+                    "-f",
+                    "event=COMMENT",
+                    "-f",
+                    "commit_id=0f9e8d7c6b5a4f3e2d1c",
+                    "-f",
+                    "comments[][path]=Sources/Vault/Unlock.swift",
+                    "-F",
+                    "comments[][line]=5",
+                    "-f",
+                    "comments[][side]=RIGHT",
+                    "-f",
+                    "comments[][body]=Why not keep Touch ID?",
+                    "-f",
+                    "comments[][path]=Sources/Vault/Unlock.swift",
+                    "-F",
+                    "comments[][line]=4",
+                    "-f",
+                    "comments[][side]=LEFT",
+                    "-f",
+                    "comments[][body]=--old line",
+                ]
+            );
+        }
+
+        #[test]
+        fn diff_pages_fall_back_to_file_list_and_retry_a_failed_page() {
+            let d = tempfile::tempdir().unwrap();
+            let (gh, log) = fake_forge(d.path());
+            let p1 = fetch_pr_diff_page(&gh, d.path(), 44, None).unwrap();
+            assert_eq!(p1.files.len(), 30);
+            assert_eq!(p1.next_page, Some(2));
+            assert_eq!(p1.files[1].path, "src/f001.rs");
+            assert_eq!(p1.files[1].status, "added");
+            assert_eq!(p1.files[1].hunks[0].lines[0].new_line, Some(1));
+            std::fs::write(d.path().join("failpage2"), "").unwrap();
+            assert!(fetch_pr_diff_page(&gh, d.path(), 44, Some(2)).is_err());
+            std::fs::remove_file(d.path().join("failpage2")).unwrap();
+            let p2 = fetch_pr_diff_page(&gh, d.path(), 44, Some(2)).unwrap();
+            assert_eq!((p2.files.len(), p2.next_page), (30, Some(3)));
+            let p3 = fetch_pr_diff_page(&gh, d.path(), 44, Some(3)).unwrap();
+            assert_eq!((p3.files.len(), p3.next_page), (15, None));
+            let c = json_calls(&log);
+            assert_eq!(c[0], ["pr", "diff", "44", "--color=never"]);
+            assert_eq!(
+                c[1],
+                [
+                    "api",
+                    "repos/{owner}/{repo}/pulls/44/files?per_page=30&page=1"
+                ]
+            );
+            assert_eq!(
+                c[2][1],
+                "repos/{owner}/{repo}/pulls/44/files?per_page=30&page=2"
+            );
+            assert_eq!(
+                c[3][1],
+                "repos/{owner}/{repo}/pulls/44/files?per_page=30&page=2"
+            );
+            assert_eq!(
+                c[4][1],
+                "repos/{owner}/{repo}/pulls/44/files?per_page=30&page=3"
+            );
         }
     }
 }

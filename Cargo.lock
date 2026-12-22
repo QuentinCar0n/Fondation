@@ -1798,6 +1798,7 @@ dependencies = [
  "async-trait",
  "fondation-platform",
  "fondation-protocol",
+ "fondation-providers",
  "parking_lot 0.12.5",
  "serde_json",
  "tempfile",

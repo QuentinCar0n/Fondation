@@ -80,7 +80,7 @@ for line in sys.stdin:
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let p = dir.join(name);
     std::fs::write(&p, body).unwrap();
-    fondation_providers::agent_process::install_script_fake(&p);
+    fondation_providers::agent_process::test_support::install_script_fake(&p);
     p
 }
 

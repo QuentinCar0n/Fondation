@@ -60,7 +60,7 @@ fn start_turn(dir: &tempfile::TempDir, script: &str) -> (Arc<FondationRuntime>, 
     unsafe { std::env::set_var("FONDATION_FIRST_EVENT_TIMEOUT_SECS", "2") };
     let bin: PathBuf = dir.path().join("claude");
     std::fs::write(&bin, script).unwrap();
-    fondation_providers::agent_process::install_script_fake(&bin);
+    fondation_providers::agent_process::test_support::install_script_fake(&bin);
     let work = dir.path().join("work");
     std::fs::create_dir_all(&work).unwrap();
 

@@ -51,7 +51,7 @@ impl Agent {
 
 fn write_exec(path: &Path, body: &str) {
     std::fs::write(path, body).unwrap();
-    fondation_providers::agent_process::install_script_fake(path);
+    fondation_providers::agent_process::test_support::install_script_fake(path);
 }
 
 fn bin_dir(root: &Path) -> PathBuf {

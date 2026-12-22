@@ -99,7 +99,7 @@ fn runtime() -> Env {
     }
     let claude = bin.join("claude");
     std::fs::write(&claude, FAKE_CLAUDE).unwrap();
-    fondation_providers::agent_process::install_script_fake(&claude);
+    fondation_providers::agent_process::test_support::install_script_fake(&claude);
     let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
     let store = Arc::new(FondationStore::open(&dir.path().join("data")).unwrap());
     let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());

@@ -123,7 +123,7 @@ async fn spawn_fake_github(root: &Path) -> (String, Arc<Mutex<Vec<String>>>) {
 async fn spawn_daemon(dir: &Path) -> (Arc<FondationRuntime>, String) {
     let bin = dir.join("fake-claude");
     std::fs::write(&bin, FAKE_CLAUDE).unwrap();
-    fondation_providers::agent_process::install_script_fake(&bin);
+    fondation_providers::agent_process::test_support::install_script_fake(&bin);
     let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
     let store = Arc::new(FondationStore::open(dir).unwrap());
     let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());

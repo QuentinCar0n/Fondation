@@ -64,7 +64,7 @@ impl Drop for TempDir {
 fn fake_agent(dir: &Path) -> PathBuf {
     let p = dir.join("fake-agent");
     std::fs::write(&p, FAKE_AGENT).unwrap();
-    fondation_providers::agent_process::install_script_fake(&p);
+    fondation_providers::agent_process::test_support::install_script_fake(&p);
     p
 }
 

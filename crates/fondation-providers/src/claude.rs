@@ -20,6 +20,8 @@ use super::*;
 pub(crate) const CLAUDE_RESULT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// How long a CLI that outlived its `result` may keep running before it is killed.
 pub(crate) const CLAUDE_EXIT_GRACE: std::time::Duration = std::time::Duration::from_secs(120);
+/// Windows: how long `claude --version` may take before its process tree is killed.
+const HEALTH_CHECK_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
 /// How long a turn waits for the CLI to exit after an error `result` (its exit code and stderr
 /// help classify the failure). Past it the process exits in the background.
 pub(crate) const CLAUDE_ERROR_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -38,19 +40,25 @@ pub(crate) struct ClaudeLive {
 }
 
 /// Drains the output of a CLI that gave its `result` but did not exit, and kills it after
-/// [`CLAUDE_EXIT_GRACE`]: never a process left behind, never a full pipe that blocks it.
+/// [`CLAUDE_EXIT_GRACE`]: never a process left behind, never a full pipe that blocks it. The
+/// process tree is held until then (Windows: closing it earlier would end the CLI at once).
 pub(crate) fn reap_after_result(
     mut child: tokio::process::Child,
     mut stdout: BufReader<tokio::process::ChildStdout>,
+    tree: crate::agent_process::AgentTree,
 ) {
     tokio::spawn(async move {
         let wait = async {
             let _ = tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await;
             child.wait().await
         };
-        if tokio::time::timeout(CLAUDE_EXIT_GRACE, wait).await.is_err() {
-            tracing::warn!("claude_exit_after_result_killed");
-            let _ = child.kill().await;
+        match tokio::time::timeout(CLAUDE_EXIT_GRACE, wait).await {
+            Ok(status) => tree.finish(status.is_ok_and(|s| s.success())),
+            Err(_) => {
+                tracing::warn!("claude_exit_after_result_killed");
+                let _ = child.kill().await;
+                tree.finish(false);
+            }
         }
     });
 }
@@ -230,8 +238,10 @@ impl ClaudeCliAdapter {
 
         // An early return (`?` below) or a dropped turn future must not leave the CLI running.
         cmd.kill_on_drop(true);
-        let (mut child, _tree) = crate::agent_process::spawn_agent(&mut cmd)
+        let (mut child, tree) = crate::agent_process::spawn_agent(&mut cmd)
             .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
+        // Taken by the background reap when the CLI outlives its result.
+        let mut tree = Some(tree);
         if let Some(pid) = child.id() {
             self.running_pids.lock().insert(req.thread_id.clone(), pid);
         }
@@ -729,7 +739,9 @@ impl ClaudeCliAdapter {
             Ok(status) => status.ok(),
             Err(_) if got_result => {
                 tracing::info!(thread_id = %req.thread_id, "claude_exit_after_result_detached");
-                reap_after_result(child, stdout);
+                if let Some(tree) = tree.take() {
+                    reap_after_result(child, stdout, tree);
+                }
                 detached = true;
                 None
             }
@@ -779,6 +791,9 @@ impl ClaudeCliAdapter {
         }
         let exited_ok = status.is_some_and(|s| s.success());
         let success = finished_ok || (!got_result && exited_ok);
+        if let Some(tree) = tree {
+            tree.finish(success && status.is_some());
+        }
         Ok(ClaudeRunOutcome {
             success,
             exit_code: status.and_then(|s| s.code()),
@@ -1094,13 +1109,11 @@ impl ProviderAdapter for ClaudeCliAdapter {
     }
 
     async fn health_check(&self) -> (bool, Option<String>) {
-        match crate::agent_process::agent_command(&self.binary)
-            .arg("--version")
+        let mut cmd = crate::agent_process::agent_command(&self.binary);
+        cmd.arg("--version")
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .output()
-            .await
-        {
+            .stderr(Stdio::null());
+        match crate::agent_process::short_output(&mut cmd, HEALTH_CHECK_LIMIT).await {
             Ok(out) if out.status.success() => {
                 let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
                 if !v.is_empty() {
@@ -1297,7 +1310,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        let (mut child, _tree) = crate::agent_process::spawn_agent(&mut cmd)
+        let (mut child, tree) = crate::agent_process::spawn_agent(&mut cmd)
             .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
         let stderr_task = child
             .stderr
@@ -1339,6 +1352,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
                 None
             }
         };
+        tree.finish(status.is_some_and(|s| s.success()));
         let stderr_tail = bounded_stderr_tail(stderr_task).await;
         scan.outcome(
             &req.provider_session_id,

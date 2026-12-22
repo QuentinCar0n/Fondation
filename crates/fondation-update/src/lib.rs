@@ -14,12 +14,18 @@
 
 pub mod fetch;
 pub mod install;
+#[cfg(windows)]
+mod install_windows;
 pub mod manifest;
+#[cfg(windows)]
+pub mod package;
 
 pub use fetch::{Source, fetch_bytes, fetch_verified_manifest, resolve_source};
+#[cfg(windows)]
+pub use install::install_programs;
 pub use install::{
-    backup_path, install_binary, install_with_rollback, previous_schema, record_previous_schema,
-    rollback, version_health_check,
+    backup_path, cleanup_previous, install_binary, install_release, install_with_rollback,
+    previous_schema, record_previous_schema, rollback, version_health_check,
 };
 pub use manifest::*;
 

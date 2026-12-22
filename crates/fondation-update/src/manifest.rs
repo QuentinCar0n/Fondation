@@ -441,6 +441,39 @@ mod tests {
         assert_eq!(evaluate(&m, "0.1.0", "x86_64-linux").target_version, None);
     }
 
+    /// The Windows release: its zip under the `x86_64-windows` key, the key this build reports
+    /// on Windows.
+    #[test]
+    fn manifest_accepts_windows_target() {
+        let (sk, pk) = key();
+        let zip = b"PK\x03\x04 zip bytes";
+        let mut m = manifest(&sk, "0.3.0");
+        m.artifacts.push(sign_artifact(
+            &sk,
+            zip,
+            "0.3.0",
+            "x86_64-windows",
+            "fondationd-x86_64-pc-windows-msvc.zip",
+        ));
+        let bytes = serde_json::to_vec(&m).unwrap();
+        let m = verify_manifest(&bytes, &sign_bytes(&sk, &bytes), &pk).unwrap();
+        let r = evaluate(&m, "0.2.0", "x86_64-windows");
+        assert_eq!(r.target_version.as_deref(), Some("0.3.0"));
+        let a = m
+            .artifacts
+            .iter()
+            .find(|a| a.target == "x86_64-windows")
+            .unwrap();
+        assert!(verify_artifact(zip, "0.3.0", a, &pk).is_ok());
+        // The signature of one target is not accepted for another.
+        let mut other = a.clone();
+        other.target = "x86_64-linux".into();
+        assert!(verify_artifact(zip, "0.3.0", &other, &pk).is_err());
+        if cfg!(all(windows, target_arch = "x86_64")) {
+            assert_eq!(crate::platform_target(), "x86_64-windows");
+        }
+    }
+
     #[test]
     fn keys_round_trip_and_accept_legacy_pair() {
         let sk = generate_signing_key();

@@ -484,6 +484,9 @@ struct MobileNativeRoot: View {
 
     /// Lien entrant (notification, Open thread, route d'écran) : remplace l'écran d'ouverture automatique.
     private func pushExternal(_ route: MobileRoute) {
+        // Settings or another sheet of the root stayed in front: the chat of a tapped notification
+        // opened under it, out of sight.
+        phoneSettingsOpen = false; paletteSheet = nil; screenSheet = nil; showPalette = false
         tab = .chats
         MobileLaunchRoute.push(route, onto: &path)
     }

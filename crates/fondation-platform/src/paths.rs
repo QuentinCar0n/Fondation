@@ -21,18 +21,32 @@ pub fn default_data_dir() -> io::Result<PathBuf> {
     }
 }
 
-/// Where logs go for a given data dir. Windows: the `logs` sibling of a `data` dir
-/// (`%LOCALAPPDATA%\Fondation\logs`), `<data_dir>\logs` for any other dir. Unix: `<data_dir>/logs`.
+/// Where logs go for a given data dir. Windows: `%LOCALAPPDATA%\Fondation\logs` (the sibling of
+/// the default data dir) for the default data dir only, `<data_dir>\logs` for any other dir.
+/// Unix: `<data_dir>/logs`.
 pub fn logs_dir(data_dir: &Path) -> PathBuf {
     #[cfg(windows)]
     {
-        if data_dir.file_name().is_some_and(|n| n == "data")
+        if let Ok(default) = default_data_dir()
+            && same_dir(data_dir, &default)
             && let Some(parent) = data_dir.parent()
         {
             return parent.join("logs");
         }
     }
     data_dir.join("logs")
+}
+
+/// The same folder: equal paths (case and a trailing separator ignored), or the same folder
+/// once both resolve.
+#[cfg(windows)]
+fn same_dir(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| {
+        p.to_string_lossy()
+            .trim_end_matches(['\\', '/'])
+            .to_lowercase()
+    };
+    norm(a) == norm(b) || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
 }
 
 #[cfg(test)]
@@ -51,6 +65,8 @@ mod tests {
         assert!(secret_file::is_private(&file).unwrap());
         let logs = logs_dir(&data);
         assert!(logs.to_string_lossy().contains("Zoé"));
+        // Not the default data dir: its own `logs` folder, even when named `data`.
+        assert_eq!(logs, data.join("logs"));
         secret_file::ensure_private_dir(&logs).unwrap();
         assert!(logs.is_dir());
     }
@@ -61,6 +77,9 @@ mod tests {
         if cfg!(windows) {
             assert!(d.ends_with(r"Fondation\data"));
             assert!(logs_dir(&d).ends_with(r"Fondation\logs"));
+            // The same folder spelled with another case or a trailing backslash.
+            let upper = PathBuf::from(format!("{}\\", d.to_string_lossy().to_uppercase()));
+            assert!(logs_dir(&upper).ends_with(r"FONDATION\logs"), "{upper:?}");
         } else {
             assert!(d.ends_with(".fondation/userdata"));
         }

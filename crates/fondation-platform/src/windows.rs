@@ -93,6 +93,90 @@ fn current_user_sid() -> io::Result<Vec<u8>> {
     }
 }
 
+/// The account of the process token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Account {
+    /// `DOMAIN\name` (`NameSamCompatible` form), as Task Scheduler takes it.
+    pub(crate) name: String,
+    /// SYSTEM, LocalService or NetworkService: no interactive logon of its own.
+    pub(crate) service: bool,
+}
+
+/// The account of this process's token: its SID (`current_user_sid`) looked up by name.
+pub(crate) fn current_account() -> io::Result<Account> {
+    use windows_sys::Win32::Security::{LookupAccountSidW, SID_NAME_USE};
+    let sid = current_user_sid()?;
+    let mut name = vec![0u16; 256];
+    let mut domain = vec![0u16; 256];
+    loop {
+        let (mut n, mut d) = (name.len() as u32, domain.len() as u32);
+        let mut kind: SID_NAME_USE = 0;
+        // SAFETY: `sid` is a valid SID; the buffers hold `n` and `d` characters.
+        let ok = unsafe {
+            LookupAccountSidW(
+                std::ptr::null(),
+                sid.as_ptr() as *mut c_void,
+                name.as_mut_ptr(),
+                &mut n,
+                domain.as_mut_ptr(),
+                &mut d,
+                &mut kind,
+            )
+        };
+        if ok != 0 {
+            let name = String::from_utf16_lossy(&name[..n as usize]);
+            let domain = String::from_utf16_lossy(&domain[..d as usize]);
+            return Ok(Account {
+                name: if domain.is_empty() {
+                    name
+                } else {
+                    format!(r"{domain}\{name}")
+                },
+                service: is_service_sid(&sid),
+            });
+        }
+        let err = io::Error::last_os_error();
+        // ERROR_INSUFFICIENT_BUFFER: `n` and `d` now hold the sizes needed.
+        if err.raw_os_error() != Some(122)
+            || (n as usize <= name.len() && d as usize <= domain.len())
+        {
+            return Err(err);
+        }
+        name.resize(n as usize + 1, 0);
+        domain.resize(d as usize + 1, 0);
+    }
+}
+
+/// S-1-5-18 (SYSTEM), S-1-5-19 (LocalService) or S-1-5-20 (NetworkService), from the SID bytes:
+/// revision 1, one sub-authority, authority 5 (NT), sub-authority 18, 19 or 20.
+pub(crate) fn is_service_sid(sid: &[u8]) -> bool {
+    sid.len() == 12
+        && sid[0] == 1
+        && sid[1] == 1
+        && sid[2..8] == [0, 0, 0, 0, 0, 5]
+        && matches!(
+            u32::from_le_bytes([sid[8], sid[9], sid[10], sid[11]]),
+            18..=20
+        )
+}
+
+/// `C:\Windows\System32` (GetSystemDirectoryW): system tools are started by absolute path.
+pub(crate) fn system_dir() -> io::Result<PathBuf> {
+    use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+    let mut buf = vec![0u16; 260];
+    loop {
+        // SAFETY: `buf` holds `buf.len()` characters.
+        let n = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        if n == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if n < buf.len() {
+            return Ok(PathBuf::from(OsString::from_wide(&buf[..n])));
+        }
+        buf.resize(n + 1, 0);
+    }
+}
+
 /// A one-ACE ACL (full control for the current user, with the given inheritance flags).
 /// `u32` backing keeps it aligned.
 fn owner_only_acl(inherit: u32) -> io::Result<Vec<u32>> {
@@ -411,5 +495,40 @@ mod tests {
     #[test]
     fn local_app_data_resolves() {
         assert!(local_app_data().unwrap().is_absolute());
+    }
+
+    #[test]
+    fn service_sids_are_recognized() {
+        let sid = |sub: &[u32]| {
+            let mut b = vec![1, sub.len() as u8, 0, 0, 0, 0, 0, 5];
+            for s in sub {
+                b.extend_from_slice(&s.to_le_bytes());
+            }
+            b
+        };
+        assert!(is_service_sid(&sid(&[18])), "SYSTEM");
+        assert!(is_service_sid(&sid(&[19])), "LocalService");
+        assert!(is_service_sid(&sid(&[20])), "NetworkService");
+        assert!(!is_service_sid(&sid(&[21, 1, 2, 3, 1001])), "a user");
+        assert!(!is_service_sid(&sid(&[32, 544])), "Administrators");
+    }
+
+    #[test]
+    fn current_account_comes_from_the_token() {
+        let a = current_account().unwrap();
+        assert!(a.name.contains('\\'), "{a:?}");
+        assert_eq!(a.service, is_service_sid(&current_user_sid().unwrap()));
+        // SYSTEM's profile environment can say anything: the token decides.
+        if a.service {
+            assert!(
+                a.name.ends_with(r"\SYSTEM") || a.name.contains("SERVICE"),
+                "{a:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn system_dir_holds_schtasks() {
+        assert!(system_dir().unwrap().join("schtasks.exe").is_file());
     }
 }

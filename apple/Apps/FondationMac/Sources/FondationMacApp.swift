@@ -1689,7 +1689,7 @@ struct FondationMacRootView: View {
         }
         .padding(.horizontal, 8)
         .padding(.bottom, 2)
-        .modifier(ThreadHoverPreview(thread: thread, hovered: sidebarHover.binding, card: $hoverCardId, suppressed: renamingThreadId == thread.id || draggingThreadId != nil || !advancedUI, projectName: projectName, store: store))
+        .modifier(ThreadHoverPreview(thread: thread, hovered: sidebarHover.binding, card: $hoverCardId, suppressed: renamingThreadId == thread.id || draggingThreadId != nil || !advancedUI, projectName: projectName, base: store.baseURL))
         .overlay { ShellMenuArea(items: { rowSMItems(thread) }) }
         .onDrag {
             draggingThreadId = thread.id
@@ -1766,7 +1766,7 @@ struct FondationMacRootView: View {
         }
         .padding(.horizontal, 8)
         .modifier(ThreadHoverPreview(thread: thread, hovered: sidebarHover.binding, card: $hoverCardId, suppressed: false,
-                                     projectName: store.shell?.projects.first(where: { $0.id == thread.projectId })?.name ?? "No project", store: store))
+                                     projectName: store.shell?.projects.first(where: { $0.id == thread.projectId })?.name ?? "No project", base: store.baseURL))
         .overlay { ShellMenuArea(items: { rowSMItems(thread) }) }
     }
 

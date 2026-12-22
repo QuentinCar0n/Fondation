@@ -632,3 +632,48 @@ async fn workflow_needs_the_http_port() {
         .unwrap_err();
     assert!(err.starts_with("unknown action"), "{err}");
 }
+
+/// A reply still being written is returned as it is, marked `last_assistant_streaming`; a
+/// finished one has no such key.
+#[tokio::test]
+async fn background_wait_marks_a_reply_still_being_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime(dir.path());
+    seed(&rt, dir.path());
+    let reply = |streaming: bool| OrchestrationCommand::ProviderItemUpserted {
+        item: fondation_protocol::TurnItem {
+            id: "itm_reply".into(),
+            thread_id: "kid".into(),
+            run_id: "init".into(),
+            ordinal: 0,
+            created_at_ms: 1,
+            updated_at_ms: 1,
+            kind: TurnItemKind::AssistantMessage {
+                text: "Voici la".into(),
+                streaming,
+            },
+        },
+    };
+    let kid = |out: &Value| {
+        out["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["thread_id"] == "kid")
+            .unwrap()
+            .clone()
+    };
+    let wait = json!({ "sender_thread_id": "par", "timeout_ms": 200 });
+    commit(&rt, "k_reply_1", reply(true));
+    let out = call_tool(&rt, "fondation_background_wait", &wait)
+        .await
+        .unwrap();
+    assert_eq!(kid(&out)["last_assistant_message"], "Voici la");
+    assert_eq!(kid(&out)["last_assistant_streaming"], true);
+    commit(&rt, "k_reply_2", reply(false));
+    let out = call_tool(&rt, "fondation_background_wait", &wait)
+        .await
+        .unwrap();
+    assert_eq!(kid(&out)["last_assistant_message"], "Voici la");
+    assert!(kid(&out).get("last_assistant_streaming").is_none(), "{out}");
+}

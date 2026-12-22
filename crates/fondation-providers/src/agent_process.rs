@@ -751,6 +751,64 @@ mod tests {
         assert_eq!(find_windows("codex", &dirs), None);
     }
 
+    /// The real npm makes a cmd-shim for a package whose bin is a node script (`npm install -g`
+    /// of a local folder): `agent_command` starts `node.exe` on that script, without cmd.exe,
+    /// and the arguments arrive as given. Needs `node` (with its npm) on `PATH`; skipped with a
+    /// message otherwise.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_real_npm_shim_starts_node_on_its_script_windows() {
+        let Some(node) = crate::resolve_binary("node") else {
+            eprintln!("skipped: node is not on PATH");
+            return;
+        };
+        let npm_cli = node.with_file_name(r"node_modules\npm\bin\npm-cli.js");
+        if !npm_cli.is_file() {
+            eprintln!("skipped: no npm next to {}", node.display());
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let pkg = tmp.path().join("probe package");
+        std::fs::create_dir_all(&pkg).unwrap();
+        std::fs::write(
+            pkg.join("package.json"),
+            r#"{"name":"fondation-shim-probe","version":"1.0.0","bin":{"fondation-shim-probe":"cli.js"}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            pkg.join("cli.js"),
+            "#!/usr/bin/env node\nconsole.log(JSON.stringify([process.execPath, ...process.argv.slice(1)]));\n",
+        )
+        .unwrap();
+        let prefix = tmp.path().join("npm pr\u{e9}fixe");
+        let out = std::process::Command::new(&node)
+            .arg(&npm_cli)
+            .args(["install", "-g", "--no-audit", "--no-fund", "--prefix"])
+            .arg(&prefix)
+            .arg(&pkg)
+            .env("npm_config_cache", tmp.path().join("cache"))
+            .env("npm_config_update_notifier", "false")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "npm install: {out:?}");
+        let shim = prefix.join("fondation-shim-probe.cmd");
+        let text = std::fs::read_to_string(&shim).unwrap();
+        assert!(text.contains("%_prog%"), "not a node cmd-shim:\n{text}");
+
+        let mut cmd = agent_command(&shim);
+        let script = prefix.join(r"node_modules\fondation-shim-probe\cli.js");
+        assert_eq!(cmd.as_std().get_program(), node.as_os_str());
+        let args: Vec<_> = cmd.as_std().get_args().collect();
+        assert_eq!(args, [script.as_os_str()]);
+        let given = ["two words", "100% \"sure\"", "%PATH%", "\u{e9}t\u{e9}"];
+        let out = cmd.args(given).output().await.unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let seen: Vec<String> = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(std::path::Path::new(&seen[0]), node.as_path());
+        assert_eq!(std::path::Path::new(&seen[1]), script.as_path());
+        assert_eq!(&seen[2..], given);
+    }
+
     /// A `.cmd` that is not an npm shim runs through `cmd.exe`: spaces and percent signs reach
     /// it as written and `%PATH%` is not expanded; a quote inside an argument arrives doubled
     /// (`""`), cmd's own escape, which std uses for batch files.

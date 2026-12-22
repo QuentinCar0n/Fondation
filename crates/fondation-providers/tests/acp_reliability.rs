@@ -90,8 +90,7 @@ fn temp_dir() -> TempDir {
 fn adapter(dir: &Path) -> Arc<AcpStdioAdapter> {
     let p = dir.join("fake-agent");
     std::fs::write(&p, FAKE_AGENT).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fondation_providers::agent_process::install_script_fake(&p);
     Arc::new(AcpStdioAdapter::new(
         "fake-acp",
         "Fake",

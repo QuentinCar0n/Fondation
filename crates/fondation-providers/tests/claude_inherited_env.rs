@@ -31,8 +31,7 @@ impl Drop for TempDir {
 fn fake(dir: &Path) -> PathBuf {
     let p = dir.join("claude");
     std::fs::write(&p, FAKE_CLI).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fondation_providers::agent_process::install_script_fake(&p);
     p
 }
 

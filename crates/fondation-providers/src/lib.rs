@@ -1,5 +1,6 @@
 pub mod acp_models;
 pub mod acp_permissions;
+pub mod agent_process;
 pub mod claude_hooks;
 pub mod claude_permissions;
 pub mod claude_questions;
@@ -762,7 +763,12 @@ mod acp_auth_tests {
     fn resolve_binary_finds_executables_only() {
         let dir = std::env::temp_dir().join(format!("fondation-resolve-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let exe_path = dir.join("agent-bin");
+        // Windows: an executable is an `.exe` (or `.cmd`); a file without one never runs.
+        let exe_path = dir.join(if cfg!(windows) {
+            "agent-bin.exe"
+        } else {
+            "agent-bin"
+        });
         let plain = dir.join("not-exec");
         std::fs::write(&exe_path, "#!/bin/sh\n").unwrap();
         std::fs::write(&plain, "x").unwrap();
@@ -775,11 +781,17 @@ mod acp_auth_tests {
             resolve_binary(&exe_path.display().to_string()),
             Some(exe_path.clone())
         );
+        #[cfg(windows)]
+        assert_eq!(
+            resolve_binary(&dir.join("agent-bin").display().to_string()),
+            Some(exe_path.clone()),
+            "`.exe` added to a path without extension"
+        );
         assert_eq!(resolve_binary(&plain.display().to_string()), None);
         assert_eq!(resolve_binary("fondation-no-such-binary-7f3a"), None);
         assert_eq!(resolve_binary("  "), None);
-        // `sh` is on every PATH: found by name.
-        assert!(resolve_binary("sh").is_some());
+        // `sh` is on every Unix PATH, `cmd.exe` on every Windows one: found by name.
+        assert!(resolve_binary(if cfg!(windows) { "cmd" } else { "sh" }).is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -53,7 +53,7 @@ impl CodexAppServerAdapter {
 
     /// `codex` with the instance's `CODEX_HOME` when it has one.
     fn command(&self) -> Command {
-        let mut cmd = Command::new(exe(&self.binary));
+        let mut cmd = crate::agent_process::agent_command(&self.binary);
         if let Some(home) = &self.codex_home {
             cmd.env("CODEX_HOME", home);
         }
@@ -116,17 +116,17 @@ impl CodexAppServerAdapter {
         tx: &mpsc::Sender<ProviderEvent>,
     ) -> Result<CodexRunEnd, ProviderError> {
         let efforts = self.supported_efforts(model);
-        let mut child = self
-            .command()
-            .arg("app-server")
-            .envs(req.env.iter().cloned())
-            .current_dir(&req.cwd)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|e| ProviderError::Unavailable(format!("codex app-server: {e}")))?;
+        let (mut child, _tree) = crate::agent_process::spawn_agent(
+            self.command()
+                .arg("app-server")
+                .envs(req.env.iter().cloned())
+                .current_dir(&req.cwd)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true),
+        )
+        .map_err(|e| ProviderError::Unavailable(format!("codex app-server: {e}")))?;
         // Drained in the background: an early exit shows its tail, a chatty Codex never blocks.
         let stderr_task = child
             .stderr
@@ -615,17 +615,17 @@ impl ProviderAdapter for CodexAppServerAdapter {
         &self,
         req: &CompactionRequest,
     ) -> Result<CompactionOutcome, ProviderError> {
-        let mut child = self
-            .command()
-            .arg("app-server")
-            .envs(req.env.iter().cloned())
-            .current_dir(&req.cwd)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|e| ProviderError::Unavailable(format!("codex app-server: {e}")))?;
+        let (mut child, _tree) = crate::agent_process::spawn_agent(
+            self.command()
+                .arg("app-server")
+                .envs(req.env.iter().cloned())
+                .current_dir(&req.cwd)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true),
+        )
+        .map_err(|e| ProviderError::Unavailable(format!("codex app-server: {e}")))?;
         let stderr_task = child
             .stderr
             .take()
@@ -750,10 +750,7 @@ impl ProviderAdapter for CodexAppServerAdapter {
         let pid = { self.running_pids.lock().get(thread_id).copied() };
         let Some(live) = live else {
             if let Some(pid) = pid {
-                let _ = Command::new("kill")
-                    .args(["-TERM", &pid.to_string()])
-                    .status()
-                    .await;
+                crate::agent_process::stop(pid, true).await;
             }
             return Ok(());
         };
@@ -798,10 +795,7 @@ impl ProviderAdapter for CodexAppServerAdapter {
             tokio::time::sleep(grace).await;
             let still = pids.lock().get(&tid).copied() == Some(pid);
             if still {
-                let _ = Command::new("kill")
-                    .args(["-TERM", &pid.to_string()])
-                    .status()
-                    .await;
+                crate::agent_process::stop(pid, true).await;
             }
         });
         Ok(())
@@ -812,10 +806,7 @@ impl ProviderAdapter for CodexAppServerAdapter {
         self.approvals.park_closed(&open);
         let pid = { self.running_pids.lock().remove(thread_id) };
         if let Some(pid) = pid {
-            let _ = Command::new("kill")
-                .args(["-KILL", &pid.to_string()])
-                .status()
-                .await;
+            crate::agent_process::stop(pid, false).await;
         }
         Ok(())
     }

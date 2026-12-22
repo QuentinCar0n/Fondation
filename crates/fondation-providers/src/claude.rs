@@ -12,7 +12,6 @@ use fondation_protocol::{
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, BufReader};
-use tokio::process::Command;
 use tokio::sync::mpsc;
 
 use super::*;
@@ -132,7 +131,7 @@ impl ClaudeCliAdapter {
         tx: &mpsc::Sender<ProviderEvent>,
         turn_started: &mut bool,
     ) -> Result<ClaudeRunOutcome, ProviderError> {
-        let mut cmd = Command::new(exe(&self.binary));
+        let mut cmd = crate::agent_process::agent_command(&self.binary);
         // The account is the instance's, never the daemon's: a daemon started from a Claude Code
         // shell would otherwise hand that shell's account folder to the default instance.
         for var in claude_session::INHERITED_ENV_REMOVED {
@@ -177,8 +176,7 @@ impl ClaudeCliAdapter {
 
         // An early return (`?` below) or a dropped turn future must not leave the CLI running.
         cmd.kill_on_drop(true);
-        let mut child = cmd
-            .spawn()
+        let (mut child, _tree) = crate::agent_process::spawn_agent(&mut cmd)
             .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
         if let Some(pid) = child.id() {
             self.running_pids.lock().insert(req.thread_id.clone(), pid);
@@ -1014,7 +1012,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
     }
 
     async fn health_check(&self) -> (bool, Option<String>) {
-        match Command::new(exe(&self.binary))
+        match crate::agent_process::agent_command(&self.binary)
             .arg("--version")
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -1152,7 +1150,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
         &self,
         req: &CompactionRequest,
     ) -> Result<CompactionOutcome, ProviderError> {
-        let mut cmd = Command::new(exe(&self.binary));
+        let mut cmd = crate::agent_process::agent_command(&self.binary);
         for var in claude_session::INHERITED_ENV_REMOVED {
             cmd.env_remove(var);
         }
@@ -1172,8 +1170,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        let mut child = cmd
-            .spawn()
+        let (mut child, _tree) = crate::agent_process::spawn_agent(&mut cmd)
             .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
         let stderr_task = child
             .stderr
@@ -1288,10 +1285,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
         // ignores SIGTERM can still be force-stopped.
         let pid = { self.running_pids.lock().get(thread_id).copied() };
         if let Some(pid) = pid {
-            let _ = Command::new("kill")
-                .args(["-TERM", &pid.to_string()])
-                .status()
-                .await;
+            crate::agent_process::stop(pid, true).await;
         }
         Ok(())
     }
@@ -1299,10 +1293,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
     async fn force_stop(&self, thread_id: &str) -> Result<(), ProviderError> {
         let pid = { self.running_pids.lock().remove(thread_id) };
         if let Some(pid) = pid {
-            let _ = Command::new("kill")
-                .args(["-KILL", &pid.to_string()])
-                .status()
-                .await;
+            crate::agent_process::stop(pid, false).await;
         }
         Ok(())
     }

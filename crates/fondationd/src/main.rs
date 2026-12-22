@@ -17,6 +17,8 @@ mod cli_daemon;
 mod connect_cmd;
 mod data_dir_lock;
 mod import_settings;
+#[cfg(windows)]
+mod leftovers;
 mod log_filter;
 mod log_rotation;
 mod login_path;
@@ -727,7 +729,7 @@ fn main() {
     login_path::enrich_process_path();
     #[cfg(windows)]
     if matches!(cli.command, Commands::Up { .. }) {
-        update_leftovers();
+        leftovers::at_up_start();
         // A `fondationd update` from the command line may replace this program while it runs:
         // its self-update then asks for a restart instead of updating again.
         fondation_remote::self_update::remember_own_binary();
@@ -759,29 +761,6 @@ fn after_stop(reexec: bool, supervised: bool) -> AfterStop {
     } else {
         AfterStop::ReexecInPlace
     }
-}
-
-/// Windows, at the start of `fondationd up`: a launcher missing after a stop in the middle of an
-/// update is put back from its old copy or `.previous`, then the old copies an update left
-/// next to the programs are removed (the ones still running stay for a later start).
-#[cfg(windows)]
-fn update_leftovers() {
-    use fondation_platform::{daemon::LAUNCHER_EXE, exe_swap};
-    let Some(dir) = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(Path::to_path_buf))
-    else {
-        return;
-    };
-    match exe_swap::restore_missing(&dir, LAUNCHER_EXE) {
-        Ok(Some(from)) => eprintln!(
-            "fondationd: {LAUNCHER_EXE} was missing after an interrupted update; restored it from {}",
-            from.display()
-        ),
-        Ok(None) => {}
-        Err(e) => eprintln!("fondationd: could not restore the missing {LAUNCHER_EXE}: {e}"),
-    }
-    exe_swap::cleanup_previous(&dir);
 }
 
 /// Async worker threads. Tokio starts one per core (18 on an M5 Max), all idle at rest: the
@@ -984,6 +963,13 @@ async fn async_main(cli: Cli) {
             );
             if let Some(ts) = detect_tailscale_ip_passive() {
                 println!("Tailscale IP (passive): {ts}");
+            }
+            // Test hook (scratch data directories only, as the replay agent): the restart a
+            // self-update asks once the new binary is installed (`windows_update_e2e`).
+            if replay_enabled()
+                && std::env::var("FONDATION_TEST_RESTART_AFTER_UPDATE").is_ok_and(|v| v == "1")
+            {
+                fondation_remote::self_update::restart_on_new_binary();
             }
             if share {
                 // Peers that are not on this machine must send `Authorization: Bearer <token>`.

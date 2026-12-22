@@ -243,6 +243,9 @@ mod windows {
                     println!(
                         "Scheduled task installed: {installed}, running: {running} ({TASK_NAME})"
                     );
+                    if let Some(note) = crate::leftovers::launcher_missing_note() {
+                        println!("{note}");
+                    }
                     0
                 }
                 Err(e) => {
@@ -276,6 +279,9 @@ mod windows {
             eprintln!("fondationd service install: {e}");
             return 1;
         }
+        // The task runs the launcher: a launcher an interrupted update left missing comes
+        // back first, as at `fondationd up` (`service::install` refuses a missing one).
+        crate::leftovers::restore_launcher();
         let spec = match std::env::current_exe()
             .and_then(|exe| install_spec(exe, data_dir, explicit, port, share))
         {

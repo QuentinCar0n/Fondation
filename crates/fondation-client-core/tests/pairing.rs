@@ -326,6 +326,21 @@ async fn denied_clears_pending() {
     assert!(store.keys_with_prefix("client_token:").is_empty());
 }
 
+/// Binds `addr` again (a freed port can take a moment) and closes every connection it gets.
+async fn hold_port(addr: std::net::SocketAddr) -> tokio::task::JoinHandle<()> {
+    for _ in 0..50 {
+        if let Ok(l) = tokio::net::TcpListener::bind(addr).await {
+            return tokio::spawn(async move {
+                while let Ok((conn, _)) = l.accept().await {
+                    drop(conn);
+                }
+            });
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("{addr} not free after the stop");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn network_error_keeps_pending() {
     let mut d = support::TestDaemon::start().await;
@@ -338,6 +353,9 @@ async fn network_error_keeps_pending() {
         panic!("not pending")
     };
     d.stop().await;
+    // The freed port could be taken by the daemon of another test of this binary, which then
+    // answers 401 (seen in CI): hold it with a listener that drops every connection.
+    let _hole = hold_port(d.addr).await;
     for _ in 0..2 {
         let err = c.resume_pairing(request_id.clone()).await.unwrap_err();
         let ClientError::Network { detail } = err else {
@@ -468,7 +486,7 @@ fn cache_rows(dir: &std::path::Path) -> CacheRows {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn pairing_another_daemon_while_streaming_leaks_nothing_of_the_first() {
-    let (addr_a, _rt_a, _dir_a, token_a) = daemon_with("alpha", "p_a", Some("thr_a")).await;
+    let (addr_a, rt_a, _dir_a, token_a) = daemon_with("alpha", "p_a", Some("thr_a")).await;
     let (addr_b, rt_b, _dir_b, token_b) = daemon_with("beta", "p_b", None).await;
     let (base_a, base_b) = (format!("http://{addr_a}"), format!("http://{addr_b}"));
     let env_b = rt_b.identity.environment_id.clone();
@@ -497,7 +515,17 @@ async fn pairing_another_daemon_while_streaming_leaks_nothing_of_the_first() {
     assert_eq!(project_names(&c), ["beta"]);
     assert_eq!(c.connection_state(), ConnectionState::Offline);
 
-    // A keeps working; the client no longer listens to it.
+    // A keeps working; the client no longer listens to it. Its first turn must be over on A
+    // (the checkpoint after the reply takes a while on a slow disk), or the send is refused.
+    wait_for("A's first turn completed", || {
+        rt_a.store.load_orchestrator_state().is_ok_and(|s| {
+            matches!(
+                s.threads.get("thr_a").map(|t| &t.run_state),
+                Some(fondation_protocol::RunState::Completed { .. })
+            )
+        })
+    })
+    .await;
     dispatch(
         &base_a,
         &token_a,

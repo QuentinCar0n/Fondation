@@ -36,8 +36,8 @@ steps:
   - ios: { tap: "Connectors" }
   - sleep: 1200
   - ios: { screenshot: "C2B-connectors" }
-  - ios: { tap: "Done", optional: true, timeout_ms: 3000 }
-  - ios: { tap: "Close", optional: true, timeout_ms: 2000 }
+  - ios: { tap: "Close" }
+  - sleep: 800
   - ios: { visible: "fd.composer.mode", timeout_ms: 5000 }
   - ios: { tap: "fd.composer.mode" }
   - ios: { tap: "Skills", timeout_ms: 5000 }
@@ -90,6 +90,9 @@ steps:
   - ios: { tap: "fd.account.signin.settings", timeout_ms: 3000, optional: true }
   - ios: { visible: "fd.settings.close", timeout_ms: 5000 }
   # Not Notifications: the bell of the list under the sheet has the same label (NT1 covers it).
+  # Scrolled first: on iPhone Duo these rows are under the screen.
+  - ios: { swipe: "up" }
+  - sleep: 800
   - ios: { tap: "General" }
   - sleep: 900
   - ios: { screenshot: "C2B-settings-general" }

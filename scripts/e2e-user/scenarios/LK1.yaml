@@ -1,5 +1,5 @@
 id: LK1
-title: iPhone chat opened by a link or a notification comes to the front when Settings is open
+title: iPhone chat opened by a link or a notification comes to the front over Settings and over a chat's Terminal panel
 persona: P1
 lane: [nightly]
 devices: [ios]
@@ -21,3 +21,29 @@ steps:
   - ios: { tap: "QUIC 0-RTT (Recommandé)" }
   - ios: { tap: "Submit answers" }
   - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  # Over the Terminal panel of another chat, which must not come back by itself afterwards.
+  - daemon: { create_thread: { title: "LK1 other" }, as: other }
+  - daemon: { create_thread: { title: "LK1 second question", mode: supervised } }
+  - daemon: { send: "/question LK1 second" }
+  - wait: { daemon: "thread.pending_request_kind == 'user_input'", timeout_ms: 10000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${other}"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - ios: { tap: "fd.thread.menu" }
+  - ios: { tap: "Terminal", timeout_ms: 5000 }
+  - ios: { visible: "fd.panel.close", timeout_ms: 8000 }
+  - sleep: 1000
+  - ios: { openURL: "fondation://thread/${thread}" }
+  - ios: { visible: "fd.question.card", timeout_ms: 10000 }
+  - ios: { gone: "fd.panel.close", timeout_ms: 5000 }
+  - sleep: 800
+  - ios: { screenshot: "LK1-question-over-terminal" }
+  - ios: { tap: "QUIC 0-RTT (Recommandé)" }
+  - ios: { tap: "Submit answers" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.thread.view", timeout_ms: 5000 }
+  - sleep: 1500
+  - ios: { count: "fd.panel.close", equals: 0, timeout_ms: 2000 }
+  - ios: { tap: "fd.thread.menu" }
+  - ios: { tap: "Terminal", timeout_ms: 5000 }
+  - ios: { visible: "fd.panel.close", timeout_ms: 8000 }

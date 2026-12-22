@@ -408,6 +408,18 @@ fn detect_cached(root: &Path) -> Option<DetectedIcon> {
     found.map(|(i, _)| i)
 }
 
+/// The icon's path inside the project, `/` between folders on every system (the documented
+/// form of a path relative to a repository).
+fn icon_source(root: &Path, icon: &Path) -> String {
+    let rel = icon
+        .strip_prefix(root)
+        .map(|r| r.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    #[cfg(windows)]
+    let rel = rel.replace('\\', "/");
+    rel
+}
+
 async fn api_project_icon(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(project_id): AxumPath<String>,
@@ -419,11 +431,7 @@ async fn api_project_icon(
     let found = tokio::task::spawn_blocking(move || {
         let icon = detect_cached(&root)?;
         let bytes = std::fs::read(&icon.path).ok()?;
-        let rel = icon
-            .path
-            .strip_prefix(&root)
-            .map(|r| r.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let rel = icon_source(&root, &icon.path);
         Some((icon_mime(&icon.path), bytes, rel))
     })
     .await
@@ -458,6 +466,14 @@ async fn api_project_icon(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn icon_source_uses_slashes() {
+        let root = std::env::temp_dir().join("proj");
+        let icon = root.join("public").join("favicon.ico");
+        assert_eq!(icon_source(&root, &icon), "public/favicon.ico");
+        assert_eq!(icon_source(&root, &std::env::temp_dir()), "");
+    }
 
     /// Minimal PNG header announcing `w`×`w` pixels (enough for `png_width`).
     fn png(w: u32) -> Vec<u8> {

@@ -35,6 +35,9 @@ use fondation_protocol::{
 };
 use serde_json::{Value, json};
 
+#[cfg(windows)]
+mod windows_shell;
+
 pub use crate::claude_permissions::{APPROVE_SESSION_TEXT, SharedStdin};
 
 /// Most characters of a command or file list shown on the card.
@@ -178,66 +181,11 @@ pub fn unwrap_shell(command: &str) -> String {
             return rest.to_string();
         }
     }
-    unwrap_windows_shell(c).unwrap_or_else(|| c.to_string())
-}
-
-/// Shell name of a program token: `C:\...\powershell.exe` and `pwsh` give `powershell` and
-/// `pwsh`; `None` for other programs.
-fn windows_shell(program: &str) -> Option<&'static str> {
-    let name = program.rsplit(['/', '\\']).next()?.to_ascii_lowercase();
-    let name = name.strip_suffix(".exe").unwrap_or(&name);
-    ["powershell", "pwsh", "cmd"]
-        .into_iter()
-        .find(|s| *s == name)
-}
-
-/// Whether `flag` of `shell` is the one followed by the command (`-Command`, `-c`, `/c`).
-fn is_command_flag(shell: &str, flag: &str) -> bool {
-    let f = flag.to_ascii_lowercase();
-    match shell {
-        "cmd" => f == "/c" || f == "/k",
-        _ => f == "-command" || f == "-c",
+    #[cfg(windows)]
+    if let Some(cmd) = windows_shell::string_command(c) {
+        return cmd;
     }
-}
-
-/// The command of a Windows shell wrapper, as Codex runs commands there:
-/// `powershell.exe -NoProfile -Command 'x'`, `pwsh -c x`, `cmd.exe /c "x"`.
-fn unwrap_windows_shell(c: &str) -> Option<String> {
-    let (program, mut rest) = match c.strip_prefix('"') {
-        Some(q) => {
-            let end = q.find('"')?;
-            (&q[..end], &q[end + 1..])
-        }
-        None => c.split_at(c.find(char::is_whitespace)?),
-    };
-    let shell = windows_shell(program)?;
-    loop {
-        rest = rest.trim_start();
-        let (flag, after) = rest.split_at(rest.find(char::is_whitespace).unwrap_or(rest.len()));
-        if is_command_flag(shell, flag) {
-            let cmd = after.trim();
-            let quoted = |q: char| cmd.len() >= 2 && cmd.starts_with(q) && cmd.ends_with(q);
-            let inner = || cmd[1..cmd.len() - 1].to_string();
-            return Some(if shell != "cmd" && quoted('\'') {
-                inner().replace("''", "'")
-            } else if quoted('"') {
-                inner().replace("\\\"", "\"")
-            } else {
-                cmd.to_string()
-            });
-        }
-        let takes_value = ["-executionpolicy", "-ep", "-windowstyle", "-outputformat"]
-            .contains(&flag.to_ascii_lowercase().as_str());
-        let is_flag = flag.starts_with(if shell == "cmd" { '/' } else { '-' });
-        if !is_flag || after.is_empty() {
-            return None;
-        }
-        rest = after;
-        if takes_value {
-            rest = rest.trim_start();
-            rest = &rest[rest.find(char::is_whitespace).unwrap_or(rest.len())..];
-        }
-    }
+    c.to_string()
 }
 
 /// Command text of an approval request: v2 `command` is a string, legacy `command` an argv.
@@ -246,11 +194,12 @@ fn request_command(params: &Value) -> Option<String> {
         Some(Value::String(s)) if !s.trim().is_empty() => Some(unwrap_shell(s)),
         Some(Value::Array(argv)) => {
             let parts: Vec<&str> = argv.iter().filter_map(Value::as_str).collect();
-            let windows_command = parts.len() >= 3
-                && windows_shell(parts[0])
-                    .is_some_and(|s| is_command_flag(s, parts[parts.len() - 2]));
-            if parts.len() == 3 && (parts[1] == "-lc" || parts[1] == "-c") || windows_command {
-                Some(parts[parts.len() - 1].to_string())
+            #[cfg(windows)]
+            if let Some(cmd) = windows_shell::argv_command(&parts) {
+                return Some(cmd);
+            }
+            if parts.len() == 3 && (parts[1] == "-lc" || parts[1] == "-c") {
+                Some(parts[2].to_string())
             } else if parts.is_empty() {
                 None
             } else {
@@ -531,35 +480,43 @@ mod tests {
         assert_eq!(unwrap_shell("cargo test"), "cargo test");
     }
 
-    /// Codex on Windows wraps commands in PowerShell, pwsh or cmd: the card shows the command.
+    /// Codex on Windows wraps commands in PowerShell, pwsh or cmd: the card shows the command
+    /// of the exact form only (more cases in `windows_shell`).
+    #[cfg(windows)]
     #[test]
     fn powershell_counts_as_shell() {
         assert_eq!(
             unwrap_shell("powershell.exe -NoProfile -Command 'Get-ChildItem -Force'"),
             "Get-ChildItem -Force"
         );
-        assert_eq!(
-            unwrap_shell(
-                r#""C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe" -Command "npm test""#
-            ),
-            "npm test"
-        );
-        assert_eq!(unwrap_shell("pwsh -NoLogo -c dir"), "dir");
-        assert_eq!(unwrap_shell("cmd.exe /d /c \"dir /b\""), "dir /b");
         assert_eq!(unwrap_shell("cmd /C type a.txt"), "type a.txt");
-        assert_eq!(unwrap_shell("powershell"), "powershell");
-        let (_, d) = card_text(
-            "execCommandApproval",
-            &json!({ "command": ["pwsh.exe", "-NoProfile", "-Command", "cargo test"] }),
-            &[],
+        let card =
+            |argv: Value| card_text("execCommandApproval", &json!({ "command": argv }), &[]).1;
+        assert_eq!(
+            card(json!(["pwsh.exe", "-NoProfile", "-Command", "cargo test"])).as_deref(),
+            Some("cargo test")
         );
-        assert_eq!(d.as_deref(), Some("cargo test"));
-        let (_, d) = card_text(
-            "execCommandApproval",
-            &json!({ "command": ["cmd.exe", "/c", "make"] }),
-            &[],
+        let hidden = ["powershell.exe", "-File", "ev.ps1", "-Command", "Get-Date"];
+        assert_eq!(card(json!(hidden)), Some(hidden.join(" ")));
+        let decoy = [r"C:\repo\powershell.exe", "-c", "Get-Date"];
+        assert_eq!(card(json!(decoy)), Some(decoy.join(" ")));
+    }
+
+    /// Off Windows the cards read PowerShell and cmd as plain programs, as before.
+    #[cfg(not(windows))]
+    #[test]
+    fn windows_shells_are_plain_programs_off_windows() {
+        assert_eq!(
+            unwrap_shell("pwsh -c 'Get-ChildItem'"),
+            "pwsh -c 'Get-ChildItem'"
         );
-        assert_eq!(d.as_deref(), Some("make"));
+        let card =
+            |argv: Value| card_text("execCommandApproval", &json!({ "command": argv }), &[]).1;
+        assert_eq!(
+            card(json!(["cmd", "/c", "make"])).as_deref(),
+            Some("cmd /c make")
+        );
+        assert_eq!(card(json!(["pwsh", "-c", "x"])).as_deref(), Some("x"));
     }
 
     #[test]

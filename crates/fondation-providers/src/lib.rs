@@ -600,6 +600,7 @@ pub fn codex_effort(opts: Option<&TurnModelOptions>) -> Option<&'static str> {
 mod replay;
 pub use replay::*;
 mod claude;
+mod claude_partial;
 pub use claude::*;
 mod codex;
 pub use codex::*;

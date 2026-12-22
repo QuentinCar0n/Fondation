@@ -191,7 +191,8 @@ async fn missing_transcript_is_not_resumed() {
     assert_eq!(calls.len(), 1, "{calls:?}");
     assert!(!calls[0].contains(&"--resume".to_string()), "{calls:?}");
     assert!(completed(&events), "{events:?}");
-    assert_eq!(bound(&events), vec!["fresh-sid"; 3]);
+    // Bound once: every line carries the id, the binding is sent when it changes.
+    assert_eq!(bound(&events), vec!["fresh-sid"]);
 }
 
 #[tokio::test]

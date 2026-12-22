@@ -5,8 +5,6 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
 
-/// Shortest time between two updates of a reply row from text deltas.
-const PARTIAL_EVERY: std::time::Duration = std::time::Duration::from_millis(150);
 /// Shortest time between two activity signs from the other partial events.
 const ACTIVITY_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 
@@ -158,13 +156,16 @@ impl ClaudeCliAdapter {
             .args(["-p", "--verbose", "--output-format", "stream-json"])
             // Hook start and end lines: a slow hook is shown as such, not as a dead turn.
             .arg("--include-hook-events")
-            // The reply's text while it is written, and signs of life before it: without them
-            // a reply that takes more than the first-output limit to write sends nothing.
-            .arg("--include-partial-messages")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
+        // The reply's text while it is written, and signs of life before it: without them a
+        // reply that takes more than the first-output limit to write sends nothing. Only for a
+        // CLI that has the option (1.0.108 and later), else the turn would fail.
+        if claude_partial::supports_partial_messages(self.cli_version.lock().as_deref()) {
+            cmd.arg("--include-partial-messages");
+        }
         if let Some(sid) = resume {
             cmd.args(["--resume", sid]);
         }
@@ -245,9 +246,10 @@ impl ClaudeCliAdapter {
         let mut accumulated = String::new();
         // The text deltas of the message being written (`stream_event`), shown after
         // `accumulated` until the whole message arrives and takes their place.
-        let mut partial = String::new();
-        let mut partial_sent: Option<std::time::Instant> = None;
+        let mut live = claude_partial::LiveText::default();
         let mut activity_sent: Option<std::time::Instant> = None;
+        // The session id last bound: every line carries it, it is sent once.
+        let mut bound_sid: Option<String> = None;
         let mut any_text = false;
         let mut rate_limited = false;
         let mut result_error: Option<String> = None;
@@ -298,6 +300,23 @@ impl ClaudeCliAdapter {
                 continue;
             }
             if let Ok(val) = serde_json::from_str::<Value>(&line) {
+                // The text deltas not shown yet go out before any other line is handled, so they
+                // never wait for a delta that does not come. Not before the whole message, which
+                // takes their place.
+                let main_line = val.get("parent_tool_use_id").is_none_or(Value::is_null);
+                let main_delta = main_line
+                    && matches!(
+                        claude_partial::stream_event(&val),
+                        Some(claude_partial::StreamEvent::TextDelta(_))
+                    );
+                let whole_message = main_line
+                    && val.get("type").and_then(Value::as_str) == Some("assistant")
+                    && val.get("is_api_error_message").and_then(Value::as_bool) != Some(true);
+                if live.pending() && !main_delta && !whole_message {
+                    live.mark_sent(std::time::Instant::now());
+                    let text = claude_partial::shown(&accumulated, live.text());
+                    let _ = tx.send(streaming_row(req, &msg_id, text)).await;
+                }
                 usage.observe(&val);
                 if let Some(at) = claude_session::rate_limit_event_reset_ms(&val, now_ms()) {
                     limit_reset = Some(at);
@@ -312,7 +331,9 @@ impl ClaudeCliAdapter {
                     .get("session_id")
                     .and_then(Value::as_str)
                     .filter(|_| !resume_failed)
+                    .filter(|sid| bound_sid.as_deref() != Some(*sid))
                 {
+                    bound_sid = Some(sid.to_string());
                     let _ = tx
                         .send(ProviderEvent::SessionBound {
                             thread_id: req.thread_id.clone(),
@@ -367,64 +388,43 @@ impl ClaudeCliAdapter {
                 let sub_agent = val.get("parent_tool_use_id").is_some_and(|p| !p.is_null());
                 match kind {
                     "stream_event" => {
-                        let text_delta = val
-                            .get("event")
-                            .filter(|e| {
-                                e.get("type").and_then(Value::as_str) == Some("content_block_delta")
-                            })
-                            .and_then(|e| e.get("delta"))
-                            .filter(|d| d.get("type").and_then(Value::as_str) == Some("text_delta"))
-                            .and_then(|d| d.get("text"))
-                            .and_then(Value::as_str);
-                        match text_delta {
-                            Some(t) if !sub_agent => {
-                                partial.push_str(t);
-                                let due =
-                                    partial_sent.is_none_or(|at| at.elapsed() >= PARTIAL_EVERY);
-                                if due && !partial.is_empty() {
-                                    partial_sent = Some(std::time::Instant::now());
-                                    let text = if accumulated.is_empty() {
-                                        partial.clone()
-                                    } else {
-                                        format!("{accumulated}\n\n{partial}")
-                                    };
-                                    let _ = tx
-                                        .send(ProviderEvent::ItemUpserted(TurnItem {
-                                            id: msg_id.clone(),
-                                            thread_id: req.thread_id.clone(),
-                                            run_id: req.run_id.clone(),
-                                            ordinal: 0,
-                                            created_at_ms: now_ms(),
-                                            updated_at_ms: now_ms(),
-                                            kind: TurnItemKind::AssistantMessage {
-                                                text,
-                                                streaming: true,
-                                            },
-                                        }))
-                                        .await;
+                        use claude_partial::StreamEvent as E;
+                        match claude_partial::stream_event(&val) {
+                            // A new API message (a retried one too): its text starts again.
+                            Some(E::MessageStart) if !sub_agent => live.clear(),
+                            Some(E::TextDelta(t)) if !sub_agent => {
+                                live.push(t);
+                                let now = std::time::Instant::now();
+                                let len = claude_partial::shown_len(&accumulated, live.text());
+                                if live.due(len, now) {
+                                    live.mark_sent(now);
+                                    let text = claude_partial::shown(&accumulated, live.text());
+                                    let _ = tx.send(streaming_row(req, &msg_id, text)).await;
                                 }
                             }
-                            // Message start, thinking, tool input, a sub-agent's text: the
-                            // agent works, nothing to show yet.
-                            _ => {
-                                if activity_sent.is_none_or(|at| at.elapsed() >= ACTIVITY_EVERY) {
-                                    activity_sent = Some(std::time::Instant::now());
-                                    let _ = tx
-                                        .send(ProviderEvent::AgentActivity {
-                                            thread_id: req.thread_id.clone(),
-                                            run_id: req.run_id.clone(),
-                                        })
-                                        .await;
-                                }
+                            // Thinking, tool input, a block that starts, a sub-agent's text:
+                            // the agent works, nothing to show yet.
+                            Some(E::TextDelta(_) | E::Content)
+                                if activity_sent
+                                    .is_none_or(|at| at.elapsed() >= ACTIVITY_EVERY) =>
+                            {
+                                activity_sent = Some(std::time::Instant::now());
+                                let _ = tx
+                                    .send(ProviderEvent::AgentActivity {
+                                        thread_id: req.thread_id.clone(),
+                                        run_id: req.run_id.clone(),
+                                    })
+                                    .await;
                             }
+                            _ => {}
                         }
                     }
                     "assistant" | "user" if sub_agent => {}
-                    "assistant" if api_error_message => {}
+                    // Its deltas, if any, are not the reply.
+                    "assistant" if api_error_message => live.clear(),
                     "assistant" => {
                         // The whole message takes the place of its deltas.
-                        partial.clear();
-                        partial_sent = None;
+                        live.clear();
                         if let Some(blocks) =
                             val.pointer("/message/content").and_then(Value::as_array)
                         {
@@ -991,6 +991,22 @@ pub(crate) async fn close_question_items(
             let _ = tx.send(ProviderEvent::ItemUpserted(item)).await;
         }
     }
+}
+
+/// The reply row of `id` with `text`, still being written.
+fn streaming_row(req: &TurnRequest, id: &str, text: String) -> ProviderEvent {
+    ProviderEvent::ItemUpserted(TurnItem {
+        id: id.to_string(),
+        thread_id: req.thread_id.clone(),
+        run_id: req.run_id.clone(),
+        ordinal: 0,
+        created_at_ms: now_ms(),
+        updated_at_ms: now_ms(),
+        kind: TurnItemKind::AssistantMessage {
+            text,
+            streaming: true,
+        },
+    })
 }
 
 /// Warning row for an agent message dropped for its size ([`line_reader::MAX_LINE_BYTES`]).

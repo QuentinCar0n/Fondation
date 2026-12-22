@@ -83,7 +83,7 @@ pub fn expand_folder(raw: &str, home: Option<&Path>) -> Option<PathBuf> {
     }
     let path = if raw == "~" {
         home?.to_path_buf()
-    } else if let Some(rest) = raw.strip_prefix("~/") {
+    } else if let Some(rest) = fondation_platform::paths::strip_home_prefix(raw) {
         home?.join(rest)
     } else {
         PathBuf::from(raw)
@@ -209,15 +209,21 @@ mod tests {
 
     #[test]
     fn location_expands_home_and_refuses_relative_folders() {
-        let home = Path::new("/Users/me");
+        // Absolute on the platform running the test.
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
         assert_eq!(
             expand_folder("~/worktrees", Some(home)),
-            Some(PathBuf::from("/Users/me/worktrees"))
+            Some(home.join("worktrees"))
         );
+        #[cfg(windows)]
         assert_eq!(
-            expand_folder("/Volumes/fast/wt", Some(home)),
-            Some(PathBuf::from("/Volumes/fast/wt"))
+            expand_folder(r"~\worktrees", Some(home)),
+            Some(home.join("worktrees"))
         );
+        let elsewhere = tmp.path().join("fast").join("wt");
+        let elsewhere_raw = elsewhere.to_string_lossy();
+        assert_eq!(expand_folder(&elsewhere_raw, Some(home)), Some(elsewhere));
         assert_eq!(expand_folder("worktrees", Some(home)), None);
         assert_eq!(expand_folder("", Some(home)), None);
     }

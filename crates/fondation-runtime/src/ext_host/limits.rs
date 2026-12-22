@@ -1,7 +1,8 @@
 //! Resource readings of a tier B extension process.
 
 /// Physical memory of `pid` in bytes (`phys_footprint` from `proc_pid_rusage` on macOS, the
-/// resident set elsewhere). `None` when the process is gone.
+/// resident set on Linux, the working set or private bytes on Windows).
+/// `None` when the process is gone.
 pub fn memory_bytes(pid: u32) -> Option<u64> {
     native::memory_bytes(pid)
 }
@@ -45,7 +46,14 @@ mod native {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+mod native {
+    pub fn memory_bytes(pid: u32) -> Option<u64> {
+        fondation_platform::process::memory_bytes(pid)
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 mod native {
     pub fn memory_bytes(pid: u32) -> Option<u64> {
         let statm = std::fs::read_to_string(format!("/proc/{pid}/statm")).ok()?;

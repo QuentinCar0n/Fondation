@@ -183,13 +183,15 @@ pub fn projects_with_legacy_threads(
     state: &fondation_orchestrator::OrchestratorState,
 ) -> BTreeSet<String> {
     let marker = format!("/{LEGACY_WORKTREES_DIR}/");
+    // Windows paths are spelled with backslashes.
+    let windows_marker = format!("\\{LEGACY_WORKTREES_DIR}\\");
     state
         .threads
         .values()
         .filter(|t| {
-            t.worktree_path
-                .as_deref()
-                .is_some_and(|wt| wt.contains(&marker))
+            t.worktree_path.as_deref().is_some_and(|wt| {
+                wt.contains(&marker) || (cfg!(windows) && wt.contains(&windows_marker))
+            })
         })
         .map(|t| t.project_id.clone())
         .collect()

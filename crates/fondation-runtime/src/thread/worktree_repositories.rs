@@ -119,7 +119,11 @@ pub fn plan(
     let selected: Vec<&ProjectRepository> = match chosen {
         Some(c) => repos
             .iter()
-            .filter(|r| c.iter().any(|p| p == &r.repository_path))
+            // Compared as paths: on Windows `C:/p/web` and `C:\p\web` name one folder.
+            .filter(|r| {
+                c.iter()
+                    .any(|p| Path::new(p) == Path::new(&r.repository_path))
+            })
             .collect(),
         None if root_is_repo => repos.iter().filter(|r| r.relative_path == ".").collect(),
         None if repos.len() <= AUTO_SELECT_LIMIT => repos.iter().collect(),

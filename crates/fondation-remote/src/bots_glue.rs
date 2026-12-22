@@ -1042,12 +1042,15 @@ pub fn install_full(
         gate: gate.clone(),
         store: Arc::clone(&rt.store),
         bots_root: paths.root().to_path_buf(),
-        // Unset `HOME`: an empty path, so every native turn fails (`home_unavailable`)
-        // and says so in its home thread; never another folder in its place.
-        home: native_home(std::env::var_os("HOME")).unwrap_or_else(|| {
-            tracing::error!("bot_native_home_unset");
-            PathBuf::new()
-        }),
+        // Unset `HOME` (and, on Windows, `%USERPROFILE%`): an empty path, so every native
+        // turn fails (`home_unavailable`) and says so in its home thread; never another
+        // folder in its place.
+        home: native_home(fondation_platform::paths::home_dir().map(Into::into)).unwrap_or_else(
+            || {
+                tracing::error!("bot_native_home_unset");
+                PathBuf::new()
+            },
+        ),
         clients: native_clients.unwrap_or_else(default_client_factory),
     }));
     // The cost route and the usage limit cards read the engine's own ledger.

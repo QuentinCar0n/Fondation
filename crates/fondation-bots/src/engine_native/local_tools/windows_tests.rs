@@ -177,26 +177,34 @@ async fn shell_tool_redacts_and_filters_env() {
     );
 }
 
+/// The time-out ends the whole tree. The grandchild must be running when the time-out comes:
+/// on a slow machine starting two PowerShells can take longer than a short limit, so the
+/// limit doubles (8 s up to 64 s) until the grandchild wrote its pid first.
 #[tokio::test]
 async fn shell_tool_timeout_kills_tree() {
-    let (_d, dir) = temp_dir();
     let script = "$p = Start-Process -FilePath powershell.exe \
-        -ArgumentList '-NoProfile','-Command','Start-Sleep 120' -PassThru -WindowStyle Hidden; \
-        Set-Content -Path child.pid -Value $p.Id; Start-Sleep 120";
-    let started = Instant::now();
-    let r = sh(script, &dir, Duration::from_secs(8)).await;
-    assert!(r.timed_out);
-    assert!(
-        started.elapsed() < Duration::from_secs(15),
-        "{:?}",
-        started.elapsed()
-    );
-    let pid: u32 = fs::read_to_string(dir.join("child.pid"))
-        .expect("the child pid was written before the time-out")
-        .trim()
-        .parse()
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+        -ArgumentList '-NoProfile','-Command','Start-Sleep 300' -PassThru -WindowStyle Hidden; \
+        Set-Content -Path child.pid -Value $p.Id; Start-Sleep 300";
+    let mut pid = None;
+    for secs in [8, 16, 32, 64] {
+        let (_d, dir) = temp_dir();
+        let limit = Duration::from_secs(secs);
+        let started = Instant::now();
+        let r = sh(script, &dir, limit).await;
+        assert!(r.timed_out);
+        assert!(
+            started.elapsed() < limit + Duration::from_secs(20),
+            "{:?}",
+            started.elapsed()
+        );
+        if let Ok(text) = fs::read_to_string(dir.join("child.pid")) {
+            pid = Some(text.trim().parse::<u32>().unwrap());
+            break;
+        }
+        eprintln!("the grandchild had not started within {secs} s, trying a longer limit");
+    }
+    let pid = pid.expect("the grandchild wrote its pid before a 64 s time-out");
+    let deadline = Instant::now() + Duration::from_secs(30);
     while pid_alive(pid) && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(100));
     }

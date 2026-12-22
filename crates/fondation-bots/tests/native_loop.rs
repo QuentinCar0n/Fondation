@@ -1357,15 +1357,18 @@ async fn computer_result_is_redacted_before_the_cut() {
 }
 
 /// Live output of one command stops at 256 KiB, then one notice; the result keeps its tail.
+/// Windows writes the bytes from PowerShell itself: no GNU `head`/`tr` found through `PATH`,
+/// no Windows PowerShell pipe between two native programs (which recodes their bytes).
 #[tokio::test]
 async fn command_output_events_are_capped_per_command() {
     let mut r = rig(BotMode::Auto);
+    let command = if cfg!(windows) {
+        "[Console]::Out.Write('a' * 400000)"
+    } else {
+        "head -c 400000 /dev/zero | tr '\\0' a"
+    };
     let client = FakeClient::new(vec![
-        tool_reply(vec![custom(
-            "t1",
-            "shell",
-            json!({"command": "head -c 400000 /dev/zero | tr '\\0' a"}),
-        )]),
+        tool_reply(vec![custom("t1", "shell", json!({ "command": command }))]),
         end_reply("ok"),
     ]);
     r.run(&client, &CancellationToken::new()).await;
@@ -1383,7 +1386,11 @@ async fn command_output_events_are_capped_per_command() {
     let notice = "\n[live output capped at 256 KiB]\n";
     assert_eq!(live.len(), 256 * 1024 + notice.len());
     assert!(live.ends_with(notice.as_bytes()));
-    assert!(live[..256 * 1024].iter().all(|&b| b == b'a'));
+    if let Some(i) = live[..256 * 1024].iter().position(|&b| b != b'a') {
+        let around = String::from_utf8_lossy(&live[i..(i + 200).min(live.len())]);
+        panic!("live output is not only `a` from byte {i}: {around:?}");
+    }
+    assert!(result.text.trim_end().ends_with('a'), "{}", result.text);
 }
 
 /// OpenAI and xAI keep the 3 latest screenshots; Anthropic clears old tool uses server side.

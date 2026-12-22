@@ -16,5 +16,8 @@ parking_lot.workspace = true
 tempfile.workspace = true
 uuid.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+fondation-platform = { path = "../fondation-platform" }
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["full", "test-util"] }

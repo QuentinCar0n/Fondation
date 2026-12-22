@@ -1,5 +1,6 @@
 //! Default data and log locations.
 
+use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -53,38 +54,59 @@ pub fn logs_dir(data_dir: &Path) -> PathBuf {
 }
 
 /// The user's home folder: `HOME` as set. Unix without `HOME`: `unix_fallback`, as each call
-/// site always had. Windows without a usable `HOME` (the daemon sets it at start, other
-/// processes may not): `%USERPROFILE%`, then the temp folder.
+/// site always had. Windows without a usable `HOME` (see [`windows_home_from`]; the daemon sets
+/// it at start, other processes may not): `%USERPROFILE%`, then the temp folder.
 pub fn home_dir_or(unix_fallback: &str) -> PathBuf {
     #[cfg(windows)]
     {
         let _ = unix_fallback;
-        let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
-        var("HOME")
-            .or_else(|| var("USERPROFILE"))
-            .map_or_else(std::env::temp_dir, PathBuf::from)
+        home_dir().unwrap_or_else(std::env::temp_dir)
     }
     #[cfg(not(windows))]
     {
-        std::env::var_os("HOME").map_or_else(|| PathBuf::from(unix_fallback), PathBuf::from)
+        home_dir().unwrap_or_else(|| PathBuf::from(unix_fallback))
     }
 }
 
-/// The user's home folder for `~`, or `None`. Unix: `HOME` as set, exactly as the callers
-/// always read it. Windows: `HOME` when not empty, else `%USERPROFILE%`: the daemon sets
-/// `HOME` at start, but a process started outside it and outside Git Bash has none.
+/// The user's home folder for `~`, or `None`: [`home_from`] on the values of `HOME` and
+/// `%USERPROFILE%`.
 pub fn home_dir() -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
-        let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
-        var("HOME")
-            .or_else(|| var("USERPROFILE"))
-            .map(PathBuf::from)
+    home_from(
+        std::env::var_os("HOME").as_deref(),
+        std::env::var_os("USERPROFILE").as_deref(),
+    )
+}
+
+/// The home folder from the values of `HOME` and `%USERPROFILE%`. Unix: `HOME` alone, as set,
+/// exactly as the callers always read it. Windows: [`windows_home_from`].
+pub fn home_from(home: Option<&OsStr>, profile: Option<&OsStr>) -> Option<PathBuf> {
+    if cfg!(windows) {
+        windows_home_from(home, profile)
+    } else {
+        let _ = profile;
+        home.map(PathBuf::from)
     }
-    #[cfg(not(windows))]
-    {
-        std::env::var_os("HOME").map(PathBuf::from)
-    }
+}
+
+/// The Windows rule: `HOME` when it is a full Windows path (`C:\x`, `C:/x`, `\\server\share`),
+/// else the profile when it is one. A missing, empty or Git Bash style `HOME` (`/c/Users/x`)
+/// counts as missing: the daemon sets `HOME` at start, but a process started outside it and
+/// outside Git Bash may have none or one that only MSYS reads. Text only, so it is the same
+/// rule (and test) on every system.
+pub fn windows_home_from(home: Option<&OsStr>, profile: Option<&OsStr>) -> Option<PathBuf> {
+    [home, profile]
+        .into_iter()
+        .flatten()
+        .find(|v| is_full_windows_path(v))
+        .map(PathBuf::from)
+}
+
+fn is_full_windows_path(v: &OsStr) -> bool {
+    let b = v.as_encoded_bytes();
+    let drive =
+        b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
+    let unc = b.len() > 2 && b[0] == b'\\' && b[1] == b'\\' && !matches!(b[2], b'?' | b'.');
+    drive || unc
 }
 
 /// What follows the home prefix of a typed path: `~/` everywhere, also `~\` on Windows.
@@ -115,6 +137,64 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 mod tests {
     use super::*;
     use crate::secret_file;
+
+    /// The Windows rule, checked on every system: a missing, empty or Git Bash style `HOME`
+    /// counts as missing, and the profile is used when it is a full Windows path.
+    #[test]
+    fn windows_home_takes_a_full_home_else_the_profile() {
+        let profile = Some(OsStr::new(r"C:\Users\Jean Dupont"));
+        let want = Some(PathBuf::from(r"C:\Users\Jean Dupont"));
+        assert_eq!(windows_home_from(None, profile), want);
+        assert_eq!(windows_home_from(Some(OsStr::new("")), profile), want);
+        assert_eq!(
+            windows_home_from(Some(OsStr::new("/c/Users/x")), profile),
+            want
+        );
+        assert_eq!(
+            windows_home_from(Some(OsStr::new(r"x\home")), profile),
+            want
+        );
+        assert_eq!(
+            windows_home_from(Some(OsStr::new(r"D:\home")), profile),
+            Some(PathBuf::from(r"D:\home"))
+        );
+        assert_eq!(
+            windows_home_from(Some(OsStr::new(r"\\server\share\q")), None),
+            Some(PathBuf::from(r"\\server\share\q"))
+        );
+        assert_eq!(
+            windows_home_from(Some(OsStr::new("/c/Users/x")), None),
+            None
+        );
+        assert_eq!(windows_home_from(None, Some(OsStr::new(""))), None);
+        assert_eq!(windows_home_from(None, None), None);
+    }
+
+    /// Unix: `HOME` alone, as set, as the callers always read it.
+    #[cfg(unix)]
+    #[test]
+    fn unix_home_is_home_alone() {
+        let profile = Some(OsStr::new("/profile"));
+        assert_eq!(
+            home_from(Some(OsStr::new("/home/q")), profile),
+            Some(PathBuf::from("/home/q"))
+        );
+        assert_eq!(
+            home_from(Some(OsStr::new("")), profile),
+            Some(PathBuf::new())
+        );
+        assert_eq!(home_from(None, profile), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn home_from_follows_the_windows_rule_windows() {
+        let profile = Some(OsStr::new(r"C:\Users\q"));
+        assert_eq!(
+            home_from(Some(OsStr::new("/c/Users/x")), profile),
+            Some(PathBuf::from(r"C:\Users\q"))
+        );
+    }
 
     #[cfg(windows)]
     #[test]

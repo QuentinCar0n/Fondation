@@ -246,7 +246,7 @@ struct MobileScreensUsageLimits: View {
                     .font(.scaled(16)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     .padding(.vertical, 48)
             } else if let pools, pools.isEmpty {
-                Text("No provider on the selected environments reports subscription limits.")
+                Text("None of the selected computers reports usage limits.")
                     .font(.scaled(16)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     .padding(.vertical, 48)
             } else if let pools {
@@ -302,7 +302,7 @@ struct MobileScreensUsageLimits: View {
                                                 canManage: canManage, base: store.baseURL)
                     .mobileZoomDestination(.usage(t.pool)) // [motion]
             } else {
-                Text("This account is no longer reporting limits on the selected environments.")
+                Text("This account no longer reports limits on the selected computers.")
                     .font(.scaled(16)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(MStyle.screen.ignoresSafeArea())

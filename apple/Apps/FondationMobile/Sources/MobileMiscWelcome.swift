@@ -14,8 +14,10 @@ struct MobileWelcomeScreen: View {
     @State private var pairIntro = false // MobilePairingIntro.swift: explains pairing, opens the scanner
     @State private var signIn = false
     @UIModeSetting private var uiMode // [ui-mode] simple: three steps, the same as on the Mac
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let _ = typeSize // Font.scaled reads the size once: this draws the page again when it changes.
         ScrollView {
             VStack(spacing: 0) {
                 // One brand line: the title. The wordmark header above it said the name a second time.

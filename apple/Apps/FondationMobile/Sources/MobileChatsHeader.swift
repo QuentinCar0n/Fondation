@@ -88,11 +88,14 @@ struct MobileChatsSearch: ViewModifier {
     @Binding var query: String
     @Binding var searching: Bool
     let prompt: String
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     func body(content: Content) -> some View {
         if phone {
+            // Accessibility sizes: the taller bar came up half folded, and a folding bar hides its text.
             content.searchable(text: $query, isPresented: $searching,
-                               placement: .navigationBarDrawer(displayMode: .automatic), prompt: prompt)
+                               placement: .navigationBarDrawer(displayMode: typeSize.isAccessibilitySize ? .always : .automatic),
+                               prompt: prompt)
         } else {
             content.mobileSearch(text: $query, isPresented: $searching, prompt: prompt)
         }

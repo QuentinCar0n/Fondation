@@ -3,10 +3,11 @@
 //! Unix reads `st_dev`/`st_ino` and `st_nlink` from `stat` or `lstat`. Windows reads the
 //! volume serial number and the 128-bit file id (`GetFileInformationByHandleEx` with
 //! `FileIdInfo`): the 64-bit file index of `GetFileInformationByHandle` is not unique on ReFS,
-//! which a Dev Drive uses. Where the system gives no 128-bit id, the 64-bit index is used and
-//! the identity says so ([`FileId::is_exact`]). `nNumberOfLinks` comes from
+//! which a Dev Drive uses. Where the system gives no 128-bit id, the 64-bit index is used, and
+//! two equal ones are only maybe the same file (`FileId::same`). `nNumberOfLinks` comes from
 //! `GetFileInformationByHandle`; a handle that must not follow a link is opened with
-//! `FILE_FLAG_OPEN_REPARSE_POINT`.
+//! `FILE_FLAG_OPEN_REPARSE_POINT`. A path such as `C:` or `C:x` is refused: Windows opens it
+//! from the current folder of that drive, not from its root.
 
 use std::io;
 use std::path::Path;
@@ -22,19 +23,24 @@ type Inner = (u64, u64);
 #[cfg(windows)]
 type Inner = win::Id;
 
+/// How two identities compare on Windows ([`FileId::same`]).
+#[cfg(windows)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Same {
+    /// The same object: equal 128-bit ids on one volume.
+    Yes,
+    /// Equal 64-bit indexes, and at least one side has no 128-bit id: maybe two objects. A
+    /// caller deciding access must neither let anything in nor free anything on it alone.
+    Maybe,
+    No,
+}
+
+#[cfg(windows)]
 impl FileId {
-    /// True when the identity is the system's full one: always on Unix; on Windows the 128-bit
-    /// file id. False for the 64-bit index fallback, which a caller deciding access should
-    /// back with a name check.
-    pub fn is_exact(&self) -> bool {
-        #[cfg(unix)]
-        {
-            true
-        }
-        #[cfg(windows)]
-        {
-            self.0.exact
-        }
+    /// Compares two identities and says how sure the answer is. `==` holds when both sides
+    /// have the same kind of id and it is equal.
+    pub fn same(&self, other: &Self) -> Same {
+        self.0.key.same(&other.0.key)
     }
 }
 
@@ -109,10 +115,22 @@ pub fn same_name(a: &std::ffi::OsStr, b: &std::ffi::OsStr) -> bool {
 }
 
 /// Whether the folder `dir` tells names apart by case (`fsutil file setCaseSensitiveInfo`,
-/// read with `FileCaseSensitiveInfo`). False when it cannot be read.
+/// read with `FileCaseSensitiveInfo`). An error when the folder is missing or its file system
+/// does not say (FAT, some network shares).
 #[cfg(windows)]
-pub fn is_case_sensitive_dir(dir: &Path) -> bool {
-    win::open_meta(dir, true).is_ok_and(|f| win::case_sensitive(&f))
+pub fn is_case_sensitive_dir(dir: &Path) -> io::Result<bool> {
+    win::case_sensitive(&win::open_meta(dir, true)?)
+}
+
+/// Whether `path` itself (a final link is not followed) is a file, a folder or a link on a
+/// disk (`GetFileType`): false for a device such as `NUL`, an error when nothing opens.
+#[cfg(windows)]
+pub fn is_on_disk(path: &Path) -> io::Result<bool> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_TYPE_DISK, GetFileType};
+    let f = win::open_meta(path, false)?;
+    // SAFETY: the handle is open for the call.
+    Ok(unsafe { GetFileType(f.as_raw_handle()) } == FILE_TYPE_DISK)
 }
 
 /// The 8.3 form of an existing path (`GetShortPathNameW`), or `None` when the volume gives no
@@ -131,31 +149,75 @@ mod win {
     use std::os::windows::ffi::OsStringExt;
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
-    use std::path::{Path, PathBuf};
+    use std::path::{Component, Path, PathBuf};
     use windows_sys::Win32::Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
         GetFileInformationByHandle,
     };
 
-    /// Volume serial number and file id, plus the handle that keeps the object alive.
+    use super::Same;
+
+    /// What the system answered about one object, without the ids that mean "none".
+    #[derive(Debug, Clone, Copy)]
+    pub(super) struct Key {
+        /// `FILE_ID_INFO`: the 64-bit volume serial number and the 128-bit file id.
+        full: Option<(u64, [u8; 16])>,
+        /// `GetFileInformationByHandle`: the 32-bit volume serial number and the file index.
+        index: Option<(u32, u64)>,
+    }
+
+    impl Key {
+        /// The identity made of the two answers (`None`: the call failed). An id of zeros or of
+        /// ones only is what a file system without ids gives for every file: it counts as no
+        /// answer. `None` when nothing is left.
+        pub(super) fn from_answers(
+            full: Option<(u64, [u8; 16])>,
+            index: Option<(u32, u64)>,
+        ) -> Option<Self> {
+            let full = full.filter(|(_, id)| *id != [0; 16] && *id != [0xff; 16]);
+            let index = index.filter(|(_, i)| *i != 0 && *i != u64::MAX);
+            (full.is_some() || index.is_some()).then_some(Self { full, index })
+        }
+
+        pub(super) fn same(&self, other: &Self) -> Same {
+            if let (Some(a), Some(b)) = (self.full, other.full) {
+                return if a == b { Same::Yes } else { Same::No };
+            }
+            match (self.index, other.index) {
+                (Some(a), Some(b)) if a == b => Same::Maybe,
+                _ => Same::No,
+            }
+        }
+    }
+
+    impl PartialEq for Key {
+        fn eq(&self, other: &Self) -> bool {
+            match (self.full, other.full) {
+                (Some(a), Some(b)) => a == b,
+                (None, None) => self.index == other.index,
+                _ => false,
+            }
+        }
+    }
+
+    impl Eq for Key {}
+
+    /// An object's identity, plus the handle that keeps the object alive.
     #[derive(Debug, Clone)]
     pub(crate) struct Id {
-        volume: u64,
-        id: [u8; 16],
-        pub(super) exact: bool,
+        pub(super) key: Key,
         _held: std::sync::Arc<File>,
     }
 
     impl PartialEq for Id {
         fn eq(&self, other: &Self) -> bool {
-            (self.volume, self.id, self.exact) == (other.volume, other.id, other.exact)
+            self.key == other.key
         }
     }
 
     impl Eq for Id {}
 
-    /// The 128-bit id from `FileIdInfo` when the system gives a non-zero one, else the 64-bit
-    /// index of `GetFileInformationByHandle` (marked not exact).
+    /// Asks the system for both ids of `f` ([`Key::from_answers`] chooses).
     pub(super) fn identity(f: File) -> io::Result<Id> {
         use windows_sys::Win32::Storage::FileSystem::{
             FILE_ID_INFO, FileIdInfo, GetFileInformationByHandleEx,
@@ -170,27 +232,27 @@ mod win {
                 std::mem::size_of::<FILE_ID_INFO>() as u32,
             )
         } != 0;
-        let (volume, id, exact) = if ok && info.FileId.Identifier != [0u8; 16] {
-            (info.VolumeSerialNumber, info.FileId.Identifier, true)
-        } else {
-            let b = by_handle(&f)?;
+        let full = ok.then_some((info.VolumeSerialNumber, info.FileId.Identifier));
+        let index = by_handle(&f).map(|b| {
             let index = (u64::from(b.nFileIndexHigh) << 32) | u64::from(b.nFileIndexLow);
-            let mut id = [0u8; 16];
-            id[..8].copy_from_slice(&index.to_le_bytes());
-            (u64::from(b.dwVolumeSerialNumber), id, false)
-        };
-        Ok(Id {
-            volume,
-            id,
-            exact,
-            _held: std::sync::Arc::new(f),
-        })
+            (b.dwVolumeSerialNumber, index)
+        });
+        match Key::from_answers(full, index.as_ref().ok().copied()) {
+            Some(key) => Ok(Id {
+                key,
+                _held: std::sync::Arc::new(f),
+            }),
+            None => Err(index
+                .err()
+                .unwrap_or_else(|| io::Error::other("the file system gives no file id"))),
+        }
     }
 
-    pub(super) fn case_sensitive(f: &File) -> bool {
+    pub(super) fn case_sensitive(f: &File) -> io::Result<bool> {
         use windows_sys::Win32::Storage::FileSystem::{
             FILE_CASE_SENSITIVE_INFO, FileCaseSensitiveInfo, GetFileInformationByHandleEx,
         };
+        use windows_sys::Win32::System::SystemServices::FILE_CS_FLAG_CASE_SENSITIVE_DIR;
         // SAFETY: zeroed is a valid out-buffer of the size given; the handle is open.
         let mut info: FILE_CASE_SENSITIVE_INFO = unsafe { std::mem::zeroed() };
         let ok = unsafe {
@@ -201,8 +263,10 @@ mod win {
                 std::mem::size_of::<FILE_CASE_SENSITIVE_INFO>() as u32,
             )
         } != 0;
-        use windows_sys::Win32::System::SystemServices::FILE_CS_FLAG_CASE_SENSITIVE_DIR;
-        ok && info.Flags & FILE_CS_FLAG_CASE_SENSITIVE_DIR != 0
+        if !ok {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(info.Flags & FILE_CS_FLAG_CASE_SENSITIVE_DIR != 0)
     }
 
     fn by_handle(f: &File) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
@@ -214,8 +278,21 @@ mod win {
         Ok(info)
     }
 
-    /// A handle for reading metadata only: no access right, folders allowed.
+    /// `C:` or `C:x`: a drive without its root, which Windows opens from the current folder of
+    /// that drive.
+    fn is_drive_relative(path: &Path) -> bool {
+        matches!(path.components().next(), Some(Component::Prefix(_))) && !path.has_root()
+    }
+
+    /// A handle for reading metadata only: no access right, folders allowed. Every identity
+    /// goes through here, so none is read from a path without its root.
     pub(super) fn open_meta(path: &Path, follow_links: bool) -> io::Result<File> {
+        if is_drive_relative(path) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the path names a drive without its root",
+            ));
+        }
         let mut flags = FILE_FLAG_BACKUP_SEMANTICS;
         if !follow_links {
             flags |= FILE_FLAG_OPEN_REPARSE_POINT;
@@ -291,10 +368,94 @@ mod tests {
                 file_id(tmp.path(), follow).unwrap()
             );
         }
-        // NTFS (and ReFS) give the 128-bit id; Unix identities are always exact.
-        assert!(file_id(&a, true).unwrap().is_exact());
+        // NTFS and ReFS give the 128-bit id.
+        #[cfg(windows)]
+        {
+            let id = |p: &Path| file_id(p, true).unwrap();
+            assert_eq!(id(&a).same(&id(&b)), Same::Yes);
+            assert_eq!(id(&a).same(&id(&c)), Same::No);
+        }
         assert!(link_count(&tmp.path().join("missing")).is_err());
         assert!(file_id(&tmp.path().join("missing"), true).is_err());
+    }
+
+    /// The choice of the identity from the system's two answers, and how sure a comparison is.
+    #[cfg(windows)]
+    #[test]
+    fn the_identity_says_how_sure_it_is_windows() {
+        use win::Key;
+        let id = |low: u8, high: u8| {
+            let mut id = [0u8; 16];
+            (id[0], id[15]) = (low, high);
+            id
+        };
+        let key = |full, index| Key::from_answers(full, index).unwrap();
+        // Exact ids decide alone: on ReFS two folders can share a 64-bit index.
+        let a = key(Some((7, id(1, 1))), Some((7, 5)));
+        let b = key(Some((7, id(1, 2))), Some((7, 5)));
+        assert_eq!(a.same(&a), Same::Yes);
+        assert_eq!(a.same(&b), Same::No);
+        assert!(a == a && a != b);
+        // The same id on another volume, also when only the high half of the serial differs.
+        assert_eq!(a.same(&key(Some((7 | 1 << 32, id(1, 1))), None)), Same::No);
+        // Without the index, an exact id is still exact.
+        assert_eq!(a.same(&key(Some((7, id(1, 1))), None)), Same::Yes);
+        // The 64-bit index only, on both sides or on one: maybe, never yes.
+        let low = key(None, Some((7, 5)));
+        assert_eq!(low.same(&low), Same::Maybe);
+        assert!(low == low);
+        for (x, y) in [(&a, &low), (&low, &a)] {
+            assert_eq!(x.same(y), Same::Maybe);
+            assert!(x != y);
+        }
+        assert_eq!(low.same(&key(None, Some((7, 6)))), Same::No);
+        assert_eq!(low.same(&key(None, Some((8, 5)))), Same::No);
+        assert_eq!(low.same(&key(Some((7, id(1, 1))), None)), Same::No);
+        // Zeros or ones only are no id: the other answer is used, or there is no identity.
+        for none in [[0u8; 16], [0xff; 16]] {
+            let k = key(Some((7, none)), Some((7, 5)));
+            assert_eq!(k.same(&k), Same::Maybe);
+            assert!(Key::from_answers(Some((7, none)), None).is_none());
+            assert!(Key::from_answers(Some((7, none)), Some((7, 0))).is_none());
+        }
+        assert!(Key::from_answers(None, Some((7, 0))).is_none());
+        assert!(Key::from_answers(None, Some((7, u64::MAX))).is_none());
+        assert!(Key::from_answers(None, None).is_none());
+    }
+
+    /// `C:` is the current folder of the drive for Windows: it has no identity here, nor has
+    /// `C:x`. The drive's root and a plain relative path have one.
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_without_its_root_has_no_identity_windows() {
+        let cwd = std::env::current_dir().unwrap();
+        let drive = &cwd.to_str().unwrap()[..2];
+        assert!(std::fs::metadata(drive).is_ok(), "Windows opens {drive}");
+        for raw in [drive.to_string(), format!("{drive}src")] {
+            let path = Path::new(&raw);
+            assert!(file_id(path, true).is_err(), "{raw}");
+            assert!(file_id(path, false).is_err(), "{raw}");
+            assert!(link_count(path).is_err(), "{raw}");
+            assert!(is_on_disk(path).is_err(), "{raw}");
+            assert!(is_case_sensitive_dir(path).is_err(), "{raw}");
+            assert!(same_file(path, &cwd).is_err(), "{raw}");
+        }
+        assert!(file_id(Path::new(&format!(r"{drive}\")), true).is_ok());
+        assert!(same_file(Path::new("src"), &cwd.join("src")).unwrap());
+    }
+
+    /// A device is not on disk, whatever folder its name is written in.
+    #[cfg(windows)]
+    #[test]
+    fn a_device_is_not_on_disk_windows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("a.txt");
+        std::fs::write(&file, "x").unwrap();
+        assert!(is_on_disk(&file).unwrap());
+        assert!(is_on_disk(tmp.path()).unwrap());
+        assert!(is_on_disk(&tmp.path().join("missing")).is_err());
+        assert!(!is_on_disk(&tmp.path().join("nul")).unwrap());
+        assert!(!is_on_disk(Path::new("NUL")).unwrap());
     }
 
     /// The on-disk name of a folder reached by its 8.3 alias or another case is its long name.
@@ -323,7 +484,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let cs = tmp.path().join("cs");
         std::fs::create_dir(&cs).unwrap();
-        assert!(!is_case_sensitive_dir(&cs));
+        assert!(!is_case_sensitive_dir(&cs).unwrap());
+        assert!(is_case_sensitive_dir(&tmp.path().join("missing")).is_err());
         let _ = std::process::Command::new("fsutil")
             .args(["file", "setCaseSensitiveInfo"])
             .arg(&cs)
@@ -335,7 +497,7 @@ mod tests {
             eprintln!("skipped: no case-sensitive folder here (fsutil setCaseSensitiveInfo)");
             return;
         }
-        assert!(is_case_sensitive_dir(&cs));
+        assert!(is_case_sensitive_dir(&cs).unwrap());
     }
 
     #[cfg(windows)]

@@ -33,23 +33,31 @@
 //!
 //! Paths are judged after links and `..` are resolved ([`super::paths`]). The protected
 //! locations (steps 3 and 6) are compared by file identity: [`ProtectedRoots::load`] keeps the
-//! identity of each one that exists (`(dev, ino)` on Unix, volume and file index on Windows,
-//! `fondation_platform::fs_identity`), and a path is protected when it or one of its existing
-//! ancestors has one of those identities. That holds through the `/System/Volumes/Data` firmlink,
-//! APFS case folding and Unicode normalization. A location that does not exist is matched by its
-//! resolved text, case folded. The allow lists are textual and case-sensitive on macOS and
-//! Linux (a miss only asks a card); on Windows case is ignored as Windows does
-//! ([`super::paths::is_within`]: an existing folder by identity, a missing one by
-//! `CompareStringOrdinal`).
+//! identity of each one that exists (`(dev, ino)` on Unix, volume serial number and file id on
+//! Windows, `fondation_platform::fs_identity`), and a path is protected when it or one of its
+//! existing ancestors has one of those identities. That holds through the
+//! `/System/Volumes/Data` firmlink, APFS case folding and Unicode normalization. A location that
+//! does not exist is matched by its resolved text, case folded; on Windows, by its deepest
+//! existing folder's identity and the names below it, compared as Windows does
+//! (`CompareStringOrdinal`), or by its text. The allow lists are textual and case-sensitive on
+//! macOS and Linux (a miss only asks a card); on Windows they go by identity too
+//! ([`super::paths::is_within`]). Where Windows gives no certain identity, a doubt protects and
+//! never lets in (`win_place`).
 //!
 //! These lists guard the `read_file` and `write_file` tools only. A shell the policy lets run
 //! (Auto in its folders, Full access, or a card the user approves) can still read any of them.
 
-use super::paths::{Ancestry, canonical, is_within};
+use super::paths::{Ancestry, canonical};
+#[cfg(unix)]
+use super::paths::{is_within, rooted_ancestors};
+#[cfg(windows)]
+use super::win_place::{Need, Place};
 use crate::inbox::InboxOrigin;
 use crate::model::{Bot, BotMode};
 use crate::policy::{Decision, RefuseReason, effective_mode};
-use fondation_platform::fs_identity::{FileId, file_id, link_count};
+use fondation_platform::fs_identity::link_count;
+#[cfg(unix)]
+use fondation_platform::fs_identity::{FileId, file_id};
 use std::path::{Component, Path, PathBuf};
 
 /// Secret files refused by name wherever they are (a safety net under the folder roots).
@@ -115,34 +123,127 @@ pub enum NativeToolCall<'a> {
     WriteFile { path: &'a Path },
 }
 
-/// A protected location: its identity when it existed at load, and its resolved text (used
-/// when it did not exist, and always as a second check), compared without case: folded on
-/// macOS and Linux, with Windows' own rule (`fs_identity::same_name`) on Windows.
+/// A protected location, matched in a path by identity or by its resolved text without case.
+/// macOS and Linux: its identity when it existed at load, and its folded text. Windows: see
+/// [`super::win_place`].
 #[derive(Debug, Clone)]
 struct Root {
+    #[cfg(unix)]
     id: Option<FileId>,
-    folded: Parts,
+    #[cfg(unix)]
+    folded: Vec<String>,
+    /// `None` only for a path that cannot be given a root (an empty one).
+    #[cfg(windows)]
+    place: Option<Place>,
+}
+
+/// How a [`Root`] is looked for in a path. It only differs on Windows, where an identity can be
+/// uncertain: a protected location matches on a doubt, the folder that lifts a protection (the
+/// bot's own) only without one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rule {
+    Protects,
+    Frees,
 }
 
 impl Root {
     fn new(path: &Path) -> Self {
+        // A data folder given without its root is the one the daemon opens from its working
+        // folder, which never changes; no path is opened here before it has a root.
+        #[cfg(windows)]
+        let path = &std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
         let norm = canonical(path).unwrap_or_else(|| path.to_path_buf());
         Self {
+            #[cfg(unix)]
             id: file_id(&norm, true).ok(),
+            #[cfg(unix)]
             folded: fold(&norm),
+            #[cfg(windows)]
+            place: Place::of(&norm),
         }
     }
 
+    /// `rel` below this location (the home).
+    fn below(&self, home: &Path, rel: &str) -> Self {
+        let path = home.join(rel);
+        #[cfg(unix)]
+        {
+            Self::new(&path)
+        }
+        #[cfg(windows)]
+        {
+            let norm = canonical(&path).unwrap_or(path);
+            Self {
+                place: self.place.as_ref().and_then(|p| p.below(&norm)),
+            }
+        }
+    }
+
+    #[cfg(unix)]
     fn matches(&self, node: &Node) -> bool {
-        matches!((&self.id, &node.id), (Some(a), Some(b)) if a == b)
-            || same_parts(&self.folded, &node.folded)
+        matches!((&self.id, &node.id), (Some(a), Some(b)) if a == b) || self.folded == node.folded
+    }
+
+    /// The depth of this location in the path (greater is nearer to the path itself), `None`
+    /// when the path is not in it.
+    fn depth_in(&self, path: &Judged, rule: Rule) -> Option<usize> {
+        #[cfg(unix)]
+        {
+            let _ = rule;
+            let nearest = path.nodes.iter().position(|n| self.matches(n))?;
+            Some(path.nodes.len() - nearest)
+        }
+        #[cfg(windows)]
+        {
+            let need = match rule {
+                Rule::Protects => Need::Possible,
+                Rule::Frees => Need::Certain,
+            };
+            path.ancestry.walk().find(self.place.as_ref()?, need)
+        }
+    }
+
+    /// Whether this location is the folder that holds the path.
+    fn is_parent_of(&self, path: &Judged) -> bool {
+        #[cfg(unix)]
+        {
+            path.nodes.get(1).is_some_and(|n| self.matches(n))
+        }
+        #[cfg(windows)]
+        {
+            self.depth_in(path, Rule::Protects)
+                .is_some_and(|n| n + 1 >= path.ancestry.walk().depth())
+        }
+    }
+}
+
+/// The path of one call, resolved, with its ancestors read once.
+struct Judged {
+    real: PathBuf,
+    ancestry: Ancestry,
+    /// The path itself first, then each parent up to `/`.
+    #[cfg(unix)]
+    nodes: Vec<Node>,
+}
+
+impl Judged {
+    /// `real` is resolved, so no component is a link (a firmlink is a folder, and its identity
+    /// is the one of the folder it shows).
+    fn new(real: PathBuf) -> Self {
+        Self {
+            ancestry: Ancestry::of_resolved(&real),
+            #[cfg(unix)]
+            nodes: rooted_ancestors(&real).map(node).collect(),
+            real,
+        }
     }
 }
 
 /// One step of an ancestor walk: a path (resolved) and its identity when it exists.
+#[cfg(unix)]
 struct Node {
     id: Option<FileId>,
-    folded: Parts,
+    folded: Vec<String>,
 }
 
 /// Whether `home` can be the native engine's home folder: absolute, not the file system root
@@ -158,10 +259,19 @@ pub fn usable_home(home: &Path, data_dir: &Path) -> bool {
         return false;
     }
     let vault = std::env::temp_dir().join(VAULT_DELIVERY_FOLDER);
+    #[cfg(windows)]
+    let judged = Judged::new(real.clone());
     let inside = |root: &Path| {
-        real.starts_with(root)
-            || canonical(root).is_some_and(|r| real.starts_with(r))
-            || is_within(home, root)
+        let by_text =
+            real.starts_with(root) || canonical(root).is_some_and(|r| real.starts_with(r));
+        #[cfg(unix)]
+        {
+            by_text || is_within(home, root)
+        }
+        #[cfg(windows)]
+        {
+            by_text || Root::new(root).depth_in(&judged, Rule::Protects).is_some()
+        }
     };
     !inside(data_dir) && !inside(&vault)
 }
@@ -186,20 +296,21 @@ impl ProtectedRoots {
         // name in it (`C:\Users\RUNNER~1`) is looked up once, not once per location.
         let home_path = home;
         let home = &canonical(home).unwrap_or_else(|| home.to_path_buf());
+        let home_root = Root::new(home);
         let mut secret: Vec<Root> = SECRET_HOME_DIRS
             .iter()
-            .map(|d| Root::new(&home.join(d)))
+            .map(|d| home_root.below(home, d))
             .collect();
         secret.push(Root::new(data_dir));
         secret.push(Root::new(&std::env::temp_dir().join(VAULT_DELIVERY_FOLDER)));
         let credential = CREDENTIAL_PATHS
             .iter()
-            .map(|p| Root::new(&home.join(p)))
+            .map(|p| home_root.below(home, p))
             .collect();
         Self {
             home_path: home_path.to_path_buf(),
             data_dir: data_dir.to_path_buf(),
-            home: Root::new(home),
+            home: home_root,
             secret,
             credential,
         }
@@ -210,9 +321,10 @@ impl ProtectedRoots {
         Self::load(&self.home_path, &self.data_dir)
     }
 
-    /// Fondation secret, judged from the nearest ancestor out: inside the bot's folder (and not
-    /// in its `journal/`) a path is not secret even though `~/.fondation/` holds that folder.
-    fn is_secret(&self, real: &Path, bot_dir: &Path) -> bool {
+    /// Fondation secret, judged by the nearest location: inside the bot's folder (and not in
+    /// its `journal/`) a path is not secret even though `~/.fondation/` holds that folder.
+    fn is_secret(&self, path: &Judged, bot_dir: &Path) -> bool {
+        let real = &path.real;
         if matches!(real.components().nth(1), Some(Component::Normal(n)) if n == ".vol") {
             return true;
         }
@@ -220,33 +332,26 @@ impl ProtectedRoots {
         if SECRET_FILE_NAMES.contains(&name.as_str()) {
             return true;
         }
-        let bot = Root::new(bot_dir);
-        let journal = Root::new(&bot_dir.join("journal"));
-        for node in ancestors(real) {
-            if journal.matches(&node) {
-                return true;
-            }
-            if bot.matches(&node) {
-                return false;
-            }
-            if self.secret.iter().any(|r| r.matches(&node)) {
-                return true;
-            }
+        let journal = Root::new(&bot_dir.join("journal")).depth_in(path, Rule::Protects);
+        let secret = self
+            .secret
+            .iter()
+            .filter_map(|r| r.depth_in(path, Rule::Protects))
+            .max();
+        match Root::new(bot_dir).depth_in(path, Rule::Frees) {
+            Some(bot) => journal.is_some_and(|j| j >= bot) || secret.is_some_and(|s| s > bot),
+            None => journal.is_some() || secret.is_some(),
         }
-        false
     }
 
-    fn is_credential(&self, real: &Path) -> bool {
-        let name = file_name_folded(real);
-        if name.starts_with('.')
-            && name.ends_with("_history")
-            && real
-                .parent()
-                .is_some_and(|parent| self.home.matches(&node(parent)))
-        {
+    fn is_credential(&self, path: &Judged) -> bool {
+        let name = file_name_folded(&path.real);
+        if name.starts_with('.') && name.ends_with("_history") && self.home.is_parent_of(path) {
             return true;
         }
-        ancestors(real).any(|n| self.credential.iter().any(|r| r.matches(&n)))
+        self.credential
+            .iter()
+            .any(|r| r.depth_in(path, Rule::Protects).is_some())
     }
 }
 
@@ -274,31 +379,32 @@ pub fn decide_native(
     let Some(real) = canonical(target) else {
         return Decision::AskCard;
     };
+    // The path's ancestors are read once for every folder tested below.
+    let judged = Judged::new(real);
     let roots = &roots.reload();
     // The shell's cwd is not a file it reads: secrets are judged on the file tools only.
     let is_file_call = !matches!(call, NativeToolCall::Shell { .. });
-    if is_file_call && roots.is_secret(&real, bot_dir) {
+    if is_file_call && roots.is_secret(&judged, bot_dir) {
         return Decision::Refuse(RefuseReason::ProtectedPath);
     }
     let mode = effective_mode(bot.mode, origin);
     if matches!(call, NativeToolCall::ReadFile { .. })
         && mode != BotMode::FullAccess
-        && has_hard_links(&real)
+        && has_hard_links(&judged.real)
     {
         return Decision::Refuse(RefuseReason::ProtectedPath);
     }
     if mode == BotMode::FullAccess {
         return Decision::Execute;
     }
-    if roots.is_credential(&real) {
+    if roots.is_credential(&judged) {
         return Decision::AskCard;
     }
-    // The path's ancestors are read once for every folder tested below.
-    let path = Ancestry::of_resolved(real);
+    let path = &judged.ancestry;
     match *call {
         NativeToolCall::ReadFile { .. } if origin == InboxOrigin::Local => Decision::Execute,
         NativeToolCall::ReadFile { .. } => {
-            if path.contains(bot_dir) || in_allowed_folder(bot, &path) {
+            if path.contains(bot_dir) || in_allowed_folder(bot, path) {
                 Decision::Execute
             } else {
                 Decision::AskCard
@@ -308,11 +414,11 @@ pub fn decide_native(
         // a script left in `work/` runs under a later Auto shell (SPEC section 6).
         NativeToolCall::WriteFile { .. } if origin != InboxOrigin::Local => Decision::AskCard,
         NativeToolCall::WriteFile { .. } if path.contains(bot_dir) => Decision::Execute,
-        NativeToolCall::WriteFile { .. } => by_mode(mode, in_allowed_folder(bot, &path)),
+        NativeToolCall::WriteFile { .. } => by_mode(mode, in_allowed_folder(bot, path)),
         // Only the working folder is judged: the command itself may read or write any path.
         // Accepted by design, as for a provider thread in Auto (SPEC section 4.1).
         NativeToolCall::Shell { .. } => {
-            let confined = path.contains(&bot_dir.join("work")) || in_allowed_folder(bot, &path);
+            let confined = path.contains(&bot_dir.join("work")) || in_allowed_folder(bot, path);
             by_mode(mode, confined)
         }
     }
@@ -342,40 +448,12 @@ fn has_hard_links(real: &Path) -> bool {
         && link_count(real).is_ok_and(|n| n > 1)
 }
 
-/// A path's components for a text comparison: lower case on macOS and Linux, as written on
-/// Windows (compared there by [`same_parts`]).
+/// A path's components in lower case, for a text comparison.
 #[cfg(unix)]
-type Parts = Vec<String>;
-#[cfg(windows)]
-type Parts = Vec<std::ffi::OsString>;
-
-fn fold(path: &Path) -> Parts {
+fn fold(path: &Path) -> Vec<String> {
     path.components()
-        .map(|c| {
-            #[cfg(unix)]
-            {
-                c.as_os_str().to_string_lossy().to_lowercase()
-            }
-            #[cfg(windows)]
-            {
-                c.as_os_str().to_os_string()
-            }
-        })
+        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
         .collect()
-}
-
-fn same_parts(a: &Parts, b: &Parts) -> bool {
-    #[cfg(unix)]
-    {
-        a == b
-    }
-    #[cfg(windows)]
-    {
-        a.len() == b.len()
-            && a.iter()
-                .zip(b)
-                .all(|(x, y)| fondation_platform::fs_identity::same_name(x, y))
-    }
 }
 
 fn file_name_folded(path: &Path) -> String {
@@ -385,6 +463,7 @@ fn file_name_folded(path: &Path) -> String {
 }
 
 /// A path's identity (links not followed) and folded text.
+#[cfg(unix)]
 fn node(path: &Path) -> Node {
     Node {
         id: file_id(path, false).ok(),
@@ -392,14 +471,11 @@ fn node(path: &Path) -> Node {
     }
 }
 
-/// `real` itself, then each parent up to `/`. `real` is resolved, so no component is a link
-/// (a firmlink is a folder, and its identity is the one of the folder it shows).
-fn ancestors(real: &Path) -> impl Iterator<Item = Node> + '_ {
-    real.ancestors().map(node)
-}
-
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    mod windows_tests;
+
     use super::*;
     use crate::engine_native::paths::resolve;
     use crate::model::{BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotWorkspace};
@@ -510,6 +586,18 @@ mod tests {
     fn shell(f: &Fixture, mode: BotMode, cwd: &Path) -> Decision {
         let b = bot(mode, &[&f.allowed]);
         local(&b, f, &NativeToolCall::Shell { cwd }, false)
+    }
+
+    /// The logon task starts the daemon in its data folder. The home beside that folder, on the
+    /// same drive, is usable; the data folder and what it holds are not.
+    #[test]
+    fn a_home_beside_the_data_folder_is_usable_when_the_daemon_runs_in_it() {
+        let data = std::env::current_dir().unwrap();
+        let beside = data.parent().unwrap();
+        assert!(usable_home(beside, &data));
+        assert!(usable_home(&beside.join("fondation-no-such-home"), &data));
+        assert!(!usable_home(&data, &data));
+        assert!(!usable_home(&data.join("home"), &data));
     }
 
     #[test]
@@ -794,6 +882,7 @@ mod tests {
             Path::new("/a/b")
         ));
     }
+
     /// Folders written with their 8.3 alias (`C:\Users\X\ONEDRI~1`, `C:\PROGRA~1`) meet the
     /// rules of their long name, for a file that exists and a new file in an existing folder,
     /// in each tool: a protected folder stays refused, a credential folder stays carded, and an

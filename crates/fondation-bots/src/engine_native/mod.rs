@@ -23,6 +23,8 @@ pub mod prompt;
 pub mod redact;
 pub mod tools;
 pub mod vendor;
+#[cfg(windows)]
+mod win_place;
 pub mod wire;
 
 pub use vendor::base_url;

@@ -10,6 +10,9 @@ use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
+#[cfg(windows)]
+use super::win_place::{Need, Place, Walk};
+
 /// Links followed in one resolution before giving up (the kernel's `MAXSYMLINKS` is 32).
 const MAX_LINKS: usize = 40;
 
@@ -46,50 +49,49 @@ pub fn is_within(path: &Path, root: &Path) -> bool {
     Ancestry::of(path).is_some_and(|a| a.contains(root))
 }
 
+/// `path` itself, then each folder that holds it, up to its root (`/`, `C:\`,
+/// `\\server\share\`). The only source of the ancestors the policy opens or compares: the bare
+/// `C:` is not one of them, since Windows opens it as the current folder of the drive.
+///
+/// # Panics
+/// When `path` is not absolute.
+pub(super) fn rooted_ancestors(path: &Path) -> impl Iterator<Item = &Path> {
+    assert!(path.is_absolute(), "a policy path must be rooted");
+    path.ancestors()
+}
+
 /// A resolved path and, on Windows, the identities of its existing ancestors, read once so
 /// that one decision tests several folders against the same path.
 pub struct Ancestry {
+    #[cfg(unix)]
     path: PathBuf,
-    /// `(number of components, identity)` of each existing ancestor, the path itself first.
     #[cfg(windows)]
-    ids: Vec<(usize, fondation_platform::fs_identity::FileId)>,
+    walk: Walk,
 }
 
 impl Ancestry {
     /// `path` resolved like [`resolve`]; `None` when it cannot be.
     pub fn of(path: &Path) -> Option<Self> {
-        canonical(path).map(Self::of_resolved)
+        canonical(path).map(|p| Self::of_resolved(&p))
     }
 
-    /// A path already resolved (the policy's `real`).
-    pub fn of_resolved(path: PathBuf) -> Self {
-        #[cfg(windows)]
-        {
-            let parts: Vec<_> = path.components().collect();
-            let ids = (1..=parts.len())
-                .rev()
-                .filter_map(|n| {
-                    let prefix: PathBuf = parts[..n].iter().collect();
-                    fondation_platform::fs_identity::file_id(&prefix, true)
-                        .ok()
-                        .map(|id| (n, id))
-                })
-                .collect();
-            Self { path, ids }
-        }
-        #[cfg(unix)]
-        {
-            Self { path }
+    /// An absolute path already resolved (the policy's `real`).
+    pub(super) fn of_resolved(path: &Path) -> Self {
+        Self {
+            #[cfg(unix)]
+            path: path.to_path_buf(),
+            #[cfg(windows)]
+            walk: Walk::of(path),
         }
     }
 
     /// Whether the path lies inside `root` (resolved first). Unix: component by component.
     /// Windows, as Windows names work: the deepest existing folder of `root` (`root` itself
-    /// when it exists) must be one of the path's existing ancestors by identity (128-bit
-    /// file id; with only the 64-bit index, the names must also agree under Windows' case
-    /// rule), and the parts of `root` below it that do not exist must follow in the path,
-    /// compared with Windows' case rule, or exactly in a case-sensitive folder. So a
-    /// case-sensitive folder, or a name NTFS does not fold like the Kelvin sign, stays apart.
+    /// when it exists) must be one of the path's existing ancestors by identity, and the parts
+    /// of `root` below it that do not exist must follow in the path, compared with Windows'
+    /// case rule, or exactly in a case-sensitive folder. So a case-sensitive folder, or a name
+    /// NTFS does not fold like the Kelvin sign, stays apart. An uncertain match is no match
+    /// (`win_place::Need::Certain`).
     pub fn contains(&self, root: &Path) -> bool {
         let Some(root) = canonical(root) else {
             return false;
@@ -100,44 +102,13 @@ impl Ancestry {
         }
         #[cfg(windows)]
         {
-            self.contains_windows(&root)
+            Place::of(&root).is_some_and(|r| self.walk.find(&r, Need::Certain).is_some())
         }
     }
 
     #[cfg(windows)]
-    fn contains_windows(&self, root: &Path) -> bool {
-        use fondation_platform::fs_identity::{file_id, is_case_sensitive_dir, same_name};
-        let rc: Vec<_> = root.components().collect();
-        let pc: Vec<_> = self.path.components().collect();
-        let prefix = |parts: &[Component<'_>]| parts.iter().collect::<PathBuf>();
-        let Some((k, base)) = (1..=rc.len())
-            .rev()
-            .find_map(|k| file_id(&prefix(&rc[..k]), true).ok().map(|id| (k, id)))
-        else {
-            return false;
-        };
-        let rest = &rc[k..];
-        let exact = !rest.is_empty() && is_case_sensitive_dir(&prefix(&rc[..k]));
-        let agree = |a: &[Component<'_>], b: &[Component<'_>]| {
-            a.len() == b.len()
-                && a.iter()
-                    .zip(b)
-                    .all(|(x, y)| same_name(x.as_os_str(), y.as_os_str()))
-        };
-        self.ids
-            .iter()
-            .filter(|(n, id)| *id == base && (id.is_exact() || agree(&pc[..*n], &rc[..k])))
-            .any(|(n, _)| {
-                let tail = &pc[*n..];
-                tail.len() >= rest.len()
-                    && rest.iter().zip(tail).all(|(r, p)| {
-                        if exact {
-                            r.as_os_str() == p.as_os_str()
-                        } else {
-                            same_name(r.as_os_str(), p.as_os_str())
-                        }
-                    })
-            })
+    pub(super) fn walk(&self) -> &Walk {
+        &self.walk
     }
 }
 
@@ -171,6 +142,16 @@ fn real_path(path: &Path) -> Result<PathBuf, String> {
             }
             Part::Name(name) => {
                 let next = out.join(&name);
+                // A colon is never part of a Windows name: `x:s` and `x::$DATA` are streams of
+                // `x`, which the rules on names would not see. A device name is a file or a
+                // folder only where one is on disk (Windows 11 allows `aux`, `con.txt`).
+                #[cfg(windows)]
+                if name.to_string_lossy().contains(':')
+                    || (is_device_name(&name)
+                        && !fondation_platform::fs_identity::is_on_disk(&next).unwrap_or(false))
+                {
+                    return Err(windows_name_refusal(&name));
+                }
                 match std::fs::symlink_metadata(&next) {
                     Ok(meta) if meta.file_type().is_symlink() => {
                         links += 1;
@@ -181,22 +162,12 @@ fn real_path(path: &Path) -> Result<PathBuf, String> {
                             .map_err(|e| format!("cannot read a symbolic link: {}", e.kind()))?;
                         push_front(&mut todo, &target)?;
                     }
-                    // A device name is a real file or folder where one exists (Windows 11
-                    // allows `aux`, `con.txt`); anything else found there is the device.
-                    #[cfg(windows)]
-                    Ok(meta) if is_device_name(&name) && !meta.is_file() && !meta.is_dir() => {
-                        return Err(windows_name_refusal(&name));
-                    }
                     Ok(_) => out = on_disk(&out, next),
                     #[cfg(windows)]
-                    Err(e)
-                        if missing(&e) && (changed_by_windows(&name) || is_device_name(&name)) =>
-                    {
+                    Err(e) if missing(&e) && changed_by_windows(&name) => {
                         return Err(windows_name_refusal(&name));
                     }
                     Err(e) if missing(&e) => out = next,
-                    #[cfg(windows)]
-                    Err(_) if is_device_name(&name) => return Err(windows_name_refusal(&name)),
                     Err(e) => return Err(format!("cannot resolve the path: {}", e.kind())),
                 }
             }
@@ -235,13 +206,11 @@ fn may_be_an_alias(name: &str) -> bool {
 }
 
 /// A name Windows would not create as written: it drops a trailing dot or space (`.aws.` is
-/// made as `.aws`) and reads a colon as a stream (`.kube::$INDEX_ALLOCATION` makes `.kube`).
-/// Refused when no such part exists, so a missing credential folder cannot be reached under
-/// another spelling.
+/// made as `.aws`). Refused when no such part exists, so a missing credential folder cannot be
+/// reached under another spelling.
 #[cfg(windows)]
 fn changed_by_windows(name: &std::ffi::OsStr) -> bool {
-    let name = name.to_string_lossy();
-    name.ends_with(['.', ' ']) || name.contains(':')
+    name.to_string_lossy().ends_with(['.', ' '])
 }
 
 /// A device name (`CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM1`..`COM9`,
@@ -288,7 +257,7 @@ enum Part {
 }
 
 /// Puts the components of `path` in front of `todo`, a root first when it is absolute. Refuses
-/// a Windows prefix that is not a drive.
+/// a Windows prefix that is not a drive, and a drive without its root (`C:x`).
 fn push_front(todo: &mut VecDeque<Part>, path: &Path) -> Result<(), String> {
     let mut prefix = None;
     let mut parts: Vec<Part> = Vec::new();
@@ -305,6 +274,9 @@ fn push_front(todo: &mut VecDeque<Part>, path: &Path) -> Result<(), String> {
             Component::CurDir => {}
         }
     }
+    if prefix.is_some() {
+        return Err("a path must name the root of its drive (C:\\x, not C:x)".into());
+    }
     for part in parts.into_iter().rev() {
         todo.push_front(part);
     }
@@ -312,7 +284,7 @@ fn push_front(todo: &mut VecDeque<Part>, path: &Path) -> Result<(), String> {
 }
 
 /// The component does not exist, or a parent is a regular file: nothing to follow.
-fn missing(e: &std::io::Error) -> bool {
+pub(super) fn missing(e: &std::io::Error) -> bool {
     matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
 }
 
@@ -607,6 +579,7 @@ pub(crate) mod tests {
         let tmp = tempdir();
         let home = canon(tmp.path());
         fs::create_dir_all(home.join("real")).unwrap();
+        fs::write(home.join("real").join("x.txt"), "x").unwrap();
         for raw in [
             r"~\.aws.\credentials",
             r"~\.npmrc.",
@@ -624,6 +597,10 @@ pub(crate) mod tests {
             r"~\CONIN$",
             r"~\conout$",
             r"~\real\CONIN$.txt",
+            // Streams of what exists: the name rules would not see `x.txt` or `real`.
+            r"~\real\x.txt::$DATA",
+            r"~\real\x.txt:stream",
+            r"~\real::$INDEX_ALLOCATION\x.txt",
         ] {
             let e = resolve(&home, raw, &home).unwrap_err();
             assert!(e.contains("Windows"), "{raw}: {e}");
@@ -634,6 +611,52 @@ pub(crate) mod tests {
         );
         assert!(resolve(&home, r"~\console\x", &home).is_ok());
         assert!(resolve(&home, r"~\com10", &home).is_ok());
+    }
+
+    /// Windows: a device is refused by the `is_on_disk` check of `real_path`, whether the name
+    /// opens (`nul`) or not, alone or with an extension, as a file or as a folder.
+    #[cfg(windows)]
+    #[test]
+    fn devices_are_refused_windows() {
+        let tmp = tempdir();
+        let home = canon(tmp.path());
+        for name in [
+            "nul", "con", "aux", "conin$", "com1", "nul.txt", "NUL ", "prn", "lpt1",
+        ] {
+            for raw in [format!(r"~\{name}"), format!(r"~\{name}\x")] {
+                let e = resolve(&home, &raw, &home).unwrap_err();
+                assert!(e.contains("naming a device"), "{raw}: {e}");
+            }
+        }
+    }
+
+    /// Windows: a drive without its root is the current folder of that drive, so no such path
+    /// is resolved, as given, as a base, or as a home.
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_without_its_root_is_refused_windows() {
+        let cwd = std::env::current_dir().unwrap();
+        let drive = &cwd.to_str().unwrap()[..2];
+        for raw in [drive.to_string(), format!("{drive}src")] {
+            let p = Path::new(&raw);
+            assert!(resolve(&cwd, &raw, &cwd).is_err(), "{raw}");
+            assert!(resolve(p, "x", &cwd).is_err(), "{raw}");
+            assert!(resolve(&cwd, "~", p).is_err(), "{raw}");
+            assert!(canonical(p).is_none(), "{raw}");
+            assert!(!is_within(&cwd, p) && !is_within(p, &cwd), "{raw}");
+            // A link's target written so is refused too.
+            assert!(push_front(&mut VecDeque::new(), p).is_err(), "{raw}");
+        }
+    }
+
+    #[test]
+    fn ancestors_end_at_the_root() {
+        let cwd = std::env::current_dir().unwrap();
+        let all: Vec<_> = rooted_ancestors(&cwd).collect();
+        assert_eq!(all[0], cwd);
+        assert!(all.iter().all(|p| p.is_absolute()));
+        assert!(all.last().unwrap().parent().is_none());
+        assert!(std::panic::catch_unwind(|| rooted_ancestors(Path::new("a")).count()).is_err());
     }
 
     /// Windows 11 lets a project hold a real folder `aux` or files `aux.rs`, `con.txt`: what
@@ -700,6 +723,19 @@ pub(crate) mod tests {
             assert!(!is_within(&real, p), "{raw}");
             assert!(!is_within(p, p), "{raw}");
         }
+    }
+
+    /// Windows opens `C:` as the current folder of the drive: it is not an ancestor of a path. The
+    /// folders are taken beside the current folder, so that they are on its own drive.
+    #[cfg(windows)]
+    #[test]
+    fn a_sibling_of_the_current_folder_is_not_inside_it_windows() {
+        let cwd = std::env::current_dir().unwrap();
+        let sibling = cwd.parent().unwrap().join("fondation-no-such-sibling");
+        assert!(!is_within(&sibling, &cwd));
+        assert!(!is_within(&sibling.join("x"), &cwd));
+        assert!(!is_within(cwd.parent().unwrap(), &cwd));
+        assert!(is_within(&cwd.join("x"), &cwd));
     }
 
     #[cfg(unix)]

@@ -145,7 +145,22 @@ pub fn install_with_rollback(
 #[cfg(windows)]
 pub use crate::install_windows::install_programs;
 pub use fondation_platform::exe_swap::UPDATE_LOCK_FILE;
-pub use fondation_platform::exe_swap::cleanup_previous;
+/// [`fondation_platform::exe_swap::cleanup_previous`] at the start of the daemon; on Windows a
+/// schema record an interrupted update left waiting is first put in place when it names that
+/// very `.previous` ([`crate::install_windows::settle_waiting_record`]).
+pub fn cleanup_previous(exe_dir: &Path) -> Vec<PathBuf> {
+    #[cfg(windows)]
+    {
+        fondation_platform::exe_swap::cleanup_previous_settling(
+            exe_dir,
+            &crate::install_windows::settle_waiting_record,
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        fondation_platform::exe_swap::cleanup_previous(exe_dir)
+    }
+}
 
 /// Installs a verified release artifact over `exe`, with a health check of the new daemon
 /// before and after and a rollback on failure. Call it only after [`crate::verify_artifact`]
@@ -278,14 +293,12 @@ pub fn record_previous_schema(exe: &Path, schema: u32) -> std::io::Result<()> {
 /// The database schema version `<exe>.previous` writes, when the update that kept it recorded
 /// it. `None` for a binary kept by an older update.
 pub fn previous_schema(exe: &Path) -> Option<u32> {
-    // The first line (Windows records more lines after it).
-    std::fs::read_to_string(previous_schema_path(exe))
-        .ok()?
-        .lines()
-        .next()?
-        .trim()
-        .parse()
-        .ok()
+    let text = std::fs::read_to_string(previous_schema_path(exe)).ok()?;
+    // Windows: the first line (the record has more lines after it).
+    #[cfg(windows)]
+    let text = text.lines().next()?;
+    // macOS and Linux: the whole text, as before.
+    text.trim().parse().ok()
 }
 
 /// What `fondationd update --rollback` checks before it touches the database: a previous
@@ -421,6 +434,19 @@ mod tests {
         record_previous_schema(&exe, 2).unwrap();
         assert_eq!(previous_schema(&exe), Some(2));
         rollback(&exe).unwrap();
+        assert_eq!(previous_schema(&exe), None);
+    }
+
+    /// macOS and Linux read the whole record trimmed, as they always did: a blank first line
+    /// is no record of another form.
+    #[cfg(not(windows))]
+    #[test]
+    fn the_previous_schema_is_the_whole_text_trimmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("fondationd");
+        std::fs::write(previous_schema_path(&exe), "\n5\n").unwrap();
+        assert_eq!(previous_schema(&exe), Some(5));
+        std::fs::write(previous_schema_path(&exe), "5\nmore\n").unwrap();
         assert_eq!(previous_schema(&exe), None);
     }
 

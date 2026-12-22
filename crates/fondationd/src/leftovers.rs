@@ -72,7 +72,7 @@ pub fn restore_launcher() {
 pub fn at_up_start() {
     restore_launcher();
     if let Some(dir) = exe_dir() {
-        exe_swap::cleanup_previous(&dir);
+        fondation_update::cleanup_previous(&dir);
     }
 }
 

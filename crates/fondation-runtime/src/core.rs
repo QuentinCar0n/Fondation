@@ -289,9 +289,7 @@ impl CoreRuntime {
     }
 
     pub fn descriptor(&self) -> EnvironmentDescriptor {
-        let hostname = std::env::var("HOSTNAME")
-            .or_else(|_| std::env::var("HOST"))
-            .unwrap_or_else(|_| "Mac".into());
+        let hostname = machine_name(|k| std::env::var(k).ok());
         let ts_ip = detect_tailscale_ip_passive();
         let mut routes = vec![
             format!("ws://127.0.0.1:{}/ws", self.http_port),
@@ -391,9 +389,34 @@ impl CoreRuntime {
     }
 }
 
+
+/// Name of this machine for clients: `HOSTNAME`, then `HOST`; on Windows then `COMPUTERNAME`
+/// (set for every session) and `Windows`; elsewhere `Mac`.
+fn machine_name(var: impl Fn(&str) -> Option<String>) -> String {
+    let fallback = if cfg!(windows) {
+        var("COMPUTERNAME")
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "Windows".into())
+    } else {
+        "Mac".into()
+    };
+    var("HOSTNAME").or_else(|| var("HOST")).unwrap_or(fallback)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn machine_name_falls_back_to_the_computer_name_on_windows() {
+        let only = |name: &'static str| move |k: &str| (k == name).then(|| "DESK-7".to_string());
+        assert_eq!(machine_name(only("HOSTNAME")), "DESK-7");
+        assert_eq!(machine_name(only("HOST")), "DESK-7");
+        let want = if cfg!(windows) { "DESK-7" } else { "Mac" };
+        assert_eq!(machine_name(only("COMPUTERNAME")), want);
+        let none = if cfg!(windows) { "Windows" } else { "Mac" };
+        assert_eq!(machine_name(|_| None), none);
+    }
 
     #[test]
     fn command_output_hub_tells_lost_output_from_silence() {

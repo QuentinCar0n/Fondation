@@ -37,8 +37,10 @@
 //! `fondation_platform::fs_identity`), and a path is protected when it or one of its existing
 //! ancestors has one of those identities. That holds through the `/System/Volumes/Data` firmlink,
 //! APFS case folding and Unicode normalization. A location that does not exist is matched by its
-//! resolved text, case folded. The allow lists stay textual and case-sensitive (a miss only asks
-//! a card).
+//! resolved text, case folded. The allow lists are textual and case-sensitive on macOS and
+//! Linux (a miss only asks a card); on Windows case is ignored as Windows does
+//! ([`super::paths::is_within`]: an existing folder by identity, a missing one by
+//! `CompareStringOrdinal`).
 //!
 //! These lists guard the `read_file` and `write_file` tools only. A shell the policy lets run
 //! (Auto in its folders, Full access, or a card the user approves) can still read any of them.

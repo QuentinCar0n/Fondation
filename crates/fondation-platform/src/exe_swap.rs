@@ -8,6 +8,11 @@
 //! program kept for `fondationd update --rollback` is `<exe>.previous`, which nothing here
 //! removes.
 //!
+//! An update writes the new programs as `<stem>.update-tmp.exe` and the next `.previous` as
+//! `<exe>.previous.tmp` (with `<exe>.previous.schema.tmp`), and holds [`UpdateLock`] from the
+//! first of these files to the last rename, so two updates (the CLI and the daemon) never run
+//! in one folder at once.
+//!
 //! Pure file operations, compiled on every system (only Windows creates these copies).
 
 use std::path::{Path, PathBuf};
@@ -52,6 +57,83 @@ pub fn previous_name(exe_file: &str) -> String {
     format!("{exe_file}.previous")
 }
 
+/// The new program an update writes before it is checked and moved in: `<stem>.update-tmp.exe`
+/// (an `.exe` name, so the health check can start it).
+pub fn update_tmp_name(exe_file: &str) -> String {
+    format!("{}.update-tmp.exe", stem(exe_file))
+}
+
+/// The next `<exe>.previous`, written beside the current one: `<exe>.previous.tmp`. It takes
+/// the place of `.previous` only once the whole update has passed its last check.
+pub fn previous_tmp_name(exe_file: &str) -> String {
+    format!("{exe_file}.previous.tmp")
+}
+
+/// The schema written with [`previous_tmp_name`]: `<exe>.previous.schema.tmp`.
+pub fn previous_schema_tmp_name(exe_file: &str) -> String {
+    format!("{exe_file}.previous.schema.tmp")
+}
+
+/// The lock file an update holds in the program folder.
+pub const UPDATE_LOCK_FILE: &str = "fondationd.update.lock";
+
+/// One update at a time in a program folder (Windows): `fondationd.update.lock` opened with no
+/// sharing at all. Windows closes the handle when the process ends, so a crash never leaves
+/// the folder locked. Elsewhere it holds nothing (the Unix update is one rename).
+#[derive(Debug)]
+pub struct UpdateLock {
+    #[cfg(windows)]
+    _file: std::fs::File,
+}
+
+impl UpdateLock {
+    /// The lock of `dir`, or `Ok(None)` while another process (or this one) holds it.
+    pub fn try_acquire(dir: &Path) -> std::io::Result<Option<UpdateLock>> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            const ERROR_SHARING_VIOLATION: i32 = 32;
+            match std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .share_mode(0)
+                .open(dir.join(UPDATE_LOCK_FILE))
+            {
+                Ok(f) => Ok(Some(UpdateLock { _file: f })),
+                Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => Ok(None),
+                Err(e) => Err(e),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = dir;
+            Ok(Some(UpdateLock {}))
+        }
+    }
+}
+
+/// `rename`, tried again up to 5 times over about 2 s while Windows answers
+/// `ERROR_SHARING_VIOLATION` or `ERROR_ACCESS_DENIED` (an antivirus scanning a program just
+/// written or started holds it for a moment). Other errors, and every error elsewhere, at once.
+pub fn rename_retry(from: &Path, to: &Path) -> std::io::Result<()> {
+    const WAITS_MS: [u64; 4] = [125, 250, 500, 1000];
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32)) => {
+                let Some(ms) = WAITS_MS.get(tries) else {
+                    return Err(e);
+                };
+                std::thread::sleep(std::time::Duration::from_millis(*ms));
+                tries += 1;
+            }
+            other => return other,
+        }
+    }
+}
+
 /// A free name to move `exe_file` aside in `dir`: the first [`old_name`] that does not exist,
 /// or that exists but could be removed (a copy no longer running).
 pub fn free_old_path(dir: &Path, exe_file: &str) -> std::io::Result<PathBuf> {
@@ -83,12 +165,27 @@ fn old_copies(dir: &Path, exe_file: &str) -> Vec<PathBuf> {
 }
 
 /// Removes every old copy of both programs in `exe_dir` it can; the ones still running stay
-/// (Windows refuses their removal) for a later start. Never touches `<exe>.previous`. Returns
-/// the removed files.
+/// (Windows refuses their removal) for a later start. Also removes the temporary files an
+/// interrupted update left (`<stem>.update-tmp.exe`, `<exe>.previous.tmp`,
+/// `<exe>.previous.schema.tmp`). Does nothing while an update holds [`UpdateLock`] (it may
+/// still need its old copies to undo itself). Never touches `<exe>.previous`. Returns the
+/// removed files.
 pub fn cleanup_previous(exe_dir: &Path) -> Vec<PathBuf> {
+    let Ok(Some(_lock)) = UpdateLock::try_acquire(exe_dir) else {
+        return Vec::new();
+    };
+    let tmps = PROGRAMS.iter().flat_map(|p| {
+        [
+            update_tmp_name(p),
+            previous_tmp_name(p),
+            previous_schema_tmp_name(p),
+        ]
+        .map(|n| exe_dir.join(n))
+    });
     PROGRAMS
         .iter()
         .flat_map(|p| old_copies(exe_dir, p))
+        .chain(tmps.filter(|p| p.is_file()))
         .filter(|p| std::fs::remove_file(p).is_ok())
         .collect()
 }
@@ -121,7 +218,7 @@ pub fn restore_missing(dir: &Path, exe_file: &str) -> std::io::Result<Option<Pat
         return Ok(None);
     };
     if is_old {
-        std::fs::rename(&source, &exe)?;
+        rename_retry(&source, &exe)?;
     } else {
         std::fs::copy(&source, &exe)?;
     }
@@ -178,8 +275,21 @@ mod tests {
             "fondationd.exe.previous",
             "fondationd-launcher.exe.previous",
             "other.old.exe",
+            "fondationd.update-tmp.exe",
+            "fondationd-launcher.update-tmp.exe",
+            "fondationd.exe.previous.tmp",
+            "fondationd.exe.previous.schema.tmp",
+            "fondationd-launcher.exe.previous.tmp",
+            "other.update-tmp.exe",
         ] {
             std::fs::write(d.join(n), b"x").unwrap();
+        }
+        // While an update holds the folder, nothing is touched (Windows).
+        if cfg!(windows) {
+            let lock = UpdateLock::try_acquire(d).unwrap().unwrap();
+            assert!(cleanup_previous(d).is_empty());
+            assert!(d.join("fondationd.update-tmp.exe").exists());
+            drop(lock);
         }
         let mut removed: Vec<String> = cleanup_previous(d)
             .iter()
@@ -189,9 +299,14 @@ mod tests {
         assert_eq!(
             removed,
             [
+                "fondationd-launcher.exe.previous.tmp",
                 "fondationd-launcher.old.exe",
+                "fondationd-launcher.update-tmp.exe",
+                "fondationd.exe.previous.schema.tmp",
+                "fondationd.exe.previous.tmp",
                 "fondationd.old.3.exe",
-                "fondationd.old.exe"
+                "fondationd.old.exe",
+                "fondationd.update-tmp.exe",
             ]
         );
         for kept in [
@@ -199,9 +314,29 @@ mod tests {
             "fondationd.exe.previous",
             "fondationd-launcher.exe.previous",
             "other.old.exe",
+            "other.update-tmp.exe",
         ] {
             assert!(d.join(kept).exists(), "{kept}");
         }
+    }
+
+    /// One update at a time: a second holder is refused until the first lets go (Windows).
+    #[cfg(windows)]
+    #[test]
+    fn the_update_lock_is_exclusive() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = UpdateLock::try_acquire(dir.path()).unwrap();
+        assert!(first.is_some());
+        assert!(UpdateLock::try_acquire(dir.path()).unwrap().is_none());
+        drop(first);
+        assert!(UpdateLock::try_acquire(dir.path()).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_rename_that_cannot_be_retried_fails_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = rename_retry(&dir.path().join("missing"), &dir.path().join("x")).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
     }
 
     #[test]

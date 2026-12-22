@@ -496,15 +496,12 @@ fn interrupt_reasons(page: &TimelinePage) -> Vec<String> {
         .collect()
 }
 
+/// The key routes: stored under the vendor's entry, never echoed, bad values refused without
+/// the value. Runs everywhere (the turn below needs computer use).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
-async fn native_bot_turn_shows_in_home_thread() {
+async fn native_key_routes_never_echo_the_key() {
     let dir = tempfile::tempdir().unwrap();
-    let vendor = FakeVendor::start(vec![
-        (anthropic_screenshot(), None),
-        (anthropic_done("Captured: a TextEdit window."), None),
-    ])
-    .await;
+    let vendor = FakeVendor::start(vec![]).await;
     let d = spawn_daemon(dir.path(), &vendor).await;
 
     // Keys: stored under the vendor's entry, never echoed. A paste's outer spaces go; a space
@@ -565,6 +562,21 @@ async fn native_bot_turn_shows_in_home_thread() {
         .await;
     assert_eq!(status, 204, "{body}");
     assert_eq!(xai(&d.vendors().await.0), false);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
+async fn native_bot_turn_shows_in_home_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let vendor = FakeVendor::start(vec![
+        (anthropic_screenshot(), None),
+        (anthropic_done("Captured: a TextEdit window."), None),
+    ])
+    .await;
+    let d = spawn_daemon(dir.path(), &vendor).await;
+
+    let (status, body) = d.put_key("anthropic", ANTHROPIC_KEY).await;
+    assert_eq!(status, 204, "{body}");
 
     let bot = d.create_native_bot(NativeVendor::Anthropic).await;
     let inbox_id = d.push(&bot, "Prends une capture").await;

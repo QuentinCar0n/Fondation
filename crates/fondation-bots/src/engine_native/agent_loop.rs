@@ -536,12 +536,13 @@ impl Run<'_, '_> {
 
     async fn run_call(&mut self, name: &str, routed: Routed) -> CallResult {
         // Windows: no Computer Helper. The tools are not offered (`catalog_for`); a call anyway
-        // answers the MCP server's error, nothing reaches the gate.
+        // is journaled as refused and answers the MCP server's error, nothing reaches the gate.
         let needs_helper = matches!(
             routed,
             Routed::Computer { .. } | Routed::Wait(_) | Routed::LocalData { .. }
         );
         if needs_helper && !COMPUTER_USE_SUPPORTED {
+            self.journal_refused(&clip(name, JOURNAL_TOOL_MAX), json!({}), Instant::now());
             return CallResult::error(UNSUPPORTED_TEXT);
         }
         match routed {

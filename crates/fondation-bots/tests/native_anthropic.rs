@@ -5,6 +5,7 @@ mod support;
 use std::time::{Duration, Instant};
 
 use fondation_bots::NativeVendor;
+use fondation_bots::computer::mcp::COMPUTER_USE_SUPPORTED;
 use fondation_bots::engine_native::anthropic::{AnthropicClient, RetryPolicy};
 use fondation_bots::engine_native::tools::catalog_for;
 use fondation_bots::engine_native::wire::{
@@ -37,7 +38,7 @@ fn fast_retries(max_retries: u32) -> RetryPolicy {
     }
 }
 
-#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
+/// The request on the wire; on Windows without the computer toolset and its tools.
 #[tokio::test]
 async fn sends_documented_request_shape() {
     let fake = FakeVendor::start(vec![(200, fixture("anthropic_end_turn"), None)]).await;
@@ -50,41 +51,50 @@ async fn sends_documented_request_shape() {
     assert_eq!(r.headers["anthropic-beta"], "context-management-2025-06-27");
     assert!(!r.headers.contains_key("authorization"));
     let tools = r.body["tools"].as_array().unwrap();
-    assert_eq!(tools[0]["type"], "computer_toolset_20260801");
-    assert!(tools[0].get("name").is_none());
-    assert_eq!(tools[0]["configs"]["zoom"]["enabled"], false);
-    assert_eq!(tools[0]["configs"]["hold_key"]["enabled"], false);
-    assert_eq!(tools[0]["configs"].as_object().unwrap().len(), 8);
-    let names: Vec<_> = tools[1..]
-        .iter()
-        .map(|t| t["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        names,
-        [
+    let local = [
+        "shell",
+        "read_file",
+        "write_file",
+        "bot_list",
+        "bot_send",
+        "loop_add",
+        "loop_list",
+        "loop_done",
+        "loop_snooze",
+        "memory_suggest",
+    ];
+    let named = if COMPUTER_USE_SUPPORTED {
+        assert_eq!(tools[0]["type"], "computer_toolset_20260801");
+        assert!(tools[0].get("name").is_none());
+        assert_eq!(tools[0]["configs"]["zoom"]["enabled"], false);
+        assert_eq!(tools[0]["configs"]["hold_key"]["enabled"], false);
+        assert_eq!(tools[0]["configs"].as_object().unwrap().len(), 8);
+        &tools[1..]
+    } else {
+        assert!(tools.iter().all(|t| t.get("type").is_none()), "{tools:?}");
+        &tools[..]
+    };
+    let names: Vec<_> = named.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    if COMPUTER_USE_SUPPORTED {
+        let computer = [
             "ax_tree",
             "app_list",
             "ax_press",
             "ax_set_value",
             "app_open",
             "window_focus",
-            "shell",
-            "read_file",
-            "write_file",
-            "bot_list",
-            "bot_send",
-            "loop_add",
-            "loop_list",
-            "loop_done",
-            "loop_snooze",
-            "memory_suggest",
+        ];
+        let data = [
             "mail_list",
             "mail_read",
             "calendar_events",
-            "reminders_list"
-        ]
-    );
-    assert!(tools[1]["input_schema"].is_object() && tools[1]["description"].is_string());
+            "reminders_list",
+        ];
+        assert_eq!(names, [&computer[..], &local[..], &data[..]].concat());
+    } else {
+        assert_eq!(names, local);
+    }
+    assert!(named[0]["input_schema"].is_object() && named[0]["description"].is_string());
     assert_eq!(r.body["model"], "claude-opus-5-5");
     assert_eq!(r.body["max_tokens"], 16000);
     assert_eq!(r.body["thinking"], json!({"type": "adaptive"}));

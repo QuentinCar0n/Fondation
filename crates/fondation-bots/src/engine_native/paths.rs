@@ -14,7 +14,7 @@ use std::path::{Component, Path, PathBuf};
 const MAX_LINKS: usize = 40;
 
 /// Resolves `raw` as given by the model. Refuses a NUL byte, an empty path and the `~user`
-/// form; expands `~` and `~/...` to `home`; starts a relative path at `base`; then resolves `.`,
+/// form; expands `~` and `~/...` (also `~\...` on Windows) to `home`; starts a relative path at `base`; then resolves `.`,
 /// `..` and every symbolic link along the way (a dangling link resolves to its target). The
 /// part that does not exist yet is kept as written. `base` and `home` must be absolute.
 pub fn resolve(base: &Path, raw: &str, home: &Path) -> Result<PathBuf, String> {
@@ -26,7 +26,7 @@ pub fn resolve(base: &Path, raw: &str, home: &Path) -> Result<PathBuf, String> {
     }
     let joined = if raw == "~" {
         home.to_path_buf()
-    } else if let Some(rest) = raw.strip_prefix("~/") {
+    } else if let Some(rest) = fondation_platform::paths::strip_home_prefix(raw) {
         home.join(rest)
     } else if raw.starts_with('~') {
         return Err("only ~ and ~/ are supported, not ~user".into());
@@ -213,6 +213,13 @@ pub(crate) mod tests {
     fn refuses_nul_empty_relative_base_and_tilde_user() {
         let tmp = tempfile::tempdir().unwrap();
         let base = tmp.path();
+        // Windows: `~\x` is under home, `~user` still refused below.
+        #[cfg(windows)]
+        {
+            std::fs::create_dir_all(base.join("h")).unwrap();
+            let got = resolve(base, r"~\notes.txt", &base.join("h")).unwrap();
+            assert_eq!(got, canon(&base.join("h")).join("notes.txt"));
+        }
         assert!(resolve(base, "a\0b", base).is_err());
         assert!(resolve(base, "", base).is_err());
         assert!(resolve(Path::new("rel"), "a.txt", base).is_err());

@@ -185,11 +185,16 @@ fn normalize_folders(policy: &mut BotPolicy) -> ApiResult<()> {
     let home = dirs::home_dir();
     for f in &mut policy.allowed_folders {
         let raw = f.trim();
-        let expanded: PathBuf = if raw == "~" || raw.starts_with("~/") {
+        let rest = if raw == "~" {
+            Some("")
+        } else {
+            fondation_platform::paths::strip_home_prefix(raw)
+        };
+        let expanded: PathBuf = if let Some(rest) = rest {
             let home = home
                 .as_ref()
                 .ok_or_else(|| bad("Home folder is not available"))?;
-            match raw.trim_start_matches('~').trim_start_matches('/') {
+            match rest.trim_start_matches(|c| c == '/' || (cfg!(windows) && c == '\\')) {
                 "" => home.clone(),
                 rest => home.join(rest),
             }
@@ -1096,6 +1101,18 @@ pub(crate) fn bots_router_with(rt: BotsRuntime, bench: bool) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn allowed_folders_take_a_windows_home_prefix() {
+        let mut p = BotPolicy {
+            allowed_folders: vec![r"~\Documents".into()],
+            ..Default::default()
+        };
+        normalize_folders(&mut p).unwrap();
+        let want = dirs::home_dir().unwrap().join("Documents");
+        assert_eq!(p.allowed_folders, [want.to_string_lossy()]);
+    }
     use crate::computer::{HelperError, HelperResponse};
     use crate::inbox::{InboxSource, NewInboxEntry};
     use crate::journal::{JournalDecision, JournalEntry, JournalOutcome};

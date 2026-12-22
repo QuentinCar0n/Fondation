@@ -1026,7 +1026,7 @@ pub fn browse_dir(home: &std::path::Path, raw: Option<&str>) -> BrowseListing {
     let raw = raw.unwrap_or("").trim();
     let path = if raw.is_empty() || raw == "~" {
         home.to_path_buf()
-    } else if let Some(rest) = raw.strip_prefix("~/") {
+    } else if let Some(rest) = fondation_platform::paths::strip_home_prefix(raw) {
         home.join(rest)
     } else {
         PathBuf::from(raw)

@@ -337,7 +337,8 @@ fn expand_home(raw: &str, home: &Path) -> PathBuf {
     if raw == "~" {
         return home.to_path_buf();
     }
-    match raw.strip_prefix("~/") {
+    // `~/x`, also `~\x` on Windows.
+    match fondation_platform::paths::strip_home_prefix(raw) {
         Some(rest) => home.join(rest),
         None => PathBuf::from(raw),
     }
@@ -1554,6 +1555,16 @@ async fn api_limits(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn config_dir_takes_a_windows_home_prefix() {
+        let home = Path::new(r"C:\Users\Jean");
+        assert_eq!(
+            expand_home(r"~\.claude-work", home),
+            home.join(".claude-work")
+        );
+    }
 
     // Recorded answers with fake values (shapes copied from live answers, no real account data).
     const CLAUDE_USAGE: &str = r#"{

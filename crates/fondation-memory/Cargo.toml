@@ -18,13 +18,18 @@ chrono.workspace = true
 regex = "1"
 # 0.1.6: the 0.1.10 alphas do not build (missing sqlite-vec-diskann.c in the package).
 sqlite-vec = "=0.1.6"
+
 # ONNX Runtime linked statically (no dylib to download: the hardened runtime of the signed
 # daemon refuses unsigned libraries). The model itself is downloaded on first use.
+# ort-sys ships no prebuilt ONNX Runtime for Intel Macs (x86_64-apple-darwin), so there the
+# daemon is built without local embeddings and memory recall is keyword only.
+[target.'cfg(not(all(target_os = "macos", target_arch = "x86_64")))'.dependencies]
 fastembed = { version = "8", default-features = false, features = ["ort-download-binaries-rustls-tls", "fancy-regex"], optional = true }
 
 [features]
 default = ["embeddings"]
-# Local embeddings (multilingual-e5-small). Without it recall is keyword only.
+# Local embeddings (multilingual-e5-small). Without it recall is keyword only. Ignored on Intel
+# Macs, which have no prebuilt ONNX Runtime (see the target-specific dependency above).
 embeddings = ["dep:fastembed"]
 
 [dev-dependencies]

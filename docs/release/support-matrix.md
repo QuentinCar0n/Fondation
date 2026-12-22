@@ -15,6 +15,13 @@ below disagree with the Xcode projects or `Package.swift`.
 | `fondationd` standalone (CLI, Homebrew, `install.sh`) | macOS 13.0 | arm64 + x86_64 (universal) | `scripts/release/build-daemon.sh` `MACOSX_DEPLOYMENT_TARGET` |
 | `fondationd` on Linux | glibc of Ubuntu 24.04 | x86_64, aarch64 | `ci.yml` job `linux` |
 
+Central memory searches by meaning with a local model run by ONNX Runtime, linked statically into
+`fondationd`. ort-sys ships no prebuilt ONNX Runtime for Intel Macs, so the x86_64 slice of the
+macOS daemon is built without it (`crates/fondation-memory/Cargo.toml`): on an Intel Mac memory
+search uses keywords only, and the Memory page says that search by meaning is not available.
+Apple silicon and both Linux architectures embed locally. The Linux daemon also needs
+`libstdc++` (present on every Ubuntu and Debian install) for ONNX Runtime.
+
 Newer OS features (Liquid Glass, iOS 26 and macOS 26 APIs) are used behind `#available` checks.
 Swift refuses an unguarded call to an API newer than the deployment target, so every CI build at
 the deployment targets above is the availability check.

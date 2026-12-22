@@ -95,7 +95,7 @@ public enum CentralMemoryModelPhase: Equatable, Sendable {
             return "Downloading the meaning model… \(pct)%"
         case .downloaded, .ready: return "Search by meaning is on, in every language."
         case .failed(let e): return e.isEmpty ? "The model download failed." : "The model download failed: \(e)"
-        case .unavailable: return "Keyword search only in this build."
+        case .unavailable: return "Search by meaning is not available on this Mac. Memory finds notes by their words only."
         }
     }
 

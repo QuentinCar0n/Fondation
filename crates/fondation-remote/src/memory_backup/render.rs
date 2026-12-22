@@ -504,9 +504,26 @@ pub fn export_json(
     serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"
 }
 
+/// What follows the opening `---` line of a front matter, LF or CRLF.
+fn after_front_matter_open(text: &str) -> Option<&str> {
+    text.strip_prefix("---\n")
+        .or_else(|| text.strip_prefix("---\r\n"))
+}
+
+/// The text after the front matter (its closing `---` line, LF or CRLF), or `None` without
+/// one.
+pub fn front_matter_body(text: &str) -> Option<&str> {
+    let rest = after_front_matter_open(text)?;
+    ["\n---\n", "\n---\r\n"]
+        .iter()
+        .filter_map(|close| rest.find(close).map(|i| &rest[i + close.len()..]))
+        .max_by_key(|body| body.len())
+        .map(str::trim_start)
+}
+
 /// Reads the front matter of a thread file.
 pub fn parse_front_matter(text: &str) -> Option<BTreeMap<String, Value>> {
-    let rest = text.strip_prefix("---\n")?;
+    let rest = after_front_matter_open(text)?;
     let end = rest.find("\n---")?;
     let mut map = BTreeMap::new();
     for line in rest[..end].lines() {
@@ -816,6 +833,30 @@ mod tests {
         ] {
             assert!(!md.contains(leak), "leaked {leak}: {md}");
         }
+    }
+
+    /// A thread file checked out with CRLF (another machine, a CRLF checkout) reads the same.
+    #[test]
+    fn crlf_front_matter_reads_the_same() {
+        let r = render_thread(
+            &thread("thr_0193abcdef12", "Fix login"),
+            "Fondation",
+            &sample(),
+            &RenderOptions::default(),
+        );
+        let crlf = r.markdown.replace('\n', "\r\n");
+        let (lf, cr) = (
+            meta_of(&r.markdown, "x.md").unwrap(),
+            meta_of(&crlf, "x.md").unwrap(),
+        );
+        assert_eq!(
+            (cr.id, cr.title, cr.messages),
+            (lf.id, lf.title, lf.messages)
+        );
+        assert_eq!(
+            front_matter_body(&crlf).map(|b| b.replace("\r\n", "\n")),
+            front_matter_body(&r.markdown).map(str::to_string)
+        );
     }
 
     #[test]

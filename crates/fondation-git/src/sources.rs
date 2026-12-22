@@ -712,7 +712,7 @@ mod tests {
         let long = PathBuf::from(long.to_string_lossy().trim_start_matches(r"\\?\"));
         let spelled = fondation_platform::fs_identity::short_path(&long).unwrap_or(long);
         let cwd = spelled.to_string_lossy().to_uppercase().replace('\\', "/");
-        claude_sessions(home.path(), &[cwd.clone()]);
+        claude_sessions(home.path(), std::slice::from_ref(&cwd));
         assert_eq!(discover_projects(home.path(), 10, &[]).len(), 1, "{cwd}");
         let found = discover_projects(home.path(), 10, &scratch_places());
         assert!(found.is_empty(), "{cwd}: {found:?}");

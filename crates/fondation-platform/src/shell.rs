@@ -334,11 +334,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn spawn_script_kill_ends_the_whole_tree() {
-        let script = if cfg!(windows) {
-            "$p = Start-Process -PassThru -WindowStyle Hidden ping.exe -ArgumentList '-n','60','127.0.0.1'; Write-Output $p.Id; Start-Sleep 60"
-        } else {
-            "sleep 60 & echo $!; wait"
-        };
+        let script = "$p = Start-Process -PassThru -WindowStyle Hidden ping.exe -ArgumentList '-n','60','127.0.0.1'; Write-Output $p.Id; Start-Sleep 60";
         let mut cmd = script_command(script);
         cmd.stdout(std::process::Stdio::piped());
         let (mut child, tree) = spawn_script(&mut cmd).unwrap();
@@ -352,14 +348,10 @@ mod tests {
         tree.kill().unwrap();
         let _ = child.kill();
         child.wait().unwrap();
-        if cfg!(windows) {
-            let t0 = std::time::Instant::now();
-            while crate::process::live_image(grandchild).is_some() {
-                assert!(t0.elapsed().as_secs() < 10, "{grandchild} survived");
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-        } else {
-            let _ = crate::process::signal_pid(grandchild, false);
+        let t0 = std::time::Instant::now();
+        while crate::process::live_image(grandchild).is_some() {
+            assert!(t0.elapsed().as_secs() < 10, "{grandchild} survived");
+            std::thread::sleep(std::time::Duration::from_millis(50));
         }
     }
 

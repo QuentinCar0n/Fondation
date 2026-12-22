@@ -268,55 +268,110 @@ pub(crate) fn install_programs_with(
             install_state(left)
         ));
     }
-    Ok(commit_previous(first, &staged, previous_schema, rename))
+    let exes: Vec<&Path> = programs.iter().map(|(exe, _)| *exe).collect();
+    Ok(commit_previous(&exes, &staged, previous_schema, rename))
 }
 
-/// The update passed its last check: the staged copies take the place of `.previous`, with
-/// the schema of the first one. The old schema goes first, so a stop in the middle leaves a
-/// `.previous` without schema (the rollback then leaves the database alone), never one with
-/// the schema of another binary.
+/// The update passed its last check: the staged copies take the place of `.previous`, then
+/// the schema of the first program, in this order: the other programs' copies (the launcher),
+/// the first program's (the daemon), the schema. `.previous` and its schema never describe two
+/// versions: the commit stops at its first failure. Before anything moved, the older set stays
+/// whole; after, the copies that no longer match are removed and no rollback is possible for
+/// this update. `Some(text)` says which.
 fn commit_previous(
-    first: &Path,
+    exes: &[&Path],
     staged: &[(PathBuf, PathBuf)],
     schema: Option<u32>,
     rename: Rename,
 ) -> Option<String> {
+    let first = exes[0];
     let schema_path = previous_schema_path(first);
     let schema_tmp = schema_tmp_path(first);
-    let first_staged = staged.iter().any(|(_, prev)| *prev == backup_path(first));
-    let mut failed = Vec::new();
-    let schema_ready = match schema.filter(|_| first_staged) {
-        Some(s) => match write_synced(&schema_tmp, format!("{s}\n").as_bytes()) {
-            Ok(()) => true,
-            Err(e) => {
-                failed.push(format!("its database schema could not be written ({e})"));
-                false
-            }
-        },
-        None => false,
+    let tmps: Vec<PathBuf> = staged
+        .iter()
+        .map(|(t, _)| t.clone())
+        .chain([schema_tmp.clone()])
+        .collect();
+    let older_set = backup_path(first).exists();
+    // Nothing moved yet: the older set stays as it was.
+    let kept = |why: String| {
+        remove_all(&tmps);
+        Some(if older_set {
+            format!(
+                "The update is installed, but its rollback point could not be kept ({why}); `fondationd update --rollback` goes back to the version kept by the update before."
+            )
+        } else {
+            drop_rollback_point(exes, &schema_path, &tmps, why)
+        })
     };
-    if first_staged
-        && let Err(e) = std::fs::remove_file(&schema_path)
-        && e.kind() != std::io::ErrorKind::NotFound
+    if let Some(s) = schema.filter(|_| staged.iter().any(|(_, p)| *p == backup_path(first)))
+        && let Err(e) = write_synced(&schema_tmp, format!("{s}\n").as_bytes())
     {
-        failed.push(format!("the old schema could not be removed ({e})"));
+        return kept(format!("its database schema could not be written: {e}"));
     }
-    for (tmp, prev) in staged {
-        if let Err(e) = rename(tmp, prev) {
-            let _ = std::fs::remove_file(tmp);
-            failed.push(format!("{} could not be kept ({e})", file_name(prev)));
+    let mut moved_any = false;
+    for exe in exes.iter().skip(1).chain([&first]) {
+        let prev = backup_path(exe);
+        let step = match staged.iter().find(|(_, p)| *p == prev) {
+            Some((tmp, _)) => rename(tmp, &prev).map(|()| true),
+            // Not there before the update: an older copy would not match the new set.
+            None if prev.exists() => std::fs::remove_file(&prev).map(|()| true),
+            None => Ok(false),
+        };
+        match step {
+            Ok(changed) => moved_any |= changed,
+            Err(e) => {
+                let why = format!("{} could not be kept: {e}", file_name(&prev));
+                return if moved_any {
+                    Some(drop_rollback_point(exes, &schema_path, &tmps, why))
+                } else {
+                    kept(why)
+                };
+            }
         }
     }
-    if schema_ready && let Err(e) = rename(&schema_tmp, &schema_path) {
-        failed.push(format!("its database schema could not be kept ({e})"));
+    let schema_step = match std::fs::remove_file(&schema_path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ if schema_tmp.exists() => rename(&schema_tmp, &schema_path),
+        _ => Ok(()),
+    };
+    if let Err(e) = schema_step {
+        let why = format!("its database schema could not be kept: {e}");
+        return Some(drop_rollback_point(exes, &schema_path, &tmps, why));
     }
-    let _ = std::fs::remove_file(&schema_tmp);
-    (!failed.is_empty()).then(|| {
-        format!(
-            "The update is installed, but the copy kept for `fondationd update --rollback` is incomplete: {}.",
-            failed.join("; ")
-        )
-    })
+    None
+}
+
+/// The rollback point no longer matches: every `.previous` of `exes` and the schema go.
+fn drop_rollback_point(
+    exes: &[&Path],
+    schema_path: &Path,
+    tmps: &[PathBuf],
+    why: String,
+) -> String {
+    remove_all(tmps);
+    let mut left = Vec::new();
+    for p in exes
+        .iter()
+        .map(|e| backup_path(e))
+        .chain([schema_path.to_path_buf()])
+    {
+        if let Err(e) = std::fs::remove_file(&p)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            left.push(format!("{} ({e})", shown(&p)));
+        }
+    }
+    let mut text = format!(
+        "The update is installed, but its rollback point could not be kept ({why}); no rollback is possible for this update."
+    );
+    if !left.is_empty() {
+        text.push_str(&format!(
+            " Remove by hand what no longer matches: {}.",
+            left.join(", ")
+        ));
+    }
+    text
 }
 
 /// Before a rollback touches anything: the first program has a `.previous`, and every program

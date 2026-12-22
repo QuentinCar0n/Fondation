@@ -398,6 +398,150 @@ fn an_undo_that_fails_is_reported() {
 
 /// Item 3: the rollback is checked before anything moves: a previous version must exist, and
 /// both programs must be movable.
+/// Round 2, item 3: the second branch of `undo`: the new daemon goes back out, but the running
+/// copy cannot be renamed back in its place.
+#[test]
+fn an_undo_that_cannot_put_the_running_copy_back_says_what_to_rename() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let (exe, launcher) = updated_once(d);
+    let rename = failing_rename(vec![(d.join("fondationd.old.exe"), exe.clone())]);
+    let exe_c = exe.clone();
+    let health = move |p: &Path| {
+        if p == exe_c {
+            Err("crash on start".to_string())
+        } else {
+            Ok(())
+        }
+    };
+    let err = install_programs_with(
+        &[(&exe, b"daemon v3"), (&launcher, b"launcher v3")],
+        Some(8),
+        &health,
+        &rename,
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("fondationd.exe is missing: rename fondationd.old.exe to fondationd.exe"),
+        "{err}"
+    );
+    assert!(err.contains("by hand"), "{err}");
+    assert!(!err.contains("previous version was restored"), "{err}");
+    assert!(!exe.exists());
+    assert_eq!(read(&d.join("fondationd.old.exe")), b"daemon v2");
+    assert_eq!(read(&launcher), b"launcher v2");
+    assert_rollback_point_kept(&exe, &launcher);
+}
+
+/// The update after [`updated_once`], to v3 with schema 8, its commit failing on `fail`.
+fn commit_failing_on(d: &Path, fail: Vec<(PathBuf, PathBuf)>) -> (PathBuf, PathBuf, String) {
+    let exe = d.join("fondationd.exe");
+    let launcher = d.join("fondationd-launcher.exe");
+    let rename = failing_rename(fail);
+    let warning = install_programs_with(
+        &[(&exe, b"daemon v3"), (&launcher, b"launcher v3")],
+        Some(8),
+        &ok,
+        &rename,
+    )
+    .unwrap()
+    .expect("a warning");
+    // The update itself is installed.
+    assert_eq!(read(&exe), b"daemon v3");
+    assert_eq!(read(&launcher), b"launcher v3");
+    (exe, launcher, warning)
+}
+
+/// No rollback point at all: no `.previous` of either program, no schema, nothing staged.
+fn assert_no_rollback_point(exe: &Path, launcher: &Path) {
+    assert!(!backup_path(exe).exists());
+    assert!(!backup_path(launcher).exists());
+    assert_eq!(previous_schema(exe), None);
+    let left: Vec<String> = names(exe.parent().unwrap())
+        .into_iter()
+        .filter(|n| n.ends_with(".tmp"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+/// Round 2, item 2: the commit fails on the launcher's copy, its first step: the older set
+/// stays whole, and the text says the rollback goes back to it.
+#[test]
+fn a_commit_failing_on_its_first_step_keeps_the_older_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    updated_once(d);
+    let (exe, launcher, warning) = commit_failing_on(
+        d,
+        vec![(
+            d.join("fondationd-launcher.exe.previous.tmp"),
+            d.join("fondationd-launcher.exe.previous"),
+        )],
+    );
+    assert_rollback_point_kept(&exe, &launcher);
+    assert!(
+        warning.contains("version kept by the update before"),
+        "{warning}"
+    );
+    let left: Vec<String> = names(d)
+        .into_iter()
+        .filter(|n| n.ends_with(".tmp"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+/// Round 2, item 2: the daemon's copy, then the schema, fail after the launcher's copy was
+/// moved: what no longer matches goes, and the text says no rollback is possible.
+#[test]
+fn a_commit_failing_after_its_first_step_leaves_no_rollback_point() {
+    for fail in [
+        ("fondationd.exe.previous.tmp", "fondationd.exe.previous"),
+        (
+            "fondationd.exe.previous.schema.tmp",
+            "fondationd.exe.previous.schema",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        updated_once(d);
+        let (exe, launcher, warning) = commit_failing_on(d, vec![(d.join(fail.0), d.join(fail.1))]);
+        assert_no_rollback_point(&exe, &launcher);
+        assert!(
+            warning.contains("no rollback is possible"),
+            "{fail:?}: {warning}"
+        );
+        assert_eq!(
+            rollback_check(&exe).unwrap_err(),
+            "No previous version is kept next to this binary."
+        );
+    }
+}
+
+/// Round 2, item 2: a first update whose commit fails at once has no older set to keep.
+#[test]
+fn a_first_update_whose_commit_fails_says_no_rollback_is_possible() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let exe = d.join("fondationd.exe");
+    let launcher = d.join("fondationd-launcher.exe");
+    std::fs::write(&exe, b"daemon v1").unwrap();
+    std::fs::write(&launcher, b"launcher v1").unwrap();
+    let rename = failing_rename(vec![(
+        d.join("fondationd-launcher.exe.previous.tmp"),
+        d.join("fondationd-launcher.exe.previous"),
+    )]);
+    let warning = install_programs_with(
+        &[(&exe, b"daemon v2"), (&launcher, b"launcher v2")],
+        Some(7),
+        &ok,
+        &rename,
+    )
+    .unwrap()
+    .unwrap();
+    assert_no_rollback_point(&exe, &launcher);
+    assert!(warning.contains("no rollback is possible"), "{warning}");
+}
+
 #[test]
 fn the_rollback_check_runs_before_anything_moves() {
     let dir = tempfile::tempdir().unwrap();

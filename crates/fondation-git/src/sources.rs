@@ -141,6 +141,13 @@ fn is_windows_folder(s: &str) -> bool {
     #[cfg(windows)]
     {
         use std::path::{Component, Prefix};
+        // Two separators then `?` or `.` is a verbatim or device path whatever the slashes
+        // (std reads `//?/C:/x` as a share named `?`).
+        let b = s.as_bytes();
+        let sep = |c: u8| c == b'\\' || c == b'/';
+        if b.len() >= 3 && sep(b[0]) && sep(b[1]) && matches!(b[2], b'?' | b'.') {
+            return false;
+        }
         let mut parts = Path::new(s).components();
         let disk_or_share = matches!(
             parts.next(),
@@ -535,6 +542,10 @@ mod tests {
             r"\\?\C:\x",
             r"\\.\C:\x",
             r"\\?\UNC\server\share\x",
+            "//?/C:/x",
+            r"\\?/C:\x",
+            "//./C:/x",
+            r"/\?\C:\x",
         ] {
             assert!(normalize_clone_url(bad).is_err(), "{bad}");
         }

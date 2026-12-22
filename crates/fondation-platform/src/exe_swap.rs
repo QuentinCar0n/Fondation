@@ -93,23 +93,42 @@ impl UpdateLock {
         #[cfg(windows)]
         {
             use std::os::windows::fs::OpenOptionsExt;
+            const ERROR_ACCESS_DENIED: i32 = 5;
             const ERROR_SHARING_VIOLATION: i32 = 32;
             const GENERIC_READ_WRITE_DELETE: u32 = 0x8000_0000 | 0x4000_0000 | 0x0001_0000;
             const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
-            // Deleted when the handle closes (the lock dropped, or the process ended).
-            match std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .access_mode(GENERIC_READ_WRITE_DELETE)
-                .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
-                .share_mode(0)
-                .open(dir.join(UPDATE_LOCK_FILE))
-            {
-                Ok(f) => Ok(Some(UpdateLock { _file: f })),
-                Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => Ok(None),
-                Err(e) => Err(e),
+            // A lock file being deleted (its holder just closed it, a scanner keeps it a moment)
+            // answers access denied: tried again for about 1 s, then reported as it is, never
+            // as another update.
+            const WAITS_MS: [u64; 4] = [100, 200, 300, 400];
+            let path = dir.join(UPDATE_LOCK_FILE);
+            let mut tries = 0;
+            loop {
+                // Deleted when the handle closes (the lock dropped, or the process ended).
+                match std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .truncate(false)
+                    .access_mode(GENERIC_READ_WRITE_DELETE)
+                    .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
+                    .share_mode(0)
+                    .open(&path)
+                {
+                    Ok(f) => return Ok(Some(UpdateLock { _file: f })),
+                    Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => {
+                        return Ok(None);
+                    }
+                    Err(e)
+                        if e.raw_os_error() == Some(ERROR_ACCESS_DENIED)
+                            && path.exists()
+                            && tries < WAITS_MS.len() =>
+                    {
+                        std::thread::sleep(std::time::Duration::from_millis(WAITS_MS[tries]));
+                        tries += 1;
+                    }
+                    Err(e) => return Err(e),
+                }
             }
         }
         #[cfg(not(windows))]
@@ -340,6 +359,25 @@ mod tests {
         drop(first);
         // The file goes with the lock.
         assert!(!dir.path().join(UPDATE_LOCK_FILE).exists());
+        assert!(UpdateLock::try_acquire(dir.path()).unwrap().is_some());
+    }
+
+    /// Round 3, item 4: access denied on an existing lock file (here a read-only one) is
+    /// tried again, then reported as it is, never as another update holding the lock.
+    #[cfg(windows)]
+    #[test]
+    fn access_denied_on_the_lock_file_is_reported_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(UPDATE_LOCK_FILE);
+        std::fs::write(&path, b"").unwrap();
+        let mut perms = std::fs::metadata(&path).unwrap().permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&path, perms.clone()).unwrap();
+        let err = UpdateLock::try_acquire(dir.path()).unwrap_err();
+        assert_eq!(err.raw_os_error(), Some(5), "{err}");
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        std::fs::set_permissions(&path, perms).unwrap();
         assert!(UpdateLock::try_acquire(dir.path()).unwrap().is_some());
     }
 

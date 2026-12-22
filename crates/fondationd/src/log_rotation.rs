@@ -18,8 +18,9 @@
 //! behind a lock; the same size check renames the file (open handles allow it) and the writer
 //! then opens a fresh one, also when the live file has gone. No `dup2`. The live file is first
 //! renamed to a temporary sibling; the older generations shift only once that worked, so a
-//! file someone holds without delete sharing keeps `.1` to `.3` intact. The file layer formats
-//! span fields with its own type (`FileFields`): no ANSI code, no field written twice.
+//! file someone holds without delete sharing keeps `.1` to `.3` intact. A sibling left by an
+//! interrupted rotation is filed as `.1` at the next pass, never overwritten. The file layer
+//! formats span fields with its own type (`FileFields`): no ANSI code, no field written twice.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -68,11 +69,23 @@ pub fn rotate_file(path: &Path, max_bytes: u64, keep: usize) -> io::Result<bool>
     Ok(true)
 }
 
-/// Windows: as above, but the live file is first renamed to a temporary sibling and the older
+/// Windows: as above, but the live file is first parked under `<log>.rotating` and the older
 /// generations shift only once that worked. A file another process holds without delete
-/// sharing cannot be renamed: the rotation fails and `.1` to `.3` stay as they were.
+/// sharing cannot be renamed: the rotation fails and `.1` to `.3` stay as they were. A parked
+/// file left by an interrupted pass (killed, or a generation held open) becomes the newest
+/// generation at the next pass, before the live file may be parked again; while that fails the
+/// live file is not parked, so the parked log is never overwritten.
 #[cfg(windows)]
 pub fn rotate_file(path: &Path, max_bytes: u64, keep: usize) -> io::Result<bool> {
+    let tmp = parked(path);
+    if tmp.exists() {
+        if keep == 0 {
+            std::fs::remove_file(&tmp)?;
+        } else {
+            make_room(path, keep)?;
+            std::fs::rename(&tmp, generation(path, 1))?;
+        }
+    }
     let len = match std::fs::metadata(path) {
         Ok(m) => m.len(),
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
@@ -85,19 +98,36 @@ pub fn rotate_file(path: &Path, max_bytes: u64, keep: usize) -> io::Result<bool>
         std::fs::remove_file(path)?;
         return Ok(true);
     }
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".rotating");
-    let tmp = PathBuf::from(tmp);
     std::fs::rename(path, &tmp)?;
-    let _ = std::fs::remove_file(generation(path, keep));
-    for n in (1..keep).rev() {
-        let from = generation(path, n);
-        if from.exists() {
-            std::fs::rename(&from, generation(path, n + 1))?;
-        }
-    }
+    // On failure the log stays parked; the next pass takes it.
+    make_room(path, keep)?;
     std::fs::rename(&tmp, generation(path, 1))?;
     Ok(true)
+}
+
+/// `<log>.rotating`: the live file between its rename and `.1`.
+#[cfg(windows)]
+fn parked(path: &Path) -> PathBuf {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".rotating");
+    PathBuf::from(tmp)
+}
+
+/// Frees `.1`: the generations up to the first missing one move up by one; when all `keep` are
+/// there the oldest goes. A failure leaves every generation where it is or one step up.
+#[cfg(windows)]
+fn make_room(path: &Path, keep: usize) -> io::Result<()> {
+    let top = match (1..=keep).find(|&n| !generation(path, n).exists()) {
+        Some(n) => n,
+        None => {
+            std::fs::remove_file(generation(path, keep))?;
+            keep
+        }
+    };
+    for n in (1..top).rev() {
+        std::fs::rename(generation(path, n), generation(path, n + 1))?;
+    }
+    Ok(())
 }
 
 /// Rotates every over-size log of `data_dir` and points the descriptors in `fds` that wrote to
@@ -481,6 +511,61 @@ mod tests {
         assert_eq!(std::fs::read(generation(&p, 1)).unwrap().len(), 64);
         assert_eq!(std::fs::read_to_string(generation(&p, 2)).unwrap(), "gen1");
         assert_eq!(std::fs::read_to_string(generation(&p, 3)).unwrap(), "gen2");
+        assert!(!p.exists());
+    }
+
+    /// Windows: a `<log>.rotating` left by an interrupted rotation becomes `.1` at the next
+    /// pass, even when the live file is small; nothing older is lost.
+    #[cfg(windows)]
+    #[test]
+    fn a_leftover_parked_log_becomes_the_newest_generation() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("fondationd.log");
+        std::fs::write(&p, "live").unwrap();
+        std::fs::write(parked(&p), "parked").unwrap();
+        std::fs::write(generation(&p, 1), "gen1").unwrap();
+        assert!(!rotate_file(&p, 32, KEEP).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(generation(&p, 1)).unwrap(),
+            "parked"
+        );
+        assert_eq!(std::fs::read_to_string(generation(&p, 2)).unwrap(), "gen1");
+        assert!(!generation(&p, 3).exists());
+        assert!(!parked(&p).exists());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "live");
+    }
+
+    /// Windows: `.1` held open without delete sharing stops the shift after the live file was
+    /// parked; later passes keep that parked log (the next live file is not parked over it) and
+    /// file it once `.1` is free.
+    #[cfg(windows)]
+    #[test]
+    fn a_held_generation_does_not_lose_the_parked_log() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("fondationd.err.log");
+        std::fs::write(&p, vec![b'a'; 64]).unwrap();
+        std::fs::write(generation(&p, 1), "gen1").unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(generation(&p, 1))
+            .unwrap();
+        assert!(rotate_file(&p, 32, KEEP).is_err());
+        assert_eq!(std::fs::read(parked(&p)).unwrap(), vec![b'a'; 64]);
+        // The daemon writes a fresh live file meanwhile; the next pass still cannot file the
+        // parked one, and must not park the new one over it.
+        std::fs::write(&p, vec![b'b'; 64]).unwrap();
+        assert!(rotate_file(&p, 32, KEEP).is_err());
+        assert_eq!(std::fs::read(parked(&p)).unwrap(), vec![b'a'; 64]);
+        assert_eq!(std::fs::read(&p).unwrap(), vec![b'b'; 64]);
+        drop(held);
+        assert!(rotate_file(&p, 32, KEEP).unwrap());
+        assert_eq!(std::fs::read(generation(&p, 1)).unwrap(), vec![b'b'; 64]);
+        assert_eq!(std::fs::read(generation(&p, 2)).unwrap(), vec![b'a'; 64]);
+        assert_eq!(std::fs::read_to_string(generation(&p, 3)).unwrap(), "gen1");
+        assert!(!parked(&p).exists());
         assert!(!p.exists());
     }
 

@@ -117,15 +117,26 @@ pub fn load(dir: &Path) -> Vec<PanicRecord> {
 // ── Redaction ──
 
 /// Scrubs credentials (same rules as the trace file), then hides home paths, e-mail addresses
-/// and double-quoted values, and cuts the text to `MAX_MESSAGE_CHARS`.
+/// and double-quoted values, and cuts the text to `MAX_MESSAGE_CHARS`. The home folder is
+/// `HOME`, `USERPROFILE` on Windows (as for the log tails).
 pub fn redact(s: &str) -> String {
-    redact_with_home(s, std::env::var("HOME").ok().as_deref(), MAX_MESSAGE_CHARS)
+    redact_with_home(s, home_for_logs().as_deref(), MAX_MESSAGE_CHARS)
 }
 
+/// Runs inside the panic hook: total, no slicing that can panic.
 pub fn redact_with_home(s: &str, home: Option<&str>, max_chars: usize) -> String {
     let mut out = s.to_string();
     if let Some(h) = home.filter(|h| h.len() > 1) {
-        out = out.replace(h, "~");
+        // Windows paths ignore case; the exact profile goes first, so a name with a space
+        // (`C:\Users\Jean Dupont`) is hidden whole.
+        #[cfg(windows)]
+        {
+            out = replace_ignore_ascii_case(&out, h, "~");
+        }
+        #[cfg(not(windows))]
+        {
+            out = out.replace(h, "~");
+        }
     }
     out = redact_home_prefix(&out, "/Users/");
     out = redact_home_prefix(&out, "/home/");
@@ -168,32 +179,76 @@ fn redact_home_prefix(s: &str, prefix: &str) -> String {
     out
 }
 
-/// Windows: `C:\Users\<name>` (any drive, any case) becomes `~` wherever it appears.
-#[cfg(windows)]
-fn redact_windows_profiles(s: &str) -> String {
-    const PREFIX: &str = r":\users\";
-    let lower = s.to_ascii_lowercase();
-    let mut out = String::with_capacity(s.len());
-    let mut pos = 0;
-    while let Some(i) = lower[pos..].find(PREFIX).map(|i| pos + i) {
-        // A drive letter just before `:\Users\`.
-        let drive = i
-            .checked_sub(1)
-            .filter(|&d| s.as_bytes()[d].is_ascii_alphabetic());
-        let Some(d) = drive else {
-            out.push_str(&s[pos..i + PREFIX.len()]);
-            pos = i + PREFIX.len();
-            continue;
-        };
-        out.push_str(&s[pos..d]);
-        let after = &s[i + PREFIX.len()..];
-        let end = after
-            .find(|c: char| matches!(c, '\\' | '/' | '"' | '\'' | ':' | ')') || c.is_whitespace())
-            .unwrap_or(after.len());
-        out.push('~');
-        pos = i + PREFIX.len() + end;
+/// `needle` replaced by `with` wherever it appears, ASCII case ignored.
+#[cfg(any(windows, test))]
+fn replace_ignore_ascii_case(s: &str, needle: &str, with: &str) -> String {
+    let (b, n) = (s.as_bytes(), needle.as_bytes());
+    if n.is_empty() {
+        return s.to_string();
     }
-    out.push_str(&s[pos..]);
+    let mut out = String::with_capacity(s.len());
+    let (mut copied, mut i) = (0, 0);
+    while i + n.len() <= b.len() {
+        // `needle` is a whole `&str`: a match starts and ends on character boundaries.
+        if b.get(i..i + n.len())
+            .is_some_and(|w| w.eq_ignore_ascii_case(n))
+            && let Some(before) = s.get(copied..i)
+        {
+            out.push_str(before);
+            out.push_str(with);
+            i += n.len();
+            copied = i;
+        } else {
+            i += 1;
+        }
+    }
+    out.push_str(s.get(copied..).unwrap_or_default());
+    out
+}
+
+/// Windows: `C:\Users\<name>` (any drive, any case) becomes `~` wherever it appears. Total: it
+/// only cuts at ASCII bytes and reads through `get`, so any text (`C:\Users\D:\Users\x`,
+/// multi-byte names) goes through.
+#[cfg(any(windows, test))]
+fn redact_windows_profiles(s: &str) -> String {
+    const PREFIX: &[u8] = br":\users\";
+    let b = s.as_bytes();
+    let mut out = String::with_capacity(s.len());
+    let mut copied = 0;
+    let mut i = 1;
+    while i + PREFIX.len() <= b.len() {
+        // A drive letter just before `:\Users\`, not inside what was already replaced.
+        let drive = i - 1;
+        let hit = drive >= copied
+            && b.get(drive).is_some_and(u8::is_ascii_alphabetic)
+            && b.get(i..i + PREFIX.len())
+                .is_some_and(|w| w.eq_ignore_ascii_case(PREFIX));
+        if !hit {
+            i += 1;
+            continue;
+        }
+        let name_start = i + PREFIX.len();
+        let rest = s.get(name_start..).unwrap_or_default();
+        let mut end = rest
+            .find(|c: char| matches!(c, '\\' | '/' | '"' | '\'' | ':' | ')') || c.is_whitespace())
+            .unwrap_or(rest.len());
+        // `C:\Users\D:\...`: the letter before the colon is the next drive, left to the next
+        // match.
+        if rest.as_bytes().get(end) == Some(&b':')
+            && end >= 1
+            && rest
+                .as_bytes()
+                .get(end - 1)
+                .is_some_and(u8::is_ascii_alphabetic)
+        {
+            end -= 1;
+        }
+        out.push_str(s.get(copied..drive).unwrap_or_default());
+        out.push('~');
+        copied = name_start + end;
+        i = copied + 1;
+    }
+    out.push_str(s.get(copied..).unwrap_or_default());
     out
 }
 
@@ -334,6 +389,70 @@ mod tests {
         let s = redact_with_home(&"é".repeat(500), None, 10);
         assert_eq!(s.chars().count(), 11);
         assert!(s.ends_with('…'));
+    }
+
+    /// The panic hook runs this: odd text must not panic (it did on `C:\Users\D:\Users\x`).
+    #[test]
+    fn windows_profiles_redaction_is_total() {
+        assert_eq!(redact_windows_profiles(r"C:\Users\D:\Users\x"), "~~");
+        assert_eq!(redact_windows_profiles(r"a C:\Users\Zoé\y"), r"a ~\y");
+        assert_eq!(
+            redact_windows_profiles(r"é:\Users\Zoé\y and Ω C:\USERS\Ünïcødé"),
+            r"é:\Users\Zoé\y and Ω ~"
+        );
+        // Without the exact profile, a name with a space keeps its second word.
+        assert_eq!(
+            redact_windows_profiles(r"C:\Users\Jean Dupont\x"),
+            r"~ Dupont\x"
+        );
+        for s in [
+            "",
+            ":",
+            r":\users\",
+            r"C:\Users\",
+            r"C:\Users\:",
+            r"C:\Users\C:\Users\C:\Users\",
+            r"éC:\Users\é:\Users\é",
+            r"\\C:\Users\\D:\Users\\",
+        ] {
+            let _ = redact_windows_profiles(s);
+            let _ = redact_with_home(s, Some(r"C:\Users\Jean Dupont"), 2000);
+        }
+    }
+
+    #[test]
+    fn the_exact_profile_goes_first_whatever_its_case() {
+        let home = r"C:\Users\Jean Dupont";
+        assert_eq!(
+            replace_ignore_ascii_case(
+                r"open c:\users\JEAN DUPONT\x and C:\Users\Jean Dupont",
+                home,
+                "~"
+            ),
+            r"open ~\x and ~"
+        );
+        assert_eq!(replace_ignore_ascii_case("Zoé zoé", "ZOé", "~"), "~ ~");
+        assert_eq!(replace_ignore_ascii_case("abc", "", "~"), "abc");
+        assert_eq!(replace_ignore_ascii_case("é", "éé", "~"), "é");
+    }
+
+    /// Windows: panic records and log tails hide the current profile exactly (`USERPROFILE`),
+    /// a name with a space included.
+    #[cfg(windows)]
+    #[test]
+    fn windows_redaction_uses_the_current_profile() {
+        let profile = std::env::var("USERPROFILE").unwrap();
+        let s = redact(&format!(
+            "open {}\\AppData\\x failed",
+            profile.to_ascii_uppercase()
+        ));
+        assert_eq!(s, r"open ~\AppData\x failed");
+        let s = redact_with_home(
+            r"read C:\Users\Jean Dupont\notes.txt",
+            Some(r"C:\Users\Jean Dupont"),
+            2000,
+        );
+        assert_eq!(s, r"read ~\notes.txt");
     }
 
     #[test]

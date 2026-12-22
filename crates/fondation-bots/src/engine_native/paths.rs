@@ -367,10 +367,15 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn tempdir() -> TestDir {
-        let dir = tempfile::Builder::new()
-            .prefix("fondation-long-")
-            .tempdir()
-            .unwrap();
+        // `FONDATION_TEST_TEMP` puts these folders on another volume (a ReFS Dev Drive, say)
+        // without changing the account's temp folder.
+        let mut builder = tempfile::Builder::new();
+        builder.prefix("fondation-long-");
+        let dir = match std::env::var_os("FONDATION_TEST_TEMP") {
+            Some(base) => builder.tempdir_in(base),
+            None => builder.tempdir(),
+        }
+        .unwrap();
         #[cfg(windows)]
         let path = fondation_platform::fs_identity::short_path(dir.path())
             .unwrap_or_else(|| dir.path().to_path_buf());

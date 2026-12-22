@@ -202,3 +202,19 @@ async fn shell_tool_timeout_kills_tree() {
     }
     assert!(!pid_alive(pid), "grandchild {pid} outlived the call");
 }
+
+/// A bot shell keeps the daemon's pid marker (names without case), so `fondationd service
+/// install` run from it refuses as it does in an app terminal; the launcher's flag stays out.
+#[test]
+fn shell_env_keeps_the_daemon_pid_marker() {
+    let base = vec![
+        (
+            OsString::from("Fondation_Daemon_Pid"),
+            OsString::from("4242"),
+        ),
+        (OsString::from("FONDATION_SUPERVISED"), OsString::from("1")),
+    ];
+    let env = shell_env(base, &Redactor::default());
+    let names: Vec<&str> = env.iter().map(|(k, _)| k.to_str().unwrap()).collect();
+    assert_eq!(names, ["PATH", "Fondation_Daemon_Pid"]);
+}

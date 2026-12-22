@@ -83,6 +83,19 @@ pub fn status() -> io::Result<ServiceStatus> {
     }
 }
 
+/// Windows: the program the installed task runs (its launcher), `None` when no task is
+/// installed or it names none. Elsewhere: `None`.
+pub fn installed_launcher() -> io::Result<Option<PathBuf>> {
+    #[cfg(windows)]
+    {
+        task::installed_launcher()
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(None)
+    }
+}
+
 #[cfg(not(any(target_os = "macos", windows)))]
 fn unsupported() -> io::Error {
     io::Error::new(
@@ -298,11 +311,14 @@ pub fn task_xml(spec: &ServiceSpec, user_id: &str, command: &std::path::Path) ->
 struct TaskQuery {
     status: ServiceStatus,
     arguments: Option<String>,
+    /// The program of its action (the launcher).
+    execute: Option<String>,
 }
 
 /// `stdout` of the state query (`query_script`) read as a status: `not-found`, or
-/// `state=<State>` (`Ready`, `Running`, `Disabled`, ...) then `args=<arguments>`. A failed run
-/// or any other text is an error, never "not installed" nor "not running".
+/// `state=<State>` (`Ready`, `Running`, `Disabled`, ...) then `args=<arguments>` and
+/// `exe=<program>`. A failed run or any other text is an error, never "not installed" nor
+/// "not running".
 #[cfg(any(windows, test))]
 fn parse_task_query(success: bool, stdout: &str, stderr: &str) -> io::Result<TaskQuery> {
     let out = stdout.trim();
@@ -311,19 +327,24 @@ fn parse_task_query(success: bool, stdout: &str, stderr: &str) -> io::Result<Tas
             return Ok(TaskQuery {
                 status: ServiceStatus::NotInstalled,
                 arguments: None,
+                execute: None,
             });
         }
         let mut lines = out.lines().map(str::trim);
         if let Some(state) = lines.next().and_then(|l| l.strip_prefix("state=")) {
-            let arguments = lines
-                .find_map(|l| l.strip_prefix("args="))
-                .filter(|a| !a.is_empty())
-                .map(str::to_string);
+            let rest: Vec<&str> = lines.collect();
+            let field = |key: &str| {
+                rest.iter()
+                    .find_map(|l| l.strip_prefix(key))
+                    .filter(|a| !a.is_empty())
+                    .map(str::to_string)
+            };
             return Ok(TaskQuery {
                 status: ServiceStatus::Installed {
                     running: state.trim() == "Running",
                 },
-                arguments,
+                arguments: field("args="),
+                execute: field("exe="),
             });
         }
     }
@@ -336,18 +357,46 @@ fn parse_task_query(success: bool, stdout: &str, stderr: &str) -> io::Result<Tas
     )))
 }
 
+/// A PowerShell script that prints UTF-8 (no byte order mark) on stdout and stderr, so an
+/// accented path or message reads back as it is: `body` runs after the encoding is set.
+#[cfg(any(windows, test))]
+fn utf8_script(body: &str) -> String {
+    format!("[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; {body}")
+}
+
 /// The PowerShell state query of task `name` in the task folder, with `cmdlet` for
-/// `Get-ScheduledTask` (a test names a missing command and a missing task). `not-found` only for the cmdlet's own not-found error (`CmdletizationQuery_NotFound`):
-/// any other failure, a missing command included (also ObjectNotFound), exits 3 with its id and
+/// `Get-ScheduledTask` (a test names a missing command and a missing task), printed in UTF-8.
+/// `not-found` only for the cmdlet's own not-found error (`CmdletizationQuery_NotFound`): any
+/// other failure, a missing command included (also ObjectNotFound), exits 3 with its id and
 /// message on stderr.
 #[cfg(any(windows, test))]
 fn query_script(cmdlet: &str, name: &str) -> String {
     let folder = TASK_NAME.rsplit_once('\\').map_or("", |(f, _)| f);
-    format!(
-        "try {{ $t = {cmdlet} -TaskPath '\\{folder}\\' -TaskName '{name}' -ErrorAction Stop; 'state=' + $t.State; 'args=' + $t.Actions[0].Arguments }} \
+    utf8_script(&format!(
+        "try {{ $t = {cmdlet} -TaskPath '\\{folder}\\' -TaskName '{name}' -ErrorAction Stop; 'state=' + $t.State; 'args=' + $t.Actions[0].Arguments; 'exe=' + $t.Actions[0].Execute }} \
          catch {{ if ([string]$_.FullyQualifiedErrorId -like 'CmdletizationQuery_NotFound*') {{ 'not-found' }} \
          else {{ [Console]::Error.WriteLine([string]$_.FullyQualifiedErrorId + ': ' + $_.Exception.Message); exit 3 }} }}"
-    )
+    ))
+}
+
+/// `f` tried up to `tries` times, `gap` apart, until it works; the last error otherwise.
+#[cfg(any(windows, test))]
+fn retried<T>(
+    tries: u32,
+    gap: std::time::Duration,
+    mut f: impl FnMut() -> io::Result<T>,
+) -> io::Result<T> {
+    let mut n = 1;
+    loop {
+        match f() {
+            Ok(v) => return Ok(v),
+            Err(e) if n >= tries => return Err(e),
+            Err(_) => {
+                n += 1;
+                std::thread::sleep(gap);
+            }
+        }
+    }
 }
 
 /// A command line split as `CommandLineToArgvW` does for the arguments after the program name
@@ -442,7 +491,7 @@ pub fn check_account() -> io::Result<()> {
 mod task {
     use super::{
         ServiceSpec, ServiceStatus, TASK_NAME, TaskQuery, check_account, data_dir_of, launcher_for,
-        parse_task_query, query_script, task_xml,
+        parse_task_query, query_script, retried, task_xml,
     };
     use std::io;
     use std::os::windows::process::CommandExt;
@@ -457,6 +506,9 @@ mod task {
     const STOP_WAIT: Duration = Duration::from_secs(10);
     /// How long `install` gives `/Run` to show a running task (or a held lock).
     const RUN_CHECK: Duration = Duration::from_secs(5);
+    /// The state query after `/End`: how many tries, how far apart.
+    const QUERY_TRIES: u32 = 3;
+    const QUERY_GAP: Duration = Duration::from_millis(500);
 
     /// A system tool (`System32\<rel>`) started by absolute path, with no window.
     fn system_tool(rel: &str) -> io::Result<Command> {
@@ -481,16 +533,17 @@ mod task {
         io::Error::other(format!("schtasks {what} failed ({}): {msg}", out.status))
     }
 
+    /// One PowerShell run of `script` (no profile, no window); its output in UTF-8 when the
+    /// script comes from `utf8_script`.
+    pub(super) fn powershell(script: &str) -> io::Result<Output> {
+        system_tool(r"WindowsPowerShell\v1.0\powershell.exe")?
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .output()
+    }
+
     /// One PowerShell call (`query_script`; `schtasks /Query` prints a localized status).
     pub(super) fn query_with_name(cmdlet: &str, name: &str) -> io::Result<TaskQuery> {
-        let out = system_tool(r"WindowsPowerShell\v1.0\powershell.exe")?
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                &query_script(cmdlet, name),
-            ])
-            .output()?;
+        let out = powershell(&query_script(cmdlet, name))?;
         parse_task_query(
             out.status.success(),
             &String::from_utf8_lossy(&out.stdout),
@@ -551,12 +604,28 @@ mod task {
         }
     }
 
+    /// The state query after `/End`: tried 3 times, 500 ms apart. The final error says the
+    /// previous daemon was stopped and how to start the task again.
+    fn query_after_end() -> io::Result<TaskQuery> {
+        retried(QUERY_TRIES, QUERY_GAP, query).map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!(
+                    "{e} (tried {QUERY_TRIES} times); the task's previous daemon was stopped by schtasks /End and the new definition is registered: start it with `schtasks /Run /TN {TASK_NAME}`"
+                ),
+            )
+        })
+    }
+
     /// Waits until the task no longer runs and nobody holds the locks of `dirs`, at most
     /// `STOP_WAIT`. Exceeding it is an error that says what is left.
     fn wait_stopped(dirs: &[PathBuf]) -> io::Result<()> {
         let t0 = Instant::now();
         loop {
-            let running = matches!(query()?.status, ServiceStatus::Installed { running: true });
+            let running = matches!(
+                query_after_end()?.status,
+                ServiceStatus::Installed { running: true }
+            );
             let held: Vec<&PathBuf> = dirs.iter().filter(|d| lock_held(d)).collect();
             if !running && held.is_empty() {
                 return Ok(());
@@ -593,13 +662,20 @@ mod task {
             }
             let t0 = Instant::now();
             loop {
-                let q = query()?;
-                if matches!(q.status, ServiceStatus::Installed { running: true })
-                    || lock_held(data_dir)
-                {
+                // A failed query is not an error here: the lock tells whether the daemon came.
+                let running = match query() {
+                    Ok(q) => {
+                        last = format!("{:?}", q.status);
+                        matches!(q.status, ServiceStatus::Installed { running: true })
+                    }
+                    Err(e) => {
+                        last = e.to_string();
+                        false
+                    }
+                };
+                if running || lock_held(data_dir) {
                     return Ok(());
                 }
-                last = format!("{:?}", q.status);
                 if t0.elapsed() >= RUN_CHECK {
                     break;
                 }
@@ -675,6 +751,10 @@ mod task {
             return Err(failed("/Delete", &out));
         }
         Ok(())
+    }
+
+    pub(super) fn installed_launcher() -> io::Result<Option<PathBuf>> {
+        Ok(query()?.execute.map(|e| PathBuf::from(e.trim_matches('"'))))
     }
 
     pub(super) fn status() -> io::Result<ServiceStatus> {
@@ -862,6 +942,73 @@ mod tests {
             "{script}"
         );
         assert!(!script.contains("ObjectNotFound"), "{script}");
+        // UTF-8 before anything is printed; the program of the action comes back too.
+        assert!(
+            script.starts_with(
+                "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; try {"
+            ),
+            "{script}"
+        );
+        assert!(
+            script.contains("'exe=' + $t.Actions[0].Execute"),
+            "{script}"
+        );
+        let q = parse_task_query(
+            true,
+            "state=Ready\r\nargs=up --data-dir \"C:\\Zoé\\d\"\r\nexe=\"C:\\Zoé\\fondationd-launcher.exe\"\r\n",
+            "",
+        )
+        .unwrap();
+        assert_eq!(
+            q.execute.as_deref(),
+            Some(r#""C:\Zoé\fondationd-launcher.exe""#)
+        );
+        assert_eq!(
+            q.arguments.as_deref().and_then(data_dir_of),
+            Some(PathBuf::from(r"C:\Zoé\d"))
+        );
+    }
+
+    #[test]
+    fn retried_tries_three_times_then_gives_the_last_error() {
+        let gap = std::time::Duration::from_millis(1);
+        let mut n = 0;
+        let e = retried(3, gap, || -> io::Result<()> {
+            n += 1;
+            Err(io::Error::other(format!("try {n}")))
+        })
+        .unwrap_err();
+        assert_eq!((n, e.to_string()), (3, "try 3".to_string()));
+        let mut n = 0;
+        let v = retried(3, gap, || {
+            n += 1;
+            if n < 2 {
+                Err(io::Error::other("busy"))
+            } else {
+                Ok(n)
+            }
+        })
+        .unwrap();
+        assert_eq!(v, 2);
+    }
+
+    /// The query's script prints accented text on stdout and stderr as UTF-8.
+    #[cfg(windows)]
+    #[test]
+    fn the_query_script_prints_utf8() {
+        let out = task::powershell(&utf8_script(
+            "'args=up --data-dir C:\\Zoé\\Élise'; [Console]::Error.WriteLine('Accès refusé')",
+        ))
+        .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().trim(),
+            r"args=up --data-dir C:\Zoé\Élise"
+        );
+        assert_eq!(
+            String::from_utf8(out.stderr).unwrap().trim(),
+            "Accès refusé"
+        );
     }
 
     /// The real query: a task name that does not exist is "not installed"; a command that does

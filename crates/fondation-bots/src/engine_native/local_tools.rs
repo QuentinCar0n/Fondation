@@ -103,7 +103,7 @@ const SHELL_ENV_ALLOW: [&str; 10] = [
 /// Windows: the same rule, names compared without case. PowerShell and most programs need the
 /// system folders (`SystemRoot`, `ProgramFiles`...) and the profile folders.
 #[cfg(windows)]
-const SHELL_ENV_ALLOW: [&str; 30] = [
+const SHELL_ENV_ALLOW: [&str; 31] = [
     "PATH",
     "PATHEXT",
     "SystemRoot",
@@ -134,6 +134,8 @@ const SHELL_ENV_ALLOW: [&str; 30] = [
     "LANG",
     "TZ",
     "TERM",
+    // The supervised daemon's pid: `fondationd service install` and `uninstall` refuse under it.
+    "FONDATION_DAEMON_PID",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

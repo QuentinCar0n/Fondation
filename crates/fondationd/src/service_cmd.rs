@@ -8,6 +8,9 @@
 //! start (a `fondationd up` run by hand), says which (pid and port); and only reports success
 //! once the task's daemon answers, with the port it really answers on. `uninstall` refuses to
 //! run inside the task's daemon too, and says when a daemon still runs on the data directory.
+//! "Inside" is an ancestor (the launcher, or the live holder of the data directory), or, where
+//! a parent has exited (Git Bash), the `FONDATION_DAEMON_PID` the supervised daemon leaves to
+//! its terminals and agents, when it names the task's live daemon.
 
 use std::path::Path;
 
@@ -30,17 +33,56 @@ pub fn service_args(port: u16, share: bool, data_dir: Option<&Path>) -> Vec<Stri
 }
 
 /// The ancestor of this process that `schtasks /End` would stop with the task: the launcher,
-/// or the daemon that holds the data directory (`holder_pid`, from its sidecar).
+/// or the daemon that holds the data directory (`holder_pid`: from its sidecar, and only while
+/// a daemon holds the directory's lock), when that ancestor is `fondationd.exe` or the launcher.
 #[cfg(any(windows, test))]
 fn ended_with_the_task(
     ancestors: &[fondation_platform::process::Ancestor],
     holder_pid: Option<u32>,
 ) -> Option<&fondation_platform::process::Ancestor> {
+    use fondation_platform::daemon::{DAEMON_EXE, LAUNCHER_EXE};
     ancestors.iter().find(|a| {
-        Some(a.pid) == holder_pid
-            || a.exe
-                .eq_ignore_ascii_case(fondation_platform::daemon::LAUNCHER_EXE)
+        a.exe.eq_ignore_ascii_case(LAUNCHER_EXE)
+            || (Some(a.pid) == holder_pid && a.exe.eq_ignore_ascii_case(DAEMON_EXE))
     })
+}
+
+/// Whether `FONDATION_DAEMON_PID` (`marker`, with `image` its executable while it runs, `None`
+/// once it has exited) names the task's daemon: the live holder of the data directory
+/// (`holder_pid`), or a `fondationd.exe` in a folder of `launcher_dirs` (the holder's, the
+/// installed task's launcher's). A stale value (a dead pid, another program) is not.
+#[cfg(any(windows, test))]
+fn marker_is_the_task(
+    marker: Option<u32>,
+    image: Option<&Path>,
+    holder_pid: Option<u32>,
+    launcher_dirs: &[&Path],
+) -> bool {
+    let (Some(pid), Some(image)) = (marker, image) else {
+        return false;
+    };
+    if Some(pid) == holder_pid {
+        return true;
+    }
+    let is_daemon = image
+        .file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case(fondation_platform::daemon::DAEMON_EXE));
+    is_daemon
+        && image
+            .parent()
+            .is_some_and(|dir| launcher_dirs.iter().any(|d| same_dir(dir, d)))
+}
+
+/// Two folders compared as Windows does: ASCII case and separators ignored.
+#[cfg(any(windows, test))]
+fn same_dir(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| {
+        p.to_string_lossy()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_ascii_lowercase()
+    };
+    norm(a) == norm(b)
 }
 
 /// Whether the daemon that holds the data directory is the task's own one.
@@ -76,9 +118,10 @@ mod windows {
 
     use fondation_platform::service::{self, ServiceSpec, ServiceStatus, TASK_NAME};
 
-    use super::{Verdict, ended_with_the_task, service_args, verdict};
+    use super::{Verdict, ended_with_the_task, marker_is_the_task, service_args, verdict};
     use crate::cli_daemon;
     use crate::data_dir_lock::{DataDirLock, LOCK_FILE, LockError, SIDECAR_FILE};
+    use fondation_platform::daemon::DAEMON_PID_ENV;
 
     /// How long `install` waits for the task's daemon to answer.
     const ANSWER_WAIT: Duration = Duration::from_secs(15);
@@ -138,20 +181,54 @@ mod windows {
     }
 
     /// Refuses (with the line to print) when this process runs inside the task's daemon.
-    fn inside_the_task(command: &str, data_dir: &Path) -> Result<(), String> {
+    pub(super) fn inside_the_task(command: &str, data_dir: &Path) -> Result<(), String> {
         let ancestors = fondation_platform::process::ancestors().map_err(|e| {
             format!("fondationd service {command}: cannot list the parent processes: {e}")
         })?;
-        let holder_pid = sidecar(data_dir)
+        // A stale daemon.json names nobody: its pid counts only while the lock is held.
+        let holder_pid = lock_held(data_dir)
+            .then(|| sidecar(data_dir))
+            .flatten()
             .and_then(|v| v["pid"].as_u64())
             .and_then(|p| u32::try_from(p).ok());
-        match ended_with_the_task(&ancestors, holder_pid) {
-            Some(a) => Err(format!(
-                "fondationd service {command}: this runs inside the daemon of scheduled task {TASK_NAME} ({} pid {}), which schtasks /End would stop half way: run this from a terminal outside Fondation",
-                a.exe, a.pid
-            )),
-            None => Ok(()),
+        let refuse = |exe: &str, pid: u32| {
+            Err(format!(
+                "fondationd service {command}: this runs inside the daemon of scheduled task {TASK_NAME} ({exe} pid {pid}), which schtasks /End would stop half way: run this from a terminal outside Fondation"
+            ))
+        };
+        if let Some(a) = ended_with_the_task(&ancestors, holder_pid) {
+            return refuse(&a.exe, a.pid);
         }
+        // The parent chain breaks where a parent has exited (Git Bash's forked stub): the
+        // marker the task's daemon leaves to its terminals and agents still says it.
+        let Some(marker) = std::env::var(DAEMON_PID_ENV)
+            .ok()
+            .and_then(|v| v.trim().parse::<u32>().ok())
+        else {
+            return Ok(());
+        };
+        let Some(image) = fondation_platform::process::live_image(marker) else {
+            return Ok(());
+        };
+        let holder_dir = holder_pid
+            .and_then(fondation_platform::process::live_image)
+            .and_then(|p| p.parent().map(Path::to_path_buf));
+        let mut dirs: Vec<PathBuf> = holder_dir.into_iter().collect();
+        if Some(marker) != holder_pid
+            && let Ok(Some(launcher)) = service::installed_launcher()
+            && let Some(dir) = launcher.parent()
+        {
+            dirs.push(dir.to_path_buf());
+        }
+        let dirs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
+        if marker_is_the_task(Some(marker), Some(&image), holder_pid, &dirs) {
+            let exe = image.file_name().map_or_else(
+                || image.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            );
+            return refuse(&exe, marker);
+        }
+        Ok(())
     }
 
     pub async fn run(action: Action, data_dir: &Path, explicit_data_dir: Option<&Path>) -> i32 {
@@ -361,6 +438,133 @@ mod tests {
         assert_eq!(ended_with_the_task(&agent, None), Some(&agent[2]));
         // A fondationd that is not the holder (another data directory, by hand) does not.
         assert_eq!(ended_with_the_task(&terminal, Some(99)), None);
+        // A holder pid now taken by another program (stale sidecar, reused pid) does not.
+        let reused = [a(10, "pwsh.exe"), a(42, "explorer.exe")];
+        assert_eq!(ended_with_the_task(&reused, Some(42)), None);
+    }
+
+    #[test]
+    fn the_marker_counts_only_for_the_tasks_live_daemon() {
+        let bin = Path::new(r"C:\Users\Zoé\AppData\Local\Fondation\bin");
+        let daemon = bin.join("fondationd.exe");
+        let other = Path::new(r"D:\tools\fondationd.exe");
+        // No marker, or a dead pid: nothing.
+        assert!(!marker_is_the_task(None, Some(&daemon), Some(42), &[bin]));
+        assert!(!marker_is_the_task(Some(42), None, Some(42), &[bin]));
+        // The live holder of the data directory.
+        assert!(marker_is_the_task(Some(42), Some(other), Some(42), &[]));
+        // A fondationd.exe next to the holder's or the task's launcher, any ASCII case.
+        assert!(marker_is_the_task(Some(7), Some(&daemon), None, &[bin]));
+        assert!(marker_is_the_task(
+            Some(7),
+            Some(Path::new(
+                r"C:\Users\Zoé\AppData\Local\Fondation\bin\FONDATIOND.EXE"
+            )),
+            Some(42),
+            &[Path::new(r"C:\Users\Zoé\AppData\Local\Fondation\bin\")]
+        ));
+        // A fondationd.exe elsewhere, or another program in that folder: a stale value.
+        assert!(!marker_is_the_task(Some(7), Some(other), Some(42), &[bin]));
+        let notepad = bin.join("notepad.exe");
+        assert!(!marker_is_the_task(Some(7), Some(&notepad), None, &[bin]));
+        assert!(!marker_is_the_task(Some(7), Some(&daemon), None, &[]));
+    }
+
+    /// Run by `the_marker_refuses_when_the_parent_chain_is_broken`, started through
+    /// `cmd /c start /b` (which exits at once, as Git Bash's forked stub does).
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "child process of the_marker_refuses_when_the_parent_chain_is_broken"]
+    fn marker_check_child() {
+        let dir = std::path::PathBuf::from(std::env::var_os("FONDATION_TEST_DIR").unwrap());
+        let out = std::path::PathBuf::from(std::env::var_os("FONDATION_TEST_OUT").unwrap());
+        // Until the intermediate parent is gone.
+        let t0 = std::time::Instant::now();
+        while fondation_platform::process::ancestors()
+            .unwrap()
+            .first()
+            .is_some_and(|a| a.exe.eq_ignore_ascii_case("cmd.exe"))
+            && t0.elapsed() < std::time::Duration::from_secs(10)
+        {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let ancestors = fondation_platform::process::ancestors().unwrap();
+        let verdict = windows::inside_the_task("uninstall", &dir);
+        std::fs::write(
+            &out,
+            format!("ancestors={ancestors:?}\nverdict={verdict:?}\n"),
+        )
+        .unwrap();
+    }
+
+    /// The daemon's marker refuses `uninstall` where the ancestor walk cannot: the parent has
+    /// exited. A dead pid as marker is ignored. Only the check runs: the real task is never
+    /// touched.
+    #[cfg(windows)]
+    #[test]
+    fn the_marker_refuses_when_the_parent_chain_is_broken() {
+        use fondation_platform::daemon::DAEMON_PID_ENV;
+        use std::os::windows::process::CommandExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Zoé data");
+        std::fs::create_dir_all(&dir).unwrap();
+        // This process plays the task's daemon: it holds the lock and names itself.
+        let lock = crate::data_dir_lock::DataDirLock::acquire(&dir).unwrap();
+        lock.write_sidecar(None).unwrap();
+        let run = |marker: Option<u32>, name: &str| {
+            let out = tmp.path().join(name);
+            let exe = std::env::current_exe().unwrap();
+            let mut cmd = std::process::Command::new("cmd.exe");
+            cmd.raw_arg(format!(
+                "/c start \"\" /b \"{}\" --exact service_cmd::tests::marker_check_child --ignored --test-threads=1",
+                exe.display()
+            ))
+            .env("FONDATION_TEST_DIR", &dir)
+            .env("FONDATION_TEST_OUT", &out)
+            .env_remove(DAEMON_PID_ENV)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+            if let Some(pid) = marker {
+                cmd.env(DAEMON_PID_ENV, pid.to_string());
+            }
+            assert!(cmd.status().unwrap().success());
+            let t0 = std::time::Instant::now();
+            loop {
+                if let Ok(text) = std::fs::read_to_string(&out)
+                    && text.contains("verdict=")
+                {
+                    return text;
+                }
+                assert!(
+                    t0.elapsed() < std::time::Duration::from_secs(30),
+                    "the child never answered"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        };
+        let me = std::process::id();
+        // Marker set: refused, though the parent chain is broken (no ancestor at all).
+        let text = run(Some(me), "marked.txt");
+        assert!(text.contains("ancestors=[]"), "{text}");
+        assert!(
+            text.contains("verdict=Err(") && text.contains(&format!("pid {me})")),
+            "{text}"
+        );
+        assert!(text.contains("schtasks /End would stop half way"), "{text}");
+        // Without the marker the broken chain alone lets it through (the bug), and a dead pid
+        // as marker is ignored.
+        let text = run(None, "unmarked.txt");
+        assert!(text.contains("verdict=Ok(())"), "{text}");
+        let mut dead = std::process::Command::new("cmd.exe")
+            .args(["/c", "exit"])
+            .spawn()
+            .unwrap();
+        let dead_pid = dead.id();
+        dead.wait().unwrap();
+        drop(dead);
+        let text = run(Some(dead_pid), "stale.txt");
+        assert!(text.contains("verdict=Ok(())"), "{text}");
+        drop(lock);
     }
 
     #[test]

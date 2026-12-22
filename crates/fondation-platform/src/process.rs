@@ -147,6 +147,20 @@ pub fn ancestors() -> io::Result<Vec<Ancestor>> {
     }
 }
 
+/// The full image path of process `pid` while it runs (Windows), `None` when it has exited,
+/// cannot be opened, or elsewhere.
+pub fn live_image(pid: u32) -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    {
+        win::live_image(pid)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
 #[cfg(windows)]
 type RawHandle = *mut std::ffi::c_void;
 #[cfg(not(windows))]
@@ -568,6 +582,29 @@ mod win {
             child_start = start;
         }
         Ok(out)
+    }
+
+    pub fn live_image(pid: u32) -> Option<std::path::PathBuf> {
+        use std::os::windows::ffi::OsStringExt;
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+            QueryFullProcessImageNameW,
+        };
+        const STILL_ACTIVE: u32 = 259;
+        // SAFETY: the handle is checked and closed; the buffer and its size are ours.
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return None;
+            }
+            let mut code = 0u32;
+            let alive = GetExitCodeProcess(h, &mut code) != 0 && code == STILL_ACTIVE;
+            let mut buf = vec![0u16; 32768];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len);
+            CloseHandle(h);
+            (alive && ok != 0).then(|| std::ffi::OsString::from_wide(&buf[..len as usize]).into())
+        }
     }
 
     pub fn kill_pid(pid: u32) -> io::Result<()> {

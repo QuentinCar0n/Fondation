@@ -11,6 +11,14 @@ pub const EXIT_RESTART_REQUESTED: i32 = 76;
 /// Set to `1` by the launcher in the daemon's environment.
 pub const SUPERVISED_ENV: &str = "FONDATION_SUPERVISED";
 
+/// Windows: the pid of the supervised `fondationd up`, set in its own environment so every
+/// terminal and agent it starts inherits it (`service install` and `uninstall` refuse to run
+/// under it even when the parent chain is broken, as under Git Bash).
+pub const DAEMON_PID_ENV: &str = "FONDATION_DAEMON_PID";
+
+/// The daemon binary, next to the launcher.
+pub const DAEMON_EXE: &str = "fondationd.exe";
+
 /// The data directory lock, held by the running `fondationd up`.
 pub const LOCK_FILE: &str = "daemon.lock";
 
@@ -37,6 +45,21 @@ pub fn take_supervised_env() -> bool {
         // SAFETY: called before any other thread exists (see above).
         unsafe { std::env::remove_var(SUPERVISED_ENV) };
     }
+    supervised
+}
+
+/// Windows, supervised `up` only: [`take_supervised_env`], then [`DAEMON_PID_ENV`] set to this
+/// process's pid. Same rule: at the very start of `main`, before any thread exists. Elsewhere:
+/// [`take_supervised_env`] alone.
+pub fn take_supervised_env_for_up(is_up: bool) -> bool {
+    let supervised = take_supervised_env();
+    #[cfg(windows)]
+    if supervised && is_up {
+        // SAFETY: called before any other thread exists (see above).
+        unsafe { std::env::set_var(DAEMON_PID_ENV, std::process::id().to_string()) };
+    }
+    #[cfg(not(windows))]
+    let _ = is_up;
     supervised
 }
 
@@ -71,5 +94,60 @@ mod tests {
             .unwrap();
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(text.contains("taken=true later=true env=None"), "{text}");
+    }
+
+    /// Run by `a_supervised_up_marks_its_pid` in a child process.
+    #[test]
+    #[ignore = "child process of a_supervised_up_marks_its_pid"]
+    fn daemon_pid_child() {
+        let is_up = std::env::var_os("FONDATION_TEST_IS_UP").is_some();
+        take_supervised_env_for_up(is_up);
+        println!(
+            "pid={} marker={:?} flag={:?}",
+            std::process::id(),
+            std::env::var_os(DAEMON_PID_ENV),
+            std::env::var_os(SUPERVISED_ENV)
+        );
+    }
+
+    #[test]
+    fn a_supervised_up_marks_its_pid() {
+        let run = |supervised: bool, up: bool| {
+            let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+            cmd.args([
+                "--exact",
+                "daemon::tests::daemon_pid_child",
+                "--ignored",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env_remove(DAEMON_PID_ENV)
+            .env_remove("FONDATION_TEST_IS_UP")
+            .env_remove(SUPERVISED_ENV);
+            if supervised {
+                cmd.env(SUPERVISED_ENV, "1");
+            }
+            if up {
+                cmd.env("FONDATION_TEST_IS_UP", "1");
+            }
+            String::from_utf8_lossy(&cmd.output().unwrap().stdout).into_owned()
+        };
+        let text = run(true, true);
+        let pid = text
+            .split("pid=")
+            .nth(1)
+            .and_then(|r| r.split(' ').next())
+            .unwrap()
+            .to_string();
+        if cfg!(windows) {
+            assert!(
+                text.contains(&format!("marker=Some(\"{pid}\") flag=None")),
+                "{text}"
+            );
+        } else {
+            assert!(text.contains("marker=None flag=None"), "{text}");
+        }
+        assert!(run(false, true).contains("marker=None"));
+        assert!(run(true, false).contains("marker=None"));
     }
 }

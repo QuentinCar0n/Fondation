@@ -672,6 +672,7 @@ struct MobileAccountEnvironmentsSection: View {
                 if !account.isSignedIn {
                     NavigationLink { MobileAccountScreen(store: store) } label: {
                         MSRowLayout(icon: "globe", label: "Sign in to Fondation Connect") { MSChevron() }
+                            .contentShape(Rectangle()) // the whole row answers, not only its text
                     }
                     .buttonStyle(MSPressStyle())
                 } else if let err = account.hostsLoadError {

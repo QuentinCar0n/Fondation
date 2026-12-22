@@ -107,6 +107,10 @@ struct MobileExtensionRow: View {
                     .padding(.top, 4)
                 } label: {
                     Text("Permissions").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                        // A 44 pt touch target laid out at the text's height: the card keeps its size.
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .padding(.vertical, -10)
                 }
                 .padding(.leading, MSMetrics.rowIcon + MSMetrics.rowIconGap)
                 .accessibilityElement(children: .contain)

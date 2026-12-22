@@ -498,6 +498,10 @@ struct MobileScreensUsageLimits: View {
                     ForEach(Array(es.enumerated()), id: \.element.id) { index, e in
                         Button { account_(e.pool, e.account, e.window) } label: {
                             MobileLimitBar(entry: e, now: now, showUsed: showUsed)
+                                // A 44 pt touch target laid out at the bar's own height: the bars keep their spacing.
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                                .padding(.vertical, -5)
                         }
                         .buttonStyle(.plain)
                         .accessibilityElement(children: .ignore)

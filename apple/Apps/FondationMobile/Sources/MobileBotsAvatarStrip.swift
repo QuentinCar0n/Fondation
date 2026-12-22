@@ -26,8 +26,10 @@ struct MobileBotsAvatarStrip: View {
                     Image(systemName: "chevron.forward").font(.scaled(11, weight: .semibold))
                 }
                 .foregroundStyle(MStyle.muted)
-                .frame(minHeight: 32)
+                // A 44 pt touch target laid out as 32 pt tall: the strip keeps its spacing.
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
+                .padding(.vertical, -6)
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 20)

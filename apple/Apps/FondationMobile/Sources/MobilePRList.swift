@@ -264,6 +264,10 @@ struct MobilePRListContent: View {
             .foregroundStyle(active ? MStyle.fg : MStyle.muted)
             .padding(.horizontal, 11).frame(height: 30)
             .background(active ? MStyle.primary.opacity(0.22) : MStyle.groupedCard, in: Capsule())
+            // A 44 pt touch target around the 30 pt capsule, laid out at 30 pt: the bar keeps its height.
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .padding(.vertical, -7)
         }
         .accessibilityLabel(a11y)
     }

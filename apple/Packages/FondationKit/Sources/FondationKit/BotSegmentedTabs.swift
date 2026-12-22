@@ -96,6 +96,12 @@ public struct BotSegmentedTabs<ID: Hashable>: View {
                 }
             }
             .contentShape(Capsule())
+            #if !os(macOS)
+            // iPhone: a 44 pt touch target laid out at the segment's 32 pt, so the track keeps its size.
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .padding(.vertical, -6)
+            #endif
         }
         .buttonStyle(.plain)
         .disabled(!s.enabled)

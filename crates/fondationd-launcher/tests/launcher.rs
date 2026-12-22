@@ -157,6 +157,39 @@ fn a_missing_data_dir_ends_private_and_an_existing_one_is_left_alone() {
     assert_eq!(is_private(&rig.data).unwrap(), before);
 }
 
+/// A stop between the two renames of an update leaves no `fondationd.exe`: the launcher puts
+/// back the newest of its old copies and `.previous` before it starts it, with one line in the
+/// error log.
+#[test]
+fn a_missing_daemon_is_restored_before_it_starts() {
+    let rig = Rig::new();
+    let bin = rig.launcher.parent().unwrap().to_path_buf();
+    let exe = bin.join("fondationd.exe");
+    std::fs::rename(&exe, bin.join("fondationd.old.exe")).unwrap();
+    let (status, _) = rig.run("0");
+    assert_eq!(status.code(), Some(0));
+    assert_eq!(rig.runs().len(), 1);
+    assert!(exe.is_file());
+    assert!(!bin.join("fondationd.old.exe").exists());
+    let log = rig.err_log();
+    assert_eq!(
+        log.matches("fondationd.exe was missing after an interrupted update")
+            .count(),
+        1,
+        "{log}"
+    );
+
+    // From `.previous`, which stays for the rollback.
+    let rig = Rig::new();
+    let bin = rig.launcher.parent().unwrap().to_path_buf();
+    let exe = bin.join("fondationd.exe");
+    std::fs::rename(&exe, bin.join("fondationd.exe.previous")).unwrap();
+    let (status, _) = rig.run("0");
+    assert_eq!(status.code(), Some(0));
+    assert!(exe.is_file());
+    assert!(bin.join("fondationd.exe.previous").is_file());
+}
+
 /// Killing the launcher (as `schtasks /End` does) takes the daemon with it.
 #[test]
 fn the_daemon_goes_with_the_launcher() {

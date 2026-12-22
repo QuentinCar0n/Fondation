@@ -89,8 +89,29 @@ fn note(err_log: Option<&Path>, msg: &str) {
     }
 }
 
+/// A `fondationd.exe` missing after a stop between the two renames of an update comes back
+/// from the newest of its old copies and `fondationd.exe.previous`, with one line in the error
+/// log.
+fn restore_missing_daemon(exe: &Path, err_log: Option<&Path>) {
+    let (Some(dir), Some(name)) = (exe.parent(), exe.file_name().and_then(|n| n.to_str())) else {
+        return;
+    };
+    match fondation_platform::exe_swap::restore_missing(dir, name) {
+        Ok(Some(from)) => note(
+            err_log,
+            &format!(
+                "{name} was missing after an interrupted update; restored it from {}",
+                from.display()
+            ),
+        ),
+        Ok(None) => {}
+        Err(e) => note(err_log, &format!("cannot restore the missing {name}: {e}")),
+    }
+}
+
 /// Runs the daemon once. Its exit code, `None` when it could not be started or waited for.
 fn run_once(exe: &Path, args: &[OsString], err_log: Option<&Path>) -> Option<i32> {
+    restore_missing_daemon(exe, err_log);
     let mut cmd = Command::new(exe);
     cmd.args(args)
         .env(SUPERVISED_ENV, "1")

@@ -24,7 +24,6 @@ fn kv(conn: &rusqlite::Connection, key: &str) -> Option<String> {
     .ok()
 }
 
-#[cfg_attr(windows, ignore = "Task 9: replace a running exe")]
 #[test]
 fn rollback_with_the_real_binary_restores_binary_and_database() {
     if SCHEMA_VERSION == 0 {
@@ -43,7 +42,10 @@ fn rollback_with_the_real_binary_restores_binary_and_database() {
 
     // The update: this binary installed, the previous one kept as `<exe>.previous` with the
     // schema it writes, then the new daemon opens (and migrates) the database and writes to it.
-    let exe = bin.path().join("fondationd");
+    // Windows: `fondationd.exe`, which renames itself away while it runs the rollback.
+    let exe = bin
+        .path()
+        .join(format!("fondationd{}", std::env::consts::EXE_SUFFIX));
     std::fs::copy(env!("CARGO_BIN_EXE_fondationd"), &exe).unwrap();
     std::fs::copy(&exe, fondation_update::backup_path(&exe)).unwrap();
     fondation_update::record_previous_schema(&exe, previous).unwrap();
@@ -77,6 +79,9 @@ fn rollback_with_the_real_binary_restores_binary_and_database() {
     // The binary went back, the database is at the previous schema with its data, and what was
     // written after the update waits in the file moved aside.
     assert!(!fondation_update::backup_path(&exe).exists());
+    // Windows: the binary that ran the rollback moved itself aside.
+    #[cfg(windows)]
+    assert!(bin.path().join("fondationd.old.exe").is_file());
     assert_eq!(fondation_update::previous_schema(&exe), None);
     assert_eq!(
         backup::current_version(data.path()).unwrap(),

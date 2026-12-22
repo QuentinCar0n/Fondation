@@ -5,7 +5,8 @@
 //! `fondationd-manifest.json` (+ `.sig`), one signed artifact per platform. The daemon checks the
 //! manifest signature, the artifact SHA-256 and signature against the public key built into the
 //! binary, refuses downgrades, replaces its own binary atomically (health check, rollback to
-//! `<exe>.previous` on failure) and restarts in place (exec, same arguments).
+//! `<exe>.previous` on failure) and restarts in place (exec, same arguments). On Windows the
+//! artifact is a zip holding `fondationd.exe` and `fondationd-launcher.exe`, installed together.
 //!
 //! When the daemon runs inside the macOS app bundle (`Contents/Helpers/fondationd`), the app
 //! updates itself and this helper with Sparkle: self-update is disabled here ("app").
@@ -258,7 +259,7 @@ async fn run_update(target_version: String) -> Result<(), String> {
     verify_artifact(&bytes, &manifest.version, artifact, key)?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let version = manifest.version.clone();
-    fondation_update::install_with_rollback(&exe, &bytes, &|p| {
+    fondation_update::install_release(&exe, &bytes, &|p| {
         fondation_update::version_health_check(p, &version)
     })?;
     // REL2: `fondationd update --rollback` restores the database copy of this schema.
@@ -270,15 +271,18 @@ async fn run_update(target_version: String) -> Result<(), String> {
     set_stage("resuming", &target_version);
     tracing::info!(target_version = %target_version, "self_update_installed");
     tokio::time::sleep(Duration::from_millis(600)).await;
-    // The new binary passed its health check (`install_with_rollback`). Restart through the clean
-    // shutdown: running turns drain or are kept for resume, providers stop, then `fondationd`
-    // re-executes the new binary in place.
-    if cfg!(unix) {
-        crate::host_app::restart_cleanly_in_place();
-        Ok(())
-    } else {
-        Err("Restart after update is only supported on Unix.".into())
-    }
+    // The new binary passed its health check (`install_release`).
+    restart_on_new_binary();
+    Ok(())
+}
+
+/// Restarts through the clean shutdown once the new binary is installed: running turns drain or
+/// are kept for resume, providers stop, then `fondationd` re-executes the new binary in place.
+/// Windows: under its launcher the daemon exits with `EXIT_RESTART_REQUESTED` and the launcher
+/// starts the new `fondationd.exe` at once; unsupervised it starts the new binary in a new
+/// process. A new launcher takes over at the next logon.
+fn restart_on_new_binary() {
+    crate::host_app::restart_cleanly_in_place();
 }
 
 async fn run_provider_update(
@@ -869,6 +873,16 @@ mod tests {
                 0o755
             );
         }
+    }
+
+    /// Windows: a self-update restarts the daemon (no more "only supported on Unix"): the clean
+    /// shutdown is asked as a restart, which `fondationd up` turns into `EXIT_RESTART_REQUESTED`
+    /// under its launcher (`fondationd` `after_stop` tests).
+    #[cfg(windows)]
+    #[test]
+    fn self_update_restart_is_a_restart_windows() {
+        restart_on_new_binary();
+        assert!(crate::host_app::reexec_requested());
     }
 
     #[test]

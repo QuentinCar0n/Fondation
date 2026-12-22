@@ -8,6 +8,12 @@ in the `VERSION` file; `scripts/release/bump-version.sh` propagates it to Cargo 
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Dock and app icon badge counts only what is left to read.** A request you already answered,
+  and the notices of an archived or deleted chat or of a closed pull request, no longer stay in
+  the count.
+
 ## [0.2.0] - 2026-12-21
 
 First public release.

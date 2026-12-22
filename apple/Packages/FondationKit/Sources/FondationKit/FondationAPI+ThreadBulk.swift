@@ -160,6 +160,8 @@ extension FondationStoreViewModel {
     func noteArchiveEvent(_ type: String, _ ev: [String: Any]) async {
         let id = (ev["id"] as? String) ?? (ev["thread_id"] as? String)
         guard let id else { return }
+        // A deleted thread cannot be opened to read its notices: they leave the badge with it.
+        if type == "thread_deleted" { NoticeCenter.shared.markThreadReadLocally(id) }
         let archived = type == "thread_upserted" && ev["archived_at_ms"] is NSNumber
         let was = archivedThreadIds.contains(id)
         guard archived != was else { return }

@@ -209,6 +209,16 @@ public struct NoticePullRequestWatcher: Equatable, Sendable {
 
     public init() {}
 
+    /// Unread pull request notices whose pull request is not in the open list.
+    static func unlisted(_ records: [NoticeRecord], open: [NoticePullRequestState]) -> [(key: String, projectId: String, number: UInt64)] {
+        let listed = Set(open.map { NoticeKeys.pullRequest($0.repository, $0.number) })
+        return records.compactMap { r in
+            guard r.category == .pullRequest, !r.read, !listed.contains(r.key), let project = r.projectId,
+                  let number = r.key.split(separator: "#").last.flatMap({ UInt64($0) }) else { return nil }
+            return (r.key, project, number)
+        }
+    }
+
     public mutating func update(_ prs: [NoticePullRequestState]) -> [NoticeDraft] {
         defer { primed = true }
         var out: [NoticeDraft] = []

@@ -156,7 +156,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         if watcher.kinds != before { UserDefaults.standard.set(watcher.kinds, forKey: Self.lastKey) }
         let nc = NoticeCenter.shared
         for key in change.resolved { nc.resolve(key: key) }
-        nc.reconcileAttention(threads.map(NoticeThreadState.init))
+        nc.reconcile(threads.map(NoticeThreadState.init), archived: store.archivedThreadIds)
         // The thread on screen is read: clear its notices here and on the other devices.
         if UIApplication.shared.applicationState == .active, let open = store.selectedThreadId {
             nc.markThreadReadLocally(open)
@@ -189,8 +189,14 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         lastPRCheck = Date()
         guard store.isConnected,
               let (list, _) = try? await store.fetchMobilePullRequestsCached(state: "open", limit: 30, fresh: false) else { return }
-        for d in prWatcher.update(list.items.map { NoticePullRequestState($0, viewer: list.viewer) }) {
-            NoticeCenter.shared.submit(d)
+        let states = list.items.map { NoticePullRequestState($0, viewer: list.viewer) }
+        for d in prWatcher.update(states) { NoticeCenter.shared.submit(d) }
+        // The notices of a closed pull request leave the badge. Apart from this pass: it asks the
+        // daemon about each one, and the next check of the threads must not wait for that.
+        Task { [weak store] in
+            await NoticeCenter.shared.clearClosedPullRequests(open: states) { project, number in
+                try? await store?.fetchMobilePullRequestDetail(projectId: project, number: number).state
+            }
         }
     }
 

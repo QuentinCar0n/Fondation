@@ -372,7 +372,12 @@ public struct NoticeEngine: Equatable, Sendable {
 
     public init(policy: NoticePolicy = NoticePolicy(), history: [NoticeRecord] = [], dismissals: [NoticeDismissal] = []) {
         self.policy = policy
-        self.history = history
+        // Histories saved before `resolve` marked its notice read: same rule, once.
+        self.history = history.map { r in
+            var r = r
+            if r.resolved { r.read = true }
+            return r
+        }
         self.banners = []
         self.dismissals = dismissals
         self.systemLog = []
@@ -542,12 +547,14 @@ public struct NoticeEngine: Equatable, Sendable {
     /// Next banner expiry, to schedule the next `expire`.
     public var nextExpiry: Date? { banners.compactMap(\.expiresAt).min() }
 
-    /// The condition behind the notice cleared. Returns true when something changed.
+    /// The condition behind the notice cleared: it is read too, there is nothing left to look at
+    /// (the badge counted every answered request for good). Returns true when something changed.
     @discardableResult
     public mutating func resolve(key: String) -> Bool {
         var changed = false
         if let i = history.firstIndex(where: { $0.key == key }), !history[i].resolved {
             history[i].resolved = true
+            history[i].read = true
             changed = true
         }
         let before = banners.count

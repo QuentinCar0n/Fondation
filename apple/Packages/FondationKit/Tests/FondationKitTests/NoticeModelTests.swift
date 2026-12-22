@@ -385,6 +385,97 @@ struct NoticeCenterTests {
         #expect(again.history.map(\.key) == ["finished:t1"])
     }
 
+    /// The Dock badge counted every request answered elsewhere, for good: "answered" left them unread.
+    @Test func anAnsweredRequestLeavesTheBadge() {
+        let (c, r, d) = makeCenter()
+        defer { d.removePersistentDomain(forName: Self.suite) }
+        c.submit(NoticeDraft(key: "attention:t1", category: .question, title: "T", threadId: "t1"))
+        #expect(r.badge == 1)
+        c.resolve(key: "attention:t1")
+        #expect(r.badge == 0)
+        #expect(c.history.first?.read == true)
+        // The same thread asks again: it counts again.
+        c.submit(NoticeDraft(key: "attention:t1", occurrence: "2", category: .question, title: "T", threadId: "t1"))
+        #expect(r.badge == 1)
+    }
+
+    @Test func requestsAnsweredBeforeThisVersionLoadAsRead() throws {
+        let (_, _, d) = makeCenter()
+        defer { d.removePersistentDomain(forName: Self.suite) }
+        let at = Date(timeIntervalSince1970: 1_000_000)
+        let saved = [
+            NoticeRecord(key: "attention:t1", occurrence: nil, category: .approval, priority: .high, title: "T", body: "",
+                         threadId: "t1", projectId: nil, firstAt: at, lastAt: at, resolved: true),
+            NoticeRecord(key: "attention:t2", occurrence: nil, category: .approval, priority: .high, title: "T", body: "",
+                         threadId: "t2", projectId: nil, firstAt: at, lastAt: at),
+        ]
+        d.set(try JSONEncoder().encode(saved), forKey: "n.history")
+        #expect(NoticeCenter(defaults: d, storageKey: "n").unreadCount == 1)
+    }
+
+    /// An archived chat has no row to open: its "Turn finished" stayed on the badge for good.
+    @Test func archivedThreadsLeaveTheBadge() {
+        let (c, r, d) = makeCenter()
+        defer { d.removePersistentDomain(forName: Self.suite) }
+        for t in ["t1", "t2", "t3"] {
+            c.submit(NoticeDraft(key: "finished:\(t)", category: .turnFinished, title: t, threadId: t))
+        }
+        // t3 is archived in a list read before it came back: it is live, so its notice stays.
+        c.reconcile([NoticeThreadState(id: "t2", title: "b", kind: "idle"), NoticeThreadState(id: "t3", title: "c", kind: "idle")],
+                    archived: ["t1", "t3"])
+        #expect(c.history.filter { !$0.read }.map(\.key) == ["finished:t3", "finished:t2"])
+        #expect(r.badge == 2)
+        #expect(r.withdrawn == ["finished:t1"])
+    }
+
+    /// A list that lacks a thread proves nothing (another computer, a list cut short): it stays.
+    @Test func aThreadMissingFromTheListKeepsItsNotice() {
+        let (c, r, d) = makeCenter()
+        defer { d.removePersistentDomain(forName: Self.suite) }
+        c.submit(NoticeDraft(key: "finished:t1", category: .turnFinished, title: "T", threadId: "t1"))
+        c.reconcile([], archived: [])
+        #expect(r.badge == 1)
+    }
+
+    /// "Checks passed" on a merged pull request counted until it was opened.
+    @Test func closedPullRequestsLeaveTheBadge() async {
+        let (c, r, d) = makeCenter()
+        defer { d.removePersistentDomain(forName: Self.suite) }
+        for n in 1...6 {
+            c.submit(NoticeDraft(key: NoticeKeys.pullRequest("o/r", UInt64(n)), category: .pullRequest, title: "#\(n)", projectId: "p"))
+        }
+        c.submit(NoticeDraft(key: NoticeKeys.pullRequest("o/r", 7), category: .pullRequest, title: "#7"))
+        c.submit(NoticeDraft(key: "finished:t1", category: .turnFinished, title: "T", threadId: "t1", projectId: "p"))
+        c.setRead(NoticeKeys.pullRequest("o/r", 6), true)
+        #expect(r.badge == 7)
+        let open = [NoticePullRequestState(repository: "o/r", number: 1, title: "", state: "open", checksState: nil,
+                                           reviewDecision: nil, mine: true, reviewRequested: false)]
+        var asked: [UInt64] = []
+        await c.clearClosedPullRequests(open: open) { project, number in
+            #expect(project == "p")
+            asked.append(number)
+            // 4 is open but past the end of the list; 5 could not be read.
+            return [2: "MERGED", 3: "closed", 4: "OPEN"][number]
+        }
+        // Listed (1), read (6) and without a project (7): nothing to ask.
+        #expect(asked.sorted() == [2, 3, 4, 5])
+        #expect(Set(c.history.filter { !$0.read }.map(\.key)) == ["pr:o/r#1", "pr:o/r#4", "pr:o/r#5", "pr:o/r#7", "finished:t1"])
+        #expect(r.badge == 5)
+        #expect(Set(r.withdrawn) == ["pr:o/r#6", "pr:o/r#2", "pr:o/r#3"])
+    }
+
+    @Test func aDeletedThreadLeavesTheBadge() async {
+        let c = NoticeCenter.shared
+        let id = "thr_deleted_\(UUID().uuidString)"
+        let key = NoticeKeys.finished(id)
+        defer { c.remove(key) }
+        let store = FondationStoreViewModel(baseURL: URL(string: "http://127.0.0.1:7483")!)
+        c.submit(NoticeDraft(key: key, category: .turnFinished, title: "T", threadId: id), banner: false)
+        #expect(c.history.first { $0.key == key }?.read == false)
+        await store.noteArchiveEvent("thread_deleted", ["type": "thread_deleted", "thread_id": id])
+        #expect(c.history.first { $0.key == key }?.read == true)
+    }
+
     @Test func remoteReadWithdraws() {
         let (c, r, d) = makeCenter()
         defer { d.removePersistentDomain(forName: Self.suite) }

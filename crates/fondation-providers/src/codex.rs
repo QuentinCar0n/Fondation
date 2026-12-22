@@ -400,7 +400,7 @@ impl ProviderAdapter for CodexAppServerAdapter {
             .codex_home
             .clone()
             .or_else(|| std::env::var_os("CODEX_HOME").map(PathBuf::from))
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".codex")))?;
+            .or_else(|| fondation_platform::paths::home_dir().map(|h| h.join(".codex")))?;
         codex_chatgpt_sharing(&std::fs::read_to_string(home.join("auth.json")).ok()?)
     }
     fn running_pid(&self, thread_id: &str) -> Option<u32> {

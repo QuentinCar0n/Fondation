@@ -38,8 +38,8 @@ fn state() -> &'static RwLock<State> {
     static S: OnceLock<RwLock<State>> = OnceLock::new();
     S.get_or_init(|| {
         let mut best = serde_json::from_str::<Value>(BUNDLED).expect("bundled model manifest");
-        if let Some(home) = std::env::var_os("HOME") {
-            let legacy = PathBuf::from(home).join(LEGACY_MANIFEST_COPY);
+        if let Some(home) = fondation_platform::paths::home_dir() {
+            let legacy = home.join(LEGACY_MANIFEST_COPY);
             if let Some(m) = read_manifest_file(&legacy)
                 && updated_at(&m) > updated_at(&best)
             {

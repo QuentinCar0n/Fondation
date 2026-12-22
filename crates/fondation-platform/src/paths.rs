@@ -55,6 +55,23 @@ pub fn home_dir_or(unix_fallback: &str) -> PathBuf {
     }
 }
 
+/// The user's home folder for `~`, or `None`. Unix: `HOME` as set, exactly as the callers
+/// always read it. Windows: `HOME` when not empty, else `%USERPROFILE%`: the daemon sets
+/// `HOME` at start, but a process started outside it and outside Git Bash has none.
+pub fn home_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
+        var("HOME")
+            .or_else(|| var("USERPROFILE"))
+            .map(PathBuf::from)
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("HOME").map(PathBuf::from)
+    }
+}
+
 /// What follows the home prefix of a typed path: `~/` everywhere, also `~\` on Windows.
 /// `None` when `raw` does not start with one (a bare `~` included).
 pub fn strip_home_prefix(raw: &str) -> Option<&str> {

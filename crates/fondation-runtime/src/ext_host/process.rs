@@ -105,12 +105,27 @@ fn resolve_command(dir: &Path, command: &str) -> Option<PathBuf> {
         candidates.push(up.join("target/release").join(command));
     }
     if let Some(path) = std::env::var_os("PATH") {
-        candidates.extend(std::env::split_paths(&path).map(|p| p.join(command)));
+        candidates.extend(path_dirs(&path).into_iter().map(|p| p.join(command)));
     }
     // Windows: `fondation-ext-echo` is built as `fondation-ext-echo.exe`.
     #[cfg(windows)]
     let candidates = with_exe(candidates, command);
     candidates.into_iter().find(|p| p.is_file())
+}
+
+/// The folders of a `PATH` value. Windows keeps only absolute ones: an empty or relative entry
+/// (`;;`, `.`) would search the current folder.
+fn path_dirs(path: &std::ffi::OsStr) -> Vec<PathBuf> {
+    std::env::split_paths(path)
+        .filter(|p| !cfg!(windows) || p.is_absolute())
+        .collect()
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn relative_path_entries_are_not_searched_windows() {
+    let dirs = path_dirs(std::ffi::OsStr::new(r"C:\a;;.;tools;C:\b"));
+    assert_eq!(dirs, [PathBuf::from(r"C:\a"), PathBuf::from(r"C:\b")]);
 }
 
 /// Each candidate as `<candidate>.exe` first, then as written, when `command` has no extension.

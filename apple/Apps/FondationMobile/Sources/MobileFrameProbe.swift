@@ -64,7 +64,44 @@ final class MobileFrameProbe: NSObject {
         sv.contentOffset.y = max(-sv.adjustedContentInset.top, y)
     }
 
+    // Navigation loop (-FONDATION_NAV_LOOP, MobileNavLoop): frames grouped by the transition that runs.
+    private var segment: String?
+    private var segments: [String: [Double]] = [:]
+    private var segmentHitchMs: [String: Double] = [:]
+    private var segmentRuns: [String: Int] = [:]
+    private var loopMode = false
+
+    /// Starts the probe for the navigation loop: no timer, `finishLoop()` writes the report.
+    func startLoop() {
+        #if DEBUG
+        guard link == nil else { return }
+        loopMode = true
+        let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        l.add(to: .main, forMode: .common)
+        link = l
+        started = CACurrentMediaTime()
+        #endif
+    }
+
+    /// The transition now running (nil between two): its frames count for it alone.
+    func mark(_ label: String?) {
+        segment = label
+        if let label { segmentRuns[label, default: 0] += 1 }
+    }
+
+    func finishLoop() { if loopMode { finish() } }
+
     @objc private func tick(_ l: CADisplayLink) {
+        if loopMode {
+            if last > 0, let seg = segment {
+                let dt = (l.timestamp - last) * 1000
+                segments[seg, default: []].append(dt)
+                let budget = max((l.targetTimestamp - l.timestamp) * 1000, 1000.0 / 120.0)
+                if dt > budget * 1.5 { segmentHitchMs[seg, default: 0] += dt - budget }
+            }
+            last = l.timestamp
+            return
+        }
         driveAutoScroll(l.timestamp, skip: UserDefaults.standard.object(forKey: "FONDATION_FRAME_PROBE_SKIP") as? Double ?? 7)
         // Les premières secondes (lancement, chargement du thread) sont exclues : seule la phase de défilement compte.
         let skip = UserDefaults.standard.object(forKey: "FONDATION_FRAME_PROBE_SKIP") as? Double ?? 7
@@ -80,6 +117,7 @@ final class MobileFrameProbe: NSObject {
 
     private func finish() {
         link?.invalidate(); link = nil
+        if loopMode { writeLoopReport(); return }
         let skip = UserDefaults.standard.object(forKey: "FONDATION_FRAME_PROBE_SKIP") as? Double ?? 7
         let total = CACurrentMediaTime() - started - skip
         let sorted = durations.sorted()
@@ -93,6 +131,34 @@ final class MobileFrameProbe: NSObject {
         ]
         if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
            let data = try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]) {
+            try? data.write(to: dir.appendingPathComponent("frame-probe.json"))
+        }
+    }
+
+    /// Documents/frame-probe.json for the navigation loop: one entry per transition, all its runs together.
+    /// A hitch is a frame longer than 1.5 times the display's frame budget (8.3 ms at 120 Hz).
+    private func writeLoopReport() {
+        var transitions: [String: Any] = [:]
+        for (label, d) in segments {
+            let sorted = d.sorted()
+            let seconds = d.reduce(0, +) / 1000
+            let budget = 1000.0 / Double(max(UIScreen.main.maximumFramesPerSecond, 1))
+            transitions[label] = [
+                "runs": segmentRuns[label] ?? 0, "frames": d.count,
+                "hitches": d.filter { $0 > budget * 1.5 }.count,
+                "hitch_ms": segmentHitchMs[label] ?? 0,
+                "hitch_ms_per_s": (segmentHitchMs[label] ?? 0) / max(seconds, 0.001),
+                "p95_frame_ms": sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))],
+                "max_frame_ms": sorted.last ?? 0,
+            ] as [String: Any]
+        }
+        let report: [String: Any] = [
+            "mode": "nav_loop", "seconds": CACurrentMediaTime() - started,
+            "max_fps": UIScreen.main.maximumFramesPerSecond, "transitions": transitions,
+            "composer_zooms": MobileComposerZoom.alignments, // 0: UIKit never used the composer zoom
+        ]
+        if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+           let data = try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys, .prettyPrinted]) {
             try? data.write(to: dir.appendingPathComponent("frame-probe.json"))
         }
     }

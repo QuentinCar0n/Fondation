@@ -29,6 +29,10 @@ struct MobileNativeRoot: View {
     @State private var homeGeneration = 0
     /// A chat opened from the home: the home owes a fresh draft (issue #13).
     @State private var homeOwesDraft = false
+    /// A chat covers the home, or still closes over it. The home takes the store back only once the
+    /// close has settled: taken at the tap on Back, the chat went blank while it was closing.
+    @State private var homeHeld = false
+    @State private var homeHeldRun = 0
     @State private var focusHomeComposer = false
     /// The pencil of the full list: the home composer takes the keyboard once the slide back has
     /// settled, never during it (the keyboard would hide the tab bar sliding out with the list).
@@ -45,29 +49,7 @@ struct MobileNativeRoot: View {
 
     var body: some View {
         tabs
-        .onChange(of: path) { old, new in
-            if !new.isEmpty { focusHomeComposer = false; focusHomeAfterSlide = false }
-            // The home composer's keyboard never follows to the full list or a chat, and a chat's
-            // keyboard never comes back to the home (issue #24). The pencil asks for the home
-            // composer on purpose: MobileComposerArrival gives it the keyboard once the pop ends.
-            if !focusHomeComposer { MobileKeyboard.dismiss() }
-            // Back on the root new chat screen from a chat: a fresh draft (last project). On iPhone, back
-            // from the full list or a page keeps what was typed. The draft is rebuilt while the chat
-            // covers the home, once the push has settled, never during the pop: a new home identity
-            // mid-pop came up with a transparent header for seconds (issue #13). A covered home leaves
-            // the store alone (MobileShellView.covered), so the open chat keeps its thread and page.
-            if homeCovered(new), !homeCovered(old) {
-                homeOwesDraft = true
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(600))
-                    if homeOwesDraft, homeCovered(path) { homeOwesDraft = false; homeGeneration += 1 }
-                }
-            }
-            guard new.isEmpty, homeCovered(old) else { return }
-            if !focusHomeComposer { homeProjectId = MobileLaunchRoute.homeProjectId }
-            // Back within 600 ms: the draft was not rebuilt yet, it is now (as before #13).
-            if homeOwesDraft { homeOwesDraft = false; if !focusHomeComposer { homeGeneration += 1 } }
-        }
+        .onChange(of: path) { old, new in pathChanged(from: old, to: new) }
         .onChange(of: tab) { _, new in if new != .chats { focusHomeComposer = false } }
         .tint(MStyle.primary)
         .mobileActionFailures(store)
@@ -90,6 +72,7 @@ struct MobileNativeRoot: View {
             applyDebugEnvironment()
             MobileFrameProbe.shared.startIfRequested()
         }
+        .modifier(MobileDebugMotionHooks(navLoop: navLoopHook))
         .task { // [ios-misc] Welcome on first launch
             // Not paired and not signed in: the onboarding shows at once, never a landing that only
             // says the Mac is offline. A paired Mac that is offline keeps the landing and its status chip.
@@ -121,6 +104,68 @@ struct MobileNativeRoot: View {
             if (n.object as? String) == "usage" { tab = .usage } // [ios-parity2] widget Usage
             // Dictation Live Activity on a new-chat draft (#19): back to the Chats root, which holds that draft.
             if (n.object as? String) == "dictationDraft" { tab = .chats; path = [] }
+        }
+    }
+
+    /// Debug: the self-driven navigation loop (-FONDATION_NAV_LOOP); nil in Release.
+    private var navLoopHook: (() async -> Void)? {
+        #if DEBUG
+        return { await runNavLoop() }
+        #else
+        return nil
+        #endif
+    }
+
+    /// The Chats path changed: keyboard, focus and the home's fresh draft.
+    private func pathChanged(from old: [MobileRoute], to new: [MobileRoute]) {
+        if !new.isEmpty { focusHomeComposer = false; focusHomeAfterSlide = false }
+        // The home composer's keyboard never follows to the full list or a chat, and a chat's
+        // keyboard never comes back to the home (issue #24). The pencil asks for the home
+        // composer on purpose: MobileComposerArrival gives it the keyboard once the pop ends.
+        if !focusHomeComposer { MobileKeyboard.dismiss() }
+        // Back on the root new chat screen from a chat: a fresh draft (last project). On iPhone, back
+        // from the full list or a page keeps what was typed. The draft is rebuilt while the chat
+        // covers the home, once the push has settled, never during the pop: a new home identity
+        // mid-pop came up with a transparent header for seconds (issue #13). A covered home leaves
+        // the store alone (MobileShellView.covered), so the open chat keeps its thread and page.
+        // The home is the composer zoom's source (MobileComposerZoom): it is rebuilt only while no
+        // transition shows it, never under a running push or pop (button or swipe).
+        if homeCovered(new) {
+            homeHeld = true
+            homeHeldRun += 1
+        } else if homeCovered(old) {
+            homeHeldRun += 1
+            let run = homeHeldRun
+            Task { @MainActor in
+                await MobileComposerZoom.waitForTransitions()
+                if run == homeHeldRun { homeHeld = false }
+            }
+        }
+        if homeCovered(new), !homeCovered(old) {
+            homeOwesDraft = true
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(600))
+                while homeOwesDraft, homeCovered(path) {
+                    // A chat opened from the full list: the home is beside it, still in the window, and
+                    // no zoom uses it, so there is nothing to wait for.
+                    if path.first == .chatsList || MobileComposerZoom.homeOffscreen {
+                        homeOwesDraft = false
+                        homeProjectId = MobileLaunchRoute.homeProjectId // the last project, as on Back
+                        homeGeneration += 1
+                        break
+                    }
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+            }
+        }
+        guard new.isEmpty, homeCovered(old) else { return }
+        // Back before the draft was rebuilt: it is, once the pop has settled.
+        guard homeOwesDraft else { return }
+        Task { @MainActor in
+            await MobileComposerZoom.waitForTransitions()
+            guard homeOwesDraft, path.isEmpty else { return }
+            homeOwesDraft = false
+            if !focusHomeComposer { homeProjectId = MobileLaunchRoute.homeProjectId; homeGeneration += 1 }
         }
     }
 
@@ -251,7 +296,7 @@ struct MobileNativeRoot: View {
                                  onListClosed: { if focusHomeAfterSlide { focusHomeAfterSlide = false; focusHomeComposer = true } }) { stack in
                     NavigationStack(path: stack) {
                         chatsRoot
-                            .navigationDestination(for: MobileRoute.self) { route in destination(route) }
+                            .navigationDestination(for: MobileRoute.self) { route in destination(route, inHome: true) }
                     }
                 } list: { stack in
                     // iPhone: the full list slides in from the left over the new chat (MobileChatsPager);
@@ -298,14 +343,15 @@ struct MobileNativeRoot: View {
                                 }
                         } else if MobileScreensIPad.split(sizeClass) {
                             // iPad : même accueil que l'iPhone dans le détail, la barre latérale garde la liste.
-                            MobileHomeScreen(store: store, voice: voice, projectId: homeProjectId, covered: homeCovered(path))
+                            MobileHomeScreen(store: store, voice: voice, projectId: homeProjectId, covered: homeCovered(path) || homeHeld)
                                 .id(homeGeneration)
                         } else {
                             // iPhone: the new chat is the root of the Chats tab (Perplexity style), without the tab bar.
                             MobileHomeScreen(store: store, voice: voice, projectId: homeProjectId,
                                              onOpenList: { tab = .chats; path = [.chatsList] },
                                              onOpenThread: { tab = .chats; path = [.thread($0)] },
-                                             focusComposer: $focusHomeComposer, covered: homeCovered(path))
+                                             focusComposer: $focusHomeComposer, covered: homeCovered(path) || homeHeld,
+                                             chatOnTop: path.first.map { if case .thread = $0 { true } else { false } } ?? false)
                                 .id(homeGeneration)
                         }
                         }
@@ -317,8 +363,9 @@ struct MobileNativeRoot: View {
                               onClose: { path = []; focusHomeAfterSlide = true }, onSettings: showSettings)
     }
 
-    /// A screen pushed in the Chats stacks.
-    @ViewBuilder private func destination(_ route: MobileRoute) -> some View {
+    /// A screen pushed in the Chats stacks. `inHome`: the new chat's own stack (iPhone), where a chat
+    /// opens on the home composer (MobileComposerZoom).
+    @ViewBuilder private func destination(_ route: MobileRoute, inHome: Bool = false) -> some View {
                             Group { // [ios-screens] iPad : bouton de la barre latérale dans l'en-tête (MobileScreensSidebarToggleItem)
                             switch route {
                             case .thread(let id):
@@ -352,8 +399,17 @@ struct MobileNativeRoot: View {
                             }
                             .modifier(MobileScreensSidebarToggleItem())
                             // [motion] Standard push for a route the app opened by itself (MobileLaunchRoute.zoomID).
-                            .mobileZoomDestination(MobileLaunchRoute.zoomID(for: route))
+                            // A chat opened from the home grows out of the home composer instead.
+                            .mobileRouteZoom(MobileLaunchRoute.zoomID(for: route), onComposer: composerZoom(route, inHome: inHome))
                             }
+
+    /// iPhone: the first chat over the home (a recent row, the first message sent from the home composer,
+    /// a link) opens on the home composer. Not for a route the app restored at launch, before the home was
+    /// ever drawn. Reduce Motion gives the standard push (MobileComposerZoomHost).
+    private func composerZoom(_ route: MobileRoute, inHome: Bool) -> Bool {
+        guard inHome, phone, case .thread = route, path.first == route else { return false }
+        return MobileLaunchRoute.zoomID(for: route) != nil
+    }
 
     /// The tab bar hides on screens pushed in Chats (thread, Choose project, draft) and on any pushed page.
     private var dockVisible: Bool {
@@ -414,8 +470,7 @@ struct MobileNativeRoot: View {
         // Premier message envoyé depuis l'accueil : le fil s'ouvre par-dessus (l'accueil reste dessous).
         if instant, path.isEmpty {
             guard tab == .chats else { return }
-            MobileLaunchRoute.markOpenedWithoutSource(.thread(id)) // no row was tapped: standard push
-            path = [.thread(id)]
+            path = [.thread(id)] // grows out of the home composer that sent it (MobileComposerZoom)
             return
         }
         if instant {
@@ -469,6 +524,56 @@ struct MobileNativeRoot: View {
         }
     }
 }
+
+#if DEBUG
+extension MobileNativeRoot {
+    /// Debug only, never in Release. `-FONDATION_NAV_LOOP <rounds>` (iPhone, Chats root, two recent chats
+    /// or more): the app walks its own transitions while MobileFrameProbe counts frames, with no UI test
+    /// driver on the main thread. Each round: home > chat (the first recent chat, composer zoom), chat >
+    /// home, home > list, list > chat (the second recent chat), chat > chat (the first one over it),
+    /// chat > list, list > home, then the PR / Issues, Usage and Chats tabs. Each transition gets 1.1 s,
+    /// then 0.5 s of rest that counts for none. Documents/frame-probe.json holds the frames, hitches
+    /// and longest frame of each transition, all rounds together.
+    /// Run: `-FONDATION_OPEN_ON_LAUNCH new-chat -FONDATION_NAV_LOOP 5`.
+    func runNavLoop() async {
+        let rounds = UserDefaults.standard.integer(forKey: "FONDATION_NAV_LOOP")
+        guard rounds > 0, phone else { return }
+        var recents: [ThreadSummary] = []
+        for _ in 0..<120 {
+            recents = MobileHomeRecents.recent(store, limit: 2)
+            if recents.count >= 2 { break }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        guard recents.count >= 2 else { return }
+        let a = recents[0].id, b = recents[1].id
+        tab = .chats
+        path = []
+        try? await Task.sleep(for: .seconds(2))
+        let probe = MobileFrameProbe.shared
+        probe.startLoop()
+        func step(_ label: String, _ change: () -> Void) async {
+            probe.mark(label)
+            change()
+            try? await Task.sleep(for: .milliseconds(1100))
+            probe.mark(nil)
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        for _ in 0..<rounds {
+            await step("home>chat") { path = [.thread(a)] }
+            await step("chat>home") { path = [] }
+            await step("home>list") { path = [.chatsList] }
+            await step("list>chat") { path = [.chatsList, .thread(b)] }
+            await step("chat>chat") { path = [.chatsList, .thread(b), .thread(a)] }
+            await step("chat>list") { path = [.chatsList] }
+            await step("list>home") { path = [] }
+            await step("tab>prs") { tab = .pullRequests }
+            await step("tab>usage") { tab = .usage }
+            await step("tab>chats") { tab = .chats }
+        }
+        probe.finishLoop()
+    }
+}
+#endif
 
 extension MobileRoute {
     /// A route that starts or shows a chat: back from it, the root new chat screen starts fresh.

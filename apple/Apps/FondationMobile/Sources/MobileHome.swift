@@ -63,6 +63,8 @@ struct MobileHomeScreen: View {
     var focusComposer: Binding<Bool> = .constant(false)
     /// A chat covers the home (MobileShellView.covered).
     var covered = false
+    /// A chat is open or opens over the landing: the wordmark leaves the bar to the chat's title.
+    var chatOnTop = false
 
     var body: some View {
         MobileShellView(store: store, voice: voice, embeddedProjectId: projectId, embedded: true, homeDraft: true, covered: covered,
@@ -71,7 +73,7 @@ struct MobileHomeScreen: View {
             .mobileConnectionStatus(store) // the connection chip under the header (MobileConnectionStatus.swift)
             .toolbar {
                 if let onOpenList {
-                    MobileLandingToolbar(onOpenList: onOpenList)
+                    MobileLandingToolbar(onOpenList: onOpenList, hidden: chatOnTop)
                 } else if showsAccount {
                     ToolbarItem(placement: .topBarTrailing) {
                         MobileSettingsAvatarButton()

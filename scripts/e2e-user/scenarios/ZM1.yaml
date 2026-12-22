@@ -1,0 +1,130 @@
+id: ZM1
+title: iPhone zoom from the home composer (open a recent chat, send a first message, Back by tap and by swipe), recorded for frame strips
+persona: P1
+lane: [nightly]
+devices: [ios]
+# Fluidity pass 2026-12-21. A chat opened from the home grows out of the home composer, and Back
+# (button or edge swipe) shrinks it into the composer again: the composer stays one object on the
+# bottom edge. The run video (video/ios-run.mp4) is the evidence, cut into frame strips; the steps
+# only check where each transition ends. Covers a long chat (41 turns), a chat with a pending
+# question, a first message sent with the keyboard up, and the hard cases: a second tap during the
+# zoom, Back during the zoom, Back at once after sending, quick rotation between two chats, and
+# Reduce Motion (plain fade).
+simulators: [iPhone]
+steps:
+  - simulator: { appearance: "light" }
+  - simulator: { content_size: "large" }
+  # A long chat and a chat with a pending question, the two most recent rows of the home.
+  - daemon: { create_thread: { title: "ZM1 long chat" } }
+  - daemon: { send: "/echo turn 1" }
+  - daemon: { settle: true }
+  - daemon: { seed_turns: 40 }
+  - daemon: { create_thread: { title: "ZM1 question" }, as: ask }
+  - daemon: { send: "/question which file?", thread: "${ask}" }
+  - sleep: 1500
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
+  - ios: { visible: "fd.home.recent.${thread}", timeout_ms: 10000 }
+  - sleep: 1500
+  - ios: { screenshot: "ZM1-home" }
+  # Long chat: open by tap, Back by tap.
+  - ios: { tap: "fd.home.recent.${thread}" }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - sleep: 1200
+  - ios: { screenshot: "ZM1-long-chat" }
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1200
+  # Long chat: open by tap, Back by an edge swipe.
+  - ios: { tap: "fd.home.recent.${thread}" }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - sleep: 1200
+  - ios: { swipe: "edge-right" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1200
+  # Chat with a pending question: open by tap, Back by tap, then again with a swipe.
+  - ios: { tap: "fd.home.recent.${ask}" }
+  - ios: { visible: "fd.question.card", timeout_ms: 10000 }
+  - sleep: 1200
+  - ios: { screenshot: "ZM1-question-chat" }
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1200
+  - ios: { tap: "fd.home.recent.${ask}" }
+  - ios: { visible: "fd.question.card", timeout_ms: 10000 }
+  - sleep: 1200
+  - ios: { swipe: "edge-right" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1200
+  # First message from the home, keyboard up: the chat grows out of the composer.
+  - ios: { type: "fd.composer.field", text: "/echo ZM1 first ${uid}" }
+  - sleep: 600
+  - ios: { screenshot: "ZM1-home-keyboard" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - ios: { visible: "ZM1 first ${uid}", timeout_ms: 15000 }
+  - sleep: 1200
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1500
+  - ios: { screenshot: "ZM1-home-after-send" }
+  # The long chat back on top of the recent rows (the two chats just sent pushed it down).
+  - daemon: { send: "/echo bump" }
+  - daemon: { settle: true }
+  - sleep: 1500
+  # Hard cases. Sending then Back at once.
+  - ios: { type: "fd.composer.field", text: "/echo ZM1 quick ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { tap: "#BackButton", timeout_ms: 8000 }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1500
+  # A second tap on the row while the zoom runs: one chat, no double push.
+  - ios: { tap: "fd.home.recent.${thread}" }
+  - ios: { tap: "fd.home.recent.${thread}", optional: true, timeout_ms: 300 }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - ios: { gone: "fd.thread.view", timeout_ms: 5000 }
+  - sleep: 1200
+  # Back during the zoom, then quick rotation between the two chats.
+  - ios: { tap: "fd.home.recent.${thread}" }
+  - ios: { tap: "#BackButton", timeout_ms: 5000 }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - ios: { tap: "fd.home.recent.${ask}" }
+  - ios: { tap: "#BackButton", timeout_ms: 5000 }
+  - ios: { tap: "fd.home.recent.${thread}", timeout_ms: 5000 }
+  - ios: { tap: "#BackButton", timeout_ms: 5000 }
+  - ios: { tap: "fd.home.recent.${ask}", timeout_ms: 5000 }
+  # Not the question card: on a loaded Mac the replay agent's question has closed by itself (5 min).
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1500
+  - ios: { screenshot: "ZM1-home-after-rotation" }
+  # Dark, then Reduce Motion: a plain fade, no zoom.
+  - simulator: { appearance: "dark" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.home.recent.${thread}", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { tap: "fd.home.recent.${thread}" }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - sleep: 1200
+  - ios: { swipe: "edge-right" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1200
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-FONDATION_REDUCE_MOTION", "1", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.home.recent.${thread}", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { tap: "fd.home.recent.${thread}" }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - sleep: 1200
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1200
+  # Fluidity probe: the app walks home, chat, home, list, chat, chat, list, home and the tabs by
+  # itself, 3 rounds, and writes Documents/frame-probe.json (hitches per transition).
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-FONDATION_NAV_LOOP", "3", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
+  - sleep: 60000
+teardown:
+  - simulator: { appearance: "light" }

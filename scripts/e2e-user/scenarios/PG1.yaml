@@ -11,6 +11,10 @@ simulators: [iPhone]
 steps:
   - simulator: { appearance: "dark" }
   - simulator: { content_size: "large" }
+  # Its own chat: the new chat lists five recent ones, and the scenarios before this one push the seeded chats out.
+  - daemon: { create_thread: { title: "PG1 chat" } }
+  - daemon: { send: "/echo PG1" }
+  - daemon: { settle: true }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
   - ios: { visible: "fd.home.recents", timeout_ms: 10000 }
@@ -34,7 +38,7 @@ steps:
   - sleep: 1500
   - ios: { screenshot: "PG1-home-after-swipe" }
   # A chat from the new chat and Back: the tab bar stays off the new chat (UIKit shows it again on the pop).
-  - ios: { tap: "Discussion simple" }
+  - ios: { tap: "fd.home.recent.${thread}" }
   - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
   - sleep: 1000
   - ios: { tap: "#BackButton" }

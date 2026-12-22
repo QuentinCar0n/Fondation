@@ -33,6 +33,13 @@ struct MobileShellView: View {
     var onOpenRecent: ((String) -> Void)? = nil
     var focusOnArrival: Binding<Bool> = .constant(false)
 
+    /// The chat this screen shows and writes to. The home never has one: while a chat closes over it,
+    /// the store still holds that chat (MobileNativeRoot.homeHeld), and the home already draws its own
+    /// model, project and words, and sends to a new chat.
+    private var openThread: ThreadSummary? { homeDraft ? nil : store.selectedThread }
+    private var openThreadId: String? { homeDraft ? nil : store.selectedThreadId }
+    private var openPageThread: ThreadSummary? { homeDraft ? nil : store.currentPage?.thread }
+
     @State private var showSidebar = false
     @State private var showRightPanel = false
     @State private var showTerminal = false
@@ -293,7 +300,7 @@ struct MobileShellView: View {
                 }
             }
         }
-        .onChange(of: covered) { _, now in if !now { claimStore() } }
+        .onChange(of: covered) { _, now in if !now, !b1Submitting { claimStore() } }
         .onAppear {
             if !covered { claimStore() }
             applyDebugEnvironment()
@@ -604,7 +611,7 @@ struct MobileShellView: View {
         if embeddedThreadId == nil, b1DraftFallback != nil { return "New thread" }
         if embeddedThreadId == nil { return "New chat" }
         // Offline-first: the cached page or the Settled list name the thread before the daemon answers.
-        if let t = (store.selectedThread ?? store.currentPage?.thread)?.title { return t }
+        if let t = (openThread ?? openPageThread)?.title { return t }
         if let tid = embeddedThreadId {
             return (store.settledThreads.first { $0.id == tid } ?? store.archivedThreads.first { $0.id == tid })?.title ?? ""
         }
@@ -613,13 +620,13 @@ struct MobileShellView: View {
 
     /// Sous-titre : "<projet> · <machine>".
     private var embeddedSubtitle: String {
-        [currentProject?.name, store.shell?.environment.name, MobileThreadOrigin.label(store.selectedThread, shell: store.shell)]
+        [currentProject?.name, store.shell?.environment.name, MobileThreadOrigin.label(openThread, shell: store.shell)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
     private var currentProject: Project? {
         // Offline-first: the cached page knows the thread's project before the daemon answers.
-        if let t = store.selectedThread ?? store.currentPage?.thread { return store.shell?.projects.first { $0.id == t.projectId } }
+        if let t = openThread ?? openPageThread { return store.shell?.projects.first { $0.id == t.projectId } }
         if let id = draftProjectId { return store.shell?.projects.first { $0.id == id } }
         return nil
     }
@@ -813,6 +820,12 @@ struct MobileShellView: View {
                 fullComposer(newThread: true)
             }
             .frame(width: colWidth)
+            // [motion] A chat opened from the home grows out of this composer (MobileComposerZoom).
+            .background {
+                if landing {
+                    MobileComposerZoomAnchor(role: .home).mobileZoomSource(.homeComposer, cornerRadius: 26).accessibilityHidden(true)
+                }
+            }
             .padding(.bottom, 8)
             .background {
                 if focusOnArrival.wrappedValue {
@@ -831,7 +844,7 @@ struct MobileShellView: View {
         // The project of a new chat: its icon in the header, which opens the picker (owner review
         // 2026-12-20). The + menu no longer holds it on iPhone.
         .toolbar {
-            if embeddedThreadId == nil && store.selectedThreadId == nil && !store.userProjects.isEmpty {
+            if embeddedThreadId == nil && openThreadId == nil && !store.userProjects.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     MobileNewChatProjectButton(project: currentProject, projects: store.userProjects) { b1PickProject($0) }
                 }.withoutGlass()
@@ -909,8 +922,8 @@ struct MobileShellView: View {
 
     private var modelLabel: (name: String, effort: String) {
         let raw: String = {
-            if let m = store.selectedThread?.modelId, !m.isEmpty { return m }
-            let pid = store.selectedThread?.providerInstanceId ?? currentProject?.defaultProviderInstanceId
+            if let m = openThread?.modelId, !m.isEmpty { return m }
+            let pid = openThread?.providerInstanceId ?? currentProject?.defaultProviderInstanceId
             if let p = store.providers.first(where: { $0.instanceId == pid }) ?? store.providers.first {
                 return p.defaultModel ?? p.label
             }
@@ -929,8 +942,8 @@ struct MobileShellView: View {
     }
 
     private var fallbackModelId: String? {
-        if let m = store.selectedThread?.modelId, !m.isEmpty { return m }
-        let pid = store.selectedThread?.providerInstanceId ?? currentProject?.defaultProviderInstanceId
+        if let m = openThread?.modelId, !m.isEmpty { return m }
+        let pid = openThread?.providerInstanceId ?? currentProject?.defaultProviderInstanceId
         return (store.providers.first(where: { $0.instanceId == pid }) ?? store.providers.first)?.defaultModel
     }
 
@@ -939,7 +952,7 @@ struct MobileShellView: View {
         if let f = fallbackModelId, !all.contains(where: { $0.id == f }) {
             // Modèle du thread absent de la liste : provider du thread (Claude seulement pour un id claude-*),
             // pour que Thinking / Fast ne partent pas vers un autre provider.
-            let threadProvider = store.providers.first { $0.instanceId == store.selectedThread?.providerInstanceId }?.label
+            let threadProvider = store.providers.first { $0.instanceId == openThread?.providerInstanceId }?.label
             let provider = f.lowercased().hasPrefix("claude") ? "Claude" : (threadProvider ?? "Claude")
             var gone = MobileModelOption(id: f, label: modelLabel.name, provider: provider)
             gone.unavailable = true // [w4] isUnavailable
@@ -951,14 +964,14 @@ struct MobileShellView: View {
     private var selectedModelBinding: Binding<String?> {
         Binding(get: { shownModelRaw.isEmpty ? nil : shownModelRaw }, set: {
             selectedModelRaw = $0 ?? ""
-            modelPickedFor = MobileComposerSend.pickKey(threadId: store.selectedThreadId)
+            modelPickedFor = MobileComposerSend.pickKey(threadId: openThreadId)
         })
     }
 
     /// Dans un thread, le sélecteur montre le modèle du thread tant que l'utilisateur n'en choisit pas un autre.
     private var shownModelRaw: String {
-        MobileComposerSend.shownModel(threadId: store.selectedThreadId, threadProvider: store.selectedThread?.providerInstanceId,
-                                      threadModel: store.selectedThread?.modelId, preferredModel: selectedModelRaw,
+        MobileComposerSend.shownModel(threadId: openThreadId, threadProvider: openThread?.providerInstanceId,
+                                      threadModel: openThread?.modelId, preferredModel: selectedModelRaw,
                                       pickedFor: modelPickedFor, providers: store.providers) ?? ""
     }
 
@@ -998,17 +1011,17 @@ struct MobileShellView: View {
     private var sendBlockedReason: String? {
         // [threads-B1] « Saving… » (message en attente modifié), « Attaching pasted text ».
         if queuedEditSaving { return "Saving…" }
-        if store.selectedThreadId == nil, // [threads-B1] setupBlockReason du brouillon
+        if openThreadId == nil, // [threads-B1] setupBlockReason du brouillon
            let r = MobileThreadB1Draft.setupBlockReason(store: store, projectId: draftProjectId ?? embeddedProjectId, submitting: b1Submitting) { return r }
         if uploads.items.contains(where: { $0.filename.hasPrefix("pasted-text") && $0.failed == nil }) { return "Attaching pasted text" }
-        guard let id = store.selectedThreadId, MobileThreadMissingWorkspaces.shared.ids.contains(id),
+        guard let id = openThreadId, MobileThreadMissingWorkspaces.shared.ids.contains(id),
               queuedEdit?.threadId != id else { return nil }
         return "Workspace folder missing"
     }
 
     private var canSend: Bool {
         sendBlockedReason == nil && (!promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty
-            || (queuedEdit.map { $0.threadId == store.selectedThreadId && !$0.attachments.isEmpty } ?? false))
+            || (queuedEdit.map { $0.threadId == openThreadId && !$0.attachments.isEmpty } ?? false))
     }
 
     /// "Attach files" : envoi au serveur, puis puce dans le composer jusqu'à l'envoi.
@@ -1124,13 +1137,13 @@ struct MobileShellView: View {
         // send button itself. A hidden duplicate button stayed visible to VoiceOver as a clipped,
         // zero-contrast "Send Message" element (XCUITest audit, E2E G3).
         .keyboardShortcut(.return, modifiers: .command)
-        .accessibilityLabel(sendBlockedReason ?? (store.selectedThreadId == nil ? "Submit message" : "Send message"))
+        .accessibilityLabel(sendBlockedReason ?? (openThreadId == nil ? "Submit message" : "Send message"))
         .accessibilityIdentifier("fd.composer.send") // E2E contract
     }
 
     private func fullComposer(newThread: Bool) -> some View {
         VStack(spacing: 0) {
-            if !newThread, let tid = store.selectedThreadId {
+            if !newThread, let tid = openThreadId {
                 MobileThreadAComposerNotices(store: store, threadId: tid, permission: $permission)
             }
             MobileTriggerMenu(controller: triggers, onSelect: acceptTrigger, onViewInstructions: { instructionsPath = $0 })
@@ -1163,7 +1176,7 @@ struct MobileShellView: View {
         switch cmd {
         case .model: showModelPicker = true
         case .settle:
-            if let tid = store.selectedThreadId {
+            if let tid = openThreadId {
                 // [bots] A bot's home thread cannot be settled: the daemon's refusal is shown.
                 if MobileBotsData.homeThreadIds(store).contains(tid) {
                     Task {
@@ -1174,10 +1187,10 @@ struct MobileShellView: View {
                 }
             }
         case .clear:
-            if let tid = store.selectedThreadId { freshSessionThreads.insert(tid) } else { startDraft(currentProject?.id) }
+            if let tid = openThreadId { freshSessionThreads.insert(tid) } else { startDraft(currentProject?.id) }
         case .usageLimits:
             // [ios-threads] Panneau ou alerte, le brouillon est vidé.
-            if let tid = store.selectedThreadId {
+            if let tid = openThreadId {
                 promptText = ""
                 Task { await MobileThreadAComposerState.shared.openUsageLimits(store: store, threadId: tid) }
             }
@@ -1194,7 +1207,7 @@ struct MobileShellView: View {
             MobileComposerHeader(
                 voice: voice,
                 showsReadAloud: voice.currentText != nil && !newThread && (isPad || composerExpanded), // ReadAloudBar inside only when expanded or on iPad; otherwise the one above the composer shows (never both).
-                freshSessionThreadId: store.selectedThreadId.flatMap { freshSessionThreads.contains($0) ? $0 : nil },
+                freshSessionThreadId: openThreadId.flatMap { freshSessionThreads.contains($0) ? $0 : nil },
                 onDismissFreshSession: { freshSessionThreads.remove($0) },
                 quote: replyQuote,
                 onOpenQuote: { showQuoteSheet = true }, // [ios-screens] ouvre la feuille Quote
@@ -1202,7 +1215,7 @@ struct MobileShellView: View {
             attachmentChips
             MobileComposerPromptField(
                 placeholder: b1Suggestion ?? composerPlaceholder, text: $promptText, focused: $composerFocused, isPad: isPad,
-                label: "Message \(store.selectedThread?.title ?? "New thread")",
+                label: "Message \(openThread?.title ?? "New thread")",
                 hint: promptText.isEmpty && b1Suggestion != nil ? "Space to use" : "", // [threads-B1] placeholderHint
                 onTextChange: { old, new in b1HandleTextChange(old: old, new: new) },
                 onReturnSend: { guard canSend else { return false }; submit(); return true })
@@ -1272,7 +1285,7 @@ struct MobileShellView: View {
     /// thread's surfaces, compaction.
     @ViewBuilder private var composerPlusExtras: some View {
         // iPad only: on iPhone the project is the icon in the new chat's header (MobileNewChatProjectButton).
-        if isPad, store.selectedThreadId == nil, !store.userProjects.isEmpty {
+        if isPad, openThreadId == nil, !store.userProjects.isEmpty {
             Picker(selection: Binding(get: { currentProject?.isNoProject == true ? "" : currentProject?.id ?? "" },
                                       set: { b1PickProject($0.isEmpty ? nil : $0) })) {
                 Text("No project").tag("")
@@ -1282,9 +1295,9 @@ struct MobileShellView: View {
             .pickerStyle(.menu)
         }
         // iPhone new chat: computer and branch, which left the row above the composer.
-        if !isPad && store.selectedThreadId == nil && embeddedThreadId == nil { MobileDraftPlusMenuItems(store: store, project: currentProject, showBranches: $showDraftBranches) }
+        if !isPad && openThreadId == nil && embeddedThreadId == nil { MobileDraftPlusMenuItems(store: store, project: currentProject, showBranches: $showDraftBranches) }
         Section { MobilePermissionMenuItems(permission: $permission) }
-        if let tid = store.selectedThreadId {
+        if let tid = openThreadId {
             MobileThreadSurfacesMenuItems(store: store)
             MobileThreadB1CompactMenuItem(store: store, threadId: tid) // [threads-B1]
         }
@@ -1327,7 +1340,7 @@ struct MobileShellView: View {
                     .frame(width: 44, height: 44).contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(store.selectedThreadId == nil ? "Submit message" : "Send message")
+            .accessibilityLabel(openThreadId == nil ? "Submit message" : "Send message")
         }
     }
 
@@ -1349,7 +1362,7 @@ struct MobileShellView: View {
 
     /// E2E contract: provider instance id the next send goes to (`fd.composer.model` value).
     private var composerProviderInstanceId: String {
-        sendPlan(threadId: store.selectedThreadId, threadProvider: store.selectedThread?.providerInstanceId).provider
+        sendPlan(threadId: openThreadId, threadProvider: openThread?.providerInstanceId).provider
     }
 
     private func submit() { submit(nil) }
@@ -1380,7 +1393,7 @@ struct MobileShellView: View {
             return
         }
         // [threads-B1] Contrôles du brouillon avant tout envoi.
-        if store.selectedThreadId == nil,
+        if openThreadId == nil,
            let f = MobileThreadB1Draft.sendBlock(attachments: pendingAttachments.count, context: contextRefs,
                                                  environmentId: store.shell?.environment.environmentId,
                                                  environmentLabel: { id in store.peers.first { $0.environmentId == id }?.name }) {
@@ -1395,7 +1408,7 @@ struct MobileShellView: View {
             let start = replyQuoteStart ?? srcText.range(of: q).map { srcText.distance(from: srcText.startIndex, to: $0.lowerBound) } ?? 0
             let ctx = replyQuoteStart.map { MobileThreadB2Quote.context(of: q, in: srcText, start: $0) }
                 ?? MobileScreensQuoteSheet.context(of: q, in: srcText)
-            let c = AssistantCitation(environmentId: store.shell?.environment.environmentId ?? "local", threadId: store.selectedThreadId ?? "",
+            let c = AssistantCitation(environmentId: store.shell?.environment.environmentId ?? "local", threadId: openThreadId ?? "",
                                       messageId: src?.id ?? "", text: q, start: start, prefix: ctx.before, suffix: ctx.after, comment: replyComment)
             text = c.serialized + "\n\n" + text
         }
@@ -1406,14 +1419,14 @@ struct MobileShellView: View {
         let files = pendingAttachments
         guard !text.isEmpty || !files.isEmpty || queuedEdit?.attachments.isEmpty == false else { return }
         // [w4] Use-thread-composer-state : un message en file reste dans son fil, `/side` ou `/btw` l'enverrait au principal.
-        if let e = queuedEdit, e.threadId == store.selectedThreadId, let parsed = ComposerBuiltinCommand.parse(text),
+        if let e = queuedEdit, e.threadId == openThreadId, let parsed = ComposerBuiltinCommand.parse(text),
            parsed.command == .side || parsed.command == .btw {
             MobileThreadPRLinks.alert("Queued message not updated",
                                       "A queued message can't move to a side chat. Remove \("/side") or \("/btw") to save it.")
             return
         }
         // [threads-B] `/side <question>`: the question starts a side chat (useStartSideChat).
-        if let parent = store.selectedThread, let parsed = ComposerBuiltinCommand.parse(text), parsed.command == .side {
+        if let parent = openThread, let parsed = ComposerBuiltinCommand.parse(text), parsed.command == .side {
             if parsed.argument.isEmpty && files.isEmpty {
                 sideChatAlert = .init(title: "Ask a side question", message: "Type the question after /side, then send it.")
                 return
@@ -1435,7 +1448,7 @@ struct MobileShellView: View {
             return
         }
         // [ios-threads] `/usage-limits` et `/feedback [raison]` ne partent pas comme un tour.
-        if files.isEmpty, let tid = store.selectedThreadId, let parsed = ComposerBuiltinCommand.parse(text),
+        if files.isEmpty, let tid = openThreadId, let parsed = ComposerBuiltinCommand.parse(text),
            parsed.command == .usageLimits || parsed.command == .feedback {
             clearQuoteAndChips()
             promptText = ""
@@ -1453,7 +1466,7 @@ struct MobileShellView: View {
             return
         }
         // ComposerQueuedEdit : l'envoi enregistre le message en attente modifié au lieu d'envoyer un tour.
-        if let e = queuedEdit, e.threadId == store.selectedThreadId, !text.isEmpty || !e.attachments.isEmpty {
+        if let e = queuedEdit, e.threadId == openThreadId, !text.isEmpty || !e.attachments.isEmpty {
             queuedEditSaving = true // [threads-B1] Garde le brouillon et montre « Saving… » jusqu'à la réponse
             Task {
                 if MobileThreadB1Test.on("FONDATION_TEST_QUEUED_EDIT_SLOW") { try? await Task.sleep(for: .seconds(4)) }
@@ -1474,7 +1487,7 @@ struct MobileShellView: View {
         }
         // [ios-threads] A message sent while an approval waits is its feedback
         // (declines the request with this text). Feedback cannot carry attachments.
-        if let tid = store.selectedThreadId, let t = store.selectedThread, t.pendingApprovals > 0, t.runState.isAwaitingInput {
+        if let tid = openThreadId, let t = openThread, t.pendingApprovals > 0, t.runState.isAwaitingInput {
             if !files.isEmpty { approvalFeedbackAlert = true; return }
             clearQuoteAndChips()
             promptText = ""
@@ -1495,7 +1508,7 @@ struct MobileShellView: View {
         Haptics.play(.send)
         // SEC3: the picked mode as is ("Auto-accept edits" used to go out as `auto`).
         let mode = RuntimeModes.validated(permission)
-        if let tid = store.selectedThreadId, store.selectedThread?.runState.isWorking == true, files.isEmpty {
+        if let tid = openThreadId, openThread?.runState.isWorking == true, files.isEmpty {
             // Tour en cours : le daemon choisit Queue ou Steer (#11) ; un choix du menu est envoyé tel quel.
             // Un vieux daemon sans la route garde l'ancien chemin et le réglage local.
             let requested = followUp.map { $0 == .steer || $0 == .queue ? $0.rawValue : "auto" } ?? "auto"
@@ -1503,8 +1516,8 @@ struct MobileShellView: View {
             let action = followUp.flatMap { $0 == .steer || $0 == .queue ? $0 : nil } ?? (local == .steer ? .steer : .queue)
             // Provider picked for this thread while it works: steer and queue would drop the
             // switch. Sent as a turn, the daemon queues it with its provider (handoff after the turn).
-            let send = sendPlan(threadId: tid, threadProvider: store.selectedThread?.providerInstanceId)
-            if let current = store.selectedThread?.providerInstanceId, send.provider != current {
+            let send = sendPlan(threadId: tid, threadProvider: openThread?.providerInstanceId)
+            if let current = openThread?.providerInstanceId, send.provider != current {
                 Task { await store.sendTurn(text: text, threadId: tid, provider: send.provider, modelId: send.model, runtimeMode: mode) }
                 return
             }
@@ -1521,9 +1534,9 @@ struct MobileShellView: View {
                 // Not taken by the host: the text comes back (the failure shows in the action banner).
                 if !ok, promptText.isEmpty { promptText = text }
             }
-        } else if let tid = store.selectedThreadId {
+        } else if let tid = openThreadId {
             // Le provider du thread gagne, sauf modèle choisi par l'utilisateur pour ce thread (même règle que le Mac).
-            let send = sendPlan(threadId: tid, threadProvider: store.selectedThread?.providerInstanceId)
+            let send = sendPlan(threadId: tid, threadProvider: openThread?.providerInstanceId)
             // [threads-B1] Thread outbox : hors ligne, le message attend sur l'appareil (« Will send when connected »).
             if !store.isConnected && files.isEmpty {
                 MobileThreadOutbox.shared.enqueue(threadId: tid, text: text, provider: send.provider, model: send.model, runtimeMode: mode)
@@ -2258,6 +2271,7 @@ struct MobileShellView: View {
                     // Composer iPhone à deux niveaux (style app Claude) : champ arrondi en haut, rangée d'accessoires
                     // dessous ; replié ou non, le champ est directement saisissable.
                     fullComposer(newThread: false)
+                        .background { if embedded && !isPad { MobileComposerZoomAnchor(role: .chat).accessibilityHidden(true) } } // [motion]
                 }
             }
             .frame(width: colWidth)
@@ -2277,6 +2291,9 @@ struct MobileShellView: View {
     /// pendant la création du fil.
     private var composerPlaceholder: String {
         if b1Submitting { return "Starting the task…" }
+        // The home keeps its own words while a chat over it holds the store: the composer the chat
+        // grows out of and shrinks into never turns into "Reply" (MobileComposerZoom).
+        if homeDraft { return "Ask anything" }
         if let t = store.selectedThread, t.pendingApprovals > 0, t.runState.isAwaitingInput {
             // Claude reçoit le texte comme motif du refus ; les autres agents refusent puis lisent le message.
             // [THR-1] Typed text still declines and redirects; the words say what to do first.
@@ -2291,7 +2308,7 @@ struct MobileShellView: View {
 
     /// Suggestion du composer vide : texte fantôme, une espace la prend.
     private var b1Suggestion: String? {
-        guard let tid = store.selectedThreadId, promptText.isEmpty || promptText == " " else { return nil }
+        guard !homeDraft, let tid = store.selectedThreadId, promptText.isEmpty || promptText == " " else { return nil }
         return MobileThreadB1ComposerState.shared.suggestion[tid]
     }
 

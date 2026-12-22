@@ -160,10 +160,15 @@ struct MobileLandingAccountButton: View {
 /// something waits for an answer.
 struct MobileLandingToolbar: ToolbarContent {
     let onOpenList: () -> Void
+    /// A chat opens over the landing: the bar draws the chat's title at once, so the wordmark goes first
+    /// (the two were drawn over each other for the length of the zoom).
+    var hidden = false
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             MobileLandingAccountButton(action: onOpenList)
+                .opacity(hidden ? 0 : 1)
+                .animation(.easeOut(duration: hidden ? 0.08 : 0.2), value: hidden)
         }.withoutGlass()
         if NoticeCenter.shared.needsYouCount > 0 {
             ToolbarItem(placement: .topBarTrailing) {
@@ -246,8 +251,7 @@ struct MobileHomeRecentRow: View {
             .padding(.horizontal, 26)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
-            // [motion] The chat grows from its row, and its Back swipe has a source to return to.
-            .mobileZoomSource(.thread(thread.id), cornerRadius: 12)
+            // [motion] The chat grows out of the home composer, not the row (MobileComposerZoom).
         }
         .buttonStyle(MobileRowPressStyle())
         .accessibilityLabel(title)

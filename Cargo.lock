@@ -1981,6 +1981,7 @@ dependencies = [
 name = "fondationd"
 version = "0.2.0"
 dependencies = [
+ "axum",
  "chrono",
  "clap",
  "dirs",
@@ -1995,6 +1996,7 @@ dependencies = [
  "fondation-usage",
  "futures-util",
  "libc",
+ "parking_lot 0.12.5",
  "reqwest",
  "rusqlite",
  "serde_json",

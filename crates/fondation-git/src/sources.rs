@@ -704,14 +704,29 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_temp_folder_is_scratch_in_any_spelling_windows() {
+        let temp = std::env::temp_dir();
+        // The other form of the real temp folder: long when it is given short (a CI runner's
+        // `RUNNER~1`), short otherwise.
+        let long = fs::canonicalize(&temp)
+            .map(|p| PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\")))
+            .unwrap();
+        let other = if temp.to_string_lossy().contains('~') {
+            Some(long)
+        } else {
+            fondation_platform::fs_identity::short_path(&long)
+        };
+        let Some(other) =
+            other.filter(|o| path_key(&o.to_string_lossy()) != path_key(&temp.to_string_lossy()))
+        else {
+            eprintln!("skipped: the temp folder {temp:?} has one spelling only");
+            return;
+        };
         let home = tempfile::tempdir().unwrap();
         let scratch = tempfile::tempdir().unwrap();
-        let proj = scratch.path().join("proj");
-        fs::create_dir_all(&proj).unwrap();
-        let long = fs::canonicalize(&proj).unwrap();
-        let long = PathBuf::from(long.to_string_lossy().trim_start_matches(r"\\?\"));
-        let spelled = fondation_platform::fs_identity::short_path(&long).unwrap_or(long);
-        let cwd = spelled.to_string_lossy().to_uppercase().replace('\\', "/");
+        fs::create_dir_all(scratch.path().join("proj")).unwrap();
+        let rel = scratch.path().strip_prefix(&temp).unwrap();
+        let cwd = other.join(rel).join("proj");
+        let cwd = cwd.to_string_lossy().to_uppercase().replace('\\', "/");
         claude_sessions(home.path(), std::slice::from_ref(&cwd));
         assert_eq!(discover_projects(home.path(), 10, &[]).len(), 1, "{cwd}");
         let found = discover_projects(home.path(), 10, &scratch_places());

@@ -144,7 +144,15 @@ struct HealthOptInView: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 if s.metrics.count > 1 {
-                    Button(on == s.metrics.count ? "None" : "All") { set(s.metrics, on != s.metrics.count) }
+                    Button { set(s.metrics, on != s.metrics.count) } label: {
+                        Text(on == s.metrics.count ? "None" : "All")
+                            #if os(iOS)
+                            // 44 pt touch target (it measured 31 x 14 pt, BT1); the header keeps its height.
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
+                            .padding(.vertical, -15)
+                            #endif
+                    }
                         .buttonStyle(.plain)
                         .font(.system(.caption, weight: .medium))
                         .foregroundStyle(DataSurface.secondary(scheme))
@@ -226,13 +234,24 @@ struct HealthAllNone: View {
     let onNone: () -> Void
 
     var body: some View {
-        HStack(spacing: 16) {
-            Button("All", action: onAll).disabled(all).accessibilityLabel("Allow every category")
-            Button("None", action: onNone).disabled(none).accessibilityLabel("Allow no category")
+        HStack(spacing: Self.spacing) {
+            Button(action: onAll) { target("All") }.disabled(all).accessibilityLabel("Allow every category")
+            Button(action: onNone) { target("None") }.disabled(none).accessibilityLabel("Allow no category")
         }
         .buttonStyle(.borderless)
         .font(.system(.subheadline))
     }
+
+    #if os(iOS)
+    // A 44 pt touch target around each word (they measured 17 x 18 and 37 x 18 pt, BT1).
+    private static let spacing: CGFloat = 0
+    private func target(_ title: String) -> some View {
+        Text(title).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+    }
+    #else
+    private static let spacing: CGFloat = 16
+    private func target(_ title: String) -> some View { Text(title) }
+    #endif
 }
 
 /// A category as a selectable tile: colored icon, name, check on the right.

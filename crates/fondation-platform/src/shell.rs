@@ -3,25 +3,45 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-/// Lines run before the script on Windows: no progress records on stderr, UTF-8 output (without
-/// a BOM; a daemon without a console cannot set the console page, so the setter may fail), and
-/// a clean `$LASTEXITCODE`.
+/// The PowerShell program Fondation runs on Windows. The user's script comes in the
+/// `FONDATION_SCRIPT` variable (removed before it runs, so its children never see it) and runs
+/// as its own script block, dot-sourced: its errors name its own lines, never Fondation's.
+/// Before it: no progress records on stderr, UTF-8 output (without a BOM; a daemon without a
+/// console cannot set the console page, so the setter may fail), a clean `$LASTEXITCODE`. A
+/// script that does not parse fails with the parser's message only.
+///
+/// The exit code follows GitHub Actions' rule for PowerShell steps: a non-zero
+/// `$LASTEXITCODE` (the last native command, or a `.ps1` that called `exit`) is the exit code,
+/// even when cmdlets ran after it; else a failed last statement gives 1; else 0. A native
+/// command that exited 0 but wrote to stderr through `2>&1` counts as success.
 #[cfg(windows)]
-const PS_PRELUDE: &str = "$ProgressPreference = 'SilentlyContinue'\n\
-try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch {}\n\
-$OutputEncoding = [Text.UTF8Encoding]::new($false)\n\
-$global:LASTEXITCODE = 0\n";
+const PS_WRAPPER: &str = "$ProgressPreference = 'SilentlyContinue'
+try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch {}
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
+if ($null -eq $env:FONDATION_SCRIPT) { [Console]::Error.WriteLine('Fondation: the script is missing (FONDATION_SCRIPT was cleared from the environment).'); exit 1 }
+try { $null = [scriptblock]::Create($env:FONDATION_SCRIPT) } catch { $m = $_.Exception.InnerException; if (-not $m) { $m = $_.Exception }; [Console]::Error.WriteLine($m.Message); exit 1 }
+$fondationBlock = [scriptblock]::Create($env:FONDATION_SCRIPT + [char]10 + '$global:fondationOk = $?')
+Remove-Item Env:\\FONDATION_SCRIPT
+$global:LASTEXITCODE = 0
+$Error.Clear()
+. $fondationBlock
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+if (-not $global:fondationOk -and -not ($Error.Count -and ([string]$Error[0].FullyQualifiedErrorId) -like 'NativeCommandError*')) { exit 1 }
+exit 0";
 
-/// Lines run after the script on Windows, so its status comes back as with `sh -c`: the last
-/// statement failed: the exit code of its native command, else 1; it succeeded: 0. Without
-/// this, `-Command` turns any native exit code into 1 or 0.
-#[cfg(windows)]
-const PS_EPILOGUE: &str =
-    "\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }\nexit 0";
+/// Windows: the variable [`script_command`] passes the script in. A caller that clears the
+/// command's environment must set it again (`cmd.env(SCRIPT_VAR, script)`); without it the
+/// command fails with exit 1 and says so, it never runs an empty script.
+pub const SCRIPT_VAR: &str = "FONDATION_SCRIPT";
+
+/// Exit-code rule of scripts on Windows, for the docs that list `$env:NAME` variables.
+pub const WINDOWS_EXIT_RULE: &str = "On Windows the script runs in PowerShell: a non-zero \
+$LASTEXITCODE (the last native command, or a .ps1 that called exit) is the exit code, even \
+when cmdlets ran after it; else a failed last statement gives 1; else 0.";
 
 /// A command running `script` through the platform shell: `/bin/zsh -c` if present else
 /// `/bin/sh -c` on Unix; `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass
-/// -Command` on Windows, output in UTF-8 and the script's exit code returned.
+/// -Command` on Windows, output in UTF-8 and the exit code as [`WINDOWS_EXIT_RULE`] says.
 pub fn script_command(script: &str) -> Command {
     #[cfg(windows)]
     {
@@ -32,8 +52,9 @@ pub fn script_command(script: &str) -> Command {
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
-            &format!("{PS_PRELUDE}{script}{PS_EPILOGUE}"),
-        ]);
+            PS_WRAPPER,
+        ])
+        .env(SCRIPT_VAR, script);
         c
     }
     #[cfg(not(windows))]
@@ -84,6 +105,56 @@ pub fn merged_script_command(
     };
     c.stdin(std::process::Stdio::null()).stdout(writer);
     Ok((c, reader))
+}
+
+/// A script's process: on Windows the root of a process tree, ended whole by
+/// [`ScriptTree::kill`] or when dropped; elsewhere nothing (a plain spawn, as always).
+pub struct ScriptTree {
+    #[cfg(windows)]
+    tree: crate::process::ProcessTree,
+}
+
+impl ScriptTree {
+    /// Windows: kills every process of the tree. Elsewhere nothing (the caller kills its child).
+    pub fn kill(&self) -> std::io::Result<()> {
+        #[cfg(windows)]
+        {
+            self.tree.kill()
+        }
+        #[cfg(not(windows))]
+        {
+            Ok(())
+        }
+    }
+}
+
+/// Spawns a script command: Windows in a process tree, so a time limit or a drop ends what it
+/// started too; elsewhere `cmd.spawn()`.
+pub fn spawn_script(cmd: &mut Command) -> std::io::Result<(std::process::Child, ScriptTree)> {
+    #[cfg(windows)]
+    {
+        let (child, tree) = crate::process::spawn_tree_std(cmd)?;
+        Ok((child, ScriptTree { tree }))
+    }
+    #[cfg(not(windows))]
+    {
+        Ok((cmd.spawn()?, ScriptTree {}))
+    }
+}
+
+/// [`spawn_script`] for a tokio command.
+pub fn spawn_script_tokio(
+    cmd: &mut tokio::process::Command,
+) -> std::io::Result<(tokio::process::Child, ScriptTree)> {
+    #[cfg(windows)]
+    {
+        let (child, tree) = crate::process::spawn_tree(cmd)?;
+        Ok((child, ScriptTree { tree }))
+    }
+    #[cfg(not(windows))]
+    {
+        Ok((cmd.spawn()?, ScriptTree {}))
+    }
 }
 
 /// The shell program itself (not its arguments): zsh or sh on Unix, `powershell.exe` on Windows.
@@ -137,11 +208,11 @@ mod tests {
         let out = script_command("cmd /c \"exit 3\"\nWrite-Output after")
             .output()
             .unwrap();
-        assert_eq!(out.status.code(), Some(0), "the last statement decides");
-        let out = script_command("Get-Item C:\\nope-fondation-zz")
+        assert_eq!(out.status.code(), Some(3), "a non-zero $LASTEXITCODE stays");
+        let out = script_command("cmd /c \"exit 3\"\ncmd /c \"exit 0\"")
             .output()
             .unwrap();
-        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(out.status.code(), Some(0));
         let out = script_command("Write-Output 'a \"b\" %PATH% c\\d'\nWrite-Output 'Zoé ✓'")
             .output()
             .unwrap();
@@ -149,6 +220,108 @@ mod tests {
         let text = String::from_utf8(out.stdout).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines, ["a \"b\" %PATH% c\\d", "Zoé ✓"]);
+    }
+
+    /// GitHub Actions' rule: `& .\\x.ps1` whose last native command exits 4 gives 4, `x.ps1`
+    /// with `exit 3` gives 3, a native exit 0 that wrote to stderr through `2>&1` gives 0, a
+    /// failing cmdlet at the end gives 1.
+    #[cfg(windows)]
+    #[test]
+    fn script_exit_codes_follow_the_github_actions_rule_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("x.ps1"),
+            "Write-Output in-x\r\ncmd /c exit 4\r\n",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("y.ps1"), "exit 3\r\n").unwrap();
+        let code = |script: &str| {
+            let out = script_command(script)
+                .current_dir(dir.path())
+                .output()
+                .unwrap();
+            out.status.code()
+        };
+        assert_eq!(code("& .\\x.ps1"), Some(4));
+        assert_eq!(code(".\\y.ps1"), Some(3));
+        assert_eq!(code("cmd /c \"echo warn 1>&2 & exit 0\" 2>&1"), Some(0));
+        assert_eq!(
+            code("Write-Output a\nGet-Item C:\\nope-fondation-zz"),
+            Some(1)
+        );
+        assert_eq!(code("Write-Error boom"), Some(1));
+        assert_eq!(code("exit 5"), Some(5));
+    }
+
+    /// Errors name the user's own lines, never Fondation's wrapper; the script text is not
+    /// left in the environment of what it starts.
+    #[cfg(windows)]
+    #[test]
+    fn script_errors_show_the_users_lines_windows() {
+        let out = script_command("Write-Output a\nGet-Item C:\\nope-fondation-zz")
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.trim_start().starts_with("Get-Item : "), "{err}");
+        assert!(err.contains("At line:2 char:1"), "{err}");
+        assert!(
+            !err.contains("ProgressPreference") && !err.contains("fondationBlock"),
+            "{err}"
+        );
+        let out = script_command("if (").output().unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.starts_with("At line:1 char:5"), "{err}");
+        assert!(
+            !err.contains("scriptblock") && !err.contains("FONDATION"),
+            "{err}"
+        );
+        let out = script_command("cmd /c \"echo [%FONDATION_SCRIPT%]\"")
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim(),
+            "[%FONDATION_SCRIPT%]"
+        );
+        // A caller that cleared the variable gets a failure, never an empty script that passes.
+        let out = script_command("exit 0")
+            .env_remove(SCRIPT_VAR)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("script is missing"));
+    }
+
+    /// A script's tree: killing it ends the grandchildren too (Windows); a plain spawn elsewhere.
+    #[test]
+    fn spawn_script_kill_ends_the_whole_tree() {
+        let script = if cfg!(windows) {
+            "$p = Start-Process -PassThru -WindowStyle Hidden ping.exe -ArgumentList '-n','60','127.0.0.1'; Write-Output $p.Id; Start-Sleep 60"
+        } else {
+            "sleep 60 & echo $!; wait"
+        };
+        let mut cmd = script_command(script);
+        cmd.stdout(std::process::Stdio::piped());
+        let (mut child, tree) = spawn_script(&mut cmd).unwrap();
+        let mut line = String::new();
+        std::io::BufRead::read_line(
+            &mut std::io::BufReader::new(child.stdout.take().unwrap()),
+            &mut line,
+        )
+        .unwrap();
+        let grandchild: u32 = line.trim().parse().unwrap();
+        tree.kill().unwrap();
+        let _ = child.kill();
+        child.wait().unwrap();
+        if cfg!(windows) {
+            let t0 = std::time::Instant::now();
+            while crate::process::live_image(grandchild).is_some() {
+                assert!(t0.elapsed().as_secs() < 10, "{grandchild} survived");
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        } else {
+            let _ = crate::process::signal_pid(grandchild, false);
+        }
     }
 
     #[cfg(windows)]

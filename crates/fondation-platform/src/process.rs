@@ -257,6 +257,11 @@ impl ProcessTree {
         unsafe { libc::kill(-self.pgid, 0) == 0 }
     }
 
+    /// Lets the tree go without ending it. Nothing to do on Unix (dropping never kills).
+    pub fn release(self) -> io::Result<()> {
+        Ok(())
+    }
+
     fn signal(&self, sig: i32) -> io::Result<()> {
         if unsafe { libc::kill(-self.pgid, sig) } == 0 {
             return Ok(());
@@ -346,6 +351,12 @@ impl ProcessTree {
     /// True while the Job Object still holds a running process.
     pub fn is_alive(&self) -> bool {
         win::active_processes(self.job).is_some_and(|n| n > 0)
+    }
+
+    /// Lets the tree go without ending it: the job stops being kill-on-close, then its handle
+    /// closes; the processes left in it run on. On error the tree is killed by the drop.
+    pub fn release(self) -> io::Result<()> {
+        win::keep_on_close(self.job)
     }
 }
 
@@ -464,6 +475,20 @@ mod win {
             Err(last())
         } else {
             Ok(())
+        }
+    }
+
+    /// Clears JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE on `job`.
+    pub fn keep_on_close(job: usize) -> io::Result<()> {
+        unsafe {
+            let info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = zeroed();
+            let ok = SetInformationJobObject(
+                job as HANDLE,
+                JobObjectExtendedLimitInformation,
+                &info as *const _ as *const _,
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+            if ok == 0 { Err(last()) } else { Ok(()) }
         }
     }
 
@@ -838,6 +863,20 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+        assert!(wait_until(|| !pid_alive(grandchild)).await);
+    }
+
+    /// A released tree is not killed when its handle closes: the grandchild runs on.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn released_tree_leaves_children_running_windows() {
+        let (mut child, tree, grandchild) = spawn_script(GRANDCHILD_SCRIPT).await;
+        let pid = child.id().unwrap();
+        tree.release().unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(pid_alive(pid) && pid_alive(grandchild));
+        child.kill().await.unwrap();
+        signal_pid(grandchild, false).unwrap();
         assert!(wait_until(|| !pid_alive(grandchild)).await);
     }
 

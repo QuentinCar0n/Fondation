@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use fondation_bots::computer::HelperResponse;
+use fondation_bots::computer::mcp::COMPUTER_USE_SUPPORTED;
 use fondation_bots::engine_native::anthropic::{AnthropicClient, RetryPolicy};
 use fondation_bots::engine_native::cost::{CostLedger, local_day};
 use fondation_bots::engine_native::gate::{
@@ -401,7 +402,8 @@ async fn unpriced_model_fails_before_any_request() {
     assert!(r.host.runs.lock().is_empty());
 }
 
-#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
+/// The vendor's computer calls reach the gate; on Windows they are refused before it and the
+/// turn still ends.
 #[tokio::test]
 async fn anthropic_turn_end_to_end_over_http() {
     let fake = FakeVendor::start(vec![
@@ -424,10 +426,12 @@ async fn anthropic_turn_end_to_end_over_http() {
         reqs[0].body["messages"][0]["content"][0]["text"],
         "List the work folder"
     );
-    assert_eq!(
-        *r.gate.computer_calls.lock(),
-        vec!["screenshot".to_string(), "click".to_string()]
-    );
+    let want: &[&str] = if COMPUTER_USE_SUPPORTED {
+        &["screenshot", "click"]
+    } else {
+        &[]
+    };
+    assert_eq!(*r.gate.computer_calls.lock(), want);
     assert!(today_micro_usd(&r.store) > 0);
     assert_eq!(
         *r.host.runs.lock(),
@@ -460,7 +464,6 @@ async fn xai_turn_end_to_end_over_http() {
     assert!(today_micro_usd(&r.store) > 0);
 }
 
-#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn openai_turn_end_to_end_over_http() {
     let fake = FakeVendor::start(vec![
@@ -478,10 +481,12 @@ async fn openai_turn_end_to_end_over_http() {
     assert_eq!(reqs.len(), 2);
     assert_eq!(reqs[0].path, "/v1/chat/completions");
     assert_eq!(reqs[0].body["model"], "gpt-6.2-sol");
-    assert_eq!(
-        *r.gate.computer_calls.lock(),
-        vec!["screenshot".to_string()]
-    );
+    let want: &[&str] = if COMPUTER_USE_SUPPORTED {
+        &["screenshot"]
+    } else {
+        &[]
+    };
+    assert_eq!(*r.gate.computer_calls.lock(), want);
     assert!(today_micro_usd(&r.store) > 0);
 }
 

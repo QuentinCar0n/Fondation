@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use fondation_bots::computer::HelperResponse;
+use fondation_bots::computer::mcp::COMPUTER_USE_SUPPORTED;
 use fondation_bots::engine_native::agent_loop::{
     ACTION_LIMIT_LABEL, COST_LIMIT_LABEL, DENIED_TEXT, LoopConfig, LoopDeps,
     MAX_MODEL_REQUESTS_PER_TURN, REQUEST_LIMIT_LABEL, first_user_message, run_loop,
@@ -351,29 +352,8 @@ fn tool_results(req: &ModelRequest) -> Vec<fondation_bots::engine_native::wire::
 
 // ---- tests ----
 
-/// Windows: a computer or Mail call answers the MCP server's `unsupported_on_platform` and
-/// never reaches the gate; local tools still run.
-#[cfg(windows)]
-#[tokio::test]
-async fn windows_computer_call_is_unsupported() {
-    let r = rig(BotMode::Auto);
-    let client = FakeClient::new(vec![
-        tool_reply(vec![
-            custom("t1", "shell", json!({"command": "echo ok"})),
-            custom("t2", "mail_list", json!({})),
-            member("t3", "screenshot", json!({})),
-        ]),
-        end_reply("Done."),
-    ]);
-    r.run(&client, &CancellationToken::new()).await;
-    let results = tool_results(&client.requests.lock()[1]);
-    assert!(results[0].text.contains("ok"), "{}", results[0].text);
-    for o in &results[1..] {
-        assert!(o.is_error);
-        assert!(o.text.starts_with("unsupported_on_platform"), "{}", o.text);
-    }
-    assert!(r.gate.computer_calls.lock().is_empty());
-}
+#[path = "native_loop/more.rs"]
+mod more;
 
 #[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
@@ -792,7 +772,6 @@ async fn denial_stops_the_rest_of_the_batch() {
 
 /// A local call denied on its card is a local failure: "Denied by the user", and the batch
 /// goes on.
-#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn denied_local_call_lets_the_batch_go_on() {
     let r = rig(BotMode::Supervised);
@@ -801,7 +780,13 @@ async fn denied_local_call_lets_the_batch_go_on() {
     let client = FakeClient::new(vec![
         tool_reply(vec![
             custom("t1", "shell", json!({"command": "echo hi"})),
-            custom("t2", "ax_press", json!({"elementId": "e1"})),
+            // The middle step only has to run after the denial: a read where there is no
+            // computer use (an unsupported computer call would end the batch).
+            if COMPUTER_USE_SUPPORTED {
+                custom("t2", "ax_press", json!({"elementId": "e1"}))
+            } else {
+                custom("t2", "read_file", json!({"path": "MEMORY.md"}))
+            },
             custom("t3", "read_file", json!({"path": "MEMORY.md"})),
         ]),
         end_reply("ok"),
@@ -814,11 +799,12 @@ async fn denied_local_call_lets_the_batch_go_on() {
     assert!(results[0].is_error);
     assert!(!results[1].is_error, "{}", results[1].text);
     assert_eq!(results[2].text, "notes");
-    assert_eq!(r.gate.computer_calls.lock().len(), 1);
+    let computer = usize::from(COMPUTER_USE_SUPPORTED);
+    assert_eq!(r.gate.computer_calls.lock().len(), computer);
     let j = r.gate.journal.lock();
-    assert_eq!(j.len(), 2);
+    assert_eq!(j.len(), 3 - computer);
     assert_eq!(j[0].decision, JournalDecision::Denied);
-    assert_eq!(j[1].outcome, JournalOutcome::Ok);
+    assert_eq!(j.last().unwrap().outcome, JournalOutcome::Ok);
 }
 
 /// The Anthropic batch rule: after a failed computer action, every later block, computer or
@@ -865,14 +851,18 @@ async fn failed_computer_action_skips_the_rest_of_the_batch() {
 }
 
 /// A failed local call (here a missing file) does not stop the batch.
-#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn failed_local_call_does_not_stop_the_batch() {
     let r = rig(BotMode::Auto);
     let client = FakeClient::new(vec![
         tool_reply(vec![
             custom("t1", "read_file", json!({"path": "missing.txt"})),
-            member("t2", "left_click", json!({"coordinate": [1, 2]})),
+            // Any next step: a click, or a command where there is no computer use.
+            if COMPUTER_USE_SUPPORTED {
+                member("t2", "left_click", json!({"coordinate": [1, 2]}))
+            } else {
+                custom("t2", "shell", json!({"command": "echo between"}))
+            },
             custom("t3", "shell", json!({"command": "echo after"})),
         ]),
         end_reply("ok"),
@@ -887,7 +877,10 @@ async fn failed_local_call_does_not_stop_the_batch() {
     );
     assert!(!results[1].is_error, "{}", results[1].text);
     assert!(results[2].text.contains("after"), "{}", results[2].text);
-    assert_eq!(r.gate.computer_calls.lock().len(), 1);
+    assert_eq!(
+        r.gate.computer_calls.lock().len(),
+        usize::from(COMPUTER_USE_SUPPORTED)
+    );
 }
 
 #[tokio::test]
@@ -911,8 +904,7 @@ async fn malformed_calls_get_error_results() {
 }
 
 /// Every call leaves a journal row, as in P1: a malformed call, a path the loop cannot place,
-/// and `wait` (which also counts as an action).
-#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
+/// and `wait` (which also counts as an action; on Windows a refused computer call).
 #[tokio::test]
 async fn every_call_leaves_a_journal_row() {
     let r = rig(BotMode::Auto);
@@ -928,21 +920,27 @@ async fn every_call_leaves_a_journal_row() {
     assert!(matches!(out, TurnOutcome::Done { .. }), "{out:?}");
     let results = tool_results(&client.requests.lock()[1]);
     assert!(results[0].is_error && results[1].is_error, "{results:?}");
-    assert!(!results[2].is_error, "{results:?}");
+    assert_eq!(results[2].is_error, !COMPUTER_USE_SUPPORTED, "{results:?}");
     let j = r.gate.journal.lock();
     let rows: Vec<_> = j
         .iter()
         .map(|e| (e.tool.as_str(), e.decision, e.outcome))
         .collect();
+    let wait = if COMPUTER_USE_SUPPORTED {
+        ("wait", JournalDecision::Auto, JournalOutcome::Ok)
+    } else {
+        ("wait", JournalDecision::Blocked, JournalOutcome::Error)
+    };
     assert_eq!(
         rows,
         [
             ("nope", JournalDecision::Blocked, JournalOutcome::Error),
             ("read_file", JournalDecision::Blocked, JournalOutcome::Error),
-            ("wait", JournalDecision::Auto, JournalOutcome::Ok),
+            wait,
         ]
     );
-    assert_eq!(r.gate.actions.load(Ordering::SeqCst), 1);
+    let actions = if COMPUTER_USE_SUPPORTED { 1 } else { 0 };
+    assert_eq!(r.gate.actions.load(Ordering::SeqCst), actions);
 }
 
 #[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
@@ -1116,13 +1114,13 @@ fn haiku_script() -> Vec<Result<ModelReply, ModelError>> {
     vec![
         // 90 000 + 10 output: 9 000 + 5 micro-dollars.
         Ok(reply_with(
-            vec![member("c1", "screenshot", json!({}))],
+            vec![custom("c1", "shell", json!({"command": "echo one"}))],
             StopKind::ToolUse,
             90_000,
         )),
         // 110 000 + 10 output, over 100 000: 5 x (11 000 + 5) = 55 025 micro-dollars.
         Ok(reply_with(
-            vec![member("c2", "screenshot", json!({}))],
+            vec![custom("c2", "shell", json!({"command": "echo two"}))],
             StopKind::ToolUse,
             110_000,
         )),
@@ -1131,7 +1129,6 @@ fn haiku_script() -> Vec<Result<ModelReply, ModelError>> {
     ]
 }
 
-#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn haiku_turn_crossing_100k_bills_the_long_tier_on_that_request_only() {
     let r = haiku_rig();
@@ -1139,7 +1136,7 @@ async fn haiku_turn_crossing_100k_bills_the_long_tier_on_that_request_only() {
     let out = r.run(&client, &CancellationToken::new()).await;
     assert!(matches!(out, TurnOutcome::Done { .. }), "{out:?}");
     assert_eq!(client.sent(), 3);
-    assert_eq!(r.gate.computer_calls.lock().len(), 2);
+    assert_eq!(r.gate.journal.lock().len(), 2);
     let day = r.ledger.get(BOT, &r.today()).unwrap();
     assert_eq!(day.requests, 3);
     assert_eq!(day.micro_usd, 9_005 + 55_025 + 9_505);
@@ -1147,7 +1144,6 @@ async fn haiku_turn_crossing_100k_bills_the_long_tier_on_that_request_only() {
 
 /// The daily cap counts the long tier: a $0.06 cap stops the turn on the request over 100 000
 /// tokens (64 030 micro-dollars spent). At the base price it would have gone on (20 010).
-#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn daily_cap_stops_at_the_long_tier_spend() {
     let mut r = haiku_rig();
@@ -1156,8 +1152,8 @@ async fn daily_cap_stops_at_the_long_tier_spend() {
     let out = r.run(&client, &CancellationToken::new()).await;
     assert_eq!(out, TurnOutcome::LimitReached(COST_LIMIT_LABEL.into()));
     assert_eq!(client.sent(), 2);
-    // The second reply's screenshot never ran.
-    assert_eq!(r.gate.computer_calls.lock().len(), 1);
+    // The second reply's command never ran.
+    assert_eq!(r.gate.journal.lock().len(), 1);
     assert_eq!(
         r.ledger.get(BOT, &r.today()).unwrap().micro_usd,
         9_005 + 55_025
@@ -1709,82 +1705,6 @@ fn webhook_entry_gets_the_p1_preamble() {
     assert!(text.ends_with(&entry.body));
     entry.origin = InboxOrigin::Local;
     assert_eq!(first_user_message(&entry), entry.body);
-}
-
-#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
-#[tokio::test]
-async fn key_never_reaches_tool_result_or_items() {
-    let mut r = rig(BotMode::Auto);
-    std::fs::write(r.cfg.work_dir.join("leak.txt"), format!("key={KEY}\n")).unwrap();
-    r.gate
-        .outcomes
-        .lock()
-        .push_back(helper_ok(json!({ "value": KEY }), None));
-    let client = FakeClient::new(vec![
-        tool_reply(vec![
-            text(&format!("I found {KEY}")),
-            custom("t1", "read_file", json!({"path": "work/leak.txt"})),
-            custom(
-                "t2",
-                "shell",
-                json!({"command": format!("echo {KEY}; cat leak.txt")}),
-            ),
-            custom("t3", "ax_tree", json!({"app": KEY})),
-            custom(
-                "t4",
-                "write_file",
-                json!({"path": format!("work/{KEY}.txt"), "content": "x"}),
-            ),
-        ]),
-        end_reply(&format!("Report with {KEY}")),
-    ]);
-    let out = r.run(&client, &CancellationToken::new()).await;
-    // The outcome.
-    match &out {
-        TurnOutcome::Done { report } => {
-            assert!(!report.contains(KEY));
-            assert!(report.contains("[redacted]"));
-        }
-        other => panic!("{other:?}"),
-    }
-    // Tool results sent back to the model.
-    let results = tool_results(&client.requests.lock()[1]);
-    assert_eq!(results.len(), 4);
-    for o in &results {
-        assert!(!o.text.contains(KEY), "{}", o.text);
-    }
-    assert!(
-        results[0].text.contains("[redacted]"),
-        "{}",
-        results[0].text
-    );
-    assert!(
-        results[1].text.contains("[redacted]"),
-        "{}",
-        results[1].text
-    );
-    assert!(
-        results[2].text.contains("[redacted]"),
-        "{}",
-        results[2].text
-    );
-    // Thread rows and command output.
-    let events = r.events();
-    assert!(!events.is_empty());
-    for e in &events {
-        let s = match e {
-            ProviderEvent::ItemUpserted(item) => serde_json::to_string(item).unwrap(),
-            ProviderEvent::CommandOutput { data, .. } => String::from_utf8_lossy(data).into(),
-            _ => continue,
-        };
-        assert!(!s.contains(KEY), "{s}");
-    }
-    // Journal entries.
-    let j = r.gate.journal.lock();
-    assert_eq!(j.len(), 3);
-    for entry in j.iter() {
-        assert!(!entry.target.to_string().contains(KEY), "{}", entry.target);
-    }
 }
 
 fn ctx(screen_locked: bool) -> TurnContext {

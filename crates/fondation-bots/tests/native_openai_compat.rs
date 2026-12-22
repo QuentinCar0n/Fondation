@@ -5,6 +5,7 @@ mod support;
 use std::time::{Duration, Instant};
 
 use fondation_bots::NativeVendor;
+use fondation_bots::computer::mcp::COMPUTER_USE_SUPPORTED;
 use fondation_bots::engine_native::openai_compat::{OpenAiCompatClient, RetryPolicy};
 use fondation_bots::engine_native::tools::{Routed, catalog_for, route};
 use fondation_bots::engine_native::wire::{
@@ -13,6 +14,9 @@ use fondation_bots::engine_native::wire::{
 use serde_json::{Value, json};
 use support::fake_vendor::{FakeVendor, Reply, broken_vendor, closed_port, fixture};
 use tokio_util::sync::CancellationToken;
+
+/// Tools sent to a function vendor: 26, or 10 without computer use (Windows).
+const TOOL_COUNT: usize = if COMPUTER_USE_SUPPORTED { 26 } else { 10 };
 
 const KEY: &str = "sk-oa-test";
 const XAI_KEY: &str = "xai-test-key-0000";
@@ -57,7 +61,6 @@ fn with_finish(reason: &str) -> Value {
     v
 }
 
-#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn openai_request_shape() {
     let fake = FakeVendor::start(vec![(200, fixture("openai_stop"), None)]).await;
@@ -79,8 +82,8 @@ async fn openai_request_shape() {
     );
     let tools = r.body["tools"].as_array().unwrap();
     // Twelve computer tools, three local tools, two team tools, five proactive tools, four Mail
-    // and calendar tools.
-    assert_eq!(tools.len(), 26);
+    // and calendar tools; on Windows (no computer use) the ten that are not the computer's.
+    assert_eq!(tools.len(), TOOL_COUNT);
     for t in tools {
         assert_eq!(t["type"], "function");
         assert!(t["function"]["name"].is_string());
@@ -91,12 +94,12 @@ async fn openai_request_shape() {
         .iter()
         .map(|t| t["function"]["name"].as_str().unwrap())
         .collect();
-    assert!(names.contains(&"screenshot") && names.contains(&"shell"));
+    assert!(names.contains(&"shell"));
+    assert_eq!(names.contains(&"screenshot"), COMPUTER_USE_SUPPORTED);
     assert!(r.body.get("stream").is_none() || r.body["stream"] == false);
     assert!(!r.body.to_string().contains(KEY));
 }
 
-#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn xai_uses_same_shape_on_its_base_url() {
     let fake = FakeVendor::start(vec![(200, fixture("xai_stop"), None)]).await;
@@ -123,7 +126,7 @@ async fn xai_uses_same_shape_on_its_base_url() {
     assert_eq!(r.body["model"], "grok-4.7");
     assert!(r.body.get("max_tokens").is_none());
     assert_eq!(r.body["max_completion_tokens"], 16000);
-    assert_eq!(r.body["tools"].as_array().unwrap().len(), 26);
+    assert_eq!(r.body["tools"].as_array().unwrap().len(), TOOL_COUNT);
     assert!(!r.body.to_string().contains(XAI_KEY));
 }
 

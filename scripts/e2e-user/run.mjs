@@ -333,6 +333,7 @@ async function uiAction(name, drv, a, vars, mark) {
   let r, seenAt = null;
   if (a.press !== undefined) r = a.choose ? await drv.choose(a.press, a.choose) : await drv.press(a.press);
   else if (a.tap !== undefined) r = await drv.tap(a.tap);
+  else if (a.hover !== undefined) r = await drv.hover?.(a.hover) ?? { ok: false, error: "hover: Mac only" };
   else if (a.double_tap !== undefined) r = await drv.doubleTap?.(a.double_tap) ?? { ok: false, error: "double_tap: iOS only" };
   else if (a.min_size !== undefined) {
     // `min_size: <target>, size: 44`: the element's frame is at least that wide and tall (touch target, BT1).
@@ -476,6 +477,13 @@ async function daemonStep(a, vars) {
     if (!found) throw new StepError(`no paired client "${w.label}"`);
     vars[a.as ?? "client"] = found;
     return { value: found.id };
+  }
+  // `freeze: true` stops the daemon's process without ending it (SIGSTOP): what the app shows then
+  // comes from the app alone. `freeze: false`, or the end of the scenario, lets it run again.
+  if (a.freeze !== undefined) {
+    process.kill(d.child.pid, a.freeze ? "SIGSTOP" : "SIGCONT");
+    ctx.frozenPid = a.freeze ? d.child.pid : null;
+    return { value: a.freeze ? "frozen" : "running" };
   }
   if (a.restart) {
     await d.stop(a.restart);
@@ -846,6 +854,7 @@ async function runScenario(s, attempt) {
     passed = true;
     return { status: "PASS", evidence, vars };
   } catch (e) {
+    if (ctx.frozenPid) { try { process.kill(ctx.frozenPid, "SIGCONT"); } catch { /* gone */ } ctx.frozenPid = null; }
     journal({ scenario: s.id, attempt, error: String(e.stack ?? e) });
     const shot = [];
     for (const [n, d] of [["mac", ctx.mac], ["ios", ctx.ios]]) {

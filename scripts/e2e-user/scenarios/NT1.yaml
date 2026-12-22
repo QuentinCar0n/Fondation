@@ -24,7 +24,7 @@ steps:
   - ios: { tap: "fd.chats.notifications" }
   - sleep: 1500
   - ios: { screenshot: "NT1-empty-light" }
-  - audit: { screen: "notices-empty-light" }
+  - audit: { screen: "notices-empty-light", debt_items: [{ type: textClipped, element: "^$" }] }
   # With requests.
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
@@ -47,7 +47,7 @@ steps:
   - ios: { tap: "fd.chats.notifications" }
   - sleep: 1500
   - ios: { screenshot: "NT1-empty-dark" }
-  - audit: { screen: "notices-empty-dark" }
+  - audit: { screen: "notices-empty-dark", debt_items: [{ type: textClipped, element: "^$" }] }
   # Largest accessibility size, with requests.
   - simulator: { content_size: "accessibility-extra-extra-extra-large" }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }

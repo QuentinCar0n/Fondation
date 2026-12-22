@@ -1,0 +1,46 @@
+id: BK1
+title: iPhone chat header has exactly one Back button, with and without a sheet, and Back and the edge swipe work
+persona: P1
+lane: [nightly]
+devices: [ios]
+# iPhone Duo (2026-12-21): the system drops its Back button beside the side rail, the app draws one,
+# and the system's came back next to it when a sheet opened.
+steps:
+  - simulator: { appearance: "dark" }
+  - simulator: { content_size: "large" }
+  - daemon: { create_thread: { title: "BK1 chat" } }
+  - daemon: { send: "/echo BK1" }
+  - daemon: { settle: true }
+  # From the new chat screen.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat"] }
+  - ios: { tap: "fd.home.recent.${thread}", timeout_ms: 15000 }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - sleep: 1200
+  - ios: { count: "#BackButton", equals: 1, timeout_ms: 3000 }
+  - ios: { min_size: "#BackButton" }
+  - ios: { screenshot: "BK1-from-home" }
+  - ios: { swipe: "edge-right" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1200
+  - ios: { tap: "fd.home.recent.${thread}" }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - sleep: 1200
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  # From the full list, with a sheet open over the chat.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list"] }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
+  - ios: { tap: "fd.sidebar.thread.${thread}" }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - sleep: 1200
+  - ios: { count: "#BackButton", equals: 1, timeout_ms: 3000 }
+  - ios: { tap: "fd.composer.model" }
+  - sleep: 1500
+  - ios: { screenshot: "BK1-sheet" }
+  - ios: { count: "#BackButton", equals: 1, timeout_ms: 3000 }
+  - ios: { tap: "Cancel thread settings", timeout_ms: 5000 }
+  - sleep: 1200
+  - ios: { count: "#BackButton", equals: 1, timeout_ms: 3000 }
+  - ios: { screenshot: "BK1-after-sheet" }
+  - ios: { swipe: "edge-right" }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 5000 }

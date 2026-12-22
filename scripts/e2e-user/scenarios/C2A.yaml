@@ -1,0 +1,75 @@
+id: C2A
+title: iPhone at the largest text size, with Reduce Motion and Reduce Transparency, and sent to the background mid-transition
+persona: P1
+lane: [nightly]
+devices: [ios]
+# Button pass 2 of 2026-12-21: cases the first pass left out. Screens are captured and the main
+# controls asserted reachable; the a11y settings are put back at the end.
+steps:
+  - simulator: { appearance: "dark" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat"] }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
+  - sleep: 1000
+  - ios: { screenshot: "C2A-xxxl-home" }
+  - ios: { visible: "fd.composer.send" }
+  # A question card at the largest size: Submit is reachable.
+  - daemon: { create_thread: { title: "C2A q ${uid}", mode: supervised }, as: q }
+  - set: { thread: "${q}" }
+  - daemon: { send: "/question C2A" }
+  - wait: { daemon: "thread.pending_request_kind == 'user_input'", timeout_ms: 10000 }
+  - ios: { openURL: "fondation://thread/${q}" }
+  - ios: { visible: "fd.question.card", timeout_ms: 10000 }
+  - sleep: 1000
+  - ios: { screenshot: "C2A-xxxl-question" }
+  - ios: { tap: "QUIC 0-RTT (Recommandé)" }
+  # At this size Submit is under the screen: scroll to it, as a person does.
+  - ios: { swipe: "up", on: "fd.thread.view" }
+  - sleep: 800
+  - ios: { swipe: "up", on: "fd.thread.view" }
+  - sleep: 800
+  - ios: { screenshot: "C2A-xxxl-submit" }
+  - ios: { tap: "Submit answers" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - ios: { screenshot: "C2A-xxxl-answered" }
+  - ios: { launch: ["-FONDATION_TAB", "usage"] }
+  - sleep: 2500
+  - ios: { screenshot: "C2A-xxxl-usage" }
+  - ios: { launch: ["-FONDATION_TAB", "settings"] }
+  - sleep: 2000
+  - ios: { screenshot: "C2A-xxxl-settings" }
+  - simulator: { content_size: "large" }
+  # Reduce Motion and Reduce Transparency (simulator accessibility settings, put back after).
+  - script: ["scripts/e2e-user/c2-a11y.sh", "on"]
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list"] }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
+  - sleep: 800
+  - ios: { screenshot: "C2A-rm-list" }
+  - ios: { tap: "fd.sidebar.thread.${seed.pinned}" }
+  - ios: { value: "fd.thread.view", equals: "${seed.pinned}", timeout_ms: 10000 }
+  - sleep: 800
+  - ios: { screenshot: "C2A-rm-thread" }
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 5000 }
+  - ios: { tap: "fd.chats.list.close" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - ios: { screenshot: "C2A-rm-home" }
+  - script: ["scripts/e2e-user/c2-a11y.sh", "off"]
+  # Sent to the background in the middle of a push: the thread is there on return, Back works.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list"] }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
+  - ios: { tap: "fd.sidebar.thread.${seed.pinned}" }
+  - ios: { background: true }
+  - sleep: 1500
+  - ios: { foreground: true }
+  - ios: { value: "fd.thread.view", equals: "${seed.pinned}", timeout_ms: 10000 }
+  - ios: { count: "fd.thread.view", equals: 1 }
+  - sleep: 600
+  - ios: { screenshot: "C2A-bg-push" }
+  - ios: { tap: "#BackButton" }
+  - ios: { background: true }
+  - sleep: 1500
+  - ios: { foreground: true }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 8000 }
+  - ios: { gone: "fd.thread.view", timeout_ms: 3000 }
+  - ios: { screenshot: "C2A-bg-pop" }

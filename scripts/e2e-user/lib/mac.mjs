@@ -99,6 +99,15 @@ export class MacDriver {
     if (typeof target !== "string") return { ok: true };
     return this.cmd("wait", target, ms);
   }
+  /// Moves the pointer over the middle of an element and leaves it there.
+  async hover(target) {
+    const w = await this.ready(target);
+    if (!w.ok) return { ok: false, error: `not found after 5 s: ${target}` };
+    const f = await this.cmd("frame", target);
+    if (!f.ok) return f;
+    const [x, y, wd, h] = String(f.value).split(/\s+/).map(Number);
+    return this.cmd("hover", Math.round(x + wd / 2), Math.round(y + h / 2));
+  }
   async press(target, nth = 0) {
     const w = await this.ready(target);
     if (!w.ok) return { ok: false, error: `not found after 5 s: ${target}` };

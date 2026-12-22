@@ -85,11 +85,7 @@ fn fake(dir: &Path, name: &str) -> PathBuf {
     let p = dir.join(name);
     std::fs::write(&p, FAKE_CLI).unwrap();
     std::fs::write(dir.join("catalog.json"), CATALOG).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    fondation_providers::agent_process::install_script_fake(&p);
     p
 }
 
@@ -235,7 +231,15 @@ async fn claude_second_account_runs_with_its_config_dir() {
         );
         assert_eq!(flag(&a, "--effort").as_deref(), Some("high"));
         let home = std::env::var("HOME").unwrap();
-        assert_eq!(config_dir(&r), Some(format!("{home}/.claude-work")));
+        assert_eq!(
+            config_dir(&r),
+            Some(
+                std::path::Path::new(&home)
+                    .join(".claude-work")
+                    .display()
+                    .to_string()
+            )
+        );
     }
 }
 
@@ -414,11 +418,7 @@ async fn opencode_publishes_its_models_over_acp_and_the_pick_reaches_the_session
     let dir = TempDir::new();
     let bin = dir.0.join("opencode");
     std::fs::write(&bin, FAKE_OPENCODE).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    fondation_providers::agent_process::install_script_fake(&bin);
     let oc = AcpStdioAdapter::new(
         "opencode-acp",
         "OpenCode (ACP)",
@@ -519,11 +519,7 @@ async fn acp_session_updates_are_liveness_and_retry_notices_a_status() {
     let dir = TempDir::new();
     let bin = dir.0.join("opencode");
     std::fs::write(&bin, FAKE_OPENCODE).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    fondation_providers::agent_process::install_script_fake(&bin);
     let oc = AcpStdioAdapter::new(
         "opencode-acp",
         "OpenCode",

@@ -42,13 +42,30 @@ pub fn protected_deny_rules() -> Vec<String> {
     deny_rules_for(PROTECTED_FILES.get().map(Vec::as_slice).unwrap_or_default())
 }
 
+/// A path as Claude Code matches it in a rule, after the leading `/` of the rule: as is on
+/// Unix; on Windows in its POSIX form, drive letter first (`C:\Users\x` is `/c/Users/x`).
+fn rule_path(p: &std::path::Path) -> String {
+    let s = p.display().to_string();
+    #[cfg(windows)]
+    {
+        let s = s.strip_prefix(r"\\?\").unwrap_or(&s).replace('\\', "/");
+        let b = s.as_bytes();
+        if b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic() {
+            return format!("/{}{}", (b[0] as char).to_ascii_lowercase(), &s[2..]);
+        }
+        s
+    }
+    #[cfg(not(windows))]
+    s
+}
+
 pub fn deny_rules_for(paths: &[std::path::PathBuf]) -> Vec<String> {
     paths
         .iter()
         .filter(|p| p.is_absolute())
         .flat_map(|p| {
             let name = p.file_name().map(|n| n.to_string_lossy().to_string());
-            let p = p.display().to_string();
+            let p = rule_path(p);
             let bash = name
                 .filter(|n| !n.is_empty())
                 .map(|n| format!("Bash(*{n}*)"));
@@ -384,6 +401,24 @@ pub fn expire_card(kind: &mut TurnItemKind) -> bool {
 mod protected_tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn credential_files_get_posix_rules_on_windows() {
+        let rules = deny_rules_for(&[
+            r"C:\Users\Jean Dupont\AppData\Local\Fondation\data\api-token".into(),
+            r"relative\api-token".into(),
+        ]);
+        assert_eq!(
+            rules,
+            vec![
+                "Read(//c/Users/Jean Dupont/AppData/Local/Fondation/data/api-token)".to_string(),
+                "Edit(//c/Users/Jean Dupont/AppData/Local/Fondation/data/api-token)".to_string(),
+                "Bash(*api-token*)".to_string(),
+            ]
+        );
+    }
+
+    #[cfg(unix)]
     #[test]
     fn credential_files_get_read_edit_and_bash_deny_rules() {
         let rules = deny_rules_for(&[

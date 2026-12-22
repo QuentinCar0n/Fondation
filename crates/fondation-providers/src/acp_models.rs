@@ -11,7 +11,6 @@ use std::time::Duration;
 use fondation_protocol::ModelDescriptor;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
 
 /// One model the agent offers: its id (`azure/gpt-6-sol`) and display name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -551,7 +550,7 @@ async fn probe_inner(
     cwd: &Path,
     mcp_http: &mut Option<bool>,
 ) -> ProbeOutcome {
-    let Ok(mut child) = Command::new(crate::exe(Path::new(command)))
+    let Ok(mut child) = crate::agent_process::agent_command(Path::new(command))
         .args(args)
         .current_dir(cwd)
         .stdin(Stdio::piped())

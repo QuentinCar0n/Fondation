@@ -98,8 +98,7 @@ fn temp_dir() -> TempDir {
 fn fake(dir: &Path) -> PathBuf {
     let p = dir.join("codex");
     std::fs::write(&p, FAKE_CODEX).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fondation_providers::agent_process::install_script_fake(&p);
     p
 }
 
@@ -498,6 +497,8 @@ async fn a_model_the_server_refuses_falls_back_to_the_default_with_a_notice() {
         "calc.py adds numbers."
     );
     let models = std::fs::read_to_string(dir.0.join("turn_start.json.models")).unwrap();
+    // The fake writes in text mode: CRLF on Windows.
+    let models = models.replace("\r\n", "\n");
     assert_eq!(models, format!("gpt-6.1-sol\n{fallback}\n"));
 }
 

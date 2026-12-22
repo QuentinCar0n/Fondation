@@ -12,7 +12,6 @@ use fondation_protocol::{
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::io::BufReader;
-use tokio::process::Command;
 use tokio::sync::mpsc;
 
 use super::*;
@@ -65,6 +64,32 @@ pub fn common_bin_dirs() -> Vec<PathBuf> {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default();
+    #[cfg(windows)]
+    {
+        // Claude Code's native installer, npm's global folder, then the other usual places.
+        let var = |k: &str| {
+            std::env::var_os(k)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        };
+        let mut dirs = vec![home.join(".local").join("bin")];
+        dirs.extend(var("APPDATA").map(|d| d.join("npm")));
+        dirs.extend(var("LOCALAPPDATA").map(|d| d.join("Programs").join("claude")));
+        dirs.extend(var("ProgramFiles").map(|d| d.join("nodejs")));
+        for d in [".bun", ".cargo", ".deno", ".volta"] {
+            dirs.push(home.join(d).join("bin"));
+        }
+        dirs.retain(|d| d.is_absolute());
+        dirs
+    }
+    #[cfg(not(windows))]
+    {
+        unix_bin_dirs(&home)
+    }
+}
+
+#[cfg(not(windows))]
+fn unix_bin_dirs(home: &Path) -> Vec<PathBuf> {
     let mut dirs = vec![
         home.join(".local/bin"),
         PathBuf::from("/opt/homebrew/bin"),
@@ -81,6 +106,7 @@ pub fn common_bin_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn is_executable(p: &Path) -> bool {
     #[cfg(unix)]
     {
@@ -100,21 +126,33 @@ pub fn resolve_binary(cmd: &str) -> Option<PathBuf> {
     if cmd.is_empty() {
         return None;
     }
-    let expanded = match cmd.strip_prefix("~/") {
+    let expanded = match fondation_platform::paths::strip_home_prefix(cmd) {
         Some(rest) => std::env::var_os("HOME").map(|h| PathBuf::from(h).join(rest))?,
         None => PathBuf::from(cmd),
     };
     if expanded.components().count() > 1 || expanded.is_absolute() {
+        // Windows: `C:\npm\codex` is npm's `sh` script; `codex.exe` or `codex.cmd` is the one.
+        #[cfg(windows)]
+        return crate::agent_process::existing_windows(&expanded);
+        #[cfg(not(windows))]
         return is_executable(&expanded).then_some(expanded);
     }
     let path_dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
-    path_dirs
-        .into_iter()
-        .chain(common_bin_dirs())
-        .map(|d| d.join(cmd))
-        .find(|p| is_executable(p))
+    let dirs = path_dirs.into_iter().chain(common_bin_dirs());
+    // Windows: `<name>.exe` in any folder, then `<name>.cmd`; a name given with its extension
+    // is looked up as is.
+    #[cfg(windows)]
+    {
+        let dirs: Vec<PathBuf> = dirs.collect();
+        if Path::new(cmd).extension().is_some() {
+            return dirs.iter().map(|d| d.join(cmd)).find(|p| p.is_file());
+        }
+        crate::agent_process::find_windows(cmd, &dirs)
+    }
+    #[cfg(not(windows))]
+    dirs.map(|d| d.join(cmd)).find(|p| is_executable(p))
 }
 
 /// What to spawn for `bin`: its resolved path, else the name as given (the spawn error then says
@@ -444,16 +482,17 @@ impl ProviderAdapter for AcpStdioAdapter {
         mut req: TurnRequest,
         tx: mpsc::Sender<ProviderEvent>,
     ) -> Result<(), ProviderError> {
-        let mut child = Command::new(exe(Path::new(&self.command)))
-            .args(&self.args)
-            .envs(req.env.iter().cloned())
-            .current_dir(&req.cwd)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
+        let (mut child, _tree) = crate::agent_process::spawn_agent(
+            crate::agent_process::agent_command(Path::new(&self.command))
+                .args(&self.args)
+                .envs(req.env.iter().cloned())
+                .current_dir(&req.cwd)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true),
+        )
+        .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
         // Drained in the background: a crash shows its tail, a chatty agent never blocks.
         let stderr_task = child
             .stderr
@@ -591,10 +630,7 @@ impl ProviderAdapter for AcpStdioAdapter {
         // ignores SIGTERM can still be force-stopped.
         let pid = { self.running_pids.lock().get(thread_id).copied() };
         if let Some(pid) = pid {
-            let _ = Command::new("kill")
-                .args(["-TERM", &pid.to_string()])
-                .status()
-                .await;
+            crate::agent_process::stop(pid, true).await;
         }
         Ok(())
     }
@@ -602,10 +638,7 @@ impl ProviderAdapter for AcpStdioAdapter {
     async fn force_stop(&self, thread_id: &str) -> Result<(), ProviderError> {
         let pid = { self.running_pids.lock().remove(thread_id) };
         if let Some(pid) = pid {
-            let _ = Command::new("kill")
-                .args(["-KILL", &pid.to_string()])
-                .status()
-                .await;
+            crate::agent_process::stop(pid, false).await;
         }
         Ok(())
     }

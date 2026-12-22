@@ -149,6 +149,23 @@ pub fn provider_outcome(success: bool, output: &str) -> ProviderUpdateState {
     }
 }
 
+/// Windows: the variable holding the provider binary's path for its update command.
+const PROVIDER_BIN_VAR: &str = "FONDATION_PROVIDER_BIN";
+
+/// The process running a provider update `command`. Windows: with the binary's path in
+/// [`PROVIDER_BIN_VAR`].
+fn provider_update_process(command: &str, id: &str, binary: Option<&str>) -> std::process::Command {
+    let mut cmd = fondation_platform::shell::script_command_or("/bin/sh", &["-c"], command);
+    cmd.env("FONDATION_PROVIDER_ID", id);
+    #[cfg(windows)]
+    if let Some(b) = binary {
+        cmd.env(PROVIDER_BIN_VAR, b);
+    }
+    #[cfg(not(windows))]
+    let _ = binary;
+    cmd
+}
+
 /// Command used to update one provider (`None` when the driver cannot be updated from Fondation).
 pub fn provider_update_command(
     driver_kind: &str,
@@ -159,10 +176,11 @@ pub fn provider_update_command(
         return Some(cmd.to_string());
     }
     match driver_kind {
-        // Windows runs it in PowerShell: a path goes through `&` in single quotes, and npm is
-        // `npm.cmd` (PowerShell would pick `npm.ps1`, which script policies often block).
+        // Windows runs it in PowerShell: the path comes in `FONDATION_PROVIDER_BIN` (never
+        // quoted into the script), and npm is `npm.cmd` (PowerShell would pick `npm.ps1`, which
+        // script policies often block).
         "claude" if cfg!(windows) => Some(match binary {
-            Some(b) => format!("& '{}' update", b.replace('\'', "''")),
+            Some(_) => format!("& $env:{PROVIDER_BIN_VAR} update"),
             None => "claude update".into(),
         }),
         "claude" => Some(format!("{} update", binary.unwrap_or("claude"))),
@@ -263,7 +281,12 @@ async fn run_update(target_version: String) -> Result<(), String> {
     }
 }
 
-async fn run_provider_update(rt: Arc<FondationRuntime>, instance_id: String, command: String) {
+async fn run_provider_update(
+    rt: Arc<FondationRuntime>,
+    instance_id: String,
+    command: String,
+    binary: Option<String>,
+) {
     tokio::time::sleep(Duration::from_millis(1200)).await;
     channel().lock().providers.insert(
         instance_id.clone(),
@@ -274,9 +297,7 @@ async fn run_provider_update(rt: Arc<FondationRuntime>, instance_id: String, com
     );
     let id = instance_id.clone();
     let out = tokio::task::spawn_blocking(move || {
-        fondation_platform::shell::script_command_or("/bin/sh", &["-c"], &command)
-            .env("FONDATION_PROVIDER_ID", &id)
-            .output()
+        provider_update_process(&command, &id, binary.as_deref()).output()
     })
     .await;
     let state = match out {
@@ -456,6 +477,7 @@ async fn api_provider_update(
         Arc::clone(&rt),
         instance_id.clone(),
         command,
+        driver.1.clone(),
     ));
     Ok((
         StatusCode::ACCEPTED,
@@ -634,6 +656,26 @@ mod tests {
             locked_settings: vec![],
             limits: Some(limits),
         }
+    }
+
+    /// Windows: the binary's path reaches PowerShell as a variable, so any quote in it (`'`,
+    /// `’`) stays part of the path and nothing of it runs as code.
+    #[cfg(windows)]
+    #[test]
+    fn provider_update_passes_the_binary_path_as_a_variable_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("O’Brien's x; Write-Output INJECTED #");
+        std::fs::create_dir_all(&folder).unwrap();
+        let bin = folder.join("claude.cmd");
+        std::fs::write(&bin, "@echo updated %1\r\n").unwrap();
+        let bin = bin.to_string_lossy().into_owned();
+        let command = provider_update_command("claude", Some(&bin), None).unwrap();
+        let out = provider_update_process(&command, "claude-default", Some(&bin))
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(text.trim(), "updated update");
     }
 
     #[test]
@@ -850,7 +892,7 @@ mod tests {
         #[cfg(windows)]
         assert_eq!(
             provider_update_command("claude", Some(r"C:\Users\O'Neil\claude.exe"), None).as_deref(),
-            Some(r"& 'C:\Users\O''Neil\claude.exe' update")
+            Some("& $env:FONDATION_PROVIDER_BIN update")
         );
         assert_eq!(provider_update_command("replay", None, None), None);
         assert_eq!(

@@ -236,17 +236,27 @@ async fn full_e2e_over_ws_mcp_pty_git_and_assets() {
     rt.pty
         .open("term_e2e".into(), &dir.path().display().to_string(), 80, 24)
         .unwrap();
+    // Enter is `\r` for a console (ConPTY on Windows), `\n` for a Unix tty as before. The
+    // output line is the one that does not hold the command itself.
+    let enter: &[u8] = if cfg!(windows) { b"\r" } else { b"\n" };
     rt.pty
-        .write("term_e2e", b"echo FONDATION_PTY_OK\n")
+        .write(
+            "term_e2e",
+            &[b"echo FONDATION_PTY_\"OK\"".as_slice(), enter].concat(),
+        )
         .unwrap();
     until("the shell output", || {
         let snap = rt.pty.snapshot("term_e2e").unwrap();
-        snap.lines.iter().any(|l| l.contains("FONDATION_PTY_OK"))
+        snap.lines
+            .iter()
+            .any(|l| l.contains("FONDATION_PTY_OK") && !l.contains("echo"))
     })
     .await;
     let snap = rt.pty.snapshot("term_e2e").unwrap();
     assert!(
-        snap.lines.iter().any(|l| l.contains("FONDATION_PTY_OK")),
+        snap.lines
+            .iter()
+            .any(|l| l.contains("FONDATION_PTY_OK") && !l.contains("echo")),
         "PTY snapshot did not contain output: {:?}",
         snap.lines
     );

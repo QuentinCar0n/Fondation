@@ -18,12 +18,24 @@ First public release (0.2.0): the short morning procedure is in
 | `appcast.xml` | Sparkle feed, EdDSA signed; the app reads `releases/latest/download/appcast.xml` |
 | `fondationd-macos-universal(.tar.gz)` | daemon, arm64 + x86_64 (lipo) |
 | `fondationd-linux-x86_64(.tar.gz)`, `fondationd-linux-aarch64(.tar.gz)` | daemon for Linux |
+| `fondationd-x86_64-pc-windows-msvc.zip` | daemon for Windows x86_64: `fondationd.exe` and `fondationd-launcher.exe` (static C runtime), also the self-update artifact (`x86_64-windows`) |
 | `fondationd-manifest.json` + `.sig` | signed update manifest read by `fondationd update` |
 | `install.sh` | installer (`curl ... | sh`), verifies `SHA256SUMS` |
 | `SHA256SUMS` | SHA-256 of every asset |
 
 A tag with a prerelease suffix (`v0.3.0-beta.1`) becomes a GitHub prerelease: `fondationd
 update --channel beta` sees it, the stable channel and the app's appcast URL do not.
+
+The Windows programs carry no Authenticode signature (there is no code signing certificate):
+the signed update manifest is what covers them. `fondationd update` and the app's self-update
+check the Ed25519 signature and the SHA-256 of the zip before opening it. Someone who downloads
+the zip by hand should check it against `SHA256SUMS`; SmartScreen can warn when the downloaded
+`fondationd.exe` is first started.
+
+On Windows an update replaces both programs while they run: each running `.exe` is renamed to
+`<name>.old.exe` in its folder, the new one takes its place, and `fondationd up` removes the old
+copies at its next start. `<name>.exe.previous` is kept for `fondationd update --rollback`,
+which restores both.
 
 Without the signing secrets the workflow stops in its first job ("Signing secrets missing",
 with the list of what to add) and builds nothing: it never publishes unsigned artifacts. To try
@@ -252,7 +264,7 @@ The pre-commit hook (`scripts/githooks/pre-commit`) runs rustfmt on the staged R
 | `scripts/release/bump-version.sh X.Y.Z` | set the version everywhere |
 | `scripts/release/check-version.sh [--tag vX.Y.Z]` | verify the version is consistent |
 | `scripts/release/gen-update-key.sh` | generate the update key pair |
-| `scripts/release/build-daemon.sh` | build `fondationd` (macOS universal, host, Linux) |
+| `scripts/release/build-daemon.sh` | build `fondationd` (macOS universal, host, Linux, Windows zip) |
 | `scripts/release/build-mac-app.sh` | build `Fondation.app` with the embedded daemon |
 | `scripts/release/sign-mac-app.sh` | sign inside out (Sparkle, helper, app), hardened runtime |
 | `scripts/release/notarize.sh` | notarytool submit, wait, staple |

@@ -119,7 +119,33 @@ struct MobileArchivedThreadsScreen: View {
         .accessibilityAddTraits(.isHeader)
     }
 
+    /// A tap opens the same choices as a long press (BT1: a tap on the row did nothing).
     private func row(_ t: ThreadSummary) -> some View {
+        Menu { rowActions(t) } label: { rowContent(t) }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .foregroundStyle(MStyle.fg)
+            .contextMenu { rowActions(t) }
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Shows Unarchive and Delete.")
+            .accessibilityIdentifier("fd.archived.row.\(t.id)")
+            .accessibilityActions {
+                if !isBotProject(t.projectId) {
+                    Button("Unarchive \(t.title)") { Task { await unarchive(t) } }
+                }
+                Button("Delete") { confirmDelete = t }
+            }
+    }
+
+    @ViewBuilder private func rowActions(_ t: ThreadSummary) -> some View {
+        // [bots] A deleted bot's home thread (`prj_bot_`) cannot come back: Delete only.
+        if !isBotProject(t.projectId) {
+            Button { Task { await unarchive(t) } } label: { Label("Unarchive", systemImage: "arrow.uturn.backward") }
+        }
+        Button(role: .destructive) { confirmDelete = t } label: { Label("Delete", systemImage: "trash") }
+    }
+
+    private func rowContent(_ t: ThreadSummary) -> some View {
         let subtitle = [envLabel, t.branch].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         // Icône de 30 pt aux coins de 8 pt, à 11 pt du haut de la ligne : 8 + 11 = rayon de la carte.
         return HStack(spacing: MSMetrics.iconGap) {
@@ -144,20 +170,6 @@ struct MobileArchivedThreadsScreen: View {
         .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.innerPad)
         .frame(minHeight: MSMetrics.iconRow)
         .contentShape(Rectangle())
-        .contextMenu {
-            // [bots] A deleted bot's home thread (`prj_bot_`) cannot come back: Delete only.
-            if !isBotProject(t.projectId) {
-                Button { Task { await unarchive(t) } } label: { Label("Unarchive", systemImage: "arrow.uturn.backward") }
-            }
-            Button(role: .destructive) { confirmDelete = t } label: { Label("Delete", systemImage: "trash") }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityActions {
-            if !isBotProject(t.projectId) {
-                Button("Unarchive \(t.title)") { Task { await unarchive(t) } }
-            }
-            Button("Delete") { confirmDelete = t }
-        }
     }
 
     private var bottomBar: some View {

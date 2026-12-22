@@ -32,7 +32,8 @@ pub fn backup_path(exe: &Path) -> PathBuf {
     sibling(exe, "previous")
 }
 
-pub(crate) fn write_executable(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+#[cfg(not(windows))]
+fn write_executable(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::write(path, bytes)?;
     #[cfg(unix)]
     {
@@ -97,7 +98,7 @@ pub fn install_with_rollback(
     bytes: &[u8],
     health: &dyn Fn(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
-    install_programs(&[(exe, bytes)], health)
+    install_programs(&[(exe, bytes)], None, health).map(drop)
 }
 
 /// Installs `bytes` over `exe` with a health check before and after, rolling back on failure.
@@ -143,32 +144,77 @@ pub fn install_with_rollback(
 
 #[cfg(windows)]
 pub use crate::install_windows::install_programs;
+pub use fondation_platform::exe_swap::UPDATE_LOCK_FILE;
 pub use fondation_platform::exe_swap::cleanup_previous;
 
 /// Installs a verified release artifact over `exe`, with a health check of the new daemon
 /// before and after and a rollback on failure. Call it only after [`crate::verify_artifact`]
-/// accepted `artifact`.
+/// accepted `artifact`, holding [`lock_updates`].
 ///
-/// macOS and Linux: `artifact` is the `fondationd` binary ([`install_with_rollback`]). Windows:
-/// it is the release zip; `fondationd.exe` and `fondationd-launcher.exe` (next to `exe`) are
-/// read from it ([`crate::package::read_package`]) and installed as one unit, the launcher
-/// last.
+/// macOS and Linux: `artifact` is the `fondationd` binary ([`install_with_rollback`]); the
+/// caller then records `schema` with [`record_previous_schema`], as before. Windows: it is the
+/// release zip; `fondationd.exe` and `fondationd-launcher.exe` (next to `exe`) are read from
+/// it ([`crate::package::read_package`]) and installed as one unit, the launcher last, and
+/// `schema` (the one this binary writes) is recorded with the new `.previous` once the update
+/// has passed its last check. `Ok(Some(text))`: installed, with a warning to show.
 pub fn install_release(
     exe: &Path,
     artifact: &[u8],
+    schema: u32,
     health: &dyn Fn(&Path) -> Result<(), String>,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     #[cfg(windows)]
     {
         let package = crate::package::read_package(artifact)?;
         let launcher = launcher_path(exe);
         install_programs(
             &[(exe, &package.daemon), (&launcher, &package.launcher)],
+            Some(schema),
             health,
         )
     }
     #[cfg(not(windows))]
-    install_with_rollback(exe, artifact, health)
+    {
+        let _ = schema;
+        install_with_rollback(exe, artifact, health).map(|()| None)
+    }
+}
+
+/// Holds the update lock of a program folder ([`lock_updates`]); released when dropped, or when
+/// the process ends.
+#[derive(Debug)]
+pub struct UpdateGuard {
+    _lock: fondation_platform::exe_swap::UpdateLock,
+}
+
+/// One update at a time next to `exe`: `fondationd update`, `update --rollback` and the
+/// daemon's self-update take this lock before their first temporary file and keep it to the
+/// last rename. Windows only; elsewhere it always succeeds and holds nothing.
+pub fn lock_updates(exe: &Path) -> Result<UpdateGuard, String> {
+    let dir = exe.parent().unwrap_or(Path::new("."));
+    match fondation_platform::exe_swap::UpdateLock::try_acquire(dir) {
+        Ok(Some(lock)) => Ok(UpdateGuard { _lock: lock }),
+        Ok(None) => Err(format!(
+            "Another update of fondationd is running in {}; try again once it has finished.",
+            shown(dir)
+        )),
+        Err(e) => Err(format!("Could not lock {} for the update: {e}", shown(dir))),
+    }
+}
+
+/// A path as the user reads it: on Windows without the `\\?\` prefix of canonical paths.
+pub fn shown(path: &Path) -> String {
+    let s = path.display().to_string();
+    #[cfg(windows)]
+    {
+        if let Some(unc) = s.strip_prefix(r"\\?\UNC\") {
+            return format!(r"\\{unc}");
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            return rest.to_string();
+        }
+    }
+    s
 }
 
 /// Windows: the launcher next to `exe`.
@@ -177,7 +223,7 @@ fn launcher_path(exe: &Path) -> PathBuf {
     exe.with_file_name(fondation_platform::daemon::LAUNCHER_EXE)
 }
 
-fn previous_schema_path(exe: &Path) -> PathBuf {
+pub(crate) fn previous_schema_path(exe: &Path) -> PathBuf {
     sibling(exe, "previous.schema")
 }
 
@@ -197,18 +243,37 @@ pub fn previous_schema(exe: &Path) -> Option<u32> {
         .ok()
 }
 
+/// What `fondationd update --rollback` checks before it touches the database: a previous
+/// version is kept next to `exe` (same text everywhere as [`rollback`]'s), and on Windows both
+/// programs and their `.previous` can be moved.
+pub fn rollback_check(exe: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        crate::install_windows::rollback_check(&[exe, &launcher_path(exe)])
+    }
+    #[cfg(not(windows))]
+    {
+        if backup_path(exe).exists() {
+            Ok(())
+        } else {
+            Err("No previous version is kept next to this binary.".into())
+        }
+    }
+}
+
 /// Windows: restores `<exe>.previous` and the launcher's `.previous` next to it, the running
-/// programs moved aside (`<stem>.old.exe`).
+/// programs moved aside (`<stem>.old.exe`). `Ok(Some(note))` when the launcher had no copy and
+/// was left as it is.
 #[cfg(windows)]
-pub fn rollback(exe: &Path) -> Result<(), String> {
-    crate::install_windows::rollback_programs(&[exe, &launcher_path(exe)])?;
+pub fn rollback(exe: &Path) -> Result<Option<String>, String> {
+    let notes = crate::install_windows::rollback_programs(&[exe, &launcher_path(exe)])?;
     let _ = std::fs::remove_file(previous_schema_path(exe));
-    Ok(())
+    Ok((!notes.is_empty()).then(|| notes.join(" ")))
 }
 
 /// Restores `<exe>.previous` over `<exe>`.
 #[cfg(not(windows))]
-pub fn rollback(exe: &Path) -> Result<(), String> {
+pub fn rollback(exe: &Path) -> Result<Option<String>, String> {
     let backup = backup_path(exe);
     if !backup.exists() {
         return Err("No previous version is kept next to this binary.".into());
@@ -216,7 +281,7 @@ pub fn rollback(exe: &Path) -> Result<(), String> {
     std::fs::rename(&backup, exe)
         .map_err(|e| format!("Could not restore the previous version: {e}"))?;
     let _ = std::fs::remove_file(previous_schema_path(exe));
-    Ok(())
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -227,6 +292,19 @@ mod tests {
         Ok(())
     }
 
+    /// The temporary file the update really writes: `<exe>.update-tmp`, on Windows
+    /// `<stem>.update-tmp.exe`.
+    fn tmp_written(exe: &Path) -> PathBuf {
+        #[cfg(windows)]
+        {
+            crate::install_windows::tmp_path(exe)
+        }
+        #[cfg(not(windows))]
+        {
+            sibling(exe, "update-tmp")
+        }
+    }
+
     #[test]
     fn install_replaces_binary_atomically() {
         let dir = tempfile::tempdir().unwrap();
@@ -235,7 +313,7 @@ mod tests {
         install_with_rollback(&exe, b"new", &ok).unwrap();
         assert_eq!(std::fs::read(&exe).unwrap(), b"new");
         assert_eq!(std::fs::read(backup_path(&exe)).unwrap(), b"old");
-        assert!(!sibling(&exe, "update-tmp").exists());
+        assert!(!tmp_written(&exe).exists());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -254,7 +332,7 @@ mod tests {
         let err = install_with_rollback(&exe, b"broken", &|_| Err("boom".into())).unwrap_err();
         assert!(err.contains("not installed"));
         assert_eq!(std::fs::read(&exe).unwrap(), b"old");
-        assert!(!sibling(&exe, "update-tmp").exists());
+        assert!(!tmp_written(&exe).exists());
     }
 
     #[test]
@@ -312,239 +390,5 @@ mod tests {
         let bad = dir.path().join("bad");
         write_executable(&bad, b"#!/bin/sh\nexit 3\n").unwrap();
         assert!(version_health_check(&bad, "0.2.0").is_err());
-    }
-
-    /// Run by the Windows tests below as a copy of this test binary: stays running (its image
-    /// mapped, so Windows refuses to replace or delete it) until its stdin closes.
-    #[test]
-    #[ignore = "child process of the Windows replacement tests"]
-    fn running_exe_child() {
-        use std::io::Read;
-        let mut sink = Vec::new();
-        let _ = std::io::stdin().read_to_end(&mut sink);
-    }
-}
-
-/// Windows: replacing programs that run. Each running program is a copy of this test binary
-/// started on [`tests::running_exe_child`], ended by closing its stdin (no timing).
-#[cfg(all(test, windows))]
-mod windows_tests {
-    use super::*;
-    use std::os::windows::fs::OpenOptionsExt;
-    use std::process::Child;
-
-    struct Running(Child);
-
-    impl Running {
-        fn start(exe: &Path) -> Self {
-            std::fs::copy(std::env::current_exe().unwrap(), exe).unwrap();
-            let child = Command::new(exe)
-                .args([
-                    "--exact",
-                    "install::tests::running_exe_child",
-                    "--ignored",
-                    "--test-threads=1",
-                ])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap();
-            Running(child)
-        }
-
-        fn stop(mut self) {
-            drop(self.0.stdin.take());
-            self.0.wait().unwrap();
-        }
-    }
-
-    fn ok(_: &Path) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn names(dir: &Path) -> Vec<String> {
-        let mut v: Vec<String> = std::fs::read_dir(dir)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        v.sort();
-        v
-    }
-
-    #[test]
-    fn replace_running_exe_windows() {
-        let dir = tempfile::tempdir().unwrap();
-        let exe = dir.path().join("fondationd.exe");
-        let running = Running::start(&exe);
-        install_binary(&exe, b"new").unwrap();
-        assert_eq!(std::fs::read(&exe).unwrap(), b"new");
-        let old = dir.path().join("fondationd.old.exe");
-        assert!(old.is_file());
-        // Still running: the cleanup leaves it.
-        assert!(cleanup_previous(dir.path()).is_empty());
-        assert!(old.is_file());
-        running.stop();
-        assert_eq!(cleanup_previous(dir.path()), vec![old.clone()]);
-        assert!(!old.exists());
-        assert_eq!(names(dir.path()), ["fondationd.exe"]);
-    }
-
-    #[test]
-    fn a_second_update_while_the_old_one_still_runs() {
-        let dir = tempfile::tempdir().unwrap();
-        let exe = dir.path().join("fondationd.exe");
-        let running = Running::start(&exe);
-        install_with_rollback(&exe, b"v2", &ok).unwrap();
-        // v1 still runs as fondationd.old.exe: v2 moves aside to the next free name.
-        install_with_rollback(&exe, b"v3", &ok).unwrap();
-        assert_eq!(std::fs::read(&exe).unwrap(), b"v3");
-        // The running v1 keeps fondationd.old.exe, v2 is fondationd.old.1.exe.
-        assert_eq!(
-            names(dir.path()),
-            [
-                "fondationd.exe",
-                "fondationd.exe.previous",
-                "fondationd.old.1.exe",
-                "fondationd.old.exe",
-            ]
-        );
-        assert_eq!(
-            std::fs::read(dir.path().join("fondationd.old.1.exe")).unwrap(),
-            b"v2"
-        );
-        assert_eq!(
-            std::fs::read(backup_path(&exe)).unwrap(),
-            b"v2",
-            "the rollback keeps the version just replaced"
-        );
-        running.stop();
-        cleanup_previous(dir.path());
-        assert!(!dir.path().join("fondationd.old.exe").exists());
-        assert!(!dir.path().join("fondationd.old.1.exe").exists());
-    }
-
-    /// A daemon and its launcher, both running, in `dir`.
-    fn installed_pair(dir: &Path) -> (PathBuf, PathBuf, Running, Running) {
-        let exe = dir.join("fondationd.exe");
-        let launcher = dir.join("fondationd-launcher.exe");
-        let d = Running::start(&exe);
-        let l = Running::start(&launcher);
-        (exe, launcher, d, l)
-    }
-
-    #[test]
-    fn both_programs_are_replaced_as_one() {
-        let dir = tempfile::tempdir().unwrap();
-        let (exe, launcher, d, l) = installed_pair(dir.path());
-        let daemon_v1 = std::fs::read(&exe).unwrap();
-        install_programs(&[(&exe, b"daemon v2"), (&launcher, b"launcher v2")], &ok).unwrap();
-        assert_eq!(std::fs::read(&exe).unwrap(), b"daemon v2");
-        assert_eq!(std::fs::read(&launcher).unwrap(), b"launcher v2");
-        assert_eq!(std::fs::read(backup_path(&exe)).unwrap(), daemon_v1);
-        assert!(backup_path(&launcher).is_file());
-        assert!(dir.path().join("fondationd.old.exe").is_file());
-        assert!(dir.path().join("fondationd-launcher.old.exe").is_file());
-        // The rollback puts both back, while both old ones still run.
-        rollback(&exe).unwrap();
-        assert_eq!(std::fs::read(&exe).unwrap(), daemon_v1);
-        assert_ne!(std::fs::read(&launcher).unwrap(), b"launcher v2");
-        assert!(!backup_path(&exe).exists());
-        assert!(!backup_path(&launcher).exists());
-        d.stop();
-        l.stop();
-        cleanup_previous(dir.path());
-        assert_eq!(
-            names(dir.path()),
-            ["fondationd-launcher.exe", "fondationd.exe"]
-        );
-    }
-
-    #[test]
-    fn both_are_restored_when_the_second_one_fails() {
-        let dir = tempfile::tempdir().unwrap();
-        let (exe, launcher, d, l) = installed_pair(dir.path());
-        let daemon_v1 = std::fs::read(&exe).unwrap();
-        let launcher_v1 = std::fs::read(&launcher).unwrap();
-        // Opened without delete sharing: the launcher cannot be moved aside.
-        let hold = std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(0x1)
-            .open(&launcher)
-            .unwrap();
-        let err = install_programs(&[(&exe, b"daemon v2"), (&launcher, b"launcher v2")], &ok)
-            .unwrap_err();
-        assert!(err.contains("fondationd-launcher.exe"), "{err}");
-        assert!(err.contains("previous version was restored"), "{err}");
-        drop(hold);
-        assert_eq!(std::fs::read(&exe).unwrap(), daemon_v1);
-        assert_eq!(std::fs::read(&launcher).unwrap(), launcher_v1);
-        d.stop();
-        l.stop();
-        cleanup_previous(dir.path());
-        assert_eq!(
-            names(dir.path()),
-            ["fondationd-launcher.exe", "fondationd.exe"]
-        );
-    }
-
-    #[test]
-    fn both_are_restored_when_the_installed_daemon_fails_its_check() {
-        let dir = tempfile::tempdir().unwrap();
-        let (exe, launcher, d, l) = installed_pair(dir.path());
-        let daemon_v1 = std::fs::read(&exe).unwrap();
-        let launcher_v1 = std::fs::read(&launcher).unwrap();
-        let exe_c = exe.clone();
-        let health = move |p: &Path| {
-            if p == exe_c {
-                Err("crash on start".to_string())
-            } else {
-                Ok(())
-            }
-        };
-        let err = install_programs(
-            &[(&exe, b"daemon v2"), (&launcher, b"launcher v2")],
-            &health,
-        )
-        .unwrap_err();
-        assert!(err.contains("previous version was restored"), "{err}");
-        assert!(err.contains("crash on start"), "{err}");
-        assert_eq!(std::fs::read(&exe).unwrap(), daemon_v1);
-        assert_eq!(std::fs::read(&launcher).unwrap(), launcher_v1);
-        d.stop();
-        l.stop();
-        cleanup_previous(dir.path());
-        assert_eq!(
-            names(dir.path()),
-            ["fondationd-launcher.exe", "fondationd.exe"]
-        );
-    }
-
-    #[test]
-    fn a_release_archive_installs_both_programs() {
-        let dir = tempfile::tempdir().unwrap();
-        let exe = dir.path().join("fondationd.exe");
-        std::fs::write(&exe, b"d1").unwrap();
-        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        for (name, bytes) in [
-            ("fondationd.exe", &b"d2"[..]),
-            ("fondationd-launcher.exe", b"l2"),
-            ("README.md", b"r"),
-        ] {
-            use std::io::Write;
-            w.start_file(name, zip::write::SimpleFileOptions::default())
-                .unwrap();
-            w.write_all(bytes).unwrap();
-        }
-        let zip = w.finish().unwrap().into_inner();
-        install_release(&exe, &zip, &ok).unwrap();
-        assert_eq!(std::fs::read(&exe).unwrap(), b"d2");
-        assert_eq!(
-            std::fs::read(dir.path().join("fondationd-launcher.exe")).unwrap(),
-            b"l2"
-        );
-        // A broken archive changes nothing.
-        assert!(install_release(&exe, b"not a zip", &ok).is_err());
-        assert_eq!(std::fs::read(&exe).unwrap(), b"d2");
     }
 }

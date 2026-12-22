@@ -87,7 +87,11 @@ fn real_path(path: &Path) -> Result<PathBuf, String> {
                 out.pop();
             }
             Part::Name(name) => {
-                let next = out.join(name);
+                #[cfg(windows)]
+                if is_device_name(&name) {
+                    return Err(windows_name_refusal(&name));
+                }
+                let next = out.join(&name);
                 match std::fs::symlink_metadata(&next) {
                     Ok(meta) if meta.file_type().is_symlink() => {
                         links += 1;
@@ -99,6 +103,10 @@ fn real_path(path: &Path) -> Result<PathBuf, String> {
                         push_front(&mut todo, &target)?;
                     }
                     Ok(_) => out = on_disk(&out, next),
+                    #[cfg(windows)]
+                    Err(e) if missing(&e) && changed_by_windows(&name) => {
+                        return Err(windows_name_refusal(&name));
+                    }
                     Err(e) if missing(&e) => out = next,
                     Err(e) => return Err(format!("cannot resolve the path: {}", e.kind())),
                 }
@@ -135,6 +143,47 @@ fn on_disk(out: &Path, next: PathBuf) -> PathBuf {
 #[cfg(windows)]
 fn may_be_an_alias(name: &str) -> bool {
     name.contains('~') || name.ends_with(['.', ' '])
+}
+
+/// A name Windows would not create as written: it drops a trailing dot or space (`.aws.` is
+/// made as `.aws`) and reads a colon as a stream (`.kube::$INDEX_ALLOCATION` makes `.kube`).
+/// Refused when no such part exists, so a missing credential folder cannot be reached under
+/// another spelling.
+#[cfg(windows)]
+fn changed_by_windows(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy();
+    name.ends_with(['.', ' ']) || name.contains(':')
+}
+
+/// A device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`..`COM9`, `LPT1`..`LPT9`, also with the
+/// superscript digits), alone or with an extension and trailing dots or spaces: Windows opens
+/// the device, not a file of that name.
+#[cfg(windows)]
+fn is_device_name(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy();
+    let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ');
+    let upper = stem.to_ascii_uppercase();
+    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+        return true;
+    }
+    let mut chars = stem.chars();
+    let head: String = chars
+        .by_ref()
+        .take(3)
+        .collect::<String>()
+        .to_ascii_uppercase();
+    let digit: Vec<char> = chars.collect();
+    (head == "COM" || head == "LPT")
+        && matches!(digit.as_slice(), [d] if ('1'..='9').contains(d) || matches!(d, '¹' | '²' | '³'))
+}
+
+#[cfg(windows)]
+fn windows_name_refusal(name: &std::ffi::OsStr) -> String {
+    format!(
+        "{:?} cannot be used on Windows: a name ending with a dot or a space, holding a colon, \
+         or naming a device (CON, NUL, COM1...) is not created as written; use the name without it",
+        name
+    )
 }
 
 /// One step of the walk (`.` is dropped when the path is split).
@@ -394,6 +443,38 @@ pub(crate) mod tests {
             .status()
             .unwrap();
         assert!(status.success(), "mklink /J {link:?} {target:?}");
+    }
+
+    /// Windows: a part that is not on disk and that Windows would create under another name
+    /// (a trailing dot or space, a colon) or that names a device is refused with a text that
+    /// says why. An existing folder written with a trailing dot still resolves to itself.
+    #[cfg(windows)]
+    #[test]
+    fn windows_names_windows_would_change_are_refused() {
+        let tmp = tempdir();
+        let home = canon(tmp.path());
+        fs::create_dir_all(home.join("real")).unwrap();
+        for raw in [
+            r"~\.aws.\credentials",
+            r"~\.npmrc.",
+            "~\\.netrc ",
+            r"~\.kube::$INDEX_ALLOCATION\config",
+            r"~\real\x:stream",
+            r"~\CON",
+            r"~\nul.txt",
+            r"~\COM1\x",
+            r"~\lpt9.log",
+            r"~\real\Aux",
+        ] {
+            let e = resolve(&home, raw, &home).unwrap_err();
+            assert!(e.contains("Windows"), "{raw}: {e}");
+        }
+        assert_eq!(
+            resolve(&home, r"~\real.\x.txt", &home).unwrap(),
+            home.join("real").join("x.txt")
+        );
+        assert!(resolve(&home, r"~\console\x", &home).is_ok());
+        assert!(resolve(&home, r"~\com10", &home).is_ok());
     }
 
     /// Windows: only drive paths resolve; device, volume, `GLOBALROOT` and share paths fail

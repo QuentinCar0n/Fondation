@@ -311,13 +311,17 @@ async fn run_update(target_version: String) -> Result<(), String> {
     .await
 }
 
+/// What installs a verified artifact next to `exe`: `Ok(Some(warning))` when installed with a
+/// warning ([`fondation_update::install_release`]).
+type Installer<'a> = dyn Fn(&Path, &[u8]) -> Result<Option<String>, String> + Sync + 'a;
+
 /// Installs a verified artifact (`bytes`) with `install`, then restarts with `restart`:
 /// the end of [`run_update`], with its installer and restart passed in (tests).
 async fn finish_update(
     exe: &Path,
     bytes: &[u8],
     target_version: &str,
-    install: &(dyn Fn(&Path, &[u8]) -> Result<Option<String>, String> + Sync),
+    install: &Installer<'_>,
     restart: &(dyn Fn() + Sync),
 ) -> Result<(), String> {
     {

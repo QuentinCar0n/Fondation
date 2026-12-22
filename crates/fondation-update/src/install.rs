@@ -202,20 +202,7 @@ pub fn lock_updates(exe: &Path) -> Result<UpdateGuard, String> {
     }
 }
 
-/// A path as the user reads it: on Windows without the `\\?\` prefix of canonical paths.
-pub fn shown(path: &Path) -> String {
-    let s = path.display().to_string();
-    #[cfg(windows)]
-    {
-        if let Some(unc) = s.strip_prefix(r"\\?\UNC\") {
-            return format!(r"\\{unc}");
-        }
-        if let Some(rest) = s.strip_prefix(r"\\?\") {
-            return rest.to_string();
-        }
-    }
-    s
-}
+pub use fondation_platform::paths::shown;
 
 /// Windows: the launcher next to `exe`.
 #[cfg(windows)]

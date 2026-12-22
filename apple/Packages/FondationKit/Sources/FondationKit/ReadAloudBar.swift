@@ -84,8 +84,9 @@ struct ReadAloudMessageButton: View {
         } label: {
             Image(systemName: mine ? (mobile ? (v?.isPaused == true ? "play.fill" : "stop.fill") : "speaker.wave.2.fill") : "speaker.wave.2")
                 .font(.system(size: mobile ? 13 : 11.5))
-                .frame(width: mobile ? 32 : 22, height: mobile ? 32 : 20)
+                .frame(width: mobile ? TimelineMobileTarget.side : 22, height: mobile ? TimelineMobileTarget.side : 20)
                 .contentShape(Rectangle())
+                .padding(.vertical, mobile ? TimelineMobileTarget.inset : 0)
         }
         .buttonStyle(.plain)
         .foregroundStyle(mine ? Color.primary : (mobile ? Color.primary.opacity(0.35) : Color.secondary))

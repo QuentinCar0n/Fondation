@@ -787,8 +787,15 @@ extension EnvironmentValues {
     }
 }
 extension View {
-    /// [chat-ui] Bouton d'action iPhone : icône 13 pt dans une cible de 32 pt.
+    /// [chat-ui] Bouton d'action iPhone : icône 13 pt dans une cible de 44 pt (TimelineMobileTarget).
     fileprivate func timelineMobileActionSize() -> some View { environment(\.timelineMobileActionSize, true) }
+}
+
+/// iPhone message actions: a 44 pt touch target (they were 32 pt, BT1) laid out as 32 pt tall, so
+/// the row under a reply keeps its height; the extra area overlaps the space around the row.
+enum TimelineMobileTarget {
+    static let side: CGFloat = 44
+    static let inset: CGFloat = -6
 }
 
 /// Bouton icône discret des barres d'actions (Copy, Read aloud, Fork, Reply…).
@@ -803,8 +810,9 @@ private struct TimelineActionButton: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: large ? 13 : 11.5))
-                .frame(width: large ? 32 : 22, height: large ? 32 : 20)
+                .frame(width: large ? TimelineMobileTarget.side : 22, height: large ? TimelineMobileTarget.side : 20)
                 .contentShape(Rectangle())
+                .padding(.vertical, large ? TimelineMobileTarget.inset : 0)
         }
         .buttonStyle(.plain)
         .foregroundStyle(tint)
@@ -1106,11 +1114,12 @@ private struct AssistantMessageActions: View {
     var body: some View {
         if mobile {
             // [chat-ui] Barre discrète : icônes fines en gris tertiaire, cibles de 32 pt, heure à la fin.
-            HStack(spacing: 4) {
+            HStack(spacing: 0) {
                 TimelineCopyButton(text: text, label: "Copy message").timelineMobileActionSize()
                 ShareLink(item: text) {
                     Image(systemName: "square.and.arrow.up").font(.system(size: 13, weight: .regular)).foregroundStyle(.tertiary)
-                        .frame(width: 32, height: 32).contentShape(Rectangle())
+                        .frame(width: TimelineMobileTarget.side, height: TimelineMobileTarget.side).contentShape(Rectangle())
+                        .padding(.vertical, TimelineMobileTarget.inset)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Share response")
@@ -1127,7 +1136,7 @@ private struct AssistantMessageActions: View {
                         .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).padding(.leading, 6)
                 }
             }
-            .padding(.leading, -8)
+            .padding(.leading, -14) // the first icon keeps its place under the text (44 pt targets)
         } else {
             desktop
         }

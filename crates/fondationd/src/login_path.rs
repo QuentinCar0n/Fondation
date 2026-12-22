@@ -156,9 +156,10 @@ pub fn enrich_process_path() {
     }
 }
 
-/// Give the process a `HOME` on Windows: `%USERPROFILE%` when `HOME` is missing or empty (the
-/// logon task starts the daemon without it, and `~/.claude`, `~/.codex`, bots, accounts and
-/// worktree folders all read it). A `HOME` already set is kept. Unix: nothing to do.
+/// Give the process a `HOME` on Windows (the logon task starts the daemon without it, and
+/// `~/.claude`, `~/.codex`, bots, accounts and worktree folders all read it). A `HOME` that is
+/// not a full Windows path (missing, empty, or the Git Bash form `/c/Users/x`) is replaced by
+/// `%USERPROFILE%` when the profile is one; a full one is kept. Unix: nothing to do.
 /// Must run before any other thread starts.
 pub fn ensure_home() {
     #[cfg(windows)]

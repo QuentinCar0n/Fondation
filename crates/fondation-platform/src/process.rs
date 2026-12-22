@@ -161,6 +161,21 @@ pub fn live_image(pid: u32) -> Option<std::path::PathBuf> {
     }
 }
 
+/// Memory of process `pid` in bytes on Windows: the larger of its working set and its private
+/// bytes. `None` when it has exited or cannot be opened, and elsewhere (Unix callers read
+/// `/proc` or `proc_pid_rusage` themselves).
+pub fn memory_bytes(pid: u32) -> Option<u64> {
+    #[cfg(windows)]
+    {
+        win::memory_bytes(pid)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
 #[cfg(windows)]
 type RawHandle = *mut std::ffi::c_void;
 #[cfg(not(windows))]
@@ -604,6 +619,34 @@ mod win {
             let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len);
             CloseHandle(h);
             (alive && ok != 0).then(|| std::ffi::OsString::from_wide(&buf[..len as usize]).into())
+        }
+    }
+
+    pub fn memory_bytes(pid: u32) -> Option<u64> {
+        use windows_sys::Win32::System::ProcessStatus::{
+            K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+        };
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        const STILL_ACTIVE: u32 = 259;
+        // SAFETY: the handle is checked and closed; the counters struct is ours, sized in `cb`.
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return None;
+            }
+            let mut code = 0u32;
+            let alive = GetExitCodeProcess(h, &mut code) != 0 && code == STILL_ACTIVE;
+            let mut c: PROCESS_MEMORY_COUNTERS_EX = std::mem::zeroed();
+            c.cb = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+            let ok = K32GetProcessMemoryInfo(
+                h,
+                (&mut c as *mut PROCESS_MEMORY_COUNTERS_EX).cast::<PROCESS_MEMORY_COUNTERS>(),
+                c.cb,
+            );
+            CloseHandle(h);
+            (alive && ok != 0).then(|| c.WorkingSetSize.max(c.PrivateUsage) as u64)
         }
     }
 

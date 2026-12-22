@@ -37,6 +37,18 @@ pub fn logs_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("logs")
 }
 
+/// What follows the home prefix of a typed path: `~/` everywhere, also `~\` on Windows.
+/// `None` when `raw` does not start with one (a bare `~` included).
+pub fn strip_home_prefix(raw: &str) -> Option<&str> {
+    raw.strip_prefix("~/").or_else(|| {
+        if cfg!(windows) {
+            raw.strip_prefix("~\\")
+        } else {
+            None
+        }
+    })
+}
+
 /// The same folder: equal paths (case and a trailing separator ignored), or the same folder
 /// once both resolve.
 #[cfg(windows)]
@@ -53,6 +65,20 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 mod tests {
     use super::*;
     use crate::secret_file;
+
+    #[test]
+    fn home_prefix_is_slash_everywhere_and_backslash_on_windows() {
+        assert_eq!(strip_home_prefix("~/wt/a"), Some("wt/a"));
+        assert_eq!(strip_home_prefix("~"), None);
+        assert_eq!(strip_home_prefix("/abs"), None);
+        assert_eq!(strip_home_prefix("~other/x"), None);
+        let backslash = strip_home_prefix(r"~\wt");
+        if cfg!(windows) {
+            assert_eq!(backslash, Some("wt"));
+        } else {
+            assert_eq!(backslash, None);
+        }
+    }
 
     #[test]
     fn data_dir_with_space_and_accent() {

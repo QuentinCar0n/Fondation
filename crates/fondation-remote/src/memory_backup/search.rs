@@ -76,9 +76,7 @@ fn walk(root: &Path) -> Vec<PathBuf> {
 
 /// Text after the YAML front matter (the snippet should show the conversation, not metadata).
 fn body_of(text: &str) -> &str {
-    text.strip_prefix("---\n")
-        .and_then(|rest| rest.find("\n---\n").map(|i| rest[i + 5..].trim_start()))
-        .unwrap_or(text)
+    super::render::front_matter_body(text).unwrap_or(text)
 }
 
 impl MemoryIndex {

@@ -20,6 +20,17 @@ pub fn run() -> i32 {
     let Ok(exe) = std::env::current_exe().map(|p| p.with_file_name("fondationd.exe")) else {
         return 1;
     };
+    // A --data-dir that does not exist yet is created private here, before its logs folder (the
+    // daemon would create it so too, but the launcher comes first). An existing one is left as
+    // it is.
+    if let Some(dir) = data_dir_arg(&args).filter(|d| !d.exists())
+        && let Err(e) = fondation_platform::secret_file::ensure_private_dir(&dir)
+    {
+        note(
+            err_log_path(&args).as_deref(),
+            &format!("cannot create data directory {}: {e}", dir.display()),
+        );
+    }
     let err_log = err_log_path(&args);
     let mut backoff = Backoff::default();
     loop {

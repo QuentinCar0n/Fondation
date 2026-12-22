@@ -108,15 +108,26 @@ struct TransitionProbeMarks: ViewModifier {
     func body(content: Content) -> some View {
         #if DEBUG
         content
-            .onChange(of: threadId) { old, new in
-                MacFrameProbe.mark(old == nil ? "home-to-chat" : new == nil ? "chat-to-home" : "chat-to-chat")
-            }
-            .onChange(of: page) { old, new in MacFrameProbe.mark(new.map { "open-\($0)" } ?? "close-\(old ?? "")") }
-            .onChange(of: settings) { _, open in MacFrameProbe.mark(open ? "open-settings" : "close-settings") }
-            .onChange(of: sidebar) { _, open in MacFrameProbe.mark(open ? "show-sidebar" : "hide-sidebar") }
-            .onChange(of: rightPanel) { _, open in MacFrameProbe.mark(open ? "show-right-panel" : "hide-right-panel") }
+            .onChange(of: threadId) { (old: String?, new: String?) in Self.markChat(from: old, to: new) }
+            .onChange(of: page) { (old: String?, new: String?) in Self.markPage(from: old, to: new) }
+            .onChange(of: settings) { (_: Bool, open: Bool) in MacFrameProbe.mark(open ? "open-settings" : "close-settings") }
+            .onChange(of: sidebar) { (_: Bool, open: Bool) in MacFrameProbe.mark(open ? "show-sidebar" : "hide-sidebar") }
+            .onChange(of: rightPanel) { (_: Bool, open: Bool) in MacFrameProbe.mark(open ? "show-right-panel" : "hide-right-panel") }
         #else
         content
         #endif
     }
+
+    #if DEBUG
+    // Outside `body`: with these in it, Xcode 26.6 (CI) gave up type-checking the expression.
+    private static func markChat(from old: String?, to new: String?) {
+        if old == nil { MacFrameProbe.mark("home-to-chat"); return }
+        MacFrameProbe.mark(new == nil ? "chat-to-home" : "chat-to-chat")
+    }
+
+    private static func markPage(from old: String?, to new: String?) {
+        if let new { MacFrameProbe.mark("open-" + new); return }
+        MacFrameProbe.mark("close-" + (old ?? ""))
+    }
+    #endif
 }

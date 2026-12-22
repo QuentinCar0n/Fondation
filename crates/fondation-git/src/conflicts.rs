@@ -554,25 +554,21 @@ pub fn compose(
     Ok(out)
 }
 
-/// `text` (built from the blobs, LF under `core.autocrlf=true`) with CRLF line ends when the
-/// file git wrote for the conflict ends every line with CRLF, so a resolution keeps the line
-/// ends of the user's checkout. Unchanged for an LF or mixed file.
+/// `text` with the line ends of the file on disk (`working`) when that file has one kind:
+/// all CRLF (a `core.autocrlf=true` checkout) or all LF. A resolution, composed from the LF
+/// blobs or sent by an editor, then keeps the line ends of the user's file. A file with both
+/// kinds, or with no line end, gives `text` unchanged.
 fn with_line_endings_of(working: &str, text: String) -> String {
     let lines = working.matches('\n').count();
-    let crlf_file = lines > 0 && working.matches("\r\n").count() == lines;
-    if !crlf_file {
+    let crlf = working.matches("\r\n").count();
+    if lines == 0 || (crlf != 0 && crlf != lines) {
         return text;
     }
-    let mut out = String::with_capacity(text.len() + text.len() / 16);
-    let mut prev = '\0';
-    for c in text.chars() {
-        if c == '\n' && prev != '\r' {
-            out.push('\r');
-        }
-        out.push(c);
-        prev = c;
+    let lf = text.replace("\r\n", "\n");
+    if crlf == 0 {
+        return lf;
     }
-    out
+    lf.replace('\n', "\r\n")
 }
 
 /// Première ligne (1-based) qui ressemble à un marqueur de conflit.
@@ -613,7 +609,10 @@ pub fn resolve(cwd: &Path, req: &ResolveRequest) -> Result<ConflictState, GitErr
         return conflict_state(cwd);
     }
     let text = if let Some(content) = &req.content {
-        Some(content.clone())
+        Some(match fs::read_to_string(&abs) {
+            Ok(working) => with_line_endings_of(&working, content.clone()),
+            Err(_) => content.clone(),
+        })
     } else if let Some(choices) = &req.choices {
         let detail = conflict_file(cwd, path)?;
         if detail.binary {

@@ -196,6 +196,74 @@ fn autocrlf_checkout_keeps_crlf_through_the_conflict_view() {
     );
 }
 
+fn resolve_with(p: &Path, path: &str, content: Option<&str>, choices: Option<&[&str]>) {
+    resolve(
+        p,
+        &ResolveRequest {
+            path: path.into(),
+            content: content.map(str::to_string),
+            choices: choices.map(|c| c.iter().map(|s| s.to_string()).collect()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+}
+
+/// A hand-made resolution takes the line ends of the file on disk when that file has one
+/// kind: CRLF for a CRLF checkout, LF for an LF one, whatever the editor sent.
+#[test]
+fn content_resolution_takes_the_line_ends_of_the_file() {
+    let d = repo();
+    let p = d.path();
+    sh(p, &["config", "core.autocrlf", "true"]);
+    sh(p, &["config", "--unset", "core.eol"]);
+    start_operation(p, "merge", "feature").unwrap();
+    assert!(
+        fs::read_to_string(p.join("a.txt"))
+            .unwrap()
+            .contains("\r\n")
+    );
+    resolve_with(p, "a.txt", Some("hand\nmade\r\nhere\n"), None);
+    assert_eq!(
+        fs::read_to_string(p.join("a.txt")).unwrap(),
+        "hand\r\nmade\r\nhere\r\n"
+    );
+
+    let d = repo();
+    let p = d.path();
+    start_operation(p, "merge", "feature").unwrap();
+    resolve_with(p, "a.txt", Some("hand\r\nmade\n"), None);
+    assert_eq!(fs::read_to_string(p.join("a.txt")).unwrap(), "hand\nmade\n");
+}
+
+/// A file with both kinds of line ends is written as received (content) or as composed from
+/// the blobs (choices): there is no one kind to follow.
+#[test]
+fn a_file_with_mixed_line_ends_is_written_as_given() {
+    let d = repo();
+    let p = d.path();
+    start_operation(p, "merge", "feature").unwrap();
+    let mixed = fs::read_to_string(p.join("a.txt"))
+        .unwrap()
+        .replacen('\n', "\r\n", 1);
+    fs::write(p.join("a.txt"), &mixed).unwrap();
+    resolve_with(p, "a.txt", Some("x\r\ny\n"), None);
+    assert_eq!(fs::read_to_string(p.join("a.txt")).unwrap(), "x\r\ny\n");
+
+    let d = repo();
+    let p = d.path();
+    start_operation(p, "merge", "feature").unwrap();
+    let mixed = fs::read_to_string(p.join("a.txt"))
+        .unwrap()
+        .replacen('\n', "\r\n", 1);
+    fs::write(p.join("a.txt"), &mixed).unwrap();
+    resolve_with(p, "a.txt", None, Some(&["theirs", "both"]));
+    assert_eq!(
+        fs::read_to_string(p.join("a.txt")).unwrap(),
+        "1\nF\n3\n4\n5\nM6\nF6\n7\n"
+    );
+}
+
 #[test]
 fn manual_edit_refuses_markers_then_accepts() {
     let d = repo();

@@ -1386,6 +1386,7 @@ private struct ScopeRow<Icon: View>: View {
             if let onSettings, hover {
                 Button(action: onSettings) { Image(systemName: "gearshape").font(.system(size: 12)).frame(width: 24, height: 24).contentShape(Rectangle()) }
                     .buttonStyle(.plain).foregroundStyle(FStyle.fgMuted(scheme)).help("Project settings for \(title)")
+                    .accessibilityLabel("Project settings for \(title)")
             }
             if let onPin, hover || pinned {
                 Button(action: onPin) {
@@ -1393,6 +1394,7 @@ private struct ScopeRow<Icon: View>: View {
                 }
                 .buttonStyle(.plain).foregroundStyle(pinned ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 .help("\(pinned ? "Unpin" : "Pin") \(title) (⇧⌘P)")
+                .accessibilityLabel("\(pinned ? "Unpin" : "Pin") \(title)")
             }
         }
         .padding(.horizontal, 8)

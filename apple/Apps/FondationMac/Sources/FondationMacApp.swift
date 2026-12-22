@@ -2185,7 +2185,7 @@ struct FondationMacRootView: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(FStyle.textMuted(scheme))
             TextField("Find in thread", text: $findText)
-                .textFieldStyle(.plain)
+                .textFieldStyle(.plain).focusedOnAppear()
                 .onSubmit { findIndex += 1 }
                 .onExitCommand { showFind = false; findText = "" }
             Text(findMatches.isEmpty ? "0/0" : "\(findIndex % findMatches.count + 1)/\(findMatches.count)")
@@ -2918,7 +2918,7 @@ struct FondationMacRootView: View {
                         .buttonStyle(.plain)
                         .keyboardShortcut(".", modifiers: .command)
                         .stopGenerationButtonStyle(stopping: banners.stopRequestedAt[tid] != nil)
-                        .accessibilityIdentifier("fd.composer.stop")
+                        .accessibilityIdentifier("fd.composer.stop").accessibilityLabel("Stop")
                     } else {
                         let canSend = !(promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty)
                         let sendable = canSend || cx.isPaused(store)

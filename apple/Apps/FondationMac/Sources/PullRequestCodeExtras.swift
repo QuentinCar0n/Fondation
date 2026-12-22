@@ -154,7 +154,7 @@ struct PrCodeToolbar: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text(scopeTitle).lineLimit(1)
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
                     }
                     .font(.system(size: 12, weight: .medium))
                 }

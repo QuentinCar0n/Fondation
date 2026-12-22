@@ -79,25 +79,26 @@ copy of the database taken before that migration.
 ## Microsoft Defender
 
 Real-time protection scans the files the daemon writes (database, logs, attachments). Measured
-on Windows 11 Pro with real-time protection on, each figure the mean of 3 runs of
-`scripts/windows/daemon-e2e.ps1`:
+on Windows 11 Pro with real-time protection on, with `scripts/windows/daemon-e2e.ps1` (release
+programs, model `claude-haiku-5-5`), median of 3 runs each:
 
 | | No exclusion | Data folder excluded |
 | --- | --- | --- |
-| Daemon start to first answer | not measured yet | not measured yet |
-| First Claude turn (reply "OK") | not measured yet | not measured yet |
+| Daemon start to first answer | 1.1 s | 1.3 s |
+| First Claude turn (reply "OK"), native `claude.exe` | 1.8 s | 2.2 s |
+| First Claude turn, npm package | 1.8 s | 2.0 s |
+| Whole scenario (two short turns, a stopped turn, a command and a file, a restart) | 20.6 s | 23.3 s |
 
-If you exclude something, exclude the data folder only, from an administrator PowerShell:
+The exclusion gains nothing: the runs with it were not faster (a little slower, as Claude's
+answer times varied between the two series), and the time goes to Claude's answers, not to the
+files the daemon writes. It is not worth it: keep Defender scanning everything.
 
-```powershell
-Add-MpPreference -ExclusionPath "$env:LOCALAPPDATA\Fondation\data"
-```
-
-The price: files in that folder are no longer scanned when they are written, including the
-attachments clients send. Do not exclude the programs folder, your project folders, or
-processes (`fondationd.exe`, `claude.exe`, `node.exe`): a process exclusion stops the scan of
-every file the agents read and write. Remove the exclusion with `Remove-MpPreference
--ExclusionPath "$env:LOCALAPPDATA\Fondation\data"`.
+If you still add one, exclude the data folder only, from an administrator PowerShell
+(`Add-MpPreference -ExclusionPath "$env:LOCALAPPDATA\Fondation\data"`; remove it with
+`Remove-MpPreference` and the same path). The price: files in that folder are no longer scanned
+when they are written, including the attachments clients send. Never exclude the programs
+folder, your project folders, or processes (`fondationd.exe`, `claude.exe`, `node.exe`): a
+process exclusion stops the scan of every file the agents read and write.
 
 ## Known limits
 

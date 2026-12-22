@@ -41,20 +41,38 @@ pub fn resolve(base: &Path, raw: &str, home: &Path) -> Result<PathBuf, String> {
 
 /// True when `path` lies inside `root` (or is `root`), both resolved like [`resolve`] first,
 /// compared component by component: `/a/bc` is not inside `/a/b`. A relative path or root, or
-/// one that cannot be resolved, is never inside.
+/// one that cannot be resolved, is never inside. Windows ignores case as Windows does: an
+/// existing root is matched by identity against the path's existing ancestors (so a
+/// case-sensitive folder or a name NTFS does not fold, like the Kelvin sign, stays apart), a
+/// missing root by its text with `CompareStringOrdinal` ignoring case.
 pub fn is_within(path: &Path, root: &Path) -> bool {
     match (canonical(path), canonical(root)) {
-        (Some(path), Some(root)) if cfg!(windows) => {
-            // Windows names ignore case: compare the components folded.
-            let fold = |p: &Path| -> Vec<String> {
-                p.components()
-                    .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
-                    .collect()
-            };
-            fold(&path).starts_with(&fold(&root))
-        }
-        (Some(path), Some(root)) => path.starts_with(root),
+        (Some(path), Some(root)) => within(&path, &root),
         _ => false,
+    }
+}
+
+#[cfg(unix)]
+fn within(path: &Path, root: &Path) -> bool {
+    path.starts_with(root)
+}
+
+#[cfg(windows)]
+fn within(path: &Path, root: &Path) -> bool {
+    use fondation_platform::fs_identity::{file_id, same_name};
+    if let Ok(root_id) = file_id(root, true) {
+        return path
+            .ancestors()
+            .any(|a| file_id(a, true).is_ok_and(|id| id == root_id));
+    }
+    let (mut p, mut r) = (path.components(), root.components());
+    loop {
+        match (r.next(), p.next()) {
+            (None, _) => return true,
+            (Some(_), None) => return false,
+            (Some(a), Some(b)) if same_name(a.as_os_str(), b.as_os_str()) => {}
+            _ => return false,
+        }
     }
 }
 
@@ -443,6 +461,51 @@ pub(crate) mod tests {
             .status()
             .unwrap();
         assert!(status.success(), "mklink /J {link:?} {target:?}");
+    }
+
+    /// Windows: containment follows Windows' own case rule. An existing root matches by
+    /// identity, so `KDIR` is inside `kdir` but `kdir` is not inside a folder named with the
+    /// Kelvin sign (U+212A, which NTFS does not fold to `k`); a missing root is compared with
+    /// the same rule as text. A case-sensitive folder keeps `Proj` out of `proj`.
+    #[cfg(windows)]
+    #[test]
+    fn windows_case_follows_windows() {
+        let tmp = tempdir();
+        let root = canon(tmp.path());
+        let plain = root.join("kdir");
+        let kelvin = root.join("\u{212A}dir");
+        fs::create_dir_all(&plain).unwrap();
+        fs::create_dir_all(&kelvin).unwrap();
+        assert!(is_within(&root.join("KDIR").join("x.txt"), &plain));
+        assert!(!is_within(&plain.join("x.txt"), &kelvin));
+        assert!(!is_within(&kelvin.join("x.txt"), &plain));
+        let gone = root.join("gone");
+        assert!(is_within(&root.join("GONE").join("x"), &gone));
+        assert!(!is_within(
+            &root.join("kgone").join("x"),
+            &root.join("\u{212A}gone")
+        ));
+        // The flag is set on an empty folder; fsutil exits 0 even when it fails, so ask it back.
+        let cs = root.join("cs");
+        fs::create_dir_all(&cs).unwrap();
+        let fsutil = |verb: &str, extra: &[&str]| {
+            std::process::Command::new("fsutil")
+                .args(["file", verb])
+                .arg(&cs)
+                .args(extra)
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).to_lowercase())
+                .unwrap_or_default()
+        };
+        fsutil("setCaseSensitiveInfo", &["enable"]);
+        let made = fsutil("queryCaseSensitiveInfo", &[]).contains("enabled");
+        fs::create_dir_all(cs.join("proj")).unwrap();
+        if !made {
+            eprintln!("skipped: no case-sensitive folder here (fsutil setCaseSensitiveInfo)");
+            return;
+        }
+        assert!(is_within(&cs.join("proj").join("x"), &cs.join("proj")));
+        assert!(!is_within(&cs.join("Proj").join("x"), &cs.join("proj")));
     }
 
     /// Windows: a part that is not on disk and that Windows would create under another name

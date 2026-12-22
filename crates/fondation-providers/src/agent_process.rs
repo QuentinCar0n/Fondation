@@ -297,13 +297,13 @@ pub(crate) fn exe_shim_target(cmd: &Path) -> Option<DirectTarget> {
     })
 }
 
-/// The program of a cmd-shim `.cmd` of a native bin, relative to its folder: cmd-shim's own
-/// lines and exactly one line `"%dp0%\<path>.exe" %*` (or `"%~dp0\<path>.exe" %*`), nothing
-/// before the program and nothing but `%*` after it.
+/// The program of a cmd-shim `.cmd` of a native bin, relative to its folder: exactly the lines
+/// cmd-shim writes, in its order (blank lines aside), `SET dp0=%~dp0` included, then one line
+/// `"%dp0%\<path>.exe" %*`. Any other line, order or form goes through cmd.exe: cmd stops at an
+/// early `EXIT /b`, and without `SET dp0=` it would run `\<path>.exe` from the drive's root.
 #[cfg(any(windows, test))]
 pub(crate) fn shim_exe(text: &str) -> Option<String> {
-    const OWN_LINES: [&str; 10] = [
-        "",
+    const OWN_LINES: [&str; 8] = [
         "echo off",
         "goto start",
         ":find_dp0",
@@ -312,26 +312,30 @@ pub(crate) fn shim_exe(text: &str) -> Option<String> {
         ":start",
         "setlocal",
         "call :find_dp0",
-        "endlocal",
     ];
-    let mut program = None::<String>;
-    for line in text.lines() {
-        let l = line.trim();
-        let l = l.strip_prefix('@').unwrap_or(l).trim();
-        if OWN_LINES.contains(&l.to_ascii_lowercase().as_str()) {
-            continue;
-        }
-        let body = l.strip_suffix("%*")?.trim_end().strip_suffix('"')?;
-        let rel = body
-            .strip_prefix("\"%dp0%\\")
-            .or_else(|| body.strip_prefix("\"%~dp0\\"))?;
-        let plain = !rel.is_empty() && !rel.contains(['%', '"', '&', '|', '<', '>', '^']);
-        if program.is_some() || !plain || !rel.to_ascii_lowercase().ends_with(".exe") {
-            return None;
-        }
-        program = Some(rel.to_string());
+    let lines: Vec<String> = text
+        .lines()
+        .map(|l| {
+            let l = l.trim();
+            l.strip_prefix('@').unwrap_or(l).trim().to_string()
+        })
+        .filter(|l| !l.is_empty())
+        .collect();
+    let [own @ .., run] = lines.as_slice() else {
+        return None;
+    };
+    if own.len() != OWN_LINES.len()
+        || own
+            .iter()
+            .zip(OWN_LINES)
+            .any(|(l, want)| !l.eq_ignore_ascii_case(want))
+    {
+        return None;
     }
-    program
+    let body = run.strip_suffix("%*")?.trim_end().strip_suffix('"')?;
+    let rel = body.strip_prefix("\"%dp0%\\")?;
+    let plain = !rel.is_empty() && !rel.contains(['%', '"', '&', '|', '<', '>', '^']);
+    (plain && rel.to_ascii_lowercase().ends_with(".exe")).then(|| rel.to_string())
 }
 
 /// A one-line `.cmd` wrapper `@"C:\...\prog.exe" [flags] "%~dp0<script>" %*` (a launcher
@@ -537,6 +541,11 @@ mod tests {
             CLAUDE_EXE_SHIM.replace("claude.exe", "claude.bat"),
             CLAUDE_EXE_SHIM.replace("claude.exe", "%X%.exe"),
             CLAUDE_EXE_SHIM.replace("%*", "%* & calc"),
+            // An early exit, and a shim that never sets dp0 (review, round 3).
+            "@echo off\r\nexit /b\r\n\"%dp0%\\probe.exe\" %*\r\n".to_string(),
+            CLAUDE_EXE_SHIM.replace("SET dp0=%~dp0\r\n", ""),
+            CLAUDE_EXE_SHIM.replace("GOTO start\r\n", ""),
+            CLAUDE_EXE_SHIM.replace("\"%dp0%\\", "\"%~dp0\\"),
             format!("{CLAUDE_EXE_SHIM}\"%dp0%\\other.exe\" %*\r\n"),
         ] {
             assert_eq!(shim_exe(&bad), None, "{bad}");
@@ -758,14 +767,17 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn a_real_npm_shim_starts_node_on_its_script_windows() {
+        // In CI node must be there: a skip there would pass without proving anything.
+        let skip = |why: String| {
+            assert!(std::env::var_os("CI").is_none(), "CI: {why}");
+            eprintln!("skipped: {why}");
+        };
         let Some(node) = crate::resolve_binary("node") else {
-            eprintln!("skipped: node is not on PATH");
-            return;
+            return skip("node is not on PATH".into());
         };
         let npm_cli = node.with_file_name(r"node_modules\npm\bin\npm-cli.js");
         if !npm_cli.is_file() {
-            eprintln!("skipped: no npm next to {}", node.display());
-            return;
+            return skip(format!("no npm next to {}", node.display()));
         }
         let tmp = tempfile::tempdir().unwrap();
         let pkg = tmp.path().join("probe package");

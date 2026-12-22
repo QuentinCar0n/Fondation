@@ -38,15 +38,19 @@ pub fn link_or_copy(src: &Path, dst: &Path) -> io::Result<LinkKind> {
 /// Removes a link made by `link_or_copy` (or any file or folder link) without following it.
 /// On Windows a real folder, even empty, is refused: only a junction or symlink is removed.
 pub fn remove_link(path: &Path) -> io::Result<()> {
-    match std::fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        #[cfg(windows)]
-        // A junction or directory symlink goes through the directory call; the target stays.
-        Err(_) if std::fs::symlink_metadata(path).is_ok_and(|m| is_link_meta(&m)) => {
-            std::fs::remove_dir(path)
+    #[cfg(windows)]
+    {
+        // The link's own attributes say which call removes it: a junction or directory
+        // symlink goes through the directory call (the target stays), anything else through
+        // the file call, whose error is returned as is.
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+        let meta = std::fs::symlink_metadata(path)?;
+        if is_link_meta(&meta) && meta.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0 {
+            return std::fs::remove_dir(path);
         }
-        Err(e) => Err(e),
     }
+    std::fs::remove_file(path)
 }
 
 /// A symlink or any reparse point (junction included).
@@ -150,5 +154,22 @@ mod tests {
         std::fs::create_dir(&real).unwrap();
         assert!(remove_link(&real).is_err());
         assert!(real.is_dir());
+    }
+
+    /// A junction whose target is gone is still removed, and a missing path gives the real
+    /// error (not found), not the one of another call.
+    #[cfg(windows)]
+    #[test]
+    fn remove_link_takes_a_dangling_junction_and_reports_the_real_error_windows() {
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("target");
+        std::fs::create_dir(&target).unwrap();
+        let link = d.path().join("link");
+        link_or_copy(&target, &link).unwrap();
+        std::fs::remove_dir(&target).unwrap();
+        remove_link(&link).unwrap();
+        assert!(std::fs::symlink_metadata(&link).is_err());
+        let e = remove_link(&d.path().join("missing")).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::NotFound);
     }
 }

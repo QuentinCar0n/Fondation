@@ -22,12 +22,16 @@ use std::path::PathBuf;
 use tokio::process::{Child, Command};
 
 /// The command starting agent binary `bin` (resolved as [`crate::resolve_binary`]); arguments
-/// are the caller's. On Windows a standard npm shim becomes `node.exe <script>`.
+/// are the caller's. On Windows a standard npm shim becomes `node.exe <script>`, or the
+/// package's own program when its bin is one (`bin\claude.exe`).
 pub fn agent_command(bin: &Path) -> Command {
     let path = crate::exe(bin);
     #[cfg(windows)]
     {
-        if let Some(t) = npm_shim_target(&path).or_else(|| wrapper_target(&path)) {
+        if let Some(t) = npm_shim_target(&path)
+            .or_else(|| exe_shim_target(&path))
+            .or_else(|| wrapper_target(&path))
+        {
             let mut cmd = Command::new(t.program);
             cmd.args(t.args).envs(t.env);
             return cmd;
@@ -272,6 +276,64 @@ pub(crate) fn npm_shim_target(cmd: &Path) -> Option<DirectTarget> {
     })
 }
 
+/// The program a cmd-shim `.cmd` of a native bin runs (npm writes `"%dp0%\<bin>.exe" %*` when
+/// the package's bin is a program, as `@anthropic-ai/claude-code` 2.1 does), started without
+/// cmd.exe so the agent's arguments reach it exactly. `None` for any other `.cmd`, or when the
+/// program is not there.
+#[cfg(windows)]
+pub(crate) fn exe_shim_target(cmd: &Path) -> Option<DirectTarget> {
+    if !cmd
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("cmd"))
+    {
+        return None;
+    }
+    let text = std::fs::read_to_string(cmd).ok()?;
+    let program = cmd.parent()?.join(shim_exe(&text)?);
+    program.is_file().then(|| DirectTarget {
+        program,
+        args: Vec::new(),
+        env: Vec::new(),
+    })
+}
+
+/// The program of a cmd-shim `.cmd` of a native bin, relative to its folder: cmd-shim's own
+/// lines and exactly one line `"%dp0%\<path>.exe" %*` (or `"%~dp0\<path>.exe" %*`), nothing
+/// before the program and nothing but `%*` after it.
+#[cfg(any(windows, test))]
+pub(crate) fn shim_exe(text: &str) -> Option<String> {
+    const OWN_LINES: [&str; 10] = [
+        "",
+        "echo off",
+        "goto start",
+        ":find_dp0",
+        "set dp0=%~dp0",
+        "exit /b",
+        ":start",
+        "setlocal",
+        "call :find_dp0",
+        "endlocal",
+    ];
+    let mut program = None::<String>;
+    for line in text.lines() {
+        let l = line.trim();
+        let l = l.strip_prefix('@').unwrap_or(l).trim();
+        if OWN_LINES.contains(&l.to_ascii_lowercase().as_str()) {
+            continue;
+        }
+        let body = l.strip_suffix("%*")?.trim_end().strip_suffix('"')?;
+        let rel = body
+            .strip_prefix("\"%dp0%\\")
+            .or_else(|| body.strip_prefix("\"%~dp0\\"))?;
+        let plain = !rel.is_empty() && !rel.contains(['%', '"', '&', '|', '<', '>', '^']);
+        if program.is_some() || !plain || !rel.to_ascii_lowercase().ends_with(".exe") {
+            return None;
+        }
+        program = Some(rel.to_string());
+    }
+    program
+}
+
 /// A one-line `.cmd` wrapper `@"C:\...\prog.exe" [flags] "%~dp0<script>" %*` (a launcher
 /// running a script next to it): the program and its arguments, started without `cmd.exe` so
 /// the agent's arguments reach it exactly. `None` for any other `.cmd`.
@@ -454,6 +516,57 @@ mod tests {
 
     /// The shim `npm install -g @anthropic-ai/claude-code` writes (cmd-shim).
     const CLAUDE_SHIM: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n) ELSE (\r\n  SET \"_prog=node\"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js\" %*\r\n";
+
+    /// The shim npm writes for a package whose bin is a native program (cmd-shim without a
+    /// shebang): `@anthropic-ai/claude-code` 2.1 ships `bin\claude.exe`.
+    const CLAUDE_EXE_SHIM: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe\"   %*\r\n";
+
+    #[test]
+    fn reads_the_program_of_an_npm_shim_of_a_native_bin() {
+        assert_eq!(
+            shim_exe(CLAUDE_EXE_SHIM).as_deref(),
+            Some(r"node_modules\@anthropic-ai\claude-code\bin\claude.exe")
+        );
+        // The node shims are not this form, and this one is no node shim.
+        assert_eq!(shim_exe(CLAUDE_SHIM), None);
+        assert_eq!(shim_script(CLAUDE_EXE_SHIM), None);
+        // Anything more than cmd-shim's own lines goes through cmd.exe.
+        for bad in [
+            CLAUDE_EXE_SHIM.replace("\"%dp0%\\", "call \"%dp0%\\"),
+            CLAUDE_EXE_SHIM.replace("SETLOCAL", "SET X=1"),
+            CLAUDE_EXE_SHIM.replace("claude.exe", "claude.bat"),
+            CLAUDE_EXE_SHIM.replace("claude.exe", "%X%.exe"),
+            CLAUDE_EXE_SHIM.replace("%*", "%* & calc"),
+            format!("{CLAUDE_EXE_SHIM}\"%dp0%\\other.exe\" %*\r\n"),
+        ] {
+            assert_eq!(shim_exe(&bad), None, "{bad}");
+        }
+    }
+
+    /// The npm shim of a native bin starts that program directly, without cmd.exe.
+    #[cfg(windows)]
+    #[test]
+    fn resolves_an_npm_shim_of_a_native_bin_windows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let npm = tmp.path().join("npm pr\u{e9}fixe");
+        let bin = npm.join(r"node_modules\@anthropic-ai\claude-code\bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("claude.exe"), "").unwrap();
+        std::fs::write(npm.join("claude.cmd"), CLAUDE_EXE_SHIM).unwrap();
+        let cmd = agent_command(&npm.join("claude.cmd"));
+        assert_eq!(
+            cmd.as_std().get_program(),
+            bin.join("claude.exe").as_os_str()
+        );
+        assert_eq!(cmd.as_std().get_args().count(), 0);
+        // A shim whose program is missing is left to cmd.exe.
+        std::fs::remove_file(bin.join("claude.exe")).unwrap();
+        let cmd = agent_command(&npm.join("claude.cmd"));
+        assert_eq!(
+            cmd.as_std().get_program(),
+            npm.join("claude.cmd").as_os_str()
+        );
+    }
 
     #[test]
     fn reads_the_script_of_a_standard_npm_shim() {

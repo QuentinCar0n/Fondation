@@ -1,0 +1,111 @@
+# fondationd on Windows
+
+`fondationd` runs natively on Windows x86_64. It starts at your logon through a scheduled task,
+runs Claude Code (or another agent) for your clients, and updates itself from the signed release
+manifest.
+
+## What is installed, and where
+
+| What | Where |
+| --- | --- |
+| Programs | `fondationd.exe` and `fondationd-launcher.exe`, from `fondationd-x86_64-pc-windows-msvc.zip`, in the folder you unpack them to (for example `%LOCALAPPDATA%\Fondation\bin`). Keep both in the same folder: the logon task runs the launcher, which starts the daemon next to it. |
+| Data | `%LOCALAPPDATA%\Fondation\data`, or the folder given with `--data-dir`. The API token and keys in it are readable by your account only. |
+| Logs | `%LOCALAPPDATA%\Fondation\logs\fondationd.err.log` (with `--data-dir`: `<data-dir>\logs`). Rotated above 10 MiB, three older generations kept. |
+| Logon task | `\Fondation\fondationd` in Task Scheduler, run at your logon, hidden, with your own rights (never a Windows service). |
+| Update files | In the programs folder: `<name>.exe.previous` and `fondationd.exe.previous.schema` (the rollback point), `<name>.old.exe` (removed at the next start). |
+
+Check the zip against `SHA256SUMS` of the release before you unpack it.
+
+You also need Claude Code, installed and signed in for your account: the native installer
+(`claude.exe` in `%USERPROFILE%\.local\bin`) or the npm package `@anthropic-ai/claude-code`.
+Sign in once with `claude auth login`, or set `CLAUDE_CODE_OAUTH_TOKEN` in your user
+environment. The daemon looks for `claude` in your `PATH`, then in the usual install folders,
+and prefers a `claude.exe` to an npm `claude.cmd` wherever they are: with both installs, the
+native one runs. To run another one, set its path for the Claude provider in Settings >
+Providers.
+
+## Install, status, uninstall
+
+Run these in a terminal of your own session (not as SYSTEM or another service account, which
+`service install` refuses), from the programs folder:
+
+```powershell
+.\fondationd.exe service install            # port 7433; --port N, --share, --data-dir DIR
+.\fondationd.exe service status
+.\fondationd.exe service uninstall
+```
+
+`service install` registers the task and starts it now; it says when the daemon answers, and on
+which port. Running it again replaces the task and restarts the daemon. `service status` says
+whether the task is installed and running. `service uninstall` stops the daemon and removes the
+task; the data and the programs stay, delete them by hand if you want them gone.
+
+The launcher starts the daemon again when it stops on its own: after 1 s, then up to 60 s
+between tries if it keeps failing. When the task ends (or you sign out) the daemon and
+everything it started stop with it.
+
+## Restart
+
+```powershell
+schtasks /End /TN "Fondation\fondationd"
+schtasks /Run /TN "Fondation\fondationd"
+```
+
+Signing out and back in works too, as does `fondationd service install` again.
+
+## Update and rollback
+
+```powershell
+.\fondationd.exe update --check     # is there a newer version? (--channel beta for prereleases)
+.\fondationd.exe update             # download, check the signature and SHA-256, install
+```
+
+The update replaces both programs while they run. A running daemon keeps the old version until
+it restarts (see Restart); an update started from the Fondation app restarts it by itself. The
+replaced programs are kept as the rollback point, and the command says when no rollback point
+could be kept.
+
+To go back to the previous version, stop the daemon, roll back, start it again:
+
+```powershell
+schtasks /End /TN "Fondation\fondationd"
+.\fondationd.exe update --rollback
+schtasks /Run /TN "Fondation\fondationd"
+```
+
+The rollback puts back both programs and, when the newer version migrated the database, the
+copy of the database taken before that migration.
+
+## Microsoft Defender
+
+Real-time protection scans the files the daemon writes (database, logs, attachments). Measured
+on Windows 11 Pro with real-time protection on, each figure the mean of 3 runs of
+`scripts/windows/daemon-e2e.ps1`:
+
+| | No exclusion | Data folder excluded |
+| --- | --- | --- |
+| Daemon start to first answer | not measured yet | not measured yet |
+| First Claude turn (reply "OK") | not measured yet | not measured yet |
+
+If you exclude something, exclude the data folder only, from an administrator PowerShell:
+
+```powershell
+Add-MpPreference -ExclusionPath "$env:LOCALAPPDATA\Fondation\data"
+```
+
+The price: files in that folder are no longer scanned when they are written, including the
+attachments clients send. Do not exclude the programs folder, your project folders, or
+processes (`fondationd.exe`, `claude.exe`, `node.exe`): a process exclusion stops the scan of
+every file the agents read and write. Remove the exclusion with `Remove-MpPreference
+-ExclusionPath "$env:LOCALAPPDATA\Fondation\data"`.
+
+## Known limits
+
+- One Windows account per PC can own the logon task `\Fondation\fondationd`.
+- The programs have no Authenticode signature yet: SmartScreen may warn when `fondationd.exe` is
+  first started. The update checks the signed manifest and the SHA-256 of the zip.
+- Bots cannot control the computer on Windows. The Mac-only features (computer control, remote
+  desktop, simulators, iMessage, Apple Mail) are not offered; clients show them as unavailable
+  on this machine.
+- Tested on Windows 11 only; Windows 10 22H2 is not tested.
+- ARM64 is not built.

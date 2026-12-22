@@ -2,8 +2,8 @@ import SwiftUI
 
 // Calm timeline pieces, the same on the Mac and on iOS (reference: the Claude Code desktop thread).
 //
-// FChecklistCard   plan / todo card: thin border, faint fill, one intro line, compact steps.
 // FStepIndicator   step state: thin spinning ring (active), dotted ring (pending), check (done).
+//                  The plan card that uses it is in PlanCard.swift.
 // FInlineNotice    "Warning" chip with a chevron, the notice body indented under it when open.
 // FActivityRow     live line at the end of a running turn: ring, "Running a command", "29s", chevron.
 //
@@ -40,13 +40,6 @@ public enum FChecklist {
     /// Steps of a `todo_list` item, in order (titles may repeat, so ids are positions).
     public static func steps(_ entries: [TodoEntryDTO]) -> [FChecklistStep] {
         entries.enumerated().map { FChecklistStep(id: $0.offset, title: $0.element.title, state: FStepState(todoStatus: $0.element.status)) }
-    }
-
-    /// Intro line of the card: the step running now, else the progress ("3 of 5 done", "All done").
-    public static func intro(_ steps: [FChecklistStep]) -> String {
-        let done = steps.filter { $0.state == .done }.count
-        if !steps.isEmpty, done == steps.count { return "All done" }
-        return "\(done) of \(steps.count) done"
     }
 }
 
@@ -137,14 +130,17 @@ extension TimelineWorkStats {
 // MARK: - Views
 
 /// Thin ring that turns (active), dotted ring (pending), check in a ring (done). 13 pt by default.
+/// `still`: the active step shows a ring with three dots, for a plan nobody works on right now.
 public struct FStepIndicator: View {
     @Environment(\.colorScheme) private var scheme
     let state: FStepState
     let size: CGFloat
+    let still: Bool
 
-    public init(state: FStepState, size: CGFloat = 13) {
+    public init(state: FStepState, size: CGFloat = 13, still: Bool = false) {
         self.state = state
         self.size = size
+        self.still = still
     }
 
     public var body: some View {
@@ -155,6 +151,10 @@ public struct FStepIndicator: View {
 
     private var content: AnyView {
         switch state {
+        case .active where still:
+            return AnyView(Image(systemName: "ellipsis.circle")
+                .font(.system(size: size, weight: .regular))
+                .foregroundStyle(FStyle.fg(scheme)))
         case .active:
             return AnyView(FSpinnerRing(color: FStyle.fg(scheme), track: FStyle.textDim(scheme), size: size))
         case .pending:
@@ -206,60 +206,6 @@ private struct FSpinnerArc: View {
         Circle().trim(from: 0, to: 0.3)
             .stroke(color, style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
             .rotationEffect(.degrees(angle))
-    }
-}
-
-/// One step row of the checklist card: indicator, then the title (primary when active, dimmed otherwise).
-struct FChecklistRow: View {
-    @Environment(\.colorScheme) private var scheme
-    let step: FChecklistStep
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 9) {
-            FStepIndicator(state: step.state)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
-            Text(step.title)
-                .font(.system(size: 13))
-                .foregroundStyle(step.state == .active ? FStyle.fg(scheme) : (step.state == .done ? FStyle.textDim(scheme) : FStyle.textMuted(scheme)))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.vertical, 5)
-        .frame(minHeight: 28, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(step.title)
-        .accessibilityValue(step.state == .done ? "Done" : (step.state == .active ? "In progress" : "To do"))
-    }
-}
-
-/// Plan / todo card: thin border, faint fill, one intro line, then the steps.
-public struct FChecklistCard: View {
-    @Environment(\.colorScheme) private var scheme
-    let intro: String?
-    let steps: [FChecklistStep]
-
-    public init(intro: String?, steps: [FChecklistStep]) {
-        self.intro = intro
-        self.steps = steps
-    }
-
-    public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let intro, !intro.isEmpty {
-                Text(intro)
-                    .font(.system(size: 13))
-                    .foregroundStyle(FStyle.textMuted(scheme))
-                    .padding(.bottom, 4)
-            }
-            ForEach(steps) { FChecklistRow(step: $0) }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(FStyle.fg(scheme).opacity(scheme == .dark ? 0.025 : 0.02)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(FStyle.hairline(scheme), lineWidth: 1))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Plan")
     }
 }
 

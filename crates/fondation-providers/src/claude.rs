@@ -88,6 +88,8 @@ pub struct ClaudeCliAdapter {
     /// Models the CLI offers to this instance's account (`initialize` answer) and the models
     /// the account refused in a real turn ([`claude_models::LiveCatalogCache`]).
     live_catalog: Arc<claude_models::LiveCatalogCache>,
+    /// Claude's own task list of each thread, shown as the plan ([`claude_todos`]).
+    todos: claude_todos::TodoBoards,
 }
 
 impl ClaudeCliAdapter {
@@ -104,6 +106,7 @@ impl ClaudeCliAdapter {
             permissions: Default::default(),
             live: Mutex::new(HashMap::new()),
             live_catalog: Default::default(),
+            todos: Default::default(),
         }
     }
 
@@ -188,6 +191,10 @@ impl ClaudeCliAdapter {
         if let Some(dir) = &self.config_dir {
             cmd.env("CLAUDE_CONFIG_DIR", dir);
         }
+        // The plan card needs Claude's to-do tools. The daemon's or the instance's own value wins.
+        if std::env::var_os(claude_todos::ENABLE_VAR).is_none() {
+            cmd.env(claude_todos::ENABLE_VAR, "1");
+        }
         cmd.envs(req.env.iter().cloned());
         cmd.current_dir(&req.cwd)
             .args(["-p", "--verbose", "--output-format", "stream-json"])
@@ -244,6 +251,7 @@ impl ClaudeCliAdapter {
         );
         // Tool items by `tool_use_id`, so a refused call can be marked on its own row.
         let mut tool_items: HashMap<String, TurnItem> = HashMap::new();
+        let mut todos = self.todos.turn(&req.thread_id, resume.is_some());
 
         // Drained in the background: the error banner shows its tail, and a chatty CLI never
         // blocks on a full pipe.
@@ -488,6 +496,10 @@ impl ClaudeCliAdapter {
                                             .unwrap_or("cmd")
                                             .to_string();
                                         let input = b.get("input").cloned().unwrap_or(json!({}));
+                                        // To-do calls change the plan row once done: no tool row.
+                                        if todos.on_call(tool_name, &tool_id, &input) {
+                                            continue;
+                                        }
                                         let tool_key = tool_id.clone();
                                         let item_kind = match tool_name {
                                             "Bash" => TurnItemKind::CommandExecution {
@@ -575,6 +587,16 @@ impl ClaudeCliAdapter {
                                     continue;
                                 };
                                 let content = claude_tools::result_text(b);
+                                if todos.owns(cid) {
+                                    let run = (req.thread_id.as_str(), req.run_id.as_str());
+                                    let result = val.get("tool_use_result").unwrap_or(&Value::Null);
+                                    if let Some(plan) =
+                                        todos.on_result(run, b, result, &content, now_ms())
+                                    {
+                                        let _ = tx.send(ProviderEvent::ItemUpserted(plan)).await;
+                                    }
+                                    continue;
+                                }
                                 if !content.is_empty() {
                                     let _ = tx
                                         .send(ProviderEvent::CommandOutput {
@@ -766,7 +788,7 @@ impl ClaudeCliAdapter {
             resume_missing: resume.is_some() && resume_missing && !success,
             result_error,
             stderr_tail,
-            output: any_text || !tool_items.is_empty(),
+            output: any_text || !tool_items.is_empty() || todos.called(),
         })
     }
 }

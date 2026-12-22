@@ -25,8 +25,6 @@ struct FondationTimelineStyleTests {
                                       TodoEntryDTO(title: "B", status: "pending")])
         #expect(steps.map(\.id) == [0, 1, 2])
         #expect(steps.map(\.state) == [.done, .active, .pending])
-        #expect(FChecklist.intro(steps) == "1 of 3 done")
-        #expect(FChecklist.intro(FChecklist.steps([TodoEntryDTO(title: "A", status: "done")])) == "All done")
     }
 
     @Test func shortNoticeIsItsOwnLabel() {

@@ -1,0 +1,330 @@
+//! Claude's to-do calls as the plan of the turn.
+//!
+//! | Tool | Effect on the plan |
+//! |---|---|
+//! | `TaskCreate` | adds a step |
+//! | `TaskUpdate` | changes, renames or removes a step |
+//! | `TaskList` | the whole list, read back |
+//! | `TaskGet` | nothing |
+//! | `TodoWrite` (older CLI, or `CLAUDE_CODE_ENABLE_TASKS=0`) | replaces the list |
+//!
+//! These calls never get a tool row: a turn that changes the plan has one `TodoList` item, updated
+//! in place, as with Codex. A change counts once its result says it worked. Claude keeps its tasks
+//! for the whole session and later turns name them by id only, so the list lives per thread,
+//! between turns. After a daemon restart it is empty until Claude lists its tasks or makes new
+//! ones; until then an update of an unknown task stays an ordinary tool row.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use fondation_protocol::{TodoEntry, TurnItem, TurnItemKind};
+use parking_lot::Mutex;
+use serde_json::Value;
+
+/// Claude Code gives recent models (Opus 4.8, Sonnet 5 and later) no to-do tool without this.
+pub const ENABLE_VAR: &str = "CLAUDE_CODE_ENABLE_TODO_TOOLS";
+
+#[derive(Debug, Clone, PartialEq)]
+struct Task {
+    id: String,
+    title: String,
+    status: String,
+}
+
+fn text(v: &Value, key: &str) -> Option<String> {
+    v.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+/// The to-do list of one Claude session.
+#[derive(Debug, Default)]
+pub struct TodoBoard {
+    tasks: Vec<Task>,
+}
+
+impl TodoBoard {
+    fn knows(&self, id: &str) -> bool {
+        self.tasks.iter().any(|t| t.id == id)
+    }
+
+    fn create(&mut self, input: &Value, result: &Value, result_text: &str) {
+        let id = result
+            .pointer("/task/id")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| id_in(result_text));
+        let (Some(id), Some(title)) = (id, text(input, "subject")) else {
+            return;
+        };
+        // A finished list is history, and an id used again means that the CLI started a new list.
+        if self.knows(&id) || self.tasks.iter().all(|t| t.status == "completed") {
+            self.tasks.clear();
+        }
+        self.tasks.push(Task {
+            id,
+            title,
+            status: "pending".into(),
+        });
+    }
+
+    fn update(&mut self, input: &Value) {
+        let Some(id) = text(input, "taskId") else {
+            return;
+        };
+        let status = text(input, "status");
+        if status.as_deref() == Some("deleted") {
+            self.tasks.retain(|t| t.id != id);
+            return;
+        }
+        if let Some(task) = self.tasks.iter_mut().find(|t| t.id == id) {
+            if let Some(status) = status {
+                task.status = status;
+            }
+            if let Some(title) = text(input, "subject") {
+                task.title = title;
+            }
+        }
+    }
+
+    /// `list`: the `tasks` of a `TaskList` result, or the `todos` of a `TodoWrite` call.
+    fn replace(&mut self, list: Option<&Value>, title_key: &str) {
+        let Some(list) = list.and_then(Value::as_array) else {
+            return;
+        };
+        self.tasks = list
+            .iter()
+            .filter_map(|t| {
+                Some(Task {
+                    id: text(t, "id").unwrap_or_default(),
+                    title: text(t, title_key)?,
+                    status: text(t, "status").unwrap_or_else(|| "pending".into()),
+                })
+            })
+            .collect();
+    }
+
+    fn entries(&self) -> Vec<TodoEntry> {
+        self.tasks
+            .iter()
+            .map(|t| TodoEntry {
+                title: t.title.clone(),
+                status: t.status.clone(),
+            })
+            .collect()
+    }
+}
+
+/// Task id of "Task #12 created successfully: ...".
+fn id_in(result_text: &str) -> Option<String> {
+    let rest = result_text.strip_prefix("Task #")?;
+    let id: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    (!id.is_empty()).then_some(id)
+}
+
+/// The list of each thread.
+#[derive(Default)]
+pub struct TodoBoards(Mutex<HashMap<String, Arc<Mutex<TodoBoard>>>>);
+
+impl TodoBoards {
+    /// Starts a turn. A new CLI session (`resumed` false) starts with an empty list.
+    pub fn turn(&self, thread_id: &str, resumed: bool) -> TurnTodos {
+        let mut boards = self.0.lock();
+        if !resumed {
+            boards.remove(thread_id);
+        }
+        TurnTodos {
+            board: Arc::clone(boards.entry(thread_id.to_string()).or_default()),
+            calls: HashMap::new(),
+            item: None,
+            called: false,
+        }
+    }
+}
+
+/// The to-do calls of one turn and its plan row.
+pub struct TurnTodos {
+    board: Arc<Mutex<TodoBoard>>,
+    /// Calls waiting for their result, by `tool_use_id`.
+    calls: HashMap<String, (String, Value)>,
+    item: Option<TurnItem>,
+    called: bool,
+}
+
+impl TurnTodos {
+    /// Takes a `tool_use` block. False: not a to-do call, it gets its usual row.
+    pub fn on_call(&mut self, tool: &str, tool_use_id: &str, input: &Value) -> bool {
+        let mine = match tool {
+            "TaskCreate" | "TaskList" | "TaskGet" | "TodoWrite" => true,
+            "TaskUpdate" => text(input, "taskId").is_some_and(|id| self.board.lock().knows(&id)),
+            _ => false,
+        };
+        if mine {
+            self.called = true;
+            self.calls
+                .insert(tool_use_id.to_string(), (tool.to_string(), input.clone()));
+        }
+        mine
+    }
+
+    /// Whether this result answers a call taken by [`Self::on_call`].
+    pub fn owns(&self, tool_use_id: &str) -> bool {
+        self.calls.contains_key(tool_use_id)
+    }
+
+    /// Whether the turn made a to-do call.
+    pub fn called(&self) -> bool {
+        self.called
+    }
+
+    /// Applies the result of a call. `structured`: the `tool_use_result` of the message. Returns
+    /// the turn's plan row when the plan changed.
+    pub fn on_result(
+        &mut self,
+        (thread_id, run_id): (&str, &str),
+        block: &Value,
+        structured: &Value,
+        result_text: &str,
+        now_ms: i64,
+    ) -> Option<TurnItem> {
+        let id = block.get("tool_use_id").and_then(Value::as_str)?;
+        let (tool, input) = self.calls.remove(id)?;
+        if block.get("is_error").and_then(Value::as_bool) == Some(true)
+            || structured.get("success").and_then(Value::as_bool) == Some(false)
+        {
+            return None;
+        }
+        let items = {
+            let mut board = self.board.lock();
+            let before = board.tasks.clone();
+            match tool.as_str() {
+                "TaskCreate" => board.create(&input, structured, result_text),
+                "TaskUpdate" => board.update(&input),
+                "TaskList" => board.replace(structured.get("tasks"), "subject"),
+                "TodoWrite" => board.replace(input.get("todos"), "content"),
+                _ => {}
+            }
+            if board.tasks == before {
+                return None;
+            }
+            board.entries()
+        };
+        let item = self.item.get_or_insert_with(|| TurnItem {
+            id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+            thread_id: thread_id.to_string(),
+            run_id: run_id.to_string(),
+            ordinal: 0,
+            created_at_ms: now_ms,
+            updated_at_ms: now_ms,
+            kind: TurnItemKind::TodoList { items: vec![] },
+        });
+        item.kind = TurnItemKind::TodoList { items };
+        item.updated_at_ms = now_ms;
+        Some(item.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn run(t: &mut TurnTodos, tool: &str, input: Value, result: Value) -> Option<TurnItem> {
+        assert!(t.on_call(tool, "toolu", &input));
+        let block = json!({"type": "tool_result", "tool_use_id": "toolu"});
+        t.on_result(("t", "r"), &block, &result, "", 5)
+    }
+
+    fn create(t: &mut TurnTodos, id: &str, subject: &str) -> Option<TurnItem> {
+        let result = json!({"task": {"id": id, "subject": subject}});
+        run(t, "TaskCreate", json!({"subject": subject}), result)
+    }
+
+    fn update(t: &mut TurnTodos, input: Value) -> Option<TurnItem> {
+        run(t, "TaskUpdate", input, json!({"success": true}))
+    }
+
+    fn steps(item: Option<TurnItem>) -> Vec<(String, String)> {
+        match item.expect("the plan changed").kind {
+            TurnItemKind::TodoList { items } => {
+                items.into_iter().map(|e| (e.title, e.status)).collect()
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn s(title: &str, status: &str) -> (String, String) {
+        (title.into(), status.into())
+    }
+
+    #[test]
+    fn tasks_are_added_renamed_and_deleted_on_one_row() {
+        let boards = TodoBoards::default();
+        let mut t = boards.turn("t", false);
+        let first = create(&mut t, "1", "A").unwrap();
+        create(&mut t, "2", "B");
+        let renamed = update(
+            &mut t,
+            json!({"taskId": "2", "subject": "B2", "status": "in_progress"}),
+        );
+        assert_eq!(renamed.as_ref().unwrap().id, first.id);
+        assert_eq!(steps(renamed), [s("A", "pending"), s("B2", "in_progress")]);
+        let deleted = update(&mut t, json!({"taskId": "1", "status": "deleted"}));
+        assert_eq!(steps(deleted), [s("B2", "in_progress")]);
+    }
+
+    #[test]
+    fn a_new_plan_drops_a_finished_one_and_keeps_an_open_one() {
+        let boards = TodoBoards::default();
+        let mut t = boards.turn("t", false);
+        create(&mut t, "1", "A");
+        update(&mut t, json!({"taskId": "1", "status": "completed"}));
+        let mut t = boards.turn("t", true);
+        assert_eq!(steps(create(&mut t, "2", "B")), [s("B", "pending")]);
+        let added = create(&mut t, "3", "C");
+        assert_eq!(steps(added), [s("B", "pending"), s("C", "pending")]);
+        // Ids start over: another list.
+        assert_eq!(steps(create(&mut t, "2", "D")), [s("D", "pending")]);
+    }
+
+    #[test]
+    fn a_new_session_starts_empty_and_unknown_tasks_keep_their_tool_row() {
+        let boards = TodoBoards::default();
+        create(&mut boards.turn("t", false), "1", "A");
+        let mut t = boards.turn("t", false);
+        assert!(!t.on_call("TaskUpdate", "x", &json!({"taskId": "1"})));
+        assert!(!t.on_call("Bash", "y", &json!({"command": "ls"})));
+        assert!(!t.called());
+        // Reading the list gives the plan back.
+        let list = json!({"tasks": [{"id": "1", "subject": "A", "status": "in_progress"}]});
+        let read = run(&mut t, "TaskList", json!({}), list.clone());
+        assert_eq!(steps(read), [s("A", "in_progress")]);
+        assert_eq!(run(&mut t, "TaskList", json!({}), list), None, "no change");
+        assert!(t.on_call("TaskUpdate", "z", &json!({"taskId": "1"})));
+    }
+
+    #[test]
+    fn refused_and_failed_calls_change_nothing() {
+        let boards = TodoBoards::default();
+        let mut t = boards.turn("t", false);
+        create(&mut t, "1", "A");
+        let failed = json!({"success": false, "error": "Task not found"});
+        let input = json!({"taskId": "1", "status": "completed"});
+        assert_eq!(run(&mut t, "TaskUpdate", input, failed), None);
+        assert!(t.on_call("TaskCreate", "e", &json!({"subject": "B"})));
+        let block = json!({"tool_use_id": "e", "is_error": true});
+        assert_eq!(t.on_result(("t", "r"), &block, &Value::Null, "no", 5), None);
+        assert!(!t.owns("e"));
+    }
+
+    #[test]
+    fn the_id_comes_from_the_text_without_a_structured_result() {
+        assert_eq!(
+            id_in("Task #12 created successfully: A").as_deref(),
+            Some("12")
+        );
+        assert_eq!(id_in("Task created"), None);
+    }
+}

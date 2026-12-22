@@ -33,6 +33,7 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.approval.decision` | Resolved approval label (after decision) | `approve_once` \| `approve_always` \| `decline` ... |
 | `fd.question.card` | Pending question card | request id |
 | `fd.plan.card` | Plan card | |
+| `fd.plan.toggle` | Header of the agent's step plan: folds or opens it. Its label says where the plan stands: `Plan from before your last message, 2 of 3` (Mac), `<step>, From before your last message` (iOS) | `Expanded` \| `Collapsed` |
 | `fd.error.card` | Error row/card in the timeline | error code |
 | `fd.diff.open` | Button that opens the thread diff | |
 | `fd.diff.view` | Diff screen / panel | |
@@ -276,6 +277,10 @@ in Auto-accept or Full access approves by itself: hold approvals on `mode: super
 
 **Touch targets** (iOS step). `min_size: <target>` with `size` (default 44) fails unless the
 element's frame is at least that wide and tall (BT1).
+
+**Rows over each other** (iOS step). `above: <target>` with `below: <target>` fails unless the first
+element ends before the second one starts. The timeline places its rows itself, so a row with a wrong
+height draws over its neighbours while every label is still found (PL1).
 
 **PUT** (daemon step). `put: <path>` with `body` sends a PUT (EXT1 turns an extension off and on: `put: /api/extensions/<id>`).
 

@@ -8,6 +8,15 @@ in the `VERSION` file; `scripts/release/bump-version.sh` propagates it to Cargo 
 
 ## [Unreleased]
 
+### Added
+
+- **The plan stays with you when you write.** Send a message while the agent still has steps to do,
+  and its plan moves under your message as "Plan from before your last message" until the agent posts
+  a new one. The plan card has a new design: every step in view on the Mac, one row that opens with a
+  tap on the iPhone.
+- **Claude shows its plan too.** Claude's own task list appears as the plan of the chat, as Codex's
+  already did.
+
 ### Fixed
 
 - **The Dock and app icon badge counts only what is left to read.** A request you already answered,

@@ -220,7 +220,7 @@ enum TimelineBlock: Identifiable {
 
     static func build(_ items: [TurnItem], workingRunId: String?, hideRunning: Bool = false) -> [TimelineBlock] {
         // Identical failures in a row show once, with a count (TimelineFailureStreaks, FondationKit).
-        let items = TimelinePlanRows.latestPerRun(TimelineFailureStreaks.visible(items)) // one checklist per turn
+        let items = TimelinePlanRows.arranged(TimelineFailureStreaks.visible(items), workingRunId: workingRunId) // the plan's place
         var out: [TimelineBlock] = []
         var i = 0
         // Run start = the user message that opened it: Claude may send its whole reply at once,

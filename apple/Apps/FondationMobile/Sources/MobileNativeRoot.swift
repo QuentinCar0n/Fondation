@@ -683,6 +683,7 @@ struct MobileEmbeddedChrome: ViewModifier {
     /// [ios-threads] DraftThreadHeader.tsx : sur un brouillon, terminal et Git demandent un fil enregistré.
     @State private var draftNeedsThread = false
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.isPresented) private var isPresented
 
     @ViewBuilder private var terminalItems: some View {
         Button(action: { if isDraft { draftNeedsThread = true } else { onTerminal() } }) {
@@ -716,6 +717,10 @@ struct MobileEmbeddedChrome: ViewModifier {
                 .toolbar(.hidden, for: .tabBar)
                 .modifier(MobileGlassNavBar(translucent: !minimal)) // thread: clear header, the chat scrolls under it
                 .toolbar {
+                    // iPhone Duo: no system Back beside its rail (MobileRailBackButton.swift).
+                    if isPresented && !MobileScreensIPad.split(sizeClass) && MobileSideRail.active {
+                        ToolbarItem(placement: .topBarLeading) { MobileRailBackButton() }.withoutGlass()
+                    }
                     if !minimal { ToolbarItem(placement: .principal) {
                         MobileThreadHeaderTitle(title: title, subtitle: subtitle, projectName: projectName,
                                                 machine: machine, working: working, connected: connected,

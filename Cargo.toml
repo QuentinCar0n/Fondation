@@ -23,6 +23,7 @@ members = [
     "crates/fondation-ext-jumpspace",
     "crates/fondation-platform",
     "crates/fondationd",
+    "crates/fondationd-launcher",
 ]
 
 [workspace.package]

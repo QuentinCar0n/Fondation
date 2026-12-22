@@ -401,6 +401,7 @@ async fn unpriced_model_fails_before_any_request() {
     assert!(r.host.runs.lock().is_empty());
 }
 
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn anthropic_turn_end_to_end_over_http() {
     let fake = FakeVendor::start(vec![
@@ -459,6 +460,7 @@ async fn xai_turn_end_to_end_over_http() {
     assert!(today_micro_usd(&r.store) > 0);
 }
 
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn openai_turn_end_to_end_over_http() {
     let fake = FakeVendor::start(vec![

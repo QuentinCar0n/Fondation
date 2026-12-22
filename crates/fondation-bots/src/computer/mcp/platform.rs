@@ -8,7 +8,7 @@ use crate::team::{is_team_tool, team_tool_specs};
 /// Windows: computer use drives a Mac through the Fondation Computer Helper, and the Mail and
 /// calendar tools read through it too. The server keeps the team and proactive tools; the others
 /// are not listed and a call answers [`unsupported_error`].
-pub(super) const COMPUTER_USE_SUPPORTED: bool = !cfg!(windows);
+pub const COMPUTER_USE_SUPPORTED: bool = !cfg!(windows);
 
 /// Value of `data.error` in the JSON-RPC error, as in the daemon's 501 answers.
 pub const UNSUPPORTED_ERROR: &str = "unsupported_on_platform";

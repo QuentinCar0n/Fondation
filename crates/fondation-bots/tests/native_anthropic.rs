@@ -37,6 +37,7 @@ fn fast_retries(max_retries: u32) -> RetryPolicy {
     }
 }
 
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn sends_documented_request_shape() {
     let fake = FakeVendor::start(vec![(200, fixture("anthropic_end_turn"), None)]).await;

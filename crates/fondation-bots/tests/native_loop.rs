@@ -351,6 +351,31 @@ fn tool_results(req: &ModelRequest) -> Vec<fondation_bots::engine_native::wire::
 
 // ---- tests ----
 
+/// Windows: a computer or Mail call answers the MCP server's `unsupported_on_platform` and
+/// never reaches the gate; local tools still run.
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_computer_call_is_unsupported() {
+    let r = rig(BotMode::Auto);
+    let client = FakeClient::new(vec![
+        tool_reply(vec![
+            custom("t1", "shell", json!({"command": "echo ok"})),
+            custom("t2", "mail_list", json!({})),
+            member("t3", "screenshot", json!({})),
+        ]),
+        end_reply("Done."),
+    ]);
+    r.run(&client, &CancellationToken::new()).await;
+    let results = tool_results(&client.requests.lock()[1]);
+    assert!(results[0].text.contains("ok"), "{}", results[0].text);
+    for o in &results[1..] {
+        assert!(o.is_error);
+        assert!(o.text.starts_with("unsupported_on_platform"), "{}", o.text);
+    }
+    assert!(r.gate.computer_calls.lock().is_empty());
+}
+
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn full_turn_with_tools_then_report() {
     let mut r = rig(BotMode::Auto);
@@ -716,6 +741,7 @@ async fn cancel_during_card_wait_and_shell() {
 /// A computer action denied on its card is a failed computer action: "Denied by the user",
 /// then every later block, computer or local, gets the exact text and does not run. So does
 /// a refusal by policy (`target_changed` here).
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn denial_stops_the_rest_of_the_batch() {
     for (decision, text, want) in [
@@ -766,6 +792,7 @@ async fn denial_stops_the_rest_of_the_batch() {
 
 /// A local call denied on its card is a local failure: "Denied by the user", and the batch
 /// goes on.
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn denied_local_call_lets_the_batch_go_on() {
     let r = rig(BotMode::Supervised);
@@ -796,6 +823,7 @@ async fn denied_local_call_lets_the_batch_go_on() {
 
 /// The Anthropic batch rule: after a failed computer action, every later block, computer or
 /// local, gets the exact text and does not run.
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn failed_computer_action_skips_the_rest_of_the_batch() {
     let r = rig(BotMode::Auto);
@@ -837,6 +865,7 @@ async fn failed_computer_action_skips_the_rest_of_the_batch() {
 }
 
 /// A failed local call (here a missing file) does not stop the batch.
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn failed_local_call_does_not_stop_the_batch() {
     let r = rig(BotMode::Auto);
@@ -883,6 +912,7 @@ async fn malformed_calls_get_error_results() {
 
 /// Every call leaves a journal row, as in P1: a malformed call, a path the loop cannot place,
 /// and `wait` (which also counts as an action).
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn every_call_leaves_a_journal_row() {
     let r = rig(BotMode::Auto);
@@ -915,6 +945,7 @@ async fn every_call_leaves_a_journal_row() {
     assert_eq!(r.gate.actions.load(Ordering::SeqCst), 1);
 }
 
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn action_limit_ends_turn() {
     let r = rig(BotMode::Auto);
@@ -935,6 +966,7 @@ async fn action_limit_ends_turn() {
     assert_eq!(client.sent(), 1);
 }
 
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn local_actions_and_key_repeats_count() {
     let r = rig(BotMode::Auto);
@@ -960,6 +992,7 @@ async fn local_actions_and_key_repeats_count() {
     assert_eq!(j[1].decision, JournalDecision::Blocked);
 }
 
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn stop_global_between_calls() {
     let mut r = rig(BotMode::Auto);
@@ -1098,6 +1131,7 @@ fn haiku_script() -> Vec<Result<ModelReply, ModelError>> {
     ]
 }
 
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn haiku_turn_crossing_100k_bills_the_long_tier_on_that_request_only() {
     let r = haiku_rig();
@@ -1113,6 +1147,7 @@ async fn haiku_turn_crossing_100k_bills_the_long_tier_on_that_request_only() {
 
 /// The daily cap counts the long tier: a $0.06 cap stops the turn on the request over 100 000
 /// tokens (64 030 micro-dollars spent). At the base price it would have gone on (20 010).
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn daily_cap_stops_at_the_long_tier_spend() {
     let mut r = haiku_rig();
@@ -1176,6 +1211,7 @@ async fn cancelled_request_is_billed_an_estimate() {
 
 /// 40 screenshots in the conversation: the estimate of a cancelled request counts each at a
 /// flat 1,600 tokens, never base64 bytes / 3, so it stays under twice the real cost.
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn cancelled_request_with_screenshots_stays_near_the_real_cost() {
     const SHOTS: usize = 40;
@@ -1256,6 +1292,7 @@ async fn unknown_stop_reason_fails_the_turn() {
     assert!(r.gate.computer_calls.lock().is_empty());
 }
 
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn computer_results_are_bounded() {
     let r = rig(BotMode::Auto);
@@ -1284,6 +1321,7 @@ async fn computer_results_are_bounded() {
 }
 
 /// The result is redacted before the cut: a key across the 32 KiB cut never shows in part.
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn computer_result_is_redacted_before_the_cut() {
     let r = rig(BotMode::Auto);
@@ -1344,6 +1382,7 @@ async fn command_output_events_are_capped_per_command() {
 }
 
 /// OpenAI and xAI keep the 3 latest screenshots; Anthropic clears old tool uses server side.
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn function_vendors_keep_the_three_latest_screenshots() {
     for (vendor, kept) in [
@@ -1672,6 +1711,7 @@ fn webhook_entry_gets_the_p1_preamble() {
     assert_eq!(first_user_message(&entry), entry.body);
 }
 
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn key_never_reaches_tool_result_or_items() {
     let mut r = rig(BotMode::Auto);

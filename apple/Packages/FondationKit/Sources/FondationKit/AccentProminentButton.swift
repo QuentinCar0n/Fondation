@@ -24,26 +24,50 @@ private struct AccentProminentButton: ViewModifier {
     let glass: Bool
     let fill: UInt32?
     @Environment(\.colorScheme) private var scheme
-    #if os(macOS)
-    /// An inactive window greys the button: a label coloured for the accent disappears on that grey.
-    @Environment(\.controlActiveState) private var activeState
-    private var greyed: Bool { activeState == .inactive }
-    #else
-    private var greyed: Bool { false }
-    #endif
 
     private var tint: Color { fill.map { FStyle.hex($0) } ?? FStyle.accent(scheme) }
-    private var label: AnyShapeStyle {
-        if greyed { return AnyShapeStyle(.primary) }
-        return AnyShapeStyle(fill.map { FStyle.hex(AccentMath.bestOn($0)) } ?? FStyle.onAccent(scheme))
-    }
+    private var label: Color { fill.map { FStyle.hex(AccentMath.bestOn($0)) } ?? FStyle.onAccent(scheme) }
 
-    @ViewBuilder
     func body(content: Content) -> some View {
+        #if os(macOS)
+        content.buttonStyle(MacProminentStyle(glass: glass, tint: tint, label: label))
+        #else
+        content.prominent(glass: glass).tint(tint).foregroundStyle(label)
+        #endif
+    }
+}
+
+private extension View {
+    /// Liquid Glass on 26 and later, bordered before or when `glass` is off.
+    @ViewBuilder
+    func prominent(glass: Bool) -> some View {
         if glass, #available(macOS 26.0, iOS 26.0, *) {
-            content.buttonStyle(.glassProminent).tint(tint).foregroundStyle(label)
+            buttonStyle(.glassProminent)
         } else {
-            content.buttonStyle(.borderedProminent).tint(tint).foregroundStyle(label)
+            buttonStyle(.borderedProminent)
         }
     }
 }
+
+#if os(macOS)
+/// The Mac ignores a label colour set around a prominent button (white on the light dark-mode
+/// accents: 2.3:1), so it goes on the label itself. When the window is not in front the system
+/// greys the button: the label then takes the system colour, or it disappears on that grey.
+private struct MacProminentStyle: PrimitiveButtonStyle {
+    let glass: Bool
+    let tint: Color
+    let label: Color
+    @Environment(\.controlActiveState) private var activeState
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(role: configuration.role, action: configuration.trigger) {
+            configuration.label
+                .foregroundStyle(activeState == .inactive ? AnyShapeStyle(.primary) : AnyShapeStyle(label))
+                .opacity(isEnabled ? 1 : 0.5)
+        }
+        .prominent(glass: glass)
+        .tint(tint)
+    }
+}
+#endif

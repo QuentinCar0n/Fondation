@@ -1,6 +1,8 @@
 pub mod accounts;
 pub(crate) mod activity;
 pub(crate) mod agent_browser;
+#[cfg(all(test, windows))]
+mod home_prefix_tests;
 // Simulators: routes on Unix only (`mac_only_routes`); Windows keeps the code for its callers.
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod agent_devices;

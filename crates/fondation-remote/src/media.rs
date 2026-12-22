@@ -182,7 +182,7 @@ pub fn resolve_media_path(
     };
     let path = if text == "~" {
         home.to_path_buf()
-    } else if let Some(rest) = text.strip_prefix("~/") {
+    } else if let Some(rest) = fondation_platform::paths::strip_home_prefix(text) {
         home.join(rest)
     } else if Path::new(text).is_absolute() {
         PathBuf::from(text)
@@ -842,6 +842,15 @@ async fn api_open(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_home_prefix_resolves_under_home() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join("pic.png"), b"x").unwrap();
+        let got = resolve_media_path(r"~\pic.png", None, home.path()).unwrap();
+        assert_eq!(got, home.path().join("pic.png").canonicalize().unwrap());
+    }
     use axum::body::Body;
     use axum::http::Request;
     use fondation_auth::{AssetStore, HostIdentity};

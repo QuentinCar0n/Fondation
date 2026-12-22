@@ -19,7 +19,8 @@ fn expand(raw: &str, home: &Path) -> PathBuf {
     if raw == "~" || raw.is_empty() {
         return home.to_path_buf();
     }
-    match raw.strip_prefix("~/") {
+    // `~/x`, also `~\x` on Windows.
+    match fondation_platform::paths::strip_home_prefix(raw) {
         Some(rest) => home.join(rest),
         None => PathBuf::from(raw),
     }
@@ -297,6 +298,13 @@ pub(crate) async fn save_provider_config(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn claude_config_dir_takes_a_windows_home_prefix() {
+        let home = Path::new(r"C:\Users\Jean");
+        assert_eq!(expand(r"~\.claude-work", home), home.join(".claude-work"));
+    }
     use serde_json::json;
 
     #[test]

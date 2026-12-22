@@ -32,6 +32,7 @@ public struct FErrorRetryButton: View {
 /// "Details" with a chevron that turns when open.
 public struct FErrorDetailsToggle: View {
     @Binding var open: Bool
+    @Environment(\.colorScheme) private var scheme
 
     public init(open: Binding<Bool>) {
         _open = open
@@ -48,7 +49,7 @@ public struct FErrorDetailsToggle: View {
                     .font(.caption.weight(.semibold))
                     .rotationEffect(.degrees(open ? 90 : 0))
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(FStyle.hex(AccentMath.readableOn(AccentMath.pageBackground(dark: scheme == .dark), preferred: FStyle.accentHex(scheme))))
             .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)

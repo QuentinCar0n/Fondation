@@ -51,8 +51,9 @@ case "$KIND" in
     REL="$TARGET_DIR/$TRIPLE/release"
     for exe in fondationd.exe fondationd-launcher.exe; do
       # The import table names its DLLs in plain ASCII: none may be the VC++ runtime.
+      # A byte search, so it can only be too strict: the name may also be plain text.
       if grep -a -i -o -E '(vcruntime|msvcp)[0-9a-z_]*\.dll' "$REL/$exe" | sort -u | grep .; then
-        echo "$exe links the VC++ runtime dynamically" >&2
+        echo "$exe: the name above was found in the file; it is an import of the VC++ runtime, or plain text in the binary (check with dumpbin /dependents)" >&2
         exit 1
       fi
     done
@@ -60,7 +61,8 @@ case "$KIND" in
     ZIP=fondationd-x86_64-pc-windows-msvc.zip
     STAGE="$(mktemp -d)"
     cp "$REL/fondationd.exe" "$REL/fondationd-launcher.exe" "$STAGE/"
-    cp LICENSE NOTICE README.md "$STAGE/" 2>/dev/null || true
+    # The zip ships them like the tar.gz of the other systems: one missing stops the build.
+    cp LICENSE NOTICE README.md "$STAGE/"
     rm -f "$OUT/$ZIP"
     # Windows' own bsdtar (zip is not on windows-latest): -a picks zip from the name. The
     # programs sit at the root of the archive, by their exact names.
@@ -69,7 +71,9 @@ case "$KIND" in
     CHECK="$(mktemp -d)"
     /c/Windows/System32/tar.exe -x -f "$OUT/$ZIP" -C "$CHECK"
     "$CHECK/fondationd.exe" --version
-    test -f "$CHECK/fondationd-launcher.exe"
+    for f in fondationd-launcher.exe LICENSE NOTICE README.md; do
+      test -f "$CHECK/$f" || { echo "$f is missing from $ZIP" >&2; exit 1; }
+    done
     rm -rf "$STAGE" "$CHECK"
     echo "built $OUT/$ZIP"
     exit 0

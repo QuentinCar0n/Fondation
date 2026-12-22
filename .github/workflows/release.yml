@@ -382,6 +382,7 @@ jobs:
             scripts/release/extract-changelog.sh "$VERSION"
             echo
             echo "Verify downloads with \`shasum -a 256 -c SHA256SUMS\`."
+            echo "On Windows: \`(Get-FileHash fondationd-x86_64-pc-windows-msvc.zip).Hash\` in PowerShell, then compare it with the line of SHA256SUMS."
           } > notes.md
           cat notes.md
       - name: Create GitHub Release

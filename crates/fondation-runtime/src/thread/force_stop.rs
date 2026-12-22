@@ -54,6 +54,12 @@ fn simulate_shared_process() -> bool {
     std::env::var("FONDATION_TEST_SHARED_AGENT").as_deref() == Ok("1")
 }
 
+#[cfg(windows)]
+fn pid_exists(pid: u32) -> bool {
+    fondation_platform::process::live_image(pid).is_some()
+}
+
+#[cfg(not(windows))]
 fn pid_exists(pid: u32) -> bool {
     std::process::Command::new("kill")
         .args(["-0", &pid.to_string()])

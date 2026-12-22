@@ -1001,14 +1001,22 @@ impl FondationRuntime {
                     self.extensions.hooks().session_mcp(&turn_ctx);
                 // Central memory (#15) before the prompt, for every provider; never for a native
                 // or webhook turn (no primary endpoint), whose input may not be the user's.
-                let memory_context = mcp_endpoint_url.as_ref().and_then(|_| {
-                    memory_backup::central::inject::for_turn(
-                        &self,
-                        &thread_id,
-                        &text,
-                        provider_session_id.is_none(),
-                    )
-                });
+                // On the blocking pool: the lookup reads SQLite and waits for the embedding model,
+                // which a backfill can hold for a whole batch.
+                let memory_context = if mcp_endpoint_url.is_some() {
+                    let (rt, tid, prompt) = (Arc::clone(&self), thread_id.clone(), text.clone());
+                    let fresh_session = provider_session_id.is_none();
+                    tokio::task::spawn_blocking(move || {
+                        memory_backup::central::inject::for_turn(&rt, &tid, &prompt, fresh_session)
+                    })
+                    .await
+                    .unwrap_or_else(|e| {
+                        tracing::warn!(error = %e, "memory_inject_failed");
+                        None
+                    })
+                } else {
+                    None
+                };
                 let req = TurnRequest {
                     thread_id: thread_id.clone(),
                     run_id: run_id.clone(),

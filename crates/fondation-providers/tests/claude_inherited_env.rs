@@ -80,7 +80,7 @@ async fn the_daemon_environment_never_picks_the_account() {
     assert!(env["CLAUDE_CODE_ENTRYPOINT"].is_null(), "{env}");
     assert!(env["CLAUDECODE"].is_null(), "{env}");
     // The resume check looks where the CLI will: ~/.claude, not the inherited folder.
-    let home = PathBuf::from(std::env::var("HOME").unwrap());
+    let home = fondation_platform::paths::home_dir().unwrap();
     assert_eq!(
         fondation_providers::claude_session::claude_config_root(&[], None),
         Some(home.join(".claude"))

@@ -229,7 +229,7 @@ async fn claude_second_account_runs_with_its_config_dir() {
             "{a:?}"
         );
         assert_eq!(flag(&a, "--effort").as_deref(), Some("high"));
-        let home = std::env::var("HOME").unwrap();
+        let home = fondation_platform::paths::home_dir().unwrap();
         assert_eq!(
             config_dir(&r),
             Some(

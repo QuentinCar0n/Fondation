@@ -55,15 +55,15 @@ pub fn claude_config_root(
     if let Some(d) = instance_config_dir {
         return Some(d.to_path_buf());
     }
-    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude"))
+    fondation_platform::paths::home_dir().map(|h| h.join(".claude"))
 }
 
 /// `~/` at the start of a configured path expands to `$HOME`.
 pub(crate) fn expand_home(raw: &str) -> PathBuf {
     if let Some(rest) = fondation_platform::paths::strip_home_prefix(raw)
-        && let Some(home) = std::env::var_os("HOME")
+        && let Some(home) = fondation_platform::paths::home_dir()
     {
-        return PathBuf::from(home).join(rest);
+        return home.join(rest);
     }
     PathBuf::from(raw)
 }
@@ -474,8 +474,8 @@ fn display_dir(dir: Option<&Path>) -> String {
     let Some(d) = dir else {
         return "~/.claude".to_string();
     };
-    if let Some(home) = std::env::var_os("HOME")
-        && let Ok(rest) = d.strip_prefix(PathBuf::from(home))
+    if let Some(home) = fondation_platform::paths::home_dir()
+        && let Ok(rest) = d.strip_prefix(home)
     {
         return format!("~/{}", rest.display());
     }

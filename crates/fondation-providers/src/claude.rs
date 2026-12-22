@@ -1092,7 +1092,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
         } else {
             let config_root =
                 claude_session::claude_config_root(&req.env, self.config_dir.as_deref());
-            let default_root = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude"));
+            let default_root = fondation_platform::paths::home_dir().map(|h| h.join(".claude"));
             let model = claude_turn_model(req.model_id.as_deref(), self.default_model.as_deref());
             let failure = claude_session::classify_failure(&claude_session::FailureInput {
                 exit_code: out.exit_code,

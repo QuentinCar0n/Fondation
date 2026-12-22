@@ -58,9 +58,7 @@ pub(crate) fn unix_now() -> u64 {
 /// Folders where provider CLIs are commonly installed, searched after `PATH`: a daemon started by
 /// launchd has a minimal PATH, and a login-shell PATH can miss tool-specific folders.
 pub fn common_bin_dirs() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
+    let home = fondation_platform::paths::home_dir().unwrap_or_default();
     #[cfg(windows)]
     {
         // Claude Code's native installer, npm's global folder, then the other usual places.
@@ -124,7 +122,7 @@ pub fn resolve_binary(cmd: &str) -> Option<PathBuf> {
         return None;
     }
     let expanded = match fondation_platform::paths::strip_home_prefix(cmd) {
-        Some(rest) => std::env::var_os("HOME").map(|h| PathBuf::from(h).join(rest))?,
+        Some(rest) => fondation_platform::paths::home_dir().map(|h| h.join(rest))?,
         None => PathBuf::from(cmd),
     };
     if expanded.components().count() > 1 || expanded.is_absolute() {

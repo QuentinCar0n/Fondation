@@ -844,10 +844,10 @@ mod claude_config_dir_tests {
             claude_config_dir_from_args(&["CLAUDE_CONFIG_DIR=".into()]),
             None
         );
-        let home = std::env::var("HOME").unwrap();
+        let home = fondation_platform::paths::home_dir().unwrap();
         assert_eq!(
             claude_config_dir_from_args(&["CLAUDE_CONFIG_DIR=~/.claude-work".into()]),
-            Some(PathBuf::from(home).join(".claude-work"))
+            Some(home.join(".claude-work"))
         );
     }
 }

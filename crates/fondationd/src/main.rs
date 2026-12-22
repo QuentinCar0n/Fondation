@@ -25,6 +25,9 @@ mod update_cmd;
 
 /// Resolves on the first SIGTERM or SIGINT, with its name. Windows: Ctrl+C, Ctrl+Break, the
 /// console closing, logoff, shutdown, or a restart asked in process (`host_app::stop_requested`).
+/// Under the launcher, Ctrl+C and Ctrl+Break are not listened to: the hidden console is shared
+/// with agents, and one sent to the whole console must not end the daemon (the handler of
+/// `process::accept_ctrl_c` takes them). Close, logoff and shutdown still stop it.
 async fn stop_signal() -> &'static str {
     #[cfg(unix)]
     {
@@ -43,8 +46,18 @@ async fn stop_signal() -> &'static str {
     #[cfg(windows)]
     {
         use tokio::signal::windows::{ctrl_break, ctrl_close, ctrl_logoff, ctrl_shutdown};
+        let supervised = fondation_platform::daemon::supervised();
+        let ctrl_c = async {
+            if supervised {
+                std::future::pending::<()>().await;
+            }
+            let _ = tokio::signal::ctrl_c().await;
+        };
         // A handler that cannot be installed never fires.
         let brk = async {
+            if supervised {
+                return std::future::pending().await;
+            }
             match ctrl_break() {
                 Ok(mut s) => s.recv().await,
                 Err(_) => std::future::pending().await,
@@ -69,7 +82,7 @@ async fn stop_signal() -> &'static str {
             }
         };
         tokio::select! {
-            _ = tokio::signal::ctrl_c() => "CTRL_C",
+            _ = ctrl_c => "CTRL_C",
             _ = brk => "CTRL_BREAK",
             _ = close => "CTRL_CLOSE",
             _ = logoff => "CTRL_LOGOFF",
@@ -446,7 +459,7 @@ fn spawn_sidecar_writer(
             .await
             .unwrap_or(false);
             if ours {
-                match lock.write_sidecar(port) {
+                match lock.write_sidecar(Some(port)) {
                     Ok(()) => tracing::info!(port, "daemon_sidecar_written"),
                     Err(e) => tracing::warn!(error = %e, "daemon_sidecar_write_failed"),
                 }
@@ -711,6 +724,9 @@ fn try_init_runtime(data_dir: &Path, port: u16) -> Result<Arc<FondationRuntime>,
 }
 
 fn main() {
+    // Very first, before any thread exists: the launcher's flag is read once and kept out of
+    // the environment of terminals and agents.
+    fondation_platform::daemon::take_supervised_env();
     // Before any thread exists: give a GUI-launched daemon the user's real PATH.
     login_path::enrich_process_path();
     tokio::runtime::Builder::new_multi_thread()
@@ -737,6 +753,15 @@ fn worker_threads() -> usize {
 async fn async_main() {
     let t0 = Instant::now();
     let cli = Cli::parse();
+    // Windows, before any child starts: the launcher starts the daemon in a new process group,
+    // which ignores Ctrl+C and passes that on to every terminal and agent. Under the launcher a
+    // console-wide Ctrl+C or Ctrl+Break is also taken here (see `stop_signal`).
+    if matches!(cli.command, Commands::Up { .. })
+        && let Err(e) =
+            fondation_platform::process::accept_ctrl_c(fondation_platform::daemon::supervised())
+    {
+        eprintln!("fondationd: cannot restore Ctrl+C: {e}");
+    }
     let explicit_data_dir = cli.data_dir.clone();
     let data_dir = cli.data_dir.unwrap_or_else(default_data_dir);
     // Before anything opens a file of the data directory (traces, store, index). CLI subcommands
@@ -860,14 +885,31 @@ async fn async_main() {
                             std::process::exit(2);
                         }
                     };
+                    // Windows: who holds the directory, for `service install` (no port: clients
+                    // have no daemon to talk to).
+                    #[cfg(windows)]
+                    if let Some(lock) = &data_dir_lock
+                        && let Err(e) = lock.write_sidecar(None)
+                    {
+                        tracing::warn!(error = %e, "daemon_sidecar_write_failed");
+                    }
+                    let remove_sidecar = || {
+                        if let Some(lock) = &data_dir_lock {
+                            lock.remove_sidecar();
+                        }
+                    };
                     tokio::select! {
                         served = fondation_remote::store_unavailable::serve(addr, reason) => {
                             if let Err(e) = served {
                                 eprintln!("fondationd: cannot serve on {addr}: {e}");
                             }
+                            remove_sidecar();
                             std::process::exit(1);
                         }
-                        _ = stop_signal() => std::process::exit(0),
+                        _ = stop_signal() => {
+                            remove_sidecar();
+                            std::process::exit(0)
+                        }
                     }
                 }
             };
@@ -974,6 +1016,8 @@ async fn async_main() {
                         #[cfg(windows)]
                         {
                             if fondation_platform::daemon::supervised() {
+                                // The next daemon starts at once: the lock goes first here too.
+                                lock.release();
                                 println!("Fondation daemon restarting through its launcher");
                                 std::process::exit(
                                     fondation_platform::daemon::EXIT_RESTART_REQUESTED,

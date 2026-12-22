@@ -5,6 +5,11 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
 
+/// Shortest time between two updates of a reply row from text deltas.
+const PARTIAL_EVERY: std::time::Duration = std::time::Duration::from_millis(150);
+/// Shortest time between two activity signs from the other partial events.
+const ACTIVITY_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
+
 use async_trait::async_trait;
 use fondation_protocol::{
     ModelDescriptor, ProviderCapabilities, RuntimeMode, TurnItem, TurnItemKind,
@@ -207,6 +212,9 @@ impl ClaudeCliAdapter {
             .args(["-p", "--verbose", "--output-format", "stream-json"])
             // Hook start and end lines: a slow hook is shown as such, not as a dead turn.
             .arg("--include-hook-events")
+            // The reply's text while it is written, and signs of life before it: without them
+            // a reply that takes more than the first-output limit to write sends nothing.
+            .arg("--include-partial-messages")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -290,6 +298,11 @@ impl ClaudeCliAdapter {
         // blocks of one segment are paragraphs of the same row.
         let mut msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
         let mut accumulated = String::new();
+        // The text deltas of the message being written (`stream_event`), shown after
+        // `accumulated` until the whole message arrives and takes their place.
+        let mut partial = String::new();
+        let mut partial_sent: Option<std::time::Instant> = None;
+        let mut activity_sent: Option<std::time::Instant> = None;
         let mut any_text = false;
         let mut rate_limited = false;
         let mut result_error: Option<String> = None;
@@ -409,9 +422,65 @@ impl ClaudeCliAdapter {
                 // A sub-agent's own lines (Task tool): its text and tools are not the reply.
                 let sub_agent = val.get("parent_tool_use_id").is_some_and(|p| !p.is_null());
                 match kind {
+                    "stream_event" => {
+                        let text_delta = val
+                            .get("event")
+                            .filter(|e| {
+                                e.get("type").and_then(Value::as_str) == Some("content_block_delta")
+                            })
+                            .and_then(|e| e.get("delta"))
+                            .filter(|d| d.get("type").and_then(Value::as_str) == Some("text_delta"))
+                            .and_then(|d| d.get("text"))
+                            .and_then(Value::as_str);
+                        match text_delta {
+                            Some(t) if !sub_agent => {
+                                partial.push_str(t);
+                                let due =
+                                    partial_sent.is_none_or(|at| at.elapsed() >= PARTIAL_EVERY);
+                                if due && !partial.is_empty() {
+                                    partial_sent = Some(std::time::Instant::now());
+                                    let text = if accumulated.is_empty() {
+                                        partial.clone()
+                                    } else {
+                                        format!("{accumulated}\n\n{partial}")
+                                    };
+                                    let _ = tx
+                                        .send(ProviderEvent::ItemUpserted(TurnItem {
+                                            id: msg_id.clone(),
+                                            thread_id: req.thread_id.clone(),
+                                            run_id: req.run_id.clone(),
+                                            ordinal: 0,
+                                            created_at_ms: now_ms(),
+                                            updated_at_ms: now_ms(),
+                                            kind: TurnItemKind::AssistantMessage {
+                                                text,
+                                                streaming: true,
+                                            },
+                                        }))
+                                        .await;
+                                }
+                            }
+                            // Message start, thinking, tool input, a sub-agent's text: the
+                            // agent works, nothing to show yet.
+                            _ => {
+                                if activity_sent.is_none_or(|at| at.elapsed() >= ACTIVITY_EVERY) {
+                                    activity_sent = Some(std::time::Instant::now());
+                                    let _ = tx
+                                        .send(ProviderEvent::AgentActivity {
+                                            thread_id: req.thread_id.clone(),
+                                            run_id: req.run_id.clone(),
+                                        })
+                                        .await;
+                                }
+                            }
+                        }
+                    }
                     "assistant" | "user" if sub_agent => {}
                     "assistant" if api_error_message => {}
                     "assistant" => {
+                        // The whole message takes the place of its deltas.
+                        partial.clear();
+                        partial_sent = None;
                         if let Some(blocks) =
                             val.pointer("/message/content").and_then(Value::as_array)
                         {

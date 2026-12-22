@@ -1,0 +1,77 @@
+id: PL2
+title: "Plan under load: 14 steps over 100 tool rows, opened late, stopped and carried again and again, emptied"
+persona: P2
+lane: [nightly]
+devices: [mac, ios]
+simulators: [iPhone]
+# `/todo burst` moves a 14-step plan through 104 tool rows, two changes per message; `/hang` keeps the
+# turn running. One plan at a time, at its last step, on an app that opens the chat after it all.
+steps:
+  - daemon: { create_thread: { title: "PL2 burst" } }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - daemon: { send: "/todo burst /hang" }
+  - mac: { visible: "AXButton||Plan, 13 of 14", timeout_ms: 30000 }
+  - mac: { count: "fd.plan.toggle", equals: 1 }
+  - mac: { screenshot: "PL2-live" }
+  # Opened after more than 80 rows: the plan is still in the first page.
+  - check: { daemon: "count(items where kind=='todo_list') >= 1", blocking: true }
+  - simulator: { appearance: "dark", content_size: "large" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Plan, step 14 of 14", timeout_ms: 15000 }
+  - ios: { count: "fd.plan.toggle", equals: 1 }
+  - ios: { screenshot: "PL2-live" }
+
+  # Stop and write again, fast.
+  - daemon: { dispatch: { type: "cancel_run", thread_id: "${thread}", reason: "PL2" } }
+  - wait: { daemon: "run.state != 'running'", timeout_ms: 8000 }
+  - daemon: { send: "please run /hang" }
+  - mac: { visible: "Plan from before your last message, 13 of 14", timeout_ms: 8000 }
+  - daemon: { dispatch: { type: "cancel_run", thread_id: "${thread}", reason: "PL2" } }
+  - wait: { daemon: "run.state != 'running'", timeout_ms: 8000 }
+  - daemon: { send: "/todo burst /hang" }
+  - daemon: { dispatch: { type: "cancel_run", thread_id: "${thread}", reason: "PL2" } }
+  - wait: { daemon: "run.state != 'running'", timeout_ms: 8000 }
+  - daemon: { send: "/todo burst /hang" }
+  - mac: { visible: "AXButton||Plan, 13 of 14", timeout_ms: 30000 }
+  - daemon: { dispatch: { type: "cancel_run", thread_id: "${thread}", reason: "PL2" } }
+  - wait: { daemon: "run.state != 'running'", timeout_ms: 8000 }
+  - daemon: { send: "please run /hang" }
+  - mac: { visible: "Plan from before your last message, 13 of 14", timeout_ms: 8000 }
+  - mac: { count: "Plan from before your last message", equals: 1 }
+  - mac: { screenshot: "PL2-carried" }
+  - ios: { visible: "From before your last message", timeout_ms: 8000 }
+  # The whole label of the card: the text inside it matches a part of it too.
+  - ios: { count: "Step 14 of the burst, From before your last message", equals: 1 }
+  - sleep: 1500
+  - ios: { screenshot: "PL2-carried" }
+  - ios: { above: "Ran 104 commands", below: "Step 14 of the burst, From before your last message" }
+
+  # The app opened in the middle, at the largest text size, plan open.
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "From before your last message", timeout_ms: 15000 }
+  - ios: { tap: "Step 14 of the burst, From before your last message" }
+  - ios: { visible: "Plan, step 14 of 14, From before your last message", timeout_ms: 5000 }
+  - sleep: 1500
+  - ios: { screenshot: "PL2-carried-largest" }
+  - simulator: { content_size: "large" }
+
+  # Emptied: no plan, and the old one does not come back.
+  - daemon: { dispatch: { type: "cancel_run", thread_id: "${thread}", reason: "PL2" } }
+  - wait: { daemon: "run.state != 'running'", timeout_ms: 8000 }
+  - daemon: { send: "/todo burst /hang" }
+  - mac: { visible: "AXButton||Plan, 13 of 14", timeout_ms: 30000 }
+  - daemon: { dispatch: { type: "cancel_run", thread_id: "${thread}", reason: "PL2" } }
+  - wait: { daemon: "run.state != 'running'", timeout_ms: 8000 }
+  - daemon: { send: "/todo clear /hang" }
+  - wait: { daemon: "run.state == 'running'", timeout_ms: 8000 }
+  - sleep: 2000
+  - mac: { gone: "Plan from before your last message", timeout_ms: 3000 }
+  # The chat is on screen: without this, an app in the background would pass the next check.
+  - ios: { visible: "/todo clear /hang", timeout_ms: 5000 }
+  - ios: { gone: "From before your last message", timeout_ms: 5000 }
+  - mac: { screenshot: "PL2-emptied" }
+  - ios: { screenshot: "PL2-emptied" }
+teardown:
+  - daemon: { dispatch: { type: "cancel_run", thread_id: "${thread}", reason: "PL2" }, optional: true }
+  - simulator: { appearance: "dark", content_size: "large" }

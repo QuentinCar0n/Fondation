@@ -9,7 +9,8 @@
 //! | `TodoWrite` (older CLI, or `CLAUDE_CODE_ENABLE_TASKS=0`) | replaces the list |
 //!
 //! These calls never get a tool row: a turn that changes the plan has one `TodoList` item, updated
-//! in place, as with Codex. A change counts once its result says it worked. Claude keeps its tasks
+//! in place, as with Codex, and posted again when it changes far below its row ([`REPOST_AFTER`]; the
+//! apps show the last one of a turn). A change counts once its result says it worked. Claude keeps its tasks
 //! for the whole session and later turns name them by id only, so the list lives per thread,
 //! between turns. After a daemon restart it is empty until Claude lists its tasks or makes new
 //! ones; until then an update of an unknown task stays an ordinary tool row.
@@ -20,6 +21,10 @@ use std::sync::Arc;
 use fondation_protocol::{TodoEntry, TurnItem, TurnItemKind};
 use parking_lot::Mutex;
 use serde_json::Value;
+
+/// Tool calls after which a change posts the plan again, further down. The apps open a chat on its
+/// last 80 rows and a tool call can bring three (thinking, text, tool).
+const REPOST_AFTER: usize = 25;
 
 /// Claude Code gives recent models (Opus 4.8, Sonnet 5 and later) no to-do tool without this.
 pub const ENABLE_VAR: &str = "CLAUDE_CODE_ENABLE_TODO_TOOLS";
@@ -139,6 +144,7 @@ impl TodoBoards {
             board: Arc::clone(boards.entry(thread_id.to_string()).or_default()),
             calls: HashMap::new(),
             item: None,
+            tools_since_post: 0,
             called: false,
         }
     }
@@ -150,6 +156,8 @@ pub struct TurnTodos {
     /// Calls waiting for their result, by `tool_use_id`.
     calls: HashMap<String, (String, Value)>,
     item: Option<TurnItem>,
+    /// Tool rows the turn got since `item` was posted.
+    tools_since_post: usize,
     called: bool,
 }
 
@@ -158,13 +166,19 @@ impl TurnTodos {
     pub fn on_call(&mut self, tool: &str, tool_use_id: &str, input: &Value) -> bool {
         let mine = match tool {
             "TaskCreate" | "TaskList" | "TaskGet" | "TodoWrite" => true,
-            "TaskUpdate" => text(input, "taskId").is_some_and(|id| self.board.lock().knows(&id)),
+            // Its task can still be on its way, created by the same message.
+            "TaskUpdate" => {
+                text(input, "taskId").is_some_and(|id| self.board.lock().knows(&id))
+                    || self.calls.values().any(|(tool, _)| tool == "TaskCreate")
+            }
             _ => false,
         };
         if mine {
             self.called = true;
             self.calls
                 .insert(tool_use_id.to_string(), (tool.to_string(), input.clone()));
+        } else {
+            self.tools_since_post += 1;
         }
         mine
     }
@@ -211,17 +225,24 @@ impl TurnTodos {
             }
             board.entries()
         };
+        if self.tools_since_post >= REPOST_AFTER {
+            self.item = None;
+        }
+        if self.item.is_none() {
+            self.tools_since_post = 0;
+        }
         let item = self.item.get_or_insert_with(|| TurnItem {
             id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
             thread_id: thread_id.to_string(),
             run_id: run_id.to_string(),
             ordinal: 0,
             created_at_ms: now_ms,
-            updated_at_ms: now_ms,
+            updated_at_ms: now_ms - 1,
             kind: TurnItemKind::TodoList { items: vec![] },
         });
         item.kind = TurnItemKind::TodoList { items };
-        item.updated_at_ms = now_ms;
+        // Two changes in one millisecond get two dates: the apps redraw a row when its date changes.
+        item.updated_at_ms = now_ms.max(item.updated_at_ms + 1);
         Some(item.clone())
     }
 }
@@ -317,6 +338,120 @@ mod tests {
         let block = json!({"tool_use_id": "e", "is_error": true});
         assert_eq!(t.on_result(("t", "r"), &block, &Value::Null, "no", 5), None);
         assert!(!t.owns("e"));
+    }
+
+    /// The apps redraw a row when its date changes: two updates in one millisecond (Claude ends a
+    /// step and starts the next in one message) need two dates.
+    #[test]
+    fn two_updates_in_the_same_millisecond_have_two_dates() {
+        let boards = TodoBoards::default();
+        let mut t = boards.turn("t", false);
+        let mut last = 0;
+        for i in 0..50 {
+            let item = create(&mut t, &i.to_string(), "A").unwrap();
+            assert!(item.updated_at_ms > last, "update {i}");
+            last = item.updated_at_ms;
+        }
+    }
+
+    /// The apps open a chat on its last 80 rows: a plan that changes far down a long turn is posted
+    /// again there, or it is missing from the chat.
+    #[test]
+    fn a_plan_that_changes_far_below_its_row_gets_a_new_row() {
+        let boards = TodoBoards::default();
+        let mut t = boards.turn("t", false);
+        let first = create(&mut t, "1", "A").unwrap();
+        let tools = |t: &mut TurnTodos, n: usize| {
+            for _ in 0..n {
+                assert!(!t.on_call("Bash", "b", &json!({"command": "ls"})));
+            }
+        };
+        tools(&mut t, REPOST_AFTER - 1);
+        let near = update(&mut t, json!({"taskId": "1", "status": "in_progress"})).unwrap();
+        assert_eq!(near.id, first.id);
+        tools(&mut t, 1);
+        let far = update(&mut t, json!({"taskId": "1", "status": "completed"})).unwrap();
+        assert_ne!(far.id, first.id);
+        assert_eq!(steps(Some(far.clone())), [s("A", "completed")]);
+        let next = create(&mut t, "2", "B").unwrap();
+        assert_eq!(next.id, far.id, "one row until it is far again");
+    }
+
+    /// Claude can create a task and start it in the same message, before any result came back.
+    #[test]
+    fn a_task_started_in_the_message_that_creates_it_is_followed() {
+        let boards = TodoBoards::default();
+        let mut t = boards.turn("t", false);
+        assert!(t.on_call("TaskCreate", "a", &json!({"subject": "A"})));
+        assert!(t.on_call(
+            "TaskUpdate",
+            "b",
+            &json!({"taskId": "1", "status": "in_progress"})
+        ));
+        let done = |t: &mut TurnTodos, id: &str, result: Value| {
+            t.on_result(("t", "r"), &json!({"tool_use_id": id}), &result, "", 5)
+        };
+        done(&mut t, "a", json!({"task": {"id": "1"}}));
+        let started = done(&mut t, "b", json!({"success": true}));
+        assert_eq!(steps(started), [s("A", "in_progress")]);
+    }
+
+    /// Random calls against a plain model of the list: same steps after each one, one item per change.
+    #[test]
+    fn a_long_random_session_matches_a_plain_model() {
+        for seed in 0..200u64 {
+            let mut state = seed;
+            let mut rand = move |n: u64| {
+                state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                let mut z = state;
+                z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                (z ^ (z >> 31)) % n
+            };
+            let boards = TodoBoards::default();
+            let mut t = boards.turn("t", false);
+            let mut model: Vec<(String, String, String)> = vec![];
+            let mut next_id = 1;
+            for step in 0..300 {
+                let before = model.clone();
+                let id = (1 + rand(next_id)).to_string();
+                let known = model.iter().any(|m| m.0 == id);
+                let got = match rand(10) {
+                    0..=2 => {
+                        let (id, title) = (next_id.to_string(), format!("T{step}"));
+                        next_id += 1;
+                        if model.iter().all(|m| m.2 == "completed") {
+                            model.clear();
+                        }
+                        model.push((id.clone(), title.clone(), "pending".into()));
+                        create(&mut t, &id, &title)
+                    }
+                    3..=6 if known => {
+                        let status = ["pending", "in_progress", "completed"][rand(3) as usize];
+                        model.iter_mut().find(|m| m.0 == id).unwrap().2 = status.into();
+                        update(&mut t, json!({"taskId": id, "status": status}))
+                    }
+                    7 if known => {
+                        model.retain(|m| m.0 != id);
+                        update(&mut t, json!({"taskId": id, "status": "deleted"}))
+                    }
+                    8 => {
+                        t = boards.turn("t", true);
+                        None
+                    }
+                    _ => {
+                        let input = json!({"taskId": id, "status": "completed"});
+                        assert!(known || !t.on_call("TaskUpdate", "x", &input));
+                        None
+                    }
+                };
+                let want: Vec<_> = model.iter().map(|m| s(&m.1, &m.2)).collect();
+                match got {
+                    Some(item) => assert_eq!(steps(Some(item)), want, "seed {seed} step {step}"),
+                    None => assert_eq!(before, model, "seed {seed} step {step}: change not told"),
+                }
+            }
+        }
     }
 
     #[test]

@@ -14,6 +14,8 @@ use super::*;
 
 #[path = "replay_coordinate.rs"]
 mod coordinate;
+#[path = "replay_plan.rs"]
+mod plan;
 
 /// Demande de démonstration à deux questions : un choix multiple d'au moins deux options et un
 /// choix simple avec descriptions, refusable.
@@ -627,6 +629,11 @@ impl ProviderAdapter for ReplayAdapter {
                     .await;
             }
         }
+        // `/todo burst` and `/todo clear`: a plan in a long turn, or emptied (replay_plan.rs). `/hang`
+        // after them keeps the turn running.
+        if lower.contains("/todo burst") || lower.contains("/todo clear") {
+            plan::play(&req, &tx, lower.contains("/todo clear")).await;
+        }
         // `/hang`: the turn never ends, so the thread stays "Working" (Working shelf).
         // [threads-B] `/hang /workflow`: the workflow block is sent first, then the turn hangs.
         if lower.contains("/hang") && !lower.contains("/workflow") {
@@ -1171,7 +1178,10 @@ impl ProviderAdapter for ReplayAdapter {
             return Ok(());
         }
 
-        if lower.contains("/todo") {
+        if lower.contains("/todo")
+            && !lower.contains("/todo burst")
+            && !lower.contains("/todo clear")
+        {
             let _ = tx
                 .send(ProviderEvent::ItemUpserted(TurnItem {
                     id: format!("itm_{}", uuid::Uuid::now_v7().simple()),

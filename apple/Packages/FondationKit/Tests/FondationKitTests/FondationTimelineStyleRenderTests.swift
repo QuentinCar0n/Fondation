@@ -80,5 +80,49 @@ struct FondationTimelineStyleRenderTests {
             #expect(CGImageDestinationFinalize(dest))
         }
     }
+
+    /// Contents that break a layout: many steps, a word without a space, line breaks, an empty title,
+    /// right-to-left text, a narrow iPhone at the largest text size.
+    @Test func renderExtremePlans() throws {
+        guard let dir = ProcessInfo.processInfo.environment["FONDATION_TIMELINE_CAPTURE"] else { return }
+        func plan(_ entries: [(String, String)]) -> [FChecklistStep] {
+            FChecklist.steps(entries.map { TodoEntryDTO(title: $0.0, status: $0.1) })
+        }
+        let odd = plan([(String(repeating: "/Users/someone/very/long/path", count: 6), "completed"),
+                        ("First line\nsecond line\n\nfourth line", "in_progress"), ("", "pending"),
+                        ("\u{0627}\u{0644}\u{062A}\u{062D}\u{0642}\u{0642} \u{0645}\u{0646} \u{0627}\u{0644}\u{0634}\u{0628}\u{0643}\u{0629}", "pending"),
+                        ("👩‍👩‍👧 Check **bold** and `code`", "pending")])
+        let many = plan((1...40).map { ("Step number \($0)", $0 < 23 ? "completed" : $0 == 23 ? "in_progress" : "pending") })
+        PlanFolds.shared.set(false, "folded")
+        PlanFolds.shared.set(true, "open")
+        for scheme in [ColorScheme.dark, .light] {
+            let view = HStack(alignment: .top, spacing: 24) {
+                VStack(spacing: 14) {
+                    FPlanDeskCard(planId: "open", steps: odd, place: .live)
+                    FPlanDeskCard(planId: "folded", steps: odd, place: .carried)
+                    FPlanDeskCard(planId: "folded", steps: many, place: .live)
+                    FPlanDeskCard(planId: "open", steps: many, place: .live)
+                }
+                .frame(width: 420)
+                VStack(spacing: 14) {
+                    FPlanTouchCard(planId: "folded", steps: many, place: .live, opensByDefault: false)
+                    FPlanTouchCard(planId: "folded", steps: odd, place: .carried, opensByDefault: false)
+                    FPlanTouchCard(planId: "open", steps: odd, place: .live, opensByDefault: false)
+                    FPlanTouchCard(planId: "open", steps: Array(odd.prefix(2)), place: .carried, opensByDefault: false)
+                        .environment(\.dynamicTypeSize, .accessibility5)
+                }
+                .frame(width: 288)
+            }
+            .padding(20)
+            .background(scheme == .dark ? Color.black : Color.white)
+            .environment(\.colorScheme, scheme)
+            let r = ImageRenderer(content: view)
+            let img = try #require(r.cgImage)
+            let url = URL(fileURLWithPath: dir).appendingPathComponent("plan-extreme-\(scheme == .dark ? "dark" : "light").png")
+            let dest = try #require(CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(dest, img, nil)
+            #expect(CGImageDestinationFinalize(dest))
+        }
+    }
 }
 #endif

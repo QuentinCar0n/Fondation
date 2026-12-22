@@ -30,9 +30,10 @@ extension TimelinePlanRows {
     /// The items to group into blocks: one plan per turn, no empty plan, and the open plan that the
     /// last message left above it moved to the running turn.
     public static func arranged(_ items: [TurnItem], workingRunId: String?) -> [TurnItem] {
-        var items = latestPerRun(items)
+        // An emptied plan leaves last: while it is there, the older plan it replaced is not carried over.
+        var items = followingLastMessage(latestPerRun(items), workingRunId: workingRunId)
         if items.contains(where: isEmptyPlan) { items.removeAll(where: isEmptyPlan) }
-        return followingLastMessage(items, workingRunId: workingRunId)
+        return items
     }
 
     public static func place(_ item: TurnItem, workingRunId: String?) -> FPlanPlace {

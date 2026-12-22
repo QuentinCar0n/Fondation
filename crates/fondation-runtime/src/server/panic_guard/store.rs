@@ -185,15 +185,20 @@ fn ends_a_name(c: char) -> bool {
     matches!(c, '\\' | '/' | '"' | '\'' | ':' | ')') || c.is_whitespace()
 }
 
-/// Whether a name goes on after a match: a letter, a digit, `_` or `-`, or a `.` followed by a
-/// letter or a digit (`Jean.Dupont`). Anything else ends it: a space, a comma, a bracket, a
-/// final full stop.
+/// Characters a Windows account name may hold besides letters, digits, `_` and `-`.
+#[cfg(any(windows, test))]
+const NAME_PUNCTUATION: &str = "!#$%&'().@^{}~`";
+
+/// Whether a name goes on after a match: a letter, a digit, `_` or `-`, or another character
+/// legal in a Windows account name ([`NAME_PUNCTUATION`]) followed directly by a letter or a
+/// digit (`Jean.Dupont`, `Jean&Marie`, `Jean@corp`). Anything else ends it: a space, a comma, a
+/// bracket, a final full stop.
 #[cfg(any(windows, test))]
 fn name_goes_on(after: &str) -> bool {
     let mut it = after.chars();
     match it.next() {
         Some(c) if c.is_alphanumeric() || c == '_' || c == '-' => true,
-        Some('.') => it.next().is_some_and(char::is_alphanumeric),
+        Some(c) if NAME_PUNCTUATION.contains(c) => it.next().is_some_and(char::is_alphanumeric),
         _ => false,
     }
 }
@@ -487,6 +492,33 @@ mod tests {
             let s = format!("{home}{goes_on}");
             assert_eq!(replace_ignore_ascii_case(&s, home, "~"), s, "{s}");
         }
+        // Other names that only start with the profile's: `&`, `@`, `}` and the rest of the
+        // characters an account name may hold, followed by a letter or a digit.
+        let jean = r"C:\Users\Jean";
+        for other in [
+            r"C:\Users\Jean&Marie\x",
+            r"C:\Users\Jean@corp\x",
+            r"C:\Users\Jean}x",
+        ] {
+            assert_eq!(
+                replace_ignore_ascii_case(other, jean, "~"),
+                other,
+                "{other}"
+            );
+        }
+        for c in "!#$%&'().@^{}~`".chars() {
+            let s = format!("{jean}{c}x");
+            assert_eq!(replace_ignore_ascii_case(&s, jean, "~"), s, "{s}");
+        }
+        // A name with a space, ended by `,` `;` `]` `)` `}` and a final full stop.
+        assert_eq!(
+            replace_ignore_ascii_case(
+                &format!("{home}, {home}; [{home}] ({home}) {{{home}}} {home}."),
+                home,
+                "~"
+            ),
+            "~, ~; [~] (~) {~} ~."
+        );
         assert_eq!(
             replace_ignore_ascii_case(&format!("{home}.\n{home}..x"), home, "~"),
             "~.\n~..x"

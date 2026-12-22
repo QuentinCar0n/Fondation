@@ -26,7 +26,7 @@ steps:
   - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
   - ios: { screenshot: "I1-ios-thread" }
   - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Providers"] }
-  - ios: { visible: "fd.settings.accounts.row.${acct.json.id}", timeout_ms: 10000, optional: true }
+  - ios: { visible: "fd.settings.accounts.row.${acct.json.id}", timeout_ms: 10000 }
   - ios: { screenshot: "I1-ios-accounts" }
 teardown:
   - daemon: { delete: "/api/accounts/${acct.json.id}", optional: true }

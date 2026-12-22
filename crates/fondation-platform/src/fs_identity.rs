@@ -70,6 +70,20 @@ pub fn disk_name(path: &Path) -> Option<std::ffi::OsString> {
     win::find_name(path)
 }
 
+/// Whether two names are the same name for Windows: `CompareStringOrdinal` ignoring case,
+/// the upper-casing the file system applies (the Kelvin sign is not `k`).
+#[cfg(windows)]
+pub fn same_name(a: &std::ffi::OsStr, b: &std::ffi::OsStr) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
+    let (a, b): (Vec<u16>, Vec<u16>) = (a.encode_wide().collect(), b.encode_wide().collect());
+    let (Ok(la), Ok(lb)) = (i32::try_from(a.len()), i32::try_from(b.len())) else {
+        return false;
+    };
+    // SAFETY: both slices are valid for the lengths given.
+    unsafe { CompareStringOrdinal(a.as_ptr(), la, b.as_ptr(), lb, 1) == CSTR_EQUAL }
+}
+
 /// The 8.3 form of an existing path (`GetShortPathNameW`), or `None` when the volume gives no
 /// shorter one.
 #[cfg(windows)]
@@ -196,6 +210,16 @@ mod tests {
             }
             None => eprintln!("skipped: no 8.3 names on this volume"),
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn same_name_follows_windows_case_windows() {
+        use std::ffi::OsStr;
+        assert!(same_name(OsStr::new("Proj"), OsStr::new("PROJ")));
+        assert!(same_name(OsStr::new("été"), OsStr::new("ÉTÉ")));
+        assert!(!same_name(OsStr::new("kdir"), OsStr::new("\u{212A}dir")));
+        assert!(!same_name(OsStr::new("a"), OsStr::new("ab")));
     }
 
     #[cfg(windows)]

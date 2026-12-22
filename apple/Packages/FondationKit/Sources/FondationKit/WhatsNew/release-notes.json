@@ -3,15 +3,51 @@
     {
       "version": "0.2.0",
       "id": "2026-12-first-public",
-      "date": "2026-12-20",
+      "date": "2026-12-21",
       "subtitle": "The first public version of Fondation: your coding agents on your Mac, with you from your iPhone and iPad.",
       "highlight": {
         "image": "WhatsNew/hero",
         "symbol": "sparkles",
         "title": "Welcome to Fondation 0.2",
-        "detail": "Several accounts, Jumpspace, extensions and usage limits, on the Mac and on the iPhone."
+        "detail": "Central memory, coordinator chats, several accounts and Jumpspace, on the Mac and on the iPhone."
       },
       "items": [
+        {
+          "kind": "new",
+          "symbol": "brain.head.profile",
+          "title": "Central memory",
+          "detail": "One memory for every agent. Agents propose what they learn, and you approve it in Memory > Pending."
+        },
+        {
+          "kind": "new",
+          "symbol": "person.3",
+          "title": "Coordinator chats",
+          "detail": "Turn on Coordinator Mode in a chat's menu: the agent starts sub-agents that work in the background."
+        },
+        {
+          "kind": "new",
+          "symbol": "arrow.triangle.branch",
+          "title": "Queue or steer",
+          "detail": "A message sent while the agent works steers it or waits its turn. Choose in Settings > Chat."
+        },
+        {
+          "kind": "new",
+          "symbol": "waveform",
+          "title": "Dictation in the background",
+          "detail": "Dictate from the Home Screen and other apps, with Stop, Pause and Resume in the Live Activity.",
+          "platforms": [
+            "ios"
+          ]
+        },
+        {
+          "kind": "new",
+          "symbol": "envelope",
+          "title": "Apple Mail",
+          "detail": "Settings > Connectors > Apple Mail lets agents search and read your mail, in the accounts you choose.",
+          "platforms": [
+            "mac"
+          ]
+        },
         {
           "kind": "new",
           "symbol": "person.2.circle",
@@ -26,18 +62,6 @@
           "platforms": [
             "ios"
           ]
-        },
-        {
-          "kind": "new",
-          "symbol": "puzzlepiece.extension",
-          "title": "Extensions",
-          "detail": "Settings > Extensions lists the built-in extensions. Turn each one on or off."
-        },
-        {
-          "kind": "new",
-          "symbol": "gauge.with.dots.needle.33percent",
-          "title": "Usage limits",
-          "detail": "See how much of each agent's limits you have left, and resume threads automatically when a limit resets."
         },
         {
           "kind": "new",

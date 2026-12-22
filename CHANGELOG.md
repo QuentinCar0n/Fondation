@@ -8,7 +8,7 @@ in the `VERSION` file; `scripts/release/bump-version.sh` propagates it to Cargo 
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-20
+## [0.2.0] - 2026-12-21
 
 First public release.
 
@@ -25,6 +25,24 @@ your iPhone or iPad. Everything stays on your machines: no account is required.
   Mobile app. Follow every thread, answer questions and approve steps from anywhere.
 - **Several accounts.** Add more than one Claude or Codex account, pick the account for each new
   thread, and set a limit in Settings.
+- **Central memory.** One memory shared by every agent and every account: what you tell Fondation
+  to remember, about you, a project or one chat, reaches the agent at the start of each turn,
+  within a small budget. At the end of a turn, agents propose what they learned; nothing is kept
+  until you approve it in Memory > Pending. Import your existing Claude Code memories, CLAUDE.md
+  and AGENTS.md, and the conversation backup keeps an encrypted copy. Search finds memories by
+  meaning, in every language, with a small model downloaded once (about 135 MB); on Intel Macs
+  it finds them by their words only.
+- **Coordinator chats.** Turn on Coordinator Mode in a chat's menu and the agent can start
+  sub-agents that work in the background. Each sub-agent has a live card in the chat, answers its
+  questions above the composer, and opens as a chat of its own.
+- **Queue or steer.** A message sent while the agent is working either steers the running turn or
+  waits for the next one. Fondation decides for you, or you choose in Settings > Chat > While the
+  agent is running; a queued message says why and can steer now in one tap.
+- **Dictation in the background (iPhone).** Dictation keeps going from the Home Screen and other
+  apps, with Stop, Pause and Resume in the Live Activity, and keeps every word even when the app is closed during a take.
+  When a dictation ends in a chat, Fondation offers to turn it into issues.
+- **Apple Mail (Mac).** Settings > Connectors > Apple Mail lets agents search and read your mail,
+  only in the accounts you choose.
 - **Bots.** A bot works on your Mac on its own, on a schedule or on demand, asks before sensitive
   steps and stops the moment you say so. One tap stops every bot.
 - **Jumpspace.** See and control your Mac screen from your iPhone or iPad. It is a built-in
@@ -46,9 +64,18 @@ your iPhone or iPad. Everything stays on your machines: no account is required.
 ### Changed
 
 - License: Functional Source License 1.1, MIT future license (`FSL-1.1-MIT`).
+- Bigger text and more room in conversations, a calmer working row while a chat runs, and running
+  agents that read at a glance.
+- Remote desktop sets itself up in one click on the Mac, step by step.
+- Health on the iPhone works without the Mac, and syncs with it when it is back.
 
 ### Fixed
 
+- Chats get their automatic title from your first message again.
+- A question or a plan takes one answer, however fast you tap, and stays usable when the answer
+  does not reach your Mac.
+- Dictation never loses words, even when the final text comes back empty.
+- Usage says when its limits are not fresh instead of passing old figures as current.
 - Stop on a permission card now always stays stopped. Under load the agent could finish the turn
   after Stop, which brought the thread back to "Completed" and refused the next message for a
   moment with "thread is busy".

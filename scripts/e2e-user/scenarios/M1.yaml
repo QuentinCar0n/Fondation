@@ -13,7 +13,7 @@ steps:
   - ios: { visible: "fd.whatsnew.title" }
   - ios: { visible: "fd.whatsnew.highlight" }
   - ios: { visible: "fd.whatsnew.section.new" }
-  - ios: { count: "fd.whatsnew.item", equals: 5 } # iPhone, 0.2.0: 5 New (the Improved row is Mac only, release-notes.json)
+  - ios: { count: "fd.whatsnew.item", equals: 7 } # iPhone, 0.2.0: 7 New (Apple Mail and the Improved row are Mac only, release-notes.json)
   - simulator: { appearance: light, content_size: large }
   - sleep: 1200
   - ios: { screenshot: "M1-ios-sheet-light" }

@@ -185,9 +185,22 @@ fn ends_a_name(c: char) -> bool {
     matches!(c, '\\' | '/' | '"' | '\'' | ':' | ')') || c.is_whitespace()
 }
 
-/// `needle` replaced by `with` wherever it appears as a whole name, ASCII case ignored: the
-/// match ends the text or is followed by [`ends_a_name`] (`C:\Users\Jean` is not replaced
-/// inside `C:\Users\Jeanne`).
+/// Whether a name goes on after a match: a letter, a digit, `_` or `-`, or a `.` followed by a
+/// letter or a digit (`Jean.Dupont`). Anything else ends it: a space, a comma, a bracket, a
+/// final full stop.
+#[cfg(any(windows, test))]
+fn name_goes_on(after: &str) -> bool {
+    let mut it = after.chars();
+    match it.next() {
+        Some(c) if c.is_alphanumeric() || c == '_' || c == '-' => true,
+        Some('.') => it.next().is_some_and(char::is_alphanumeric),
+        _ => false,
+    }
+}
+
+/// `needle` replaced by `with` wherever it appears as a whole name, ASCII case ignored: a
+/// match is skipped only when the name goes on after it ([`name_goes_on`]: `C:\Users\Jean` is
+/// not replaced inside `C:\Users\Jeanne`).
 #[cfg(any(windows, test))]
 fn replace_ignore_ascii_case(s: &str, needle: &str, with: &str) -> String {
     let (b, n) = (s.as_bytes(), needle.as_bytes());
@@ -201,7 +214,7 @@ fn replace_ignore_ascii_case(s: &str, needle: &str, with: &str) -> String {
         if b.get(i..i + n.len())
             .is_some_and(|w| w.eq_ignore_ascii_case(n))
             && s.get(i + n.len()..)
-                .is_some_and(|after| after.chars().next().is_none_or(ends_a_name))
+                .is_some_and(|after| !name_goes_on(after))
             && let Some(before) = s.get(copied..i)
         {
             out.push_str(before);
@@ -454,6 +467,29 @@ mod tests {
         assert_eq!(
             replace_ignore_ascii_case(r"C:\Users\Jean: C:\Users\Jean", jean, "~"),
             "~: ~"
+        );
+    }
+
+    /// The exact profile is skipped only where the name goes on; a comma, a semicolon, a
+    /// closing bracket or a final full stop end it.
+    #[test]
+    fn the_exact_profile_ends_at_punctuation() {
+        let home = r"C:\Users\Jean Dupont";
+        assert_eq!(
+            replace_ignore_ascii_case(
+                r"in C:\Users\Jean Dupont, C:\Users\Jean Dupont; [C:\Users\Jean Dupont] {C:\Users\Jean Dupont} at C:\Users\Jean Dupont.",
+                home,
+                "~"
+            ),
+            "in ~, ~; [~] {~} at ~."
+        );
+        for goes_on in ["x", "é", "2", "_x", "-x", ".x", ".2"] {
+            let s = format!("{home}{goes_on}");
+            assert_eq!(replace_ignore_ascii_case(&s, home, "~"), s, "{s}");
+        }
+        assert_eq!(
+            replace_ignore_ascii_case(&format!("{home}.\n{home}..x"), home, "~"),
+            "~.\n~..x"
         );
     }
 

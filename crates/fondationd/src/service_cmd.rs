@@ -222,11 +222,10 @@ mod windows {
         }
         let dirs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
         if marker_is_the_task(Some(marker), Some(&image), holder_pid, &dirs) {
-            let exe = image.file_name().map_or_else(
-                || image.display().to_string(),
-                |n| n.to_string_lossy().into_owned(),
-            );
-            return refuse(&exe, marker);
+            // No ancestor says it: the variable does, and it may have been copied by hand.
+            return Err(format!(
+                "fondationd service {command}: {DAEMON_PID_ENV}={marker} is set in this terminal; open a new terminal from the Start menu, or clear that variable if this is not a Fondation terminal"
+            ));
         }
         Ok(())
     }
@@ -447,7 +446,7 @@ mod tests {
     fn the_marker_counts_only_for_the_tasks_live_daemon() {
         let bin = Path::new(r"C:\Users\Zoé\AppData\Local\Fondation\bin");
         let daemon = bin.join("fondationd.exe");
-        let other = Path::new(r"D:\tools\fondationd.exe");
+        let other = &Path::new(r"D:\tools").join("fondationd.exe");
         // No marker, or a dead pid: nothing.
         assert!(!marker_is_the_task(None, Some(&daemon), Some(42), &[bin]));
         assert!(!marker_is_the_task(Some(42), None, Some(42), &[bin]));
@@ -457,11 +456,9 @@ mod tests {
         assert!(marker_is_the_task(Some(7), Some(&daemon), None, &[bin]));
         assert!(marker_is_the_task(
             Some(7),
-            Some(Path::new(
-                r"C:\Users\Zoé\AppData\Local\Fondation\bin\FONDATIOND.EXE"
-            )),
+            Some(&bin.join("FONDATIOND.EXE")),
             Some(42),
-            &[Path::new(r"C:\Users\Zoé\AppData\Local\Fondation\bin\")]
+            &[&bin.join("")]
         ));
         // A fondationd.exe elsewhere, or another program in that folder: a stale value.
         assert!(!marker_is_the_task(Some(7), Some(other), Some(42), &[bin]));
@@ -546,11 +543,13 @@ mod tests {
         // Marker set: refused, though the parent chain is broken (no ancestor at all).
         let text = run(Some(me), "marked.txt");
         assert!(text.contains("ancestors=[]"), "{text}");
+        assert!(text.contains("verdict=Err("), "{text}");
         assert!(
-            text.contains("verdict=Err(") && text.contains(&format!("pid {me})")),
+            text.contains(&format!(
+                "{DAEMON_PID_ENV}={me} is set in this terminal; open a new terminal from the Start menu, or clear that variable if this is not a Fondation terminal"
+            )),
             "{text}"
         );
-        assert!(text.contains("schtasks /End would stop half way"), "{text}");
         // Without the marker the broken chain alone lets it through (the bug), and a dead pid
         // as marker is ignored.
         let text = run(None, "unmarked.txt");

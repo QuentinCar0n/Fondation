@@ -96,20 +96,54 @@ pub fn now_ms() -> i64 {
         .as_millis() as i64
 }
 
-/// The Mac's name as the user set it (`HOSTNAME`, `HOST`, then `scutil --get ComputerName`).
+/// The machine's name as the user set it: `HOSTNAME`, `HOST`, then `scutil --get ComputerName`
+/// on a Mac, `COMPUTERNAME` then "Windows" on Windows.
 pub fn machine_name() -> String {
     std::env::var("HOSTNAME")
         .or_else(|_| std::env::var("HOST"))
         .ok()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| {
-            std::process::Command::new("scutil")
-                .args(["--get", "ComputerName"])
-                .output()
-                .ok()
-                .and_then(|o| String::from_utf8(o.stdout).ok())
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "This Mac".into())
+            #[cfg(windows)]
+            {
+                windows_computer_name(std::env::var("COMPUTERNAME").ok())
+            }
+            #[cfg(not(windows))]
+            {
+                std::process::Command::new("scutil")
+                    .args(["--get", "ComputerName"])
+                    .output()
+                    .ok()
+                    .and_then(|o| String::from_utf8(o.stdout).ok())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "This Mac".into())
+            }
         })
+}
+
+/// Windows: `COMPUTERNAME` (set for every session), else "Windows".
+#[cfg(any(windows, test))]
+fn windows_computer_name(computer_name: Option<String>) -> String {
+    computer_name
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "Windows".into())
+}
+
+#[cfg(test)]
+mod machine_name_tests {
+    #[test]
+    fn windows_machine_name_is_the_computer_name() {
+        use super::windows_computer_name as name;
+        assert_eq!(name(Some("DESK-7".into())), "DESK-7");
+        assert_eq!(name(Some(" ".into())), "Windows");
+        assert_eq!(name(None), "Windows");
+        #[cfg(windows)]
+        if std::env::var("HOSTNAME").is_err() && std::env::var("HOST").is_err() {
+            assert_eq!(
+                super::machine_name(),
+                std::env::var("COMPUTERNAME").unwrap()
+            );
+        }
+    }
 }

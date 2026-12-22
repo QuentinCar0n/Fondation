@@ -306,6 +306,7 @@ async fn run_update(target_version: String) -> Result<(), String> {
             exe,
             bytes,
             fondation_store::migrations::SCHEMA_VERSION,
+            CURRENT_VERSION,
             &|p| fondation_update::version_health_check(p, &version),
         )
     };
@@ -320,9 +321,10 @@ async fn run_update(target_version: String) -> Result<(), String> {
     .await
 }
 
-/// What installs a verified artifact next to `exe`: `Ok(Some(warning))` when installed with a
-/// warning ([`fondation_update::install_release`]).
-type Installer<'a> = dyn Fn(&Path, &[u8]) -> Result<Option<String>, String> + Sync + 'a;
+/// What installs a verified artifact next to `exe`, and the rollback point it leaves
+/// ([`fondation_update::install_release`]).
+type Installer<'a> =
+    dyn Fn(&Path, &[u8]) -> Result<fondation_update::RollbackPoint, String> + Sync + 'a;
 
 /// Installs a verified artifact (`bytes`) with `install`, then restarts with `restart`. Under
 /// the update lock it first checks again that `exe` is still the program this daemon started
@@ -343,7 +345,7 @@ async fn finish_update(
         let _lock = fondation_update::lock_updates(exe)?;
         // Again under the lock: the download may have taken minutes.
         refuse_if_replaced(exe, started_from)?;
-        if let Some(warning) = install(exe, bytes)? {
+        if let Some(warning) = install(exe, bytes)?.warning() {
             tracing::warn!(warning = %warning, "self_update_rollback_point_incomplete");
         }
         // REL2: `fondationd update --rollback` restores the database copy of this schema
@@ -989,7 +991,7 @@ mod tests {
         let install = |e: &Path, b: &[u8]| {
             assert!(!restarted.load(Ordering::SeqCst), "restart before install");
             got.lock().push((e.to_path_buf(), b.to_vec()));
-            Ok(None)
+            Ok(fondation_update::RollbackPoint::Complete)
         };
         let restart = || restarted.store(true, Ordering::SeqCst);
         finish_update(&exe, None, zip, "9.9.9", &install, &restart)
@@ -1044,7 +1046,7 @@ mod tests {
         let restarted = AtomicBool::new(false);
         let install = |_: &Path, _: &[u8]| {
             installed.store(true, Ordering::SeqCst);
-            Ok(None)
+            Ok(fondation_update::RollbackPoint::Complete)
         };
         let restart = || restarted.store(true, Ordering::SeqCst);
         let err = finish_update(

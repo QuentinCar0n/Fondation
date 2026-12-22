@@ -521,7 +521,9 @@ final class CommandServer: XCTestCase {
                 // it shows whole, and its dark placeholder grey as "contrast nearly passed". UIKit
                 // draws that field and its placeholder colour; the app sets neither.
                 if issue.auditType == .textClipped || issue.auditType == .contrast, el?.elementType == .searchField { return true }
-                let name = el.map { !$0.identifier.isEmpty ? $0.identifier : $0.label } ?? ""
+                // No identifier and no label: say what and where, or the report names nothing.
+                let name = el.map { !$0.identifier.isEmpty ? $0.identifier : !$0.label.isEmpty ? $0.label
+                    : "unnamed \($0.debugDescription.split(separator: "\n").first(where: { $0.contains("{{") }).map(String.init)?.trimmingCharacters(in: .whitespaces) ?? "type \($0.elementType.rawValue)")" } ?? "no element"
                 issues.append(["type": Self.auditTypeName(issue.auditType), "element": name,
                                "description": issue.compactDescription])
                 return true

@@ -240,7 +240,10 @@ fn posix_lock_holder(file: &File) -> Option<i32> {
     if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &mut fl) } != 0 {
         return None;
     }
-    (i32::from(fl.l_type) != i32::from(libc::F_UNLCK)).then_some(fl.l_pid)
+    // `F_UNLCK` is a c_short on macOS and a c_int on Linux.
+    #[allow(clippy::useless_conversion)]
+    let unlocked = i32::from(libc::F_UNLCK);
+    (i32::from(fl.l_type) != unlocked).then_some(fl.l_pid)
 }
 
 impl Drop for DataDirLock {

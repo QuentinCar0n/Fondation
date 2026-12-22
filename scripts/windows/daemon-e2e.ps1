@@ -6,22 +6,32 @@ End-to-end run of the release fondationd on Windows with real Claude Code turns.
 Builds the release zip (scripts/release/build-daemon.sh windows), unpacks it in a throwaway
 folder whose path holds a space and an accent, and starts fondationd-launcher.exe the way the
 logon task does (up --data-dir "<dir>" --port <free port>), in the environment of a plain user
-session: no HOME, CLAUDECODE, CLAUDE_CODE_* (except CLAUDE_CODE_OAUTH_TOKEN),
-NoDefaultCurrentDirectoryInExePath, nor Git's usr\bin in PATH.
+session: the machine and user variables and the few a logon session sets (USERPROFILE,
+APPDATA, LOCALAPPDATA, USERNAME, SystemRoot...), never this script's own; no HOME, CLAUDECODE,
+CLAUDE_CODE_*, NoDefaultCurrentDirectoryInExePath, and nothing of Git's usr, ucrt64 or mingw64
+folders in PATH (the run stops if any is left). The sign-in token goes to the launcher only.
 
-For each way of installing Claude Code (the native claude.exe found on this PC, and the npm
-package installed in a throwaway prefix with the current Node LTS from nodejs.org, its SHA-256
-checked), it makes a pairing link (GET /api/pair/scoped), runs
+For each way of installing Claude Code it makes a pairing link (GET /api/pair/scoped), runs
 `dotnet test --filter DaemonE2E` on windows/Fondation.Core.Tests with FONDATION_E2E_PAIR_LINK,
-approves the pairing request (/api/pair/requests/{id}/approve), and answers the test's steps:
-after a stopped turn, no claude, node, cmd or powershell process under the daemon within 10 s;
-the daemon killed by its process id and started again by the launcher. The native pass runs
-the full scenario, the npm pass one turn. At the end the launcher is stopped and no process of
-the run may remain; no log of the run may hold the sign-in token.
+approves the pairing request (/api/pair/requests/{id}/approve), and answers the test's steps.
+- native: the claude.exe found on this PC, the full scenario. After the turn stopped while its
+  reply is written, every agent process seen in the pass (claude, node, cmd, powershell, bash;
+  orphans included) must be gone within 10 s of the stop. The daemon is killed by its process
+  id and started again by the launcher.
+- npm: the current Node LTS from nodejs.org (SHA-256 checked) and @anthropic-ai/claude-code in a
+  throwaway prefix, found as a user without the native install finds it: no program path in
+  the provider, a profile of its own (no ~\.local\bin), the prefix and node first in PATH. One
+  turn, run by a program of that package.
+The program of a turn is the process with the turn's arguments (stream-json). At the end of a
+pass the launcher is stopped and no process of the pass may remain.
 
-Everything is removed in the finally block: the folder, the Defender exclusion (-ExcludeData),
-Claude Code's session folders of the run (~\.claude\projects). No scheduled task is created.
-Kills only by process id. Runs in Windows PowerShell 5.1 and in PowerShell 7. Not run in CI.
+The finally block ends what the run started even when the launcher's job did not (every process
+seen that still runs, every program under the run folder; a process is killed only when its id
+still names the same process), looks for the sign-in token in every file of the run and of
+Claude's session folders of the run (after a failure too), then removes the folder, the
+Defender exclusion (-ExcludeData) and those session folders; each step goes on when another
+fails. No scheduled task is created. Runs in Windows PowerShell 5.1 and in PowerShell 7, from
+PowerShell or Git Bash. Not run in CI.
 
 ~\.claude.json is not edited: every running Claude Code (the user's own sessions too) rewrites
 it whole and without a lock, so a read-modify-write here could drop one of their updates.
@@ -78,9 +88,18 @@ $http = New-Object System.Net.Http.HttpClient
 $http.Timeout = [TimeSpan]::FromSeconds(60)
 
 $state = @{
-    Launcher = $null; DaemonPid = 0; Base = ''; ApiToken = ''; Test = $null
-    Exclusions = @(); EnvSet = @(); Timings = [ordered]@{}; Seen = @{}; Data = ''; Pass = ''
+    Launcher = $null; DaemonPid = 0; DaemonProc = $null; Base = ''; ApiToken = ''; Test = $null
+    Exclusions = @(); EnvSet = @(); Timings = [ordered]@{}; Seen = @{}; AllSeen = @{}; Data = ''
+    Pass = ''; Late = @()
 }
+# What a logon session sets besides the machine and user variables.
+$sessionVars = @('USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'USERNAME', 'USERDOMAIN',
+    'USERDOMAIN_ROAMINGPROFILE', 'COMPUTERNAME', 'HOMEDRIVE', 'HOMEPATH', 'LOGONSERVER', 'SystemRoot',
+    'SystemDrive', 'windir', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432',
+    'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ALLUSERSPROFILE', 'PUBLIC',
+    'SESSIONNAME')
+# Git for Windows' own tool folders: never in a user's PATH.
+$gitToolDirs = @('usr', 'ucrt64', 'mingw64', 'mingw32', 'clang64', 'clangarm64')
 
 function Write-Step([string]$Text) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $Text) }
 
@@ -139,25 +158,79 @@ function Get-Descendants([int]$RootId, $All) {
     $out
 }
 
-function Stop-ById([int]$Id) {
-    if ($Id -le 0) { return }
-    $p = Get-Process -Id $Id -ErrorAction SilentlyContinue
-    if ($p) { Stop-Process -Id $Id -Force -ErrorAction SilentlyContinue; $p.WaitForExit(10000) | Out-Null }
+# Stops the process `$P` (a Win32_Process entry) when it still runs: only when the live process
+# of that id started at the same time, so an id given to another process is never killed.
+function Stop-Seen($P) {
+    $proc = Get-Process -Id $P.ProcessId -ErrorAction SilentlyContinue
+    if (-not $proc) { return }
+    try { $started = $proc.StartTime } catch { return }
+    if ([Math]::Abs(($started - $P.CreationDate).TotalMilliseconds) -gt 100) { return }
+    try { $proc.Kill() } catch { }
+    $proc.WaitForExit(10000) | Out-Null
 }
 
-# The environment of a plain user session, with $PathFirst put first in PATH.
-function Get-UserEnv([string[]]$PathFirst) {
+# Whether the process of entry `$P` still runs (same id, same creation date).
+function Test-Alive($P, $All) {
+    [bool]($All | Where-Object { $_.ProcessId -eq $P.ProcessId -and $_.CreationDate -eq $P.CreationDate } | Select-Object -First 1)
+}
+
+# Git for Windows' root: the first folder above git.exe that holds bin\bash.exe (git.exe is
+# Git\cmd\git.exe from PowerShell, Git\ucrt64\bin\git.exe or mingw64\bin from Git Bash).
+function Get-GitRoot {
+    $git = Get-Command git.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $git) { return $null }
+    $d = Split-Path $git.Source
+    while ($d) {
+        if (Test-Path (Join-Path $d 'bin\bash.exe')) { return $d.TrimEnd('\') }
+        $up = Split-Path $d
+        if (-not $up -or $up -eq $d) { break }
+        $d = $up
+    }
+    throw "no Git for Windows root (bin\bash.exe) above $($git.Source)"
+}
+$gitRoot = Get-GitRoot
+
+function Test-GitTool([string]$Dir) {
+    if (-not $gitRoot) { return $false }
+    $d = $Dir.TrimEnd('\') + '\'
+    foreach ($sub in $gitToolDirs) {
+        if ($d.StartsWith("$gitRoot\$sub\", [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    $false
+}
+
+# The environment of a plain user session: the machine and user variables (PATH: the machine's
+# then the user's), the few a logon session sets, never this script's own. $PathFirst goes first
+# in PATH; $Profile replaces the profile folders; $SignIn adds the sign-in token (launcher only).
+function Get-UserEnv([string[]]$PathFirst, [hashtable]$Profile = $null, [switch]$SignIn) {
     $vars = @{}
-    foreach ($item in [Environment]::GetEnvironmentVariables().GetEnumerator()) { $vars[[string]$item.Key] = [string]$item.Value }
+    foreach ($scope in @('Machine', 'User')) {
+        foreach ($item in [Environment]::GetEnvironmentVariables($scope).GetEnumerator()) {
+            if ([string]$item.Key -ne 'Path') { $vars[[string]$item.Key] = [string]$item.Value }
+        }
+    }
+    foreach ($k in $sessionVars) {
+        $v = [Environment]::GetEnvironmentVariable($k)
+        if ($v) { $vars[$k] = $v }
+    }
     foreach ($k in @($vars.Keys)) {
         $drop = $k -in @('HOME', 'CLAUDECODE', 'CLAUDE_PID', 'NoDefaultCurrentDirectoryInExePath') -or
-            ($k -like 'CLAUDE_CODE_*' -and $k -ne 'CLAUDE_CODE_OAUTH_TOKEN') -or $k -like 'FONDATION_*'
+            $k -like 'CLAUDE_CODE_*' -or $k -like 'FONDATION_*'
         if ($drop) { $vars.Remove($k) }
     }
-    $gitUsr = (Join-Path (Split-Path (Split-Path (Get-Command git.exe).Source)) 'usr\bin').TrimEnd('\')
-    $kept = @($vars['Path'] -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ne $gitUsr })
+    $path = @([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';') +
+        @([Environment]::GetEnvironmentVariable('Path', 'User') -split ';')
+    $kept = @($path | Where-Object { $_ -and -not (Test-GitTool $_) })
+    if ($Profile) {
+        # Out of reach: the real profile's programs (the native claude.exe in ~\.local\bin).
+        $real = $env:USERPROFILE.TrimEnd('\') + '\'
+        $kept = @($kept | Where-Object { -not ($_.TrimEnd('\') + '\').StartsWith($real, [StringComparison]::OrdinalIgnoreCase) })
+        foreach ($k in $Profile.Keys) { $vars[$k] = $Profile[$k] }
+    }
+    $left = @($kept | Where-Object { Test-GitTool $_ })
+    if ($left.Count -gt 0) { throw "Git's own tools are still in PATH: $($left -join ';')" }
     $vars['Path'] = (@($PathFirst) + $kept) -join ';'
-    if ($token) { $vars['CLAUDE_CODE_OAUTH_TOKEN'] = $token }
+    if ($SignIn -and $token) { $vars['CLAUDE_CODE_OAUTH_TOKEN'] = $token }
     $vars['TEMP'] = Join-Path $root 'tmp'
     $vars['TMP'] = $vars['TEMP']
     $vars
@@ -197,7 +270,8 @@ function Build-Programs {
     $zip = $ReleaseZip
     if (-not $zip) {
         $out = Join-Path $root 'release'
-        $bash = Join-Path (Split-Path (Split-Path (Get-Command git.exe).Source)) 'bin\bash.exe'
+        if (-not $gitRoot) { throw 'Git for Windows is needed to build the release zip (or give -ReleaseZip)' }
+        $bash = Join-Path $gitRoot 'bin\bash.exe'
         Write-Step 'building the release zip'
         $code = Invoke-Native { & $bash (Join-Path $repo 'scripts/release/build-daemon.sh') windows $out *> (Join-Path $root 'build.log') }
         if ($code -ne 0) { throw "build-daemon.sh failed ($code), see $(Join-Path $root 'build.log')" }
@@ -275,6 +349,9 @@ function Wait-Daemon([int]$NotPid, [int]$Seconds) {
             try {
                 Invoke-Api GET '/api/health' | Out-Null
                 $state.DaemonPid = [int]$d[0].ProcessId
+                # Held open: its id cannot be given to another process while the script runs.
+                $state.DaemonProc = Get-Process -Id $state.DaemonPid
+                $null = $state.DaemonProc.Handle
                 return $clock.ElapsedMilliseconds
             } catch { }
         }
@@ -287,7 +364,7 @@ function Save-Seen {
     $all = Get-Procs
     foreach ($p in Get-Descendants $state.Launcher.Id $all) {
         $key = "$($p.ProcessId)/$($p.CreationDate.Ticks)"
-        if (-not $state.Seen.ContainsKey($key)) { $state.Seen[$key] = $p }
+        if (-not $state.Seen.ContainsKey($key)) { $state.Seen[$key] = $p; $state.AllSeen[$key] = $p }
     }
     $all
 }
@@ -357,22 +434,28 @@ function Write-Answer([string]$Signals, [string]$Name, [bool]$Ok, [string]$Text)
     Write-Step "$Name -> ${suffix}: $Text"
 }
 
-# After the stopped turn: no agent process left under the daemon within 10 s.
+# After the stopped turn: within 10 s of the stop (its time is in the request), every agent
+# process seen during the pass is gone, orphans included, and none runs under the daemon.
 function Test-Stopped([string]$Signals) {
-    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $stopMs = [long]([IO.File]::ReadAllText((Join-Path $Signals 'stopped.request')).Trim())
+    $deadline = $stopMs + 10000
     do {
-        $left = @(Get-Descendants $state.DaemonPid (Save-Seen) | Where-Object { $_.Name -in $agentNames })
-        if ($left.Count -eq 0) { return Write-Answer $Signals 'stopped' $true "no agent process left after $($clock.ElapsedMilliseconds) ms" }
+        $all = Save-Seen
+        $left = @($state.Seen.Values | Where-Object { $_.Name -in $agentNames -and (Test-Alive $_ $all) })
+        $left += @(Get-Descendants $state.DaemonPid $all | Where-Object { $_.Name -in $agentNames })
+        $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        if ($left.Count -eq 0) { return Write-Answer $Signals 'stopped' $true "no agent process left $($now - $stopMs) ms after the stop" }
         Start-Sleep -Milliseconds 250
-    } while ($clock.Elapsed.TotalSeconds -lt 10)
-    Write-Answer $Signals 'stopped' $false ('still running after 10 s: ' + (($left | ForEach-Object { "$($_.Name) $($_.ProcessId)" }) -join ', '))
+    } while ($now -lt $deadline)
+    Write-Answer $Signals 'stopped' $false ('still running 10 s after the stop: ' + (($left | ForEach-Object { "$($_.Name) $($_.ProcessId)" } | Sort-Object -Unique) -join ', '))
 }
 
 # The daemon killed by its process id; the launcher starts it again.
 function Restart-Daemon([string]$Signals) {
     $old = $state.DaemonPid
-    Stop-Process -Id $old -Force
-    (Get-Process -Id $old -ErrorAction SilentlyContinue) | ForEach-Object { $_.WaitForExit(10000) | Out-Null }
+    # The Process object held since the daemon answered: never another process of that id.
+    $state.DaemonProc.Kill()
+    $state.DaemonProc.WaitForExit(10000) | Out-Null
     try {
         $ms = Wait-Daemon $old 90
         Write-Answer $Signals 'restart' $true "daemon $old killed, $($state.DaemonPid) up again through launcher $($state.Launcher.Id) in $ms ms"
@@ -381,7 +464,9 @@ function Restart-Daemon([string]$Signals) {
     }
 }
 
-function Invoke-Pass([string]$Name, [string]$Scenario, [string[]]$PathFirst, [string]$ClaudeBinary, [string]$Programs) {
+# $Prefix: the npm pass (its own profile, the native claude.exe out of reach, the program that
+# runs the turn must be under that prefix).
+function Invoke-Pass([string]$Name, [string]$Scenario, [string[]]$PathFirst, [string]$Prefix, [string]$Programs) {
     $pass = Join-Path $root $Name
     $data = Join-Path $pass "donn${e}es"
     $project = Join-Path $pass "Projet ${e}t${e}"
@@ -398,7 +483,17 @@ function Invoke-Pass([string]$Name, [string]$Scenario, [string[]]$PathFirst, [st
     $state.Base = "http://127.0.0.1:$port"
     $state.ApiToken = ''
     $state.Seen = @{}
-    $vars = Get-UserEnv $PathFirst
+    $profileVars = $null
+    if ($Prefix) {
+        # A user without the native install: a profile of its own, without ~\.local\bin.
+        $home2 = Join-Path $pass "profil ${e}"
+        foreach ($d in @('AppData\Roaming', 'AppData\Local')) { New-Item -ItemType Directory -Force (Join-Path $home2 $d) | Out-Null }
+        $profileVars = @{
+            USERPROFILE = $home2; APPDATA = (Join-Path $home2 'AppData\Roaming'); LOCALAPPDATA = (Join-Path $home2 'AppData\Local')
+            HOMEDRIVE = $home2.Substring(0, 2); HOMEPATH = $home2.Substring(2)
+        }
+    }
+    $vars = Get-UserEnv $PathFirst $profileVars -SignIn
     # The arguments `fondationd service install` writes in the logon task (service_args).
     $launcherExe = Join-Path $Programs 'fondationd-launcher.exe'
     $state.Launcher = [Diagnostics.Process]::Start((New-StartInfo $launcherExe "up --data-dir `"$data`" --port $port" $vars $data))
@@ -407,13 +502,6 @@ function Invoke-Pass([string]$Name, [string]$Scenario, [string[]]$PathFirst, [st
     Write-Step "[$Name] daemon $($state.DaemonPid) answers after $($state.Timings["$Name-start-ms"]) ms"
     $state.ApiToken = ([IO.File]::ReadAllText((Join-Path $data 'api-token'))).Trim()
 
-    if ($ClaudeBinary) {
-        $cfg = @(Invoke-Api GET '/api/providers/configs') | Where-Object { $_.driver_kind -eq 'claude' } | Select-Object -First 1
-        if (-not $cfg) { throw 'no Claude provider config' }
-        $cfg.binary_path = $ClaudeBinary
-        Invoke-Api POST '/api/providers' $cfg | Out-Null
-        Write-Step "[$Name] Claude provider $($cfg.instance_id) set to $ClaudeBinary"
-    }
     $claude = @(Invoke-Api GET '/api/providers') | Where-Object { $_.driver_kind -eq 'claude' } | Select-Object -First 1
     if (-not $claude) { throw 'the daemon lists no Claude provider' }
     $model = @($claude.models | Where-Object { $_.id -match 'haiku' } | ForEach-Object { $_.id }) | Select-Object -First 1
@@ -454,18 +542,18 @@ function Invoke-Pass([string]$Name, [string]$Scenario, [string[]]$PathFirst, [st
     $first = Join-Path $signals 'first-turn-ms'
     if (Test-Path $first) { $state.Timings["$Name-first-turn-ms"] = [int](Get-Content $first) }
     $programError = $null
-    # Which program ran the turns: the npm package's own program (or node on its script)
-    # under the prefix, else the native claude.exe.
-    $ran = @($state.Seen.Values | Where-Object { $_.Name -in @('claude.exe', 'node.exe') })
-    foreach ($p in $ran | Sort-Object ExecutablePath -Unique) { Write-Step "[$Name] agent program: $($p.ExecutablePath)" }
-    $underPrefix = { param($p, $prefix) ($p.ExecutablePath -and $p.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) -or
-        ($p.Name -eq 'node.exe' -and $p.CommandLine -and $p.CommandLine.Contains($prefix)) }
-    if ($ClaudeBinary) {
-        $prefix = Split-Path $ClaudeBinary
-        $npmRan = @($ran | Where-Object { & $underPrefix $_ $prefix })
-        if ($npmRan.Count -eq 0) { $programError = "[$Name] no program of the npm package in $prefix ran" }
-    } elseif (@($ran | Where-Object { $_.Name -eq 'claude.exe' }).Count -eq 0) {
-        $programError = "[$Name] no claude.exe ran under the daemon"
+    # Which program ran the turns: the process with the turn's arguments (stream-json), not a
+    # version probe. npm pass: the package's own program (or node on its script) under the
+    # prefix; else a claude.exe outside the run folder (the native install).
+    $turns = @($state.Seen.Values | Where-Object { $_.Name -in @('claude.exe', 'node.exe') -and $_.CommandLine -and $_.CommandLine.Contains('stream-json') })
+    foreach ($p in $turns | Sort-Object ExecutablePath -Unique) { Write-Step "[$Name] turn program: $($p.ExecutablePath)" }
+    $under = { param($p, $dir) ($p.ExecutablePath -and $p.ExecutablePath.StartsWith($dir, [StringComparison]::OrdinalIgnoreCase)) -or
+        ($p.Name -eq 'node.exe' -and $p.CommandLine.Contains($dir)) }
+    if ($Prefix) {
+        if (@($turns | Where-Object { & $under $_ $Prefix }).Count -eq 0) { $programError = "[$Name] no turn ran a program of the npm package in $Prefix" }
+        if (@($turns | Where-Object { -not (& $under $_ $Prefix) }).Count -gt 0) { $programError = "[$Name] a turn ran a program outside the npm package" }
+    } elseif (@($turns | Where-Object { $_.Name -eq 'claude.exe' -and -not (& $under $_ $root) }).Count -eq 0) {
+        $programError = "[$Name] no turn ran the native claude.exe"
     }
     $exit = $state.Test.ExitCode
     Get-Content $testLog -Encoding UTF8 | Where-Object { $_ -match '^\s*\d\d:\d\d:\d\d\.\d{3} |Passed|Failed|Skipped|Total' } | ForEach-Object { Write-Host "    $_" }
@@ -476,7 +564,7 @@ function Invoke-Pass([string]$Name, [string]$Scenario, [string[]]$PathFirst, [st
     if ($programError) { throw $programError }
 
     # The launcher stopped: the daemon and everything it started go with it.
-    Stop-Process -Id $state.Launcher.Id -Force
+    $state.Launcher.Kill()
     $state.Launcher.WaitForExit(15000) | Out-Null
     $clock = [Diagnostics.Stopwatch]::StartNew()
     do {
@@ -491,16 +579,6 @@ function Invoke-Pass([string]$Name, [string]$Scenario, [string[]]$PathFirst, [st
     $state.Launcher = $null
     $state.DaemonPid = 0
 
-    if ($token) {
-        $found = $false
-        foreach ($f in Get-ChildItem $pass -Recurse -File) {
-            if ([IO.File]::ReadAllText($f.FullName).Contains($token)) { $found = $true; break }
-        }
-        $answer = 'no'
-        if ($found) { $answer = 'yes' }
-        Write-Step "[$Name] sign-in token found in a file of the run: $answer"
-        if ($found) { throw "[$Name] a file of the run holds the sign-in token" }
-    }
 }
 
 $taskBefore = Test-Task
@@ -511,7 +589,9 @@ try {
     Assert-SignedIn
     New-Item -ItemType Directory -Force $root | Out-Null
     Write-Step "run folder: $root"
-    $rtp = (Get-MpComputerStatus).RealTimeProtectionEnabled
+    # Another antivirus may have replaced Defender: then there is no such status.
+    $rtp = 'unknown'
+    try { $rtp = (Get-MpComputerStatus).RealTimeProtectionEnabled } catch { $rtp = "unknown ($($_.Exception.Message))" }
     Write-Step "Defender real-time protection: $rtp; exclusion of the data folder: $([bool]$ExcludeData)"
     $programs = Build-Programs
     Build-Client
@@ -520,46 +600,83 @@ try {
     }
     if ($Install -in @('npm', 'both')) {
         $npm = Install-NpmClaude
-        if (Test-Path (Join-Path $npm.Prefix 'claude.exe')) { Write-Step 'the npm package installed a claude.exe' }
-        # An .exe in any folder of the search wins over a .cmd (the daemon's rule), so the native
-        # claude.exe in ~\.local\bin would run; the provider is pointed at the npm shim, which
-        # names the package's own program (or node on its script, for older packages).
-        Invoke-Pass 'npm' 'turn' @($npm.Prefix, $npm.Node) $npm.Shim $programs
-    }
-    $claudeJson = Join-Path $env:USERPROFILE '.claude.json'
-    if ((Test-Path $claudeJson) -and (Select-String -Path $claudeJson -SimpleMatch $runId -Quiet)) {
-        throw "$claudeJson names this run's folder ($runId); remove those entries by hand"
+        # Found as a user without the native install finds it: no program path in the
+        # provider, the prefix and node first in PATH, ~\.local\bin out of reach.
+        Invoke-Pass 'npm' 'turn' @($npm.Prefix, $npm.Node) $npm.Prefix $programs
     }
     $state.Timings['total-ms'] = $total.ElapsedMilliseconds
     foreach ($k in $state.Timings.Keys) { Write-Step ("{0}: {1}" -f $k, $state.Timings[$k]) }
     if ($Summary) { $state.Timings | ConvertTo-Json | Set-Content -Path $Summary -Encoding UTF8 }
-    Write-Step 'PASS'
+    Write-Step 'passes done'
 } catch {
     Show-Failure
     throw
 } finally {
-    foreach ($k in $state.EnvSet) { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
-    if ($state.Test -and -not $state.Test.HasExited) {
-        foreach ($p in Get-Descendants $state.Test.Id (Get-Procs)) { Stop-ById $p.ProcessId }
-        Stop-ById $state.Test.Id
+    # Each step on its own: one that fails never keeps the next from running.
+    function Invoke-Cleanup([string]$What, [scriptblock]$Block) {
+        try { & $Block } catch { Write-Warning "cleanup, ${What}: $($_.Exception.Message)" }
     }
-    if ($state.Launcher) { Stop-ById $state.Launcher.Id }
+    Invoke-Cleanup 'variables' { foreach ($k in $state.EnvSet) { Remove-Item "env:$k" -ErrorAction SilentlyContinue } }
+    Invoke-Cleanup 'the test' {
+        if ($state.Test -and -not $state.Test.HasExited) {
+            foreach ($p in Get-Descendants $state.Test.Id (Get-Procs)) { Stop-Seen $p }
+            $state.Test.Kill()
+        }
+    }
+    Invoke-Cleanup 'the launcher' { if ($state.Launcher -and -not $state.Launcher.HasExited) { $state.Launcher.Kill(); $state.Launcher.WaitForExit(15000) | Out-Null } }
+    # Even when the launcher's job did not end them: every process seen that still runs, and
+    # every program started from the run folder.
+    Invoke-Cleanup 'the processes of the run' {
+        $all = Get-Procs
+        foreach ($p in $state.AllSeen.Values) { if (Test-Alive $p $all) { Stop-Seen $p } }
+        foreach ($p in $all | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) }) { Stop-Seen $p }
+    }
     foreach ($x in $state.Exclusions) {
-        Remove-MpPreference -ExclusionPath $x
-        if (@((Get-MpPreference).ExclusionPath) -contains $x) { Write-Warning "the Defender exclusion on $x is still there" }
-        else { Write-Step "Defender exclusion on $x removed" }
+        Invoke-Cleanup "the Defender exclusion on $x" {
+            Remove-MpPreference -ExclusionPath $x
+            if (@((Get-MpPreference).ExclusionPath) -contains $x) { $state.Late += "the Defender exclusion on $x is still there" }
+            else { Write-Step "Defender exclusion on $x removed" }
+        }
     }
-    if (Test-Path $claudeProjects) {
-        Get-ChildItem $claudeProjects -Directory | Where-Object { $_.Name -like "*$runId*" } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    $sessionDirs = @()
+    Invoke-Cleanup 'Claude session folders' {
+        if (Test-Path $claudeProjects) { $script:sessionDirs = @(Get-ChildItem $claudeProjects -Directory | Where-Object { $_.Name -like "*$runId*" }) }
     }
-    for ($i = 0; $i -lt 10 -and (Test-Path $root); $i++) {
-        Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
-        if (Test-Path $root) { Start-Sleep -Milliseconds 500 }
+    # After a failure too: no file of the run, nor Claude's session folders of the run, holds the token.
+    Invoke-Cleanup 'the token search' {
+        if ($token) {
+            $found = @()
+            foreach ($dir in @(@($root) + @($script:sessionDirs | ForEach-Object { $_.FullName }))) {
+                if (-not (Test-Path $dir)) { continue }
+                foreach ($f in Get-ChildItem $dir -Recurse -File -Force -ErrorAction SilentlyContinue) {
+                    try { if ($f.Length -lt 512MB -and [IO.File]::ReadAllText($f.FullName).Contains($token)) { $found += $f.FullName } } catch { }
+                }
+            }
+            $answer = 'no'
+            if ($found.Count -gt 0) { $answer = 'yes'; $state.Late += "the sign-in token is in $($found.Count) file(s) of the run" }
+            Write-Step "sign-in token found in a file of the run: $answer"
+        }
     }
-    if (Test-Path $root) { Write-Warning "could not remove $root" }
-    if ((Test-Task) -ne $taskBefore) { Write-Warning "the scheduled task $taskName changed during the run" }
+    Invoke-Cleanup '~\.claude.json' {
+        $claudeJson = Join-Path $env:USERPROFILE '.claude.json'
+        if ((Test-Path $claudeJson) -and (Select-String -Path $claudeJson -SimpleMatch $runId -Quiet)) {
+            $state.Late += "$claudeJson names this run's folder ($runId); remove those entries by hand"
+        }
+    }
+    Invoke-Cleanup 'Claude session folders' { $script:sessionDirs | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
+    Invoke-Cleanup 'the run folder' {
+        for ($i = 0; $i -lt 10 -and (Test-Path $root); $i++) {
+            Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
+            if (Test-Path $root) { Start-Sleep -Milliseconds 500 }
+        }
+        if (Test-Path $root) { $state.Late += "could not remove $root" }
+    }
+    Invoke-Cleanup 'the scheduled task' { if ((Test-Task) -ne $taskBefore) { $state.Late += "the scheduled task $taskName changed during the run" } }
+    foreach ($l in $state.Late) { Write-Warning $l }
     $http.Dispose()
 }
+if ($state.Late.Count -gt 0) { Write-Host 'FAIL: the cleanup found a problem (see above)'; exit 1 }
 # Reached only when nothing threw: the last native command (schtasks /Query, which answers 1
 # when no task is there) must not become the exit code of the script.
+Write-Step 'PASS'
 exit 0

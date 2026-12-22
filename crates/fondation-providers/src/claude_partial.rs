@@ -4,7 +4,10 @@
 
 use std::time::{Duration, Instant};
 
+use fondation_protocol::{TurnItem, TurnItemKind};
 use serde_json::Value;
+
+use crate::{ProviderEvent, TurnRequest, now_ms};
 
 /// First Claude Code with `--include-partial-messages`: npm `@anthropic-ai/claude-code` 1.0.108
 /// (1.0.107 and older have no such option and refuse it).
@@ -78,6 +81,13 @@ pub(crate) struct LiveText {
 }
 
 impl LiveText {
+    /// Some of this message's text reached its row.
+    pub(crate) fn shown(&self) -> bool {
+        self.sent_at.is_some()
+    }
+}
+
+impl LiveText {
     /// A new message (or the whole one arrived): nothing written yet.
     pub(crate) fn clear(&mut self) {
         *self = Self::default();
@@ -130,6 +140,42 @@ pub(crate) fn shown_len(done: &str, live: &str) -> usize {
     } else {
         done.len() + 2 + live.len()
     }
+}
+
+/// The reply row of `id` back to the text that stands: still being written, or empty and done
+/// when no text stands (there is no event that removes a row).
+pub(crate) fn standing_row(req: &TurnRequest, id: &str, standing: &str) -> ProviderEvent {
+    if !standing.is_empty() {
+        return streaming_row(req, id, standing.to_string());
+    }
+    ProviderEvent::ItemUpserted(TurnItem {
+        id: id.to_string(),
+        thread_id: req.thread_id.clone(),
+        run_id: req.run_id.clone(),
+        ordinal: 0,
+        created_at_ms: now_ms(),
+        updated_at_ms: now_ms(),
+        kind: TurnItemKind::AssistantMessage {
+            text: String::new(),
+            streaming: false,
+        },
+    })
+}
+
+/// The reply row of `id` with `text`, still being written.
+pub(crate) fn streaming_row(req: &TurnRequest, id: &str, text: String) -> ProviderEvent {
+    ProviderEvent::ItemUpserted(TurnItem {
+        id: id.to_string(),
+        thread_id: req.thread_id.clone(),
+        run_id: req.run_id.clone(),
+        ordinal: 0,
+        created_at_ms: now_ms(),
+        updated_at_ms: now_ms(),
+        kind: TurnItemKind::AssistantMessage {
+            text,
+            streaming: true,
+        },
+    })
 }
 
 #[cfg(test)]

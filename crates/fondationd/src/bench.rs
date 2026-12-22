@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use fondation_protocol::{
     CommandEnvelope, FramePayload, InteractionMode, OrchestrationCommand, PROTOCOL_VERSION,
-    RuntimeMode, WireFrame,
+    RunState, RuntimeMode, WireFrame,
 };
 use fondation_remote::FondationRuntime;
 
@@ -128,7 +128,9 @@ pub(crate) async fn run(
     .map(|v| v.len())
     .unwrap_or(0);
 
-    // Quiet window: nothing is sent; the daemon should sleep.
+    // Quiet window: nothing is sent; the daemon should sleep. It opens once the last turns of the
+    // workload are over: on a fast runner their tail was counted as idle CPU.
+    let settle_ms = wait_for_turns(&rt).await;
     let cpu0 = cpu_time();
     let w0 = Instant::now();
     tokio::time::sleep(Duration::from_secs(idle_secs)).await;
@@ -173,6 +175,7 @@ pub(crate) async fn run(
 
     println!("=== Fondation Benchmark ({threads} threads, {idle_secs} s idle) ===");
     println!("  {threads} threads created + turns : {scale_ms:.2} ms");
+    println!("  Last turns over after     : {settle_ms:.0} ms");
     println!("  Shell snapshot wire       : {wire_bytes} B (rmp+zstd) vs {json_bytes} B (JSON)");
     if let Some((h_threads, h_items)) = long_history {
         measures.extend(history::run(&rt, h_threads, h_items));
@@ -212,6 +215,22 @@ pub(crate) async fn run(
         return 1;
     }
     0
+}
+
+/// Waits until no turn runs any more, then one more second for its last writes. 20 s at most: a
+/// turn that never ends must not hide in the wait, it stays in the measure. Returns the wait.
+async fn wait_for_turns(rt: &Arc<FondationRuntime>) -> f64 {
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(20) {
+        let shell = rt.store.get_shell_snapshot(rt.descriptor()).expect("shell");
+        let busy = |s: &RunState| matches!(s, RunState::Starting { .. } | RunState::Running { .. });
+        if !shell.active_threads.iter().any(|th| busy(&th.run_state)) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    ms(t.elapsed())
 }
 
 fn dispatch(rt: &Arc<FondationRuntime>, key: &str, command: OrchestrationCommand) {

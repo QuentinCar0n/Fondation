@@ -345,7 +345,7 @@ struct MobilePullRequestsTab: View {
         } else {
             let items = store.pullRequests.filter { matches($0.state) && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query)) }
             if items.isEmpty {
-                emptyState(query.isEmpty ? "No matching pull requests" : "No results", "Pull requests from the selected environments' projects appear here.")
+                emptyState(query.isEmpty ? "No matching pull requests" : "No results", "Pull requests from the selected computers' projects appear here.")
             } else {
                 List(items) { p in
                     row(glyph: "arrow.triangle.pull", tint: p.isDraft ? MStyle.muted : (p.state.lowercased() == "merged" ? FStyle.hex(0xC084FC) : MStyle.emerald),

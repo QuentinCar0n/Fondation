@@ -33,7 +33,7 @@ struct MobileScreensListToggleRow: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(disabled)
-                    .accessibilityLabel(picked ? "Set \(label) off for selected environments" : "Set \(label) on for selected environments")
+                    .accessibilityLabel(picked ? "Set \(label) off for selected computers" : "Set \(label) on for selected computers")
                     .accessibilityHint(hint ?? "")
                 }
             }

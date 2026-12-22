@@ -2015,23 +2015,23 @@ mod tests {
             let log = dir.join("calls.log");
             let gh = dir.join("gh");
             let script = r#"#!/usr/bin/env python3
-    import json, os, sys
-    a = sys.argv[1:]
-    d = os.path.dirname(os.path.abspath(__file__))
-    open(os.path.join(d, "calls.log"), "a").write(json.dumps(a) + "\n")
-    if a[:2] == ["pr", "diff"]:
-        sys.stderr.write("HTTP 406: Sorry, the diff exceeded the maximum number of files (300).\n"); sys.exit(1)
-    if a[:1] == ["api"] and "/files?" in a[1]:
-        page = int(a[1].rsplit("page=", 1)[1])
-        if page == 2 and os.path.exists(os.path.join(d, "failpage2")):
-            sys.stderr.write("HTTP 502: Bad Gateway\n"); sys.exit(1)
-        files = [{"filename": "src/f%03d.rs" % i, "status": "added" if i % 2 else "modified", "additions": 1, "deletions": 0,
-                  "patch": "@@ -0,0 +1 @@\n+line %d" % i} for i in range(75)]
-        print(json.dumps(files[(page - 1) * 30: page * 30])); sys.exit(0)
-    if a[:3] == ["api", "-X", "POST"]:
-        print(json.dumps({"id": 1, "state": "COMMENTED"})); sys.exit(0)
-    sys.exit(1)
-    "#;
+import json, os, sys
+a = sys.argv[1:]
+d = os.path.dirname(os.path.abspath(__file__))
+open(os.path.join(d, "calls.log"), "a").write(json.dumps(a) + "\n")
+if a[:2] == ["pr", "diff"]:
+    sys.stderr.write("HTTP 406: Sorry, the diff exceeded the maximum number of files (300).\n"); sys.exit(1)
+if a[:1] == ["api"] and "/files?" in a[1]:
+    page = int(a[1].rsplit("page=", 1)[1])
+    if page == 2 and os.path.exists(os.path.join(d, "failpage2")):
+        sys.stderr.write("HTTP 502: Bad Gateway\n"); sys.exit(1)
+    files = [{"filename": "src/f%03d.rs" % i, "status": "added" if i % 2 else "modified", "additions": 1, "deletions": 0,
+              "patch": "@@ -0,0 +1 @@\n+line %d" % i} for i in range(75)]
+    print(json.dumps(files[(page - 1) * 30: page * 30])); sys.exit(0)
+if a[:3] == ["api", "-X", "POST"]:
+    print(json.dumps({"id": 1, "state": "COMMENTED"})); sys.exit(0)
+sys.exit(1)
+"#;
             std::fs::write(&gh, script).unwrap();
             std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
             (gh, log)

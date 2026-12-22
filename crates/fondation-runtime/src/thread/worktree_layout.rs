@@ -15,7 +15,6 @@
 //! ([`LEGACY_PROJECT_FILE`]), read the same way.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -122,6 +121,12 @@ pub struct LayoutEnv<'a> {
 }
 
 /// Runs a layout command in the project folder. Output lines go to `log`. `Err` carries why it failed.
+///
+/// The command sees `FONDATION_PROJECT_ROOT`, `FONDATION_WORKTREE_ROOT`,
+/// `FONDATION_WORKTREE_PROJECT_PATH`, `FONDATION_WORKTREE_BRANCH`, `FONDATION_WORKTREE_BASE` and
+/// `FONDATION_WORKTREE_REPOSITORIES` (one per line) as environment variables, also under the
+/// legacy prefix. It runs in `/bin/sh` on macOS and Linux (`$FONDATION_WORKTREE_ROOT`) and in
+/// PowerShell on Windows, where they read `$env:FONDATION_WORKTREE_ROOT`.
 pub fn run(
     cmd: &str,
     env: &LayoutEnv<'_>,
@@ -138,31 +143,24 @@ pub fn run(
         ("WORKTREE_BASE", env.base.unwrap_or("").as_ref()),
         ("WORKTREE_REPOSITORIES", repositories.as_ref()),
     ];
-    let mut command = Command::new("/bin/sh");
-    command
-        .arg("-c")
-        .arg(format!("{cmd} 2>&1"))
-        .current_dir(env.project_root);
+    let (mut command, out) =
+        fondation_platform::shell::merged_script_command("/bin/sh", &["-c"], cmd)
+            .map_err(|e| e.to_string())?;
+    command.current_dir(env.project_root);
     for (name, value) in vars {
         command.env(format!("FONDATION_{name}"), value);
         command.env(format!("{LEGACY_ENV_PREFIX}{name}"), value);
     }
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let out = child.stdout.take();
+    let spawned = command.spawn();
+    // The command holds the write ends of the output pipe: the reader ends once they close.
+    drop(command);
+    let mut child = spawned.map_err(|e| e.to_string())?;
     let reader = std::thread::spawn(move || {
         use std::io::BufRead;
-        out.map(|o| {
-            std::io::BufReader::new(o)
-                .lines()
-                .map_while(Result::ok)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default()
+        std::io::BufReader::new(out)
+            .lines()
+            .map_while(Result::ok)
+            .collect::<Vec<_>>()
     });
     let start = Instant::now();
     let status = loop {
@@ -352,6 +350,44 @@ mod tests {
         assert!(declared(&d).is_empty());
     }
 
+    /// PowerShell on Windows: the variables are `$env:`, stderr lands in the log, UTF-8 output,
+    /// the exit code and the timeout come back as with `/bin/sh`.
+    #[cfg(windows)]
+    #[test]
+    fn worktree_layout_runs_script_windows() {
+        let root = project("{}");
+        let wt = root.join("wt");
+        let repos = vec!["a".to_string(), "b".to_string()];
+        let env = LayoutEnv {
+            project_root: &root,
+            worktree_root: &wt,
+            branch: "fondation/x",
+            base: Some("main"),
+            repositories: &repos,
+        };
+        let mut lines = vec![];
+        run(
+            "New-Item -ItemType Directory -Force $env:FONDATION_WORKTREE_ROOT | Out-Null\n\
+             Write-Output \"$env:FONDATION_WORKTREE_BRANCH $env:T3_WORKTREE_BASE\"\n\
+             Write-Output (\"$env:FONDATION_WORKTREE_REPOSITORIES\" -split \"`n\").Count\n\
+             [Console]::Error.WriteLine('Zoé on stderr')\n\
+             cmd /c \"exit 0\"",
+            &env,
+            Duration::from_secs(30),
+            |l| lines.push(l),
+        )
+        .unwrap();
+        assert!(wt.is_dir());
+        assert!(lines.iter().any(|l| l == "fondation/x main"), "{lines:?}");
+        assert!(lines.iter().any(|l| l == "2"), "{lines:?}");
+        assert!(lines.iter().any(|l| l == "Zoé on stderr"), "{lines:?}");
+        let err = run("cmd /c \"exit 3\"", &env, Duration::from_secs(30), |_| {}).unwrap_err();
+        assert!(err.contains("exited with 3"), "{err}");
+        let slow = run("Start-Sleep 10", &env, Duration::from_millis(500), |_| {}).unwrap_err();
+        assert!(slow.contains("ran longer"), "{slow}");
+    }
+
+    #[cfg(unix)]
     #[test]
     fn run_gives_layout_variables_and_reports_failures() {
         let root = project("{}");

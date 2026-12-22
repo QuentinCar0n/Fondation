@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use axum::extract::{Path as AxumPath, State};
@@ -187,25 +187,24 @@ pub fn fetch_base(repo: &Path, base: Option<&str>) -> Option<Result<(), String>>
 /// Runs the project's setup script in the new worktree, streaming its output into the stage tail.
 pub fn run_setup_script(tracker: &SetupTracker, cwd: &Path, script: &str) -> bool {
     tracker.push_tail("setup-script", format!("> {script}"));
-    let child = Command::new("/bin/sh")
-        .arg("-c")
-        .arg(format!("{script} 2>&1"))
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn();
-    let mut child = match child {
+    // `/bin/sh` on macOS and Linux, PowerShell on Windows.
+    let spawned = fondation_platform::shell::merged_script_command("/bin/sh", &["-c"], script)
+        .and_then(|(mut command, out)| {
+            command.current_dir(cwd);
+            let child = command.spawn();
+            // The command holds the write ends of the output pipe: the reader ends once they close.
+            drop(command);
+            child.map(|c| (c, out))
+        });
+    let (mut child, out) = match spawned {
         Ok(c) => c,
         Err(e) => {
             tracker.push_tail("setup-script", e.to_string());
             return false;
         }
     };
-    if let Some(out) = child.stdout.take() {
-        for line in BufReader::new(out).lines().map_while(Result::ok) {
-            tracker.push_tail("setup-script", line);
-        }
+    for line in BufReader::new(out).lines().map_while(Result::ok) {
+        tracker.push_tail("setup-script", line);
     }
     child.wait().map(|s| s.success()).unwrap_or(false)
 }
@@ -300,7 +299,7 @@ mod tests {
     fn fetch_is_skipped_without_origin() {
         let dir = std::env::temp_dir().join(format!("wtfetch_{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
-        let _ = Command::new("git")
+        let _ = std::process::Command::new("git")
             .arg("-C")
             .arg(&dir)
             .arg("init")

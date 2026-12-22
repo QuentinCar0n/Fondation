@@ -46,9 +46,16 @@ fn is_repo(dir: &Path) -> bool {
 
 fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<ProjectRepository>) {
     if depth > 0 && is_repo(dir) {
+        // Always `/` between folders (`libs/shared`), Windows included: clients show it and the
+        // worktree plan counts its depth by `/`.
         let rel = dir
             .strip_prefix(root)
-            .map(|p| p.display().to_string())
+            .map(|p| {
+                p.iter()
+                    .map(|c| c.to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            })
             .unwrap_or_default();
         out.push(ProjectRepository {
             name: dir

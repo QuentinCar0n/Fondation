@@ -545,6 +545,8 @@ struct SettingsRootView: View {
         // E2E bench (scripts/e2e-user/CONTRACT.md): Settings is open, on this page. The reference
         // shots wait for it, so a launch that lands on a thread is a failure, not a wrong picture.
         .accessibilityElement(children: .contain)
+        // A group has no value on macOS: the page is also in the label ("Settings, General").
+        .accessibilityLabel("Settings, \(dest.title)")
         .e2eMarker("fd.settings.view", value: dest.slug)
         .confirmationDialog("Restore device defaults?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Restore device defaults", role: .destructive) { resetDefaults(includeServer: false) }

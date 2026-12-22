@@ -122,7 +122,12 @@ enum MacLimitsLoader {
               let (d, r) = try? await DaemonClient.shared.data(from: url),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let report = try? JSONDecoder().decode(Report.self, from: d) else { return nil }
-        if !report.pools.isEmpty { try? d.write(to: diskURL(base), options: .atomic) }
+        // An empty report clears the copy on disk: an old filled copy would come back at every launch.
+        if report.pools.isEmpty {
+            try? FileManager.default.removeItem(at: diskURL(base))
+        } else {
+            try? d.write(to: diskURL(base), options: .atomic)
+        }
         return report
     }
 

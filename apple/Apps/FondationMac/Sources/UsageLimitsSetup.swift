@@ -199,7 +199,16 @@ struct UsageLimitsList: View {
         }
         .task(id: "\(store.baseURL.absoluteString)#\(revision)#\(retries)") { await load(fresh: revision > 0 || retries > 0) }
         .accessibilityElement(children: .contain)
-        .e2eMarker("fd.usage.limits", value: pools == nil ? (failed == nil ? "loading" : "failed") : stale ? "stale" : pools!.isEmpty ? "empty" : "fresh")
+        // A group has no value on macOS: the state is in the label (scripts/e2e-user/CONTRACT.md).
+        .accessibilityLabel("Usage limits, \(stateWords)")
+        .e2eMarker("fd.usage.limits", value: stateWords)
+    }
+
+    /// The list's state in words: what VoiceOver says on entering it, and what scenario US3 reads.
+    private var stateWords: String {
+        guard let pools else { return failed == nil ? "loading" : "could not load" }
+        if stale { return "not refreshed" }
+        return pools.isEmpty ? "none reported" : "up to date"
     }
 
     /// "<label>: <n>% left, <t>% of the window left, <resets in>".

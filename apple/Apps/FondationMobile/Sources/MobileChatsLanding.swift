@@ -168,7 +168,8 @@ struct MobileLandingToolbar: ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             MobileLandingAccountButton(action: onOpenList)
                 .opacity(hidden ? 0 : 1)
-                .animation(.easeOut(duration: hidden ? 0.08 : 0.2), value: hidden)
+                // Gone at once, with the push: a fade ran behind it and left both titles on screen. Fades in on Back.
+                .animation(hidden ? nil : .easeOut(duration: 0.2), value: hidden)
         }.withoutGlass()
         if NoticeCenter.shared.needsYouCount > 0 {
             ToolbarItem(placement: .topBarTrailing) {

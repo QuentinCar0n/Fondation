@@ -34,12 +34,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// Lock file, held for the lifetime of the daemon. Never deleted: its content is irrelevant.
-pub const LOCK_FILE: &str = "daemon.lock";
+pub const LOCK_FILE: &str = fondation_platform::daemon::LOCK_FILE;
 /// Sidecar naming the daemon that owns the directory: `{"pid": 123, "port": 7480}`.
 pub const SIDECAR_FILE: &str = "daemon.json";
 /// Exit code of `fondationd up` when another daemon already owns the data directory
 /// (`EX_TEMPFAIL`). The macOS app reads it to adopt the running daemon instead of failing.
-pub const EXIT_DATA_DIR_LOCKED: i32 = 75;
+pub const EXIT_DATA_DIR_LOCKED: i32 = fondation_platform::daemon::EXIT_DATA_DIR_LOCKED;
 
 /// Lock files this process holds: (device, inode) on Unix, the path on Windows (compared with
 /// `fs_identity::same_file`). Checked before opening, since opening and closing the file again
@@ -153,7 +153,14 @@ impl DataDirLock {
 
     /// Publishes this process and its listening port, atomically (temp file, then rename).
     pub fn write_sidecar(&self, port: u16) -> std::io::Result<()> {
-        let body = serde_json::json!({ "pid": std::process::id(), "port": port });
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut body = serde_json::json!({ "pid": std::process::id(), "port": port });
+        // Windows: started by the launcher (the logon task), so `service install` can tell its
+        // own daemon from one started by hand.
+        #[cfg(windows)]
+        if fondation_platform::daemon::supervised() {
+            body["supervised"] = serde_json::Value::Bool(true);
+        }
         let tmp = self
             .dir
             .join(format!("{SIDECAR_FILE}.{}.tmp", std::process::id()));
@@ -173,6 +180,26 @@ impl DataDirLock {
     pub fn remove_sidecar(&self) {
         let _ = std::fs::remove_file(self.dir.join(SIDECAR_FILE));
     }
+
+    /// Windows: releases the lock while this process goes on (a restart in a new process,
+    /// which must be able to take it). The handle stays open until the process exits.
+    #[cfg(windows)]
+    pub fn release(&self) {
+        if let Some(f) = &self.file {
+            let _ = f.unlock();
+        }
+    }
+}
+
+/// Windows: a data directory `up` creates itself is private to the user (`ensure_private_dir`);
+/// one that already exists keeps its permissions. Returns whether it was created.
+#[cfg(windows)]
+pub fn create_private_if_missing(dir: &Path) -> std::io::Result<bool> {
+    if dir.exists() {
+        return Ok(false);
+    }
+    fondation_platform::secret_file::ensure_private_dir(dir)?;
+    Ok(true)
 }
 
 /// `F_SETLK` with `F_WRLCK` over the whole file (`l_start` 0, `l_len` 0), without waiting.
@@ -433,21 +460,12 @@ mod tests {
             DataDirLock::acquire(tmp.path()),
             Err(LockError::Held)
         ));
-        // The same file under another name (a junction to the directory).
-        let alias = tmp.path().with_extension("alias");
-        let ok = std::process::Command::new("cmd")
-            .arg("/C")
-            .arg("mklink")
-            .arg("/J")
-            .arg(&alias)
-            .arg(tmp.path())
-            .output()
-            .unwrap()
-            .status
-            .success();
-        assert!(ok, "mklink /J");
+        // The same file under another name (a junction to the directory, in its own tempdir).
+        let links = tempfile::tempdir().unwrap();
+        let alias = links.path().join("alias");
+        fondation_platform::fs_link::link_or_copy(tmp.path(), &alias).expect("junction");
         assert!(matches!(DataDirLock::acquire(&alias), Err(LockError::Held)));
-        let _ = std::fs::remove_dir(&alias);
+        fondation_platform::fs_link::remove_link(&alias).unwrap();
         drop(first);
 
         let child = hold_in_child(tmp.path(), "flock");
@@ -457,6 +475,35 @@ mod tests {
         ));
         release(child);
         DataDirLock::acquire(tmp.path()).expect("acquire after the holder left");
+    }
+
+    /// Windows: `release` lets a new process take the lock while this one goes on.
+    #[cfg(windows)]
+    #[test]
+    fn release_lets_another_process_take_the_lock() {
+        let tmp = tempfile::tempdir().unwrap();
+        let first = DataDirLock::acquire(tmp.path()).expect("first acquire");
+        first.release();
+        let child = hold_in_child(tmp.path(), "flock");
+        release(child);
+        drop(first);
+    }
+
+    /// Windows: `up` makes a missing data directory private, and leaves an existing one alone.
+    #[cfg(windows)]
+    #[test]
+    fn a_data_dir_up_creates_is_private_and_an_existing_one_is_left_alone() {
+        use fondation_platform::secret_file::is_private;
+        let tmp = tempfile::tempdir().unwrap();
+        let fresh = tmp.path().join("Jean Dupont").join("data");
+        assert!(create_private_if_missing(&fresh).unwrap());
+        assert!(is_private(&fresh).unwrap());
+        let existing = tmp.path().join("shared");
+        std::fs::create_dir(&existing).unwrap();
+        let before = is_private(&existing).unwrap();
+        assert!(!before, "a plain folder of the temp dir is not owner-only");
+        assert!(!create_private_if_missing(&existing).unwrap());
+        assert_eq!(is_private(&existing).unwrap(), before);
     }
 
     #[test]

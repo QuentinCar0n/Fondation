@@ -148,7 +148,7 @@ pub fn enrich_process_path() {
         var("APPDATA").as_deref(),
         var("LOCALAPPDATA").as_deref(),
         var("USERPROFILE").as_deref(),
-        user_registry_path().as_deref(),
+        user_registry_path(USER_ENV_KEY).as_deref(),
     );
     if merged != current {
         // SAFETY: called first thing in `main`, before the tokio runtime or any thread exists.
@@ -179,53 +179,72 @@ fn windows_path(
     merge_paths(&[current, user_path.unwrap_or(""), &common.join(";")])
 }
 
-/// `Path` of `HKCU\Environment`, `%VAR%` references expanded (`REG_EXPAND_SZ`).
+/// The user PATH: `Path` of `HKCU\Environment`.
 #[cfg(windows)]
-fn user_registry_path() -> Option<String> {
-    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+const USER_ENV_KEY: &str = "Environment";
+
+/// `Path` of `HKCU\<key>`, cut at the first NUL, `%VAR%` references of a `REG_EXPAND_SZ`
+/// expanded. RegGetValueW refuses `RRF_RT_REG_EXPAND_SZ` without `RRF_NOEXPAND`, so the raw
+/// value is read and expanded here (ExpandEnvironmentStringsW).
+#[cfg(windows)]
+fn user_registry_path(key: &str) -> Option<String> {
+    use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
+    use windows_sys::Win32::System::Environment::ExpandEnvironmentStringsW;
     use windows_sys::Win32::System::Registry::{
-        HKEY_CURRENT_USER, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW,
+        HKEY_CURRENT_USER, REG_EXPAND_SZ, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
+        RegGetValueW,
     };
     let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-    let (key, name) = (wide("Environment"), wide("Path"));
-    let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ;
-    let mut len: u32 = 0;
-    // SAFETY: valid NUL-terminated strings; a null buffer asks for the size in bytes.
-    let rc = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            key.as_ptr(),
-            name.as_ptr(),
-            flags,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            &mut len,
-        )
-    };
-    if rc != ERROR_SUCCESS || len == 0 {
-        return None;
+    let (key, name) = (wide(key), wide("Path"));
+    let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND;
+    let mut buf = vec![0u16; 1024];
+    let mut kind = 0u32;
+    loop {
+        let mut len = (buf.len() * 2) as u32;
+        // SAFETY: valid NUL-terminated strings; `buf` holds `len` bytes.
+        let rc = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                flags,
+                &mut kind,
+                buf.as_mut_ptr().cast(),
+                &mut len,
+            )
+        };
+        if rc == ERROR_MORE_DATA {
+            buf.resize((len as usize).div_ceil(2) + 1, 0);
+            continue;
+        }
+        if rc != ERROR_SUCCESS {
+            return None;
+        }
+        buf.truncate(len as usize / 2);
+        break;
     }
-    // Expansion can grow the value between the two calls: leave room.
-    let mut buf = vec![0u16; (len as usize).div_ceil(2) + 1024];
-    let mut len = (buf.len() * 2) as u32;
-    // SAFETY: `buf` holds `len` bytes.
-    let rc = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            key.as_ptr(),
-            name.as_ptr(),
-            flags,
-            std::ptr::null_mut(),
-            buf.as_mut_ptr().cast(),
-            &mut len,
-        )
+    let raw = &buf[..buf.iter().position(|&c| c == 0).unwrap_or(buf.len())];
+    let value = if kind == REG_EXPAND_SZ {
+        let src: Vec<u16> = raw.iter().copied().chain(Some(0)).collect();
+        let mut out = vec![0u16; src.len() + 256];
+        loop {
+            // SAFETY: `src` is NUL-terminated; `out` holds `out.len()` characters.
+            let n = unsafe {
+                ExpandEnvironmentStringsW(src.as_ptr(), out.as_mut_ptr(), out.len() as u32)
+            } as usize;
+            if n == 0 {
+                return None;
+            }
+            if n <= out.len() {
+                // `n` counts the terminating NUL.
+                break String::from_utf16_lossy(&out[..n - 1]);
+            }
+            out.resize(n, 0);
+        }
+    } else {
+        String::from_utf16_lossy(raw)
     };
-    if rc != ERROR_SUCCESS {
-        return None;
-    }
-    let s = String::from_utf16_lossy(&buf[..(len as usize / 2)]);
-    let s = s.trim_end_matches('\0').to_string();
-    (!s.is_empty()).then_some(s)
+    (!value.is_empty()).then_some(value)
 }
 
 /// `USER` and `LOGNAME` to set when they are missing or empty: the one present, else `lookup()`.
@@ -330,6 +349,113 @@ mod tests {
             merged
         );
         assert_eq!(merged.matches(r"\npm").count(), 1);
+    }
+
+    /// A throwaway `HKCU\Software\...` key, deleted with everything under it when dropped.
+    #[cfg(windows)]
+    struct TestKey(String);
+
+    #[cfg(windows)]
+    impl TestKey {
+        fn new() -> Self {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            Self(format!(
+                r"Software\FondationTest-{}-{nanos}",
+                std::process::id()
+            ))
+        }
+
+        /// Writes `Path` with type `kind` and the UTF-16 bytes of `data` (no NUL added).
+        fn set_path(&self, kind: u32, data: &str) {
+            use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+            use windows_sys::Win32::System::Registry::{
+                HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, RegCloseKey,
+                RegCreateKeyExW, RegSetValueExW,
+            };
+            let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+            let (key, name) = (wide(&self.0), wide("Path"));
+            let bytes: Vec<u8> = data.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            let mut h: HKEY = std::ptr::null_mut();
+            // SAFETY: valid strings and out pointer; the key is closed below.
+            unsafe {
+                assert_eq!(
+                    RegCreateKeyExW(
+                        HKEY_CURRENT_USER,
+                        key.as_ptr(),
+                        0,
+                        std::ptr::null(),
+                        REG_OPTION_NON_VOLATILE,
+                        KEY_SET_VALUE,
+                        std::ptr::null(),
+                        &mut h,
+                        std::ptr::null_mut(),
+                    ),
+                    ERROR_SUCCESS
+                );
+                assert_eq!(
+                    RegSetValueExW(
+                        h,
+                        name.as_ptr(),
+                        0,
+                        kind,
+                        bytes.as_ptr(),
+                        bytes.len() as u32
+                    ),
+                    ERROR_SUCCESS
+                );
+                RegCloseKey(h);
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    impl Drop for TestKey {
+        fn drop(&mut self) {
+            use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteTreeW};
+            let key: Vec<u16> = self.0.encode_utf16().chain(Some(0)).collect();
+            // SAFETY: valid NUL-terminated key name.
+            unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, key.as_ptr()) };
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn registry_path_reads_sz_and_expands_expand_sz() {
+        use windows_sys::Win32::System::Registry::{REG_EXPAND_SZ, REG_SZ};
+        let env = |k: &str| std::env::var(k).unwrap();
+        let key = TestKey::new();
+        assert_eq!(user_registry_path(&key.0), None, "no value yet");
+
+        // REG_SZ, with bytes after a NUL (and no NUL at the end): cut at the first NUL.
+        key.set_path(REG_SZ, "C:\\Tools;C:\\Zoé bin\0garbage");
+        assert_eq!(
+            user_registry_path(&key.0).as_deref(),
+            Some(r"C:\Tools;C:\Zoé bin")
+        );
+
+        // REG_EXPAND_SZ that grows: `%ProgramFiles%` is longer once expanded.
+        let grows = r"%ProgramFiles%\a;%ProgramFiles%\b";
+        key.set_path(REG_EXPAND_SZ, &format!("{grows}\0"));
+        let pf = env("ProgramFiles");
+        assert_eq!(user_registry_path(&key.0), Some(format!(r"{pf}\a;{pf}\b")));
+
+        // REG_EXPAND_SZ that shrinks: `%SystemDrive%` is `C:`.
+        key.set_path(REG_EXPAND_SZ, "%SystemDrive%\\tools\0");
+        assert_eq!(
+            user_registry_path(&key.0),
+            Some(format!(r"{}\tools", env("SystemDrive")))
+        );
+
+        // Longer than the first buffer.
+        let long = vec![r"C:\x\long folder"; 200].join(";");
+        key.set_path(REG_SZ, &long);
+        assert_eq!(user_registry_path(&key.0), Some(long));
+        let name = key.0.clone();
+        drop(key);
+        assert_eq!(user_registry_path(&name), None, "the key is deleted");
     }
 
     #[cfg(unix)]

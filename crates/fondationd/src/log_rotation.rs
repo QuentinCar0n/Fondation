@@ -16,7 +16,10 @@
 //! the tracing subscriber, to `fondationd.log` in `paths::logs_dir` (owner-only folder). The
 //! writer is a `tracing_appender` file appender that never rolls on its own (`Rotation::NEVER`)
 //! behind a lock; the same size check renames the file (open handles allow it) and the writer
-//! then opens a fresh one. No `dup2`.
+//! then opens a fresh one, also when the live file has gone. No `dup2`. The live file is first
+//! renamed to a temporary sibling; the older generations shift only once that worked, so a
+//! file someone holds without delete sharing keeps `.1` to `.3` intact. The file layer formats
+//! span fields with its own type (`FileFields`): no ANSI code, no field written twice.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -39,6 +42,7 @@ fn generation(path: &Path, n: usize) -> PathBuf {
 /// Renames `path` to `path.1` after shifting the older generations up, when `path` is larger
 /// than `max_bytes`. Returns whether it rotated. `keep` = 0 keeps no generation (the log is
 /// removed).
+#[cfg(not(windows))]
 pub fn rotate_file(path: &Path, max_bytes: u64, keep: usize) -> io::Result<bool> {
     let len = match std::fs::metadata(path) {
         Ok(m) => m.len(),
@@ -61,6 +65,38 @@ pub fn rotate_file(path: &Path, max_bytes: u64, keep: usize) -> io::Result<bool>
         }
     }
     std::fs::rename(path, generation(path, 1))?;
+    Ok(true)
+}
+
+/// Windows: as above, but the live file is first renamed to a temporary sibling and the older
+/// generations shift only once that worked. A file another process holds without delete
+/// sharing cannot be renamed: the rotation fails and `.1` to `.3` stay as they were.
+#[cfg(windows)]
+pub fn rotate_file(path: &Path, max_bytes: u64, keep: usize) -> io::Result<bool> {
+    let len = match std::fs::metadata(path) {
+        Ok(m) => m.len(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    if len <= max_bytes {
+        return Ok(false);
+    }
+    if keep == 0 {
+        std::fs::remove_file(path)?;
+        return Ok(true);
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".rotating");
+    let tmp = PathBuf::from(tmp);
+    std::fs::rename(path, &tmp)?;
+    let _ = std::fs::remove_file(generation(path, keep));
+    for n in (1..keep).rev() {
+        let from = generation(path, n);
+        if from.exists() {
+            std::fs::rename(&from, generation(path, n + 1))?;
+        }
+    }
+    std::fs::rename(&tmp, generation(path, 1))?;
     Ok(true)
 }
 
@@ -240,8 +276,8 @@ pub fn daemon_log_file(data_dir: &Path) -> io::Result<LogFile> {
     Ok(file)
 }
 
-/// Rotates every over-size log of `logs_dir`; a rotated `live` file is reopened. Returns the
-/// rotated paths.
+/// Rotates every over-size log of `logs_dir`; a rotated or missing `live` file is reopened.
+/// Returns the rotated paths.
 #[cfg(windows)]
 pub fn rotate_logs(
     logs_dir: &Path,
@@ -252,20 +288,21 @@ pub fn rotate_logs(
     let mut rotated = Vec::new();
     for name in LOG_NAMES {
         let path = logs_dir.join(name);
-        match rotate_file(&path, max_bytes, keep) {
-            Ok(true) => {}
-            Ok(false) => continue,
-            Err(e) => {
-                tracing::warn!(error = %e, "daemon_log_rotate_failed");
-                continue;
-            }
-        }
+        let done = rotate_file(&path, max_bytes, keep).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "daemon_log_rotate_failed");
+            false
+        });
+        // Reopened after a rotation, and also when its file is gone (deleted or moved away):
+        // the writer would go on writing to nothing.
         if let Some(live) = live.filter(|l| l.path() == path)
+            && (done || !path.exists())
             && let Err(e) = live.reopen()
         {
             tracing::warn!(error = %e, "daemon_log_reopen_failed");
         }
-        rotated.push(path);
+        if done {
+            rotated.push(path);
+        }
     }
     rotated
 }
@@ -290,6 +327,25 @@ pub fn start(data_dir: &Path) {
             .await;
         }
     });
+}
+
+/// Field formatter of the Windows file layer. A type of its own: each fmt layer keeps the
+/// formatted fields of a span under its formatter's type, so with the console layer's
+/// `DefaultFields` the file got the console's ANSI codes, and a field recorded later was
+/// appended twice to the one shared copy.
+#[cfg(any(windows, test))]
+#[derive(Debug, Default)]
+pub struct FileFields(tracing_subscriber::fmt::format::DefaultFields);
+
+#[cfg(any(windows, test))]
+impl<'w> tracing_subscriber::fmt::FormatFields<'w> for FileFields {
+    fn format_fields<R: tracing_subscriber::field::RecordFields>(
+        &self,
+        writer: tracing_subscriber::fmt::format::Writer<'w>,
+        fields: R,
+    ) -> std::fmt::Result {
+        self.0.format_fields(writer, fields)
+    }
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -389,5 +445,116 @@ mod tests {
         assert!(rotate_logs(&logs, 32, KEEP, Some(&f)).is_empty());
         // Drop all handles before the temp folder goes.
         drop(f);
+    }
+
+    /// Windows: a handle opened without delete sharing blocks the rename of the live file; the
+    /// rotation then fails before touching `.1` to `.3`.
+    #[cfg(windows)]
+    #[test]
+    fn a_held_live_file_leaves_the_generations_alone() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        const FILE_SHARE_WRITE: u32 = 2;
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("fondationd.err.log");
+        std::fs::write(&p, vec![b'x'; 64]).unwrap();
+        for n in 1..=KEEP {
+            std::fs::write(generation(&p, n), format!("gen{n}")).unwrap();
+        }
+        let held = std::fs::OpenOptions::new()
+            .append(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .open(&p)
+            .unwrap();
+        assert!(rotate_file(&p, 32, KEEP).is_err());
+        for n in 1..=KEEP {
+            assert_eq!(
+                std::fs::read_to_string(generation(&p, n)).unwrap(),
+                format!("gen{n}")
+            );
+        }
+        assert_eq!(std::fs::read(&p).unwrap().len(), 64);
+        assert!(rotate_logs(dir.path(), 32, KEEP, None).is_empty());
+        drop(held);
+        // Once released it rotates: the live file becomes `.1`, the old `.3` goes.
+        assert!(rotate_file(&p, 32, KEEP).unwrap());
+        assert_eq!(std::fs::read(generation(&p, 1)).unwrap().len(), 64);
+        assert_eq!(std::fs::read_to_string(generation(&p, 2)).unwrap(), "gen1");
+        assert_eq!(std::fs::read_to_string(generation(&p, 3)).unwrap(), "gen2");
+        assert!(!p.exists());
+    }
+
+    /// Windows: a live file deleted under the writer is opened again at the next check, even
+    /// though nothing rotated.
+    #[cfg(windows)]
+    #[test]
+    fn a_missing_live_file_is_reopened() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let mut f = LogFile::open(dir.path(), LOG_NAMES[0]).unwrap();
+        let p = dir.path().join(LOG_NAMES[0]);
+        f.write_all(b"before\n").unwrap();
+        std::fs::remove_file(&p).unwrap();
+        assert!(!p.exists());
+        assert!(rotate_logs(dir.path(), ROTATE_BYTES, KEEP, Some(&f)).is_empty());
+        f.write_all(b"after\n").unwrap();
+        f.flush().unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"after\n");
+        drop(f);
+    }
+
+    /// The file layer formats span fields itself: no ANSI code from the console layer, and a
+    /// field recorded after the span started appears once.
+    #[test]
+    fn the_file_layer_gets_plain_span_fields_once() {
+        use tracing_subscriber::layer::SubscriberExt;
+
+        #[derive(Clone, Default)]
+        struct Buf(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+        impl io::Write for Buf {
+            fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Buf {
+            type Writer = Buf;
+            fn make_writer(&'a self) -> Buf {
+                self.clone()
+            }
+        }
+
+        let (console, file) = (Buf::default(), Buf::default());
+        let subscriber = tracing_subscriber::registry()
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .with_ansi(true)
+                    .with_writer(console.clone()),
+            )
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .with_ansi(false)
+                    .fmt_fields(FileFields::default())
+                    .with_writer(file.clone()),
+            );
+        tracing::subscriber::with_default(subscriber, || {
+            let span = tracing::info_span!("turn", thread = "t1", run = tracing::field::Empty);
+            let _g = span.enter();
+            span.record("run", "r7");
+            tracing::info!("hello");
+        });
+        let console = String::from_utf8(console.0.lock().unwrap().clone()).unwrap();
+        let file = String::from_utf8(file.0.lock().unwrap().clone()).unwrap();
+        assert!(
+            console.contains('\x1b'),
+            "the console layer is colored: {console:?}"
+        );
+        assert!(!file.contains('\x1b'), "{file:?}");
+        assert!(file.contains(r#"turn{thread="t1" run="r7"}"#), "{file:?}");
+        assert_eq!(file.matches("run=").count(), 1, "{file:?}");
+        assert!(file.contains("hello"), "{file:?}");
     }
 }

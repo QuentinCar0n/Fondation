@@ -33,6 +33,9 @@ async fn conflicts_routes_merge_view_resolve_continue_and_abort() {
     let repo = tempfile::tempdir().unwrap();
     let p = repo.path();
     sh(p, &["init", "-q", "-b", "main"]);
+    // LF files whatever the system `core.autocrlf` (Git for Windows installs `true`).
+    sh(p, &["config", "core.autocrlf", "false"]);
+    sh(p, &["config", "core.eol", "lf"]);
     sh(p, &["config", "user.name", "t"]);
     sh(p, &["config", "user.email", "t@example.invalid"]);
     sh(p, &["config", "commit.gpgsign", "false"]);

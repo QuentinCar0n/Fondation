@@ -96,6 +96,11 @@ fn base_command(dir: &Path, auth: &Auth) -> Command {
         "-c",
         &format!("user.email={AUTHOR_EMAIL}"),
     ]);
+    // The backup files are written by Fondation, in LF: Git for Windows' system
+    // `core.autocrlf=true` would check out another machine's files in CRLF, which the front
+    // matter reader (and the index built from it) does not take.
+    #[cfg(windows)]
+    c.args(["-c", "core.autocrlf=false"]);
     c.env("GIT_ASKPASS", "true")
         .env("SSH_ASKPASS", "true")
         .env(

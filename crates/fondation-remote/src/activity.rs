@@ -1453,7 +1453,8 @@ mod tests {
         let rt = FondationRuntime::new(id, store, assets, reg, 0);
         Harness {
             _dir: dir,
-            home: tempfile::tempdir().unwrap(),
+            // Next to the test binary: discovery skips `/tmp` (Linux's temp folder) as scratch.
+            home: tempfile::tempdir_in(std::env::current_exe().unwrap().parent().unwrap()).unwrap(),
             rt,
         }
     }
@@ -1602,7 +1603,7 @@ mod tests {
         std::fs::create_dir_all(&cdir).unwrap();
         std::fs::write(
             cdir.join("s.jsonl"),
-            format!("{{\"cwd\":\"{}\"}}\n", proj.display()),
+            format!("{}\n", json!({ "cwd": proj })),
         )
         .unwrap();
         let (_, v) = call(h.app(), "GET", "/api/sources/discover", None).await;

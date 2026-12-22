@@ -172,7 +172,8 @@ mod tests {
     fn start_check_relinks_a_deleted_link() {
         let dir = tempfile::tempdir().unwrap();
         let (rt, paths, acct) = setup(dir.path());
-        std::fs::remove_file(acct.join("projects")).unwrap();
+        // A folder link: a junction or directory symlink on Windows, which `remove_file` refuses.
+        fondation_platform::fs_link::remove_link(&acct.join("projects")).unwrap();
         let problems = run_health_checks(&rt, &paths);
         assert!(
             std::fs::symlink_metadata(acct.join("projects"))

@@ -378,7 +378,8 @@ pub(crate) fn remove_account_dir(paths: &AccountPaths, dir: &FsPath) -> std::io:
     for e in std::fs::read_dir(dir)? {
         let e = e?;
         if e.file_type()?.is_symlink() {
-            std::fs::remove_file(e.path())?;
+            // A folder link is a junction or directory symlink on Windows: not a file there.
+            fondation_platform::fs_link::remove_link(&e.path())?;
         }
     }
     std::fs::remove_dir_all(dir)

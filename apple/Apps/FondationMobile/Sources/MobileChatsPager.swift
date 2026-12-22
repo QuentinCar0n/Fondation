@@ -189,10 +189,15 @@ struct MobileChatsPager<Home: View, List: View>: View {
 
     /// Right side of the list: swipe right to left to slide it back to the new chat. A strip, so the
     /// rows keep their own swipe actions.
+    /// The strip starts under the header: over it, it took the taps of the header's trailing round
+    /// buttons (New chat, the search's Close), which did nothing on their right half (BT1). It is
+    /// also narrower than the rows' trailing margin, so a trailing row button keeps its whole target.
     private func closeEdge(width: CGFloat) -> some View {
         Color.clear
-            .frame(width: 28)
+            .frame(width: 16)
+            .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
+            .padding(.top, 150)
             .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
                 .onChanged { v in
                     guard v.translation.width < 0 else { return }

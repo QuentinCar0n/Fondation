@@ -80,12 +80,16 @@ pub enum RefuseReason {
 }
 
 /// Extensions that make `app_open` of a file always need a card (compared case-insensitively).
-const SCRIPT_EXTENSIONS: [&str; 19] = [
+const SCRIPT_EXTENSIONS: [&str; 23] = [
     "command",
     "tool",
     "sh",
     "zsh",
     "bash",
+    "ps1",
+    "psm1",
+    "cmd",
+    "bat",
     "py",
     "rb",
     "pl",
@@ -1442,6 +1446,8 @@ mod tests {
             "sh",
             "zsh",
             "bash",
+            "ps1",
+            "cmd",
             "py",
             "rb",
             "pl",

@@ -57,6 +57,7 @@ fn with_finish(reason: &str) -> Value {
     v
 }
 
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn openai_request_shape() {
     let fake = FakeVendor::start(vec![(200, fixture("openai_stop"), None)]).await;
@@ -95,6 +96,7 @@ async fn openai_request_shape() {
     assert!(!r.body.to_string().contains(KEY));
 }
 
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 #[tokio::test]
 async fn xai_uses_same_shape_on_its_base_url() {
     let fake = FakeVendor::start(vec![(200, fixture("xai_stop"), None)]).await;

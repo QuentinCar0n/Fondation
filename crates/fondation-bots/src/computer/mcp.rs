@@ -52,8 +52,8 @@ fn instructions() -> String {
 }
 
 mod platform;
-pub use platform::{COMPUTER_USE_FEATURE, UNSUPPORTED_ERROR};
-use platform::{COMPUTER_USE_SUPPORTED, kept_tool, tool_list, unsupported_error};
+pub use platform::{COMPUTER_USE_FEATURE, COMPUTER_USE_SUPPORTED, UNSUPPORTED_ERROR};
+use platform::{kept_tool, tool_list, unsupported_error};
 
 /// One JSON-RPC message; `None` for a notification (no `id`).
 pub async fn rpc(rt: &BotsRuntime, thread_id: &str, msg: Value) -> Option<Value> {

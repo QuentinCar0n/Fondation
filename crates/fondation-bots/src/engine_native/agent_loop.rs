@@ -47,12 +47,13 @@ use super::local_tools::{FileWrite, SHELL_OUTPUT_TAIL, read_file, run_shell, wri
 use super::native_policy::{NativeToolCall, ProtectedRoots, decide_native};
 use super::paths::resolve;
 use super::redact::Redactor;
-use super::tools::{NOT_EXECUTED_TEXT, Routed, ToolCatalog, route};
+use super::tools::{NOT_EXECUTED_TEXT, Routed, ToolCatalog, UNSUPPORTED_TEXT, route};
 use super::wire::{
     ConvItem, ModelClient, ModelError, ModelReply, ModelRequest, ReplyBlock, StopKind, ToolCall,
     ToolOutput,
 };
 use crate::computer::computer_tool_specs;
+use crate::computer::mcp::COMPUTER_USE_SUPPORTED;
 use crate::engine_provider::turn_text;
 use crate::inbox::{InboxEntry, InboxOrigin};
 use crate::journal::{JournalDecision, JournalOutcome};
@@ -534,6 +535,15 @@ impl Run<'_, '_> {
     }
 
     async fn run_call(&mut self, name: &str, routed: Routed) -> CallResult {
+        // Windows: no Computer Helper. The tools are not offered (`catalog_for`); a call anyway
+        // answers the MCP server's error, nothing reaches the gate.
+        let needs_helper = matches!(
+            routed,
+            Routed::Computer { .. } | Routed::Wait(_) | Routed::LocalData { .. }
+        );
+        if needs_helper && !COMPUTER_USE_SUPPORTED {
+            return CallResult::error(UNSUPPORTED_TEXT);
+        }
         match routed {
             Routed::Invalid(m) => {
                 self.journal_refused(&clip(name, JOURNAL_TOOL_MAX), json!({}), Instant::now());

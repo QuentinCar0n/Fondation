@@ -11,6 +11,7 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 
 use super::wire::ToolCall;
+use crate::computer::mcp::COMPUTER_USE_SUPPORTED;
 use crate::computer::{ToolSpec, computer_tool_specs};
 use crate::model::NativeVendor;
 use crate::team::{is_team_tool, team_tool_specs};
@@ -55,6 +56,11 @@ pub const TOOLSET_DISABLED: [&str; 8] = [
 /// Result text of every later call of a batch (computer or local) once a computer call of the
 /// batch failed (Anthropic's batch rule, run in order). A failed local call does not stop it.
 pub const NOT_EXECUTED_TEXT: &str = "Not executed: an earlier computer action in this turn failed.";
+
+/// Answer to a computer, Mail or calendar call where computer use does not exist (Windows),
+/// starting with the error the MCP server returns there.
+pub const UNSUPPORTED_TEXT: &str =
+    "unsupported_on_platform: Computer use is not available on this platform.";
 /// `fondation-computer` tools Anthropic gets as custom tools (no toolset member does them).
 const ANTHROPIC_CUSTOM_COMPUTER: [&str; 6] = [
     "ax_tree",
@@ -138,7 +144,20 @@ pub fn local_tool_specs() -> Vec<ToolSpec> {
 /// Tools of a vendor: OpenAI and xAI get the twelve computer tools plus the local ones;
 /// Anthropic gets the toolset, the six computer tools no member covers and the local ones.
 /// Every vendor then gets the five proactive tools (open loops, memory suggestions).
+/// Windows, as the MCP server there: no computer tool, no toolset, no Mail and calendar tools.
 pub fn catalog_for(vendor: NativeVendor) -> ToolCatalog {
+    let mut catalog = full_catalog_for(vendor);
+    if !COMPUTER_USE_SUPPORTED {
+        let computer = computer_tool_specs();
+        catalog.custom.retain(|s| {
+            !computer.iter().any(|c| c.name == s.name) && !crate::local_data::is_local_tool(s.name)
+        });
+        catalog.anthropic_toolset = false;
+    }
+    catalog
+}
+
+fn full_catalog_for(vendor: NativeVendor) -> ToolCatalog {
     let computer = computer_tool_specs();
     let (custom, anthropic_toolset) = match vendor {
         NativeVendor::Anthropic => (
@@ -611,7 +630,7 @@ mod tests {
 
     #[test]
     fn anthropic_catalog_has_no_member_name_clash() {
-        let c = catalog_for(NativeVendor::Anthropic);
+        let c = full_catalog_for(NativeVendor::Anthropic);
         assert!(c.anthropic_toolset);
         for s in &c.custom {
             assert!(!TOOLSET_ENABLED.contains(&s.name), "{}", s.name);
@@ -665,7 +684,7 @@ mod tests {
     #[test]
     fn openai_catalog_has_all_twelve_plus_local() {
         for v in [NativeVendor::Openai, NativeVendor::Xai] {
-            let c = catalog_for(v);
+            let c = full_catalog_for(v);
             assert!(!c.anthropic_toolset);
             assert_eq!(
                 c.custom.len(),
@@ -678,6 +697,34 @@ mod tests {
             }
             for n in ["shell", "read_file", "write_file"] {
                 assert!(names.contains(&n), "{n}");
+            }
+        }
+    }
+
+    /// Windows: the native engine offers what the MCP server there lists: no computer tool, no
+    /// Anthropic toolset, no Mail and calendar; the local, team and proactive tools stay.
+    #[cfg(windows)]
+    #[test]
+    fn windows_catalog_has_no_computer_tools() {
+        for v in [
+            NativeVendor::Anthropic,
+            NativeVendor::Openai,
+            NativeVendor::Xai,
+        ] {
+            let c = catalog_for(v);
+            assert!(!c.anthropic_toolset);
+            let names: Vec<_> = c.custom.iter().map(|s| s.name).collect();
+            for s in computer_tool_specs() {
+                assert!(!names.contains(&s.name), "{}", s.name);
+            }
+            for l in crate::local_data::TOOL_NAMES {
+                assert!(!names.contains(&l), "{l}");
+            }
+            for n in ["shell", "read_file", "write_file", "bot_list", "bot_send"] {
+                assert!(names.contains(&n), "{n}");
+            }
+            for p in crate::proactive::tools::TOOL_NAMES {
+                assert!(names.contains(&p), "{p}");
             }
         }
     }

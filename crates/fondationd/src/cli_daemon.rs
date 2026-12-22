@@ -30,11 +30,13 @@ fn client(data_dir: &Path) -> Option<reqwest::Client> {
     {
         headers.insert(reqwest::header::AUTHORIZATION, v);
     }
-    reqwest::Client::builder()
+    let builder = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
-        .default_headers(headers)
-        .build()
-        .ok()
+        .default_headers(headers);
+    // Windows: the system proxy settings would send 127.0.0.1 through a proxy too.
+    #[cfg(windows)]
+    let builder = builder.no_proxy();
+    builder.build().ok()
 }
 
 /// The live daemon that owns `data_dir`: its base URL when it answers on loopback.

@@ -358,8 +358,10 @@ struct MobilePaletteHost: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background {
-                Button("") { show.toggle() }.keyboardShortcut("k", modifiers: .command)
-                    .opacity(0).accessibilityHidden(true)
+                Button { show.toggle() } label: { Color.clear.frame(width: 44, height: 44) }
+                    .keyboardShortcut("k", modifiers: .command)
+                    .accessibilityLabel("Command palette")
+                    .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
             }
             .overlay {
                 if show {

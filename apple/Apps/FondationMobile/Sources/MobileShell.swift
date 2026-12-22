@@ -389,8 +389,15 @@ struct MobileShellView: View {
         }
         .mobileAttachmentTraySheet(isPresented: $showAttachTray, compact: !isPad, actions: trayActions)
         .sheet(isPresented: $showConnectorsSheet) {
-            NavigationStack { MobileConnectorsScreen(store: store) }
-                .presentationDetents([.large])
+            NavigationStack {
+                MobileConnectorsScreen(store: store).toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { showConnectorsSheet = false } label: { MobileRoundGlyph(symbol: "xmark", size: 15, weight: .semibold) }
+                            .buttonStyle(.plain).accessibilityLabel("Close")
+                    }.withoutGlass()
+                }
+            }
+            .presentationDetents([.large])
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $photoItems, maxSelectionCount: 10,
                       matching: .any(of: [.images, .videos]))

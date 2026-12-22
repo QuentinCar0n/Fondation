@@ -136,7 +136,7 @@ struct MobileSettingsVoiceAdvanced: View {
                     MSLinkRow(icon: "cloud", label: "Cloud provider", value: cloudChoice.isEmpty ? nil : MSCloudSpeech.providers.first { $0.id == cloudChoice }?.label) { MobileSettingsCloudVoice(store: store) }
                 }
             }
-            MSSection("Microphones", footer: "Voice input uses the first connected one.",
+            MSSection("Microphones",
                       info: "Voice input uses the first connected microphone in this list. A wired or Bluetooth microphone is added by name the first time you dictate with it connected; until then it falls under Other. Tap the minus button of a named microphone to forget it: it falls under Other again.") {
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
                     VStack(spacing: 0) {
@@ -344,7 +344,7 @@ struct MobileSettingsCloudVoiceProvider: View {
     var body: some View {
         let host = msHostLabel(store)
         MSPage(spacing: 21) {
-            MSSection(label, footer: hasKey ? "The model choice applies only to this device." : "Add an API key to use this provider.") {
+            MSSection(label) {
                 if id == "openrouter" {
                     // Connexion OpenRouter puis « or paste an API key ».
                     MSOpenRouterSignIn { k in key = k; await saveKey() }
@@ -371,7 +371,7 @@ struct MobileSettingsCloudVoiceProvider: View {
                 }
             }
             if chosen == id {
-                MSSection("Model") {
+                MSSection("Model", info: "The model choice applies only to this device.") {
                     switch models {
                     case .loading: MSRowLayout(label: "Loading transcription models…")
                     case .unavailable, .failed: MSActionRow(label: "Could not load models · Retry", chevron: false) { Task { models = await MSSpeechModels.fetch(store) } }
@@ -530,7 +530,7 @@ struct MobileSettingsReadAloudSection: View {
                 }
             }
             if provider == "local" && MSTest.on("tts-local") {
-                MSSection("Local model", footer: "Runs on the selected environment.") {
+                MSSection("Local model", info: "Runs on the selected environment.") {
                     if local.downloading {
                         MSActionRow(label: "Cancel \(local.name) download", value: local.state == "verifying" ? "Verifying…" : "\(local.percent)% downloaded", chevron: false) { local.cancel() }
                     } else if local.state == "installed" {
@@ -553,7 +553,7 @@ struct MobileSettingsReadAloudSection: View {
                 }
             }
             if cloud && store.isConnected {
-                MSSection("Speech API key", footer: keySaved == true ? "Leave empty to keep the saved key." : nil) {
+                MSSection("Speech API key", info: keySaved == true ? "Leave empty to keep the saved key." : nil) {
                     VStack(alignment: .leading, spacing: 12) {
                         SecureField("API key", text: $key)
                             .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.none)

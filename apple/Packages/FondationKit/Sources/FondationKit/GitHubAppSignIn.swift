@@ -197,6 +197,7 @@ public struct GitHubAppSignInCard: View {
     let baseURL: URL
     let compact: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.pageInfoHosted) private var infoHosted
     @Environment(\.openURL) private var openURL
     @State private var configuring = false
     @State private var showGuide = false
@@ -239,9 +240,12 @@ public struct GitHubAppSignInCard: View {
             Button("OK", role: .cancel) { model.alert = nil }
         } message: { Text(model.alert?.message ?? "") }
         .sheet(isPresented: $showGuide) { guideSheet }
+        .pageInfoNote(model.status?.appName ?? "GitHub App", infoHosted ? Self.why : nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("github-app-card")
     }
+
+    private static let why = "A far higher API rate limit than a personal token or CLI login."
 
     private var header: some View {
         HStack(spacing: 10) {
@@ -250,8 +254,10 @@ public struct GitHubAppSignInCard: View {
                 .foregroundStyle(FStyle.fg(scheme))
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.status?.appName ?? "GitHub App").font(.system(size: 15, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
-                Text("A far higher API rate limit than a personal token or CLI login.")
-                    .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                if !infoHosted {
+                    Text(Self.why)
+                        .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 8)
             Text(model.status?.configured == false ? "Not configured" : model.rowValue)

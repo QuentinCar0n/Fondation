@@ -100,7 +100,7 @@ final class BackgroundActivity {
     }
 }
 
-/// Ligne « Background activity » (Maintenance) : profil, description, ↺, ⓘ et ⚙ en mode advanced.
+/// Ligne « Background activity » (Maintenance) : profil, ↺, et ⚙ en mode advanced.
 struct BackgroundActivityRow: View {
     @Environment(\.colorScheme) private var scheme
     /// Projet de la barre de portée : la politique vaut pour tout l'environnement.
@@ -110,18 +110,22 @@ struct BackgroundActivityRow: View {
     @AppStorage(BackgroundActivity.activeIntervalKey) private var activeSecs = BackgroundActivity.defaultActive
     @AppStorage(BackgroundActivity.idleIntervalKey) private var idleSecs = BackgroundActivity.defaultIdle
     @AppStorage(Pref.providerHealthInterval) private var healthSecs = BackgroundActivity.defaultHealth
-    @State private var info = false
     @State private var advanced = false
 
     private var option: String { profile == "saver" ? "battery-saver" : profile }
     private var advancedLabel: String { scopeProject.isEmpty ? "Advanced" : "Advanced (one environment)" }
 
     private var detail: String {
-        if option == "advanced" {
-            let name = BackgroundActivity.profiles.first { $0.0 == policy }?.1 ?? "Balanced"
-            return "Uses custom intervals. Shared policy: \(name)."
-        }
-        return BackgroundActivity.descriptions[option] ?? BackgroundActivity.descriptions["balanced"]!
+        guard option == "advanced" else { return "" }
+        let name = BackgroundActivity.profiles.first { $0.0 == policy }?.1 ?? "Balanced"
+        return "Uses custom intervals. Shared policy: \(name)."
+    }
+
+    /// What the chosen profile does; the advanced mode shows its state under the title instead.
+    private var profileInfo: String {
+        let shared = "This shared policy gates background work such as Git refreshes and provider health probes after their individual intervals elapse."
+        guard option != "advanced" else { return shared }
+        return (BackgroundActivity.descriptions[option] ?? BackgroundActivity.descriptions["balanced"]!) + " " + shared
     }
 
     private var changed: Bool {
@@ -130,7 +134,7 @@ struct BackgroundActivityRow: View {
     }
 
     var body: some View {
-        SRow("Background activity", detail) {
+        SRow("Background activity", detail, info: profileInfo) {
             HStack(spacing: 8) {
                 SPicker(value: Binding(get: { option }, set: { v in
                     profile = v
@@ -148,18 +152,7 @@ struct BackgroundActivityRow: View {
             }
         }
         .titleExtra {
-            HStack(spacing: 2) {
-                Button { info.toggle() } label: {
-                    LucideIcon(name: "info", size: 14).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 20, height: 20).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Background policy details")
-                .popover(isPresented: $info) {
-                    Text("This shared policy gates background work such as Git refreshes and provider health probes after their individual intervals elapse.")
-                        .font(.system(size: 12.5)).padding(12).frame(width: 300)
-                }
-                SResetIcon(changed, label: "Reset background activity to default") { BackgroundActivity.reset() }
-            }
+            SResetIcon(changed, label: "Reset background activity to default") { BackgroundActivity.reset() }
         }
         .sheet(isPresented: $advanced) { BackgroundActivityAdvancedSheet { advanced = false } }
         .task { BackgroundActivity.shared.startMonitor() }

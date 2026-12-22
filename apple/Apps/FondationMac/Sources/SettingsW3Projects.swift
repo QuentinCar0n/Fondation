@@ -51,8 +51,8 @@ struct ProjectWorktreeLayoutSection: View {
                     }
                 }
             } else if !commands.isEmpty {
-                SSection("Worktree layout") {
-                    Text(policyDenial ?? "This project's fondation.json sets up worktree threads with its own commands. They run on this environment's machine with your permissions, and only as approved here: a command whose text changes needs approval again.")
+                SSection("Worktree layout", info: policyDenial == nil ? "This project's fondation.json sets up worktree threads with its own commands. They run on this environment's machine with your permissions, and only as approved here: a command whose text changes needs approval again." : "") {
+                    Text(policyDenial ?? "Approved commands run on this environment's machine with your permissions.")
                         .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -80,14 +80,14 @@ struct ProjectWorktreeLayoutSection: View {
                     .disabled(saving != nil || cannotApprove || (!c.approved && policyDenial != nil))
                     .accessibilityLabel(c.approved ? "Revoke approval of the \(c.kind) command" : "Approve the \(c.kind) command")
             }
-            Text(c.kind == "create" ? "Runs in the project folder to lay out a new worktree thread's folder." : "Runs to take a worktree thread's folder down again.")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
             Text(c.command).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10).padding(.vertical, 8)
                 .background(RoundedRectangle(cornerRadius: 6).fill(SettingsColors.muted(scheme).opacity(0.08)))
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
+        .pageInfoNote(c.kind == "create" ? "Create command" : "Remove command",
+                      c.kind == "create" ? "Runs in the project folder to lay out a new worktree thread's folder." : "Runs to take a worktree thread's folder down again.")
     }
 
     private func badge(_ text: String, tint: Color) -> some View {

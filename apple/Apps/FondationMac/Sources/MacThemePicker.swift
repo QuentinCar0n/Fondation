@@ -20,13 +20,13 @@ struct MacThemePicker: View {
             .padding(.horizontal, 16)
             if themes.theme == .claude {
                 SSection("Claude") {
-                    SRow("Serif headings", "Titles use a serif face.") {
+                    SRow("Serif headings") {
                         SSwitch(isOn: Binding(get: { themes.claudeSerif }, set: { themes.claudeSerif = $0; push() }), label: "Serif headings")
                     }
                 }
             } else if themes.theme == .codex {
                 SSection("Codex") {
-                    SRow("Green accent", "A subtle green instead of the monochrome accent.") {
+                    SRow("Green accent") {
                         SSwitch(isOn: Binding(get: { themes.codexGreen }, set: { themes.codexGreen = $0; push() }), label: "Green accent")
                     }
                 }
@@ -48,10 +48,7 @@ struct MacThemePicker: View {
                     MacThemeMiniWindow(palette: .preview(t, dark: true, codexGreen: themes.codexGreen), theme: t)
                 }
                 .frame(height: 110)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(t.title).font(SFont.ui(13, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-                    Text(t.subtitle).font(SFont.ui(11.5)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1)
-                }
+                Text(t.title).font(SFont.ui(13, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
             }
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)

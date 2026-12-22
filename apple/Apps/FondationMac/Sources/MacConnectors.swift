@@ -31,7 +31,7 @@ struct MacConnectorsPage: View {
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SSection("Connectors", subtitle: "Data on this Mac that agents can use through the fondation-device tools. Contacts, precise Location and secrets ask you first. Nothing is sent to any other service.") {
+            SSection("Connectors", info: "Data on this Mac that agents can use through the fondation-device tools. Contacts, precise Location and secrets ask you first. Nothing is sent to any other service.") {
                 ForEach(DeviceConnectorKind.allCases) { kind in
                     MacConnectorRow(kind: kind) { selected = kind }
                 }
@@ -151,17 +151,14 @@ struct MacConnectorDetail: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .center, spacing: 14) {
             DeviceConnectorIcon(kind: kind, size: 48)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(kind.title).font(SFont.ui(18, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-                Text(kind.explanation).font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 620, alignment: .leading)
-            }
+            Text(kind.title).font(SFont.ui(18, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                .accessibilityHint(kind.explanation)
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 24)
+        .pageInfoNote(kind.title, kind.explanation)
     }
 
     private var reads: some View {
@@ -175,7 +172,8 @@ struct MacConnectorDetail: View {
     @ViewBuilder
     private var connector: some View {
         SSection("Access") {
-            SRow("Let agents use \(kind.title)", status == .notAllowed ? "Access is off in System Settings > Privacy & Security. Turn it on there, then come back." : status.label) {
+            SRow("Let agents use \(kind.title)", status == .notAllowed ? "Access is off in System Settings > Privacy & Security. Turn it on there, then come back." : status.label,
+                 info: "Agent tools: \(kind.tools.joined(separator: ", "))") {
                 SSwitch(isOn: Binding(get: { settings.enabled && status == .connected }, set: { on in
                     Task { on ? await service.connect(kind) : await service.disconnect(kind) }
                 }), label: "Let agents use \(kind.title)")
@@ -199,8 +197,6 @@ struct MacConnectorDetail: View {
                 }
             }
         }
-        Text("Agent tools: \(kind.tools.joined(separator: ", "))").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
-            .padding(.horizontal, 16)
     }
 
     static func privacyURL(_ kind: DeviceConnectorKind) -> URL {
@@ -223,7 +219,7 @@ struct MacConnectorDetail: View {
             sources("Lists", service.providers.reminderLists(), settings.reminderListIDs) { ids in service.update(.reminders) { $0.reminderListIDs = ids } }
         case .location:
             SSection("Precision") {
-                SRow("Precise location", "Off: rounded to about 1 km. On: exact position, and each read asks you first unless you allow it for a thread.") {
+                SRow("Precise location", settings.precise ? "" : "Off: rounded to about 1 km.", info: "On: exact position, and each read asks you first unless you allow it for a thread.") {
                     SSwitch(isOn: Binding(get: { settings.precise }, set: { v in service.update(.location) { $0.precise = v } }), label: "Precise location")
                 }
             }
@@ -242,7 +238,7 @@ struct MacConnectorDetail: View {
     }
 
     private func sources(_ title: String, _ list: [DeviceConnectorProviders.NamedSource], _ selected: [String]?, apply: @escaping ([String]?) -> Void) -> some View {
-        SSection(title, subtitle: "Only the \(title.lowercased()) turned on here are shared.") {
+        SSection(title, info: "Only the \(title.lowercased()) turned on here are shared.") {
             SRow("All \(title.lowercased())") {
                 SSwitch(isOn: Binding(get: { selected == nil }, set: { all in apply(all ? nil : list.map(\.id)) }), label: "All \(title.lowercased())")
             }
@@ -261,7 +257,7 @@ struct MacConnectorDetail: View {
     }
 
     private var test: some View {
-        SSection("Test", subtitle: "Runs the tool on this Mac with default arguments and shows what an agent would get. Nothing is sent.", accessory: {
+        SSection("Test", info: "Runs the tool on this Mac with default arguments and shows what an agent would get. Nothing is sent.", accessory: {
             SSmallButton(testing ? "Testing…" : "Test") {
                 testing = true
                 Task { preview = await service.testPreview(kind); testing = false }
@@ -298,7 +294,8 @@ struct MacConnectorDetail: View {
 
     @ViewBuilder
     private var vault: some View {
-        SSection("Sources", subtitle: "Each source has its own switch. Lists show names only; every value asks you first, in Fondation or in OnePass.") {
+        SSection("Sources", subtitle: "Lists show names only; every value asks you first, in Fondation or in OnePass.",
+                 info: "Each source has its own switch.") {
             ForEach(service.passwordSources) { src in
                 MacPasswordSourceRow(source: src, open: src.id == "vault" ? nil : { source = src.id })
             }
@@ -307,7 +304,8 @@ struct MacConnectorDetail: View {
             }
         }
         .task { await service.refreshPasswordSources() }
-        SSection("Fondation vault", subtitle: "Values live in this Mac's Keychain, never in a chat. An agent asks for a secret by name and gets it only after you approve that use, as a private file or a one-use reference.") {
+        SSection("Fondation vault", subtitle: "Values live in this Mac's Keychain, never in a chat.",
+                 info: "An agent asks for a secret by name and gets it only after you approve that use, as a private file or a one-use reference.") {
             ForEach(service.vault) { s in
                 SRow(s.name, MacConnectorDetail.secretLine(s)) {
                     SIconButton(icon: "trash", label: "Delete \(s.name)") { deleting = s }
@@ -414,17 +412,14 @@ struct MacPasswordSourceDetail: View {
         VStack(alignment: .leading, spacing: 0) {
             SGhostButton("Passwords", icon: "chevron.left", action: back).padding(.horizontal, 10).padding(.bottom, 12)
             if let s = source {
-                HStack(alignment: .top, spacing: 14) {
+                HStack(alignment: .center, spacing: 14) {
                     MacPasswordSourceIcon(id: id, size: 48)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(s.title).font(SFont.ui(18, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-                        Text(Self.explanation(id)).font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: 620, alignment: .leading)
-                    }
+                    Text(s.title).font(SFont.ui(18, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                        .accessibilityHint(Self.explanation(id))
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
+                .pageInfoNote(s.title, Self.explanation(id))
                 SSection("Access") {
                     SRow("Let agents use \(s.title)", s.statusLabel) {
                         SSwitch(isOn: Binding(get: { s.enabled }, set: { v in Task { error = await service.setPasswordSourceEnabled(id, v) } }), label: "Let agents use \(s.title)")
@@ -435,7 +430,8 @@ struct MacPasswordSourceDetail: View {
                     SSection("What to do") {
                         ForEach(Array(s.steps.enumerated()), id: \.offset) { i, step in SRow("\(i + 1). \(step)") }
                         if id == "onepassword", s.status == "cli_missing" {
-                            SRow("Install with Homebrew", s.brewInstalled == true ? "Runs brew install --cask 1password-cli on this Mac." : "Homebrew is not installed. Use the 1Password website instead.") {
+                            SRow("Install with Homebrew", s.brewInstalled == true ? "" : "Homebrew is not installed. Use the 1Password website instead.",
+                                 info: s.brewInstalled == true ? "Runs brew install --cask 1password-cli on this Mac." : "") {
                                 if s.brewInstalled == true {
                                     SButton("Install 1Password CLI", prominent: true) { confirmInstall = true }
                                 } else {
@@ -455,7 +451,7 @@ struct MacPasswordSourceDetail: View {
                         }
                     }
                 }
-                SSection("Test", subtitle: "Connects like an agent and counts items. Names and values are never shown.", accessory: {
+                SSection("Test", info: "Connects like an agent and counts items. Names and values are never shown.", accessory: {
                     SSmallButton(testing ? "Testing…" : "Test") {
                         testing = true
                         Task { result = await service.testPasswordSource(id); testing = false }
@@ -631,7 +627,6 @@ struct MacAppleMailSection: View {
 
 /// The Apple Mail page's sections from plain values (also rendered by the debug snapshots).
 struct MacAppleMailRows: View {
-    @Environment(\.colorScheme) private var scheme
     let state: AppleMailState?
     let loading: Bool
     let error: String?
@@ -651,15 +646,13 @@ struct MacAppleMailRows: View {
             SSection("What agents can read and do") {
                 ForEach(Array(AppleMailConnector.agentReads.enumerated()), id: \.offset) { _, line in SRow(line) }
             }
-            Text("Agent tools (fondation-mail): \(AppleMailConnector.tools.joined(separator: ", "))")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
-                .padding(.horizontal, 16)
         }
     }
 
     private var access: some View {
         SSection("Access") {
-            SRow("Let agents use Apple Mail", accessLine) {
+            SRow("Let agents use Apple Mail", accessLine,
+                 info: "Agent tools (fondation-mail): \(AppleMailConnector.tools.joined(separator: ", "))") {
                 SSwitch(isOn: Binding(get: { state?.enabled ?? false }, set: { onEnable($0) }),
                         label: "Let agents use Apple Mail")
                 .disabled(state == nil)
@@ -690,14 +683,12 @@ struct MacAppleMailRows: View {
                     }
                 }
             }
-            if state.readable {
-                SRow("Sending", "Mail asks once to let Fondation Computer Helper control it. Every message waits for Allow on its card in the chat.")
-            }
+            .pageInfoNote("Sending", state.readable ? "Mail asks once to let Fondation Computer Helper control it. Every message waits for Allow on its card in the chat." : nil)
         }
     }
 
     private func accounts(_ state: AppleMailState) -> some View {
-        SSection("Accounts", subtitle: "Agents see and send from these accounts only.") {
+        SSection("Accounts", info: "Agents see and send from these accounts only.") {
             SRow("All accounts") {
                 SSwitch(isOn: Binding(get: { state.allAccounts }, set: { onAllAccounts($0) }), label: "All accounts")
             }

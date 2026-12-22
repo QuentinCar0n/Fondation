@@ -75,7 +75,7 @@ struct MobileSettingsProviders: View {
                 MobileAccountsSection(store: store)
             }
             if store.isConnected && loaded && (store.providers.contains(where: { $0.driverKind == "claude" }) || !claudeAccounts.isEmpty) {
-                MSSection("Claude accounts", footer: "Uses a config folder already signed in on \(host).") {
+                MSSection("Claude accounts", info: "Uses a config folder already signed in on \(host).") {
                     ForEach(Array(claudeAccounts.enumerated()), id: \.element.id) { i, c in
                         let dir = claude_dir(c)
                         HStack(spacing: MSMetrics.rowIconGap) {
@@ -288,7 +288,7 @@ struct MobileSettingsClaudeAccountForm: View {
     var body: some View {
         NavigationStack {
             MSPage(spacing: 21) {
-                MSSection(footer: "A CLAUDE_CONFIG_DIR folder already signed in on \(msHostLabel(store)).") {
+                MSSection {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Account name").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
                         TextField("Name, e.g. Perso or Pro", text: $name).autocorrectionDisabled().textInputAutocapitalization(.words).accessibilityLabel("Account name")
@@ -301,8 +301,9 @@ struct MobileSettingsClaudeAccountForm: View {
                             .font(.scaled(15, design: .monospaced))
                             .accessibilityLabel("Claude config folder")
                     }.padding(.horizontal, 16).padding(.vertical, 11)
+                    .pageInfoNote(PageInfoText.localized("Claude config folder"), "A CLAUDE_CONFIG_DIR folder already signed in on \(msHostLabel(store)).")
                 }
-                MSSection("Appearance", footer: "Marks this account across the app.") {
+                MSSection("Appearance", info: "Marks this account across the app.") {
                     ProviderAppearanceEditor(name: name, appearance: $appearance) {
                         MobileProviderLogo(provider: "claude", size: 22)
                     }

@@ -56,29 +56,29 @@ struct CustomizeSettingsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SSection("Customize Fondation", subtitle: "What your agents can use: models, tools, memory and personal data.") {
-                SRow("Providers", "Agents and models Fondation can run, with their sign-in and limits.") {
+            SSection("Customize Fondation", info: "What your agents can use: models, tools, memory and personal data.") {
+                SRow("Providers", info: "Agents and models Fondation can run, with their sign-in and limits.") {
                     trailing(store.providers.isEmpty ? nil : "\(store.providers.count) added") { open(.providers) }
                 }
-                SRow("Accounts", "Claude and Codex accounts, what they share, and what happens at a limit.") {
+                SRow("Accounts", info: "Claude and Codex accounts, what they share, and what happens at a limit.") {
                     trailing(store.providerAccounts.count > 1 ? "\(store.providerAccounts.count) accounts" : nil) { open(.accounts) }
                 }
-                SRow("MCP servers", "Tools agents can call during a thread.") {
+                SRow("MCP servers", info: "Tools agents can call during a thread.") {
                     trailing("\(store.mcpServers.count) added") { open(.tools) }
                 }
                 // Fondation : sauvegarde des conversations et mémoire des agents (SettingsMemory.swift).
-                SRow("Memory", "Conversation backup and the notes agents keep between threads.") {
+                SRow("Memory", info: "Conversation backup and the notes agents keep between threads.") {
                     trailing(ConversationMemoryModel.shared.status.map { $0.config.enabled ? "On" : "Off" }) { open(.memory) }
                 }
-                SRow("Connectors", "Email, Calendar, Contacts, Reminders, Passwords, Health, Finances and Location. Agents read only the data you allow.") {
+                SRow("Connectors", info: "Email, Calendar, Contacts, Reminders, Passwords, Health, Finances and Location. Agents read only the data you allow.") {
                     trailing(nil, title: "Manage") { open(.connectors) }
                 }
                 // Home Screen widgets for iPhone and iPad (SettingsWidgets.swift).
-                SRow("Widgets", "Home Screen widgets for iPhone and iPad.") {
+                SRow("Widgets", info: "Home Screen widgets for iPhone and iPad.") {
                     SButton("Edit") { showWidgets = true }
                 }
             }
-            SSection("Skills", subtitle: "Instructions agents load when a task needs them.") {
+            SSection("Skills", info: "Instructions agents load when a task needs them.") {
                 if let skills, !skills.isEmpty {
                     ForEach(skills.prefix(allSkills ? skills.count : 8)) { s in
                         SRow(s.name, Self.firstSentence(s.description)) {

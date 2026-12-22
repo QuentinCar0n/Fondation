@@ -24,8 +24,11 @@ struct MobileDiagnosticsSharingSection: View {
         VStack(alignment: .leading, spacing: 12) {
             MSSection("Help improve Fondation",
                       footer: uploadAvailable
+                        ? "Reports go to the Fondation team."
+                        : "Not available in this build. Use Export diagnostics to share reports.",
+                      info: uploadAvailable
                         ? "Off by default. Sends crash, hang and performance reports to the Fondation team, not to your Mac, without paths, names or credentials. Never your messages or files."
-                        : "Not available in this build. Use Export diagnostics to share reports.") {
+                        : nil) {
                 MSSwitch(icon: "ladybug", label: "Share crash reports",
                          hint: "Sends anonymised crash, hang and performance reports from this device to the Fondation team. Separate from Send crashes to your Mac.",
                          isOn: Binding(get: { share }, set: { v in

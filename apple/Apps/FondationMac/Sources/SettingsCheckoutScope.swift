@@ -138,7 +138,7 @@ struct SkippedRunsKeptRow: View {
     @State private var loaded = false
 
     var body: some View {
-        SRow("Skipped runs kept", "How many skipped workflow runs this environment keeps in its run history, newest first.") {
+        SRow("Skipped runs kept", info: "How many skipped workflow runs this environment keeps in its run history, newest first.") {
             SStepper(value: Binding(get: { value }, set: { v in
                 value = v
                 MacKV.write(store, Self.kvKey, v)

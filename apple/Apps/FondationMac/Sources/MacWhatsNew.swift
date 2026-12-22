@@ -42,7 +42,7 @@ struct WhatsNewCommand: Commands {
 struct WhatsNewAboutRow: View {
     var body: some View {
         if let current = MacWhatsNew.store.current {
-            SRow("What's New in \(current.version)", "See what changed in this version.") {
+            SRow("What's New in \(current.version)") {
                 SButton("Open") { NotificationCenter.default.post(name: .fondationShowWhatsNew, object: nil) }
                     .accessibilityIdentifier("fd.whatsnew.reopen")
             }

@@ -530,7 +530,7 @@ struct MobileSettingsAdvancedSection: View {
                                   value: store.isConnected ? nil : MSOffline.label, separated: true)
                 }
             case "Browser & devices":
-                MSSection(footer: "Agent browser access lives in Chat defaults. Device hosts and snapshots are set on the Mac.") {
+                MSSection(info: "Agent browser access lives in Chat defaults. Device hosts and snapshots are set on the Mac.") {
                     MSSectionLink(store: store, icon: "globe", label: "Chat defaults", route: "Threads",
                                   value: store.isConnected ? nil : MSOffline.label)
                 }

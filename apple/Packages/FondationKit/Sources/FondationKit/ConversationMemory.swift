@@ -262,6 +262,8 @@ public struct ConversationMemorySettingsView: View {
     @State private var showOther = false
     @State private var confirmDisconnect = false
     @State private var showAllLog = false
+    /// Where the page has an info button, explanations go behind it.
+    @Environment(\.pageInfoHosted) private var infoHosted
 
     public init(model: ConversationMemoryModel, baseURL: URL, projects: [Project], compact: Bool = false) {
         self.model = model
@@ -295,8 +297,10 @@ public struct ConversationMemorySettingsView: View {
 
     // MARK: Cartes
 
-    private func card<C: View>(_ title: String?, footer: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    /// `footer` stays on the page. `info` explains: behind the info button, or under the card without one.
+    private func card<C: View>(_ title: String?, footer: String? = nil, info: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
+        let under = [footer, infoHosted ? nil : info].compactMap { $0 }.joined(separator: " ")
+        return VStack(alignment: .leading, spacing: 8) {
             if let title {
                 Text(title).font(.system(size: compact ? 13 : 12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
                     .padding(.horizontal, 4)
@@ -304,11 +308,12 @@ public struct ConversationMemorySettingsView: View {
             VStack(alignment: .leading, spacing: 0) { content() }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .policySurface(shape, fallback: FStyle.cardBg(scheme), border: FStyle.cardBorder(scheme))
-            if let footer {
-                Text(footer).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+            if !under.isEmpty {
+                Text(under).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
             }
         }
+        .pageInfoSection(title ?? "", infoHosted ? info : nil)
     }
 
     private func row<C: View>(@ViewBuilder _ content: () -> C) -> some View {
@@ -328,14 +333,19 @@ public struct ConversationMemorySettingsView: View {
         }
     }
 
+    private static let about = "Every thread, as Markdown, in a private git repository your agents can search."
+
     private func statusCard(_ s: MemoryBackupStatus) -> some View {
         card(nil) {
             row {
                 Image(systemName: "externaldrive.badge.icloud").font(.system(size: 17, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Conversation backup").font(.system(size: 15, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
-                    Text("Every thread, as Markdown, in a private git repository your agents can search.")
-                        .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                    // Says where the conversations go. Once a repository is connected, the rows below name it.
+                    if !s.config.enabled || !infoHosted {
+                        Text(Self.about)
+                            .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 8)
             }
@@ -430,7 +440,7 @@ public struct ConversationMemorySettingsView: View {
 
     private func connectCard(_ s: MemoryBackupStatus) -> some View {
         VStack(alignment: .leading, spacing: compact ? 18 : 16) {
-            card("GitHub", footer: "Fondation creates and pushes to a private repository only. Public repositories are refused.") {
+            card("GitHub", info: "Fondation creates and pushes to a private repository only. Public repositories are refused.") {
                 row {
                     Image(systemName: s.github.signedIn == true ? "checkmark.circle.fill" : "person.crop.circle.badge.questionmark")
                         .foregroundStyle(s.github.signedIn == true ? .green : FStyle.textMuted(scheme))
@@ -468,7 +478,7 @@ public struct ConversationMemorySettingsView: View {
                     row { ProgressView().controlSize(.small); Text(b).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)) }
                 }
             }
-            card("Any git remote", footer: "SSH or HTTPS, on any host. The daemon pushes with this machine's git credentials.") {
+            card("Any git remote", info: "SSH or HTTPS, on any host. The daemon pushes with this machine's git credentials.") {
                 row {
                     field("Remote", $otherRemote, prompt: "git@host:you/memory.git")
                     pill("Connect", icon: "link") { Task { await model.connect(remoteURL: otherRemote) } }
@@ -521,15 +531,16 @@ public struct ConversationMemorySettingsView: View {
         row {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.text(scheme))
-                if let detail { Text(detail).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true) }
+                if let detail, !infoHosted { Text(detail).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 8)
             memorySwitch(b).accessibilityIdentifier(id)
         }
+        .pageInfoNote(title, infoHosted ? detail : nil)
     }
 
     private func syncCard(_ s: MemoryBackupStatus) -> some View {
-        card("Sync", footer: "Fondation commits at the end of each turn, and at most every \(s.config.intervalMinutes) min while a turn runs. Offline, commits wait and go out when the remote is back.") {
+        card("Sync", info: "Fondation commits at the end of each turn, and at most every \(s.config.intervalMinutes) min while a turn runs. Offline, commits wait and go out when the remote is back.") {
             row {
                 Text("Back up running turns every").font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.text(scheme))
                 Spacer(minLength: 8)
@@ -548,7 +559,8 @@ public struct ConversationMemorySettingsView: View {
     }
 
     private func privacyCard(_ s: MemoryBackupStatus) -> some View {
-        card("Privacy", footer: "Secrets are masked before anything is written: API keys, tokens, passwords, Authorization headers, private keys and values from secret tools. Attachments and tool output are never backed up.") {
+        card("Privacy", footer: "Secrets are masked before anything is written.",
+             info: "Secrets: API keys, tokens, passwords, Authorization headers, private keys and values from secret tools. Attachments and tool output are never backed up.") {
             toggleRow("Leave out Health and Finances", "Results of these connectors never reach the repository.", binding({ $0.excludeSensitiveConnectors }, "excludeSensitiveConnectors"), id: "memory-exclude-sensitive")
             if !projects.isEmpty {
                 divider
@@ -582,7 +594,7 @@ public struct ConversationMemorySettingsView: View {
     }
 
     private func memoryCard(_ s: MemoryBackupStatus) -> some View {
-        card("Memory", footer: "Agents get the fondation-memory tools (search, get, recent, note). MEMORY.md holds the durable facts of a project; with “Use memory in new threads”, it is given to the agent at the start of each turn.") {
+        card("Memory", info: "Agents get the fondation-memory tools (search, get, recent, note). MEMORY.md holds the durable facts of a project; with “Use memory in new threads”, it is given to the agent at the start of each turn.") {
             toggleRow("Memory for agents", "Claude, Codex and ACP agents can search past conversations.", binding({ $0.agentMemory }, "agentMemory"), id: "memory-agent-toggle")
             divider
             toggleRow("Use memory in new threads", "Adds the project's MEMORY.md as a short note to each turn. Off by default.", binding({ $0.injectMemory }, "injectMemory"), id: "memory-inject-toggle")
@@ -619,7 +631,7 @@ public struct ConversationMemorySettingsView: View {
     }
 
     private func logCard(_ s: MemoryBackupStatus) -> some View {
-        card("What agents read", footer: s.accessLog.isEmpty ? "Nothing yet. Every memory search, read, note and MEMORY.md injection is listed here." : nil) {
+        card("What agents read", info: "Every memory search, read, note and MEMORY.md injection is listed here.") {
             if s.accessLog.isEmpty {
                 row { Text("No memory access yet").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme)) }
             } else {

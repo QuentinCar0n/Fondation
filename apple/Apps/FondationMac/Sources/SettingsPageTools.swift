@@ -56,7 +56,7 @@ struct ToolsSettingsPage: View {
             }
             if let notice { SRow(notice) }
         }
-        SSection("Found in your agents", subtitle: "Servers from your agents' own configs. Adding one copies it to Fondation without changing their files.", accessory: {
+        SSection("Found in your agents", info: "Servers from your agents' own configs. Adding one copies it to Fondation without changing their files.", accessory: {
             SPicker(value: $source, options: [("all", "All agents")] + agentNames.map { ($0, $0) }, width: 160, label: "Show servers from")
         }) {
             if !loaded {

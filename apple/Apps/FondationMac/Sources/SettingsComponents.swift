@@ -449,29 +449,46 @@ struct SBadge: View {
 /// Groupe de réglages façon Réglages système : titre de groupe (`FSectionHeader`, casse normale,
 /// secondaire), puis lignes dans un groupe arrondi (`FMetrics.cornerRadius`), séparées par des filets
 /// alignés sur le texte. À plat (`sSectionFlush`) : sans groupe, filets bord à bord.
+///
+/// `info` explains the section: it goes behind the page's info button (PageInfo), never on the
+/// page. `subtitle` stays on the page: a state, or what a person must know before choosing.
 struct SSection<Content: View, Accessory: View>: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.sSectionFlush) private var flush
+    @Environment(\.pageInfoHosted) private var infoHosted
     let title: String
     var subtitle: String = ""
+    var info: String = ""
     var gap: CGFloat = FMetrics.gap
     var icon: AnyView? = nil
     @ViewBuilder var accessory: () -> Accessory
     @ViewBuilder var content: () -> Content
 
-    init(_ title: String, subtitle: String = "", gap: CGFloat = FMetrics.gap, icon: AnyView? = nil, @ViewBuilder accessory: @escaping () -> Accessory, @ViewBuilder content: @escaping () -> Content) {
+    init(_ title: String, subtitle: String = "", info: String = "", gap: CGFloat = FMetrics.gap, icon: AnyView? = nil, @ViewBuilder accessory: @escaping () -> Accessory, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.subtitle = subtitle
+        self.info = info
         self.gap = gap
         self.icon = icon
         self.accessory = accessory
         self.content = content
     }
 
-    var body: some View {
-        // A long subtitle keeps its first sentence here; the full text moves to the page's info
-        // button (PageInfo, issue #14).
+    /// What shows under the title, and what goes to the page's info button (PageInfo, issue #14).
+    /// A long subtitle keeps its first sentence here. Without an info button around (a sheet),
+    /// everything stays here.
+    private var texts: (inline: String?, more: String?) {
+        guard infoHosted else {
+            let all = [subtitle, info].filter { !$0.isEmpty }.joined(separator: " ")
+            return (all.isEmpty ? nil : all, nil)
+        }
         let parts = PageInfo.split(subtitle, limit: PageInfo.inlineLimit + 20)
+        let more = [parts.more ?? "", info].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return (parts.inline, more.isEmpty ? nil : more)
+    }
+
+    var body: some View {
+        let parts = texts
         VStack(alignment: .leading, spacing: 0) {
             // Title row, then the subtitle on its own full-width row: a wrapped subtitle inside the
             // title HStack (next to a Spacer) was measured one line short and slid under the rows.
@@ -509,7 +526,7 @@ struct SSection<Content: View, Accessory: View>: View {
             .modifier(SCardChrome(flush: flush))
         }
         .padding(.bottom, gap)
-        .pageInfoNote(title, parts.more)
+        .pageInfoSection(title, parts.more)
     }
 }
 
@@ -522,8 +539,8 @@ struct SCardChrome: ViewModifier {
 }
 
 extension SSection where Accessory == EmptyView {
-    init(_ title: String, subtitle: String = "", gap: CGFloat = FMetrics.gap, @ViewBuilder content: @escaping () -> Content) {
-        self.init(title, subtitle: subtitle, gap: gap, accessory: { EmptyView() }, content: content)
+    init(_ title: String, subtitle: String = "", info: String = "", gap: CGFloat = FMetrics.gap, @ViewBuilder content: @escaping () -> Content) {
+        self.init(title, subtitle: subtitle, info: info, gap: gap, accessory: { EmptyView() }, content: content)
     }
 }
 
@@ -614,19 +631,26 @@ struct SText: View {
 }
 
 /// Ligne : titre (badge optionnel) + description à gauche, contrôle aligné à droite.
+///
+/// `info` explains the setting: it goes behind the page's info button (PageInfo) and VoiceOver
+/// reads it as the title's hint. `detail` stays under the title: a state, a value, an error, or
+/// what a person must know before choosing. Never an explanation.
 struct SRow<Trailing: View>: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.sSearchQuery) private var query
+    @Environment(\.pageInfoHosted) private var infoHosted
     let title: String
     var detail: String = ""
+    var info: String = ""
     var titleExtra: AnyView? = nil
     var titleIconName: String? = nil
     var badgeText: String? = nil
     @ViewBuilder var trailing: () -> Trailing
 
-    init(_ title: String, _ detail: String = "", @ViewBuilder trailing: @escaping () -> Trailing) {
+    init(_ title: String, _ detail: String = "", info: String = "", @ViewBuilder trailing: @escaping () -> Trailing) {
         self.title = title
         self.detail = detail
+        self.info = info
         self.trailing = trailing
     }
 
@@ -652,11 +676,12 @@ struct SRow<Trailing: View>: View {
     }
 
     var body: some View {
+        let detail = SRowText.detail(detail, info: info, hosted: infoHosted)
         HStack(alignment: .center, spacing: 24) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 7) {
                     if let titleIconName { LucideIcon(name: titleIconName, size: 14).foregroundStyle(SettingsColors.muted(scheme)) }
-                    SRowTitle(text: title, query: query)
+                    SRowTitle(text: title, query: query).accessibilityHint(infoHosted ? info : "")
                     if let badgeText { SBadge(badgeText) }
                     if let titleExtra { titleExtra }
                 }
@@ -674,57 +699,48 @@ struct SRow<Trailing: View>: View {
         .padding(.vertical, FMetrics.rowVPadding)
         .frame(minHeight: FMetrics.rowMinHeight)
         .background(alignment: .top) { Color.clear.frame(height: 1).id(SettingsAnchor.id(title)) }
-    }
-}
-
-/// Titre de ligne (14 pt, normal), surligné quand il contient la recherche.
-struct SRowTitle: View {
-    @Environment(\.colorScheme) private var scheme
-    let text: String
-    var query: String = ""
-    var body: some View {
-        Group {
-            if query.isEmpty || text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) == nil {
-                SText(text: text, size: 14, weight: .regular, lineHeight: 20)
-            } else {
-                SHighlightedText(text: text, query: query).font(SFont.ui(14)).frame(minHeight: 20)
-            }
-        }
-        .foregroundStyle(SettingsColors.strong(scheme))
+        .pageInfoNote(title, infoHosted ? info : nil)
     }
 }
 
 extension SRow where Trailing == EmptyView {
-    init(_ title: String, _ detail: String = "") {
-        self.init(title, detail, trailing: { EmptyView() })
+    init(_ title: String, _ detail: String = "", info: String = "") {
+        self.init(title, detail, info: info, trailing: { EmptyView() })
     }
 }
 
 /// Ligne dont le contenu passe sous le texte (liste, champ pleine largeur). `collapsible` : le titre
 /// devient un bouton qui déplie le contenu (remplace `SDetailsRow` et `SDisclosureRow`).
 /// `insetContent` : marges de ligne autour du contenu (faux quand il est fait de lignes complètes).
+/// `info` et `detail` : comme `SRow`.
 struct SStackRow<Accessory: View, Content: View>: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.sSearchQuery) private var query
+    @Environment(\.pageInfoHosted) private var infoHosted
     let title: String
     var detail: String = ""
+    var info: String = ""
     var collapsible = false
     var insetContent = true
     @ViewBuilder var accessory: () -> Accessory
     @ViewBuilder var content: () -> Content
     var body: some View {
-        if collapsible {
-            SCollapsibleRow(title: title, detail: detail, query: query, insetContent: insetContent, accessory: accessory, content: content)
-        } else {
-            stacked
+        Group {
+            if collapsible {
+                SCollapsibleRow(title: title, detail: detail, query: query, insetContent: insetContent, accessory: accessory, content: content)
+            } else {
+                stacked
+            }
         }
+        .pageInfoNote(title, infoHosted ? info : nil)
     }
 
     private var stacked: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let detail = SRowText.detail(detail, info: info, hosted: infoHosted)
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 24) {
                 VStack(alignment: .leading, spacing: 2) {
-                    SRowTitle(text: title, query: query)
+                    SRowTitle(text: title, query: query).accessibilityHint(infoHosted ? info : "")
                     if !detail.isEmpty {
                         SText(text: detail, size: 13.5, lineHeight: 19).foregroundStyle(SettingsColors.muted(scheme)).frame(maxWidth: 640, alignment: .leading)
                     }
@@ -743,8 +759,8 @@ struct SStackRow<Accessory: View, Content: View>: View {
 }
 
 extension SStackRow where Accessory == EmptyView {
-    init(_ title: String, _ detail: String = "", @ViewBuilder content: @escaping () -> Content) {
-        self.init(title: title, detail: detail, accessory: { EmptyView() }, content: content)
+    init(_ title: String, _ detail: String = "", info: String = "", @ViewBuilder content: @escaping () -> Content) {
+        self.init(title: title, detail: detail, info: info, accessory: { EmptyView() }, content: content)
     }
 }
 
@@ -1668,30 +1684,5 @@ struct SStepperField: View {
     private func commit() {
         if let v = Int(draft.trimmingCharacters(in: .whitespaces)) { value = min(max(v, range.lowerBound), range.upperBound) }
         draft = String(value)
-    }
-}
-
-/// Icône ↺ (`SettingResetButton`) à côté d'un titre de ligne, visible seulement quand la valeur
-/// diffère du défaut ; un clic remet le défaut.
-struct SResetIcon: View {
-    @Environment(\.colorScheme) private var scheme
-    let changed: Bool
-    let label: String
-    let action: () -> Void
-    init(_ changed: Bool, label: String, action: @escaping () -> Void) {
-        self.changed = changed
-        self.label = label
-        self.action = action
-    }
-    var body: some View {
-        if changed {
-            Button(action: action) {
-                LucideIcon(name: "rotate-ccw", size: 12).foregroundStyle(SettingsColors.muted(scheme))
-                    .frame(width: 18, height: 18).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(label)
-            .accessibilityLabel(label)
-        }
     }
 }

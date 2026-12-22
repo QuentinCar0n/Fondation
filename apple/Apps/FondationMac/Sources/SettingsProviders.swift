@@ -81,7 +81,6 @@ struct ProvidersSettingsPage: View {
     @State private var registry: [ProviderInstanceConfig] = []
     @State private var lastChecked = Date()
     @State private var addingProvider = ProcessInfo.processInfo.environment["FONDATION_SETTINGS_SHEET"]?.hasPrefix("addprovider") == true
-    @State private var policyInfo = false
     @State private var envVars: [EnvVar] = []
     @State private var customModels: [String] = []
     @State private var usageSources: [String] = []
@@ -236,18 +235,10 @@ struct ProvidersSettingsPage: View {
             TextGeneratorsSection(store: store)
         }
         SSection("Advanced") {
-            SRow("Health check interval", "Refresh provider status, versions, and models in the background. Set to 0 to disable.") {
-                HStack(spacing: 8) {
-                    Button { policyInfo.toggle() } label: { Image(systemName: "info.circle") }
-                        .buttonStyle(.plain).accessibilityLabel("Background policy details")
-                        .popover(isPresented: $policyInfo) {
-                            Text("This interval is configured here, then the shared Background activity policy decides whether provider probes may run when the timer fires. Custom intervals appear as Advanced in Maintenance settings.")
-                                .font(.system(size: 12.5)).padding(12).frame(width: 260)
-                        }
-                    SStepper(value: $healthInterval, range: 0...3600, step: 30, label: "provider health check interval", unit: "seconds")
-                }
+            SRow("Health check interval", info: "Refresh provider status, versions, and models in the background. Set to 0 to disable. The shared Background activity policy decides whether a check may run when the timer fires. A custom interval shows as Advanced in Background activity.") {
+                SStepper(value: $healthInterval, range: 0...3600, step: 30, label: "provider health check interval", unit: "seconds")
             }
-            SRow("Compact idle threads", "When to compact an idle Claude thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.") {
+            SRow("Compact idle threads", info: "When to compact an idle Claude thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.") {
                 SPicker(value: $compactIdle, options: [("onReturn", "When you return"), ("afterHour", "After 1 hour idle"), ("never", "Never")], label: "Compact idle threads")
             }
             .titleExtra { SResetIcon(compactIdle != "onReturn", label: "Reset compact idle threads to default") { compactIdle = "onReturn" } }
@@ -417,7 +408,7 @@ struct ProvidersSettingsPage: View {
                     }
                 }
             }
-            SRow("Usage access", "Reads its session history.") {
+            SRow("Usage access", info: "Reads its session history.") {
                 SSwitch(isOn: Binding(
                     get: { UserDefaults.standard.object(forKey: Pref.providerUsageAccess(p.instanceId)) as? Bool ?? true },
                     set: { UserDefaults.standard.set($0, forKey: Pref.providerUsageAccess(p.instanceId)) }
@@ -427,11 +418,11 @@ struct ProvidersSettingsPage: View {
             .advancedOnly()
         }
         SSection("Setup", gap: 24) {
-            SRow("Environment", "Device that runs this provider.") { Text(envName).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)) }
+            SRow("Environment", info: "Device that runs this provider.") { Text(envName).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)) }
                 .advancedOnly()
             SRow("Runtime", p.driverKind == "codex" && p.available
                  ? (p.version.map { "Using your installed Codex · v\($0.split(separator: " ").last.map(String.init) ?? $0)." } ?? "Using your installed Codex.")
-                 : p.available ? "Install and manage \(p.label). Installed." : "Install and manage \(p.label). Not installed.") {
+                 : p.available ? "Installed." : "Not installed.") {
                 if updates.isUpdating(p.instanceId) {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
@@ -467,7 +458,7 @@ struct ProvidersSettingsPage: View {
         }
         Group {
         SSection("Runtime", gap: 24) {
-            SRow("Binary path", "Path to the \(p.label) binary used by this instance.") {
+            SRow("Binary path") {
                 SCommitField(placeholder: p.binary ?? p.driverKind, value: binary, width: 260, mono: true) { v in
                     var c = cfg
                     c.binaryPath = v.isEmpty ? nil : v
@@ -475,7 +466,7 @@ struct ProvidersSettingsPage: View {
                 }
             }
             if p.driverKind == "claude" {
-                SRow("Config folder", "Claude config directory (CLAUDE_CONFIG_DIR) already signed in on \(envName). One folder per Claude account.") {
+                SRow("Config folder", info: "Claude config directory (CLAUDE_CONFIG_DIR) already signed in on \(envName). One folder per Claude account.") {
                     SCommitField(placeholder: "~/.claude", value: cfg.claudeConfigDir ?? "", width: 260, mono: true) { v in
                         var c = cfg
                         c.claudeConfigDir = v
@@ -484,14 +475,14 @@ struct ProvidersSettingsPage: View {
                 }
             }
             if p.driverKind == "codex" {
-                SRow("CODEX_HOME path", "Custom Codex home and config directory.") {
+                SRow("CODEX_HOME path", info: "Custom Codex home and config directory.") {
                     envField("CODEX_HOME", placeholder: "~/.codex", p).accessibilityLabel("Codex home path")
                 }
-                SRow("Shadow home path", "Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME.") {
+                SRow("Shadow home path", info: "Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME.") {
                     envField("CODEX_SHADOW_HOME", placeholder: "~/.codex-fondation/personal", p).accessibilityLabel("Codex shadow home path")
                 }
             }
-            SRow("Launch arguments", p.driverKind == "codex" ? "Additional CLI arguments passed to codex app-server on session start." : "Additional CLI arguments passed to the provider on session start.") {
+            SRow("Launch arguments", info: p.driverKind == "codex" ? "Additional CLI arguments passed to codex app-server on session start. One literal argument per row, in launch order." : "Additional CLI arguments passed to the provider on session start. One literal argument per row, in launch order.") {
                 // Un argument littéral par ligne (les espaces restent dans l'argument).
                 // Les entrées CLAUDE_CONFIG_DIR= sont gérées par la ligne Config folder.
                 ProviderArgsEditor(args: cfg.args.filter { !$0.hasPrefix("CLAUDE_CONFIG_DIR=") }) { v in
@@ -505,7 +496,7 @@ struct ProvidersSettingsPage: View {
             AcpNativeSessionsSection(store: store, instanceId: p.instanceId, label: cfg.label.isEmpty ? p.label : cfg.label,
                                      binary: binary, args: cfg.args)
         }
-        SSection("Environment", subtitle: "Variables: API keys, base URLs, and other per-instance CLI settings.", accessory: {
+        SSection("Environment", info: "Variables: API keys, base URLs, and other per-instance CLI settings.", accessory: {
             SButton("Add variable", systemImage: "plus") {
                 envVars.append(EnvVar(name: "", value: ""))
             }
@@ -517,12 +508,13 @@ struct ProvidersSettingsPage: View {
                 }
             }
             if !envVars.isEmpty {
-                SMuted("Sensitive values are stored separately and never returned to the app. Enter a new value to rename a saved one or make it plain text.")
+                SMuted("Sensitive values are stored separately and never returned to the app.")
                     .padding(.horizontal, 16).padding(.bottom, 10)
+                    .pageInfoNote("Environment", "Sensitive values are stored separately and never returned to the app. Enter a new value to rename a saved one or make it plain text.")
             }
         }
         .task(id: p.instanceId) { await loadExtras(p) }
-        SSection("Models", subtitle: p.modelsListedText().map { "\($0). Model preferences and custom models are saved on the selected environment and shared across connected devices." } ?? "Model preferences and custom models are saved on the selected environment and shared across connected devices.", accessory: {
+        SSection("Models", subtitle: p.modelsListedText() ?? "", info: "Model preferences and custom models are saved on the selected environment and shared across connected devices.", accessory: {
             SSmallButton(refreshingModels ? "Refreshing…" : "Refresh models", icon: "refresh-cw") { Task { await refreshModels() } }
                 .disabled(refreshingModels)
                 .accessibilityLabel("Refresh models")

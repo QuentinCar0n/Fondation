@@ -20,7 +20,7 @@ struct ReadAloudSystemRows: View {
     }
 
     var body: some View {
-        SStackRow("Voice", "An empty value uses the provider’s default voice.") {
+        SStackRow("Voice") {
             VStack(alignment: .leading, spacing: 8) {
                 STextField(placeholder: "Search voices", text: $search, width: nil)
                     .accessibilityLabel("Search voices")
@@ -33,17 +33,17 @@ struct ReadAloudSystemRows: View {
                 }
             }
         }
-        SRow("Speed", "Playback speed.") {
+        SRow("Speed") {
             HStack(spacing: 10) {
                 Text(String(format: "%.2g×", speed)).font(.system(size: 12, weight: .medium, design: .monospaced))
                     .foregroundStyle(SettingsColors.strong(scheme)).frame(width: 44)
                 SSlider(value: $speed, range: 0.5...2, step: 0.25, label: "Read-aloud speed").frame(width: 148)
             }
         }
-        SRow("Skip code blocks", "Read the prose and inline identifiers without narrating fenced code blocks.") {
+        SRow("Skip code blocks", info: "Read the prose and inline identifiers without narrating fenced code blocks.") {
             SSwitch(isOn: $skipCode, label: "Skip code blocks when reading")
         }
-        SRow("Preview", "Play a short sample using the selected speech provider.") {
+        SRow("Preview") {
             SButton(preview.playing ? "Stop preview" : "Play preview") {
                 if preview.playing { preview.stop() } else { preview.play(voiceId: voiceId, speed: speed) }
             }

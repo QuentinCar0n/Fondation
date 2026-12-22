@@ -17,11 +17,19 @@ in the `VERSION` file; `scripts/release/bump-version.sh` propagates it to Cargo 
 - **Claude shows its plan too.** Claude's own task list appears as the plan of the chat, as Codex's
   already did.
 
+### Changed
+
+- **Settings are easier to scan.** Explanations moved behind one info button at the top of each
+  page, on the Mac, the iPhone and the iPad, and subtitles that only repeated the title are gone.
+  States, errors, consequences and where your data goes stay on the page.
+
 ### Fixed
 
 - **The Dock and app icon badge counts only what is left to read.** A request you already answered,
   and the notices of an archived or deleted chat or of a closed pull request, no longer stay in
   the count.
+- **Settings fits a small window on the Mac.** The General page no longer pushes the sidebar and the
+  Close button out of view.
 
 ## [0.2.0] - 2026-12-21
 

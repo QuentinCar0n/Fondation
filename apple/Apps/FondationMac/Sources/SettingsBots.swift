@@ -44,7 +44,7 @@ struct BotsSettingsPage: View {
     // MARK: Bots and helper
 
     private var botsSection: some View {
-        SSection("Bots", subtitle: "Bots work on this Mac with their own thread, memory and journal.") {
+        SSection("Bots", info: "Bots work on this Mac with their own thread, memory and journal.") {
             SRow("Bots", store.bots.isEmpty ? "No bots yet." : store.bots.count == 1 ? "1 bot." : "\(store.bots.count) bots.") {
                 SSmallButton("New bot…", icon: "plus") { BotsRouter.shared.request(.newBot, openWindow: openWindow) }
             }
@@ -70,7 +70,7 @@ struct BotsSettingsPage: View {
 
     private var stopSection: some View {
         SSection("Stop all bots") {
-            SRow("Stop shortcut", "Stops every bot on this Mac from any app, while Fondation is open. When it is closed, use Stop on the helper's banner.") {
+            SRow("Stop shortcut", info: "Stops every bot on this Mac from any app, while Fondation is open. When it is closed, use Stop on the helper's banner.") {
                 HStack(spacing: 6) {
                     shortcutButton
                     if let candidate, candidate.spec != savedSpec {
@@ -82,21 +82,21 @@ struct BotsSettingsPage: View {
                     }
                 }
             }
-            SMuted(shortcutStatus).padding(.horizontal, 16).padding(.bottom, 10)
+            if let shortcutStatus { SMuted(shortcutStatus).padding(.horizontal, 16).padding(.bottom, 10) }
         }
     }
 
     private var shown: StopHotkey? { candidate ?? savedSpec.flatMap(StopHotkey.parse) }
 
-    private var shortcutStatus: String {
+    /// Nil when the saved shortcut is active: the button already shows it.
+    private var shortcutStatus: String? {
         if recording { return "Press the new shortcut with two of Control, Option and Command. Esc cancels." }
         if let shortcutNote { return shortcutNote }
         if let candidate, candidate.spec != savedSpec {
             return candidateCheck ?? "Ready to save."
         }
         if let e = hotkey.registrationError { return e }
-        if let r = hotkey.registered { return "Press \(r.display) to stop every bot." }
-        return "The shortcut is not registered on this Mac."
+        return hotkey.registered == nil ? "The shortcut is not registered on this Mac." : nil
     }
 
     private var shortcutButton: some View {
@@ -177,7 +177,7 @@ struct BotsSettingsPage: View {
 
     private var privacySection: some View {
         SSection("Privacy") {
-            SStackRow("Never captured", "Bots never see these apps: they are left out of every capture and their controls are never read. The list applies to every bot, from its next turn.") {
+            SStackRow("Never captured", info: "Bots never see these apps: they are left out of every capture and their controls are never read. The list applies to every bot, from its next turn.") {
                 if let list = neverCapture {
                     if list.isEmpty {
                         Text("No app. Every app can be captured.").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
@@ -214,7 +214,7 @@ struct BotsSettingsPage: View {
                     Text("Loading…").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
                 }
             }
-            SRow("Keep the journal for", "Actions and their thumbnails are deleted after this many days.") {
+            SRow("Keep the journal for", info: "Actions and their thumbnails are deleted after this many days.") {
                 HStack(spacing: 6) {
                     if let retention {
                         BotNumberField(shown: String(retention), range: BotsKV.journalRetentionRange,

@@ -132,7 +132,8 @@ struct ProjectArchiveRow: View {
     @State private var archived = false
 
     var body: some View {
-        SRow("Archive", archived ? "Hidden from project pickers. Threads and files are kept." : "Hides the project from project pickers. Threads and files are kept.") {
+        SRow("Archive", archived ? "Hidden from project pickers. Threads and files are kept." : "",
+             info: "Hides the project from project pickers. Threads and files are kept.") {
             SButton(archived ? "Unarchive" : "Archive") {
                 archived.toggle()
                 UserDefaults.standard.set(archived, forKey: ProjectLocalPrefs.archivedKey(project.id))
@@ -151,7 +152,7 @@ struct ProjectCheckoutsSection: View {
     @State private var tick = 0
 
     var body: some View {
-        SSection("Checkouts", subtitle: "Grouping rule decides how each checkout joins project groups in the sidebar. Changing it can move a checkout to a different project.") {
+        SSection("Checkouts", info: "Grouping rule decides how each checkout joins project groups in the sidebar. Changing it can move a checkout to a different project.") {
             SRow(environmentName, project.rootPath) {
                 SPicker(value: Binding(get: { tick >= 0 ? (UserDefaults.standard.string(forKey: ProjectLocalPrefs.groupingKey(project.id)) ?? "inherit") : "inherit" },
                                        set: { v in
@@ -180,7 +181,7 @@ struct ProjectRepositoriesSection: View {
     var canBrowse = true
 
     var body: some View {
-        SSection("Repositories", subtitle: "Repositories inside this folder are part of the project as soon as they are there. Add a folder to bring in one from somewhere else.", accessory: {
+        SSection("Repositories", info: "Repositories inside this folder are part of the project as soon as they are there. Add a folder to bring in one from somewhere else.", accessory: {
             SSmallButton("Add folder", icon: "plus") { path = ""; adding = true }
         }) {
             SRow(environmentName, project.rootPath) {

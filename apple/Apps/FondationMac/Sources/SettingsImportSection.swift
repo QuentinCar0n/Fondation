@@ -11,7 +11,7 @@ struct SettingsImportSection: View {
 
     var body: some View {
         SSection("Import") {
-            SRow("Import settings from another app", "Copy the settings of another coding app on this environment. Preview the changes first; the current values are saved and the import can be undone.") {
+            SRow("Import settings from another app", info: "Copy the settings of another coding app on this environment. Preview the changes first; the current values are saved and the import can be undone.") {
                 HStack(spacing: 8) {
                     SConfirmButton(
                         title: "Undo import", destructive: false,
@@ -24,9 +24,7 @@ struct SettingsImportSection: View {
                 }
             }
             if let result {
-                SDisclosureRow(title: "Last import", value: result) {
-                    SMuted("Daemon values are shared with every app; app preferences are applied on this Mac and on iPhone when it connects.")
-                }
+                SRow("Last import", result, info: "Daemon values are shared with every app; app preferences are applied on this Mac and on iPhone when it connects.")
             }
         }
         .sheet(item: Binding(get: { preview.map { ImportPlanBox(plan: $0) } }, set: { if $0 == nil { preview = nil } })) { box in

@@ -12,13 +12,13 @@ struct ExtensionsSettingsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SSection("Extensions", subtitle: "Built-in features you can turn off. Turning one off hides it on this Mac and on your iPhone and iPad.") {
+            SSection("Extensions", info: "Built-in features you can turn off. Turning one off hides it on this Mac and on your iPhone and iPad.") {
                 if !catalog.loaded {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); SMuted("Loading extensions…") }
                         .padding(.vertical, 12)
                         .padding(.horizontal, FMetrics.hPadding)
                 } else if catalog.legacy || catalog.extensions.isEmpty {
-                    SRow("No extensions", catalog.legacy ? "Update Fondation on this Mac to manage its extensions." : "This Mac has no extensions yet.")
+                    SRow("No extensions", catalog.legacy ? "Update Fondation on this Mac to manage its extensions." : "")
                 } else {
                     ForEach(catalog.extensions) { info in
                         ExtensionSettingsRow(row: ExtensionRowModel(info), catalog: catalog)
@@ -63,6 +63,7 @@ private struct ExtensionSettingsRow: View {
                         if !info.version.isEmpty { SMuted(info.version) }
                         if info.builtin { SBadge("Built in") }
                     }
+                    // Says what the extension is: its name alone does not.
                     if !info.summary.isEmpty {
                         SText(text: info.summary, size: 13.5, lineHeight: 19).foregroundStyle(SettingsColors.muted(scheme))
                             .fixedSize(horizontal: false, vertical: true)

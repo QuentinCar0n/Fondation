@@ -23,7 +23,7 @@ struct MobileExtensionsPage: View {
             } else if catalog.extensions.isEmpty {
                 MSNote(catalog.legacy ? "Update Fondation on your Mac to manage its extensions." : "Your Mac has no extensions yet.")
             } else {
-                MSSection(footer: "Turning an extension off hides it here and on the Mac.") {
+                MSSection(info: "Turning an extension off hides it here and on the Mac.") {
                     ForEach(Array(catalog.extensions.enumerated()), id: \.element.id) { i, info in
                         MobileExtensionRow(row: ExtensionRowModel(info), catalog: catalog, separated: i > 0)
                     }
@@ -74,6 +74,7 @@ struct MobileExtensionRow: View {
                                     .background(MStyle.muted.opacity(0.12), in: Capsule())
                             }
                         }
+                        // Says what the extension is: its name alone does not.
                         if !info.summary.isEmpty {
                             Text(info.summary).font(MSType.footnote).foregroundStyle(MStyle.muted)
                                 .fixedSize(horizontal: false, vertical: true)

@@ -26,8 +26,13 @@ struct AccountConnectSettingsPage: View {
     private var keepReachableDetail: String {
         if let agentError { return agentError }
         if agentBusy { return "Handing the daemon over to the background agent…" }
-        if !KeepReachableAgent.isAvailable { return "Available in the installed Fondation app." }
-        return keepReachable
+        guard KeepReachableAgent.isAvailable else { return "Available in the installed Fondation app." }
+        // The switch acts at once, without a confirmation: its restart stays on the row.
+        return keepReachable ? "Changing this restarts the daemon." : "Turning this on restarts the daemon."
+    }
+
+    private var keepReachableInfo: String {
+        keepReachable
             ? "The daemon runs in the background and starts at login: your other devices reach this Mac, and can open Fondation, even when the app is closed. Changing this restarts the daemon."
             : "Your other devices reach this Mac only while Fondation is open. Turning this on restarts the daemon."
     }
@@ -105,7 +110,10 @@ struct AccountConnectSettingsPage: View {
     // MARK: Account
 
     @ViewBuilder private var accountSection: some View {
-        SSection(uiMode == .advanced ? "Fondation Connect" : "Account", subtitle: account.isSignedIn || account.unavailable != nil ? "" : "Reach this Mac and your other machines from anywhere. Threads stay end-to-end encrypted: the relay only sees sealed traffic.") {
+        let signedOut = !account.isSignedIn && account.unavailable == nil
+        SSection(uiMode == .advanced ? "Fondation Connect" : "Account",
+                 subtitle: signedOut ? "Threads stay end-to-end encrypted: the relay only sees sealed traffic." : "",
+                 info: signedOut ? "Reach this Mac and your other machines from anywhere. Threads stay end-to-end encrypted: the relay only sees sealed traffic." : "") {
             if let error = account.errorMessage, account.unavailable == nil {
                 SRow("Something went wrong", error) {
                     SSmallButton("Dismiss") { account.errorMessage = nil }
@@ -171,7 +179,7 @@ struct AccountConnectSettingsPage: View {
     }
 
     @ViewBuilder private var signIn: some View {
-        SRow("Sign in", "Sign in to make this environment available to your other devices through Fondation Connect.") {
+        SRow("Sign in", "Makes this environment available to your other devices.") {
             EmptyView()
         }
         if let pending = account.emailPendingAddress {
@@ -183,14 +191,14 @@ struct AccountConnectSettingsPage: View {
                 }
             }
         } else {
-            SRow("Continue with e-mail", "No password: you get a link and a code.") {
+            SRow("Continue with e-mail", info: "No password: you get a link and a code.") {
                 HStack(spacing: 8) {
                     STextField(placeholder: "you@example.com", text: $email, width: 220) { sendLink() }
                     SButton("Send link", prominent: true) { sendLink() }
                 }
             }
         }
-        SStackRow("Other methods", "Your devices keep their own keys; signing in never moves them.") {
+        SStackRow("Other methods", info: "Your devices keep their own keys; signing in never moves them.") {
             HStack(spacing: 8) {
                 if account.providers.apple {
                     // Apple's own button (HIG): its mark and wording, not a custom one.
@@ -254,17 +262,26 @@ struct AccountConnectSettingsPage: View {
         let host = store.shell?.environment.name ?? "this Mac"
         switch connectState {
         case .unreadable: return "Could not read Fondation Connect link state. On \(host), check Settings > Fondation Connect or run `fondationd connect status`."
-        case .unlinked: return "Sign in to make this environment available to your other devices through Fondation Connect."
+        case .unlinked: return ""
         case .pending: return "Waiting for approval on one of your devices. It shows code \(daemon["code"] as? String ?? "")."
         case .revoked: return "It's no longer on your Fondation Connect account. Turn Fondation Connect on to add it again."
         case .outOfSync: return "Fondation Connect is out of sync: this environment and your account disagree, so other devices cannot reach it. Turn Fondation Connect on to repair it."
-        case .off: return "Fondation Connect is off for this environment. It stays on your Fondation Connect account and keeps its host space. Deregister it in Registered servers to free it."
+        case .off: return "Fondation Connect is off for this environment."
         case .online: return "This environment is available to your other devices through Fondation Connect. Relay online"
         case .preparing: return "Preparing Fondation Connect…"
         case .unreachable:
             return "Fondation Connect is on, but other devices cannot reach this environment"
                 + ((daemon["last_error"] as? String).map { ": \($0)." } ?? ".")
                 + " On \(host), check Settings > Fondation Connect or run `fondationd connect status`."
+        }
+    }
+
+    /// What the switch does in this state, for the page's info button.
+    private var relayInfo: String {
+        switch connectState {
+        case .unlinked: "Sign in to make this environment available to your other devices through Fondation Connect."
+        case .off: "Fondation Connect is off for this environment. It stays on your Fondation Connect account and keeps its host space. Deregister it in Registered servers to free it."
+        default: ""
         }
     }
 
@@ -287,15 +304,20 @@ struct AccountConnectSettingsPage: View {
         guard let base = webhooks["relay_base"] as? String else {
             return "Hosted webhooks get a public URL once Fondation Connect reaches the relay."
         }
-        var out = "Webhook tasks are reachable at \(base)/<token>. While this Mac is offline the relay keeps them sealed for 24 hours and replays them in order once it is back."
+        var out = "Webhook tasks are reachable at \(base)/<token>."
         if let held = webhooks["held_on_relay"] as? Int, held > 0 { out += " \(held) held on the relay now." }
         if let n = webhooks["delivered"] as? Int, n > 0 { out += " \(n) delivered through the relay." }
         return out
     }
 
+    private var webhooksInfo: String {
+        guard let base = webhooks["relay_base"] as? String else { return "" }
+        return "Webhook tasks are reachable at \(base)/<token>. While this Mac is offline the relay keeps them sealed for 24 hours and replays them in order once it is back."
+    }
+
     @ViewBuilder private var environmentSection: some View {
         SSection(store.shell?.environment.name ?? "This Mac") {
-            SRow("Enable Fondation Connect", relayDetail) {
+            SRow("Enable Fondation Connect", relayDetail, info: relayInfo) {
                 SSwitch(isOn: Binding(get: { daemonStatus == "linked" && daemonEnabled }, set: { on in
                     Task {
                         relayBusy = true
@@ -312,12 +334,12 @@ struct AccountConnectSettingsPage: View {
             }
             if [.outOfSync, .unreachable, .revoked, .unreadable].contains(connectState) && daemon["host_id"] != nil {
                 SRow(connectState == .unreachable ? "Retry Fondation Connect" : "Repair Fondation Connect",
-                     connectState == .unreachable ? "Reconnects this environment to the relay." : "Links this environment to your account again with a new certificate.") {
+                     info: connectState == .unreachable ? "Reconnects this environment to the relay." : "Links this environment to your account again with a new certificate.") {
                     SSmallButton(connectState == .unreachable ? "Retry" : "Repair", prominent: true) { Task { await repairConnect() } }
                         .disabled(relayBusy)
                 }
             }
-            SRow("Allow LAN connections", "Your approved devices on this network (or your tailnet) connect straight to this Mac, faster than the relay, and fall back to the relay elsewhere. Same end-to-end encryption and device certificates as the relay.") {
+            SRow("Allow LAN connections", info: "Your approved devices on this network (or your tailnet) connect straight to this Mac, faster than the relay, and fall back to the relay elsewhere. Same end-to-end encryption and device certificates as the relay.") {
                 SSwitch(isOn: Binding(get: { daemon["direct_enabled"] as? Bool ?? true }, set: { on in
                     if !on { confirmLanOff = true; return }
                     Task {
@@ -327,7 +349,7 @@ struct AccountConnectSettingsPage: View {
                 }), label: "Allow LAN connections")
                 .disabled(daemonStatus != "linked")
             }
-            SRow("Keep reachable when Fondation is closed", keepReachableDetail) {
+            SRow("Keep reachable when Fondation is closed", keepReachableDetail, info: keepReachableInfo) {
                 SSwitch(isOn: Binding(get: { keepReachable }, set: { on in
                     Task {
                         agentBusy = true
@@ -345,7 +367,7 @@ struct AccountConnectSettingsPage: View {
                 .disabled(agentBusy || !KeepReachableAgent.isAvailable)
             }
             if daemonStatus == "linked" {
-                SRow("Webhooks while offline", webhooksDetail)
+                SRow("Webhooks while offline", webhooksDetail, info: webhooksInfo)
             }
             // « Require approval for new Fondation Connect devices » n'est plus montré : un appareil
             // vérifié et approuvé sur le compte se connecte sans clic ici (spec

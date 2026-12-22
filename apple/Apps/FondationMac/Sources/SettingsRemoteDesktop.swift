@@ -24,7 +24,7 @@ struct JumpspaceSettingsPage: View {
         if Jumpspace.isEnabled(catalog) {
             RemoteDesktopSettingsSection(store: store)
         } else {
-            SSection("Jumpspace", subtitle: "Control this Mac from Fondation on your iPhone and iPad.") {
+            SSection("Jumpspace", info: "Control this Mac from Fondation on your iPhone and iPad.") {
                 SRow("Jumpspace is off", "Turn it on in Extensions above.")
             }
         }
@@ -44,7 +44,7 @@ struct RemoteDesktopSettingsSection: View {
 
     var body: some View {
         SSection("Remote desktop",
-                 subtitle: "Control this Mac from Fondation on your iPhone and iPad. Paired devices connect after Face ID or Touch ID on the device.",
+                 info: "Control this Mac from Fondation on your iPhone and iPad. Paired devices connect after Face ID or Touch ID on the device.",
                  accessory: {
                      if let s = status, !s.sessions.isEmpty {
                          SSmallButton(stopping ? "Stopping…" : "Stop all", destructive: true) { Task { await stopAll() } }
@@ -107,8 +107,9 @@ struct RemoteDesktopSettingsSection: View {
                     }
                 }
                 SRow("Ask for local network connections", askEachTime
-                     ? "Viewers on this Mac or the local network wait for an answer here, like a new device."
-                     : "Viewers on this Mac or the local network with Fondation's API token connect without asking.") {
+                     ? ""
+                     : "Viewers on this Mac or the local network with Fondation's API token connect without asking.",
+                     info: "Viewers on this Mac or the local network wait for an answer here, like a new device.") {
                     SSwitch(isOn: Binding(get: { askEachTime }, set: { v in
                         askEachTime = v
                         Task { await apply(askEachTime: v) }

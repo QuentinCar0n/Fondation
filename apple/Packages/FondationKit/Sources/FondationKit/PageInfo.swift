@@ -1,20 +1,33 @@
 import SwiftUI
 
-// Long explanations of a page live behind one info button at the top right of the page, instead
-// of paragraphs under every section. A section keeps its first sentence when it is short (the
-// essential hint) and hands the rest to the page with `pageInfoNote`; the page shows
-// `PageInfoButton`, which opens a sheet (iPhone, iPad) or a popover (Mac) with every note.
+// The explanations of a page live behind one info button at the top right of the page, instead of
+// a subtitle under every row and section. A row hands its explanation with `pageInfoNote`, a
+// section with `pageInfoSection`; the page sets `pageInfoHosted` and shows `PageInfoButton`, which
+// opens a sheet (iPhone, iPad) or a popover (Mac) with every note, section by section.
+//
+// What stays on the page: a label, a value, a state, an error, and what a person must know before
+// a choice that cannot be undone or that sends data somewhere.
 
-/// One explanation handed to the page: the section it belongs to and its full text.
+/// One explanation handed to the page: the row or section it belongs to and its full text.
 public struct PageInfoNote: Equatable, Sendable, Identifiable {
     public let title: String
     public let text: String
-    public var id: String { title + "\u{1F}" + text }
+    /// The section the row sits in; empty for a row outside a titled section.
+    public var section: String
+    public var id: String { [section, title, text].joined(separator: "\u{1F}") }
 
-    public init(title: String, text: String) {
+    public init(title: String, text: String, section: String = "") {
         self.title = title
         self.text = text
+        self.section = section
     }
+}
+
+extension EnvironmentValues {
+    /// True inside a page that shows `PageInfoButton`. Elsewhere (a sheet, a popover) nothing would
+    /// show the notes, so rows and sections keep their explanation on screen. A sheet inherits the value
+    /// of the view it is attached to: attach it outside the page's content, or set it back to false.
+    @Entry public var pageInfoHosted: Bool = false
 }
 
 /// The notes of the sections on screen, in page order.
@@ -53,25 +66,90 @@ public enum PageInfo {
         }
         return nil
     }
+
+    /// The notes of a section: its own explanation first, then those of its rows, all marked with
+    /// the section's title. A row of a nested section keeps the section it already has.
+    static func section(_ title: String, _ text: String?, rows: [PageInfoNote]) -> [PageInfoNote] {
+        var out: [PageInfoNote] = []
+        if let text, !text.isEmpty { out.append(PageInfoNote(title: title, text: text, section: title)) }
+        for note in rows {
+            var n = note
+            if n.section.isEmpty { n.section = title }
+            out.append(n)
+        }
+        return out
+    }
+
+    /// The notes in page order, gathered under their section. Two sections with the same title
+    /// that do not follow each other stay apart.
+    static func groups(_ notes: [PageInfoNote]) -> [(section: String, notes: [PageInfoNote])] {
+        var out: [(section: String, notes: [PageInfoNote])] = []
+        for note in notes {
+            if let last = out.indices.last, out[last].section == note.section {
+                if !out[last].notes.contains(note) { out[last].notes.append(note) }
+            } else {
+                out.append((note.section, [note]))
+            }
+        }
+        return out
+    }
+}
+
+/// The notes of the page on screen, read only by its info button: a page that kept them as plain
+/// `@State` would build every row again each time they change.
+@MainActor @Observable
+public final class PageInfoNotes {
+    public private(set) var notes: [PageInfoNote] = []
+    public init() {}
+    public func set(_ new: [PageInfoNote]) { if new != notes { notes = new } }
 }
 
 extension View {
-    /// Hands `text` to the page's info button, under the section `title`. Nil hands nothing.
+    /// Hands `text` to the page's info button, under the name of its row. Nil hands nothing.
     public func pageInfoNote(_ title: String, _ text: String?) -> some View {
         transformPreference(PageInfoNotesKey.self) { notes in
             if let text, !text.isEmpty { notes.append(PageInfoNote(title: title, text: text)) }
         }
     }
+
+    /// Hands a section's explanation to the page's info button and gathers its rows' under it.
+    public func pageInfoSection(_ title: String, _ text: String?) -> some View {
+        transformPreference(PageInfoNotesKey.self) { notes in
+            notes = PageInfo.section(title, text, rows: notes)
+        }
+    }
 }
 
-/// The page's info button: a round 44 pt circle of Liquid Glass with `info.circle`. It opens a
-/// sheet on iPhone and iPad and a popover on the Mac with every note of the page.
+/// `PageInfoButton` for notes that live in a `PageInfoNotes`; nothing while the page has none.
+public struct PageInfoNotesButton: View {
+    let pageTitle: String
+    let notes: PageInfoNotes
+
+    public init(pageTitle: String, notes: PageInfoNotes) {
+        self.pageTitle = pageTitle
+        self.notes = notes
+    }
+
+    public var body: some View {
+        if !notes.notes.isEmpty { PageInfoButton(pageTitle: pageTitle, notes: notes.notes) }
+    }
+}
+
+/// The page's info button: a round circle of Liquid Glass with `info.circle`, 44 pt for a finger and
+/// 28 pt for the Mac pointer. It opens a sheet on iPhone and iPad and a popover on the Mac with
+/// every note of the page.
 public struct PageInfoButton: View {
     let pageTitle: String
     let notes: [PageInfoNote]
     @State private var shown = false
 
+    #if os(macOS)
+    public static let diameter: CGFloat = 28
+    private static let glyph: CGFloat = 15
+    #else
     public static let diameter: CGFloat = 44
+    private static let glyph: CGFloat = 17
+    #endif
 
     public init(pageTitle: String, notes: [PageInfoNote]) {
         self.pageTitle = pageTitle
@@ -81,7 +159,7 @@ public struct PageInfoButton: View {
     public var body: some View {
         Button { shown = true } label: {
             Image(systemName: "info.circle")
-                .font(.system(size: 17, weight: .regular))
+                .font(.system(size: Self.glyph, weight: .regular))
                 .foregroundStyle(.primary)
                 .frame(width: Self.diameter, height: Self.diameter)
                 .modifier(PageInfoGlass())
@@ -122,24 +200,35 @@ public struct PageInfoButton: View {
     }
 }
 
-/// Every note, each under the name of its section.
-struct PageInfoNotesList: View {
+/// Every note under the name of its row, gathered by section.
+public struct PageInfoNotesList: View {
     let notes: [PageInfoNote]
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            ForEach(notes) { note in
-                VStack(alignment: .leading, spacing: 4) {
-                    if !note.title.isEmpty {
-                        Text(note.title).font(.subheadline.weight(.semibold))
+    public init(notes: [PageInfoNote]) { self.notes = notes }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            ForEach(Array(PageInfo.groups(notes).enumerated()), id: \.offset) { _, group in
+                VStack(alignment: .leading, spacing: 12) {
+                    if !group.section.isEmpty {
+                        Text(group.section).font(.headline)
                             .accessibilityAddTraits(.isHeader)
                     }
-                    Text(note.text).font(.callout).foregroundStyle(.secondary)
-                        .lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                    ForEach(group.notes) { note in
+                        VStack(alignment: .leading, spacing: 3) {
+                            // The section's own explanation sits right under its name.
+                            if !note.title.isEmpty, note.title != group.section {
+                                Text(note.title).font(.subheadline.weight(.semibold))
+                            }
+                            // `.secondary` fell to 3.3:1 on the glass sheet; this stays above 4.5:1.
+                            Text(note.text).font(.callout).foregroundStyle(.primary.opacity(0.8))
+                                .lineSpacing(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

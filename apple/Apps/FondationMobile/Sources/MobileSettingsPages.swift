@@ -100,7 +100,7 @@ struct MobileGeneralSettings: View {
                 }
             }
             // Plan, 3.3 : « Send with » (iOS Return key, Mac Send shortcut), même réglage que Keyboard.
-            MSSection("Send with", footer: "With a hardware keyboard.") {
+            MSSection("Send with", info: "With a hardware keyboard.") {
                 MSChoiceGroup(options: [(true, "Return", "Return sends the message. Shift-Return inserts a new line."),
                                         (false, "Command-Return", "Return inserts a new line. Command-Return sends the message.")],
                               selection: enterSends) { enterSends = $0 }
@@ -109,10 +109,10 @@ struct MobileGeneralSettings: View {
                 MSSwitch(label: "Haptics", hint: "Feel taps, sends, successes and errors.", isOn: $haptics)
             }
             if uiMode == .advanced {
-                MSSection("Project grouping", footer: "Applies when chats are grouped by project.") {
+                MSSection("Project grouping", info: "Applies when chats are grouped by project.") {
                     MSChoiceGroup(options: ProjectGrouping.options.map { ($0.id, $0.label, $0.detail) }, selection: grouping) { grouping = $0 }
                 }
-                MSSection("Sidebar", footer: "Applies when chats are not grouped by project. Grouped, a working thread stays in its project.") {
+                MSSection("Sidebar", info: "Applies when chats are not grouped by project. Grouped, a working thread stays in its project.") {
                     MSSwitch(icon: "bolt.circle", label: "Working section", hint: "Fold working threads into a Working section. They return to the list when they need you. Off, they stay in the list with their status.", isOn: $workingSection)
                 }
                 MSSection("New threads") {
@@ -160,7 +160,7 @@ struct MobileChatSettings: View {
                                         ("icon", "Icon only", "Provider logo with a small reasoning dot.")],
                               selection: MobileModelPickerPrefs.resolvedChipLabel(chipLabel)) { chipLabel = $0 }
             }
-            MSSection("Attachments", footer: "Up to 2000 px on the longest edge.") {
+            MSSection("Attachments") {
                 MSSwitch(label: "Resize image attachments", hint: "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long threads.", isOn: $resize)
             }
         }
@@ -177,7 +177,7 @@ struct MobileNavigationTabsSettings: View {
 
     var body: some View {
         MSPage(spacing: 14) {
-            MSSection("Navigation entries", footer: "Settings always stays visible.") {
+            MSSection("Navigation entries", info: "Settings always stays visible.") {
                 ForEach(Array(Self.entries.enumerated()), id: \.element.id) { i, e in
                     let isHidden = hidden.contains(e.id)
                     if i > 0 { MSSeparator(icon: true) }
@@ -217,7 +217,7 @@ struct MobileKeyboardSettings: View {
     @AppStorage(MobilePref.enterSends.key) private var enterSends = false
     var body: some View {
         MSPage {
-            MSSection("Return key", footer: "With a hardware keyboard.") {
+            MSSection("Return key", info: "With a hardware keyboard.") {
                 MSChoiceGroup(options: [(true, "Send message", "Return sends the message. Shift-Return inserts a new line."),
                                         (false, "Insert new line", "Return inserts a new line. Command-Return sends the message.")],
                               selection: enterSends) { enterSends = $0 }
@@ -335,7 +335,7 @@ struct MobileThreadsSettings: View {
                     MSSwitch(icon: "globe", label: "Agent browser access", subtitle: MSManagedPolicy.shared.subtitle("agentBrowserAccess"), hint: "Allow agents to use the in-app preview browser.", isOn: prefs.bool(store, msScopedKey("agentBrowserAccess")), disabled: MSManagedPolicy.shared.locked("agentBrowserAccess"))
                 }
                 if filter.projectId == nil {
-                    MSSection("Usage limits", footer: "You can cancel auto-resume in each thread.") {
+                    MSSection("Usage limits") {
                         // [ios-screens] ListToggleRow + uniformMobileSetting : « Mixed » quand les environnements diffèrent.
                         ForEach([("resumeAfterLimits", "Resume after usage limits", "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread."),
                                  ("snoozeUntilReset", "Snooze until limits reset", "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.")], id: \.0) { k, label, sub in
@@ -345,6 +345,8 @@ struct MobileThreadsSettings: View {
                                 local.wrappedValue = v
                                 Task { await targets.writeKV(k, json: (try? JSONEncoder().encode(v)) ?? Data("false".utf8)) }
                             }
+                            // "Mixed" shows a button, not the switch that hands its hint to the info button.
+                            .pageInfoNote(PageInfoText.localized(label), mixed ? PageInfoText.localized(sub) : nil)
                         }
                     }
                 }
@@ -689,7 +691,7 @@ struct MobileSourceControlSettings: View {
             MSSection("Default branch") {
                 MSSwitch(icon: "arrow.down.circle", label: "Automatically pull", subtitle: MSManagedPolicy.shared.subtitle("autoPullDefault"), hint: "Keep the default branch current when there are no local changes.", isOn: prefs.bool(store, msScopedKey("autoPullDefault")), disabled: MSManagedPolicy.shared.locked("autoPullDefault"))
             }
-            MSSection("Clones", footer: filter.projectId != nil ? msGlobalOnlyFooter : "Uses github.com/owner/repo folders, like ghq.") {
+            MSSection("Clones", footer: filter.projectId != nil ? msGlobalOnlyFooter : nil) {
                 MSSwitch(icon: "folder", label: "Clone into host folders", hint: "Clones go to github.com/owner/repo under the Add project folder, like ghq.", isOn: prefs.bool(store, "cloneHostFolders"), disabled: filter.projectId != nil)
             }
         }
@@ -963,7 +965,7 @@ struct MobileAboutSettings: View {
     var body: some View {
         MSPage(spacing: 21) {
             // [ui-mode] Simple by default; on: the full interface (FondationKit UIMode).
-            MSSection("Interface", footer: UIMode.toggleDetail) {
+            MSSection("Interface", info: UIMode.toggleDetail) {
                 MSSwitch(icon: "slider.horizontal.3", label: UIMode.toggleTitle, isOn: $uiMode)
             }
             MobileHelpSection(store: store) // MobileHelpSettings.swift
@@ -1309,7 +1311,7 @@ struct MobileTitleGenerationSection: View {
     }
 
     var body: some View {
-        MSSection("Text generation", footer: "Writes thread titles with your signed-in provider. A title you rename stays.") {
+        MSSection("Text generation", info: "Writes thread titles with your signed-in provider. A title you rename stays.") {
             MSMenuRow(icon: "textformat.abc", label: "Text generation model", options: options, selection: Binding(
                 get: { setting.selection },
                 set: { v in

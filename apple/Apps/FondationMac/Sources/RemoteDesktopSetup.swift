@@ -150,7 +150,8 @@ struct RemoteDesktopSetupRows: View {
 
     var body: some View {
         let summary = setup.summary(now: now)
-        SRow(summary.title, Self.detail(summary, setup: setup, now: now, bundled: helperBundled)) {
+        SRow(summary.title, Self.detail(summary, setup: setup, now: now, bundled: helperBundled),
+             info: "Fondation Computer Helper can show this Mac's screen and use the pointer and keyboard for your iPhone and iPad.") {
             switch summary {
             case .ready:
                 RemoteDesktopSetupIcon(state: .granted)
@@ -166,7 +167,7 @@ struct RemoteDesktopSetupRows: View {
         if summary != .ready {
             ForEach(HelperSetupPermission.allCases) { p in
                 let state = setup.state(p, now: now)
-                SRow(p.title, p.detail) {
+                SRow(p.title, info: p.detail) {
                     HStack(spacing: 6) {
                         RemoteDesktopSetupIcon(state: state)
                         SMuted(RemoteDesktopSetupIcon.label(state))
@@ -180,7 +181,7 @@ struct RemoteDesktopSetupRows: View {
     static func detail(_ summary: HelperSetupSummary, setup: HelperPermissionSetup, now: Date, bundled: Bool) -> String {
         switch summary {
         case .ready:
-            return "Fondation Computer Helper can show this Mac's screen and use the pointer and keyboard for your iPhone and iPad."
+            return ""
         case .checking:
             return "Starting Fondation Computer Helper to read its permissions."
         case .helperOff:

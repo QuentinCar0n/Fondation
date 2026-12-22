@@ -39,7 +39,7 @@ struct VoiceCleanupInstructionsRow: View {
     @AppStorage(VoiceW3.cleanupCustomKey) private var custom = ""
 
     var body: some View {
-        SRow("Instructions", mode == "custom" ? "Your own instructions for cleanup." : "Fix punctuation, numbers, lists, and spoken corrections.") {
+        SRow("Instructions", info: mode == "custom" ? "" : "Fix punctuation, numbers, lists, and spoken corrections.") {
             Menu {
                 Button("Built-in") { mode = "default" }
                 Button("Custom") {
@@ -71,7 +71,7 @@ struct ProjectDictionaryRow: View {
     private let dictionaryLabel = "project dictionary"
 
     var body: some View {
-        SStackRow("Project dictionary", "Used by everyone who dictates in \(projectName).") {
+        SStackRow("Project dictionary", info: "Used by everyone who dictates in \(projectName).") {
             SStringList(json: $json, placeholder: "Add words, separated by commas", fieldLabel: "Add a word or phrase to the \(dictionaryLabel)")
         }
         .task(id: projectId) {
@@ -107,7 +107,7 @@ struct ReadAloudHostedRows: View {
             SButton("Manage key", systemImage: "key") { managing = true }
                 .accessibilityLabel("Manage read-aloud key")
         }
-        SStackRow("Models", "The OpenAI model that reads replies aloud.") {
+        SStackRow("Models") {
             VStack(spacing: 0) {
                 ForEach(HostedSpeech.models, id: \.id) { m in
                     Button { model = m.id } label: {
@@ -127,20 +127,20 @@ struct ReadAloudHostedRows: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Read-aloud models")
         }
-        SRow("Voice", "An empty value uses the provider’s default voice.") {
+        SRow("Voice") {
             SPicker(value: $voice, options: HostedSpeech.voices.map { ($0, $0.capitalized) }, width: 160, label: "Read-aloud voice")
         }
-        SRow("Speed", "Playback speed.") {
+        SRow("Speed") {
             HStack(spacing: 10) {
                 Text(String(format: "%.2g×", speed)).font(.system(size: 12, weight: .medium, design: .monospaced))
                     .foregroundStyle(SettingsColors.strong(scheme)).frame(width: 44)
                 SSlider(value: $speed, range: 0.5...2, step: 0.25, label: "Read-aloud speed").frame(width: 148)
             }
         }
-        SRow("Skip code blocks", "Read the prose and inline identifiers without narrating fenced code blocks.") {
+        SRow("Skip code blocks", info: "Read the prose and inline identifiers without narrating fenced code blocks.") {
             SSwitch(isOn: $skipCode, label: "Skip code blocks when reading")
         }
-        SRow("Preview", "Play a short sample using the selected speech provider.") {
+        SRow("Preview") {
             SButton(previewing ? "Stop preview" : "Play preview") {
                 guard let v = VoiceController.active else { return }
                 if previewing { v.stop(); previewing = false } else {

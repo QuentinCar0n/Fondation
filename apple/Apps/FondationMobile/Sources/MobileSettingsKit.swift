@@ -81,8 +81,6 @@ struct MSPage<Content: View>: View {
     var spacing: CGFloat = 10.5
     @ViewBuilder var content: Content
     @Environment(\.msPageFill) private var pageFill
-    /// Long explanations of the page's sections, behind the info button at the top right (#14).
-    @State private var notes: [PageInfoNote] = []
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: spacing) { content }
@@ -91,22 +89,38 @@ struct MSPage<Content: View>: View {
                 .padding(.bottom, 36)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .onPreferenceChange(PageInfoNotesKey.self) { n in if n != notes { notes = n } }
-        .toolbar {
-            if !notes.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    PageInfoButton(pageTitle: NSLocalizedString("About this page", comment: ""), notes: notes)
-                }
-                .withoutGlass()
-            }
-        }
-        // The notes are handed to this page only: a page that holds an MSPage does not show them twice.
-        .transformPreference(PageInfoNotesKey.self) { $0 = [] }
+        .msPageInfo()
         .scrollIndicators(.hidden)
         .background((pageFill ?? MStyle.screen).ignoresSafeArea())
         .tint(MStyle.primary)
         .foregroundStyle(MStyle.fg)
     }
+}
+
+/// The info button of a page, at the top right (#14): it holds the explanations of the page's rows and sections.
+/// Put it on the page's scroll view, before any `.sheet`: a sheet has no info button and must keep its texts inline.
+private struct MSPageInfo: ViewModifier {
+    @State private var notes: [PageInfoNote] = []
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.pageInfoHosted, true)
+            .onPreferenceChange(PageInfoNotesKey.self) { n in if n != notes { notes = n } }
+            .toolbar {
+                if !notes.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        PageInfoButton(pageTitle: NSLocalizedString("About this page", comment: ""), notes: notes)
+                    }
+                    .withoutGlass()
+                }
+            }
+            // The notes are handed to this page only: a page that holds another page does not show them twice.
+            .transformPreference(PageInfoNotesKey.self) { $0 = [] }
+    }
+}
+
+extension View {
+    func msPageInfo() -> some View { modifier(MSPageInfo()) }
 }
 
 /// Ancien nom gardé pour les vues d'autres zones qui l'emploient encore.
@@ -142,13 +156,15 @@ struct MSNote: View {
 struct MSSection<Content: View, Trailing: View>: View {
     var title: String?
     var titleIcon: String?
+    /// Stays under the card: a state, or what a person must know before choosing.
     var footer: String?
-    /// Explication longue, derrière un bouton (i) à droite du titre, quand elle compte vraiment.
+    /// Explains the section: behind the page's info button, or under the card where there is none.
     var info: String?
     @ViewBuilder var trailing: Trailing
     @ViewBuilder var content: Content
     @Environment(\.msMetrics) private var m
     @Environment(\.msCardFill) private var cardFill
+    @Environment(\.pageInfoHosted) private var infoHosted
 
     init(_ title: String? = nil, titleIcon: String? = nil, footer: String? = nil, info: String? = nil,
          @ViewBuilder trailing: () -> Trailing = { EmptyView() }, @ViewBuilder content: () -> Content) {
@@ -160,30 +176,26 @@ struct MSSection<Content: View, Trailing: View>: View {
         self.content = content()
     }
 
-    /// The footer in the app's language, split for the page's info button (#14): a short footer
-    /// stays whole, a long one keeps its first sentence when it is short.
-    private var footerParts: (inline: String?, more: String?) {
-        guard let footer else { return (nil, nil) }
-        let text = footer.contains("%") ? footer : NSLocalizedString(footer, comment: "")
-        return PageInfo.split(text)
-    }
-
-    /// What the page's info button shows for this section: the full footer when it is long, and
-    /// the longer explanation (`info`).
-    private var pageNote: String? {
-        let more = footerParts.more
-        let extra = info.map { $0.contains("%") ? $0 : NSLocalizedString($0, comment: "") }
-        let all = [more, extra].compactMap { $0 }
-        return all.isEmpty ? nil : all.joined(separator: "\n\n")
+    /// What shows under the card, and what goes to the page's info button (#14), in the app's
+    /// language: a long footer keeps its first sentence here. Without an info button around (a
+    /// sheet that is not an MSPage), everything stays here.
+    private var texts: (inline: String?, more: String?) {
+        let footer = footer.map(PageInfoText.localized), info = info.map(PageInfoText.localized)
+        guard infoHosted else {
+            let all = [footer, info].compactMap { $0 }.joined(separator: " ")
+            return (all.isEmpty ? nil : all, nil)
+        }
+        let parts: (inline: String?, more: String?) = footer.map { PageInfo.split($0) } ?? (nil, nil)
+        let more = [parts.more, info].compactMap { $0 }.joined(separator: "\n\n")
+        return (parts.inline, more.isEmpty ? nil : more)
     }
 
     private var noteTitle: String {
-        guard let t = title ?? footer else { return "" }
-        return t.contains("%") ? t : NSLocalizedString(t, comment: "")
+        title.map(PageInfoText.localized) ?? ""
     }
 
     var body: some View {
-        let parts = footerParts
+        let parts = texts
         VStack(alignment: .leading, spacing: FMetrics.headerSpacing + 1) {
             if let title {
                 HStack(spacing: 12) {
@@ -208,9 +220,14 @@ struct MSSection<Content: View, Trailing: View>: View {
                     .padding(.horizontal, m.footerInset)
             }
         }
-        // Long explanations go to the info button at the top right of the page (MSPage).
-        .pageInfoNote(noteTitle, pageNote)
+        // Explanations go to the info button at the top right of the page (MSPage).
+        .pageInfoSection(noteTitle, parts.more)
     }
+}
+
+enum PageInfoText {
+    /// A literal in the app's language. A text with "%" is already built: it would read as a format.
+    static func localized(_ s: String) -> String { s.contains("%") ? s : NSLocalizedString(s, comment: "") }
 }
 
 /// Trait fin entre deux lignes d'une carte, inséré après l'icône ou depuis le texte (marge de la
@@ -300,7 +317,7 @@ struct MSChoice: View {
     let label: String
     /// État court affiché sous le libellé (valeur, disponibilité, avertissement), jamais une explication.
     var description: String? = nil
-    /// Explication lue par VoiceOver seulement.
+    /// Explanation: read by VoiceOver, and behind the page's info button.
     var hint: String? = nil
     let selected: Bool
     var separated = false
@@ -329,11 +346,13 @@ struct MSChoice: View {
             .accessibilityHint(hint ?? "")
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         }
+        .pageInfoNote(PageInfoText.localized(label), hint.map(PageInfoText.localized))
     }
 }
 
 /// Groupe de choix (chaque ligne après la première porte un trait de séparation). Le troisième champ
-/// d'une option est une explication : lue par VoiceOver, pas affichée sous le libellé.
+/// d'une option est une explication : lue par VoiceOver et derrière le bouton (i) de la page, pas
+/// affichée sous le libellé.
 struct MSChoiceGroup<ID: Hashable>: View {
     let options: [(ID, String, String?)]
     let selection: ID?
@@ -352,7 +371,7 @@ struct MSSwitch: View {
     let label: String
     /// État court sous le libellé (réglage géré, permission refusée…), jamais une explication.
     var subtitle: String? = nil
-    /// Explication lue par VoiceOver seulement.
+    /// Explanation: read by VoiceOver, and behind the page's info button.
     var hint: String? = nil
     @Binding var isOn: Bool
     var separated = false
@@ -382,6 +401,7 @@ struct MSSwitch: View {
                     .accessibilityHint(hint ?? "")
             }
         }
+        .pageInfoNote(PageInfoText.localized(label), hint.map(PageInfoText.localized))
     }
 }
 

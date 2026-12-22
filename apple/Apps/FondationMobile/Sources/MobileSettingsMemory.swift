@@ -19,6 +19,7 @@ struct MobileMemorySettings: View {
             }
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 40)
         }
+        .msPageInfo()
         .scrollIndicators(.hidden)
         .background(MStyle.screen.ignoresSafeArea())
         .navigationTitle("Memory")

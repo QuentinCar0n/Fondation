@@ -241,7 +241,7 @@ struct MobileOpenOnLaunchSection: View {
     @AppStorage(MobileOpenOnLaunch.key) private var raw = MobileOpenOnLaunch.newChat.rawValue
 
     var body: some View {
-        MSSection("Open on launch", footer: "After more than 10 minutes away, Fondation also returns to this screen, unless the chat you had open is still working or needs you.") {
+        MSSection("Open on launch", info: "After more than 10 minutes away, Fondation also returns to this screen, unless the chat you had open is still working or needs you.") {
             MSChoiceGroup(options: MobileOpenOnLaunch.shown.map { ($0.rawValue, $0.label, $0.hint) },
                           selection: raw) { raw = $0 }
         }

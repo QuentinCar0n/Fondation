@@ -7,7 +7,7 @@ struct MobileCoordinatorLimitsSection: View {
     let store: FondationStoreViewModel
 
     var body: some View {
-        MSSection("Coordinator Mode", footer: "Past these limits, sub-agents wait to start and turns wait for a slot.") {
+        MSSection("Coordinator Mode", info: "Past these limits, sub-agents wait to start and turns wait for a slot.") {
             row("Sub-agents per chat", \.coordinatorMaxChildren, CoordinatorMode.defaultMaxChildren)
             MSSeparator(icon: false)
             row("Turns per account", \.maxTurnsPerAccount, CoordinatorMode.defaultMaxTurnsPerAccount)

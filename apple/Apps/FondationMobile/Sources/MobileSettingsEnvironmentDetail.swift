@@ -160,7 +160,7 @@ struct MobileSettingsEnvironmentDetail: View {
         let paired = store.baseURL.absoluteString
         let found = (env?.routes ?? []).filter { !removedRoutes.contains($0) }
         let all: [(String, Bool)] = [(paired, false)] + found.map { ($0, true) }
-        MSSection("Routes", footer: relayRoute(paired) ? "The Fondation Connect route goes away when you sign out." : nil) {
+        MSSection("Routes", info: relayRoute(paired) ? "The Fondation Connect route goes away when you sign out." : nil) {
             ForEach(Array(all.enumerated()), id: \.offset) { i, r in
                 VStack(spacing: 0) {
                     if i > 0 { MSSeparator() }
@@ -210,7 +210,7 @@ struct MobileSettingsEnvironmentDetail: View {
     private func relayRoute(_ url: String) -> Bool { URL(string: url)?.host == "127.0.0.1" }
 
     private var permissionsSection: some View {
-        MSSection("Your permissions", footer: "For the route marked In use.") {
+        MSSection("Your permissions", info: "For the route marked In use.") {
             ForEach(Array(MSScopes.all.enumerated()), id: \.offset) { i, s in
                 let allowed = store.isConnected && MobileThreadB2Scopes.shared.has(s.0)
                 MSRowLayout(label: s.1, detail: allowed ? "Allowed" : "Not granted")

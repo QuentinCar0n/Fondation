@@ -199,8 +199,7 @@ struct MobileSettingsTaskEditor: View {
             contextSection
             destinationSection
             if !toBot { workspaceSection }
-            MSSection("Schedule", footer: o.mode == "fixed_time" ? "Uses the environment's time zone." : nil,
-                      info: o.mode == "webhook" ? Self.webhookInfo : Self.scheduleInfo) { scheduleRows }
+            MSSection("Schedule", info: o.mode == "webhook" ? Self.webhookInfo : Self.scheduleInfo) { scheduleRows }
             saveButton
         }
     }
@@ -245,9 +244,9 @@ struct MobileSettingsTaskEditor: View {
         let botId: String = o.destination?.botId ?? ""
         let botValue: String = bots?.first { $0.0 == botId }?.1
             ?? (botsFailed ? "Could not load bots" : bots == nil ? "Loading bots…" : bots?.isEmpty == true ? "No bots yet" : "Choose bot")
-        let botFooter: String = "Each run goes to the bot's inbox. The bot works on it in its own thread."
+        let botInfo: String = "Each run goes to the bot's inbox. The bot works on it in its own thread."
             + (o.mode == "webhook" ? " Requests to this URL become tasks for the bot. Each action needs your approval." : "")
-        return MSSection("Destination", footer: toBot ? botFooter : destinationFooter) {
+        return MSSection("Destination", info: toBot ? botInfo : destinationInfo) {
             msSelect("Runs go to", value: modeValue, options: MSTaskText.destinations, selected: choice) { v in
                 if v == ScheduleDestinationDTO.botKind {
                     o.destination = .bot(o.destination?.botId ?? bots?.first?.0)
@@ -354,9 +353,10 @@ struct MobileSettingsTaskEditor: View {
             .task { await MSManagedPolicy.shared.load(store) }
     }
 
-    private var destinationFooter: String {
+    /// Nothing to add for a new thread each run: the choice says it.
+    private var destinationInfo: String? {
         switch o.threadMode {
-        case "new_thread": return "Each run starts a new thread."
+        case "new_thread": return nil
         case "continue": return o.threadId == nil ? "Runs continue one conversation. The first run starts the thread. Deleting it also deletes this task." : "Runs continue one conversation. Deleting it also deletes this task."
         default: return o.threadId == nil ? "Runs share one thread, each in a fresh session without earlier runs' context. The first run starts the thread. Deleting it also deletes this task." : "Runs share one thread, each in a fresh session without earlier runs' context. Deleting it also deletes this task."
         }
@@ -385,6 +385,7 @@ struct MobileSettingsTaskEditor: View {
         case "fixed_time":
             MSSeparator()
             timeRow(label: "Time", value: MSTaskText.time(o.timeOfDay), a11y: "Time, \(MSTaskText.time(o.timeOfDay)) \(TimeZone.current.abbreviation() ?? "")") { timeOpen.toggle() }
+                .pageInfoNote(PageInfoText.localized("Time"), PageInfoText.localized("Uses the environment's time zone."))
             if timeOpen {
                 DatePicker("Time", selection: Binding(get: { timeDate }, set: { d in
                     let c = Calendar.current.dateComponents([.hour, .minute], from: d)

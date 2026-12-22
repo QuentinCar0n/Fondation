@@ -31,8 +31,8 @@ struct MobileThemePicker: View {
                              isOn: Binding(get: { themes.codexGreen }, set: { themes.codexGreen = $0; push() }))
                 }
             }
-            MSNote("Synced with your Mac.")
         }
+        .pageInfoSection(PageInfoText.localized("Theme"), PageInfoText.localized("Synced with your Mac."))
         .task { await store?.pullTheme() }
     }
 

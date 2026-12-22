@@ -102,15 +102,19 @@ struct MobileAccountUnavailable: View {
                 .padding(.horizontal, MSMetrics.hig.textInset)
                 .accessibilityElement(children: .combine)
             }
-            MSSection("Account unavailable", footer: account.unavailable?.explanation) {
-                MSTextButton(label: account.rechecking ? "Checking..." : "Try again", disabled: account.rechecking, fullWidth: true) {
-                    Task { await account.retryUnavailable() }
+            VStack(alignment: .leading, spacing: FMetrics.headerSpacing + 1) {
+                MSSection("Account unavailable") {
+                    MSTextButton(label: account.rechecking ? "Checking..." : "Try again", disabled: account.rechecking, fullWidth: true) {
+                        Task { await account.retryUnavailable() }
+                    }
+                    .accessibilityIdentifier("account.retry")
+                    if account.unavailable?.allowsStartOver == true {
+                        MSSeparator()
+                        MSTextButton(label: "Start over", fullWidth: true) { confirmStartOver = true }
+                    }
                 }
-                .accessibilityIdentifier("account.retry")
-                if account.unavailable?.allowsStartOver == true {
-                    MSSeparator()
-                    MSTextButton(label: "Start over", fullWidth: true) { confirmStartOver = true }
-                }
+                // The error in full: a long footer would move behind the info button.
+                if let explanation = account.unavailable?.explanation { MSNote(explanation) }
             }
             if let error = account.errorMessage, error != account.unavailable?.explanation {
                 Text(error).font(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
@@ -149,7 +153,7 @@ struct MobileAccountSignIn: View {
                 Text(error).font(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
                     .accessibilityIdentifier("account.error")
             }
-            MSSection("E-mail", footer: "End-to-end encrypted between this iPhone and your machines.") {
+            MSSection("E-mail", info: "End-to-end encrypted between this iPhone and your machines.") {
                 if let pending = account.emailPendingAddress {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Code sent to \(pending)").font(MSType.footnote).foregroundStyle(MStyle.muted)
@@ -257,7 +261,7 @@ struct MobileAccountProfile: View {
             if let p = account.profile {
                 MobileAccountHeader(account: account, profile: p)
                     .padding(.top, 4)
-                MSSection("Sign-in methods", footer: AccountProviderStyle.isLinked("apple", in: p) || !account.providers.apple ? nil
+                MSSection("Sign-in methods", info: AccountProviderStyle.isLinked("apple", in: p) || !account.providers.apple ? nil
                           : "Link your Apple ID to sign in on a new iPhone, iPad or Mac with Face ID or Touch ID.") {
                     ForEach(Array(p.identities.enumerated()), id: \.element.id) { i, id in
                         if i > 0 { MSSeparator(icon: true) }

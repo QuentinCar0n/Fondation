@@ -553,7 +553,7 @@ struct MobileSettingsNotifications: View {
                 MSActionRow(icon: "gearshape", label: "Open Settings", hint: "Opens Fondation's notification settings in the Settings app.",
                             separated: true, chevron: false) { openSettings() }
             }
-            MSSection("Agent activity", footer: "While you use Fondation on another device, this device stays quiet. Reading a thread anywhere clears its notifications here. Repeats of the same event are grouped into one notification.") {
+            MSSection("Agent activity", info: "While you use Fondation on another device, this device stays quiet. Reading a thread anywhere clears its notifications here. Repeats of the same event are grouped into one notification.") {
                 MSSwitch(icon: "bell.badge", label: "Device Notifications", subtitle: subtitle, hint: "Agent activity updates for eligible environments.",
                          isOn: Binding(get: { device && status == .authorized }, set: { v in Task { await change(v) } }),
                          disabled: status == nil)
@@ -572,7 +572,7 @@ struct MobileSettingsNotifications: View {
                 eventSwitch("exclamationmark.triangle", "Machine health", $hostHealth)
                 eventSwitch("arrow.triangle.pull", "Pull request and CI updates", $pullRequest)
             }
-            MSSection("Delivery", footer: "In-app banners show above the composer for other threads while Fondation is open. The thread on screen never notifies. When the machine is linked to your Fondation account, alerts also reach this iPhone by push while the app is closed.") {
+            MSSection("Delivery", info: "In-app banners show above the composer for other threads while Fondation is open. The thread on screen never notifies. When the machine is linked to your Fondation account, alerts also reach this iPhone by push while the app is closed.") {
                 MSSwitch(icon: "speaker.wave.2", label: "Sound", isOn: $sound)
                 MSSwitch(icon: "rectangle.topthird.inset.filled", label: "In-app banners", isOn: $inApp, separated: true)
                 // [push] Privacy of notifications that reach this iPhone by push through Fondation Connect.
@@ -581,7 +581,7 @@ struct MobileSettingsNotifications: View {
                          isOn: Binding(get: { pushTitles }, set: { v in pushTitles = v; Task { await updateRegistration() } }),
                          separated: true)
             }
-            MSSection("Quiet hours", footer: "During quiet hours notifications arrive silently in Notification Center.") {
+            MSSection("Quiet hours", info: "During quiet hours notifications arrive silently in Notification Center.") {
                 MSSwitch(icon: "moon", label: "Quiet hours", isOn: Binding(get: { quiet }, set: { quiet = $0; Task { await updateRegistration() } }))
                 if quiet {
                     timeRow("From", minutes: $quietStart)
@@ -589,7 +589,7 @@ struct MobileSettingsNotifications: View {
                 }
             }
             if let projects = store.shell?.projects, !projects.isEmpty {
-                MSSection("Projects", footer: "Muted projects stay in the notification history without alerts.") {
+                MSSection("Projects", info: "Muted projects stay in the notification history without alerts.") {
                     ForEach(Array(projects.enumerated()), id: \.element.id) { i, p in
                         MSSwitch(icon: "folder", label: p.name,
                                  isOn: Binding(get: { !mutedProjects.contains(p.id) },

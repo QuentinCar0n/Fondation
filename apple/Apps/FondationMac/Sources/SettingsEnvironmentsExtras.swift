@@ -135,17 +135,14 @@ struct SharingAccessRows: View {
     }
 
     var body: some View {
-        SRow("Showing access for", "Choose which environment's access settings this page shows.") {
+        SRow("Showing access for", showingFor == "local" ? "" : "Connect to this environment to see its access settings.") {
             SPicker(value: $showingFor, options: [("local", EnvPrefs.displayName(envId, fallback: store.shell?.environment.name ?? "This Mac"))] + store.peers.map { ($0.environmentId, $0.name) },
                     width: 200, label: "Showing access for", icon: EnvPrefs.lucide(envId))
         }
-        if showingFor != "local" {
-            SRow("", "Connect to this environment to see its access settings.")
-        }
-        SRow("Environment icon", "Machine glyph shown in the sidebar and environment pickers.") {
+        SRow("Environment icon", info: "Machine glyph shown in the sidebar and environment pickers.") {
             EnvironmentIconPicker(envId: envId)
         }
-        SRow("Reach this machine via", "Endpoint the pairing QR code and URL use.") {
+        SRow("Reach this machine via", info: "Endpoint the pairing QR code and URL use.") {
             Menu {
                 ForEach(endpoints, id: \.self) { e in
                     Menu(e + (e == currentEndpoint ? " (default)" : "") + (hidden.contains(e) ? " · Hidden" : "")) {
@@ -157,7 +154,7 @@ struct SharingAccessRows: View {
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel("Reach this machine via")
         }
-        SRow("Routes", "Each line from here is a saved route to an environment.") { EmptyView() }
+        SRow("Routes", info: "Each line from here is a saved route to an environment.") { EmptyView() }
         ForEach(endpoints, id: \.self) { e in
             HStack(spacing: 8) {
                 LucideIcon(name: e.contains("127.0.0.1") ? "laptop" : "network", size: 14).foregroundStyle(SettingsColors.muted(scheme))
@@ -169,12 +166,13 @@ struct SharingAccessRows: View {
             .padding(.horizontal, 16).frame(height: 28)
             .accessibilityElement(children: .contain)
         }
-        SRow("Tailscale HTTPS", tailscaleOn ? "Served over HTTPS on port \(tailscalePort) of this machine's Tailscale name." : "Serve this machine over HTTPS on your tailnet with tailscale serve.") {
+        SRow("Tailscale HTTPS", tailscaleOn ? "Served over HTTPS on port \(tailscalePort) of this machine's Tailscale name." : "",
+             info: "Serve this machine over HTTPS on your tailnet with tailscale serve.") {
             SSwitch(isOn: Binding(get: { tailscaleOn }, set: { on in
                 if on { portDraft = tailscalePort; tailscaleSetup = true } else { confirmTailscaleOff = true }
             }), label: "Enable Tailscale HTTPS")
         }
-        SRow("Local environment", "Run agents on this computer. Turn off to use Fondation only with remote environments.") {
+        SRow("Local environment", info: "Run agents on this computer. Turn off to use Fondation only with remote environments.") {
             SSwitch(isOn: Binding(get: { localEnvironment }, set: { _ in confirmLocal = true }), label: "Local environment")
         }
         .confirmationDialog(localEnvironment ? "Turn off the local environment?" : "Turn on the local environment?", isPresented: $confirmLocal, titleVisibility: .visible) {

@@ -30,7 +30,7 @@ struct MobileDictationSettings: View {
 
     var body: some View {
         Group {
-            MSSection("Transcribe with", footer: "Falls back to Apple on this iPhone when offline.") {
+            MSSection("Transcribe with", info: "Falls back to Apple on this iPhone when offline.") {
                 MSChoice(label: "Apple on this iPhone", hint: "On device, works offline. Live text while you speak.", selected: kind == .apple) { select(.apple) }
                 MSChoice(label: "Mac (\(host))", description: macDescription, selected: kind == .mac, separated: true, disabled: !store.isConnected) {
                     if grantedEnv == host { select(.mac) } else { consent = true }
@@ -47,11 +47,11 @@ struct MobileDictationSettings: View {
             }
             if kind == .mac { macSection }
             if kind == .cloud { cloudSection }
-            MSSection("Language", footer: "Auto recognizes French and English.") {
+            MSSection("Language", info: "Auto recognizes French and English.") {
                 MSChoiceGroup(options: DictationLanguage.allCases.map { ($0.rawValue, $0.label, nil as String?) }, selection: language) { language = $0 }
             }
             appleModelsSection
-            MSSection("Vocabulary", footer: "Names and code terms, separated by commas.") {
+            MSSection("Vocabulary", info: "Names and code terms, separated by commas.") {
                 TextField("SwiftUI, Fondation, cargo test", text: $vocabulary, axis: .vertical)
                     .lineLimit(2...5)
                     .textInputAutocapitalization(.never)
@@ -135,7 +135,7 @@ struct MobileDictationSettings: View {
     }
 
     private var appleModelsSection: some View {
-        MSSection("Apple models on this iPhone", footer: "Download once, then works offline.") {
+        MSSection("Apple models on this iPhone", info: "Download once, then works offline.") {
             ForEach(Array([DictationLanguage.fr, .en].enumerated()), id: \.element) { i, l in
                 VStack(spacing: 0) {
                     if i > 0 { MSSeparator() }
@@ -207,31 +207,35 @@ struct MobileDictationTestSection: View {
     @State private var stopper: Task<Void, Never>?
 
     var body: some View {
-        MSSection("Test dictation", footer: footer) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 12) {
-                    Button {
-                        if session.isRecording { session.stop() } else { start() }
-                    } label: {
-                        Label(session.isRecording ? "Stop" : session.isBusy ? "Transcribing\u{2026}" : "Record a test",
-                              systemImage: session.isRecording ? "stop.fill" : "mic")
+        VStack(alignment: .leading, spacing: FMetrics.headerSpacing + 1) {
+            MSSection("Test dictation") {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) {
+                        Button {
+                            if session.isRecording { session.stop() } else { start() }
+                        } label: {
+                            Label(session.isRecording ? "Stop" : session.isBusy ? "Transcribing\u{2026}" : "Record a test",
+                                  systemImage: session.isRecording ? "stop.fill" : "mic")
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(session.isBusy)
+                        if session.isRecording { MobileDictationWaveform(levels: session.levels, color: MStyle.danger).frame(height: 18) }
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(session.isBusy)
-                    if session.isRecording { MobileDictationWaveform(levels: session.levels, color: MStyle.danger).frame(height: 18) }
+                    if !result.isEmpty || session.isRecording {
+                        Text(session.isRecording ? (session.text.isEmpty ? "Listening\u{2026}" : session.text) : result)
+                            .font(MSType.body).foregroundStyle(session.isRecording ? MStyle.muted : MStyle.fg)
+                            .textSelection(.enabled)
+                            .accessibilityLabel("Test transcript")
+                    }
                 }
-                if !result.isEmpty || session.isRecording {
-                    Text(session.isRecording ? (session.text.isEmpty ? "Listening\u{2026}" : session.text) : result)
-                        .font(MSType.body).foregroundStyle(session.isRecording ? MStyle.muted : MStyle.fg)
-                        .textSelection(.enabled)
-                        .accessibilityLabel("Test transcript")
-                }
+                .padding(.horizontal, 16).padding(.vertical, 11)
             }
-            .padding(.horizontal, 16).padding(.vertical, 11)
+            // The outcome of the test, in full: a long footer would move behind the info button.
+            MSNote(status)
         }
     }
 
-    private var footer: String {
+    private var status: String {
         if let e = session.error { return MobileVoiceError(rawValue: e.rawValue)?.shortLabel ?? "Voice input failed" }
         guard !result.isEmpty, let ms = session.lastLatencyMs else { return "The audio isn't saved." }
         var parts = ["\(session.engine?.label ?? "Engine")", "\(ms) ms after you stopped"]

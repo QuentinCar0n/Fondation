@@ -30,7 +30,7 @@ struct VoiceLanguageRow: View {
     @AppStorage(VoicePrefs.language) private var language = "auto"
 
     var body: some View {
-        SRow("Language", "Auto recognizes French and English for each dictation. Right-click the microphone to switch while dictating.") {
+        SRow("Language", info: "Auto recognizes French and English for each dictation. Right-click the microphone to switch while dictating.") {
             SPicker(value: $language, options: [("auto", "Auto (FR / EN)"), ("fr-FR", "Français"), ("en-US", "English")],
                     width: 200, label: "Transcription language")
         }
@@ -132,7 +132,7 @@ struct VoiceLocalModelRows: View {
         if !catalog.models.isEmpty {
             VoiceModelSetupCard(store: store, catalog: catalog, pick: VoiceModelRanking.recommended(catalog.models, language: language))
         }
-        SStackRow("Transcription models", "Downloaded once on this Mac. Audio is transcribed on this Mac, also when you dictate from your iPhone with the Mac engine." + (streaming ? " Downloaded models show words live as you speak." : "")) {
+        SStackRow("Transcription models", info: "Downloaded once on this Mac. Audio is transcribed on this Mac, also when you dictate from your iPhone with the Mac engine." + (streaming ? " Downloaded models show words live as you speak." : "")) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     VoiceModelSearchField(text: $search)
@@ -185,10 +185,10 @@ struct VoiceLocalModelRows: View {
         }
         .task { await catalog.load(store.baseURL) }
         VoiceUseExistingRow(store: store, catalog: catalog)
-        SRow("Streaming transcription", "Transcribe while recording. Turn off to transcribe after stopping, which may help when live transcription falls behind.") {
+        SRow("Streaming transcription", info: "Transcribe while recording. Turn off to transcribe after stopping, which may help when live transcription falls behind.") {
             SSwitch(isOn: $streaming, label: "Streaming transcription")
         }
-        SRow("Hardware", "Auto uses the Mac’s GPU (Metal).") {
+        SRow("Hardware", info: "Auto uses the Mac’s GPU (Metal).") {
             SPicker(value: $hardware, options: [("auto", "Auto"), ("cpu", "CPU"), ("gpu", "Selected GPU")], width: 160, label: "Transcription hardware")
         }
         VoiceModelMemoryRows(store: store)
@@ -441,7 +441,7 @@ struct VoiceCloudRows: View {
         if !store.isConnected { return "Connect to \(env) with dictation access to continue." }
         if !checked { return "Checking for an API key…" }
         if status?.vault == false { return "Ask an administrator on \(env) to add an API key." }
-        return "Not set. Keys are never shown again or logged."
+        return "Not set."
     }
 
     private var p: CloudSpeechProvider { CloudSpeechProvider(rawValue: provider) ?? .openai }
@@ -452,13 +452,14 @@ struct VoiceCloudRows: View {
     }
 
     var body: some View {
-        SRow("Provider", "Audio segments go to this provider with your API key. If it fails, dictation falls back to the local model, then Apple.") {
+        SRow("Provider", "Audio segments go to this provider with your API key.",
+             info: "If it fails, dictation falls back to the local model, then Apple.") {
             SPicker(value: $provider, options: CloudSpeechProvider.allCases.map { ($0.rawValue, $0.label) }, width: 200, label: "Cloud transcription provider")
         }
         if p == .openrouter {
             VoiceOpenRouterRows(store: store, model: $model, hasKey: saved != nil) { Task { message = nil; await refresh() } }
         }
-        SRow("API key", keyDetail) {
+        SRow("API key", keyDetail, info: "Keys are never shown again or logged.") {
             HStack(spacing: 7) {
                 SecureField("", text: $key, prompt: Text("Paste key").foregroundColor(SettingsColors.muted(scheme).opacity(0.72)))
                     .textFieldStyle(.plain).font(SFont.ui(13)).padding(.horizontal, 11).frame(width: 170, height: 28).sField()
@@ -482,7 +483,7 @@ struct VoiceCloudRows: View {
             Text("Everyone using \(p.label) for dictation or read aloud on \(env) will lose access.")
         }
         if p != .openrouter {
-            SRow("Model", "Leave empty for \(p.defaultModel).") {
+            SRow("Model") {
                 STextField(placeholder: p.defaultModel, text: $model, width: 200, mono: true)
             }
         }
@@ -521,7 +522,7 @@ struct TranscriptionTestRow: View {
     @State private var result = ""
 
     var body: some View {
-        SRow("Test dictation", detail) {
+        SRow("Test dictation", detail, info: "Say a sentence. Cleanup is skipped, so you see exactly what the model heard.") {
             HStack(spacing: 8) {
                 if session.isRecording { DictationWaveform(levels: session.levels, color: FStyle.stop).frame(width: 22, height: 14) }
                 SButton(session.isRecording ? "Stop" : session.isBusy ? "Transcribing…" : "Record a test", systemImage: session.isRecording ? "stop.fill" : "waveform") {
@@ -535,7 +536,7 @@ struct TranscriptionTestRow: View {
     private var detail: String {
         if session.isRecording { return session.text.isEmpty ? "Listening… Say a sentence with a few technical words." : session.text }
         if let e = session.error { return DictationController.shortLabel(e.rawValue) }
-        guard !result.isEmpty else { return "Say a sentence. Cleanup is skipped, so you see exactly what the model heard." }
+        guard !result.isEmpty else { return "" }
         var meta = [session.engine?.label ?? "Engine"]
         if let ms = session.lastLatencyMs { meta.append("\(ms) ms after you stopped") }
         if let l = session.detectedLanguage { meta.append(l.label) }
@@ -560,10 +561,10 @@ struct VoiceCleanupExtraRows: View {
     @AppStorage(VoicePrefs.cleanupModel) private var model = ""
 
     var body: some View {
-        SRow("Correction cue", "The phrase you say to fix a mistake, like “scratch that”.") {
+        SRow("Correction cue", info: "The phrase you say to fix a mistake, like “scratch that”.") {
             STextField(placeholder: "scratch that", text: $cue, width: 176).accessibilityLabel("Correction cue")
         }
-        SRow("Use a separate cleanup model", "Model for transcript cleanup, such as a cheaper or faster one. When disabled, use the text generation model configured for this environment.") {
+        SRow("Use a separate cleanup model", info: "Model for transcript cleanup, such as a cheaper or faster one. When disabled, use the text generation model configured for this environment.") {
             HStack(spacing: 8) {
                 if separate {
                     // « Cleanup model not saved » : un modèle d'un fournisseur indisponible n'est pas enregistré.

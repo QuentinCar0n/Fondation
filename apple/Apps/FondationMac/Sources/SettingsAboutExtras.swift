@@ -19,7 +19,7 @@ struct CliCommandRow: View {
     nonisolated static let rcPath = NSHomeDirectory() + "/.zshrc"
 
     var body: some View {
-        SRow("fondationd command", detail) {
+        SRow("fondationd command", detail, info: "Run Fondation from a terminal.") {
             HStack(spacing: 8) {
                 if let s = state {
                     // Agit sur la machine : crée ou retire le lien et modifie ~/.zshrc.
@@ -37,10 +37,10 @@ struct CliCommandRow: View {
 
     private var detail: String {
         if let error { return error }
-        guard let s = state else { return "Run Fondation from a terminal." }
+        guard let s = state else { return "" }
         if s.source == nil { return "The fondationd command is unavailable." }
         if let other = s.shadowedBy { return "Another fondationd at \(other) runs first in a new terminal. Remove it to use Fondation's." }
-        if !s.installed { return "Run Fondation from a terminal." }
+        if !s.installed { return "" }
         return s.onPath ? "Installed at \(Self.linkPath). Open a new terminal to use it." : "Installed at \(Self.linkPath), which is not on your PATH yet."
     }
 

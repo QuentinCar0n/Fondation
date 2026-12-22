@@ -5,14 +5,19 @@ import SwiftUI
 
 struct CentralMemoryCard<Content: View>: View {
     let title: String?
+    /// Stays under the card.
     var footer: String?
+    /// Explains the card: behind the page's info button, or under the card where there is none.
+    var info: String?
     let compact: Bool
     @ViewBuilder let content: Content
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.pageInfoHosted) private var infoHosted
 
-    init(title: String?, footer: String? = nil, compact: Bool, @ViewBuilder content: () -> Content) {
+    init(title: String?, footer: String? = nil, info: String? = nil, compact: Bool, @ViewBuilder content: () -> Content) {
         self.title = title
         self.footer = footer
+        self.info = info
         self.compact = compact
         self.content = content()
     }
@@ -27,11 +32,12 @@ struct CentralMemoryCard<Content: View>: View {
             VStack(alignment: .leading, spacing: 0) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .policySurface(shape, fallback: FStyle.cardBg(scheme), border: FStyle.cardBorder(scheme))
-            if let footer {
-                Text(footer).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+            if let under = footer ?? (infoHosted ? nil : info) {
+                Text(under).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
             }
         }
+        .pageInfoSection(title ?? "", infoHosted ? info : nil)
     }
 }
 
@@ -88,6 +94,7 @@ struct CentralMemorySettingsCards: View {
     @Bindable var model: CentralMemoryModel
     let compact: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.pageInfoHosted) private var infoHosted
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 18 : 16) {
@@ -127,11 +134,14 @@ struct CentralMemorySettingsCards: View {
         CentralMemoryRow(compact: compact) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.text(scheme))
-                Text(detail).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                if !infoHosted {
+                    Text(detail).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 8)
             CentralMemorySwitch(isOn: b).accessibilityIdentifier(id)
         }
+        .pageInfoNote(title, infoHosted ? detail : nil)
     }
 
     private var modelCard: some View {
@@ -160,7 +170,7 @@ struct CentralMemorySettingsCards: View {
 
     private var importCard: some View {
         CentralMemoryCard(title: "Import",
-                          footer: "Reads Claude Code memory, CLAUDE.md, AGENTS.md, project and bot MEMORY.md. These files are never changed.",
+                          info: "Reads Claude Code memory, CLAUDE.md, AGENTS.md, project and bot MEMORY.md. These files are never changed.",
                           compact: compact) {
             CentralMemoryRow(compact: compact) {
                 VStack(alignment: .leading, spacing: 4) {

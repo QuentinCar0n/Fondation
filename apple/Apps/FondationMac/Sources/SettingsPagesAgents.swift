@@ -27,33 +27,25 @@ struct ThreadsSettingsPage: View {
 
     private var snooze: [SnoozeOption] { PrefJSON.decode(snoozeJSON, as: [SnoozeOption].self) ?? SnoozeOption.defaults }
 
-    private var responseStreamingDetail: String {
-        switch ResponseStreaming(stored: responseStreaming) {
-        case .live: return "Text appears as the agent writes it."
-        case .paragraph: return "Each paragraph or code block appears as soon as it is complete."
-        case .turn: return "Text appears once the agent finishes its turn."
-        }
-    }
-
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
             .task(id: scopeProject) { await autoSettle.load(store, scopeProject) }
         // [ui-mode] Simple: Default model and Permissions. Everything else is advanced.
         SDeviceScopeNote(scopeProject: scopeProject).advancedOnly()
         SSection("New projects") {
-            SRow("Add project starts in", "Leave empty to use \"~/\" when the Add Project browser opens.") {
+            SRow("Add project starts in", info: "Leave empty to use \"~/\" when the Add Project browser opens.") {
                 STextField(placeholder: "~/", text: $baseDir, width: 286)
                     .accessibilityLabel("Add project base directory")
                     .contextMenu { Button("Choose Folder…") { chooseFolder() } }
             }
-            SRow("Clone into host folders", "Clones go to github.com/owner/repo under the folder above, like ghq.") {
+            SRow("Clone into host folders", info: "Clones go to github.com/owner/repo under the folder above, like ghq.") {
                 SSwitch(isOn: $cloneIntoHost, label: "Clone into host folders")
             }
         }
         .disabled(!scopeProject.isEmpty)
         .advancedOnly()
         SSection(uiMode == .advanced ? "New threads" : "New chats") {
-            SRow(uiMode == .advanced ? "Model" : "Default model", defaultModel.isEmpty ? "Default model for new threads, selected automatically. Projects can override it." : "Default model for new threads. Projects can override it.") {
+            SRow(uiMode == .advanced ? "Model" : "Default model", info: defaultModel.isEmpty ? "Default model for new threads, selected automatically. Projects can override it." : "Default model for new threads. Projects can override it.") {
                 HStack(spacing: 6) {
                     modelMenu(selection: defaultSelection, allowNone: false) { inst, model in
                         store.serverBinding(\.defaultProviderInstanceId, fallback: "claude-default").wrappedValue = inst
@@ -73,7 +65,7 @@ struct ThreadsSettingsPage: View {
                 }
             }
             .titleExtra { SResetIcon(!defaultModel.isEmpty, label: "Reset default model to default") { defaultModel = "" } }
-            SRow("Fallback model", "Used for new threads when the default model's provider is out of usage.") {
+            SRow("Fallback model", info: "Used for new threads when the default model's provider is out of usage.") {
                 modelMenu(selection: fallbackModel, allowNone: true) { inst, model in
                     fallbackModel = inst.isEmpty ? "" : "\(inst)/\(model)"
                     // Copie dans le KV du daemon (partagée avec iOS) ; un refus du serveur est signalé.
@@ -81,7 +73,7 @@ struct ThreadsSettingsPage: View {
                 }
             }
             .advancedOnly()
-            SRow("Permissions", "Default permissions for new threads. Projects can override them.") {
+            SRow("Permissions", info: "Default permissions for new threads. Projects can override them.") {
                 SPicker(value: store.serverBinding(\.defaultRuntimeMode, fallback: "auto"), options: Self.runtimeModes, width: 160, label: "Default permissions",
                         icon: ["full_access": "shield-off", "auto": "shield-check", "auto_accept_edits": "file-pen", "supervised": "shield"][store.settings?.defaultRuntimeMode ?? "auto"], details: Self.runtimeModeDetails)
             }
@@ -90,20 +82,18 @@ struct ThreadsSettingsPage: View {
                     store.serverBinding(\.defaultRuntimeMode, fallback: "auto").wrappedValue = "auto"
                 }
             }
-            SRow("Workspace", "Where new threads start. Projects and their fondation.json can override it.") {
+            SRow("Workspace", info: "Where new threads start. Projects and their fondation.json can override it.") {
                 SPicker(value: $defaultWorkspace, options: [("local", "Current checkout"), ("worktree", "New worktree")], width: 160, label: "Default workspace")
             }
             .advancedOnly()
         }
         Group {
-        SSection("Snooze") {
+        SSection("Snooze", info: "Choices in every snooze menu, listed soonest first. Weekdays mean the next one after today.") {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     SText(text: "Snooze options", size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
                     SResetIcon(!snoozeJSON.isEmpty, label: "Reset snooze options to default") { snoozeJSON = "" }
                 }
-                SText(text: "Choices in every snooze menu, listed soonest first. Weekdays mean the next one after today.", size: 12, lineHeight: 18)
-                    .foregroundStyle(SettingsColors.muted(scheme)).padding(.top, 4)
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(snooze.enumerated()), id: \.element.id) { i, opt in snoozeRow(i, opt) }
                 }
@@ -129,23 +119,23 @@ struct ThreadsSettingsPage: View {
             .padding(.vertical, 12)
         }
         SSection("Usage limits") {
-            SRow("Resume after usage limits", "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.") {
+            SRow("Resume after usage limits", info: "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.") {
                 SSwitch(isOn: $resumeAfterLimits, label: "Resume after usage limits")
             }
-            SRow("Snooze until limits reset", "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.") {
+            SRow("Snooze until limits reset", info: "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.") {
                 SSwitch(isOn: $snoozeUntilLimits, label: "Snooze until limits reset")
             }
         }
         .unwiredSetting("The daemon does not resume or snooze threads on usage limits from these switches yet.")
         SSection("Auto-settle") {
-            SRow("Auto-settle merged threads", "Settle a thread when its pull request merges. Closed pull requests still settle automatically.") {
+            SRow("Auto-settle merged threads", info: "Settle a thread when its pull request merges. Closed pull requests still settle automatically.") {
                 SSwitch(isOn: Binding(get: { autoSettle.merged }, set: { v in
                     ProjectOverrideIndex.shared.noteWrite(["autoSettleMerged"], scopeProject)
                     Task { await autoSettle.setMerged(store, scopeProject, v) }
                 }), label: "Auto-settle merged threads")
             }
             .titleExtra { SInheritance(store: store, scopeProject: scopeProject, names: ["autoSettleMerged"]) { Task { await autoSettle.load(store, scopeProject) } } }
-            SRow("Auto-settle inactive threads", "Sidebar threads with no activity for this long settle automatically.") {
+            SRow("Auto-settle inactive threads", info: "Sidebar threads with no activity for this long settle automatically.") {
                 SSwitch(isOn: Binding(get: { autoSettle.days != nil },
                                       set: { v in
                                           ProjectOverrideIndex.shared.noteWrite(["autoSettleAfterDays"], scopeProject)
@@ -162,12 +152,12 @@ struct ThreadsSettingsPage: View {
                 }
             }
             if let days = autoSettle.days {
-                SRow("Days of inactivity before auto-settle", "Any new activity un-settles a thread automatically.") {
+                SRow("Days of inactivity before auto-settle", info: "Any new activity un-settles a thread automatically.") {
                     SStepper(value: Binding(get: { days }, set: { v in Task { await autoSettle.setDays(store, scopeProject, v) } }),
                              range: 1...90, label: "days of inactivity before auto-settle")
                 }
             }
-            SRow("Keep threads with a PR", "Inactivity does not settle threads with a pull request. Merge and close still do.") {
+            SRow("Keep threads with a PR", info: "Inactivity does not settle threads with a pull request. Merge and close still do.") {
                 SSwitch(isOn: Binding(get: { autoSettle.keepPullRequests },
                                       set: { v in
                                           ProjectOverrideIndex.shared.noteWrite(["autoSettleKeepPullRequests"], scopeProject)
@@ -177,24 +167,24 @@ struct ThreadsSettingsPage: View {
             }
             .titleExtra { SInheritance(store: store, scopeProject: scopeProject, names: ["autoSettleKeepPullRequests"]) { Task { await autoSettle.load(store, scopeProject) } } }
             SAdvanced {
-                SRow("Stream reasoning", "Show the model's reasoning while it thinks. Off: reasoning appears once the turn ends.") {
+                SRow("Stream reasoning", info: "Show the model's reasoning while it thinks. Off: reasoning appears once the turn ends.") {
                     SSwitch(isOn: store.serverBinding(\.streamReasoning, fallback: true), label: "Stream reasoning")
                 }
-                SRow("Automatic checkpoints", "Capture a hidden Git checkpoint after every turn so it can be rolled back.") {
+                SRow("Automatic checkpoints", info: "Capture a hidden Git checkpoint after every turn so it can be rolled back.") {
                     SSwitch(isOn: store.serverBinding(\.autoCaptureCheckpoints, fallback: true), label: "Automatic checkpoints")
                 }
-                SRow("Permission ceiling", "Highest permission any thread may use, whatever the project or thread asks for.") {
+                SRow("Permission ceiling", info: "Highest permission any thread may use, whatever the project or thread asks for.") {
                     SPicker(value: Binding(
                         get: { store.settings?.maxRuntimeModeCeiling ?? "" },
                         set: { v in store.serverBinding(\.maxRuntimeModeCeiling, fallback: nil).wrappedValue = v.isEmpty ? nil : v }
                     ), options: [("", "No ceiling")] + Self.runtimeModes, width: 200, label: "Permission ceiling")
                 }
                 // #12: the two limits of Coordinator Mode, kept by the daemon.
-                SRow("Sub-agents per chat", "In Coordinator Mode, sub-agents of one chat that run at once. The others wait to start.") {
+                SRow("Sub-agents per chat", info: "In Coordinator Mode, sub-agents of one chat that run at once. The others wait to start.") {
                     SStepper(value: limit(\.coordinatorMaxChildren, CoordinatorMode.defaultMaxChildren),
                              range: CoordinatorMode.limitRange, label: "Sub-agents per chat")
                 }
-                SRow("Turns per account", "Turns one provider account runs at once, across every chat. The others wait for a slot.") {
+                SRow("Turns per account", info: "Turns one provider account runs at once, across every chat. The others wait for a slot.") {
                     SStepper(value: limit(\.maxTurnsPerAccount, CoordinatorMode.defaultMaxTurnsPerAccount),
                              range: CoordinatorMode.limitRange, label: "Turns per account")
                 }
@@ -212,7 +202,7 @@ struct ThreadsSettingsPage: View {
                     s.setSelection(textGenModel)
                     await store.saveTitleGenerationSetting(s)
                 }
-            SRow("Text generation model", "For thread titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.") {
+            SRow("Text generation model", info: "For thread titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.") {
                 HStack(spacing: 6) {
                     titleModelMenu
                     SPicker(value: $textGenEffort, options: [("low", "low"), ("medium", "medium"), ("high", "high")], width: 80, label: textGenEffort)
@@ -220,12 +210,12 @@ struct ThreadsSettingsPage: View {
                 }
             }
             SAdvanced {
-                SStackRow(title: "Thread title instructions", detail: "Appended to the prompt for new and regenerated thread titles.", accessory: {
+                SStackRow(title: "Thread title instructions", info: "Appended to the prompt for new and regenerated thread titles.", accessory: {
                     SResetIcon(!titleInstructions.isEmpty, label: "Reset thread title instructions to default") { titleInstructions = "" }
                 }) {
                     STextArea(placeholder: "Keep titles to a few words. Lead with the main subject.", text: $titleInstructions, height: 80, label: "Thread title instructions")
                 }
-                SRow("Response streaming", responseStreamingDetail) {
+                SRow("Response streaming") {
                     SPicker(value: $responseStreaming, options: [("live", "Show text as it arrives"), ("paragraph", "Show finished paragraphs"), ("turn", "Wait for the full response")], width: 224, label: "Response streaming")
                 }
             }
@@ -449,7 +439,7 @@ struct BrowserSettingsPage: View {
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
         SSection("Agent access") {
-            SRow("Agent browser access", "Allow agents to use the shared browser. Projects can override it.") {
+            SRow("Agent browser access", info: "Allow agents to use the shared browser. Projects can override it.") {
                 SSwitch(isOn: Binding(get: { agentAccess.on }, set: { v in
                     ProjectOverrideIndex.shared.noteWrite(["agentBrowserAccess"], scopeProject)
                     agentAccess.set(store, scopeProject, v)
@@ -461,7 +451,7 @@ struct BrowserSettingsPage: View {
         // Politique gérée : « <org>'s policy does not allow importing browser cookies. »
         ManagedPolicyNote("browserCookieImport", base: store.baseURL).padding(.horizontal, 16)
         SSection("Browsing") {
-            SStackRow(title: "Browser profiles", detail: "Profiles separate cookies and logins. Incognito data is cleared when the app closes.", accessory: {
+            SStackRow(title: "Browser profiles", info: "Profiles separate cookies and logins. Incognito data is cleared when the app closes.", accessory: {
                 Menu {
                     Button("New profile") { newProfile = ""; addingProfile = true }
                     Button("Blank profile") {
@@ -538,26 +528,27 @@ struct BrowserSettingsPage: View {
                 .sBorder(scheme == .dark ? Color.white.opacity(0.048) : Color.black.opacity(0.06), radius: 8)
                 .padding(.top, -4)
             }
-            SRow("Open links in", "Where links in the chat and terminal open. Hold ⌘ while clicking a link to open it in your default browser either way.") {
+            SRow("Open links in", info: "Where links in the chat and terminal open. Hold ⌘ while clicking a link to open it in your default browser either way.") {
                 SPicker(value: $openLinksIn, options: [("system", "Your default browser"), ("app", "Fondation browser")], width: 160, label: "Open links in")
             }
             .titleExtra { SResetIcon(openLinksIn != "system", label: "Reset link target to default") { openLinksIn = "system" } }
-            SRow("Auto-show floating preview", "Show the floating preview when an agent opens a browser or device unless the agent says otherwise, and when you close the right panel.") {
+            SRow("Auto-show floating preview", info: "Show the floating preview when an agent opens a browser or device unless the agent says otherwise, and when you close the right panel.") {
                 SSwitch(isOn: $autoShowPreview, label: "Auto-show floating preview")
             }
             .unwiredSetting("The floating preview does not read this switch yet.")
-            SRow("Search engine", "What the address bar searches when you type something that isn't a URL.") {
+            SRow("Search engine", info: "What the address bar searches when you type something that isn't a URL.") {
                 SPicker(value: $searchEngine, options: [("duckduckgo", "DuckDuckGo"), ("google", "Google"), ("bing", "Bing"), ("kagi", "Kagi"), ("custom", "Custom")], width: 160, label: "Search engine")
             }
             if searchEngine == "custom" {
-                SStackRow("Custom search URL", BrowserSearch.isValidTemplate(searchURL) ? "Use %s where the search terms go." : "Enter an http or https URL containing %s. Searches use DuckDuckGo until then.") {
+                SStackRow("Custom search URL", BrowserSearch.isValidTemplate(searchURL) ? "" : "Enter an http or https URL containing %s. Searches use DuckDuckGo until then.",
+                          info: "Use %s where the search terms go.") {
                     STextField(placeholder: "https://example.com/search?q=%s", text: $searchURL, width: nil, mono: true)
                         .accessibilityLabel("Custom search URL")
                 }
             }
             // Desktop : Advanced = viewport, zoom, apparence par défaut (bannière desktop absente, app native).
             SAdvanced {
-                SRow("Default browser viewport", "Tab size for you and agents. Fill fits the panel; other sizes show the device toolbar.") {
+                SRow("Default browser viewport", info: "Tab size for you and agents. Fill fits the panel; other sizes show the device toolbar.") {
                     HStack(spacing: 4) {
                         if viewport != "fill" {
                             SStepperField(value: $viewportW, label: "Default viewport width")
@@ -584,10 +575,10 @@ struct BrowserSettingsPage: View {
                         .accessibilityLabel("Default browser viewport")
                     }
                 }
-                SRow("Default browser zoom", "Page zoom applied to new browser tabs.") {
+                SRow("Default browser zoom") {
                     SPicker(value: $zoom, options: Self.zoomLevels.map { ($0, "\(Int((Double($0) ?? 1) * 100 + 0.5))%") }, width: 128, label: "Default browser zoom")
                 }
-                SRow("Default browser appearance", "The color scheme pages are told to prefer. System follows your OS setting.") {
+                SRow("Default browser appearance", info: "The color scheme pages are told to prefer. System follows your OS setting.") {
                     SPicker(value: $browserAppearance, options: [("system", "System"), ("light", "Light"), ("dark", "Dark")], width: 160, label: "Default browser appearance")
                 }
                 .titleExtra { SResetIcon(browserAppearance != "system", label: "Reset default browser appearance to default") { browserAppearance = "system" } }
@@ -610,14 +601,14 @@ struct BrowserSettingsPage: View {
                 }, onClose: { importingFrom = nil })
             }
         SSection("Recordings") {
-            SRow("Browser recording frame rate", "Maximum recording rate. 30 fps saves CPU and storage; 60 fps is smoother.") {
+            SRow("Browser recording frame rate", info: "Maximum recording rate. 30 fps saves CPU and storage; 60 fps is smoother.") {
                 SPicker(value: $fps, options: [("30", "30 fps"), ("60", "60 fps")], width: 160, label: "Browser recording frame rate")
             }
             Group {
-                SRow("Show key presses in recordings", "Show pressed keys and shortcuts in new recordings. Password fields are excluded.") {
+                SRow("Show key presses in recordings", info: "Show pressed keys and shortcuts in new recordings. Password fields are excluded.") {
                     SSwitch(isOn: $recordKeys, label: "Show key presses in recordings")
                 }
-                SRow("Show mouse presses in recordings", "Highlight mouse presses and held buttons in new recordings.") {
+                SRow("Show mouse presses in recordings") {
                     SSwitch(isOn: $recordMouse, label: "Show mouse presses in recordings")
                 }
             }
@@ -684,12 +675,12 @@ struct DevicesSettingsPage: View {
             SSmallButton(checkingVersions ? "Checking…" : "Check versions") { Task { await checkVersions() } }
                 .disabled(checkingVersions)
         }) {
-            SRow("Use devices", "Open simulators and emulators in the Device panel. Hub: \(hubTool)") {
+            SRow("Use devices", "Hub: \(hubTool)", info: "Open simulators and emulators in the Device panel.") {
                 SSwitch(isOn: $hub, label: "Device hub")
                     .help("The Device panel uses xcrun simctl on this Mac. Install Xcode and its iOS runtimes to list simulators.")
             }
             .titleExtra { DeviceToolInfoButton(tool: "Device hub", state: hubTool, version: hubVersion) }
-            SRow("Agents can use devices", "New agent sessions can open and drive these devices. agent-device: \(agentTool)") {
+            SRow("Agents can use devices", "agent-device: \(agentTool)", info: "New agent sessions can open and drive these devices.") {
                 SSwitch(isOn: $agentAccess, label: "Agent device access")
                     .help("Agents drive devices through Fondation's device tools (boot, screenshot, shutdown). agent-device adds taps and typing when installed.")
             }
@@ -705,7 +696,7 @@ struct DevicesSettingsPage: View {
                     .padding(12)
                 }
         }) {
-            SRow("Local simulators", "Simulators and emulators installed on this environment's machine. \(store.devices.count) found.") {
+            SRow("Local simulators", "\(store.devices.count) found.", info: "Simulators and emulators installed on this environment's machine.") {
                 SButton("Refresh", systemImage: "arrow.clockwise") { Task { await store.refreshDevices() } }
             }
             ForEach(store.devices) { d in
@@ -718,7 +709,7 @@ struct DevicesSettingsPage: View {
                 }
             }
             ForEach(sources, id: \.self) { s in
-                SRow(s, "Remote device source, listed in the Device panel") {
+                SRow(s) {
                     SSHDeviceSourceCheck(source: s)
                     Button { sourcesJSON = PrefJSON.encode(sources.filter { $0 != s }) } label: { Image(systemName: "trash") }
                         .buttonStyle(.plain).foregroundStyle(FStyle.removed).accessibilityLabel("Remove \(s)")
@@ -953,7 +944,7 @@ struct ProjectsSettingsPage: View {
         }
         .advancedOnly()
         SSection("Projects", gap: 28) {
-            SRow("Add project", "Choose a folder on this Mac.") {
+            SRow("Add project") {
                 SButton("Choose folder") { importProject() }
             }
         }
@@ -961,13 +952,8 @@ struct ProjectsSettingsPage: View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
             .padding(.bottom, -8)
         if let p = project {
-            Text("Can't find a setting? Keep this project picked above and hop to any other settings page.")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, 16)
-                .advancedOnly()
-            SSection("Project") {
-                SRow("Name", "The shared name for this project group in the sidebar and thread lists.") {
+            SSection("Project", info: uiMode == .advanced ? "Can't find a setting? Keep this project picked above and hop to any other settings page." : "") {
+                SRow("Name", info: "The shared name for this project group in the sidebar and thread lists.") {
                     SCommitField(placeholder: p.name, value: p.name, width: 240) { v in
                         let title = v.trimmingCharacters(in: .whitespaces)
                         guard title != p.name else { return }
@@ -980,7 +966,7 @@ struct ProjectsSettingsPage: View {
                     .accessibilityLabel("Project name")
                 }
                 ProjectIconRow(project: p).advancedOnly()
-                SRow("Pin", "Pinned projects come first in project pickers.") {
+                SRow("Pin", info: "Pinned projects come first in project pickers.") {
                     // Lu sans écrire la clé de la sidebar ; la bascule passe par SidebarState (notification).
                     SSwitch(isOn: Binding(get: { pinnedProjects.contains(p.id) }, set: { _ in
                         NotificationCenter.default.post(name: Self.togglePinNotification, object: p.id)
@@ -993,10 +979,10 @@ struct ProjectsSettingsPage: View {
                             Task { await store.updateProject(p.id, defaultBranch: v) }
                         }
                     }
-                    SRow("Automatically pull", "Keeps the default branch current when the checkout has no local changes.") {
+                    SRow("Automatically pull", info: "Keeps the default branch current when the checkout has no local changes.") {
                         SSwitch(isOn: Binding(get: { p.autoPull ?? true }, set: { v in Task { await store.updateProject(p.id, autoPull: v) } }), label: "Automatically pull")
                     }
-                    SRow("Setup script", "Runs in new worktrees of this project.") {
+                    SRow("Setup script", info: "Runs in new worktrees of this project.") {
                         SCommitField(placeholder: "npm install", value: p.setupScript ?? "", width: 240, mono: true) { v in
                             Task { await store.updateProject(p.id, setupScript: v) }
                         }
@@ -1006,12 +992,12 @@ struct ProjectsSettingsPage: View {
             }
             Group {
             SSection("New threads") {
-                SRow("Model", "Model for new threads in this project.") {
+                SRow("Model") {
                     SPicker(value: Binding(get: { p.defaultProviderInstanceId }, set: { v in Task { await store.updateProject(p.id, defaultProviderInstanceId: v) } }),
                             options: store.providers.map { pr in (pr.instanceId, pr.models.first { m in m.id == pr.defaultModel }?.label ?? pr.label) },
                             width: 176, label: "Project model")
                 }
-                SRow("Workspace", "Where new threads in this project start.") {
+                SRow("Workspace") {
                     SPicker(value: Binding(get: { UserDefaults.standard.string(forKey: "pref.project.workspace.\(p.id)") ?? UserDefaults.standard.string(forKey: Pref.defaultWorkspace) ?? "local" },
                                            set: { UserDefaults.standard.set($0, forKey: "pref.project.workspace.\(p.id)"); workspaceTick += 1 }),
                             options: [("local", "Current checkout"), ("worktree", "New worktree")], width: 160, label: "Project workspace")
@@ -1025,7 +1011,8 @@ struct ProjectsSettingsPage: View {
             }
             .advancedOnly()
             SSection("Danger") {
-                SRow("Remove checkout", "Deletes the selected machine's checkout entries and their threads. Other machines and files on disk are not touched.") {
+                SRow("Remove checkout", "Deletes the selected machine's checkout entries and their threads.",
+                     info: "Other machines and files on disk are not touched.") {
                     SButton("Remove checkout", destructive: true) { deleting = true }
                 }
                 .advancedOnly()
@@ -1045,14 +1032,14 @@ struct ProjectsSettingsPage: View {
             } message: { Text("Its threads are removed from Fondation. Files on disk are kept.") }
         }
         Group {
-        SSection("Actions", subtitle: "Actions are project-scoped commands you can run from the top bar or keybindings.") {
+        SSection("Actions") {
             if actionsReadOnly {
                 Text("This connection cannot change project actions.")
                     .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.top, 8)
             }
-            SRow("Actions", "Commands that run in this project's checkout or its worktree, with optional shortcuts.") {
+            SRow("Actions", info: "Commands you run from the top bar or with a shortcut, in the project's checkout or its worktree.") {
                 HStack(spacing: 8) {
                     let have = Set(actions.map(\.command))
                     let importable = project.flatMap { ProjectConfigActions.actions(in: $0.rootPath) }?.filter { !have.contains($0.command) } ?? []
@@ -1116,12 +1103,13 @@ struct ProjectsSettingsPage: View {
         } message: { Text("This action cannot be undone.") }
         }
         .advancedOnly()
-        Text((store.shell?.projects ?? []).isEmpty
-             ? (uiMode == .advanced ? "Add a project from the sidebar to configure it here." : "No projects yet.")
-             : (uiMode == .advanced ? "Choose a project to manage its name, icon, checkouts and actions." : "Choose a project to rename, pin or remove it.")).font(SFont.ui(14)).foregroundStyle(SettingsColors.muted(scheme))
-            .frame(height: 20)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
+        if (store.shell?.projects ?? []).isEmpty {
+            Text(uiMode == .advanced ? "Add a project from the sidebar to configure it here." : "No projects yet.")
+                .font(SFont.ui(14)).foregroundStyle(SettingsColors.muted(scheme))
+                .frame(height: 20)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+        }
         VStack(spacing: 0) {
             let list = store.shell?.projects ?? []
             ForEach(Array(list.enumerated()), id: \.element.id) { i, p in
@@ -1144,13 +1132,15 @@ struct ProjectsSettingsPage: View {
             }
         }
         .padding(.bottom, 32)
+        .pageInfoNote("Projects", (store.shell?.projects ?? []).isEmpty ? nil
+            : uiMode == .advanced ? "Choose a project to manage its name, icon, checkouts and actions." : "Choose a project to rename, pin or remove it.")
         .task(id: scopeProject) { await loadActions() }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
             let now = UserDefaults.standard.stringArray(forKey: "fondation.sidebar.pinnedProjects") ?? []
             if now != pinnedProjects { pinnedProjects = now }
         }
         SSection("Editor") {
-            SRow("Favorite editor", "Opened by Editor: Open Favorite and the Open in editor buttons.") {
+            SRow("Favorite editor", info: "Opened by Editor: Open Favorite and the Open in editor buttons.") {
                 SPicker(value: store.serverBinding(\.preferredEditor, fallback: "cursor"), options: [
                     ("cursor", "Cursor"), ("code", "VS Code"), ("zed", "Zed"), ("xed", "Xcode"), ("subl", "Sublime Text"), ("idea", "IntelliJ IDEA"),
                 ], label: "Favorite editor")

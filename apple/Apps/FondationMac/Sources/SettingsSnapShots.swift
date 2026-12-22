@@ -354,7 +354,8 @@ struct SnapshotsSettingsPage: View {
         return KeybindingCatalog.commands.first { $0.command == hit.command }?.title ?? hit.command
     }
 
-    var shortcutStatus: String {
+    /// What the shortcut is doing right now; empty when there is nothing to report.
+    private var shortcutState: String {
         if recording { return "Press your shortcut. Esc cancels." }
         if removedNote { return "Shortcut removed." }
         if let saveError { return "Couldn't save capture settings. \(saveError)" }
@@ -365,13 +366,17 @@ struct SnapshotsSettingsPage: View {
         if saved.isModifierPair && !service.accessibility { return "Allow Accessibility so macOS lets Fondation see both Shift keys." }
         if let e = service.registrationError { return e }
         if !enabled { return "Enable capture to continue" }
-        if service.lastCaptureAt != nil { return "Ready to capture" }
-        return "Use \(saved.label) from another app to capture a window."
+        return service.lastCaptureAt != nil ? "Ready to capture" : ""
+    }
+
+    /// Setup sheet only: the state, or how to use the shortcut.
+    var shortcutStatus: String {
+        shortcutState.isEmpty ? "Use \(saved.label) from another app to capture a window." : shortcutState
     }
 
     private var status: String {
         if busy { return "Updating capture settings…" }
-        if !enabled { return "Turn this on to set up snapshots." }
+        if !enabled { return "" }
         if let e = service.lastError { return e }
         if !service.screenRecording { return "Check capture access in setup" }
         if !accessVerified { return "Set up active-window snapshots" }
@@ -380,7 +385,7 @@ struct SnapshotsSettingsPage: View {
 
     var body: some View {
         SSection("SnapShots") {
-            SRow("SnapShots", "Capture a window and attach it to your current draft.") {
+            SRow("SnapShots", info: "Capture a window and attach it to your current draft.") {
                 HStack(spacing: 8) {
                     if enabled && !setupComplete {
                         SSmallButton(service.screenRecording ? "Manage capture" : "Continue setup") { openSetup(.access) }
@@ -392,17 +397,17 @@ struct SnapshotsSettingsPage: View {
                     }), label: "Enable snapshots")
                 }
             }
-            SMuted(status).padding(.horizontal, 16).padding(.bottom, 10)
+            if !status.isEmpty { SMuted(status).padding(.horizontal, 16).padding(.bottom, 10) }
             if enabled {
                 SRow("App text", service.accessibility || !includeText
-                     ? "Include text and controls when the app makes them available."
-                     : "Allow Accessibility to include text and controls from the captured app.") {
+                     ? "" : "Allow Accessibility to include text and controls from the captured app.",
+                     info: "Include text and controls when the app makes them available.") {
                     HStack(spacing: 8) {
                         if includeText && !service.accessibility { SSmallButton("Allow") { requestAccessibility() } }
                         SSwitch(isOn: $includeText, label: "Include app text in snapshots")
                     }
                 }
-                SRow("Shortcut", "Capture the window you're using without switching apps.") {
+                SRow("Shortcut", info: "Capture the window you're using without switching apps.") {
                     HStack(spacing: 6) {
                         shortcutButton
                         if changed {
@@ -416,8 +421,8 @@ struct SnapshotsSettingsPage: View {
                         }
                     }
                 }
-                SMuted(shortcutStatus).padding(.horizontal, 16).padding(.bottom, 10)
-                SRow("Sound", "Choose the sound played when capture starts.") {
+                if !shortcutState.isEmpty, shortcutState != status { SMuted(shortcutState).padding(.horizontal, 16).padding(.bottom, 10) }
+                SRow("Sound") {
                     Menu {
                         Picker("Snapshot sound", selection: $sound) {
                             Text("Off").tag("off")
@@ -434,8 +439,8 @@ struct SnapshotsSettingsPage: View {
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                     .accessibilityLabel("Snapshot sound: \(sound == "off" ? "Off" : sound == "camera-shutter" ? "Click" : "Whoosh")")
                 }
-                SRow("Flash", "Show a gentle cue on the captured window.") { SSwitch(isOn: $flash, label: "Flash captured window") }
-                SRow("Animation", "Animate captured windows into your draft.") { SSwitch(isOn: $animations, label: "Animate snapshots") }
+                SRow("Flash", info: "Show a gentle cue on the captured window.") { SSwitch(isOn: $flash, label: "Flash captured window") }
+                SRow("Animation", info: "Animate captured windows into your draft.") { SSwitch(isOn: $animations, label: "Animate snapshots") }
             }
         }
         .sheet(item: $wizard) { step in

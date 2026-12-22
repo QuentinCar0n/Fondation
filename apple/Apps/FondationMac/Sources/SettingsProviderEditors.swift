@@ -124,7 +124,6 @@ struct ProviderSettingsPlaceholder: View {
 
 /// Un argument littéral par ligne, dans l'ordre de lancement.
 struct ProviderArgsEditor: View {
-    @Environment(\.colorScheme) private var scheme
     let args: [String]
     let onCommit: ([String]) -> Void
     @State private var rows: [String] = []
@@ -141,7 +140,6 @@ struct ProviderArgsEditor: View {
                 }
             }
             SSmallButton("Add argument", icon: "plus") { rows.append("") }
-            Text("One literal argument per row, in launch order.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
         }
         .onAppear { if !loaded { rows = args; loaded = true } }
         .onChange(of: args) { _, v in rows = v }

@@ -16,8 +16,9 @@ struct MobileWorkingIndicatorPicker: View {
             VStack(spacing: 8) {
                 ForEach(WorkingIndicatorStyle.allCases) { s in option(s) }
             }
-            MSNote("Shown at the end of a thread while the agent works. Synced with your Mac.")
         }
+        .pageInfoSection(PageInfoText.localized("Working indicator"),
+                         PageInfoText.localized("Shown at the end of a thread while the agent works. Synced with your Mac."))
         .accessibilityIdentifier("working-indicator-picker")
     }
 

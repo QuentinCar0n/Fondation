@@ -62,7 +62,7 @@ struct MobileAppearanceSettings: View {
                     }
                 }
             }
-            MSSection("Text", footer: "Size of the agent's replies in threads.") {
+            MSSection("Text") {
                 Text("The quick brown fox jumps over the lazy dog.")
                     .font(.scaled(16 * MobilePref.replyScale(baseFontSize: baseFontSize)))
                     .foregroundStyle(MStyle.fg)
@@ -72,6 +72,7 @@ struct MobileAppearanceSettings: View {
                 MSSeparator()
                 MSSliderRow(icon: "textformat.size", label: "Text size", value: $baseFontSize, range: MobilePref.baseFontSizeRange,
                             step: 1, valueLabel: "\(Int(baseFontSize)) pt")
+                    .pageInfoNote(PageInfoText.localized("Text size"), PageInfoText.localized("Size of the agent's replies in threads."))
                 if uiMode == .advanced {
                     MSSeparator(icon: true)
                     MSMenuRow(icon: "textformat", label: "Font", options: MobilePref.fonts.map { ($0.id, $0.label, $0.detail) },
@@ -85,14 +86,15 @@ struct MobileAppearanceSettings: View {
                 }
             }
             if uiMode == .advanced {
-                MSSection("Terminal", footer: "Pinch the terminal to change it there too.") {
+                MSSection("Terminal") {
                     MSCodePreview(lines: ["$ fondation --version", "fondation 1.0.0"], size: terminalSize)
                     MSSeparator()
                     MSSliderRow(icon: "textformat.size", label: "Font size", value: $terminalSize,
                                 range: MobileTerminalPrefs.minSize...MobileTerminalPrefs.maxSize, step: MobileTerminalPrefs.step,
                                 valueLabel: String(format: "%.1f pt", terminalSize))
+                        .pageInfoNote(PageInfoText.localized("Font size"), PageInfoText.localized("Pinch the terminal to change it there too."))
                 }
-                MSSection("Code & Diffs", footer: "Code blocks in replies and diffs.") {
+                MSSection("Code & Diffs") {
                     MSCodePreview(lines: ["function formatUser(user) {", "  return user.name.trim();", "}"],
                                   size: codeCustom ? codeSize : MobilePref.defaultCodeFontSize, numbered: true)
                     MSSeparator()
@@ -106,7 +108,7 @@ struct MobileAppearanceSettings: View {
                     MSSwitch(icon: "text.word.spacing", label: "Word break", hint: "Wrap long lines in diffs by default.",
                              isOn: $wordWrap, separated: true)
                 }
-                MSSection("Tool calls in chat", footer: "Approvals, questions and errors always show.",
+                MSSection("Tool calls in chat",
                           info: "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.") {
                     MSChoiceGroup(options: MobileToolCalls.options.map { ($0.id, $0.label, nil) }, selection: toolCalls) { toolCalls = $0 }
                 }

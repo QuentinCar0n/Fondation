@@ -8,7 +8,7 @@ struct MobileAccountsSection: View {
     @State private var editing: ProviderAccount?
 
     var body: some View {
-        MSSection("Accounts", footer: "Add accounts and sign in on your Mac.") {
+        MSSection("Accounts", info: "Add accounts and sign in on your Mac.") {
             ForEach(Array(store.providerAccounts.enumerated()), id: \.element.id) { i, a in
                 Button { editing = a } label: { row(a) }
                     .buttonStyle(.plain)

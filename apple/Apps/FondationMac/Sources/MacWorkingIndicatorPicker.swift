@@ -22,6 +22,7 @@ struct MacWorkingIndicatorPicker: View {
             .padding(.horizontal, 16)
         }
         .padding(.bottom, 28)
+        .pageInfoSection("Working indicator", "Shown at the end of a thread while the agent works. Auto follows the theme and the provider. Synced with your iPhone.")
         .accessibilityIdentifier("working-indicator-picker")
     }
 
@@ -46,20 +47,17 @@ struct MacWorkingIndicatorPicker: View {
                     .background(FStyle.canvas(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(SettingsColors.themeCardBorder(scheme), lineWidth: 0.5))
                     .clipped()
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(s.title).font(SFont.ui(13, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-                        if s == .auto {
-                            Text(autoResolved.title).font(SFont.ui(10.5, .medium)).foregroundStyle(SettingsColors.muted(scheme))
-                                .padding(.horizontal, 6).padding(.vertical, 1.5)
-                                .background(SettingsColors.themeCardBorder(scheme), in: Capsule())
-                        }
-                        Spacer(minLength: 0)
-                        if sel {
-                            Image(systemName: "checkmark.circle.fill").font(.system(size: 13)).foregroundStyle(FStyle.accent(scheme))
-                        }
+                HStack(spacing: 6) {
+                    Text(s.title).font(SFont.ui(13, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                    if s == .auto {
+                        Text(autoResolved.title).font(SFont.ui(10.5, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                            .padding(.horizontal, 6).padding(.vertical, 1.5)
+                            .background(SettingsColors.themeCardBorder(scheme), in: Capsule())
                     }
-                    Text(s.subtitle).font(SFont.ui(11.5)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if sel {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 13)).foregroundStyle(FStyle.accent(scheme))
+                    }
                 }
             }
             .padding(8)

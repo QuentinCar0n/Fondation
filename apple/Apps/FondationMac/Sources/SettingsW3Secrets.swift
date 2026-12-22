@@ -88,7 +88,7 @@ struct SecretsSettingsPage: View {
     @State private var removing: SecretProvidersModel.Entry?
 
     var body: some View {
-        SSection("Secret providers", subtitle: "Provider variables can read their values from these accounts when an agent starts.", accessory: {
+        SSection("Secret providers", info: "Provider variables can read their values from these accounts when an agent starts.", accessory: {
             SButton("Add provider", systemImage: "plus") { adding = true }
         }) {
             if model.loadFailed {

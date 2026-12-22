@@ -433,8 +433,8 @@ struct SettingsRootView: View {
     /// reads: as plain @State, every scrolled pixel re-ran this body and rebuilt every settings row.
     @State private var scrollMetrics = SettingsScrollMetrics()
     @State private var showRestore = false
-    /// Long explanations of the sections on the page, shown behind the info button (#14).
-    @State private var pageNotes: [PageInfoNote] = []
+    /// Explanations of the page's rows and sections, shown behind the info button (#14).
+    @State private var pageNotes = PageInfoNotes()
     /// Cible de défilement : groupe de réglages puis, s'il existe, la ligne du réglage trouvé.
     @State private var scrollTarget: ScrollTarget?
     /// Compte Fondation chargé (Trousseau lu hors du fil principal, voir AccountStore.loadShared).
@@ -488,6 +488,7 @@ struct SettingsRootView: View {
                             // Simple mode: the scope is always this computer, all projects.
                             .environment(\.sScopeBarHidden, uiMode == .simple ? true : false)
                             .environment(\.sSearchQuery, query)
+                            .environment(\.pageInfoHosted, true)
                             // The frames below align the column. Without explicit guides, every
                             // scrolled frame asked the whole page for its alignment, which placed
                             // every row again (profiled: design/perf/settings-scroll-2026-12-20.md).
@@ -505,9 +506,7 @@ struct SettingsRootView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .scrollIndicators(.never)
-                    .onPreferenceChange(PageInfoNotesKey.self) { notes in
-                        if notes != pageNotes { pageNotes = notes }
-                    }
+                    .onPreferenceChange(PageInfoNotesKey.self) { [pageNotes] notes in pageNotes.set(notes) }
                     // Proof captures: FONDATION_SETTINGS_SCROLL=bottom opens the page scrolled to its end.
                     .defaultScrollAnchor(ProcessInfo.processInfo.environment["FONDATION_SETTINGS_SCROLL"] == "bottom" ? .bottom : .top)
                     .onScrollGeometryChange(for: [CGFloat].self) { g in
@@ -577,18 +576,10 @@ struct SettingsRootView: View {
         }
     }
 
-    // ── Barre de titre : « Settings », Restore, fermer ──
+    // ── Title bar, laid out as on the iPhone: Close at the left, the page's info button at the right ──
 
     private var titleBar: some View {
-        HStack(spacing: 8) {
-            Text("Settings").font(SFont.ui(15, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            if showRestore && uiMode == .advanced {
-                SGhostButton("Restore device defaults", icon: "rotate-ccw") { confirmReset = true }
-            }
-            // The page's long explanations (#14), gathered from its sections.
-            if !pageNotes.isEmpty { PageInfoButton(pageTitle: dest.title, notes: pageNotes) }
+        HStack(spacing: 0) {
             Button(action: onClose) {
                 LucideIcon(name: "x", size: 16).foregroundStyle(SettingsColors.strong(scheme).opacity(0.75))
                     .frame(width: 28, height: 28)
@@ -596,9 +587,17 @@ struct SettingsRootView: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.cancelAction)
+            .help("Close")
             .accessibilityLabel("Close")
+            // Close and the title sit on the icon and text columns of the sidebar under them.
+            .padding(.leading, 13)
+            .padding(.trailing, 5)
+            Text("Settings").font(SFont.ui(15, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            // The page's explanations (#14), gathered from its rows and sections.
+            PageInfoNotesButton(pageTitle: dest.title, notes: pageNotes)
         }
-        .padding(.leading, 16)
         .padding(.trailing, 10)
         .frame(height: 46)
         .onAppear { showRestore = dest.hasDeviceOverrides }
@@ -793,6 +792,12 @@ struct SettingsRootView: View {
             pageView(p).environment(\.sScopeBarHidden, uiMode == .simple || dest.hidesScopeBar(p))
         }
         if uiMode == .simple && dest != .about { advancedHint }
+        // Rare and hard to undo: last on the page, away from Close.
+        if showRestore && uiMode == .advanced {
+            SGhostButton("Restore device defaults", icon: "rotate-ccw") { confirmReset = true }
+                .padding(.horizontal, FMetrics.hPadding)
+                .padding(.top, 20)
+        }
     }
 
     /// Bas de page en mode simple : les réglages avancés existent, l'interrupteur est dans About.
@@ -917,7 +922,7 @@ struct SettingsUsageSection: View {
     var body: some View {
         let glance = SidebarUsageGlance.cached(base: store.baseURL)
         SSection("Usage") {
-            SRow("Usage", glance.map { "\($0.label): \($0.remaining)% left." } ?? "Limits and resets for your AI providers.") {
+            SRow("Usage", glance.map { "\($0.label): \($0.remaining)% left." } ?? "") {
                 SButton("Open") { open() }
             }
         }
@@ -972,6 +977,7 @@ struct SettingsScrollThumb: View {
 /// advanced mode, in light and dark, writes PNGs to `<dir>` and exits. The store points at a closed
 /// port, so no daemon is reached, and the Keychain is never read (Account shows its loading row).
 /// The user's simple/advanced choice is put back afterwards. Compiled out of Release builds.
+/// `FONDATION_RENDER_HEIGHT` and `FONDATION_RENDER_WIDTH` size the window; `*-info.png` shows what the page's info button holds.
 @MainActor
 enum SettingsSnapshots {
     static var active = false
@@ -987,6 +993,8 @@ enum SettingsSnapshots {
         let saved = UserDefaults.standard.string(forKey: UIMode.defaultsKey)
         let savedPage = ProcessInfo.processInfo.environment["FONDATION_SETTINGS_PAGE"]
         var written = 0
+        let height = ProcessInfo.processInfo.environment["FONDATION_RENDER_HEIGHT"].flatMap(Double.init) ?? 1600
+        let width = ProcessInfo.processInfo.environment["FONDATION_RENDER_WIDTH"].flatMap(Double.init) ?? 1180
         for mode in UIMode.allCases {
             UIMode.current = mode
             let pages = mode == .simple ? SettingsDestination.simpleGroup : SettingsDestination.simpleGroup + SettingsDestination.advancedGroup
@@ -994,7 +1002,12 @@ enum SettingsSnapshots {
                 setenv("FONDATION_SETTINGS_PAGE", d.slug, 1)
                 for scheme in [ColorScheme.light, .dark] {
                     let name = "mac-settings-\(mode.rawValue)-\(d.slug)-\(scheme == .dark ? "dark" : "light").png"
-                    if render(SettingsRootView(store: store), scheme: scheme, size: CGSize(width: 1180, height: 1600), to: out.appendingPathComponent(name)) { written += 1 }
+                    let notes = PageInfoNotes()
+                    let page = SettingsRootView(store: store).onPreferenceChange(PageInfoNotesKey.self) { [notes] n in notes.set(n) }
+                    if render(page, scheme: scheme, size: CGSize(width: width, height: height), to: out.appendingPathComponent(name)) { written += 1 }
+                    let info = PageInfoNotesList(notes: notes.notes).padding(18).frame(width: 360).frame(maxHeight: .infinity, alignment: .top)
+                    if !notes.notes.isEmpty,
+                       render(info, scheme: scheme, size: CGSize(width: 360, height: height), to: out.appendingPathComponent(name.replacingOccurrences(of: ".png", with: "-info.png"))) { written += 1 }
                 }
             }
         }

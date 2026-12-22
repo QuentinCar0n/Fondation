@@ -137,6 +137,7 @@ struct MobileEnvironmentsScreen: View {
             .padding(.top, 12)
             .padding(.bottom, 36)
         }
+        .msPageInfo()
         .background(MStyle.screen.ignoresSafeArea())
         .navigationTitle("Computers")
         .navigationBarTitleDisplayMode(.inline)

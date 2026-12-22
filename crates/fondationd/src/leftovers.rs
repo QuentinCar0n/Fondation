@@ -29,6 +29,10 @@ enum Repair {
 
 /// The repair, holding the folder's update lock (the one an update holds).
 fn restore_launcher_in(dir: &Path) -> Repair {
+    // The usual case: there, so no lock and nothing written.
+    if dir.join(LAUNCHER_EXE).is_file() {
+        return Repair::Nothing;
+    }
     let _lock = match exe_swap::UpdateLock::try_acquire(dir) {
         Ok(Some(lock)) => lock,
         Ok(None) => return Repair::UpdateRunning,
@@ -103,5 +107,23 @@ mod tests {
         assert!(matches!(restore_launcher_in(d), Repair::Restored(_)));
         assert_eq!(std::fs::read(d.join(LAUNCHER_EXE)).unwrap(), b"launcher");
         assert!(matches!(restore_launcher_in(d), Repair::Nothing));
+    }
+
+    /// Round 3, item 3: with the launcher there, no lock is taken and nothing is written, even
+    /// while an update holds the folder.
+    #[test]
+    fn a_launcher_in_place_needs_no_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        std::fs::write(d.join(LAUNCHER_EXE), b"launcher").unwrap();
+        let update = exe_swap::UpdateLock::try_acquire(d).unwrap().unwrap();
+        assert!(matches!(restore_launcher_in(d), Repair::Nothing));
+        drop(update);
+        assert!(matches!(restore_launcher_in(d), Repair::Nothing));
+        let files: Vec<_> = std::fs::read_dir(d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(files, [std::ffi::OsString::from(LAUNCHER_EXE)]);
     }
 }

@@ -1,0 +1,18 @@
+[package]
+name = "fondationd-launcher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# What the Windows logon task runs: starts fondationd.exe (next to it) without a window and
+# starts it again when it fails. A stub elsewhere.
+[[bin]]
+name = "fondationd-launcher"
+path = "src/main.rs"
+
+[dependencies]
+fondation-platform = { path = "../fondation-platform" }
+
+[dev-dependencies]
+tempfile.workspace = true

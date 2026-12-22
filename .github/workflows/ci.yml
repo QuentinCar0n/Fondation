@@ -287,7 +287,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+      # Saved even when a test fails, so the next run does not start cold against the limit.
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: Build fondationd
         run: cargo build --locked -p fondationd
       - name: cargo clippy

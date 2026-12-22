@@ -128,9 +128,7 @@ pub struct OpenBody {
 }
 
 fn home_dir() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"))
+    fondation_platform::paths::home_dir_or("/")
 }
 
 /// Decodes `%XX` escapes (file URLs). Invalid escapes are kept as written.

@@ -28,9 +28,7 @@ pub struct ComposerState {
 }
 
 pub fn composer_router(rt: Arc<FondationRuntime>) -> Router {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"));
+    let home = fondation_platform::paths::home_dir_or("/");
     composer_router_with_home(rt, home)
 }
 

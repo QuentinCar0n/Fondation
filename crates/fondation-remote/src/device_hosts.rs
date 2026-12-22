@@ -170,8 +170,11 @@ pub fn configured_hosts(hosts: Option<&Value>, sources: Option<&Value>) -> Vec<H
 }
 
 fn expand_home(p: &str) -> String {
-    match (p.strip_prefix("~/"), std::env::var("HOME")) {
-        (Some(rest), Ok(home)) => format!("{home}/{rest}"),
+    match (
+        fondation_platform::paths::strip_home_prefix(p),
+        std::env::var("HOME"),
+    ) {
+        (Some(rest), Ok(home)) => std::path::Path::new(&home).join(rest).display().to_string(),
         _ => p.to_string(),
     }
 }

@@ -185,16 +185,25 @@ async fn command_and_static_sources() {
         threads: json!({ "running": 1 }),
         usage: Value::Null,
     };
-    let v = read_source(&json!({ "kind": "command", "command": "printf '{\"unread\": [1,2,3]}'", "pointer": "/unread" }), &data)
-        .await
-        .unwrap();
-    assert_eq!(v, json!([1, 2, 3]));
-    let err = read_source(
-        &json!({ "kind": "command", "command": "echo nope >&2; exit 3" }),
+    // PowerShell on Windows.
+    let (print, fail) = if cfg!(windows) {
+        (
+            "Write-Output '{\"unread\": [1,2,3]}'",
+            "[Console]::Error.WriteLine('nope'); exit 3",
+        )
+    } else {
+        ("printf '{\"unread\": [1,2,3]}'", "echo nope >&2; exit 3")
+    };
+    let v = read_source(
+        &json!({ "kind": "command", "command": print, "pointer": "/unread" }),
         &data,
     )
     .await
-    .unwrap_err();
+    .unwrap();
+    assert_eq!(v, json!([1, 2, 3]));
+    let err = read_source(&json!({ "kind": "command", "command": fail }), &data)
+        .await
+        .unwrap_err();
     assert!(err.contains("exit 3") && err.contains("nope"), "{err}");
     let v = read_source(&json!({ "kind": "static", "value": { "a": 1 } }), &data)
         .await

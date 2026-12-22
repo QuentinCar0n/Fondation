@@ -131,8 +131,8 @@ pub fn models_dir() -> PathBuf {
     {
         return PathBuf::from(p);
     }
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
-    PathBuf::from(home).join(".fondation").join("speech-models")
+    let home = fondation_platform::paths::home_dir_or("/tmp");
+    home.join(".fondation").join("speech-models")
 }
 
 fn base_url() -> String {
@@ -260,7 +260,7 @@ pub fn resolve_model_path(raw: &str) -> Result<PathBuf, String> {
     if raw.is_empty() {
         return Err("Enter a model file or folder path.".into());
     }
-    let expanded = if let Some(rest) = raw.strip_prefix("~/") {
+    let expanded = if let Some(rest) = fondation_platform::paths::strip_home_prefix(raw) {
         PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(rest)
     } else {
         PathBuf::from(raw)

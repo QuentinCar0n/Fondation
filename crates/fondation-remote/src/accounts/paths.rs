@@ -13,9 +13,7 @@ pub struct AccountPaths {
 impl AccountPaths {
     /// Paths for a daemon on `data_dir`, with `HOME` and `CODEX_HOME` from the environment.
     pub fn from_env(data_dir: &Path) -> AccountPaths {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/"));
+        let home = fondation_platform::paths::home_dir_or("/");
         let codex_home = std::env::var_os("CODEX_HOME")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from);

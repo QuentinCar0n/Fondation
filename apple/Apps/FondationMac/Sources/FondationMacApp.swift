@@ -3093,10 +3093,12 @@ struct FondationMacRootView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    // Before the overlay: the close button must not share the tab's id.
+                    .accessibilityIdentifier("fd.panel.tab.\(tab.key)")
                     .overlay(alignment: .trailing) {
                         PanelTabCloseButton(title: tabLabel(tab), visible: tabHovered) { closeTab(tab) }.padding(.trailing, 6)
+                            .accessibilityIdentifier("fd.panel.tabClose.\(tab.key)")
                     }
-                    .accessibilityIdentifier("fd.panel.tab.\(tab.key)")
                     .simultaneousGesture(TapGesture(count: 2).onEnded { if tab == .device { renamingDeviceTab = true } })
                     .contextMenu {
                         PanelTabMenuItems(tab: tab, index: tabIndex, count: openTabs.count, actions: PanelTabMenuActions(

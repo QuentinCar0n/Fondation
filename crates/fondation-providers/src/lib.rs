@@ -611,6 +611,7 @@ mod replay;
 pub use replay::*;
 mod claude;
 pub mod claude_models;
+mod claude_partial;
 pub use claude::*;
 mod codex;
 pub use codex::*;

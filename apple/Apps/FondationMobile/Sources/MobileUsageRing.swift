@@ -132,7 +132,7 @@ final class MobileUsageStore {
         return s.prefix(1).lowercased() + s.dropFirst()
     }
 
-    // MARK: Debug fixture (simulator captures): -FONDATION_USAGE_FIXTURE 1 | calm | offline | empty
+    // MARK: Debug fixture (simulator captures): -FONDATION_USAGE_FIXTURE 1 | calm | offline | empty | extreme
 
     #if DEBUG
     static var fixtureMode: String? { UserDefaults.standard.string(forKey: "FONDATION_USAGE_FIXTURE") }
@@ -143,6 +143,18 @@ final class MobileUsageStore {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         func w(_ id: String, _ label: String, _ used: Double, _ mins: Int, _ resetIn: Int64) -> String {
             #"{"id":"\#(id)","label":"\#(label)","used_percent":\#(mode == "calm" ? (used * 0.55).rounded() : used),"window_minutes":\#(mins),"resets_at_ms":\#(now + resetIn * 60_000)}"#
+        }
+        if mode == "extreme" {
+            // US2: a limit reached, one past 100 %, a reset already passed, a reset far away, a long name.
+            return Data("""
+            {"observed_at_ms": \(now), "pools": [
+              {"driver":"claude","key":"claude-personal","label":"Claude","accounts":[
+                {"key":"a","label":"Claude","plan":"Max 20x","observed_at_ms":\(now),"windows":[\(w("five_hour", "Session", 100, 300, 12)),
+                  \(w("seven_day", "Weekly", 137.4, 10080, -5))]},
+                {"key":"b","label":"A very long account name that does not fit on one line","observed_at_ms":\(now),
+                  "windows":[\(w("five_hour", "Session", 0, 300, 299)), \(w("seven_day", "Weekly", 99.6, 10080, 999 * 1440))]}]}
+            ]}
+            """.utf8)
         }
         let json = mode == "empty" ? #"{"pools":[]}"# : """
         {"observed_at_ms": \(now - 4 * 60_000), "pools": [

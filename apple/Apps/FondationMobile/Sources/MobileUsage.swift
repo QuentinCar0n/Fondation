@@ -154,6 +154,7 @@ struct MobileUsageScreen: View {
             report = MobileUsageCache.read(key)
             reportKey = key
             scan = nil
+            error = nil // another period's failure is not this one's
         }
         loading = true
         defer { loading = false }
@@ -179,6 +180,9 @@ struct MobileUsageScreen: View {
             }
         } catch is CancellationError {
         } catch {
+            // A quick period switch cancels this request (URLError.cancelled, not a
+            // CancellationError): its failure must not show over the new period (US2).
+            guard !Task.isCancelled, reportKey == key else { return }
             self.error = FondationErrorText.describe(error)
         }
     }

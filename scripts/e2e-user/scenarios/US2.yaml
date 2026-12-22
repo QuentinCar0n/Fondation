@@ -1,0 +1,88 @@
+id: US2
+title: iPhone Usage holds up (extreme figures, Mac offline keeps marked values, no provider, quick period switch, daemon restart, dark, largest text)
+persona: P1
+lane: [nightly]
+devices: [ios]
+# Robustness pass of 2026-12-21, next to US1 (motion). Debug fixtures (-FONDATION_USAGE_FIXTURE):
+# `extreme` (a limit reached, one past 100 %, a reset already passed, one 999 days away, a long
+# account name), `offline` (the limits request fails), `empty` (no provider reports limits).
+# Asserts what the page says, not only how it looks.
+steps:
+  - simulator: { appearance: "dark" }
+  - simulator: { content_size: "large" }
+  # ── Extreme figures: clamped to 0 % left, never negative or past 100 %, the long name wraps or cuts.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-FONDATION_USAGE_FIXTURE", "extreme"] }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
+  - ios: { tap: "#chart.bar" }
+  - ios: { visible: "Segment 1, Claude, 0% left", timeout_ms: 8000 }
+  - ios: { visible: "A very long account name" }
+  - ios: { count: "-37", equals: 0 }
+  - ios: { count: "137", equals: 0 }
+  - ios: { count: "101%", equals: 0 }
+  - sleep: 1000
+  - ios: { screenshot: "US2-extreme-dark" }
+  # ── Values seen once, then the Mac stops answering: they stay, marked as the last known ones.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-FONDATION_USAGE_FIXTURE", "1"] }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
+  - ios: { tap: "#chart.bar" }
+  - ios: { visible: "Segment 2, Claude Team", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-FONDATION_USAGE_FIXTURE", "offline"] }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
+  - ios: { tap: "#chart.bar" }
+  # Drawn from the device cache on the first frame, then marked once the request fails.
+  - ios: { visible: "Segment 2, Claude Team", sla_ms: 1500 }
+  - ios: { visible: "Showing the last known values.", timeout_ms: 5000 }
+  - sleep: 600
+  - ios: { screenshot: "US2-offline-stale" }
+  # ── Warm visits: the cards are there at once (no placeholder, no refill).
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-FONDATION_USAGE_FIXTURE", "1"] }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
+  - ios: { tap: "#chart.bar" }
+  - ios: { visible: "Segment 2, Claude Team", timeout_ms: 8000 }
+  - ios: { count: "Showing the last known values.", equals: 0 }
+  - ios: { tap: "#bubble.left.and.bubble.right" }
+  - sleep: 600
+  - ios: { tap: "#chart.bar" }
+  - ios: { visible: "Segment 2, Claude Team", sla_ms: 800 }
+  - ios: { tap: "#arrow.triangle.pull" }
+  - sleep: 600
+  - ios: { tap: "#chart.bar" }
+  - ios: { visible: "Segment 2, Claude Team", sla_ms: 800 }
+  # ── The daemon restarts while the page is open: the values stay, no error shows.
+  - daemon: { restart: "SIGTERM" }
+  - sleep: 3000
+  - ios: { visible: "Segment 2, Claude Team", timeout_ms: 8000 }
+  - ios: { count: "Could not load limits", equals: 0 }
+  # ── No provider reports limits: said in words, no empty cards.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-FONDATION_USAGE_FIXTURE", "empty"] }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
+  - ios: { tap: "#chart.bar" }
+  - ios: { visible: "No provider on the selected environments reports subscription limits.", timeout_ms: 8000 }
+  - ios: { count: "Segment 1", equals: 0 }
+  # ── Quick period switches (advanced view, Cost): no failure of a cancelled period shows.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.ui.mode", "advanced", "-activity.usage.agentConsent", "denied"] }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
+  - ios: { tap: "#chart.bar" }
+  - ios: { tap: "Cost", timeout_ms: 8000 }
+  - ios: { tap: "Past 24 hours", timeout_ms: 8000 }
+  - ios: { tap: "Past 7 days" }
+  - ios: { tap: "Past 90 days" }
+  - ios: { tap: "Past 30 days" }
+  - ios: { tap: "Past 24 hours" }
+  - sleep: 2500
+  - ios: { count: "Showing saved totals", equals: 0 }
+  - ios: { count: "cancelled", equals: 0 }
+  - ios: { screenshot: "US2-periods" }
+  # ── Largest text, light.
+  - simulator: { appearance: "light" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-FONDATION_USAGE_FIXTURE", "1", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
+  - ios: { tap: "#chart.bar" }
+  - ios: { visible: "Segment 2, Claude Team", timeout_ms: 8000 }
+  - sleep: 1000
+  - ios: { screenshot: "US2-ax5-light" }
+teardown:
+  - simulator: { content_size: "large" }
+  - simulator: { appearance: "light" }

@@ -316,6 +316,8 @@ struct MobileScreensUsageLimits: View {
             // Simulator captures: the fixture answers after a network-like delay.
             if let d = MobileUsageStore.fixtureData() {
                 try await Task.sleep(for: .milliseconds(700))
+                // `offline`: the Mac does not answer (US2): the last known values stay, marked as such.
+                if MobileUsageStore.fixtureMode == "offline" { throw LimitsRequestError(message: "The request timed out.") }
                 let report = try JSONDecoder().decode(MobileScreensLimitsReport.self, from: d)
                 try? d.write(to: Self.cacheURL(for: store.baseURL), options: .atomic)
                 apply(report)
@@ -334,6 +336,8 @@ struct MobileScreensUsageLimits: View {
             apply(report)
             staleFrom = nil
         } catch {
+            // Leaving the page or switching environment cancels the request: not a failed refresh.
+            guard !Task.isCancelled else { return }
             if pools != nil {
                 staleFrom = store.shell?.environment.name ?? "This environment"
             } else {
@@ -592,8 +596,16 @@ struct MobileLimitBar: View {
                     .overlay(shape.fill(LinearGradient(colors: [accent.opacity(0.55), accent.opacity(0.38)], startPoint: .leading, endPoint: .trailing)))
                     .frame(width: width * fill)
                 if let pace {
-                    Capsule().fill(MStyle.fg.opacity(0.9)).frame(width: 2, height: 20)
-                        .offset(x: min(width - 2, max(0, width * pace - 1)))
+                    // The even-pace mark as two ticks on the edges: one line through the middle crossed
+                    // the account name and its percent ("82|%", BT1).
+                    VStack(spacing: 0) {
+                        Capsule().fill(MStyle.fg.opacity(0.9)).frame(width: 2, height: 7)
+                        Spacer(minLength: 0)
+                        Capsule().fill(MStyle.fg.opacity(0.9)).frame(width: 2, height: 7)
+                    }
+                    .frame(height: 34)
+                    .offset(x: min(width - 2, max(0, width * pace - 1)))
+                    .accessibilityHidden(true)
                 }
                 HStack(spacing: 6) {
                     Text(entry.name).font(entry.pool.appearance.nameFont(size: 13, base: .medium))

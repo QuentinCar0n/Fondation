@@ -725,12 +725,60 @@ fn main() {
     // a HOME (the logon task starts it without one).
     login_path::ensure_home();
     login_path::enrich_process_path();
+    #[cfg(windows)]
+    if matches!(cli.command, Commands::Up { .. }) {
+        update_leftovers();
+    }
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(worker_threads())
         .enable_all()
         .build()
         .expect("tokio runtime")
         .block_on(async_main(cli));
+}
+
+/// What `fondationd up` does once its graceful shutdown is over.
+#[derive(Debug, PartialEq, Eq)]
+enum AfterStop {
+    /// End with this code.
+    Exit(i32),
+    /// Start the binary again in place (no supervisor to do it).
+    ReexecInPlace,
+}
+
+/// `reexec`: a restart was asked (a client, or a self-update). `supervised`: the Windows launcher
+/// runs this daemon and starts it again when it exits with `EXIT_RESTART_REQUESTED`.
+fn after_stop(reexec: bool, supervised: bool) -> AfterStop {
+    if !reexec {
+        AfterStop::Exit(0)
+    } else if cfg!(windows) && supervised {
+        AfterStop::Exit(fondation_platform::daemon::EXIT_RESTART_REQUESTED)
+    } else {
+        AfterStop::ReexecInPlace
+    }
+}
+
+/// Windows, at the start of `fondationd up`: a launcher missing after a stop in the middle of an
+/// update is put back from its old copy or `.previous`, then the old copies an update left
+/// next to the programs are removed (the ones still running stay for a later start).
+#[cfg(windows)]
+fn update_leftovers() {
+    use fondation_platform::{daemon::LAUNCHER_EXE, exe_swap};
+    let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf))
+    else {
+        return;
+    };
+    match exe_swap::restore_missing(&dir, LAUNCHER_EXE) {
+        Ok(Some(from)) => eprintln!(
+            "fondationd: {LAUNCHER_EXE} was missing after an interrupted update; restored it from {}",
+            from.display()
+        ),
+        Ok(None) => {}
+        Err(e) => eprintln!("fondationd: could not restore the missing {LAUNCHER_EXE}: {e}"),
+    }
+    exe_swap::cleanup_previous(&dir);
 }
 
 /// Async worker threads. Tokio starts one per core (18 on an M5 Max), all idle at rest: the
@@ -1004,27 +1052,32 @@ async fn async_main(cli: Cli) {
                     lock.remove_sidecar();
                     // "Restart Fondation service" from a phone, with no launchd job to start
                     // the daemon again (host_app.rs): start afresh in place.
-                    if fondation_remote::host_app::reexec_requested() {
-                        // Windows: the launcher starts the daemon again; without it, the lock
-                        // goes first so the new process can take it.
-                        #[cfg(windows)]
-                        {
-                            if fondation_platform::daemon::supervised() {
-                                // The next daemon starts at once: the lock goes first here too.
+                    match after_stop(
+                        fondation_remote::host_app::reexec_requested(),
+                        fondation_platform::daemon::supervised(),
+                    ) {
+                        AfterStop::Exit(code) => {
+                            // Windows: the launcher starts the daemon again at once; the lock
+                            // goes first.
+                            #[cfg(windows)]
+                            if code == fondation_platform::daemon::EXIT_RESTART_REQUESTED {
                                 lock.release();
                                 println!("Fondation daemon restarting through its launcher");
-                                std::process::exit(
-                                    fondation_platform::daemon::EXIT_RESTART_REQUESTED,
-                                );
                             }
-                            lock.release();
+                            std::process::exit(code);
                         }
-                        println!("Fondation daemon restarting in place");
+                        AfterStop::ReexecInPlace => {
+                            // Windows: without a launcher, the lock goes first so the new
+                            // process can take it.
+                            #[cfg(windows)]
+                            lock.release();
+                            println!("Fondation daemon restarting in place");
 
-                        let err = fondation_remote::host_app::reexec_self();
-                        eprintln!("fondationd: restart in place failed: {err}");
+                            let err = fondation_remote::host_app::reexec_self();
+                            eprintln!("fondationd: restart in place failed: {err}");
+                            std::process::exit(0);
+                        }
                     }
-                    std::process::exit(0);
                 }
             }
         }
@@ -1274,7 +1327,22 @@ async fn async_main(cli: Cli) {
 
 #[cfg(test)]
 mod tests {
-    use super::{bind_addr, default_data_dir, replay_policy};
+    use super::{AfterStop, after_stop, bind_addr, default_data_dir, replay_policy};
+
+    /// A restart (from a client or after a self-update) exits with `EXIT_RESTART_REQUESTED` under
+    /// the Windows launcher, which starts the new binary at once; elsewhere, or unsupervised, the
+    /// daemon starts again in place.
+    #[test]
+    fn a_restart_under_the_launcher_exits_with_the_restart_code() {
+        assert_eq!(after_stop(false, false), AfterStop::Exit(0));
+        assert_eq!(after_stop(false, true), AfterStop::Exit(0));
+        assert_eq!(after_stop(true, false), AfterStop::ReexecInPlace);
+        if cfg!(windows) {
+            assert_eq!(after_stop(true, true), AfterStop::Exit(76));
+        } else {
+            assert_eq!(after_stop(true, true), AfterStop::ReexecInPlace);
+        }
+    }
 
     #[test]
     fn replay_never_runs_on_the_users_data_unless_asked() {

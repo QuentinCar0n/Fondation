@@ -114,7 +114,7 @@ async fn run_inner(args: UpdateArgs) -> Result<i32, String> {
     fondation_update::verify_artifact(&bytes, &manifest.version, artifact, key)?;
     println!("Checksum and signature OK ({} bytes)", bytes.len());
     let version = manifest.version.clone();
-    fondation_update::install_with_rollback(&exe, &bytes, &|p| {
+    fondation_update::install_release(&exe, &bytes, &|p| {
         fondation_update::version_health_check(p, &version)
     })?;
     record_previous_schema(&exe);

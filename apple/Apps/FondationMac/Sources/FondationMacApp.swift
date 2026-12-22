@@ -3811,7 +3811,7 @@ struct FondationMacRootView: View {
         // Les dialogues plein écran (Settings, Add project, palette, file picker) gèrent leur clavier eux-mêmes.
         keyRouter.suspended = { showSettings || showAddProject || showWelcome }
         keyRouter.scripts = { projectScripts }
-        keyRouter.install()
+        keyRouter.install(); ModelPickerJump.shared.onOpen = { [store] in Task { await store.refreshProviders() } }
         SlowRequestWatch.shared.start(base: { [store] in store.baseURL })
         ShellRightClick.shared.install()
         QuitShortcutGuard.shared.install()

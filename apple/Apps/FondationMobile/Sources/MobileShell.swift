@@ -383,7 +383,8 @@ struct MobileShellView: View {
                                       effort: $effort, permission: $permission, promptText: promptText,
                                       onRefresh: { await MobileThreadB2.refreshModels(store) })
                 // Récents partagés avec le Mac (KV du démon), relus à chaque ouverture.
-                .task { await ModelRecents.shared.sync(store) }
+                // The models too: one the provider has just added shows at once.
+                .task { await ModelRecents.shared.sync(store); await store.refreshProviders() }
                 .mobileZoomDestination(.threadSettings) // [motion] la puce modèle s'agrandit en feuille
         }
         .mobileAttachmentTraySheet(isPresented: $showAttachTray, compact: !isPad, actions: trayActions)

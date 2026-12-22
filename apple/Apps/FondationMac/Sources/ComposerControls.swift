@@ -443,7 +443,10 @@ struct ModelPickerButton: View {
 
     var isOpen: Bool { count > 0 }
 
-    func retain(_ h: @escaping (Int) -> Void) { handler = h; count += 1 }
+    /// A picker opens: the app reads the providers' models again.
+    var onOpen: () -> Void = {}
+
+    func retain(_ h: @escaping (Int) -> Void) { handler = h; count += 1; onOpen() }
 
     func release() {
         count = max(0, count - 1)

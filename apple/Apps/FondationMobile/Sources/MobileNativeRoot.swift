@@ -684,6 +684,7 @@ struct MobileEmbeddedChrome: ViewModifier {
     @State private var draftNeedsThread = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.isPresented) private var isPresented
+    private var railBack: Bool { isPresented && !MobileScreensIPad.split(sizeClass) && MobileSideRail.active }
 
     @ViewBuilder private var terminalItems: some View {
         Button(action: { if isDraft { draftNeedsThread = true } else { onTerminal() } }) {
@@ -716,9 +717,11 @@ struct MobileEmbeddedChrome: ViewModifier {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(.hidden, for: .tabBar)
                 .modifier(MobileGlassNavBar(translucent: !minimal)) // thread: clear header, the chat scrolls under it
+                // iPhone Duo: no system Back beside its rail (MobileRailBackButton.swift), except while a
+                // sheet is open: hidden, or the header had two.
+                .navigationBarBackButtonHidden(railBack)
                 .toolbar {
-                    // iPhone Duo: no system Back beside its rail (MobileRailBackButton.swift).
-                    if isPresented && !MobileScreensIPad.split(sizeClass) && MobileSideRail.active {
+                    if railBack {
                         ToolbarItem(placement: .topBarLeading) { MobileRailBackButton() }.withoutGlass()
                     }
                     if !minimal { ToolbarItem(placement: .principal) {

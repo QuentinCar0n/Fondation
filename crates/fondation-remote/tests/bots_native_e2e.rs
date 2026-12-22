@@ -497,6 +497,7 @@ fn interrupt_reasons(page: &TimelinePage) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "Mac only: no computer use on Windows")]
 async fn native_bot_turn_shows_in_home_thread() {
     let dir = tempfile::tempdir().unwrap();
     let vendor = FakeVendor::start(vec![

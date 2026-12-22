@@ -1,8 +1,6 @@
 //! End to end, fake CLI: a provider that starts, binds its session and then never answers.
 //! The turn must fail within the first-event limit with a failure row naming the account,
 //! instead of showing "Working" forever. Own test binary: it sets the limit for the process.
-// The fake agents are `#!/usr/bin/env python3` scripts: on Windows their tests are
-// ignored until the daemon resolves them through a `.cmd` wrapper (Task 8).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -62,11 +60,7 @@ fn start_turn(dir: &tempfile::TempDir, script: &str) -> (Arc<FondationRuntime>, 
     unsafe { std::env::set_var("FONDATION_FIRST_EVENT_TIMEOUT_SECS", "2") };
     let bin: PathBuf = dir.path().join("claude");
     std::fs::write(&bin, script).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    fondation_providers::agent_process::install_script_fake(&bin);
     let work = dir.path().join("work");
     std::fs::create_dir_all(&work).unwrap();
 
@@ -145,7 +139,6 @@ fn start_turn(dir: &tempfile::TempDir, script: &str) -> (Arc<FondationRuntime>, 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn silent_provider_turn_fails_with_a_reason_instead_of_working_forever() {
     let dir = tempfile::tempdir().unwrap();
     let (rt, sent) = start_turn(&dir, SILENT_CLAUDE);
@@ -186,7 +179,6 @@ async fn silent_provider_turn_fails_with_a_reason_instead_of_working_forever() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[cfg_attr(windows, ignore = "Task 8: python shebang fakes need .cmd resolution")]
 async fn a_hook_longer_than_the_limit_does_not_fail_the_turn() {
     let dir = tempfile::tempdir().unwrap();
     let (rt, sent) = start_turn(&dir, SLOW_HOOK_CLAUDE);

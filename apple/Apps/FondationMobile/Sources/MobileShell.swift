@@ -914,7 +914,7 @@ struct MobileShellView: View {
             if let p = store.providers.first(where: { $0.instanceId == pid }) ?? store.providers.first {
                 return p.defaultModel ?? p.label
             }
-            return "Opus 5.5"
+            return "Opus 5.6"
         }()
         // "claude-sonnet-4-6" -> "Sonnet 4.6" (libellé court, numéros de version joints par un point).
         var words: [String] = []

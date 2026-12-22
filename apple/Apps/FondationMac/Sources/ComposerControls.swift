@@ -59,7 +59,7 @@ struct ComposerMenuPanel<Content: View>: View {
     }
 }
 
-/// Titre de section de menu (ex. "Permissions", "Reasoning Opus 5.5").
+/// Titre de section de menu (ex. "Permissions", "Reasoning Opus 5.6").
 struct ComposerMenuHeader: View {
     @Environment(\.colorScheme) private var scheme
     let title: String
@@ -195,7 +195,7 @@ struct ModelOption: Identifiable, Hashable, Sendable {
     var appearance = ProviderAppearance()
     /// Efforts du modèle (manifeste côté démon) ; vide = liste inconnue, tous les niveaux.
     var efforts: [String] = []
-    /// Effort de départ du modèle (Opus 5.5 : Medium, Sonnet 5.5 : High).
+    /// Effort de départ du modèle (Opus 5.6 : Medium, Sonnet 5.5 : High).
     var defaultEffort: String? = nil
     /// Fournisseur amont d'un modèle d'agent (OpenCode `azure/...` : « Azure ») et id complet chez
     /// l'agent : le nom court reste lisible, l'id complet sert d'infobulle et de sélection.
@@ -227,9 +227,10 @@ struct ModelOption: Identifiable, Hashable, Sendable {
                     supportsFast: TurnModelOptionsPayload.claudeModelSupportsFastMode(id))
     }
 
-    /// Les 4 modèles Claude courants du manifeste (Fast sur Opus et Fable 5.2). Seulement en secours :
-    /// la liste vient du démon (manifeste + CLI installé) dès qu'il répond.
+    /// Les 5 modèles Claude courants du manifeste (Fast sur Opus 5.5 et Fable 5.2, pas sur Opus 5.6).
+    /// Seulement en secours : la liste vient du démon (manifeste + CLI installé) dès qu'il répond.
     static let claudeDefaults: [ModelOption] = [
+        claude("claude-opus-5-6", "Claude Opus 5.6"),
         claude("claude-opus-5-5", "Claude Opus 5.5"),
         claude("claude-sonnet-5-5", "Claude Sonnet 5.5"),
         claude("claude-fable-5-2", "Claude Fable 5.2"),
@@ -252,7 +253,7 @@ struct ModelOption: Identifiable, Hashable, Sendable {
     }
 
     /// Modèles marqués `badge: "new"` dans le catalogue (badge "New" dans le menu modèle).
-    static let newModelIDs: Set<String> = ["claude-fable-5-2"]
+    static let newModelIDs: Set<String> = ["claude-opus-5-6", "claude-fable-5-2"]
     var isNew: Bool { Self.newModelIDs.contains(id) }
 
     /// Libellé court pour l'en-tête "Reasoning".
@@ -260,7 +261,7 @@ struct ModelOption: Identifiable, Hashable, Sendable {
         label.hasPrefix("Claude ") ? String(label.dropFirst(7)) : label
     }
 
-    /// Convertit les providers du daemon en options : les 4 Claude d'abord, puis le reste (dédoublonné).
+    /// Convertit les providers du daemon en options : les 5 Claude d'abord, puis le reste (dédoublonné).
     /// Plusieurs comptes Claude : chaque compte a son groupe, ses modèles gardent
     /// l'id nu sur le compte principal et une clé `"<instance>|<modèle>"` ailleurs (ComposerSendTarget).
     static func merged(with providers: [ProviderInstanceStatus]) -> [ModelOption] {
@@ -272,7 +273,7 @@ struct ModelOption: Identifiable, Hashable, Sendable {
         var out: [ModelOption] = []
         var seen = Set<String>()
         func add(_ o: ModelOption) { if seen.insert(o.id).inserted { out.append(o) } }
-        // Secours seulement : un compte Claude sans liste du démon (démon ancien) garde les 4 modèles courants.
+        // Secours seulement : un compte Claude sans liste du démon (démon ancien) garde les 5 modèles courants.
         if claudes.isEmpty { claudeDefaults.forEach(add) }
         for c in claudes where c.models.isEmpty {
             for d in claudeDefaults {
@@ -340,7 +341,7 @@ enum ComposerTurnOptions {
     }
 }
 
-/// Bouton modèle du composer : "Opus 5.5 Medium" et son menu (providers, modèles, raisonnement, options).
+/// Bouton modèle du composer : "Opus 5.6 Medium" et son menu (providers, modèles, raisonnement, options).
 /// `effort` contient le rawValue de `ReasoningEffort` ("low", "medium", "high", "xhigh", "max").
 /// Les 4 premiers modèles sont visibles, les suivants apparaissent avec "Show more".
 struct ModelPickerButton: View {
@@ -1092,7 +1093,7 @@ struct FSegment: View {
     }
 }
 
-/// Libellé du bouton modèle : logo du provider, "Opus 5.5" (80 %) puis "Medium" (gris), sans chevron.
+/// Libellé du bouton modèle : logo du provider, "Opus 5.6" (80 %) puis "Medium" (gris), sans chevron.
 struct ModelPickerLabel: View {
     @Environment(\.colorScheme) private var scheme
     let provider: String

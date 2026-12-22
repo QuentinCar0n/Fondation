@@ -174,7 +174,7 @@ struct MobileModelOption: Identifiable, Hashable {
     var appearance = ProviderAppearance()
     /// Efforts du modèle (manifeste côté démon) ; vide = liste inconnue, les cinq niveaux.
     var efforts: [String] = []
-    /// Effort de départ du modèle (Opus 5.5 : Medium, Sonnet 5.5 : High).
+    /// Effort de départ du modèle (Opus 5.6 : Medium, Sonnet 5.5 : High).
     var defaultEffort: String? = nil
     /// [w4] Modèle du fil absent du catalogue du fournisseur : affiché « Unavailable ».
     var unavailable = false
@@ -201,7 +201,7 @@ struct MobileModelOption: Identifiable, Hashable {
         return order[..<rank].reversed().first(where: choices.contains) ?? choices.first ?? current
     }
 
-    /// "claude-opus-5-5" ou "Claude Opus 5.5" -> "Opus 5.5" (libellé court).
+    /// "claude-opus-5-6" ou "Claude Opus 5.6" -> "Opus 5.6" (libellé court).
     var shortLabel: String { MobileModelOption.short(label) }
 
     static func short(_ raw: String) -> String {
@@ -218,14 +218,14 @@ struct MobileModelOption: Identifiable, Hashable {
     }
 
     static let claudeDefaults: [MobileModelOption] = [
+        .init(id: "claude-opus-5-6", label: "Claude Opus 5.6", provider: "Claude"), // Fast : Google Cloud seulement
         .init(id: "claude-opus-5-5", label: "Claude Opus 5.5", provider: "Claude", supportsFast: true),
         .init(id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", provider: "Claude"),
         .init(id: "claude-fable-5-2", label: "Claude Fable 5.2", provider: "Claude", supportsFast: true),
         .init(id: "claude-haiku-5-5", label: "Claude Haiku 5.5", provider: "Claude"),
     ]
 
-    /// Modèles du daemon par provider, les 4 Claude d'abord (comme le Mac).
-    /// [threads-B] Lib/modelOptions.ts computeModelOptions : seuls les providers activés, installés et
+    /// Modèles du daemon par provider. [threads-B] Lib/modelOptions.ts computeModelOptions : seuls les providers activés, installés et
     /// authentifiés donnent des modèles (un provider désactivé n'est plus dans /api/providers ; `available`
     /// faux = non installé ; `authRequired` = non authentifié). Les Claude d'abord, comme le Mac.
     static func merged(_ providers: [ProviderInstanceStatus]) -> [MobileModelOption] {

@@ -13,9 +13,11 @@ public enum TurnModelOptionsPayload {
     }
 
     /// Claude catalog: `fastMode` exists on the Opus models and on Fable 5.2, not on Sonnet or
-    /// Haiku. Used when the daemon gave no descriptor (built-in Claude list).
+    /// Haiku, nor on Opus 5.6 (its Fast mode is only on Google Cloud, not through the Claude CLI).
+    /// Used when the daemon gave no descriptor (built-in Claude list).
     public static func claudeModelSupportsFastMode(_ modelId: String) -> Bool {
         let m = modelId.lowercased()
+        if m.contains("opus-5-6") || m.contains("opus-5.6") { return false }
         return m.contains("opus") || m.contains("fable-5-2")
     }
 

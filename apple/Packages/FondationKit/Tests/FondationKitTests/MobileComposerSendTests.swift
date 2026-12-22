@@ -80,6 +80,15 @@ struct MobileComposerSendTests {
         #expect(TurnModelOptionsPayload.json(effort: o.effort, thinking: o.thinking)?["thinking"] as? Bool == false)
     }
 
+    @Test func fastModeFollowsTheClaudeCatalog() {
+        #expect(TurnModelOptionsPayload.claudeModelSupportsFastMode("claude-opus-5-5"))
+        #expect(TurnModelOptionsPayload.claudeModelSupportsFastMode("claude-fable-5-2"))
+        // Opus 5.6: Fast mode only on Google Cloud, never through the Claude CLI.
+        #expect(!TurnModelOptionsPayload.claudeModelSupportsFastMode("claude-opus-5-6"))
+        #expect(!TurnModelOptionsPayload.claudeModelSupportsFastMode("claude-work|claude-opus-5-6"))
+        #expect(!TurnModelOptionsPayload.claudeModelSupportsFastMode("claude-sonnet-5-5"))
+    }
+
     @Test func turnOptionsDropThinkingForReplay() {
         let o = MobileComposerSend.turnOptions(effort: "low", thinking: true, shownModel: "replay-v1",
                                                shownModelProvider: "Replay")

@@ -169,20 +169,28 @@ async fn the_cli_finishes_its_work_after_the_result() {
     }
 }
 
+/// Answers with `NoDefaultCurrentDirectoryInExePath` as it sees it: only a start through cmd.exe
+/// sets it, so the answer tells which path started the CLI.
 const QUICK_CLAUDE: &str = r#"#!/usr/bin/env python3
-import json, sys
+import json, os, sys
 if sys.argv[1:] == ["--version"]:
     print("2.1.346 (Claude Code)"); sys.exit(0)
 sys.stdin.readline()
-print(json.dumps({"type": "assistant", "session_id": "sid", "message": {"content": [{"type": "text", "text": "hi"}]}}))
+seen = os.environ.get("NoDefaultCurrentDirectoryInExePath", "absent")
+print(json.dumps({"type": "assistant", "session_id": "sid", "message": {"content": [{"type": "text", "text": seen}]}}))
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": "sid", "result": "hi"}))
 "#;
 
 /// A turn whose CLI is started through a standard npm shim (node.exe and the script, without
-/// cmd.exe) and through a plain `.cmd` (cmd.exe). Unix: the script itself both times.
+/// cmd.exe) and through a plain `.cmd` (cmd.exe, which gets `NoDefaultCurrentDirectoryInExePath`).
+/// Unix: the script itself both times.
 #[tokio::test]
 async fn turns_run_through_an_npm_shim_and_a_plain_cmd() {
     use fondation_providers::agent_process::test_support::{Launcher, install_script_fake_as};
+    // The parent may already have it (some terminals set it): only the start sets it here.
+    // SAFETY: no other test of this binary reads or writes this variable; std serializes the
+    // change with the spawns of the other tests.
+    unsafe { std::env::remove_var("NoDefaultCurrentDirectoryInExePath") };
     for launcher in [Launcher::NpmShim, Launcher::PlainCmd] {
         let dir = TempDir::new();
         let p = dir.0.join("claude");
@@ -194,14 +202,24 @@ async fn turns_run_through_an_npm_shim_and_a_plain_cmd() {
             .run_turn(request(&dir.0), tx)
             .await
             .unwrap_or_else(|e| panic!("{launcher:?}: {e}"));
-        let mut completed = false;
+        let (mut completed, mut answer) = (false, None);
         while let Ok(e) = rx.try_recv() {
             match e {
                 ProviderEvent::TurnCompleted { .. } => completed = true,
                 ProviderEvent::TurnFailed { message, .. } => panic!("{launcher:?}: {message}"),
+                ProviderEvent::ItemUpserted(item) => {
+                    if let fondation_protocol::TurnItemKind::AssistantMessage { text, .. } =
+                        item.kind
+                    {
+                        answer = Some(text);
+                    }
+                }
                 _ => {}
             }
         }
         assert!(completed, "{launcher:?}");
+        let through_cmd = cfg!(windows) && launcher == Launcher::PlainCmd;
+        let want = if through_cmd { "1" } else { "absent" };
+        assert_eq!(answer.as_deref(), Some(want), "{launcher:?}");
     }
 }

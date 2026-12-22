@@ -131,6 +131,10 @@ pub fn models_dir() -> PathBuf {
     {
         return PathBuf::from(p);
     }
+    // Unix: as always, a HOME that is not UTF-8 falls back to /tmp.
+    #[cfg(not(windows))]
+    let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/tmp".into()));
+    #[cfg(windows)]
     let home = fondation_platform::paths::home_dir_or("/tmp");
     home.join(".fondation").join("speech-models")
 }

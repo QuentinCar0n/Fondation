@@ -37,6 +37,24 @@ pub fn logs_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("logs")
 }
 
+/// The user's home folder: `HOME` as set. Unix without `HOME`: `unix_fallback`, as each call
+/// site always had. Windows without a usable `HOME` (the daemon sets it at start, other
+/// processes may not): `%USERPROFILE%`, then the temp folder.
+pub fn home_dir_or(unix_fallback: &str) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let _ = unix_fallback;
+        let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
+        var("HOME")
+            .or_else(|| var("USERPROFILE"))
+            .map_or_else(std::env::temp_dir, PathBuf::from)
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("HOME").map_or_else(|| PathBuf::from(unix_fallback), PathBuf::from)
+    }
+}
+
 /// What follows the home prefix of a typed path: `~/` everywhere, also `~\` on Windows.
 /// `None` when `raw` does not start with one (a bare `~` included).
 pub fn strip_home_prefix(raw: &str) -> Option<&str> {

@@ -248,11 +248,19 @@ fn binary_replaced(started_from: &fondation_platform::fs_identity::FileId, exe: 
     fondation_platform::fs_identity::file_id(exe, true).is_ok_and(|now| now != *started_from)
 }
 
+/// The identity [`remember_own_binary`] kept, if any.
+fn own_binary() -> Option<&'static fondation_platform::fs_identity::FileId> {
+    OWN_BINARY.get().and_then(Option::as_ref)
+}
+
 /// A newer program already installed under this running daemon: it needs a restart, not
 /// another update (which would keep the new program as `.previous`).
-fn refuse_if_replaced(exe: &Path) -> Result<(), String> {
-    match OWN_BINARY.get() {
-        Some(Some(id)) if binary_replaced(id, exe) => Err(format!(
+fn refuse_if_replaced(
+    exe: &Path,
+    started_from: Option<&fondation_platform::fs_identity::FileId>,
+) -> Result<(), String> {
+    match started_from {
+        Some(id) if binary_replaced(id, exe) => Err(format!(
             "A newer fondationd is already installed at {}; restart the daemon to use it.",
             fondation_update::shown(exe)
         )),
@@ -267,7 +275,7 @@ async fn run_update(target_version: String) -> Result<(), String> {
         );
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    refuse_if_replaced(&exe)?;
+    refuse_if_replaced(&exe, own_binary())?;
     let key = EMBEDDED_PUBKEY.ok_or("No update signing key is built into this daemon.")?;
     set_stage("downloading", &target_version);
     let token = fondation_update::fetch::token_from_env();
@@ -303,6 +311,7 @@ async fn run_update(target_version: String) -> Result<(), String> {
     };
     finish_update(
         &exe,
+        own_binary(),
         &bytes,
         &target_version,
         &install,
@@ -315,10 +324,14 @@ async fn run_update(target_version: String) -> Result<(), String> {
 /// warning ([`fondation_update::install_release`]).
 type Installer<'a> = dyn Fn(&Path, &[u8]) -> Result<Option<String>, String> + Sync + 'a;
 
-/// Installs a verified artifact (`bytes`) with `install`, then restarts with `restart`:
-/// the end of [`run_update`], with its installer and restart passed in (tests).
+/// Installs a verified artifact (`bytes`) with `install`, then restarts with `restart`. Under
+/// the update lock it first checks again that `exe` is still the program this daemon started
+/// from (`started_from`): a `fondationd update` from the command line may have replaced it
+/// during the download. The end of [`run_update`], with its installer and restart passed in
+/// (tests).
 async fn finish_update(
     exe: &Path,
+    started_from: Option<&fondation_platform::fs_identity::FileId>,
     bytes: &[u8],
     target_version: &str,
     install: &Installer<'_>,
@@ -328,6 +341,8 @@ async fn finish_update(
         // One update at a time in this folder (Windows), from the first temporary file to the
         // schema record.
         let _lock = fondation_update::lock_updates(exe)?;
+        // Again under the lock: the download may have taken minutes.
+        refuse_if_replaced(exe, started_from)?;
         if let Some(warning) = install(exe, bytes)? {
             tracing::warn!(warning = %warning, "self_update_rollback_point_incomplete");
         }
@@ -957,7 +972,9 @@ mod tests {
     }
 
     /// Item 10: the end of a self-update installs the verified artifact, then restarts; a
-    /// failed install never restarts. Nothing process-wide is set (the restart is a closure).
+    /// failed install never restarts. The restart is a closure, so no restart flag is set; the
+    /// shared update state, set to "resuming" by the success path, is put back to its default
+    /// at the end.
     #[tokio::test]
     async fn the_end_of_a_self_update_installs_then_restarts() {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -975,7 +992,7 @@ mod tests {
             Ok(None)
         };
         let restart = || restarted.store(true, Ordering::SeqCst);
-        finish_update(&exe, zip, "9.9.9", &install, &restart)
+        finish_update(&exe, None, zip, "9.9.9", &install, &restart)
             .await
             .unwrap();
         assert_eq!(*got.lock(), vec![(exe.clone(), zip.to_vec())]);
@@ -983,22 +1000,76 @@ mod tests {
 
         let restarted = AtomicBool::new(false);
         let restart = || restarted.store(true, Ordering::SeqCst);
-        let err = finish_update(&exe, zip, "9.9.9", &|_, _| Err("bad zip".into()), &restart)
-            .await
-            .unwrap_err();
+        let err = finish_update(
+            &exe,
+            None,
+            zip,
+            "9.9.9",
+            &|_, _| Err("bad zip".into()),
+            &restart,
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err, "bad zip");
         assert!(!restarted.load(Ordering::SeqCst));
 
         // Another update holds the folder (Windows): no install, no restart.
         if cfg!(windows) {
             let _held = fondation_update::lock_updates(&exe).unwrap();
-            let err = finish_update(&exe, zip, "9.9.9", &install, &restart)
+            let err = finish_update(&exe, None, zip, "9.9.9", &install, &restart)
                 .await
                 .unwrap_err();
             assert!(err.contains("Another update"), "{err}");
             assert_eq!(got.lock().len(), 1);
             assert!(!restarted.load(Ordering::SeqCst));
         }
+        channel().lock().state = UpdateState::default();
+    }
+
+    /// Round 2, item 1: a program file replaced during the download (a `fondationd update`
+    /// from the command line) is seen under the lock, and the installer is never called.
+    #[tokio::test]
+    async fn a_program_replaced_during_the_download_is_not_updated_again() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir
+            .path()
+            .join(format!("fondationd{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&exe, b"v1").unwrap();
+        // The daemon started from another file than the one now at `exe`.
+        let other = dir.path().join("started-from");
+        std::fs::write(&other, b"v0").unwrap();
+        let started_from = fondation_platform::fs_identity::file_id(&other, true).unwrap();
+        let installed = AtomicBool::new(false);
+        let restarted = AtomicBool::new(false);
+        let install = |_: &Path, _: &[u8]| {
+            installed.store(true, Ordering::SeqCst);
+            Ok(None)
+        };
+        let restart = || restarted.store(true, Ordering::SeqCst);
+        let err = finish_update(
+            &exe,
+            Some(&started_from),
+            b"zip",
+            "9.9.9",
+            &install,
+            &restart,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            err.contains("A newer fondationd is already installed"),
+            "{err}"
+        );
+        assert!(!installed.load(Ordering::SeqCst));
+        assert!(!restarted.load(Ordering::SeqCst));
+        // The file it started from is still there: the update goes on.
+        let same = fondation_platform::fs_identity::file_id(&exe, true).unwrap();
+        finish_update(&exe, Some(&same), b"zip", "9.9.9", &install, &restart)
+            .await
+            .unwrap();
+        assert!(installed.load(Ordering::SeqCst));
+        channel().lock().state = UpdateState::default();
     }
 
     /// Item 5: a daemon whose program file was replaced under it (a `fondationd update` from

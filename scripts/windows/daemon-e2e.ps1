@@ -174,21 +174,39 @@ function Test-Alive($P, $All) {
     [bool]($All | Where-Object { $_.ProcessId -eq $P.ProcessId -and $_.CreationDate -eq $P.CreationDate } | Select-Object -First 1)
 }
 
-# Git for Windows' root: the first folder above git.exe that holds bin\bash.exe (git.exe is
-# Git\cmd\git.exe from PowerShell, Git\ucrt64\bin\git.exe or mingw64\bin from Git Bash).
+# Git for Windows' root: the first folder above git.exe that holds cmd\git.exe or bin\bash.exe
+# (git.exe is Git\cmd\git.exe from PowerShell, Git\ucrt64\bin or mingw64\bin from Git Bash;
+# MinGit has no bash). $null without Git; bash is required only where it is used.
 function Get-GitRoot {
     $git = Get-Command git.exe -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $git) { return $null }
     $d = Split-Path $git.Source
     while ($d) {
-        if (Test-Path (Join-Path $d 'bin\bash.exe')) { return $d.TrimEnd('\') }
+        if ((Test-Path (Join-Path $d 'cmd\git.exe')) -or (Test-Path (Join-Path $d 'bin\bash.exe'))) { return $d.TrimEnd('\') }
         $up = Split-Path $d
         if (-not $up -or $up -eq $d) { break }
         $d = $up
     }
-    throw "no Git for Windows root (bin\bash.exe) above $($git.Source)"
+    $null
 }
 $gitRoot = Get-GitRoot
+
+# A folder of Unix tools of any Git or MSYS2, whichever Git was found: one that holds
+# msys-2.0.dll, or one under a root that has both bin\bash.exe and usr\bin (its cmd folder,
+# what Git's installer puts in PATH, aside).
+function Test-UnixTools([string]$Dir) {
+    if (Test-Path -LiteralPath (Join-Path $Dir 'msys-2.0.dll')) { return $true }
+    $d = $Dir.TrimEnd('\')
+    $up = Split-Path $d
+    while ($up -and $up -ne $d) {
+        if ((Test-Path -LiteralPath (Join-Path $up 'bin\bash.exe')) -and (Test-Path -LiteralPath (Join-Path $up 'usr\bin'))) {
+            return -not $Dir.TrimEnd('\').Equals((Join-Path $up 'cmd'), [StringComparison]::OrdinalIgnoreCase)
+        }
+        $d = $up
+        $up = Split-Path $d
+    }
+    $false
+}
 
 function Test-GitTool([string]$Dir) {
     if (-not $gitRoot) { return $false }
@@ -227,9 +245,10 @@ function Get-UserEnv([string[]]$PathFirst, [hashtable]$Profile = $null, [switch]
         $kept = @($kept | Where-Object { -not ($_.TrimEnd('\') + '\').StartsWith($real, [StringComparison]::OrdinalIgnoreCase) })
         foreach ($k in $Profile.Keys) { $vars[$k] = $Profile[$k] }
     }
-    $left = @($kept | Where-Object { Test-GitTool $_ })
-    if ($left.Count -gt 0) { throw "Git's own tools are still in PATH: $($left -join ';')" }
     $vars['Path'] = (@($PathFirst) + $kept) -join ';'
+    # Checked on the final PATH, apart from the filter above: another Git, an MSYS2.
+    $left = @($vars['Path'] -split ';' | Where-Object { $_ -and (Test-UnixTools $_) })
+    if ($left.Count -gt 0) { throw "Unix tools of a Git or MSYS2 are still in the daemon's PATH: $($left -join ';')" }
     if ($SignIn -and $token) { $vars['CLAUDE_CODE_OAUTH_TOKEN'] = $token }
     $vars['TEMP'] = Join-Path $root 'tmp'
     $vars['TMP'] = $vars['TEMP']
@@ -270,8 +289,9 @@ function Build-Programs {
     $zip = $ReleaseZip
     if (-not $zip) {
         $out = Join-Path $root 'release'
-        if (-not $gitRoot) { throw 'Git for Windows is needed to build the release zip (or give -ReleaseZip)' }
-        $bash = Join-Path $gitRoot 'bin\bash.exe'
+        $bash = $null
+        if ($gitRoot) { $bash = Join-Path $gitRoot 'bin\bash.exe' }
+        if (-not $bash -or -not (Test-Path $bash)) { throw 'Git for Windows with bash is needed to build the release zip (or give -ReleaseZip)' }
         Write-Step 'building the release zip'
         $code = Invoke-Native { & $bash (Join-Path $repo 'scripts/release/build-daemon.sh') windows $out *> (Join-Path $root 'build.log') }
         if ($code -ne 0) { throw "build-daemon.sh failed ($code), see $(Join-Path $root 'build.log')" }
@@ -383,6 +403,29 @@ function Approve-Pairing {
             }
         }
     }
+}
+
+# Whether the file at $Path holds $Needle, as UTF-8 (or ASCII) or as UTF-16 text. Opened with
+# read, write and delete sharing, so a file the daemon or Claude still holds is searched too;
+# read in chunks, whatever its size. An error (a file that cannot be opened) is thrown.
+function Test-FileHolds([string]$Path, [string]$Needle) {
+    $latin = [Text.Encoding]::GetEncoding(28591)
+    $patterns = @(
+        $latin.GetString([Text.Encoding]::UTF8.GetBytes($Needle)),
+        $latin.GetString([Text.Encoding]::Unicode.GetBytes($Needle)))
+    $keep = ($patterns | ForEach-Object { $_.Length } | Measure-Object -Maximum).Maximum - 1
+    $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+    $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
+    try {
+        $buf = New-Object byte[] (4MB)
+        $tail = ''
+        while (($n = $fs.Read($buf, 0, $buf.Length)) -gt 0) {
+            $text = $tail + $latin.GetString($buf, 0, $n)
+            foreach ($pat in $patterns) { if ($text.Contains($pat)) { return $true } }
+            $tail = $text.Substring([Math]::Max(0, $text.Length - $keep))
+        }
+        $false
+    } finally { $fs.Dispose() }
 }
 
 # The sign-in token and the daemon's API token replaced by ***.
@@ -631,6 +674,12 @@ try {
         foreach ($p in $state.AllSeen.Values) { if (Test-Alive $p $all) { Stop-Seen $p } }
         foreach ($p in $all | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) }) { Stop-Seen $p }
     }
+    Invoke-Cleanup 'the check of the processes of the run' {
+        $all = Get-Procs
+        $alive = @($state.AllSeen.Values | Where-Object { Test-Alive $_ $all })
+        $alive += @($all | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) })
+        foreach ($p in $alive | Sort-Object ProcessId -Unique) { $state.Late += "a process of the run still runs: $($p.Name) $($p.ProcessId) ($($p.ExecutablePath))" }
+    }
     foreach ($x in $state.Exclusions) {
         Invoke-Cleanup "the Defender exclusion on $x" {
             Remove-MpPreference -ExclusionPath $x
@@ -646,14 +695,21 @@ try {
     Invoke-Cleanup 'the token search' {
         if ($token) {
             $found = @()
+            $unsearched = @()
             foreach ($dir in @(@($root) + @($script:sessionDirs | ForEach-Object { $_.FullName }))) {
                 if (-not (Test-Path $dir)) { continue }
-                foreach ($f in Get-ChildItem $dir -Recurse -File -Force -ErrorAction SilentlyContinue) {
-                    try { if ($f.Length -lt 512MB -and [IO.File]::ReadAllText($f.FullName).Contains($token)) { $found += $f.FullName } } catch { }
+                $listErrors = @()
+                $files = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue -ErrorVariable +listErrors)
+                foreach ($err in $listErrors) { $unsearched += "$($err.TargetObject) (not listed: $($err.Exception.Message))" }
+                foreach ($f in $files) {
+                    try { if (Test-FileHolds $f.FullName $token) { $found += $f.FullName } }
+                    catch { $unsearched += "$($f.FullName) ($($_.Exception.Message))" }
                 }
             }
             $answer = 'no'
             if ($found.Count -gt 0) { $answer = 'yes'; $state.Late += "the sign-in token is in $($found.Count) file(s) of the run" }
+            foreach ($u in $unsearched) { $state.Late += "not searched for the sign-in token: $u" }
+            if ($unsearched.Count -gt 0) { $answer += " ($($unsearched.Count) not searched)" }
             Write-Step "sign-in token found in a file of the run: $answer"
         }
     }
@@ -663,7 +719,12 @@ try {
             $state.Late += "$claudeJson names this run's folder ($runId); remove those entries by hand"
         }
     }
-    Invoke-Cleanup 'Claude session folders' { $script:sessionDirs | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
+    Invoke-Cleanup 'Claude session folders' {
+        foreach ($d in $script:sessionDirs) {
+            Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $d.FullName) { $state.Late += "Claude's session folder of the run is still there: $($d.FullName)" }
+        }
+    }
     Invoke-Cleanup 'the run folder' {
         for ($i = 0; $i -lt 10 -and (Test-Path $root); $i++) {
             Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue

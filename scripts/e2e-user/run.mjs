@@ -934,6 +934,10 @@ async function ensureIosPaired(id, attempt) {
     await ctx.daemon.setSettings({ device_approval: "never" });
     const label = `e2e-iphone-auto-${uid()}`;
     const link = await ctx.daemon.pairingLink({ scopes: "all", label });
+    // The link opens the app with the arguments of its last launch. After a scenario that pointed
+    // it at this daemon (`-FONDATION_DAEMON_URL`: M1, EXT1), the pairing changed no address, so
+    // the app saved no computer and every later scenario had "Can't reach your Mac".
+    await ctx.ios.launch([]);
     const o = await ctx.ios.openURL(link.uri);
     if (!o.ok) return `auto pairing: openURL failed (${o.error})`;
     const found = await waitFor(async () => ((await ctx.daemon.get("/api/pair/clients")).json?.clients ?? []).find((c) => c.label === label), 15_000, 200);

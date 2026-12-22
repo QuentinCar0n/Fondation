@@ -114,7 +114,8 @@ pub fn normalize_clone_url(input: &str) -> Result<String, GitError> {
         return Err(GitError::Repo(format!("invalid repository url: {input:?}")));
     }
     let allowed = ["https://", "http://", "ssh://", "git://", "git@", "file://"];
-    if allowed.iter().any(|p| s.starts_with(p)) || s.starts_with('/') || is_windows_folder(s) {
+    let unix_folder = cfg!(not(windows)) && s.starts_with('/');
+    if allowed.iter().any(|p| s.starts_with(p)) || unix_folder || is_windows_folder(s) {
         return Ok(s.to_string());
     }
     let parts: Vec<&str> = s.split('/').collect();
@@ -134,9 +135,24 @@ pub fn normalize_clone_url(input: &str) -> Result<String, GitError> {
 }
 
 /// A local folder given as a Windows path, as `/...` is one on macOS and Linux: a drive path
-/// (`C:\x`, `C:/x`) or a UNC share (`\\server\share`). Always false off Windows.
+/// (`C:\x`, `C:/x`) or a UNC share (`\\server\share\...`). Never a verbatim (`\\?\`) or device
+/// (`\\.\`) path, nor `/x` (the root of the current drive). Always false off Windows.
 fn is_windows_folder(s: &str) -> bool {
-    cfg!(windows) && Path::new(s).is_absolute()
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        let mut parts = Path::new(s).components();
+        let disk_or_share = matches!(
+            parts.next(),
+            Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_) | Prefix::UNC(..))
+        );
+        disk_or_share && matches!(parts.next(), Some(Component::RootDir))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = s;
+        false
+    }
 }
 
 /// Nom de dossier déduit de l'URL (`.../fondation.git` donne `fondation`, `C:\src\x` donne `x`
@@ -455,7 +471,16 @@ mod tests {
             assert_eq!(normalize_clone_url(ok).unwrap(), ok);
             assert_eq!(repo_name_from_url(ok).as_deref(), Some("demo"), "{ok}");
         }
-        for bad in [r"C:src\demo", r"\src\demo", r"C:\my repo", "-C:\\x"] {
+        for bad in [
+            r"C:src\demo",
+            r"\src\demo",
+            "/src/demo",
+            r"C:\my repo",
+            "-C:\\x",
+            r"\\?\C:\x",
+            r"\\.\C:\x",
+            r"\\?\UNC\server\share\x",
+        ] {
             assert!(normalize_clone_url(bad).is_err(), "{bad}");
         }
     }

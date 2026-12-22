@@ -27,3 +27,13 @@ clap.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+# The Windows release is a zip (fondationd.exe and fondationd-launcher.exe): deflate only, read
+# from memory, no encryption or other codecs. flate2 with its default pure Rust backend
+# (miniz_oxide, already in the tree) gives zip its deflate.
+[target.'cfg(windows)'.dependencies]
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+flate2 = "1"
+
+[target.'cfg(windows)'.dev-dependencies]
+crc32fast = "1"

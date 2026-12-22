@@ -170,6 +170,31 @@ pub async fn resolve_source(
         .ok_or_else(|| format!("No {channel} release with a signed manifest was found."))
 }
 
+/// The `file://` URL of a local path: `file:///home/me/m.json`, on Windows
+/// `file:///C:/Users/me/m.json` (forward slashes, so artifact URLs resolve next to it).
+pub fn file_url(path: &std::path::Path) -> String {
+    #[cfg(windows)]
+    {
+        format!("file:///{}", path.display().to_string().replace('\\', "/"))
+    }
+    #[cfg(not(windows))]
+    {
+        format!("file://{}", path.display())
+    }
+}
+
+/// The local path of a `file://` URL. Windows: `file:///C:/x` is `C:/x`.
+fn file_url_path(rest: &str) -> &str {
+    #[cfg(windows)]
+    {
+        let b = rest.as_bytes();
+        if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
+            return &rest[1..];
+        }
+    }
+    rest
+}
+
 /// Downloads `url` (`http(s)://` or `file://`).
 pub async fn fetch_bytes(
     url: &str,
@@ -177,7 +202,7 @@ pub async fn fetch_bytes(
     api_download: bool,
     timeout: Duration,
 ) -> Result<Vec<u8>, String> {
-    if let Some(path) = url.strip_prefix("file://") {
+    if let Some(path) = url.strip_prefix("file://").map(file_url_path) {
         return tokio::fs::read(path)
             .await
             .map_err(|e| format!("Could not read {path}: {e}"));
@@ -309,7 +334,7 @@ mod tests {
         let bytes = serde_json::to_vec(&m).unwrap();
         let path = dir.path().join(MANIFEST_ASSET);
         std::fs::write(&path, &bytes).unwrap();
-        let url = format!("file://{}", path.display());
+        let url = file_url(&path);
         let src = Source::from_manifest_url(&url);
         // Missing signature: refused.
         assert!(
@@ -324,7 +349,7 @@ mod tests {
         assert_eq!(got, m);
         assert_eq!(
             src.artifact_url("bin"),
-            format!("file://{}/bin", dir.path().display())
+            format!("{}/bin", file_url(dir.path()))
         );
     }
 }

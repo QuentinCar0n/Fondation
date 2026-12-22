@@ -487,6 +487,11 @@ struct MobileNativeRoot: View {
         // Settings or another sheet of the root stayed in front: the chat of a tapped notification
         // opened under it, out of sight.
         phoneSettingsOpen = false; paletteSheet = nil; screenSheet = nil; showPalette = false
+        // Then what a chat itself has open: Terminal, Files, Connectors, the model sheet.
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            guard let root = scene.keyWindow?.rootViewController, root.presentedViewController != nil else { continue }
+            root.dismiss(animated: true)
+        }
         tab = .chats
         MobileLaunchRoute.push(route, onto: &path)
     }

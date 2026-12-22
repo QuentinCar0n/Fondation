@@ -5,16 +5,21 @@
 //! and stderr to `fondationd.log` and `fondationd.err.log` in the data directory), loaded with
 //! `launchctl load -w`.
 //!
-//! Windows: a task XML (logon trigger of the current user, interactive token, least privilege,
-//! restart on failure 3 times 1 minute apart, no run time limit, hidden), registered with
-//! `schtasks /Create /TN "Fondation\fondationd" /XML <file> /F` and then started with
-//! `schtasks /Run`. The daemon writes its own log file there (no stdout redirection).
+//! Windows: a task XML (logon trigger of the user of the process token, interactive token,
+//! least privilege, restart on failure 3 times 1 minute apart, no run time limit, normal
+//! priority, hidden). The task runs `fondationd-launcher.exe` (next to `fondationd.exe`) with
+//! the daemon's arguments: it starts the daemon without a window and starts it again after a
+//! crash. `install` refuses a service account (SYSTEM, LocalService, NetworkService), then
+//! registers the XML (`schtasks /Create /XML <file> /F`; the file is private and always
+//! removed), ends the previous instance only once that worked, waits for it to release the data
+//! directory and starts the task (`/Run`). The state comes from one `Get-ScheduledTask` call.
+//! System tools are started by absolute path (`GetSystemDirectoryW`) without a window.
 
 use std::io;
 use std::path::PathBuf;
 
-/// What the logon job runs: `exe args...`. `data_dir` holds the macOS logs and is the Windows
-/// working directory.
+/// What the logon job runs: `exe args...` (Windows: the launcher next to `exe`, with `args`).
+/// `data_dir` holds the macOS logs and is the Windows working directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceSpec {
     pub exe: PathBuf,
@@ -213,11 +218,12 @@ fn quote_arg(arg: &str) -> String {
     out
 }
 
-/// The Task Scheduler definition run at `user_id`'s logon.
+/// The Task Scheduler definition run at `user_id`'s logon: `command` (the launcher) with the
+/// daemon's arguments.
 #[cfg(any(windows, test))]
-fn task_xml(spec: &ServiceSpec, user_id: &str) -> String {
+fn task_xml(spec: &ServiceSpec, user_id: &str, command: &std::path::Path) -> String {
     let user = xml_text(user_id);
-    let exe = spec.exe.to_string_lossy();
+    let exe = command.to_string_lossy();
     let command = xml_text(&format!("\"{}\"", exe.trim_matches('"')));
     let args = xml_text(
         &spec
@@ -265,7 +271,7 @@ fn task_xml(spec: &ServiceSpec, user_id: &str) -> String {
     <RunOnlyIfIdle>false</RunOnlyIfIdle>
     <WakeToRun>false</WakeToRun>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
-    <Priority>7</Priority>
+    <Priority>4</Priority>
     <RestartOnFailure>
       <Interval>PT1M</Interval>
       <Count>3</Count>
@@ -283,37 +289,60 @@ fn task_xml(spec: &ServiceSpec, user_id: &str) -> String {
     )
 }
 
+/// `stdout` of the state query (`TASK_QUERY`) read as a status: `not-found`, or `state=<State>`
+/// (`Ready`, `Running`, `Disabled`, ...). A failed run or any other text is an error, never
+/// "not installed" nor "not running".
+#[cfg(any(windows, test))]
+fn parse_task_query(success: bool, stdout: &str, stderr: &str) -> io::Result<ServiceStatus> {
+    let out = stdout.trim();
+    if success {
+        if out == "not-found" {
+            return Ok(ServiceStatus::NotInstalled);
+        }
+        if let Some(state) = out.strip_prefix("state=") {
+            return Ok(ServiceStatus::Installed {
+                running: state.trim() == "Running",
+            });
+        }
+    }
+    let detail = [stderr.trim(), out]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or("no output");
+    Err(io::Error::other(format!(
+        "cannot read the state of scheduled task {TASK_NAME}: {detail}"
+    )))
+}
+
+/// The launcher the task runs: `fondationd-launcher.exe` next to the daemon binary.
+#[cfg(any(windows, test))]
+fn launcher_for(exe: &std::path::Path) -> PathBuf {
+    exe.with_file_name(crate::daemon::LAUNCHER_EXE)
+}
+
 #[cfg(windows)]
 mod task {
-    use super::{ServiceSpec, ServiceStatus, TASK_NAME, task_xml};
+    use super::{ServiceSpec, ServiceStatus, TASK_NAME, launcher_for, parse_task_query, task_xml};
     use std::io;
+    use std::os::windows::process::CommandExt;
+    use std::path::{Path, PathBuf};
     use std::process::{Command, Output, Stdio};
+    use std::time::{Duration, Instant};
 
-    /// The user whose logon starts the task: `USERDOMAIN\USERNAME`. A machine account
-    /// (`NAME$`, i.e. SYSTEM run with a user's profile environment) names no user: the
-    /// profile folder's name (`USERPROFILE`) is used instead.
-    fn current_user_id() -> io::Result<String> {
-        let var = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
-        match var("USERNAME") {
-            Some(name) if !name.ends_with('$') => Ok(match var("USERDOMAIN") {
-                Some(domain) => format!(r"{domain}\{name}"),
-                None => name,
-            }),
-            _ => var("USERPROFILE")
-                .and_then(|p| {
-                    std::path::Path::new(&p)
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                })
-                .ok_or_else(|| io::Error::other("cannot tell the current user (USERNAME)")),
-        }
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    /// How long `install` waits for the task's previous daemon to release the data directory.
+    const LOCK_RELEASE_WAIT: Duration = Duration::from_secs(10);
+
+    /// A system tool (`System32\<rel>`) started by absolute path, with no window.
+    fn system_tool(rel: &str) -> io::Result<Command> {
+        let mut cmd = Command::new(crate::windows::system_dir()?.join(rel));
+        cmd.creation_flags(CREATE_NO_WINDOW).stdin(Stdio::null());
+        Ok(cmd)
     }
 
     fn schtasks(args: &[&str]) -> io::Result<Output> {
-        Command::new("schtasks.exe")
-            .args(args)
-            .stdin(Stdio::null())
-            .output()
+        system_tool("schtasks.exe")?.args(args).output()
     }
 
     /// `schtasks` output (OEM code page, read lossily) as an error.
@@ -328,43 +357,126 @@ mod task {
         io::Error::other(format!("schtasks {what} failed ({}): {msg}", out.status))
     }
 
-    fn installed() -> io::Result<bool> {
-        Ok(schtasks(&["/Query", "/TN", TASK_NAME])?.status.success())
+    /// One PowerShell call: the task's state, or `not-found` for ObjectNotFound only. Any other
+    /// failure exits 3 with its message on stderr. (`schtasks /Query` prints a localized status.)
+    fn query() -> io::Result<ServiceStatus> {
+        let (folder, name) = TASK_NAME.rsplit_once('\\').unwrap_or(("", TASK_NAME));
+        let script = format!(
+            "try {{ $t = Get-ScheduledTask -TaskPath '\\{folder}\\' -TaskName '{name}' -ErrorAction Stop; 'state=' + $t.State }} \
+             catch {{ if ($_.CategoryInfo.Category -eq 'ObjectNotFound') {{ 'not-found' }} \
+             else {{ [Console]::Error.WriteLine($_.Exception.Message); exit 3 }} }}"
+        );
+        let out = system_tool(r"WindowsPowerShell\v1.0\powershell.exe")?
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .output()?;
+        parse_task_query(
+            out.status.success(),
+            &String::from_utf8_lossy(&out.stdout),
+            &String::from_utf8_lossy(&out.stderr),
+        )
+    }
+
+    /// The task XML, private to the user, removed when this guard goes (whatever happens).
+    struct TaskFile(PathBuf);
+
+    impl TaskFile {
+        fn write(xml: &str) -> io::Result<Self> {
+            // UTF-16 with a byte order mark, as the XML declaration says.
+            let mut bytes = vec![0xFF, 0xFE];
+            for u in xml.encode_utf16() {
+                bytes.extend_from_slice(&u.to_le_bytes());
+            }
+            let path = std::env::temp_dir().join(format!(
+                "fondationd-task-{}-{}.xml",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_nanos())
+            ));
+            let file = Self(path);
+            crate::secret_file::write_private(&file.0, &bytes)?;
+            Ok(file)
+        }
+    }
+
+    impl Drop for TaskFile {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    /// Waits until nobody holds the data directory lock, at most `limit`. True when free.
+    fn wait_lock_free(data_dir: &Path, limit: Duration) -> bool {
+        let path = data_dir.join(crate::daemon::LOCK_FILE);
+        let t0 = Instant::now();
+        loop {
+            let free = match std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&path)
+            {
+                Err(e) => e.kind() == io::ErrorKind::NotFound,
+                Ok(f) => match f.try_lock() {
+                    Ok(()) => {
+                        let _ = f.unlock();
+                        true
+                    }
+                    Err(_) => false,
+                },
+            };
+            if free || t0.elapsed() >= limit {
+                return free;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
 
     pub(super) fn install(spec: &ServiceSpec) -> io::Result<()> {
-        let user = current_user_id()?;
-        // Also the working directory: it must exist when the task starts.
-        crate::secret_file::ensure_private_dir(&spec.data_dir)?;
-        // UTF-16 with a byte order mark, as the XML declaration says.
-        let mut bytes = vec![0xFF, 0xFE];
-        for u in task_xml(spec, &user).encode_utf16() {
-            bytes.extend_from_slice(&u.to_le_bytes());
+        let account = crate::windows::current_account()?;
+        if account.service {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!(
+                    "this process runs as {}, a service account with no logon of its own: run `fondationd service install` in the session of the user who should get the daemon",
+                    account.name
+                ),
+            ));
         }
-        let file = std::env::temp_dir().join(format!(
-            "fondationd-task-{}-{}.xml",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
-        std::fs::write(&file, bytes)?;
-        // A running instance keeps the old definition: stop it so /Run starts the new one.
-        if installed()? {
-            let _ = schtasks(&["/End", "/TN", TASK_NAME]);
+        let launcher = launcher_for(&spec.exe);
+        if !launcher.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!(
+                    "{} is missing: the logon task runs it, and it must sit next to {}",
+                    launcher.display(),
+                    spec.exe.display()
+                ),
+            ));
         }
+        // Also the working directory: it must exist when the task starts. A folder that is
+        // already there keeps its permissions.
+        if !spec.data_dir.exists() {
+            crate::secret_file::ensure_private_dir(&spec.data_dir)?;
+        }
+        let existed = query()? != ServiceStatus::NotInstalled;
+        let file = TaskFile::write(&task_xml(spec, &account.name, &launcher))?;
+        // Registered first: when this fails, the old definition and its daemon keep running.
         let created = schtasks(&[
             "/Create",
             "/TN",
             TASK_NAME,
             "/XML",
-            &file.to_string_lossy(),
+            &file.0.to_string_lossy(),
             "/F",
-        ]);
-        let _ = std::fs::remove_file(&file);
-        let created = created?;
+        ])?;
+        drop(file);
         if !created.status.success() {
             return Err(failed("/Create", &created));
+        }
+        // A running instance keeps the old definition: stop it so /Run starts the new one.
+        if existed {
+            let _ = schtasks(&["/End", "/TN", TASK_NAME]);
+            wait_lock_free(&spec.data_dir, LOCK_RELEASE_WAIT);
         }
         let run = schtasks(&["/Run", "/TN", TASK_NAME])?;
         if !run.status.success() {
@@ -374,7 +486,7 @@ mod task {
     }
 
     pub(super) fn uninstall() -> io::Result<()> {
-        if !installed()? {
+        if query()? == ServiceStatus::NotInstalled {
             return Ok(());
         }
         let _ = schtasks(&["/End", "/TN", TASK_NAME]);
@@ -386,23 +498,7 @@ mod task {
     }
 
     pub(super) fn status() -> io::Result<ServiceStatus> {
-        if !installed()? {
-            return Ok(ServiceStatus::NotInstalled);
-        }
-        // `schtasks /Query` prints a localized status; the ScheduledTask module's `State` is
-        // the enum name (`Ready`, `Running`, `Disabled`).
-        let (folder, name) = TASK_NAME.rsplit_once('\\').unwrap_or(("", TASK_NAME));
-        let script = format!(
-            "(Get-ScheduledTask -TaskPath '\\{folder}\\' -TaskName '{name}' -ErrorAction Stop).State"
-        );
-        let out = Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()?;
-        let running =
-            out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == "Running";
-        Ok(ServiceStatus::Installed { running })
+        query()
     }
 }
 
@@ -462,10 +558,17 @@ mod tests {
                 "7433",
             ],
         );
-        let xml = task_xml(&s, r"FONDEV\Jean Dupont");
+        let launcher = launcher_for(&s.exe);
+        assert_eq!(
+            launcher,
+            PathBuf::from(
+                r"C:\Users\Jean Dupont\AppData\Local\Fondation\bin\fondationd-launcher.exe"
+            )
+        );
+        let xml = task_xml(&s, r"FONDEV\Jean Dupont", &launcher);
         assert!(
             xml.contains(
-                r#"<Command>"C:\Users\Jean Dupont\AppData\Local\Fondation\bin\fondationd.exe"</Command>"#
+                r#"<Command>"C:\Users\Jean Dupont\AppData\Local\Fondation\bin\fondationd-launcher.exe"</Command>"#
             ),
             "{xml}"
         );
@@ -490,7 +593,8 @@ mod tests {
 
     #[test]
     fn task_xml_has_logon_trigger_and_restart() {
-        let xml = task_xml(&spec(r"C:\f\fondationd.exe", r"C:\d", &["up"]), r"PC\zoé");
+        let s = spec(r"C:\f\fondationd.exe", r"C:\d", &["up"]);
+        let xml = task_xml(&s, r"PC\zoé", &launcher_for(&s.exe));
         let section = |tag: &str| {
             let start = xml
                 .find(&format!("<{tag}>"))
@@ -509,8 +613,58 @@ mod tests {
         let settings = section("Settings");
         assert!(settings.contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"));
         assert!(settings.contains("<Hidden>true</Hidden>"));
+        // Normal priority (4) for a daemon the user works with; 7 is "below normal".
+        assert!(settings.contains("<Priority>4</Priority>"), "{settings}");
+        assert!(
+            settings.contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>")
+        );
+        assert!(settings.contains("<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>"));
         assert!(section("Principals").contains("<LogonType>InteractiveToken</LogonType>"));
+        assert!(section("Exec").contains(r#"<Command>"C:\f\fondationd-launcher.exe"</Command>"#));
         assert!(xml.contains(r"<URI>\Fondation\fondationd</URI>"));
         assert!(xml.starts_with(r#"<?xml version="1.0" encoding="UTF-16"?>"#));
+    }
+
+    #[test]
+    fn task_query_tells_not_found_from_failures() {
+        assert_eq!(
+            parse_task_query(true, "not-found\r\n", "").unwrap(),
+            ServiceStatus::NotInstalled
+        );
+        assert_eq!(
+            parse_task_query(true, "state=Running\r\n", "").unwrap(),
+            ServiceStatus::Installed { running: true }
+        );
+        assert_eq!(
+            parse_task_query(true, "state=Ready", "").unwrap(),
+            ServiceStatus::Installed { running: false }
+        );
+        // Access denied, a broken module, garbage: errors, never "not installed".
+        let e = parse_task_query(false, "", "Access is denied.").unwrap_err();
+        assert!(e.to_string().contains("Access is denied."), "{e}");
+        assert!(parse_task_query(true, "", "").is_err());
+        assert!(parse_task_query(true, "something else", "").is_err());
+        assert!(parse_task_query(false, "not-found", "").is_err());
+    }
+
+    /// Installing as SYSTEM (as on the test VM) is refused before any folder is touched.
+    #[cfg(windows)]
+    #[test]
+    fn install_refuses_a_service_account() {
+        if !crate::windows::current_account().unwrap().service {
+            eprintln!("not a service account here, skipped");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        let s = ServiceSpec {
+            exe: tmp.path().join("fondationd.exe"),
+            args: vec!["up".into()],
+            data_dir: data.clone(),
+        };
+        let e = install(&s).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied, "{e}");
+        assert!(e.to_string().contains("service account"), "{e}");
+        assert!(!data.exists());
     }
 }

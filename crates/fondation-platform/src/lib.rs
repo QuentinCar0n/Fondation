@@ -2,6 +2,7 @@
 //! script shell, PATH-style lists, process trees and file identity. Callers use these instead
 //! of their own Unix helpers.
 
+pub mod daemon;
 pub mod fs_identity;
 pub mod fs_link;
 pub mod path_list;

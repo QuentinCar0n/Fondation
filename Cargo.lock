@@ -1948,7 +1948,6 @@ dependencies = [
  "clap",
  "crc32fast",
  "ed25519-dalek",
- "flate2",
  "fondation-platform",
  "rand 0.8.8",
  "reqwest",

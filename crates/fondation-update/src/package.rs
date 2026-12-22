@@ -51,17 +51,11 @@ fn read_with_limit(zip: &[u8], limit: u64) -> Result<Package, String> {
                 "The update archive's {name} is too large or not a file."
             ));
         }
-        // The declared size is not trusted: never more than the limit is inflated.
+        // The guard that holds: the declared size is checked against the limit above, and the
+        // zip reader refuses to inflate past the declared size ("larger than its declared
+        // uncompressed size"), so never more than the limit is inflated.
         let mut bytes = Vec::new();
-        (&mut entry)
-            .take(limit + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|e| unreadable(&e))?;
-        if bytes.len() as u64 > limit {
-            return Err(format!(
-                "The update archive's {name} is too large or not a file."
-            ));
-        }
+        entry.read_to_end(&mut bytes).map_err(|e| unreadable(&e))?;
         found[slot] = Some(bytes);
     }
     let [daemon, launcher] = found;
@@ -242,24 +236,34 @@ mod tests {
         let err = read_with_limit(&zip, 1024).unwrap_err();
         assert!(err.contains("too large"), "{err}");
         assert!(read_with_limit(&zip, 4096).is_ok());
-        // A size declared smaller than the real data does not get past the limit either.
-        let mut lying = stored(&[("fondationd.exe", &big), ("fondationd-launcher.exe", b"l")]);
-        patch_sizes(&mut lying, "fondationd.exe", 16);
-        assert!(read_with_limit(&lying, 1024).is_err());
     }
 
-    /// Rewrites the sizes of `name` in the local and central headers of a [`stored`] zip.
-    fn patch_sizes(zip: &mut [u8], name: &str, size: u32) {
+    /// A deflated entry whose declared size is a lie (16 bytes for 64 KiB of zeros, a zip bomb
+    /// in small) passes the declared-size check, and the zip reader stops it at the declared
+    /// size: its own guard is the one that holds.
+    #[test]
+    fn a_declared_size_smaller_than_the_data_is_refused() {
+        let zeros = vec![0u8; 64 << 10];
+        let mut lying = deflated(&[
+            ("fondationd.exe", &zeros),
+            ("fondationd-launcher.exe", b"l"),
+        ]);
+        patch_uncompressed_size(&mut lying, "fondationd.exe", 16);
+        let err = read_with_limit(&lying, 1024).unwrap_err();
+        assert!(err.contains("larger than its declared"), "{err}");
+    }
+
+    /// Rewrites the uncompressed size only of `name`, in its local and central headers.
+    fn patch_uncompressed_size(zip: &mut [u8], name: &str, size: u32) {
         for sig in [0x0403_4b50u32, 0x0201_4b50] {
             let sig = sig.to_le_bytes();
             let mut i = 0;
             while i + 4 <= zip.len() {
                 if zip[i..i + 4] == sig {
-                    // Local: sizes at 18 and 22, name at 30. Central: at 20 and 24, name at 46.
-                    let (sizes, name_at) = if sig[2] == 0x03 { (18, 30) } else { (20, 46) };
+                    // Local: uncompressed size at 22, name at 30. Central: at 24, name at 46.
+                    let (at, name_at) = if sig[2] == 0x03 { (22, 30) } else { (24, 46) };
                     if zip.get(i + name_at..i + name_at + name.len()) == Some(name.as_bytes()) {
-                        zip[i + sizes..i + sizes + 4].copy_from_slice(&size.to_le_bytes());
-                        zip[i + sizes + 4..i + sizes + 8].copy_from_slice(&size.to_le_bytes());
+                        zip[i + at..i + at + 4].copy_from_slice(&size.to_le_bytes());
                     }
                 }
                 i += 1;

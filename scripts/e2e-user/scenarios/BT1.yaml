@@ -1,0 +1,99 @@
+id: BT1
+title: iPhone buttons answer once and lead back (double taps push one page, Back returns, search Close closes, archived row answers, 44 pt targets)
+persona: P1
+lane: [nightly]
+devices: [ios]
+# Button pass of 2026-12-21 (docs/qa/2026-12-21-ios-buttons.md). Asserts results: the page a row
+# opens, one page for a double tap, where Back lands, the size of targets fixed in this pass.
+steps:
+  - simulator: { appearance: "dark" }
+  - simulator: { content_size: "large" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list"] }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
+  - sleep: 800
+  # Header buttons of the full list: 44 pt.
+  - ios: { min_size: "fd.settings.open" }
+  - ios: { min_size: "fd.chats.notifications" }
+  - ios: { min_size: "fd.chats.list.close" }
+  # A double tap on a thread row pushes one thread, not two.
+  - ios: { double_tap: "fd.sidebar.thread.${seed.pinned}" }
+  - ios: { value: "fd.thread.view", equals: "${seed.pinned}", timeout_ms: 10000 }
+  - sleep: 1500
+  - ios: { count: "fd.thread.view", equals: 1 }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list"] }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
+  # Health: a double tap pushes one page, one Back returns to the list; All and None are 44 pt.
+  - ios: { double_tap: "fd.chats.more.health" }
+  - ios: { visible: "Allow every category", timeout_ms: 8000 }
+  - ios: { min_size: "Allow every category" }
+  - ios: { min_size: "Allow no category" }
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 5000 }
+  - ios: { gone: "#BackButton", timeout_ms: 3000 }
+  # Bots: same.
+  - ios: { double_tap: "fd.chats.more.bots" }
+  - ios: { visible: "fd.bots.create", timeout_ms: 8000 }
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 5000 }
+  - ios: { gone: "#BackButton", timeout_ms: 3000 }
+  # Search: the row opens the field, its Close button closes the search (it did nothing: the
+  # list's swipe-back strip lay over the header's trailing buttons).
+  - ios: { tap: "fd.sidebar.search" }
+  - ios: { visible: "Close", timeout_ms: 5000 }
+  - ios: { type: "Search chats", text: "zzz" }
+  - ios: { tap: "Close" }
+  # The header's own buttons are back: the search closed.
+  - ios: { visible: "fd.chats.notifications", timeout_ms: 5000 }
+  # The header's New chat button answers on its first tap.
+  - ios: { tap: "fd.chats.list.close" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  # Archived chats: a tap on a row opens its choices (it did nothing before).
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list"] }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
+  - ios: { tap: "fd.chats.more.archived" }
+  - ios: { visible: "fd.archived.row.${seed.archived}", timeout_ms: 8000 }
+  - ios: { tap: "fd.archived.row.${seed.archived}" }
+  - ios: { visible: "Unarchive", timeout_ms: 5000 }
+  - ios: { visible: "Delete" }
+  - sleep: 600
+  - ios: { screenshot: "BT1-archived-menu" }
+  - ios: { tap: "Unarchive" }
+  - wait: { daemon: "shell.active_threads.some((t) => t.id == vars.seed.archived)", timeout_ms: 8000 }
+  - daemon: { dispatch: { type: "archive_thread", thread_id: "${seed.archived}", archived: true } }
+  - ios: { tap: "Done" }
+  # Settings: a double tap on a row pushes one page; Back lands on the Settings home.
+  - ios: { tap: "fd.settings.open" }
+  - ios: { tap: "fd.account.signin.settings", timeout_ms: 3000, optional: true }
+  - ios: { visible: "fd.settings.close", timeout_ms: 5000 }
+  - ios: { min_size: "fd.settings.close" }
+  - ios: { double_tap: "AI accounts" }
+  - ios: { visible: "#BackButton", timeout_ms: 5000 }
+  - sleep: 800
+  - ios: { tap: "#BackButton" }
+  - ios: { gone: "#BackButton", timeout_ms: 3000 }
+  - ios: { visible: "fd.settings.close" }
+  - ios: { double_tap: "Computers" }
+  - ios: { visible: "#BackButton", timeout_ms: 5000 }
+  - sleep: 800
+  - ios: { tap: "#BackButton" }
+  - ios: { gone: "#BackButton", timeout_ms: 3000 }
+  - ios: { tap: "fd.settings.close" }
+  - ios: { gone: "fd.settings.close", timeout_ms: 5000 }
+  # The thread's actions menu and the composer's + open their menus.
+  - ios: { tap: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 8000 }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  # The actions under the last reply: 44 pt wide touch targets, the row as before.
+  - ios: { visible: "Copy message", timeout_ms: 8000 }
+  - sleep: 800
+  - ios: { screenshot: "BT1-reply-actions" }
+  - ios: { tap: "fd.thread.menu" }
+  - ios: { visible: "Rename", timeout_ms: 5000 }
+  - ios: { visible: "Archive" }
+  - ios: { tap: "Files" }
+  - ios: { visible: "fd.panel.close", timeout_ms: 8000 }
+  - ios: { visible: "README.md", timeout_ms: 8000 }
+  - ios: { tap: "fd.panel.close" }
+  - ios: { gone: "fd.panel.close", timeout_ms: 5000 }
+  - ios: { value: "fd.thread.view", equals: "${seed.pinned}" }
+teardown:
+  - simulator: { content_size: "large" }

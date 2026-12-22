@@ -199,8 +199,15 @@ enum MobileLaunchRoute {
     }
 
     /// Pousse une route venue de l'extérieur : remplace la route automatique au lieu de s'empiler dessus.
+    /// The full list opened at launch is a page the user acts from: a page pushed from one of its rows
+    /// (Health, Bots) goes on top of it. It replaced the list, so Back from Health left for the new chat
+    /// (BT1). A second push of the page already on top (a double tap on a row) is dropped.
     static func push(_ route: MobileRoute, onto path: inout [MobileRoute]) {
-        if let auto = autoPath, auto == path { path = [route]; autoPath = nil } else { path.append(route) }
+        if let auto = autoPath, auto == path, auto != [.chatsList] {
+            path = [route]; autoPath = nil
+        } else if path.last != route {
+            path.append(route)
+        }
     }
 
     /// A thread with a turn running or waiting for the user (approval, question): a return goes back to it.

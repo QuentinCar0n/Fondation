@@ -69,8 +69,7 @@ pub(crate) fn restart_cleanly_in_place() {
 }
 
 /// Starts the clean shutdown of this daemon: SIGTERM to itself, which `fondationd up` handles.
-/// Windows has no such signal by PID: the daemon starts its binary again and exits
-/// ([`reexec_self`]), without the drain.
+/// Windows has no such signal by PID: [`stop_requested`] wakes `fondationd up` in process.
 #[cfg(unix)]
 fn stop_self() {
     if let Err(e) = fondation_platform::process::signal_pid(std::process::id(), true) {
@@ -78,7 +77,27 @@ fn stop_self() {
     }
 }
 
-#[cfg(not(unix))]
+/// Windows: the stop `fondationd up` waits for besides the console events ([`stop_requested`]).
+#[cfg(windows)]
+static STOP: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// Windows: every stop asked here is a restart. `fondationd up` runs its graceful shutdown, then
+/// exits with `EXIT_RESTART_REQUESTED` under the launcher, or starts its binary again once the
+/// data directory lock is released.
+#[cfg(windows)]
+fn stop_self() {
+    REEXEC_REQUESTED.store(true, Ordering::SeqCst);
+    // A permit is kept when `fondationd` is not waiting yet.
+    STOP.notify_one();
+}
+
+/// Windows: resolves once [`stop_self`] asked this daemon to stop (for a restart).
+#[cfg(windows)]
+pub async fn stop_requested() {
+    STOP.notified().await;
+}
+
+#[cfg(not(any(unix, windows)))]
 fn stop_self() {
     let err = reexec_self();
     tracing::error!(error = %err, "host_daemon_restart_failed");
@@ -711,5 +730,18 @@ mod tests {
         let _ = child.wait();
         assert!(found);
         assert!(super::process_pids("no-such-process-fondation").is_empty());
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    /// A restart asked before `fondationd` waits is not lost, and it is a restart.
+    #[tokio::test]
+    async fn stop_self_wakes_the_daemon_for_a_restart() {
+        super::stop_self();
+        tokio::time::timeout(std::time::Duration::from_secs(2), super::stop_requested())
+            .await
+            .expect("stop_requested resolves");
+        assert!(super::reexec_requested());
     }
 }

@@ -209,7 +209,7 @@ function buildUnlocked() {
     const macStarted = Date.now();
     run("xcodegen", ["generate"], { cwd: path.join(REPO, "apple/Apps/FondationMac") });
     run("xcodebuild", ["build", "-project", MAC_PROJECT, "-scheme", "FondationMac", "-configuration", "Debug",
-      "-derivedDataPath", MAC_DD, "PRODUCT_BUNDLE_IDENTIFIER=com.ultra.fondation.mac.e2e", "CODE_SIGNING_ALLOWED=NO", "-quiet"]);
+      "-derivedDataPath", MAC_DD, "E2E_BUNDLE_SUFFIX=.e2e", "CODE_SIGNING_ALLOWED=NO", "-quiet"]);
     writeStamp("mac", macStarted);
   }
   if (!O.noIos) {

@@ -26,7 +26,9 @@ targets:
       - package: Sparkle
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ultra.fondation.mac
+        # E2E bench: `E2E_BUNDLE_SUFFIX=.e2e` on the xcodebuild line gives com.ultra.fondation.mac.e2e.
+        E2E_BUNDLE_SUFFIX: ""
+        PRODUCT_BUNDLE_IDENTIFIER: com.ultra.fondation.mac$(E2E_BUNDLE_SUFFIX)
         SWIFT_VERSION: "6.0"
         # Slow type checks show as warnings locally before CI hits the solver limit (audit CI1).
         OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -warn-long-expression-type-checking=300 -Xfrontend -warn-long-function-bodies=300"

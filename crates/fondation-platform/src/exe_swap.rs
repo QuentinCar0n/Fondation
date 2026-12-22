@@ -284,8 +284,10 @@ mod tests {
         ] {
             std::fs::write(d.join(n), b"x").unwrap();
         }
-        // While an update holds the folder, nothing is touched (Windows).
-        if cfg!(windows) {
+        // While an update holds the folder, nothing is touched (Windows; elsewhere the lock
+        // holds nothing).
+        #[cfg(windows)]
+        {
             let lock = UpdateLock::try_acquire(d).unwrap().unwrap();
             assert!(cleanup_previous(d).is_empty());
             assert!(d.join("fondationd.update-tmp.exe").exists());

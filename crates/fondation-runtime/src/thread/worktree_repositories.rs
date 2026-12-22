@@ -119,10 +119,16 @@ pub fn plan(
     let selected: Vec<&ProjectRepository> = match chosen {
         Some(c) => repos
             .iter()
-            // Compared as paths: on Windows `C:/p/web` and `C:\p\web` name one folder.
+            // Windows compares paths (`C:/p/web` and `C:\p\web` name one folder); Unix the
+            // text, as always.
             .filter(|r| {
-                c.iter()
-                    .any(|p| Path::new(p) == Path::new(&r.repository_path))
+                c.iter().any(|p| {
+                    if cfg!(windows) {
+                        Path::new(p) == Path::new(&r.repository_path)
+                    } else {
+                        p == &r.repository_path
+                    }
+                })
             })
             .collect(),
         None if root_is_repo => repos.iter().filter(|r| r.relative_path == ".").collect(),

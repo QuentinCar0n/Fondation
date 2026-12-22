@@ -174,7 +174,11 @@ fn expand_home(p: &str) -> String {
         fondation_platform::paths::strip_home_prefix(p),
         std::env::var("HOME"),
     ) {
-        (Some(rest), Ok(home)) => std::path::Path::new(&home).join(rest).display().to_string(),
+        // Windows joins as a path (`C:\Users\q\.ssh\id`); Unix keeps the text as always.
+        (Some(rest), Ok(home)) if cfg!(windows) => {
+            std::path::Path::new(&home).join(rest).display().to_string()
+        }
+        (Some(rest), Ok(home)) => format!("{home}/{rest}"),
         _ => p.to_string(),
     }
 }

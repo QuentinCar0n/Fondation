@@ -1667,8 +1667,8 @@ struct FondationMacRootView: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { startRename(thread) }
-        .onTapGesture { rowClick(thread) }
+        // One gesture for both clicks (SidebarClick): the first opens at once, the second renames.
+        .onTapGesture { if SidebarClick.isDouble { startRename(thread) } else { rowClick(thread) } }
         // La ligne est un bouton "<titre>, <projet>" (ex. "…, No project") pour l'accessibilité.
         .background {
             Button { rowClick(thread) } label: { Color.clear }

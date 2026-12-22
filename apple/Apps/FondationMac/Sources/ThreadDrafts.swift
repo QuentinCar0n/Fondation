@@ -71,6 +71,17 @@ struct UnsentDraftIndicator: View {
     }
 }
 
+/// Single and double click on a sidebar row from one gesture. A second `onTapGesture(count: 2)` beside
+/// the click held every click for the double-click delay (about 0.5 s) before the chat opened, and lost
+/// it when the row changed meanwhile (the chat asks a question).
+@MainActor enum SidebarClick {
+    /// The click being handled is the second of a double click. `clickCount` traps on other events.
+    static var isDouble: Bool {
+        guard let e = NSApp.currentEvent, e.type == .leftMouseUp || e.type == .leftMouseDown else { return false }
+        return e.clickCount == 2
+    }
+}
+
 /// Dépôt de fichiers sur la sidebar.
 enum SidebarFileDrop {
     /// Fichiers (pas des dossiers) lâchés hors d'une ligne de thread : l'app rappelle où les déposer.

@@ -37,6 +37,7 @@ pub(crate) mod follow_up;
 pub(crate) mod follow_up_api;
 pub(crate) mod force_stop;
 pub(crate) mod forge_cache;
+mod front_app;
 pub(crate) mod git_actions;
 pub(crate) mod git_scope;
 pub mod github_app;

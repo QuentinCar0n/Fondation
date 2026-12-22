@@ -77,7 +77,7 @@ if [ "$SKIP_APP" = 0 ]; then
   APP_ARCH=(--host-arch)
   [ "$UNIVERSAL" = 1 ] && APP_ARCH=()
   scripts/release/build-mac-app.sh --daemon "$WORK/bin/$DAEMON_NAME" --out "$WORK/app" \
-    --derived-data "$WORK/DerivedData" "${APP_ARCH[@]}"
+    --derived-data "$WORK/DerivedData" ${APP_ARCH[@]+"${APP_ARCH[@]}"}
   step "sign app"
   scripts/release/sign-mac-app.sh "$WORK/app/Fondation.app"
   step "DMG (not notarized)"

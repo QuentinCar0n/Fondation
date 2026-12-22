@@ -1127,7 +1127,9 @@ struct MobileTimelineHeightLayout: Layout {
     let id: String
     let report: (String, CGFloat) -> Void
 
-    final class Cache { var last: CGFloat = -1 }
+    /// Last height reported, and for which row: a recycled view keeps its cache, and a new row as tall
+    /// as the one before it must still report its height.
+    final class Cache { var id = ""; var last: CGFloat = -1 }
     func makeCache(subviews: Subviews) -> Cache { Cache() }
     func updateCache(_ cache: inout Cache, subviews: Subviews) {}
 
@@ -1142,7 +1144,8 @@ struct MobileTimelineHeightLayout: Layout {
         let p = ProposedViewSize(width: bounds.width, height: nil)
         let h = v.sizeThatFits(p).height
         v.place(at: bounds.origin, anchor: .topLeading, proposal: p)
-        if abs(h - cache.last) > 0.25 {
+        if cache.id != id || abs(h - cache.last) > 0.25 {
+            cache.id = id
             cache.last = h
             let id = id, report = report
             DispatchQueue.main.async { report(id, h) }

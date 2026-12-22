@@ -227,12 +227,47 @@ fn set_stage(stage: &str, target: &str) {
     };
 }
 
+/// The identity of this daemon's program file when it started ([`remember_own_binary`]).
+static OWN_BINARY: std::sync::OnceLock<Option<fondation_platform::fs_identity::FileId>> =
+    std::sync::OnceLock::new();
+
+/// Keeps the identity of this daemon's program file, at the start of `fondationd up` (Windows):
+/// a `fondationd update` from the command line can replace that file while the daemon runs,
+/// and the daemon must then not update again over it.
+pub fn remember_own_binary() {
+    OWN_BINARY.get_or_init(|| {
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| fondation_platform::fs_identity::file_id(&exe, true).ok())
+    });
+}
+
+/// True when the file at `exe` is no longer the one this daemon started from.
+/// A file that cannot be read now (an update between its two renames) is not called replaced.
+fn binary_replaced(started_from: &fondation_platform::fs_identity::FileId, exe: &Path) -> bool {
+    fondation_platform::fs_identity::file_id(exe, true).is_ok_and(|now| now != *started_from)
+}
+
+/// A newer program already installed under this running daemon: it needs a restart, not
+/// another update (which would keep the new program as `.previous`).
+fn refuse_if_replaced(exe: &Path) -> Result<(), String> {
+    match OWN_BINARY.get() {
+        Some(Some(id)) if binary_replaced(id, exe) => Err(format!(
+            "A newer fondationd is already installed at {}; restart the daemon to use it.",
+            fondation_update::shown(exe)
+        )),
+        _ => Ok(()),
+    }
+}
+
 async fn run_update(target_version: String) -> Result<(), String> {
     if managed_by_app() {
         return Err(
             "The Fondation app updates this daemon. Use Check for Updates in the app.".into(),
         );
     }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    refuse_if_replaced(&exe)?;
     let key = EMBEDDED_PUBKEY.ok_or("No update signing key is built into this daemon.")?;
     set_stage("downloading", &target_version);
     let token = fondation_update::fetch::token_from_env();
@@ -257,22 +292,56 @@ async fn run_update(target_version: String) -> Result<(), String> {
     .map_err(|_| "Could not download the update.".to_string())?;
     set_stage("installing", &target_version);
     verify_artifact(&bytes, &manifest.version, artifact, key)?;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let version = manifest.version.clone();
-    fondation_update::install_release(&exe, &bytes, &|p| {
-        fondation_update::version_health_check(p, &version)
-    })?;
-    // REL2: `fondationd update --rollback` restores the database copy of this schema.
-    if let Err(e) =
-        fondation_update::record_previous_schema(&exe, fondation_store::migrations::SCHEMA_VERSION)
+    let install = |exe: &Path, bytes: &[u8]| {
+        fondation_update::install_release(
+            exe,
+            bytes,
+            fondation_store::migrations::SCHEMA_VERSION,
+            &|p| fondation_update::version_health_check(p, &version),
+        )
+    };
+    finish_update(
+        &exe,
+        &bytes,
+        &target_version,
+        &install,
+        &restart_on_new_binary,
+    )
+    .await
+}
+
+/// Installs a verified artifact (`bytes`) with `install`, then restarts with `restart`:
+/// the end of [`run_update`], with its installer and restart passed in (tests).
+async fn finish_update(
+    exe: &Path,
+    bytes: &[u8],
+    target_version: &str,
+    install: &(dyn Fn(&Path, &[u8]) -> Result<Option<String>, String> + Sync),
+    restart: &(dyn Fn() + Sync),
+) -> Result<(), String> {
     {
-        tracing::warn!(error = %e, "self_update_previous_schema_not_recorded");
+        // One update at a time in this folder (Windows), from the first temporary file to the
+        // schema record.
+        let _lock = fondation_update::lock_updates(exe)?;
+        if let Some(warning) = install(exe, bytes)? {
+            tracing::warn!(warning = %warning, "self_update_rollback_point_incomplete");
+        }
+        // REL2: `fondationd update --rollback` restores the database copy of this schema
+        // (Windows records it with the new `.previous`, in `install_release`).
+        #[cfg(not(windows))]
+        if let Err(e) = fondation_update::record_previous_schema(
+            exe,
+            fondation_store::migrations::SCHEMA_VERSION,
+        ) {
+            tracing::warn!(error = %e, "self_update_previous_schema_not_recorded");
+        }
     }
-    set_stage("resuming", &target_version);
+    set_stage("resuming", target_version);
     tracing::info!(target_version = %target_version, "self_update_installed");
     tokio::time::sleep(Duration::from_millis(600)).await;
     // The new binary passed its health check (`install_release`).
-    restart_on_new_binary();
+    restart();
     Ok(())
 }
 
@@ -281,7 +350,7 @@ async fn run_update(target_version: String) -> Result<(), String> {
 /// Windows: under its launcher the daemon exits with `EXIT_RESTART_REQUESTED` and the launcher
 /// starts the new `fondationd.exe` at once; unsupervised it starts the new binary in a new
 /// process. A new launcher takes over at the next logon.
-fn restart_on_new_binary() {
+pub fn restart_on_new_binary() {
     crate::host_app::restart_cleanly_in_place();
 }
 
@@ -864,7 +933,15 @@ mod tests {
         std::fs::write(&exe, b"old").unwrap();
         install_binary(&exe, b"new").unwrap();
         assert_eq!(std::fs::read(&exe).unwrap(), b"new");
+        // The temporary file the update really writes.
+        #[cfg(not(windows))]
         assert!(!exe.with_extension("update-tmp").exists());
+        #[cfg(windows)]
+        assert!(
+            !dir.path()
+                .join(fondation_platform::exe_swap::update_tmp_name("fondationd"))
+                .exists()
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -875,14 +952,72 @@ mod tests {
         }
     }
 
-    /// Windows: a self-update restarts the daemon (no more "only supported on Unix"): the clean
-    /// shutdown is asked as a restart, which `fondationd up` turns into `EXIT_RESTART_REQUESTED`
-    /// under its launcher (`fondationd` `after_stop` tests).
+    /// Item 10: the end of a self-update installs the verified artifact, then restarts; a
+    /// failed install never restarts. Nothing process-wide is set (the restart is a closure).
+    #[tokio::test]
+    async fn the_end_of_a_self_update_installs_then_restarts() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir
+            .path()
+            .join(format!("fondationd{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&exe, b"v1").unwrap();
+        let zip = b"PK\x03\x04 fake release zip";
+        let got: parking_lot::Mutex<Vec<(PathBuf, Vec<u8>)>> = parking_lot::Mutex::new(Vec::new());
+        let restarted = AtomicBool::new(false);
+        let install = |e: &Path, b: &[u8]| {
+            assert!(!restarted.load(Ordering::SeqCst), "restart before install");
+            got.lock().push((e.to_path_buf(), b.to_vec()));
+            Ok(None)
+        };
+        let restart = || restarted.store(true, Ordering::SeqCst);
+        finish_update(&exe, zip, "9.9.9", &install, &restart)
+            .await
+            .unwrap();
+        assert_eq!(*got.lock(), vec![(exe.clone(), zip.to_vec())]);
+        assert!(restarted.load(Ordering::SeqCst));
+
+        let restarted = AtomicBool::new(false);
+        let restart = || restarted.store(true, Ordering::SeqCst);
+        let err = finish_update(&exe, zip, "9.9.9", &|_, _| Err("bad zip".into()), &restart)
+            .await
+            .unwrap_err();
+        assert_eq!(err, "bad zip");
+        assert!(!restarted.load(Ordering::SeqCst));
+
+        // Another update holds the folder (Windows): no install, no restart.
+        if cfg!(windows) {
+            let _held = fondation_update::lock_updates(&exe).unwrap();
+            let err = finish_update(&exe, zip, "9.9.9", &install, &restart)
+                .await
+                .unwrap_err();
+            assert!(err.contains("Another update"), "{err}");
+            assert_eq!(got.lock().len(), 1);
+            assert!(!restarted.load(Ordering::SeqCst));
+        }
+    }
+
+    /// Item 5: a daemon whose program file was replaced under it (a `fondationd update` from
+    /// the command line while it runs) sees it, with a real running exe.
     #[cfg(windows)]
     #[test]
-    fn self_update_restart_is_a_restart_windows() {
-        restart_on_new_binary();
-        assert!(crate::host_app::reexec_requested());
+    fn a_replaced_running_binary_is_seen_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("fondationd.exe");
+        std::fs::copy(r"C:\Windows\System32\cmd.exe", &exe).unwrap();
+        let mut running = std::process::Command::new(&exe)
+            .args(["/d", "/q"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let id = fondation_platform::fs_identity::file_id(&exe, true).unwrap();
+        assert!(!binary_replaced(&id, &exe));
+        fondation_update::install_binary(&exe, b"newer").unwrap();
+        assert!(binary_replaced(&id, &exe));
+        drop(running.stdin.take());
+        running.wait().unwrap();
     }
 
     #[test]

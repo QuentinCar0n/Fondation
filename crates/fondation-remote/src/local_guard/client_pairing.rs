@@ -38,8 +38,11 @@ struct ExchangeBody {
     request_id: Option<String>,
 }
 
-const INVALID_LINK: &str =
-    "This pairing link is invalid, expired or already used. Create a new link on the Mac.";
+const INVALID_LINK: &str = concat!(
+    "This pairing link is invalid, expired or already used. Create a new link on the ",
+    fondation_platform::host_word!(),
+    "."
+);
 
 /// Device requests filed for a pairing link: request id to the link's ticket, so a request
 /// approved on the Mac only releases the ticket it was filed for. One map per data directory:
@@ -94,11 +97,21 @@ fn approval_gate(
         Some((id, status)) if status == "pending" => Some(pending(&id)),
         Some((_, status)) if status == "denied" => Some(error(
             StatusCode::FORBIDDEN,
-            "The Mac declined this device. Ask for a new pairing link.",
+            concat!(
+                "The ",
+                fondation_platform::host_word!(),
+                " declined this device. Ask for a new pairing link."
+            ),
         )),
         _ => Some(error(
             StatusCode::UNAUTHORIZED,
-            "Nobody approved this device on the Mac in time. Create a new link on the Mac.",
+            concat!(
+                "Nobody approved this device on the ",
+                fondation_platform::host_word!(),
+                " in time. Create a new link on the ",
+                fondation_platform::host_word!(),
+                "."
+            ),
         )),
     }
 }
@@ -158,7 +171,11 @@ async fn api_exchange(
             tracing::warn!(error = %e, "client_token_not_saved");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "The Mac could not save this device. Try again.",
+                concat!(
+                    "The ",
+                    fondation_platform::host_word!(),
+                    " could not save this device. Try again."
+                ),
             )
         }
     }
@@ -170,7 +187,11 @@ fn management_refused() -> Option<Response> {
     matches!(current_request_auth(), Some(RequestAuth::Client(_))).then(|| {
         error(
             StatusCode::FORBIDDEN,
-            "Pairing is managed on the Mac itself, not from a paired device.",
+            concat!(
+                "Pairing is managed on the ",
+                fondation_platform::host_word!(),
+                " itself, not from a paired device."
+            ),
         )
     })
 }
@@ -197,7 +218,11 @@ async fn api_revoke(State(rt): State<Arc<FondationRuntime>>, Path(id): Path<Stri
             tracing::warn!(error = %e, "client_revoke_not_saved");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "The Mac could not save the change. Try again.",
+                concat!(
+                    "The ",
+                    fondation_platform::host_word!(),
+                    " could not save the change. Try again."
+                ),
             )
         }
     }

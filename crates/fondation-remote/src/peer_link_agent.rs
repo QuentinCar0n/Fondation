@@ -86,7 +86,14 @@ fn link_from_args(args: &Value) -> Result<(PeerLink, String), String> {
                 .ok()
                 .and_then(|u| u.host_str().map(String::from))
         })
-        .unwrap_or_else(|| "Remote Mac".into());
+        .unwrap_or_else(|| {
+            // Another machine, of any kind.
+            if cfg!(windows) {
+                "Remote computer".into()
+            } else {
+                "Remote Mac".into()
+            }
+        });
     let peer = PeerLink {
         environment_id: payload.environment_id,
         name,

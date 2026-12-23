@@ -16,6 +16,23 @@ pub mod secret_file;
 pub mod service;
 pub mod shell;
 
+/// The machine this daemon runs on, in a text a user or a model reads: `Mac`, `PC` on Windows.
+/// A literal, so it goes in `concat!`.
+#[cfg(not(windows))]
+#[macro_export]
+macro_rules! host_word {
+    () => {
+        "Mac"
+    };
+}
+#[cfg(windows)]
+#[macro_export]
+macro_rules! host_word {
+    () => {
+        "PC"
+    };
+}
+
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]

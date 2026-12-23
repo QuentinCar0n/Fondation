@@ -45,7 +45,11 @@ const LEGACY_TOOLS_DIR: &str = ".t3";
 /// Same KV key as the "Set up devices" sheet (`mcp_bridge::DEVICES_AGENT_ACCESS_KEY`).
 pub const ACCESS_KEY: &str = crate::mcp_bridge::DEVICES_AGENT_ACCESS_KEY;
 
+#[cfg(not(windows))]
 pub const ON_NOTE: &str = "Fondation devices: the `fondation-devices` MCP tools (device_list, device_open, device_screenshot, device_close) open an iOS Simulator or Android Emulator in the user's Device panel, where the user watches it live on the Mac and iPhone. device_open returns an `agent-device` command pinned to that device: every app launch, deep link, tap, text entry, alert, setting, screenshot and recording goes through it (`open <app>` first, `help <command>` lists the options). Call device_close when done.";
+/// Windows: Android only.
+#[cfg(windows)]
+pub const ON_NOTE: &str = "Fondation devices: the `fondation-devices` MCP tools (device_list, device_open, device_screenshot, device_close) open an Android Emulator in the user's Device panel, where the user watches it live on the PC and iPhone. device_open returns an `agent-device` command pinned to that device: every app launch, deep link, tap, text entry, alert, setting, screenshot and recording goes through it (`open <app>` first, `help <command>` lists the options). Call device_close when done.";
 
 pub const OFF_MESSAGE: &str = "Agents are not allowed to control devices. Turn on Allow agents to control devices in Set up devices.";
 

@@ -223,7 +223,14 @@ pub async fn probe_onepass(launch: &OnePassLaunch) -> Probe {
     if !launch.installed() {
         return Probe::new(
             "not_installed",
-            Some("OnePass is not installed in /Applications.".into()),
+            Some(
+                if cfg!(windows) {
+                    "OnePass is a Mac app: it is not available on this PC."
+                } else {
+                    "OnePass is not installed in /Applications."
+                }
+                .into(),
+            ),
         );
     }
     match tokio::time::timeout(PROBE_TIMEOUT, onepass_session(launch)).await {
@@ -365,6 +372,13 @@ pub fn find_op() -> Option<PathBuf> {
     }
     cands.into_iter().find(|p| p.is_file())
 }
+
+/// Said when the 1Password CLI cannot be installed for the user.
+pub const NO_BREW_TEXT: &str = if cfg!(windows) {
+    "Install the 1Password CLI on this PC (`winget install AgileBits.1Password.CLI`), or from https://developer.1password.com/docs/cli/get-started/"
+} else {
+    "Homebrew is not installed. Install the 1Password CLI from https://developer.1password.com/docs/cli/get-started/"
+};
 
 pub fn find_brew() -> Option<PathBuf> {
     ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
@@ -621,9 +635,7 @@ pub async fn onepassword_read(op: &Path, reference: &str) -> Result<String, Stri
 
 /// `brew install --cask 1password-cli`, after the user confirmed it in the app.
 pub async fn install_op_cli() -> Result<(), String> {
-    let brew = find_brew().ok_or_else(|| {
-        "Homebrew is not installed. Install the 1Password CLI from https://developer.1password.com/docs/cli/get-started/".to_string()
-    })?;
+    let brew = find_brew().ok_or(NO_BREW_TEXT)?;
     let fut = Command::new(brew)
         .args(["install", "--cask", "1password-cli"])
         .env(

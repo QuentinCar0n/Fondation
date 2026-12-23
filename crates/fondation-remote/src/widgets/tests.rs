@@ -300,6 +300,8 @@ async fn mcp_lists_tools_and_explains_spec() {
     assert!(super::spec::SPEC_TEXT.contains("## Nodes"));
     assert!(!super::spec::SPEC_TEXT.contains('\u{2014}'));
     // PowerShell only where a command runs in it.
+    let on_a_mac = super::spec::SPEC_TEXT.contains("on the Mac");
+    assert_eq!(on_a_mac, !cfg!(windows));
     let powershell = super::spec::SPEC_TEXT.contains("PowerShell");
     assert_eq!(powershell, cfg!(windows));
     let s = super::mcp::session_for(4100, "t1");

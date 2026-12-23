@@ -116,7 +116,12 @@ pub(crate) async fn handle_single_frame(rt: &Arc<FondationRuntime>, frame: WireF
             tracing::debug!("wire_frame_unknown");
             FramePayload::Error {
                 code: "unsupported_frame".into(),
-                message: "This request needs a newer Fondation on the Mac.".into(),
+                message: concat!(
+                    "This request needs a newer Fondation on the ",
+                    fondation_platform::host_word!(),
+                    "."
+                )
+                .into(),
             }
         }
         _ => FramePayload::Pong { nonce: 0 },

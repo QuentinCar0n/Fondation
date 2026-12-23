@@ -16,7 +16,11 @@ use super::{save_and_resolve, store_of, templates};
 use crate::FondationRuntime;
 
 pub const SERVER_NAME: &str = "fondation-widgets";
-pub const NOTE: &str = "Fondation widgets: when the user asks for a Home Screen widget (iPhone or iPad), use the `fondation-widgets` MCP tools. Read widget_spec first, start from widget_templates when one is close, check with widget_preview, save with widget_save, then tell the user to add the Fondation \"Custom widget\" on the Home Screen and pick it. A widget is declarative JSON; its data comes from sources the daemon reads on the Mac (static values, public HTTP APIs, shell commands such as `gh`, or Fondation threads). Never put a secret in a widget.";
+pub const NOTE: &str = concat!(
+    "Fondation widgets: when the user asks for a Home Screen widget (iPhone or iPad), use the `fondation-widgets` MCP tools. Read widget_spec first, start from widget_templates when one is close, check with widget_preview, save with widget_save, then tell the user to add the Fondation \"Custom widget\" on the Home Screen and pick it. A widget is declarative JSON; its data comes from sources the daemon reads on the ",
+    fondation_platform::host_word!(),
+    " (static values, public HTTP APIs, shell commands such as `gh`, or Fondation threads). Never put a secret in a widget."
+);
 
 pub fn endpoint(http_port: u16, thread_id: &str) -> String {
     format!("http://127.0.0.1:{http_port}/mcp/widgets/{thread_id}")
@@ -131,7 +135,7 @@ fn parse_widget(args: &Value) -> Result<Widget, String> {
 pub async fn call(rt: &Arc<FondationRuntime>, thread_id: &str, name: &str, args: &Value) -> Value {
     let store = store_of(rt);
     match name {
-        "widget_spec" => text_result(&json!(spec::SPEC_TEXT), false),
+        "widget_spec" => text_result(&json!(*spec::SPEC_TEXT), false),
         "widget_templates" => {
             let all = templates::all();
             match args.get("id").and_then(Value::as_str) {

@@ -14,6 +14,11 @@ pub struct PromptInput<'a> {
 }
 
 fn evidence_hint(kind: ProjectKind) -> &'static str {
+    // Neither Xcode nor a simulator on Windows.
+    let kind = match kind {
+        ProjectKind::Apple if cfg!(windows) => ProjectKind::Other,
+        k => k,
+    };
     match kind {
         ProjectKind::Apple => {
             "This is an Apple project. If the bug is visible in the UI and you can build and run \
@@ -114,10 +119,11 @@ mod tests {
             "/d/summary.json",
             "/d/evidence",
             "Do NOT commit",
-            "simctl",
             "```json",
         ] {
             assert!(s.contains(needle), "missing {needle}");
         }
+        // No simulator on Windows: the general hint there.
+        assert_eq!(s.contains("simctl"), !cfg!(windows));
     }
 }

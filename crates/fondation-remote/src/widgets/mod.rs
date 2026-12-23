@@ -477,7 +477,7 @@ async fn api_install(
 }
 
 async fn api_spec() -> Json<Value> {
-    Json(json!({ "version": 1, "text": spec::SPEC_TEXT }))
+    Json(json!({ "version": 1, "text": *spec::SPEC_TEXT }))
 }
 
 pub fn widgets_router(rt: Arc<FondationRuntime>) -> Router {

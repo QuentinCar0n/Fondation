@@ -274,10 +274,13 @@ async fn settings_round_trip_through_the_routes() {
 fn templates_turn_proactive_on_for_assistant_and_ops() {
     let a = template_settings(BotTemplate::Assistant).unwrap();
     assert!(a.enabled && a.briefings.morning.enabled && !a.briefings.evening.enabled);
-    assert_eq!(
-        a.sources,
-        [ProactiveSource::MailCalendar, ProactiveSource::Channels]
-    );
+    // No Mail and no calendar on Windows.
+    let want: &[ProactiveSource] = if cfg!(windows) {
+        &[ProactiveSource::Channels]
+    } else {
+        &[ProactiveSource::MailCalendar, ProactiveSource::Channels]
+    };
+    assert_eq!(a.sources, want);
     assert_eq!(a.heartbeat_minutes, 30);
     let o = template_settings(BotTemplate::OpsNight).unwrap();
     assert!(o.enabled);

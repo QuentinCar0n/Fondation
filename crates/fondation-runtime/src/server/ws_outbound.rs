@@ -58,7 +58,11 @@ pub const CUT_RESYNC: Cut = Cut {
 /// 1008 Policy Violation: the paired client was revoked on the Mac. Its reconnect gets 401.
 pub const CUT_REVOKED: Cut = Cut {
     code: 1008,
-    reason: "this device was removed from the Mac: pair it again",
+    reason: concat!(
+        "this device was removed from the ",
+        fondation_platform::host_word!(),
+        ": pair it again"
+    ),
 };
 /// 1001 Going Away.
 pub const CUT_IDLE: Cut = Cut {

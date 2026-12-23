@@ -237,11 +237,19 @@ impl Rejection {
             ),
             Rejection::LocalToken => (
                 StatusCode::UNAUTHORIZED,
-                "This Fondation daemon needs its API token (Authorization: Bearer) for this request, even from this Mac. It is in api-token in the daemon's data directory.",
+                concat!(
+                    "This Fondation daemon needs its API token (Authorization: Bearer) for this request, even from this ",
+                    fondation_platform::host_word!(),
+                    ". It is in api-token in the daemon's data directory."
+                ),
             ),
             Rejection::ClientToken => (
                 StatusCode::UNAUTHORIZED,
-                "This device was removed from the Mac. Pair it again.",
+                concat!(
+                    "This device was removed from the ",
+                    fondation_platform::host_word!(),
+                    ". Pair it again."
+                ),
             ),
         };
         let body = match self {

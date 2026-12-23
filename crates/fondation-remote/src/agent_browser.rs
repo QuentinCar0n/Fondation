@@ -37,7 +37,11 @@ pub fn project_key(project_id: &str) -> String {
 }
 
 /// Session note when the setting is on.
-pub const ON_NOTE: &str = "Fondation integrated browser: the `fondation-browser` MCP tools (preview_open, preview_navigate, preview_snapshot, preview_act, ...) drive the browser panel of the Fondation app. The user watches that page live on the Mac and iPhone. When the user asks to open or use a web page or the integrated browser, call preview_open with the URL, then preview_snapshot to read it.";
+pub const ON_NOTE: &str = concat!(
+    "Fondation integrated browser: the `fondation-browser` MCP tools (preview_open, preview_navigate, preview_snapshot, preview_act, ...) drive the browser panel of the Fondation app. The user watches that page live on the ",
+    fondation_platform::host_word!(),
+    " and iPhone. When the user asks to open or use a web page or the integrated browser, call preview_open with the URL, then preview_snapshot to read it."
+);
 
 /// Session note, and tool error, when the setting is off.
 pub const OFF_MESSAGE: &str = "Agent browser access is off for this project in Fondation (Settings > Agent browser access), so this session has no browser tools. If the user asks you to open or use the integrated browser, tell them to turn on Agent browser access, then send the request again.";
@@ -320,7 +324,11 @@ const TOOLS: &[(&str, &str)] = &[
     ),
     (
         "preview_open",
-        "Open a URL in the Fondation browser panel the user watches live on the Mac and iPhone. Reuses this thread's tab unless reuseExistingTab is false.",
+        concat!(
+            "Open a URL in the Fondation browser panel the user watches live on the ",
+            fondation_platform::host_word!(),
+            " and iPhone. Reuses this thread's tab unless reuseExistingTab is false."
+        ),
     ),
     (
         "preview_navigate",

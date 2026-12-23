@@ -64,7 +64,8 @@ pub enum OrchestratorError {
     RunIdReused(String),
     /// A command type this build does not know: the client is newer than the daemon.
     #[error(
-        "unsupported_command: this command needs a newer Fondation on the Mac. Update it, then try again."
+        "unsupported_command: this command needs a newer Fondation on the {}. Update it, then try again.",
+        if cfg!(windows) { "PC" } else { "Mac" }
     )]
     UnsupportedCommand,
 }

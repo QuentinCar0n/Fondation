@@ -200,6 +200,26 @@ fn heartbeat_line_counts_minutes_since_the_last_check() {
     assert!(heartbeat_line(None, 5).contains("sinceMinutes 60"));
 }
 
+/// Windows has none of these tools: a bot whose settings name the source (made on a Mac, or
+/// before this rule) is never told to call them.
+#[cfg(windows)]
+#[tokio::test]
+async fn the_prompts_never_name_mail_or_the_calendar_windows() {
+    let (_d, t, bot) = rig(true);
+    let s = proactive::settings(&t.rt.store, BOT);
+    let now = t.rt.supervisor.now_ms();
+    let mut bodies = vec![proactive::heartbeat_body(&t.rt, &bot, &s, now)];
+    for slot in ["morning", "evening"] {
+        bodies.push(proactive::briefing_body(&t.rt, &bot, &s, slot, now));
+    }
+    for body in bodies {
+        for word in ["mail", "Mail", "alendar", "agenda", "Mac"] {
+            assert!(!body.contains(word), "{word}: {body}");
+        }
+    }
+}
+
+#[cfg(not(windows))]
 #[tokio::test]
 async fn heartbeat_prompt_names_the_tools_when_the_source_is_on() {
     let (_d, t, bot) = rig(true);

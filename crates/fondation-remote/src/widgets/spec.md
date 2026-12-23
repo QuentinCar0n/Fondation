@@ -109,11 +109,8 @@ brown, gray, white, black, clear. `ink`, `ink2`, `surface`, `tint` and `onTint` 
   (numeric strings become numbers), `limit` keeps the first items. Use public APIs with no key. Never put a
   secret in a URL or header.
 - `{ "kind": "command", "command": "gh api notifications --jq length", "cwd": "~/code/app", "timeoutSeconds": 20 }`:
-  runs with `sh -c` on the Mac (the user's PATH), in PowerShell on a Windows server (variables are `$env:NAME`;
-  a non-zero `$LASTEXITCODE` is the exit code even when cmdlets ran after it, else a failed last statement gives 1,
-  else 0). Stdout that parses as JSON
-  is JSON, else trimmed text. This is how a widget reads Gmail, Slack, GitHub, calendars or local files: through a
-  CLI or a script the user has.
+  runs with `sh -c` on the Mac (the user's PATH). Stdout that parses as JSON is JSON, else trimmed text. This
+  is how a widget reads Gmail, Slack, GitHub, calendars or local files: through a CLI or a script the user has.
   Same `pointer`, `pluck`, `limit` as http.
 - `{ "kind": "fondation", "query": "threads" }`: `{running, waiting, failed, total, items: [{title, state, url}]}`;
   `"usage"`: the subscription limits report of `/api/usage/limits` (`{pools: [{label, accounts: [{windows: [{label,

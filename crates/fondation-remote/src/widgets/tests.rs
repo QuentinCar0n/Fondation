@@ -299,6 +299,9 @@ async fn mcp_lists_tools_and_explains_spec() {
     );
     assert!(super::spec::SPEC_TEXT.contains("## Nodes"));
     assert!(!super::spec::SPEC_TEXT.contains('\u{2014}'));
+    // PowerShell only where a command runs in it.
+    let powershell = super::spec::SPEC_TEXT.contains("PowerShell");
+    assert_eq!(powershell, cfg!(windows));
     let s = super::mcp::session_for(4100, "t1");
     assert_eq!(s.servers[0].url, "http://127.0.0.1:4100/mcp/widgets/t1");
 }

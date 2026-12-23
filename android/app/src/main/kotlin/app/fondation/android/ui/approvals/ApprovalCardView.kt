@@ -73,7 +73,7 @@ fun ApprovalCardView(
     val c = Fondation.colors
     val shape = RoundedCornerShape(20.dp)
     Column(
-        modifier.testTag("fd.approval.card").fillMaxWidth().clip(shape).background(c.groupedCard).border(Dimens.hairline, c.panel.hairline, shape)
+        modifier.testTag("fd.approval.card").fillMaxWidth().clip(shape).background(if (c.dark) c.groupedCard else c.screen).border(Dimens.hairline, c.panel.hairline, shape)
             .semantics { isTraversalGroup = true; contentDescription = content.label; requestId?.let { stateDescription = it } }.padding(16.dp),
         Arrangement.spacedBy(12.dp),
     ) {

@@ -48,7 +48,9 @@ import app.fondation.android.ui.theme.Fondation
 import app.fondation.android.ui.theme.Type
 import app.fondation.android.ui.thread.ThreadScope
 import kotlin.math.min
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import uniffi.fondation_client_core.ApprovalSubject
 import uniffi.fondation_client_core.ChildRequest
 import uniffi.fondation_client_core.ChildRequestKind
@@ -106,7 +108,7 @@ private fun ChildQuestion(request: ChildRequest, kind: ChildRequestKind.Question
     val focus = LocalFocusManager.current
     var text by rememberSaveable { mutableStateOf("") }
     val enabled = canAct && request.requestId != null && !requests.status(request).sending
-    val send = { said: String -> scope.launch { if (requests.answer(request, said)) { text = ""; focus.clearFocus() } }; Unit }
+    val send = { said: String -> scope.launch { if (requests.answer(request, said)) withContext(Dispatchers.Main) { text = ""; focus.clearFocus() } }; Unit }
     Text(kind.prompt, style = Type.dynamic(15), color = RequestColors.fg)
     kind.options.forEach { option ->
         Box(

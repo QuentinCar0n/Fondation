@@ -53,7 +53,8 @@ import androidx.compose.ui.unit.em
 import app.fondation.android.R
 import app.fondation.android.ui.components.Symbol
 import app.fondation.android.ui.components.pressable
-import app.fondation.android.ui.message.markdown.MarkdownText
+import app.fondation.android.ui.message.markdown.rememberInlineMarkdown
+import app.fondation.android.ui.message.markdown.rememberMessageStyle
 import app.fondation.android.ui.symbols.Sym
 import app.fondation.android.ui.theme.Fondation
 import app.fondation.android.ui.theme.FontDesign
@@ -201,7 +202,7 @@ private fun Section(
             Box(Modifier.weight(1f))
             if (view.answered) Symbol(Sym.CheckCircleFilled, 13, tint = c.primary, label = stringResource(R.string.answered))
         }
-        MarkdownText(q.question)
+        SelectionContainer { Text(rememberInlineMarkdown(q.question, rememberMessageStyle()), style = Type.dynamic(17, FontWeight.SemiBold), color = c.panel.fg) }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { view.options.forEach { OptionCard(it, q.multiSelect, enabled) { onPick(it.value) } } }
         view.options.firstOrNull { it.selected && it.preview != null }?.preview?.let { OptionPreview(it) }
         if (view.allowsCustom) OtherField(q, draft, enabled, onText, onDone)

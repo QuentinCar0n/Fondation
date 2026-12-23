@@ -23,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,7 +71,12 @@ fun CommandBox(text: String, modifier: Modifier = Modifier) {
             }
         }
         if (target.folds) Box(
-            Modifier.heightIn(min = 44.dp).pressable({ open = !open }, label = stringResource(if (open) R.string.shows_first_lines else R.string.shows_full_text)), Alignment.CenterStart,
+            // A target of 44 dp around a quiet line, without its height in the box.
+            Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val over = 10.dp.roundToPx()
+                layout(placeable.width, (placeable.height - 2 * over).coerceAtLeast(0)) { placeable.place(0, -over) }
+            }.heightIn(min = 44.dp).pressable({ open = !open }, label = stringResource(if (open) R.string.shows_first_lines else R.string.shows_full_text)), Alignment.CenterStart,
         ) { Text(stringResource(if (open) R.string.show_less else R.string.show_all), style = Type.dynamic(13, FontWeight.Medium), color = c.panel.fgMuted) }
     }
 }

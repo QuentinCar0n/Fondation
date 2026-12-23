@@ -41,7 +41,7 @@ fun TraceLine(outcome: ApprovalOutcome, action: String, detail: String?, modifie
         ) {
             Box(Modifier.size(15.dp), Alignment.Center) { Symbol(symbolOf(outcome.symbol, Sym.Check), 11, tint = muted) }
             // One text: a narrow screen cuts the action, never the outcome.
-            Text(outcome.word + action, Modifier.weight(1f, fill = false), style = Type.scaled(13), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (action.isBlank()) outcome.word else "${outcome.word} · $action", Modifier.weight(1f, fill = false), style = Type.scaled(13), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (detail != null) Symbol(if (open) Sym.ExpandUp else Sym.ExpandDown, 10, tint = muted)
         }
         if (open && detail != null) CommandBox(detail)

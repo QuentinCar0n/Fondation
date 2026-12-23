@@ -13,6 +13,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.fondation.android.data.FakeThread
@@ -52,6 +54,12 @@ class ApprovalShots {
     }
 
     private fun tone(dark: Boolean) = if (dark) "dark" else "light"
+    /** In the middle of the list: at its end a row stands behind the composer, which would take the tap. */
+    private fun reach(node: androidx.compose.ui.test.SemanticsMatcher) = compose.onNode(node).also {
+        it.performScrollTo()
+        compose.onNode(list).performTouchInput { swipeUp(centerY + 300f, centerY - 300f, 700) }
+        settle()
+    }
     private fun at(key: String) { compose.onNode(list).performScrollToKey(key); settle() }
 
     private fun approvals(dark: Boolean) {
@@ -128,7 +136,7 @@ class ApprovalShots {
     private fun others(dark: Boolean) {
         open(SampleRequests.others, dark, servers)
         at("header"); Shots.screen("others-1-${tone(dark)}")
-        compose.onNode(hasTestTag("fd.feedback.conversation")).performScrollTo().performClick()
+        reach(hasTestTag("fd.feedback.conversation")).performClick()
         settle()
         Shots.screen("others-2-${tone(dark)}")
         at("slot:end"); Shots.screen("others-3-${tone(dark)}")
@@ -138,7 +146,7 @@ class ApprovalShots {
 
     @Test fun thePlanSavesInTheProject() {
         val h = open(SampleRequests.others, true, servers)
-        compose.onNode(hasText("Save to workspace")).performScrollTo().performClick()
+        compose.onNode(hasText("Save to workspace")).performClick()
         settle()
         Shots.screen("plan-save-dark")
         compose.onNode(hasText("Save")).performClick()

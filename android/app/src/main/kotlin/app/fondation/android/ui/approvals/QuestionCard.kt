@@ -95,10 +95,11 @@ private fun AnsweredQuestion(item: QuestionItem) = RequestCard(spacing = 6) {
 @Composable
 private fun SingleQuestion(entry: TimelineEntry, item: QuestionItem, actions: TimelineActions) {
     var folded by rememberSaveable(entry.itemId) { mutableStateOf(false) }
-    if (folded) { FoldedQuestion { folded = false }; return }
     val haptics = rememberHaptics()
     var picked by rememberSaveable(entry.itemId) { mutableStateOf(emptyList<String>()) }
     var typed by rememberSaveable(entry.itemId) { mutableStateOf("") }
+    // After the answer: folding the card keeps it.
+    if (folded) { FoldedQuestion { folded = false }; return }
     val requests = actions.requests
     val status = requests.status(item.requestId)
     val live = actions.isLive(entry.runId)

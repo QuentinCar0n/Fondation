@@ -69,10 +69,14 @@ pub(crate) fn restart_cleanly_in_place() {
 }
 
 /// Starts the clean shutdown of this daemon: SIGTERM to itself, which `fondationd up` handles.
+/// Sent directly: `signal_pid` refuses pid 1, which this daemon is when it is the entry point of
+/// a container.
 /// Windows has no such signal by PID: [`stop_requested`] wakes `fondationd up` in process.
 #[cfg(unix)]
 fn stop_self() {
-    if let Err(e) = fondation_platform::process::signal_pid(std::process::id(), true) {
+    // SAFETY: a signal to this process, whose handler `fondationd up` installed.
+    if unsafe { libc::kill(libc::getpid(), libc::SIGTERM) } != 0 {
+        let e = std::io::Error::last_os_error();
         tracing::warn!(error = %e, "host_daemon_stop_signal_failed");
     }
 }

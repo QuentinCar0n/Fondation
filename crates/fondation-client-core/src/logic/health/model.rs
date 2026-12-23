@@ -23,8 +23,8 @@ use crate::logic::clock::LocalClock;
 use crate::logic::composer::send::{NewThread, OutgoingTurn, create_thread, send_turn};
 use crate::logic::drivers::job;
 use crate::logic::fields::Fields;
-use crate::logic::swift;
 use crate::logic::threads::bulk::no_project_id;
+use crate::logic::{private_file, swift};
 
 const PATH: &str = "/api/health-data";
 const TIMEOUT_MS: u64 = 20_000;
@@ -139,24 +139,6 @@ fn read_cache(file: &Path) -> Option<(Snapshot, i64)> {
     ))
 }
 
-/// Only the user of the device may read it.
-fn write_cache(file: &Path, text: &str) {
-    use std::io::Write;
-    let part = file.with_extension("part");
-    let _ = std::fs::remove_file(&part);
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let done = options
-        .open(&part)
-        .and_then(|mut f| f.write_all(text.as_bytes()))
-        .and_then(|()| std::fs::rename(&part, file));
-    if let Err(e) = done {
-        tracing::warn!("health state not kept: {}", e.kind());
-    }
-}
-
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
@@ -216,7 +198,7 @@ impl Page {
                 s.updated_at_ms = Some(now);
                 let text = json!({"snapshot": s.snapshot.json(), "updatedAtMs": now}).to_string();
                 // Under the lock: the last state is the last written.
-                write_cache(&self.cache, &text);
+                private_file::write(&self.cache, &text);
             }
         });
     }

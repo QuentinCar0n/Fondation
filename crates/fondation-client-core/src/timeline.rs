@@ -601,7 +601,7 @@ impl FondationClient {
             })?;
         let path = format!("/api/threads/{thread_id}");
         let t = Arc::clone(&transport);
-        let page: fondation_protocol::TimelinePage =
+        let crate::logic::models::wire::LossyPage(page) =
             self.authed(async move { t.get_json(&path).await }).await?;
         let same = lock(&self.transport)
             .as_ref()

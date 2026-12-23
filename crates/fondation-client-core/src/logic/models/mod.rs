@@ -6,6 +6,7 @@ pub mod recents;
 pub mod references;
 pub mod routing;
 pub mod small;
+pub mod wire;
 
 use serde::Deserialize;
 

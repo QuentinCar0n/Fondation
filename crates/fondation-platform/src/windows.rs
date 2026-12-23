@@ -80,6 +80,8 @@ fn win_err(code: u32) -> io::Error {
 
 /// The current token's user SID, as the bytes of the SID itself.
 fn current_user_sid() -> io::Result<Vec<u8>> {
+    // SAFETY: the token is checked and closed; the buffer has the size the system asked for, is
+    // aligned for TOKEN_USER, and outlives the SID copied out of it.
     unsafe {
         let mut token: HANDLE = null_mut();
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
@@ -221,6 +223,8 @@ fn owner_only_acl(inherit: u32) -> io::Result<Vec<u32>> {
     let size = size_of::<ACL>() + size_of::<ACCESS_ALLOWED_ACE>() + sid.len();
     let mut acl = vec![0u32; size.div_ceil(4)];
     let acl_ptr = acl.as_mut_ptr() as *mut ACL;
+    // SAFETY: the buffer is aligned and holds the ACL, one entry and its SID, as the size given
+    // says; the SID is a valid one of this token.
     unsafe {
         if InitializeAcl(acl_ptr, (acl.len() * 4) as u32, ACL_REVISION) == 0 {
             return Err(io::Error::last_os_error());
@@ -260,6 +264,7 @@ fn open_no_follow(path: &Path) -> io::Result<(File, bool)> {
 
 fn restrict_handle(f: &File, inherit: u32) -> io::Result<()> {
     let mut acl = owner_only_acl(inherit)?;
+    // SAFETY: the handle is open for the call, and `acl` is a whole ACL that outlives it.
     let rc = unsafe {
         SetSecurityInfo(
             f.as_raw_handle() as HANDLE,
@@ -294,6 +299,8 @@ fn refuse_symlink(path: &Path) -> io::Result<()> {
 /// reachable by anyone else.
 fn create_private_new(path: &Path) -> io::Result<File> {
     let acl = owner_only_acl(0)?;
+    // SAFETY: the descriptor, the ACL it points to and the NUL-terminated name outlive the call;
+    // the handle is checked, then owned by the `File` alone.
     unsafe {
         let mut sd: SECURITY_DESCRIPTOR = std::mem::zeroed();
         let psd = &mut sd as *mut SECURITY_DESCRIPTOR as PSECURITY_DESCRIPTOR;
@@ -516,6 +523,8 @@ pub(crate) fn create_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
 fn inspect(path: &Path) -> io::Result<(u16, bool, bool)> {
     let me = current_user_sid()?;
     let w = wide(path);
+    // SAFETY: the DACL points into `sd`, freed at the end; the entry read is inside that DACL, and
+    // its SID is compared before `sd` goes.
     unsafe {
         let mut dacl: *mut ACL = null_mut();
         let mut sd: PSECURITY_DESCRIPTOR = null_mut();

@@ -7,6 +7,7 @@
 
 pub mod account;
 pub mod approvals;
+pub mod browser;
 pub mod calls;
 pub mod charts;
 pub mod citations;
@@ -35,6 +36,7 @@ pub mod shell;
 pub mod state;
 pub(crate) mod swift;
 pub(crate) mod swift_text;
+pub mod terminal;
 pub mod text;
 pub mod threads;
 pub mod timeline;

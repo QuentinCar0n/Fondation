@@ -79,7 +79,7 @@ internal sealed class SelectableText
 
     public static SelectableText? Of(object? view) => view is RichTextBlock b && All.TryGetValue(b, out var text) ? text : null;
 
-    public SelectableText Set(string text) => Set(new MarkdownText(text, []));
+    public SelectableText Set(string text) => Set(new MarkdownText(text.Replace("\r\n", "\n"), []));
 
     public SelectableText Set(MarkdownText text)
     {

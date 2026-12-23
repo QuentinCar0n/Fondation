@@ -146,7 +146,7 @@ public sealed class ThreadUiTest(ITestOutputHelper output)
             ```
 
             ::artifact-template{artifact_kind=document display_name="Release note" skill_directory=C:\skills\note skill_name=artifact-template-note}
-            """,
+            """.ReplaceLineEndings("\r\n"),
         }, "itm_blocks");
     }
 

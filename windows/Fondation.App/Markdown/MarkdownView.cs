@@ -65,6 +65,8 @@ internal sealed partial class MarkdownView : GroupView
     /// <summary>Shows this text. <paramref name="streaming"/>: it is being written and will grow.</summary>
     public void Set(string next, bool streaming = false)
     {
+        // The reader of the core knows \n only; an agent on Windows also writes \r\n.
+        if (next.Contains('\r')) next = next.Replace("\r\n", "\n");
         if (streaming || stream is not null)
         {
             Grow(next);

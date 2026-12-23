@@ -353,10 +353,11 @@ struct ThreadBannerStack: View {
         }
     }
 
-    /// Paused on a usage limit: the shared card (FondationKit UsageLimitCard).
+    /// Paused on a usage limit, in a chat with no message field: elsewhere it sits at the top of the
+    /// field (`composerCore`).
     @ViewBuilder private func usageLimitBanner(_ t: ThreadSummary) -> some View {
-        if t.runState.isPausedLimit {
-            UsageLimitCard(store: store, thread: t) { onOpenSettings(.providers) }
+        if t.runState.isPausedLimit, ReadOnlyComposerBar.state(store) != nil || store.isThreadArchived(t.id) {
+            UsageLimitCard(store: store, thread: t, attached: false) { onOpenSettings(.providers) }
         }
     }
 

@@ -297,7 +297,8 @@ struct NoticeSourceTests {
         var w = NoticeThreadWatcher()
         _ = w.update([st("a", "running"), st("b", "running"), st("c", "running")])
         let c = w.update([st("a", "awaiting_input", req: "user_input"), st("b", "failed"), st("c", "paused_usage_limit")])
-        #expect(c.drafts.map(\.category) == [.question, .failed, .error])
+        #expect(c.drafts.map(\.category) == [.question, .failed, .limit])
+        #expect(c.drafts.last?.body == "Usage limit reached")
     }
 
     @Test func childOnlyWhenWaiting() {

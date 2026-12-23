@@ -13,14 +13,16 @@ final class UsageLimitPlanTests: XCTestCase {
 
     func testAnotherAccountComesFirstAndTheRestIsInTheMenu() throws {
         let p = try plan(reset: 600, auto: true, accounts: [account("Work"), account("Home")])
-        XCTAssertEqual(p.message, "Usage limit reached. Resumes at 3:45 PM.")
+        XCTAssertEqual(p.title, "Usage limit")
+        XCTAssertEqual(p.detail, "Resumes at 3:45 PM")
         XCTAssertEqual(p.primary, .continueWith(id: "Work", label: "Work"))
+        XCTAssertEqual(p.primary?.title, "Use Work")
         XCTAssertEqual(p.menu, [.continueWith(id: "Home", label: "Home"), .retryNow, .cancelAutoResume, .snoozeUntilReset])
     }
 
     func testWithoutAccountTheMainButtonSetsTheResume() {
         let p = plan(reset: 600)
-        XCTAssertEqual(p.message, "Usage limit reached. Resets at 3:45 PM.")
+        XCTAssertEqual(p.detail, "Resets at 3:45 PM")
         XCTAssertEqual(p.primary, .resumeAtReset)
         XCTAssertEqual(p.menu, [.retryNow, .snoozeUntilReset])
     }
@@ -33,14 +35,25 @@ final class UsageLimitPlanTests: XCTestCase {
 
     func testAfterTheResetTheChatResumesNow() {
         let p = plan(reset: -60, auto: true)
-        XCTAssertEqual(p.message, "The usage limit reset at 3:45 PM.")
+        XCTAssertEqual(p.title, "Usage limit over")
+        XCTAssertNil(p.detail)
         XCTAssertEqual(p.primary, .resumeNow)
         XCTAssertTrue(p.menu.isEmpty)
     }
 
     func testAnUnknownResetOffersToResume() {
         let p = plan(reset: nil)
-        XCTAssertEqual(p.message, "Usage limit reached. Reset time unknown.")
+        XCTAssertEqual(p.title, "Usage limit")
+        XCTAssertEqual(p.detail, "Reset time unknown")
         XCTAssertEqual(p.primary, .resumeNow)
+    }
+
+    func testTheNoticeSaysUntilWhen() {
+        let reset = now.addingTimeInterval(60)
+        XCTAssertEqual(UsageLimitPlan.notice(resetAt: reset, now: now), "Usage limit until \(TimestampFormat.current.time(reset))")
+        let later = now.addingTimeInterval(3 * 86_400)
+        XCTAssertTrue(UsageLimitPlan.notice(resetAt: later, now: now).hasSuffix(" at \(TimestampFormat.current.time(later))"))
+        XCTAssertEqual(UsageLimitPlan.notice(resetAt: now.addingTimeInterval(-60), now: now), "Usage limit reached")
+        XCTAssertEqual(UsageLimitPlan.notice(resetAt: nil, now: now), "Usage limit reached")
     }
 }

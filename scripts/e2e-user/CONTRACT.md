@@ -54,8 +54,8 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.settings.accounts.add` | Mac Settings > Accounts: Add account button | |
 | `fd.settings.accounts.row.<id>` | Settings > Accounts row (Mac) or Providers > Accounts row (iOS) of one account | `signed_in` \| `signed_out` |
 | `fd.settings.accounts.limitAction` | Mac Settings > Accounts: "When an account reaches its limit" picker | `offer` \| `switch` \| `wait` |
-| `fd.limit.card` | Usage-limit card above the composer (the feed shows no failure row for the limit meanwhile) | |
-| `fd.limit.continueWith.<accountId>` | Its "Continue with <name>" action: the first account is the main button, the others are in `fd.limit.more` | |
+| `fd.limit.card` | Usage-limit row at the top of the message field, or on its own in a chat with no field (the feed shows no failure row for the limit meanwhile) | |
+| `fd.limit.continueWith.<accountId>` | Its "Use <name>" action: the first account is the main button, the others are in `fd.limit.more` | |
 | `fd.limit.more` | Its "..." menu | |
 | `fd.thread.account` | Mac thread header: account of the open thread (shown with several accounts of its provider) | provider instance id |
 | `fd.whatsnew.sheet` | What's New sheet (iOS and Mac), container | edition version (`0.1.0`) |

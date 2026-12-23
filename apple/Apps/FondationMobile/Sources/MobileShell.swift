@@ -1154,6 +1154,13 @@ struct MobileShellView: View {
         .accessibilityIdentifier("fd.composer.send") // E2E contract
     }
 
+    /// A chat whose bottom bar is not the message field (the branches of the thread's `bottom`): what
+    /// sits in the field elsewhere (the usage limit) shows on its own there.
+    private func hasNoMessageField(_ t: ThreadSummary) -> Bool {
+        MobileSubagents.isSubagent(t) || MobileThreadBMoveModel.shared.departed(t.id) != nil
+            || BotRoomState.shared.room?.isRoom(threadId: t.id) == true || store.isThreadArchived(t.id)
+    }
+
     private func fullComposer(newThread: Bool) -> some View {
         VStack(spacing: 0) {
             if !newThread, let tid = openThreadId {
@@ -1217,6 +1224,9 @@ struct MobileShellView: View {
     /// type au lancement sur iPhone (8 SIGSEGV, ~290 frames sous composerBox).
     private func composerBox(newThread: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            if !newThread, let t = openThread, t.runState.isPausedLimit {
+                UsageLimitCard(store: store, thread: t, attached: true).id(t.id).transition(.opacity)
+            }
             MobileComposerHeader(
                 voice: voice,
                 showsReadAloud: voice.currentText != nil && !newThread && (isPad || composerExpanded), // ReadAloudBar inside only when expanded or on iPad; otherwise the one above the composer shows (never both).
@@ -1239,6 +1249,7 @@ struct MobileShellView: View {
             composerAccessoryRow
         }
         .animation(MobileMotion.snappy, value: dictation.recording)
+        .animation(MobileMotion.snappy, value: openThread?.runState.isPausedLimit)
         .mobileComposerGlass(RoundedRectangle(cornerRadius: isPad ? 20 : 26, style: .continuous),
                              fallback: FStyle.newComposerBg(scheme), border: FStyle.newComposerBorder(scheme))
         .mobileAttachmentDrop(cornerRadius: isPad ? 20 : 26) { ingest(providers: $0) } // dépôt de fichiers et d'images
@@ -2215,7 +2226,7 @@ struct MobileShellView: View {
             }
         } bottom: { // [chat-ui] tout ce qui suit flotte au-dessus du bas du fil
             NoticeBannerHost(placement: .composer, insets: EdgeInsets(top: 0, leading: 0, bottom: 8, trailing: 0)).frame(width: colWidth) // [notices] other threads, one at a time + "+N"
-            if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), t.runState.isPausedLimit { UsageLimitCard(store: store, thread: t).frame(width: colWidth).padding(.bottom, 8) }
+            if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), t.runState.isPausedLimit, hasNoMessageField(t) { UsageLimitCard(store: store, thread: t, attached: false).frame(width: colWidth).padding(.bottom, 8) }
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), MobileThreadBChatGptLimit.applies(t) { MobileThreadBChatGptLimitCard(thread: t).frame(width: colWidth).padding(.bottom, 8) } // [threads-B]
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }) {
                 MobileThreadStatusStack(store: store, thread: t, colWidth: colWidth, awayFromEnd: showScrollToEnd)

@@ -380,7 +380,8 @@ struct ComposerShell<Content: View>: View {
 
     /// `max-sm` : 640 pt.
     private var collapsed: Bool {
-        width < 640 && !cx.expanded && !prompt.contains(" ") && !prompt.contains("\n") && cx.heldText == nil
+        // A usage limit sits at the top of the full field: a paused chat keeps it.
+        width < 640 && !cx.expanded && !cx.isPaused(store) && !prompt.contains(" ") && !prompt.contains("\n") && cx.heldText == nil
     }
 
     var body: some View {

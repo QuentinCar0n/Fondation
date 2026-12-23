@@ -94,7 +94,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
                 return r.occurrence?.hasPrefix(FondationBotNotice.cardOccurrence("")) == true ? Category.botApproval : Category.approval
             case .question: return Category.question
             case .turnFinished, .expired: return Category.finished
-            case .failed, .error: return Category.failed
+            case .failed, .limit, .error: return Category.failed
             case .hostHealth: return Category.host
             case .pullRequest, .info: return Category.info
             }
@@ -280,6 +280,9 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         body["push"] = MSPush.shared.reachable
         if let d = MSPush.shared.accountDeviceID { body["accountDeviceId"] = d }
         body["pushTitles"] = MSPush.shared.showTitles
+        // The times in a pushed text ("Usage limit until 9:03 PM") are written the way this phone reads them.
+        body["utcOffsetMinutes"] = TimeZone.current.secondsFromGMT() / 60
+        body["hour24"] = !(DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? "").contains("a")
         body["liveActivities"] = MSTurnActivity.enabled && MSTurnActivity.available
         let data = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])) ?? Data()
         let ok = await store.putKV("notifications.devices.\(id)", json: data)

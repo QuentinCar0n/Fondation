@@ -27,6 +27,7 @@ public struct NoticeBannerStyle {
         case .turnFinished: return FStyle.done
         case .approval, .question: return FStyle.working
         case .expired: return FStyle.hex(0xF59E0B)
+        case .limit: return FStatus.needsYouColor
         case .failed, .error: return FStyle.removed
         case .pullRequest: return FStyle.working
         case .hostHealth: return FStyle.hex(0xF59E0B)

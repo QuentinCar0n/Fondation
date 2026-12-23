@@ -21,7 +21,7 @@ import Foundation
 
 /// What a notice is about. Each category belongs to one user-facing setting.
 public enum NoticeCategory: String, Codable, CaseIterable, Sendable, Identifiable {
-    case turnFinished, approval, question, expired, failed, error, pullRequest, hostHealth, info
+    case turnFinished, approval, question, expired, failed, limit, error, pullRequest, hostHealth, info
 
     public var id: String { rawValue }
 
@@ -29,7 +29,7 @@ public enum NoticeCategory: String, Codable, CaseIterable, Sendable, Identifiabl
         switch self {
         case .turnFinished: return .turnFinished
         case .approval, .question, .expired: return .needsApproval
-        case .failed, .error: return .errors
+        case .failed, .limit, .error: return .errors
         case .pullRequest: return .pullRequests
         case .hostHealth: return .hostHealth
         case .info: return nil
@@ -40,7 +40,7 @@ public enum NoticeCategory: String, Codable, CaseIterable, Sendable, Identifiabl
         switch self {
         case .approval, .question: return .high
         case .failed: return .high
-        case .turnFinished, .expired, .error, .pullRequest, .hostHealth: return .normal
+        case .turnFinished, .expired, .limit, .error, .pullRequest, .hostHealth: return .normal
         case .info: return .low
         }
     }
@@ -50,7 +50,7 @@ public enum NoticeCategory: String, Codable, CaseIterable, Sendable, Identifiabl
         case .turnFinished: return "checkmark.circle.fill"
         case .approval: return "hand.raised.fill"
         case .question: return "questionmark.bubble.fill"
-        case .expired: return "clock.fill"
+        case .expired, .limit: return "clock.fill"
         case .failed: return "xmark.octagon.fill"
         case .error: return "exclamationmark.circle.fill"
         case .pullRequest: return "arrow.triangle.pull"
@@ -67,6 +67,7 @@ public enum NoticeCategory: String, Codable, CaseIterable, Sendable, Identifiabl
         case .question: return "Question"
         case .expired: return "Request expired"
         case .failed: return "Turn failed"
+        case .limit: return "Usage limit"
         case .error: return "Error"
         case .pullRequest: return "Pull request"
         case .hostHealth: return "Machine health"
@@ -336,7 +337,7 @@ public struct NoticePolicy: Equatable, Sendable {
         case .turnFinished, .expired: return 60
         case .approval, .question: return 0 // coalesces while open instead
         case .failed: return 10 * 60
-        case .error: return 5 * 60
+        case .limit, .error: return 5 * 60
         case .pullRequest: return 5 * 60
         case .hostHealth: return 60 * 60
         case .info: return 30
@@ -348,7 +349,7 @@ public struct NoticePolicy: Equatable, Sendable {
         switch c {
         case .approval, .question: return nil
         case .failed: return 20
-        case .error, .expired: return 12
+        case .limit, .error, .expired: return 12
         case .hostHealth: return 12
         case .turnFinished, .pullRequest: return 8
         case .info: return 4

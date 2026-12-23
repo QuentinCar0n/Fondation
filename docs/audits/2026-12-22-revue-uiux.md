@@ -48,7 +48,7 @@ Revue des apps Mac et iPhone, et du code partagé, branche `feat/bots`. La revue
 
 | N° | Ce qui a changé |
 |---|---|
-| 3 | Une seule carte de limite sur Mac et iPhone : « Usage limit reached. Resumes at 9:03 PM. », un bouton principal « Continue with Backup », et le reste dans « … ». La ligne d'erreur du chat ne répète plus le message. |
+| 3 | Un seul message de limite sur Mac et iPhone. Depuis le 23 décembre (choix A de Quentin), c'est une bande en haut du champ de message : « Usage limit », « Resumes at 9:03 PM », le bouton « Use Backup », et le reste dans « … ». La ligne d'erreur du chat ne répète plus le message. Les notifications disent « Usage limit until 9:03 PM », en ambre et non en rouge. |
 | 4 | Premier écran Mac : une seule liste de quatre étapes, puis deux étapes facultatives, Fondation Connect et iPhone. Un seul bouton plein à la fois. |
 | 6 | Écrire pendant une demande d'accord la refuse et envoie le message. Stop fonctionne pendant l'attente, sur Mac et iPhone. |
 | 7 | « Expired » dans les listes jusqu'à l'ouverture du chat, et « Ask again » dans le chat. La bannière et la notification push disent « Request expired » au lieu de « Finished ». |
@@ -83,7 +83,7 @@ Trouvé en regardant les captures, et corrigé :
 | Mots à l'écran, en anglais | Avant | Après | Plafond 35.10 |
 |---|---|---|---|
 | Premier écran Mac | 143 | 33 | 30 |
-| Limite d'usage, iPhone | 20 | 10 | 20 |
+| Limite d'usage, iPhone | 20 | 8 | 20 |
 | Changes sans modification, iPhone | 17 | 3 | 20 |
 | Code d'appairage, iPhone | non compté | 13 | 15 |
 

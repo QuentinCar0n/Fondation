@@ -20,10 +20,12 @@ public struct NoticeThreadState: Equatable, Sendable {
     public var isChild: Bool
     /// The last request ended with nobody answering it.
     public var requestExpired: Bool
+    /// Paused on a usage limit: when it resets.
+    public var limitResetAt: Date?
 
     public init(id: String, projectId: String? = nil, title: String, kind: String, runId: String? = nil,
                 pendingApprovals: UInt32 = 0, pendingRequestKind: String? = nil, message: String? = nil,
-                durationMs: UInt64? = nil, isChild: Bool = false, requestExpired: Bool = false) {
+                durationMs: UInt64? = nil, isChild: Bool = false, requestExpired: Bool = false, limitResetAt: Date? = nil) {
         self.id = id
         self.projectId = projectId
         self.title = title
@@ -35,13 +37,15 @@ public struct NoticeThreadState: Equatable, Sendable {
         self.durationMs = durationMs
         self.isChild = isChild
         self.requestExpired = requestExpired
+        self.limitResetAt = limitResetAt
     }
 
     public init(_ t: ThreadSummary) {
         self.init(id: t.id, projectId: t.projectId, title: t.title, kind: t.runState.kind, runId: t.runState.runId,
                   pendingApprovals: t.pendingApprovals, pendingRequestKind: t.pendingRequestKind,
                   message: t.runState.message, durationMs: t.runState.durationMs,
-                  isChild: t.parentThreadId != nil && t.isSideChat != true, requestExpired: t.requestExpired == true)
+                  isChild: t.parentThreadId != nil && t.isSideChat != true, requestExpired: t.requestExpired == true,
+                  limitResetAt: t.runState.resetAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) })
     }
 
     static let workingKinds: Set<String> = ["starting", "running", "compacting", "awaiting_checkpoint"]
@@ -146,8 +150,8 @@ public struct NoticeThreadWatcher: Equatable, Sendable {
                                threadId: t.id, projectId: t.projectId)
         }
         if t.kind == "paused_usage_limit" {
-            return NoticeDraft(key: NoticeKeys.limit(t.id), occurrence: occurrence, category: .error, title: title,
-                               body: "Usage limit reached", threadId: t.id, projectId: t.projectId)
+            return NoticeDraft(key: NoticeKeys.limit(t.id), occurrence: occurrence, category: .limit, title: title,
+                               body: UsageLimitPlan.notice(resetAt: t.limitResetAt), threadId: t.id, projectId: t.projectId)
         }
         if t.isFailed {
             let msg = t.message?.trimmingCharacters(in: .whitespacesAndNewlines)

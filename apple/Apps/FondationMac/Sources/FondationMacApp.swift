@@ -2786,7 +2786,12 @@ struct FondationMacRootView: View {
 
     private func composerCore(newThread: Bool = false) -> some View {
         let isWorking = store.selectedThread?.runState.isWorking == true
+        let limited = newThread ? nil : store.selectedThread.flatMap { $0.runState.isPausedLimit ? $0 : nil }
         return VStack(alignment: .leading, spacing: 0) {
+            if let limited {
+                UsageLimitCard(store: store, thread: limited, attached: true) { openSettings(.providers) }
+                    .id(limited.id).transition(.opacity)
+            }
             VStack(alignment: .leading, spacing: 6) {
                 ComposerTriggerMenu(controller: triggers) { item in
                     if let cmd = triggers.accept(item, text: &promptText) { runBuiltin(cmd) }
@@ -2898,14 +2903,15 @@ struct FondationMacRootView: View {
                         let canSend = !(promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty)
                         let sendable = canSend || cx.isPaused(store)
                         Button { cx.routeSend(store: store, canSend: canSend, sendShortcut: sendShortcut, setText: { promptText = $0 }, submit: submitPrompt) } label: {
-                            // Accent du thème quand l'envoi est possible, pastille neutre sinon.
-                            FIcon(name: .submit, size: 14, color: sendable ? FStyle.sendGlyph(scheme) : FStyle.fgMuted(scheme).opacity(0.8))
+                            // Accent du thème quand il y a un message à envoyer, pastille neutre sinon. A paused chat can
+                            // be resumed with an empty field: neutral too, the limit's own button is the main one.
+                            FIcon(name: .submit, size: 14, color: canSend ? FStyle.sendGlyph(scheme) : FStyle.fgMuted(scheme).opacity(0.8))
                                 .frame(width: 32, height: 32)
-                                .background(sendable ? FStyle.sendFill(scheme) : FStyle.fg(scheme).opacity(0.08))
+                                .background(canSend ? FStyle.sendFill(scheme) : FStyle.fg(scheme).opacity(0.08))
                                 .clipShape(Circle())
-                                .overlay(Circle().strokeBorder(sendable ? Color.white.opacity(0.18) : Color.clear, lineWidth: 1))
-                                .shadow(color: sendable ? FStyle.sendFill(scheme).opacity(0.35) : .clear, radius: 6, y: 2)
-                                .animation(.easeOut(duration: 0.15), value: sendable)
+                                .overlay(Circle().strokeBorder(canSend ? Color.white.opacity(0.18) : Color.clear, lineWidth: 1))
+                                .shadow(color: canSend ? FStyle.sendFill(scheme).opacity(0.35) : .clear, radius: 6, y: 2)
+                                .animation(.easeOut(duration: 0.15), value: canSend)
                         }
                         .buttonStyle(.plain)
                         .keyboardShortcut(.return, modifiers: .command)

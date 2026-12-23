@@ -24,7 +24,7 @@ enum MobileNoticeEvent: String, Codable, CaseIterable, Sendable {
         case .approval, .expired: self = .approval
         case .question: self = .question
         case .failed: self = .failed
-        case .error: self = .error
+        case .limit, .error: self = .error
         case .pullRequest: self = .pullRequest
         case .hostHealth: self = .hostHealth
         case .info: self = .info

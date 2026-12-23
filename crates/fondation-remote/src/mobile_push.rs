@@ -99,6 +99,16 @@ impl PushKind {
     /// Generic text: `(title, body)`. With `thread_title` (the phone chose to show titles) the
     /// thread title becomes the title and the status moves to the body.
     pub fn text(self, project: &str, thread_title: Option<&str>) -> (String, String) {
+        self.text_with(project, thread_title, None)
+    }
+
+    /// [`Self::text`] with a more precise status than the kind's own ([`limit_status`]).
+    fn text_with(
+        self,
+        project: &str,
+        thread_title: Option<&str>,
+        precise: Option<&str>,
+    ) -> (String, String) {
         let (generic, status) = match self {
             Self::Approval => ("Approval needed", "Needs your approval"),
             Self::Question => ("Question", "Needs your answer"),
@@ -107,6 +117,7 @@ impl PushKind {
             Self::Expired => ("Request expired", "Request expired"),
             Self::Finished => ("Turn finished", "Finished"),
         };
+        let (generic, status) = precise.map_or((generic, status), |p| (p, p));
         let place = if project.trim().is_empty() {
             "Fondation"
         } else {
@@ -117,6 +128,26 @@ impl PushKind {
             None => (format!("{generic} in {}", clip(place, 60)), String::new()),
         }
     }
+}
+
+/// How a phone writes a time: its UTC offset (minutes) and whether it reads a 24-hour clock.
+type Clock = (i64, bool);
+
+/// "Usage limit until 9:03 PM", at the phone's own time, as the apps' notices say it
+/// (`UsageLimitPlan.notice`). None when the reset is unknown or past.
+fn limit_status(reset_at_ms: i64, now_ms: i64, (offset, hour24): Clock) -> Option<String> {
+    if reset_at_ms <= now_ms {
+        return None;
+    }
+    let local = |ms: i64| chrono::DateTime::from_timestamp_millis(ms + offset * 60_000);
+    let (reset, now) = (local(reset_at_ms)?, local(now_ms)?);
+    let hour = if hour24 { "%H:%M" } else { "%-I:%M %p" };
+    let format = if reset.date_naive() == now.date_naive() {
+        hour.to_string()
+    } else {
+        format!("%b %-d at {hour}")
+    };
+    Some(format!("Usage limit until {}", reset.format(&format)))
 }
 
 fn clip(s: &str, max_chars: usize) -> String {
@@ -404,6 +435,11 @@ pub struct PhoneRegistration {
     pub push: bool,
     #[serde(default)]
     pub live_activities: bool,
+    /// The phone's UTC offset when it registered (minutes east of UTC).
+    #[serde(default)]
+    pub utc_offset_minutes: Option<i64>,
+    #[serde(default)]
+    pub hour24: bool,
 }
 
 impl PhoneRegistration {
@@ -451,9 +487,16 @@ pub fn alert_requests(
     phones: &[PhoneRegistration],
     now_ms: i64,
 ) -> Vec<Value> {
-    let mut groups: Vec<((bool, bool), Vec<String>)> = vec![];
+    // Phones in different time zones do not read the same reset time.
+    let precise = |p: &PhoneRegistration| match &t.run_state {
+        RunState::PausedUsageLimit { reset_at_ms, .. } if kind == PushKind::Limit => p
+            .utc_offset_minutes
+            .and_then(|offset| limit_status(*reset_at_ms, now_ms, (offset, p.hour24))),
+        _ => None,
+    };
+    let mut groups: Vec<((bool, bool, Option<String>), Vec<String>)> = vec![];
     for p in phones.iter().filter(|p| wants_alert(p, kind, t)) {
-        let k = (p.push_titles, p.quiet(now_ms));
+        let k = (p.push_titles, p.quiet(now_ms), precise(p));
         let id = p.account_device_id.clone().unwrap_or_default();
         match groups.iter_mut().find(|(g, _)| *g == k) {
             Some((_, ids)) if !ids.contains(&id) => ids.push(id),
@@ -463,8 +506,9 @@ pub fn alert_requests(
     }
     groups
         .into_iter()
-        .map(|((titles, silent), devices)| {
-            let (title, body) = kind.text(project_name, titles.then_some(t.title.as_str()));
+        .map(|((titles, silent, precise), devices)| {
+            let title = titles.then_some(t.title.as_str());
+            let (title, body) = kind.text_with(project_name, title, precise.as_deref());
             json!({
                 "kind": kind.wire(),
                 "title": title,
@@ -1013,6 +1057,48 @@ mod tests {
         let text = reqs[0].to_string();
         assert!(!text.contains("leaked") && !text.contains("Fix the login bug"));
         assert_eq!(reqs[0]["title"], "Turn failed in Fondation");
+    }
+
+    /// Each phone reads the reset at its own time; one that never said its offset gets no time.
+    #[test]
+    fn a_limit_push_says_until_when() {
+        let hour = 3_600_000;
+        // 1970-01-10 20:00 UTC, reset two hours later.
+        let now = 9 * 24 * hour + 20 * hour;
+        let mut t = thread("thr_a", running());
+        t.run_state = RunState::PausedUsageLimit {
+            run_id: "run_1".into(),
+            reset_at_ms: now + 2 * hour + 180_000,
+            auto_resume: false,
+            snoozed: false,
+            delivered_steers: vec![],
+        };
+        let mut pacific = phone("pacific");
+        pacific.utc_offset_minutes = Some(-480);
+        let mut paris = phone("paris");
+        paris.utc_offset_minutes = Some(180);
+        paris.hour24 = true;
+        paris.push_titles = true;
+        let phones = [pacific, paris, phone("old")];
+        let reqs = alert_requests(PushKind::Limit, &t, "fondation", &phones, now);
+        assert_eq!(reqs.len(), 3);
+        assert_eq!(reqs[0]["title"], "Usage limit until 2:03 PM in fondation");
+        // Another day for this phone.
+        assert_eq!(reqs[1]["title"], "Fix the login bug");
+        assert_eq!(
+            reqs[1]["body"],
+            "Usage limit until Jan 11 at 01:03 in fondation"
+        );
+        assert_eq!(reqs[2]["title"], "Usage limit reached in fondation");
+        // Reset already past: no time.
+        let late = alert_requests(
+            PushKind::Limit,
+            &t,
+            "fondation",
+            &phones[..1],
+            now + 3 * hour,
+        );
+        assert_eq!(late[0]["title"], "Usage limit reached in fondation");
     }
 
     /// Approve / Deny on an approval push answer the request it names, never "the latest open".

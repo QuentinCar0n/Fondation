@@ -1,0 +1,51 @@
+<UserControl
+    x:Class="Fondation.App.Controls.StatusLabel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Fondation.App.Controls"
+    IsTabStop="False">
+  <!-- ThreadStatusLabel: amber with a dot, the working color with dots that turn, red, green, or the age. -->
+  <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+    <VisualStateManager.VisualStateGroups>
+      <VisualStateGroup>
+        <VisualState x:Name="Age" />
+        <VisualState x:Name="NeedsYou">
+          <VisualState.Setters>
+            <Setter Target="Dot.Visibility" Value="Visible" />
+            <Setter Target="Word.Foreground" Value="{ThemeResource NeedsYouBrush}" />
+            <Setter Target="Word.FontWeight" Value="SemiBold" />
+          </VisualState.Setters>
+        </VisualState>
+        <VisualState x:Name="Working">
+          <VisualState.Setters>
+            <Setter Target="Ring.Visibility" Value="Visible" />
+            <Setter Target="Ring.IsActive" Value="True" />
+            <Setter Target="Word.Foreground" Value="{ThemeResource WorkingBrush}" />
+          </VisualState.Setters>
+        </VisualState>
+        <VisualState x:Name="Failed">
+          <VisualState.Setters>
+            <Setter Target="FailedIcon.Visibility" Value="Visible" />
+            <Setter Target="Word.Foreground" Value="{ThemeResource DangerBrush}" />
+            <Setter Target="Word.FontWeight" Value="Medium" />
+          </VisualState.Setters>
+        </VisualState>
+        <VisualState x:Name="Done">
+          <VisualState.Setters>
+            <Setter Target="DoneIcon.Visibility" Value="Visible" />
+            <Setter Target="Word.Foreground" Value="{ThemeResource SuccessBrush}" />
+          </VisualState.Setters>
+        </VisualState>
+      </VisualStateGroup>
+    </VisualStateManager.VisualStateGroups>
+    <Ellipse x:Name="Dot" Width="6" Height="6" Margin="0,0,1,0" Fill="{ThemeResource NeedsYouBrush}" Visibility="Collapsed" />
+    <ProgressRing x:Name="Ring" Width="11" Height="11" MinWidth="0" MinHeight="0" IsActive="False"
+                  Foreground="{ThemeResource WorkingBrush}" Visibility="Collapsed" />
+    <controls:RoleIcon x:Name="FailedIcon" Role="StatusFailed" IconVariant="Filled" FontSize="12"
+                       Foreground="{ThemeResource DangerBrush}" Visibility="Collapsed" />
+    <controls:RoleIcon x:Name="DoneIcon" Role="StatusDone" FontSize="13"
+                       Foreground="{ThemeResource SuccessBrush}" Visibility="Collapsed" />
+    <TextBlock x:Name="Word" Text="{x:Bind Text, Mode=OneWay}" FontSize="12" VerticalAlignment="Center"
+               Foreground="{ThemeResource TextMutedBrush}" />
+  </StackPanel>
+</UserControl>

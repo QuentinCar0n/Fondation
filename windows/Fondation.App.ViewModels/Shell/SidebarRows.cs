@@ -29,6 +29,9 @@ public sealed class MessageRow(string text) : SidebarRow("message:" + text)
 public sealed partial class FolderRow(string id, IRelayCommand toggle) : SidebarRow("folder:" + id)
 {
     public string Id { get; } = id;
+
+    /// <summary>False for "Chats", the threads without a project.</summary>
+    public bool IsProject => Id != SidebarViewModel.ChatsId;
     public IRelayCommand ToggleCommand { get; } = toggle;
 
     [ObservableProperty] public partial string Name { get; set; } = "";

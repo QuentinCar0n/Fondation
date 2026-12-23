@@ -181,7 +181,7 @@ fn redact_home_prefix(s: &str, prefix: &str) -> String {
 
 /// Where a profile name ends: a path separator, a quote, a colon, a parenthesis, a space.
 #[cfg(any(windows, test))]
-fn ends_a_name(c: char) -> bool {
+pub(super) fn ends_a_name(c: char) -> bool {
     matches!(c, '\\' | '/' | '"' | '\'' | ':' | ')') || c.is_whitespace()
 }
 
@@ -194,7 +194,7 @@ const NAME_PUNCTUATION: &str = "!#$%&'().@^{}~`";
 /// digit (`Jean.Dupont`, `Jean&Marie`, `Jean@corp`). Anything else ends it: a space, a comma, a
 /// bracket, a final full stop.
 #[cfg(any(windows, test))]
-fn name_goes_on(after: &str) -> bool {
+pub(super) fn name_goes_on(after: &str) -> bool {
     let mut it = after.chars();
     match it.next() {
         Some(c) if c.is_alphanumeric() || c == '_' || c == '-' => true,

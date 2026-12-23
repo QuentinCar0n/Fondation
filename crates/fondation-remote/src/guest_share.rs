@@ -537,7 +537,16 @@ pub fn valid_name(name: &str) -> Option<String> {
 
 // MARK: what the guest sees
 
+/// Local paths in a string guests read: the thread's folders become `.`, the home folder and
+/// every profile of the PC `~`, in each form a program or an agent writes them (`C:\`, `C:/`,
+/// Git Bash's `/c/`), case ignored.
+#[cfg(windows)]
+fn redact(s: &str, roots: &[String]) -> String {
+    crate::panic_guard::windows_forms::hide_folders(s, roots)
+}
+
 /// Local paths in a string guests read: the thread's folders become `.`, the home folder `~`.
+#[cfg(not(windows))]
 fn redact(s: &str, roots: &[String]) -> String {
     let mut out = s.to_string();
     for r in roots {
@@ -1266,6 +1275,11 @@ mod tests {
                 .permissions()
                 .mode();
             assert_eq!(mode & 0o777, 0o600);
+        }
+        #[cfg(windows)]
+        {
+            let file = dir.path().join("guest-shares.json");
+            assert!(fondation_platform::secret_file::is_private(&file).unwrap());
         }
     }
 

@@ -59,6 +59,20 @@ fondationd up --share      # listen on the network and print a pairing link for 
 fondationd service install # keep it running with launchd (macOS)
 ```
 
+### Windows
+
+The daemon runs on Windows 11 (x86_64), without WSL. Download `fondationd-x86_64-pc-windows-msvc.zip` from the [latest release](https://github.com/QuentinCar0n/Fondation/releases/latest), check it against `SHA256SUMS`, then in PowerShell:
+
+```powershell
+Expand-Archive .\fondationd-x86_64-pc-windows-msvc.zip "$env:LOCALAPPDATA\Fondation\bin"
+cd "$env:LOCALAPPDATA\Fondation\bin"
+.\fondationd.exe service install    # start it now and each time you sign in (--share for other devices)
+.\fondationd.exe service status     # is it running, and on which data folder
+.\fondationd.exe pair               # a link to pair an app with it
+```
+
+Keep `fondationd.exe` and `fondationd-launcher.exe` in the same folder. The conversations are in `%LOCALAPPDATA%\Fondation\data`, and the logs, `fondationd.log` and `fondationd.err.log`, in `%LOCALAPPDATA%\Fondation\logs`. Restart, update, rollback, your own data folder and what Windows does not have: [Fondation on Windows](https://github.com/QuentinCar0n/Fondation/blob/main/docs/windows-daemon.md).
+
 ### iPhone and iPad
 
 Open the Mac app, go to Settings > About > Mobile app, and scan the QR code with the phone. To pair with a standalone daemon, run `fondationd up --share` and open the pairing link it prints.

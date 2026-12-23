@@ -16,6 +16,8 @@ class FakeDaemon(private val answers: MutableMap<String, DaemonAnswer> = HashMap
     fun answer(path: String, body: String, status: Int = 200) { answers[path] = DaemonAnswer(status, body) }
     override suspend fun get(path: String, query: Map<String, String>): Result<DaemonAnswer> { calls += path to null; return give(path) }
     override suspend fun post(path: String, json: String): Result<DaemonAnswer> { calls += path to json; return give(path) }
+    override suspend fun put(path: String, json: String) = post(path, json)
+    override suspend fun patch(path: String, json: String) = post(path, json)
     private fun give(path: String) = answers[path]?.let { Result.success(it) } ?: Result.failure(java.io.IOException("down"))
 }
 

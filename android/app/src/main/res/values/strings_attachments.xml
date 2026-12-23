@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="upload_failed">The upload failed. Check the connection and try again.</string>
+    <string name="add_attachment">Add attachment</string>
+    <string name="pasted_image_unreadable">Could not read a pasted image.</string>
+    <string name="pasted_image_too_large">A pasted image exceeds the 10 MB attachment limit.</string>
+</resources>

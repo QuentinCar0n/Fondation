@@ -26,6 +26,7 @@ import uniffi.fondation_client_core.TimelineEntry
 import uniffi.fondation_client_core.TimelineFailure
 import uniffi.fondation_client_core.TimelineUserMessage
 import uniffi.fondation_client_core.TimelineWork
+import uniffi.fondation_client_core.isRequestLive
 
 /**
  * What the rows ask of the thread on screen. Its values are derived: a row that reads [canAct] is
@@ -47,7 +48,11 @@ class ScreenActions(
     override val threadId = vm.threadId
     override val canAct by derivedStateOf { online && feed.ready && !feed.cached && catalog.canOperate }
     override val running by derivedStateOf { state.running }
+    override val canOperate by derivedStateOf { catalog.canOperate }
     override val answering by derivedStateOf { state.answering }
+    override val requests get() = vm.requests
+    private val waiting by derivedStateOf { state.thread?.let { it.status to it.runId } }
+    override fun isLive(runId: String) = isRequestLive(runId, waiting?.first, waiting?.second)
     override val skills by derivedStateOf { catalog.skills }
 
     override fun itemJson(itemId: String) = vm.feed.itemJson(itemId)

@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Approval card. The verbs and the fixed words come from the core. -->
+    <string name="approval_warning">Warning: %1$s</string>
+    <string name="shows_full_text">Shows the full text</string>
+    <string name="shows_first_lines">Shows the first lines only</string>
+    <string name="show_all">Show all</string>
+    <string name="more_options_hint">Allow for this session, allow once, or decline with a note</string>
+    <string name="loading_capture">Loading screen preview</string>
+    <string name="capture_unavailable">Preview unavailable</string>
+    <string name="capture_label">Screen preview of the action</string>
+    <!-- Questions -->
+    <string name="select_all_that_apply">Select all that apply</string>
+    <string name="select_at_least">Select at least %1$d</string>
+    <string name="option_checked">checked</string>
+    <string name="option_unchecked">unchecked</string>
+    <string name="or_type_custom_answer">Or type a custom answer</string>
+    <string name="collapse_input">Collapse user input</string>
+    <string name="expand_input">Expand user input, %1$s</string>
+    <string name="expand_input_one">Expand user input, 1 question</string>
+    <string name="one_question">1 question</string>
+    <plurals name="question_count">
+        <item quantity="one">%1$d question</item>
+        <item quantity="other">%1$d questions</item>
+    </plurals>
+    <string name="submit_answers">Submit answers</string>
+    <string name="dismiss_without_answering">Dismiss without answering</string>
+    <string name="dismissed">Dismissed</string>
+    <string name="attachment_named">Attachment %1$s</string>
+    <string name="preparing_attachment">Preparing attachment</string>
+    <string name="photo_library">Photo Library</string>
+    <string name="choose_files">Choose Files</string>
+    <string name="could_not_attach_file">Could not attach file</string>
+    <string name="could_not_paste_image">Could not paste image</string>
+    <string name="too_many_attachments">Too many attachments.</string>
+    <string name="user_input_needed">USER INPUT NEEDED</string>
+    <string name="questions_for_you">%1$d questions for you</string>
+    <string name="question_for_you">A question for you</string>
+    <string name="question_number">Question %1$d</string>
+    <string name="answered">Answered</string>
+    <string name="has_preview">Has a preview</string>
+    <string name="preview">Preview</string>
+    <string name="other_option">Other…</string>
+    <string name="other_answer">Other answer</string>
+    <string name="skip">Skip</string>
+    <string name="skip_questions">Skip questions</string>
+    <string name="questions">Questions</string>
+    <!-- Plan -->
+    <string name="copy_plan">Copy plan</string>
+    <string name="save_to_workspace">Save to workspace</string>
+    <string name="saving_dots">Saving...</string>
+    <string name="save_plan_title">Save plan to workspace</string>
+    <string name="save_plan_detail">Enter a path relative to the thread\'s workspace. A file already at that path is replaced.</string>
+    <string name="enter_workspace_path">Enter a workspace path</string>
+    <string name="plan_saved">Plan saved to workspace</string>
+    <string name="plan_not_saved">Could not save plan</string>
+    <!-- Tool servers -->
+    <string name="mcp_needs_sign_in">%1$s needs a sign-in</string>
+    <string name="mcp_signed_in">Signed in</string>
+    <string name="mcp_turned_off">Turned off</string>
+    <string name="mcp_sign_in_to">Sign in to %1$s</string>
+    <string name="mcp_row_signed_in">%1$s, signed in</string>
+    <string name="mcp_row_turned_off">%1$s, turned off</string>
+    <string name="mcp_open_hint">Opens the sign-in.</string>
+    <string name="mcp_explanation">Approve access in your browser. It then opens a page that may not load: copy that page\'s address and paste it here.</string>
+    <string name="mcp_open_page">Open sign-in page</string>
+    <string name="mcp_address_label">Address of the page your browser opened</string>
+    <string name="mcp_finish">Finish sign-in</string>
+    <string name="mcp_finishing">Finishing…</string>
+    <string name="mcp_turn_off">Turn off</string>
+    <string name="mcp_turn_off_spoken">Turn off %1$s for agents in Fondation</string>
+    <string name="dont_ask_again">Don\'t ask again</string>
+    <string name="mcp_no_environment">Couldn\'t reach this environment.</string>
+    <string name="mcp_went_wrong">Something went wrong. Try again.</string>
+    <string name="mcp_no_page">Couldn\'t find how to sign in to %1$s.</string>
+    <string name="mcp_page_not_opened">Could not open the sign-in page.</string>
+    <string name="mcp_cannot_continue">The sign-in couldn\'t continue. Try again.</string>
+    <!-- Link another machine -->
+    <string name="link_only_manager">Only a session that manages access here can answer this.</string>
+    <string name="link_explanation">Agents here can then launch, message and wait on threads there. It appears under Authorized clients in that machine\'s Sharing &amp; access, where it can be revoked.</string>
+    <string name="check_this_address">Check this address</string>
+    <string name="check_this_address_detail">This app cannot confirm it is one of your machines. The pairing code you paste is sent there.</string>
+    <string name="machine_caps">MACHINE</string>
+    <string name="linked">Linked</string>
+    <string name="not_connected">Not connected</string>
+    <string name="another_address">Another address…</string>
+    <string name="another_address_detail">Link a machine this app does not know, by its https or Tailscale address.</string>
+    <string name="address">Address</string>
+    <string name="paste_the_code">Paste the code</string>
+    <string name="pairing_code">Pairing code</string>
+    <string name="a_machine">a machine</string>
+    <string name="create_a_link_on">Create a link on %1$s: Settings → Sharing &amp; access → Authorized clients → Create link, then paste its code here.</string>
+    <string name="already_linked">This environment is already linked to %1$s. The agent can use that link as it is; change its access in Settings → Environments.</string>
+    <string name="could_not_connect_to">Could not connect to %1$s.</string>
+    <string name="reconnect_or_paste">Reconnect, or paste a pairing code from %1$s.</string>
+    <string name="use_pairing_code">Use a pairing code instead</string>
+    <string name="what_agents_may_do">WHAT AGENTS HERE MAY DO THERE</string>
+    <string name="access_footer">An agent here never gets more there than its own mode here either. Threads it starts there cannot change that environment\'s own threads, projects or settings.</string>
+    <string name="link_needs_whole_code">Paste the whole pairing link, the one that starts with fondation://pair.</string>
+    <string name="link_failed">Could not link this machine.</string>
+    <string name="link_refused">The other machine refused the pairing link.</string>
+    <string name="link_not_approved">The other machine did not approve this link in time.</string>
+    <string name="link_waits_for_approval">Waiting for approval on the other machine. Check that it shows code %1$s.</string>
+    <!-- Feedback -->
+    <string name="send_report_title">Send this report to the Fondation team?</string>
+    <string name="send_report_detail">This is everything that leaves your machine. Nothing is sent unless you tap Send.</string>
+    <string name="include_conversation">Include the conversation</string>
+    <string name="dont_send">Don\'t send</string>
+    <string name="show">Show</string>
+    <string name="hide">Hide</string>
+    <!-- Move the thread -->
+    <string name="move_thread_title">Move this thread to another machine?</string>
+    <string name="move_thread_detail">It moves with its conversation and its code, uncommitted changes included. This copy becomes read-only.</string>
+    <string name="no_linked_machines">This machine has no linked machines.</string>
+    <string name="machine">Machine</string>
+    <string name="not_linked_yet">Not linked yet</string>
+    <string name="link_before_move">This machine is not linked to %1$s yet. Link it in Settings, Environments, then move the thread.</string>
+    <string name="no_project_there">No project is available on this machine.</string>
+    <string name="move">Move</string>
+    <string name="not_now">Not now</string>
+    <string name="thread_not_moved">The thread could not be moved.</string>
+</resources>

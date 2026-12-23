@@ -212,3 +212,5 @@ FileZip	folder_zip	1	doc.zipper
 FileFilled	draft	1	doc.fill
 FileTextFilled	description	1	doc.text.fill
 TableFilled	table	1	tablecells.fill
+BubbleCheck	mark_chat_read	0	checkmark.bubble
+Note	chat_info	0	text.bubble

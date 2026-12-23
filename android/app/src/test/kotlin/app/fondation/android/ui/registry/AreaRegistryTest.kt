@@ -56,9 +56,9 @@ class AreaRegistryTest {
         assertEquals("file", areas.row(file("a.kt"))?.id)
         assertEquals("nothing", areas.row(TimelineCard.Empty)?.id)
         fun request(kind: TimelineRequestKind) = areas.row(TimelineCard.Request(kind, "r"))?.id
-        assertEquals("approval", request(TimelineRequestKind.APPROVAL))
+        assertEquals("approval-card", request(TimelineRequestKind.APPROVAL))
         assertEquals("secret", request(TimelineRequestKind.SECRET))
-        assertEquals("request", request(TimelineRequestKind.FEEDBACK))
+        assertEquals("feedback-card", request(TimelineRequestKind.FEEDBACK))
     }
 
     @Test fun sheetsKnowTheyAreSheets() {

@@ -218,6 +218,8 @@ enum class Sym(@param:DrawableRes val res: Int, val sf: String) {
     FileFilled(R.drawable.sym_draft_fill, "doc.fill"),
     FileTextFilled(R.drawable.sym_description_fill, "doc.text.fill"),
     TableFilled(R.drawable.sym_table_fill, "tablecells.fill"),
+    BubbleCheck(R.drawable.sym_mark_chat_read, "checkmark.bubble"),
+    Note(R.drawable.sym_chat_info, "text.bubble"),
     ;
 
     companion object {

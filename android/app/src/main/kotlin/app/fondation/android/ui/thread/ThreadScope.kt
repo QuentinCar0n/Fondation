@@ -7,6 +7,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import app.fondation.android.data.CommandOutput
+import app.fondation.android.ui.approvals.ThreadRequests
 import app.fondation.android.ui.thread.feed.SkillInfo
 import app.fondation.android.ui.thread.feed.ThreadCatalog
 import app.fondation.android.ui.thread.feed.ThreadFeed
@@ -37,8 +38,14 @@ interface TimelineActions {
     val canAct: Boolean
     /** A turn runs. */
     val running: Boolean
+    /** This connection may act on the thread, whether or not the machine answers now. */
+    val canOperate: Boolean
     /** Request ids whose answer is on its way: the buttons of the card wait. */
     val answering: Set<String>
+    /** The answers to the cards an agent asks with. */
+    val requests: ThreadRequests
+    /** The run still waits for the answer of its request. */
+    fun isLive(runId: String): Boolean
 
     /** The whole item as the machine sent it, for the functions of the core that read one. Off the main thread. */
     fun itemJson(itemId: String): String?

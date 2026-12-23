@@ -12,6 +12,7 @@ import app.fondation.android.data.UiError
 import app.fondation.android.data.parseObject
 import app.fondation.android.data.string
 import app.fondation.android.data.uiError
+import app.fondation.android.ui.approvals.ThreadRequests
 import app.fondation.android.data.userText
 import app.fondation.android.ui.thread.feed.CatalogLoader
 import app.fondation.android.ui.thread.feed.ThreadCatalog
@@ -116,6 +117,7 @@ class ThreadViewModel(
     val stopWatch = StopWatch(threadId, remote, viewModelScope, commands::show)
 
     val followUps = FollowUps(threadId, api, viewModelScope, commands::show)
+    val requests = ThreadRequests(threadId, api, repo, viewModelScope, project = { state.value.thread?.projectId }) { repo.call { refreshShell() } }
     private var setup: Job? = null
 
     // Kept while the draft is unchanged, so a retry or a double tap is one message on the daemon.

@@ -6,6 +6,7 @@ pub mod github_app;
 pub mod import;
 pub mod kv_sync;
 pub mod launch;
+pub mod mobile_shell;
 pub mod pages;
 pub mod policy;
 pub mod prefs;

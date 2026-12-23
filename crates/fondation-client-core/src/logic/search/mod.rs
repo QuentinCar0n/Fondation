@@ -1,6 +1,8 @@
 //! SEARCH: the words around a search, what a result highlights, the find bar of the terminal and
 //! the engine of the address bar.
 
+pub mod palette;
+
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::percent;

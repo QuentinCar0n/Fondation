@@ -223,4 +223,11 @@ pub(super) const APPS: &[Entry] = &[
     e("APP-212", "pref.env.*", Kind::Bool, Bool(true), Preferences, Device, Desktop, "<machine id>.enabled: the machine is shown"),
     e("APP-213", "pref.devices.identity.*", Kind::Text, Text(""), Preferences, Device, Desktop, "Identity chosen for a device"),
     e("APP-214", "pref.project.workspace.*", Kind::Text, Absent, Preferences, Device, Desktop, "Workspace of new threads in a project"),
+    e("APP-215", "fondation.mobile.openOnLaunch", Kind::Choice(&["new-chat", "chat-list", "last-chat"]), Text("new-chat"), Preferences, Device, Mobile, "Screen a launch opens (settings::mobile_shell)"),
+    e("APP-216", "fondation.mobile.lastRoute.kind", Kind::Choice(&["thread", "draft", "list"]), Absent, Preferences, Device, Mobile, "Last screen of the Chats stack"),
+    e("APP-217", "fondation.mobile.lastRoute.thread", Kind::Text, Absent, Preferences, Device, Mobile, "Last thread on screen"),
+    e("APP-218", "fondation.mobile.lastRoute.draftProject", Kind::Text, Absent, Preferences, Device, Mobile, "Project of the last draft, empty for a chat without project"),
+    e("APP-219", "fondation.mobile.lastProjectId", Kind::Text, Absent, Preferences, Device, Mobile, "Last project used, empty for a chat without project"),
+    e("APP-220", "fondation.mobile.shortcuts.recentThreads", Kind::Json, Json("[]"), Preferences, Device, Mobile, "Threads of the app icon menu, newest first"),
+    e("APP-221", "FondationMobile.reviewSection", Kind::Choice(&["prs", "issues"]), Text("prs"), Preferences, Device, Mobile, "List shown by the PR / Issues tab"),
 ];

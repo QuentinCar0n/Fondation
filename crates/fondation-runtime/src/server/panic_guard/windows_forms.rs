@@ -170,8 +170,12 @@ pub fn hide_folders(s: &str, roots: &[String]) -> String {
             .collect()
     });
     let mut out = s.to_string();
-    for root in roots.iter().filter_map(|r| Folder::new(r)) {
-        out = root.hide(&out, ".");
+    for root in roots.iter().filter(|r| r.len() > 1) {
+        out = match Folder::new(root) {
+            Some(folder) => folder.hide(&out, "."),
+            // Not a full Windows path: hidden as it is written.
+            None => out.replace(root.as_str(), "."),
+        };
     }
     for profile in profiles {
         out = profile.hide(&out, "~");

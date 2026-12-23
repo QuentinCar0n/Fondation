@@ -1333,10 +1333,12 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     // Before the extensions: Jumpspace reads the Connect service when it builds its routes.
     ext_host_glue::register_connect_info(&rt);
     assembly::register_bundled(&rt);
-    let workflows_routes =
-        workflows_labs::workflows_labs_router(Some(Arc::new(workflows_labs::RuntimeAgentHost {
+    let workflows_routes = workflows_labs::workflows_labs_router(
+        rt.store.data_dir(),
+        Some(Arc::new(workflows_labs::RuntimeAgentHost {
             rt: Arc::clone(&rt),
-        })));
+        })),
+    );
     let mcp_oauth_routes = mcp_oauth::mcp_oauth_router(Arc::clone(&rt));
     let observability_routes = observability::observability_router(Arc::clone(rt.core()));
     let cloud_relay_routes = cloud_relay::cloud_relay_router(Arc::clone(&rt));

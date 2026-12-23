@@ -1143,9 +1143,12 @@ async fn async_main(cli: Cli) {
             }
         }
         Commands::Pair { host, port } => {
-            let h = host
-                .or_else(detect_tailscale_ip_passive)
-                .unwrap_or_else(|| "127.0.0.1".into());
+            let h = host.or_else(detect_tailscale_ip_passive).unwrap_or_else(|| {
+                eprintln!(
+                    "This link is for an app on this computer only (127.0.0.1). For another device, with a daemon that listens on the network (--share): fondationd pair --host <address of this computer>"
+                );
+                "127.0.0.1".into()
+            });
             // A live daemon owns the data directory (and the search index lock): opening the
             // runtime here panicked with `LockBusy`, and a ticket minted in this process would
             // be unknown to that daemon anyway. Ask the daemon for the pairing link instead.

@@ -41,12 +41,15 @@ pub(crate) struct HttpTransport {
 
 impl HttpTransport {
     pub fn new(base_url: &str, credential: Option<Credential>) -> Result<Self, ClientError> {
-        let http = reqwest::Client::builder()
+        let mut http = reqwest::Client::builder()
             .timeout(Duration::from_secs(8))
             // A redirect could carry the bearer token to another host.
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(net)?;
+            .redirect(reqwest::redirect::Policy::none());
+        // The daemon of this machine: a proxy of the system would get the request and its token.
+        if is_loopback(base_url) {
+            http = http.no_proxy();
+        }
+        let http = http.build().map_err(net)?;
         let base = base_url.trim_end_matches('/').to_string();
         Ok(Self {
             identity: base.clone(),
@@ -193,6 +196,18 @@ impl HttpTransport {
             detail: format!("invalid response: {e}"),
         })
     }
+}
+
+/// Whether `base_url` names this machine.
+fn is_loopback(base_url: &str) -> bool {
+    reqwest::Url::parse(base_url).is_ok_and(|u| match u.host_str() {
+        Some("localhost") => true,
+        Some(h) => h
+            .trim_matches(|c| c == '[' || c == ']')
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback()),
+        None => false,
+    })
 }
 
 /// Never includes the URL: it can carry nothing secret today, but keep error text minimal.

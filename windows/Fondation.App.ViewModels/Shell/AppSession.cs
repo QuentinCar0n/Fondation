@@ -82,6 +82,14 @@ public sealed class AppSession(ICoreClient core, DaemonSupervisor supervisor, Ac
         Wake();
     }
 
+    /// <summary>The logon task on or off, then the daemon is looked for again. "" when it is done.</summary>
+    public async Task<string> KeepReachableAsync(bool on)
+    {
+        var problem = await supervisor.KeepReachableAsync(on).ConfigureAwait(false);
+        Retry();
+        return problem;
+    }
+
     private volatile bool retryAsked;
 
     public void Dispose()

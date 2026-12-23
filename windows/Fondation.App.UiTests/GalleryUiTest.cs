@@ -70,3 +70,63 @@ public sealed class GalleryUiTest
         }
     }
 }
+
+/// <summary>What Windows changes for the eyes: a contrast theme, and text at 150 percent.</summary>
+public sealed class SightUiTest
+{
+    [UiFact]
+    public void The_window_holds_with_a_contrast_theme_and_with_large_text()
+    {
+        AppDriver.StartFresh();
+        var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Accessibility");
+        try
+        {
+            key.SetValue("TextScaleFactor", 150, Microsoft.Win32.RegistryValueKind.DWord);
+            using (var large = new AppDriver())
+            {
+                Picture(large, "large-text");
+                large.Quit();
+            }
+            key.DeleteValue("TextScaleFactor");
+            Contrast(true);
+            using var app = new AppDriver();
+            Picture(app, "contrast");
+            app.Quit();
+        }
+        finally
+        {
+            key.DeleteValue("TextScaleFactor", false);
+            Contrast(false);
+        }
+    }
+
+    private static void Picture(AppDriver app, string name)
+    {
+        app.Text("No projects yet");
+        app.MouseClick("fd.panel.hide");
+        app.OpenSettings("general");
+        AppDriver.Shot(name + "-settings", app.Window);
+        app.CloseSettings();
+        AppDriver.ToFront(app.Window);
+        AppDriver.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_K);
+        app.Find("fd.palette.search");
+        AppDriver.Shot(name + "-palette", app.Window);
+        AppDriver.Keys(VirtualKeyShort.ESCAPE);
+        AppDriver.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT, VirtualKeyShort.F12);
+        AppDriver.Until("the tab Blocks", () => app.Find("fd.gallery.tabs").FindFirstDescendant(c => c.ByName("Blocks"))).AsButton().Invoke();
+        AppDriver.Shot(name + "-blocks", app.Window);
+    }
+
+    private static void Contrast(bool on)
+    {
+        var h = new HighContrast { Size = System.Runtime.InteropServices.Marshal.SizeOf<HighContrast>(), Flags = on ? 1u : 0u, Scheme = "High Contrast Black" };
+        SystemParametersInfoW(0x43, (uint)h.Size, ref h, 2);
+        Thread.Sleep(3000);
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private struct HighContrast { public int Size; public uint Flags; [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] public string Scheme; }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern bool SystemParametersInfoW(uint action, uint size, ref HighContrast data, uint flags);
+}

@@ -94,6 +94,8 @@ public static class TokenTable
             ["FgHover"] = Alpha(fg, dark ? 0.06 : 0.07),
             ["FgActive"] = Alpha(fg, dark ? 0.04 : 0.06),
             ["FgActiveTab"] = Alpha(fg, dark ? 0.07 : 0.08),
+            // The row the keyboard is on, in a list that has no other mark.
+            ["RowHighlight"] = Alpha(fg, 0.06),
             ["FooterIcon"] = 0xFF8B8B8B,
             // FStatus and FTone. The system colors are those of macOS.
             ["NeedsYou"] = Pick(0xFFE0A030, 0xFF9C5B00),
@@ -273,7 +275,7 @@ public static class TokenTable
     private static readonly HashSet<string> Marks =
     [
         "Accent", "AccentBorder", "AccentSoft", "FocusRing", "Send", "ControlFill", "SelectedRow", "SettingsSwitchOn",
-        "SettingsSwitchOnSoft", "SettingsNavPill", "SettingsHighlight", "AuBlue", "AuBlueRing", "AccentToggle", "HueAccent",
+        "SettingsSwitchOnSoft", "SettingsNavPill", "SettingsHighlight", "AuBlue", "AuBlueRing", "AccentToggle", "HueAccent", "RowHighlight",
     ];
     private static readonly HashSet<string> OnMarks = ["OnAccent", "OnSend", "OnControlFill", "SettingsSwitchThumb", "SettingsSegmentSelected"];
     private static readonly HashSet<string> Veils =

@@ -184,4 +184,32 @@ public sealed class DaemonTests : IDisposable
     [InlineData("up", null, null)]
     public void The_arguments_of_the_logon_task_are_read(string line, string? dir, int? port) =>
         Assert.Equal(new LogonTask(dir, port), LogonTask.Parse(line));
+
+    [Fact]
+    public async Task The_logon_task_is_made_and_removed_with_the_folder_and_the_port()
+    {
+        using var temp = new TempFolder();
+        var program = temp.File("fondationd.exe");
+        File.WriteAllText(program, "");
+        var host = new FakeHost { Variables = { ["FONDATION_DEV_DAEMON"] = program } };
+        host.OnService = verb => { host.Task = verb == "install" ? new LogonTask(null, null) : null; return 0; };
+        var s = new DaemonSupervisor(host, () => 7480, _ => { }, _ => { });
+        Assert.True(s.CanKeepReachable && !s.IsKeptReachable);
+        Assert.Equal("", await s.KeepReachableAsync(true));
+        Assert.True(s.IsKeptReachable);
+        Assert.Equal($"install --port 7480 --data-dir {s.DataDirectory}", Assert.Single(host.Services));
+        Assert.Equal("", await s.KeepReachableAsync(false));
+        host.OnService = _ => 5;
+        Assert.Equal("The background daemon did not start. See fondationd.log.", await s.KeepReachableAsync(true));
+        host.Variables["FONDATION_DAEMON_DATA_DIR"] = temp.Path;
+        Assert.Equal("Available in the installed Fondation app only.", await s.KeepReachableAsync(true));
+    }
+
+    [Fact]
+    public void A_release_forgets_the_hooks_of_the_tests()
+    {
+        string[] names = ["PATH", "FONDATION_DAEMON_URL", "FONDATION_APP_DIR", "FONDATION_X"];
+        Assert.Equal(["FONDATION_APP_DIR", "FONDATION_X"], Fondation.App.Settings.EnvironmentGuard.ToForget(names, false));
+        Assert.Empty(Fondation.App.Settings.EnvironmentGuard.ToForget(names, true));
+    }
 }

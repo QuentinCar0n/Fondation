@@ -11,6 +11,9 @@ public interface IDaemonHost
     /// <summary>Starts the daemon and returns its process; null when Windows refuses.</summary>
     IDaemonProcess? Start(string program, string dataDirectory, int port);
     string? Variable(string name);
+
+    /// <summary>Runs <c>fondationd service</c> to its end: its exit code and what it said.</summary>
+    (int Code, string Output) Service(string program, params string[] arguments);
 }
 
 public interface IDaemonProcess
@@ -29,6 +32,21 @@ public sealed class DaemonHost : IDaemonHost
     public bool RunTask() => LogonTask.Run();
 
     public string? Variable(string name) => Environment.GetEnvironmentVariable(name);
+
+    public (int Code, string Output) Service(string program, params string[] arguments)
+    {
+        var info = new ProcessStartInfo(program) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in arguments.Prepend("service")) info.ArgumentList.Add(a);
+        try
+        {
+            using var p = Process.Start(info)!;
+            var error = p.StandardError.ReadToEndAsync();
+            var output = p.StandardOutput.ReadToEnd();
+            p.WaitForExit();
+            return (p.ExitCode, (output + error.Result).Trim());
+        }
+        catch (Win32Exception e) { return (-1, e.Message); }
+    }
 
     public IDaemonProcess? Start(string program, string dataDirectory, int port)
     {

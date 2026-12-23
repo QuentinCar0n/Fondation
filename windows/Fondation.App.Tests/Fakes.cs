@@ -106,6 +106,15 @@ internal sealed class FakeHost : IDaemonHost
     public bool RunTask() => OnRunTask();
     public string? Variable(string name) => Variables.GetValueOrDefault(name);
 
+    public List<string> Services { get; } = [];
+    public Func<string, int> OnService { get; set; } = _ => 0;
+
+    public (int Code, string Output) Service(string program, params string[] arguments)
+    {
+        Services.Add(string.Join(' ', arguments));
+        return (OnService(arguments[0]), "");
+    }
+
     public IDaemonProcess? Start(string program, string dataDirectory, int port)
     {
         Interlocked.Increment(ref Starts);

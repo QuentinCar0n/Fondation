@@ -65,6 +65,31 @@ public sealed class DaemonSupervisor(IDaemonHost host, Func<int?> savedPort, Act
         if (Interlocked.Exchange(ref owned, null) is { HasExited: false } p) p.Kill();
     }
 
+    /// <summary>The daemon runs from the logon on, also without the app: the logon task is there (KeepReachableAgent).</summary>
+    public bool IsKeptReachable => Text("FONDATION_DAEMON_DATA_DIR") is null && host.FindTask() is not null;
+
+    /// <summary>False in a development folder or without the daemon beside the app: there is nothing to install.</summary>
+    public bool CanKeepReachable => Text("FONDATION_DAEMON_URL") is null && Text("FONDATION_DAEMON_DATA_DIR") is null && LocateDaemon() is not null;
+
+    /// <summary>
+    /// Makes or removes the logon task, with the same port and folder. The daemon of the app ends first: two
+    /// cannot hold one folder. "" when it is done, else why not. The caller then looks for the daemon again.
+    /// </summary>
+    public async Task<string> KeepReachableAsync(bool on)
+    {
+        if (!CanKeepReachable || LocateDaemon() is not { } program) return "Available in the installed Fondation app only.";
+        if (IsKeptReachable == on) return "";
+        var port = savedPort() ?? PreferredPort;
+        Shutdown();
+        var folder = new DaemonFolder(DataDirectory);
+        for (var i = 0; on && i < 40 && folder.IsLocked; i++) await Task.Delay(125).ConfigureAwait(false);
+        var (code, output) = await Task.Run(() => on
+            ? host.Service(program, "install", "--port", port.ToString(), "--data-dir", DataDirectory)
+            : host.Service(program, "uninstall")).ConfigureAwait(false);
+        log($"logon task {(on ? "install" : "uninstall")}: {code}");
+        return code == 0 ? "" : output.Length > 0 ? output : "The background daemon did not start. See fondationd.log.";
+    }
+
     private async Task<DaemonEndpoint?> EnsureCoreAsync()
     {
         Set(DaemonState.Starting, "Starting fondationd");
@@ -170,15 +195,20 @@ public sealed class DaemonSupervisor(IDaemonHost host, Func<int?> savedPort, Act
     /// </summary>
     private string? Locate()
     {
+        if (LocateDaemon() is not { } daemon) return null;
+        var launcher = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(daemon))!, "fondationd-launcher.exe");
+        return File.Exists(launcher) ? launcher : daemon;
+    }
+
+    private string? LocateDaemon()
+    {
         string?[] candidates =
         [
             Text("FONDATION_DEV_DAEMON"),
             Path.Combine(AppContext.BaseDirectory, "fondationd.exe"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fondation", "bin", "fondationd.exe"),
         ];
-        if (candidates.FirstOrDefault(File.Exists) is not { } daemon) return null;
-        var launcher = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(daemon))!, "fondationd-launcher.exe");
-        return File.Exists(launcher) ? launcher : daemon;
+        return candidates.FirstOrDefault(File.Exists);
     }
 
     private void Set(DaemonState state, string detail)

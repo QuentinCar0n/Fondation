@@ -54,6 +54,7 @@
       <SolidColorBrush x:Key="FgHoverBrush" Color="#0FF5F5F5" />
       <SolidColorBrush x:Key="FgActiveBrush" Color="#0AF5F5F5" />
       <SolidColorBrush x:Key="FgActiveTabBrush" Color="#12F5F5F5" />
+      <SolidColorBrush x:Key="RowHighlightBrush" Color="#0FF5F5F5" />
       <SolidColorBrush x:Key="FooterIconBrush" Color="#FF8B8B8B" />
       <SolidColorBrush x:Key="NeedsYouBrush" Color="#FFE0A030" />
       <SolidColorBrush x:Key="OnNeedsYouBrush" Color="#FF1F1400" />
@@ -260,6 +261,7 @@
       <SolidColorBrush x:Key="FgHoverBrush" Color="#120A0A0A" />
       <SolidColorBrush x:Key="FgActiveBrush" Color="#0F0A0A0A" />
       <SolidColorBrush x:Key="FgActiveTabBrush" Color="#140A0A0A" />
+      <SolidColorBrush x:Key="RowHighlightBrush" Color="#0F0A0A0A" />
       <SolidColorBrush x:Key="FooterIconBrush" Color="#FF8B8B8B" />
       <SolidColorBrush x:Key="NeedsYouBrush" Color="#FF9C5B00" />
       <SolidColorBrush x:Key="OnNeedsYouBrush" Color="#FFFFFFFF" />
@@ -466,6 +468,7 @@
       <SolidColorBrush x:Key="FgHoverBrush" Color="Transparent" />
       <SolidColorBrush x:Key="FgActiveBrush" Color="Transparent" />
       <SolidColorBrush x:Key="FgActiveTabBrush" Color="Transparent" />
+      <SolidColorBrush x:Key="RowHighlightBrush" Color="{ThemeResource SystemColorHighlightColor}" />
       <SolidColorBrush x:Key="FooterIconBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
       <SolidColorBrush x:Key="NeedsYouBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
       <SolidColorBrush x:Key="OnNeedsYouBrush" Color="{ThemeResource SystemColorWindowColor}" />

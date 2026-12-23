@@ -137,7 +137,7 @@ public sealed partial class PaletteView : UserControl
         row.HoverFill = Tokens.Clear;
         void Mark()
         {
-            row.Background = line.Highlighted ? Tokens.Brush("Fg06") : Tokens.Clear;
+            row.Background = line.Highlighted ? Tokens.Brush("RowHighlight") : Tokens.Clear;
             AutomationProperties.SetItemStatus(row, line.Highlighted ? "selected" : "");
         }
         line.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(PaletteLine.Highlighted)) Mark(); };
@@ -254,7 +254,7 @@ public sealed partial class FileSearchView : UserControl
             var row = SoftButton.OfRow(face.With(g => g.Padding = new Thickness(8, 0, 8, 0)), () => model.Open(l), contents ? 28 : 32).Named(l.Label);
             row.IsTabStop = false;
             row.HoverFill = Tokens.Clear;
-            void Mark() { row.Background = l.Highlighted ? Tokens.Brush("Fg06") : Tokens.Clear; AutomationProperties.SetItemStatus(row, l.Highlighted ? "selected" : ""); }
+            void Mark() { row.Background = l.Highlighted ? Tokens.Brush("RowHighlight") : Tokens.Clear; AutomationProperties.SetItemStatus(row, l.Highlighted ? "selected" : ""); }
             l.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(FileLine.Highlighted)) Mark(); };
             row.PointerMoved += (_, _) => { if (!l.Highlighted) model.Highlight(l); };
             Mark();

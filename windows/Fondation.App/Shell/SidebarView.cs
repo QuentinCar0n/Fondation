@@ -41,7 +41,7 @@ public sealed partial class SidebarView : UserControl, ITitleBarContent
         var arrows = Kit.Row(2, back, forward);
         var head = Kit.Line(2, ("*", title), ("Auto", arrows)).With(g => { g.Height = 52; g.Padding = new Thickness(10, 0, 10, 0); });
         // When the room is short the arrows go: the keys stay.
-        head.SizeChanged += (_, e) => arrows.Shown(e.NewSize.Width >= title.DesiredSize.Width + 80);
+        head.SizeChanged += (_, e) => arrows.Shown(e.NewSize.Width >= title.Children.Sum(c => c.DesiredSize.Width + title.Spacing) + 80);
         TitleBarControls = [title, arrows];
 
         search = SoftButton.OfRow(Kit.Row(8, Kit.Icon(AppIcon.Search), Kit.Text(Texts.Shell_Search, 14, "FgMuted")).With(r => r.Padding = new Thickness(8, 0, 8, 0)), StartSearch, 30)

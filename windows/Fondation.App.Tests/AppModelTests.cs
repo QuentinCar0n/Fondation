@@ -528,4 +528,46 @@ public sealed class WindowStateTests
         await banners.RunAsync(banners.Banners.Single(b => b.title == "Subagent waiting").actions[0]);
         Assert.Equal("k", t.Model.Shell.ThreadId);
     }
+
+    [Fact]
+    public void After_a_crash_the_thread_opens_again_once()
+    {
+        using var folder = new TempFolder();
+        ShellViewModel Start(FakeCore core, Prefs prefs, out LaunchMemory memory)
+        {
+            var session = new AppSession(core, new DaemonSupervisor(new FakeHost(), () => null, _ => { }, _ => { }), _ => { });
+            var app = new AppModel(core, session, new SettingsStore(folder.File("s.json"), _ => { }), prefs, folder.File("k.json"), new FakePlatform(), a => a(), _ => { });
+            memory = app.Launch;
+            session.Start();
+            core.Go(CoreConnection.Online);
+            core.Give(new ShellInfo("PC", [], [TestApp.T("a"), TestApp.T("b")], 0));
+            return app.Shell;
+        }
+        using var prefs = new Prefs(folder.File("core"), _ => { });
+        Start(new FakeCore(), prefs, out _).Open("b");
+        // No clean end: the next start is there again; after a clean one it is not.
+        Assert.Equal("b", Start(new FakeCore(), prefs, out var second).ThreadId);
+        second.End();
+        Assert.Null(Start(new FakeCore(), prefs, out _).ThreadId);
+    }
+
+    [Fact]
+    public void A_screen_reader_hears_the_state_of_the_open_thread()
+    {
+        using var t = new TestApp();
+        void Status(string s) => t.Give(TestApp.T("a", status: s));
+        var said = new List<string>();
+        t.Model.Reader.Said += said.Add;
+        Status("idle");
+        t.Model.Shell.Open("a");
+        Status("running");
+        Status("failed");
+        Assert.Equal(["Agent started", "Failed"], said);
+        Assert.Equal("Fondation", t.Model.Reader.WindowTitle);
+        t.Prefs.Set(ReaderSupport.TitleKey, true);
+        Assert.Equal("Failed - Thread a", t.Model.Reader.WindowTitle);
+        t.Prefs.Set(ReaderSupport.SpeechKey, "off");
+        Status("idle");
+        Assert.Equal(2, said.Count);
+    }
 }

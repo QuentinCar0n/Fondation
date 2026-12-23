@@ -191,7 +191,9 @@ fn probe_command(def: &HostDef) -> tokio::process::Command {
 }
 
 /// `$v` holds the output of the first CLI of the host whose `--version` succeeds (exit 1 when
-/// none does); then the lines the `sh` probe prints.
+/// none does); then the lines the `sh` probe prints. The output of `gh auth status` is read to its
+/// end: `Select-Object -First 1` stops the program, which then counts as failed. Its own exit code
+/// does not count, as before a pipe in `sh` (another account may be signed out).
 #[cfg(windows)]
 fn windows_probe(def: &HostDef) -> String {
     let clis = def
@@ -207,8 +209,8 @@ fn windows_probe(def: &HostDef) -> String {
     match def.kind {
         "github" => format!(
             "{version}; $a = @(gh auth status 2>&1 | ForEach-Object {{ \"$_\" }} | \
-             Select-String -Pattern 'logged in' | Select-Object -First 1); \
-             if (-not $a.Count) {{ exit 1 }}; $v[0]; $a[0].Line"
+             Select-String -Pattern 'logged in'); \
+             if (-not $a.Count) {{ exit 1 }}; $global:LASTEXITCODE = 0; $v[0]; $a[0].Line"
         ),
         "gitlab" | "azure" => format!("{version}; $v[0]"),
         _ => format!("{version}; $v"),
@@ -256,7 +258,8 @@ mod tests {
         let bin = tmp.path().join("Jean Dupont");
         std::fs::create_dir_all(&bin).unwrap();
         let gh = "@echo off\r\nif \"%~1\"==\"--version\" goto v\r\necho github.com 1>&2\r\n\
-                  echo   - Logged in to github.com account octo (keyring) 1>&2\r\nexit /b 0\r\n\
+                  echo   - Logged in to github.com account octo (keyring) 1>&2\r\n\
+                  ping -n 2 127.0.0.1 >nul\r\nexit /b 1\r\n\
                   :v\r\necho gh version 2.80.0 (2025-01-01)\r\necho https://github.com/cli\r\n";
         std::fs::write(bin.join("gh.cmd"), gh).unwrap();
         std::fs::write(bin.join("fj.cmd"), "@exit /b 2\r\n").unwrap();

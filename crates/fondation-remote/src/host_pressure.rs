@@ -147,10 +147,12 @@ fn unmeasured(disk_free: Option<u64>) -> Vec<&'static str> {
     kinds
 }
 
-/// Memory and processor use of an agent. Windows: `None` when it cannot be read.
+/// Memory and processor use of an agent. Windows: `None` when it cannot be read, and the use of
+/// the agent itself, not of the cmd.exe it may have been started through.
 fn agent_usage(pid: u32) -> Option<(u64, Option<f64>)> {
     #[cfg(windows)]
     {
+        let pid = fondation_providers::agent_process::agent_pid(pid);
         crate::windows_processes::usage_of(pid).map(|(memory, cores)| (memory, Some(cores)))
     }
     #[cfg(not(windows))]

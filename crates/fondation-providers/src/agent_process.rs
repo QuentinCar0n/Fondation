@@ -176,20 +176,37 @@ pub async fn short_output(
     }
 }
 
+/// The children of `pid` when it is a cmd.exe an agent was started through: the agent, and the
+/// console Windows may give it. Empty for any other process.
+#[cfg(windows)]
+fn behind_cmd(pid: u32) -> Vec<fondation_platform::proc_list::ProcessInfo> {
+    if !trees().lock().get(&pid).is_some_and(|e| e.through_cmd) {
+        return Vec::new();
+    }
+    let mut all = fondation_platform::proc_list::list().unwrap_or_default();
+    all.retain(|p| p.ppid == pid);
+    all
+}
+
+/// Windows: the process of the agent started as `pid`: its child when `pid` is the cmd.exe it was
+/// started through.
+#[cfg(windows)]
+pub fn agent_pid(pid: u32) -> u32 {
+    behind_cmd(pid)
+        .into_iter()
+        .find(|p| !p.exe.eq_ignore_ascii_case("conhost.exe"))
+        .map_or(pid, |p| p.pid)
+}
+
 /// Kills an agent that did not exit after its turn, and only it: what it started runs on until
 /// [`AgentTree::finish`] decides. On Windows an agent started through cmd.exe is its child.
 pub(crate) async fn kill_agent(child: &mut Child) {
     #[cfg(windows)]
-    if let Some(pid) = child.id()
-        && trees().lock().get(&pid).is_some_and(|e| e.through_cmd)
-    {
-        let agents: Vec<u32> = tokio::task::spawn_blocking(fondation_platform::proc_list::list)
+    if let Some(pid) = child.id() {
+        let agents: Vec<u32> = tokio::task::spawn_blocking(move || behind_cmd(pid))
             .await
-            .ok()
-            .and_then(Result::ok)
             .unwrap_or_default()
             .into_iter()
-            .filter(|p| p.ppid == pid)
             .map(|p| p.pid)
             .collect();
         for agent in agents {
@@ -921,6 +938,30 @@ mod tests {
             text.ends_with("); install the agent's .exe or its npm package"),
             "{text}"
         );
+    }
+
+    /// What the diagnostics measure is the agent, not the cmd.exe it was started through.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn the_agent_behind_cmd_is_its_child_windows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bat = tmp.path().join("agent.cmd");
+        std::fs::write(&bat, "@echo off\r\nping.exe -n 60 127.0.0.1\r\n").unwrap();
+        let mut cmd = agent_command(&bat);
+        cmd.stdout(std::process::Stdio::null());
+        let (child, tree) = spawn_agent(&mut cmd).unwrap();
+        let cmd_pid = child.id().unwrap();
+        let t0 = std::time::Instant::now();
+        while agent_pid(cmd_pid) == cmd_pid {
+            assert!(t0.elapsed().as_secs() < 20, "cmd.exe has no child");
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let image = fondation_platform::process::live_image(agent_pid(cmd_pid)).unwrap();
+        let name = image.file_name().unwrap().to_ascii_lowercase();
+        assert_eq!(name, "ping.exe");
+        tree.finish(false);
+        // Not an agent of ours: itself.
+        assert_eq!(agent_pid(std::process::id()), std::process::id());
     }
 
     /// Spawns a script that starts a grandchild (`ping`), prints its pid and exits.

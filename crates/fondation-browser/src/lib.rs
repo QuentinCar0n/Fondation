@@ -92,11 +92,16 @@ impl HostFolders {
         }
     }
 
-    /// The folders Playwright downloads to on `os`.
+    /// The folders Playwright downloads to on `os`: the one of `PLAYWRIGHT_BROWSERS_PATH`, else
+    /// its usual ones.
     pub fn playwright_caches(&self, os: &str) -> Vec<PathBuf> {
-        if let Some(c) = &self.playwright_cache {
-            return vec![c.clone()];
+        match &self.playwright_cache {
+            Some(c) => vec![c.clone()],
+            None => self.usual_playwright_caches(os),
         }
+    }
+
+    fn usual_playwright_caches(&self, os: &str) -> Vec<PathBuf> {
         match os {
             "windows" => self
                 .local_app_data
@@ -391,18 +396,30 @@ struct Process {
     /// Its entry in [`browsers`].
     id: u64,
     child: Child,
-    /// Windows: the browser with its renderer, GPU and network processes.
-    #[cfg(windows)]
-    tree: Option<fondation_platform::process::ProcessTree>,
 }
 
 /// A browser this process started: listed from its start until its folders are gone.
-#[derive(Debug, Clone)]
 struct Started {
     /// `None` once it is stopped: the pid may go to another program.
     pid: Option<u32>,
     /// The profile and the downloads.
     folders: Vec<PathBuf>,
+    /// Windows: the browser with its renderer, GPU and network processes.
+    #[cfg(windows)]
+    tree: Arc<fondation_platform::process::ProcessTree>,
+}
+
+impl Started {
+    /// Ends the browser, once. Windows: with its helpers, which would keep its files open.
+    fn kill(&mut self) {
+        let Some(_pid) = self.pid.take() else {
+            return;
+        };
+        #[cfg(windows)]
+        let _ = self.tree.kill();
+        #[cfg(not(windows))]
+        let _ = fondation_platform::process::signal_pid(_pid, false);
+    }
 }
 
 /// How long the folders of a stopped browser are tried.
@@ -425,23 +442,18 @@ impl Process {
         let started = Started {
             pid: child.id(),
             folders: folders.into_iter().map(tempfile::TempDir::keep).collect(),
+            #[cfg(windows)]
+            tree: Arc::new(tree),
         };
         browsers().lock().insert(id, started);
-        Ok(Self {
-            id,
-            child,
-            #[cfg(windows)]
-            tree: Some(tree),
-        })
+        Ok(Self { id, child })
     }
 
     fn stop(&mut self) {
         if let Some(started) = browsers().lock().get_mut(&self.id) {
+            #[cfg(windows)]
+            started.kill();
             started.pid = None;
-        }
-        #[cfg(windows)]
-        if let Some(tree) = &self.tree {
-            let _ = tree.kill();
         }
         let _ = self.child.start_kill();
     }
@@ -451,22 +463,10 @@ impl Drop for Process {
     fn drop(&mut self) {
         self.stop();
         let id = self.id;
-        let Some(folders) = browsers().lock().get(&id).map(|b| b.folders.clone()) else {
+        if !browsers().lock().contains_key(&id) {
             return;
-        };
-        #[cfg(windows)]
-        let tree = self.tree.take();
-        let remove = move || {
-            let until = Instant::now() + REMOVAL_LIMIT;
-            // Windows keeps a file that is still open: nothing goes before the last process.
-            #[cfg(windows)]
-            while tree.as_ref().is_some_and(|t| t.is_alive()) && Instant::now() < until {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            remove_folders(&folders, until, REMOVAL_SETTLE);
-            // Until here `stop_all_browsers` finishes the removal if the program ends meanwhile.
-            browsers().lock().remove(&id);
-        };
+        }
+        let remove = move || remove_stopped(id, Instant::now() + REMOVAL_LIMIT);
         // Without a thread the folders stay listed, for `stop_all_browsers`.
         let _ = std::thread::Builder::new()
             .name("browser-folders".into())
@@ -474,9 +474,28 @@ impl Drop for Process {
     }
 }
 
+/// Removes the folders of the stopped browser `id`, then takes it off the list. Until then, and
+/// when they are not gone by `until`, `stop_all_browsers` tries again as the program ends.
+fn remove_stopped(id: u64, until: Instant) {
+    let Some(folders) = browsers().lock().get(&id).map(|b| b.folders.clone()) else {
+        return;
+    };
+    // Windows keeps a file that is still open: nothing goes before the last process.
+    #[cfg(windows)]
+    {
+        let tree = browsers().lock().get(&id).map(|b| Arc::clone(&b.tree));
+        while tree.as_ref().is_some_and(|t| t.is_alive()) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    if remove_folders(&folders, until, REMOVAL_SETTLE) {
+        browsers().lock().remove(&id);
+    }
+}
+
 /// Removes `folders`, again and again until they have all been away for `settle` or `until`
 /// comes: a process that is ending keeps its files open, or writes a last one. Whether they are
-/// gone.
+/// gone; each one that is not is logged.
 pub fn remove_folders(folders: &[PathBuf], until: Instant, settle: Duration) -> bool {
     let there = |dir: &PathBuf| dir.symlink_metadata().is_ok();
     let mut away_since: Option<Instant> = None;
@@ -490,6 +509,9 @@ pub fn remove_folders(folders: &[PathBuf], until: Instant, settle: Duration) -> 
             return true;
         }
         if Instant::now() >= until {
+            for dir in folders.iter().filter(|dir| there(dir)) {
+                tracing::warn!(folder = %dir.display(), "browser_folder_not_removed");
+            }
             return away;
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -651,9 +673,7 @@ pub fn host_handles_exit_signals() {
 pub fn stop_all_browsers() {
     let left: Vec<(u64, Vec<PathBuf>)> = {
         let mut browsers = browsers().lock();
-        for pid in browsers.values_mut().filter_map(|b| b.pid.take()) {
-            let _ = fondation_platform::process::signal_pid(pid, false);
-        }
+        browsers.values_mut().for_each(Started::kill);
         browsers
             .iter()
             .map(|(id, b)| (*id, b.folders.clone()))
@@ -760,10 +780,14 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
         .or_else(|| playwright_ffmpeg(std::env::consts::OS, &HostFolders::from_host()))
 }
 
-/// Playwright's `ffmpeg-<rev>/ffmpeg-<platform>`.
+/// Playwright's `ffmpeg-<rev>/ffmpeg-<platform>`. macOS and Linux: in the usual cache first, also
+/// when `PLAYWRIGHT_BROWSERS_PATH` names another folder.
 fn playwright_ffmpeg(os: &str, folders: &HostFolders) -> Option<PathBuf> {
-    folders
-        .playwright_caches(os)
+    let mut caches = folders.playwright_caches(os);
+    if os != "windows" {
+        caches.splice(0..0, folders.usual_playwright_caches(os));
+    }
+    caches
         .into_iter()
         .flat_map(|cache| std::fs::read_dir(cache).into_iter().flatten().flatten())
         .filter(|e| e.file_name().to_string_lossy().starts_with("ffmpeg-"))
@@ -1009,6 +1033,75 @@ mod tests {
         wait_for("end of the browser", || {
             running.child.try_wait().unwrap().is_some()
         });
+    }
+
+    /// Windows: the helpers end with the browser, before its folders are removed.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn the_helpers_end_with_the_browser_at_the_end_of_the_program_windows() {
+        let _one = ONE_AT_A_TIME.lock();
+        let outside = tempfile::tempdir().unwrap();
+        let (running, folders) = start_fake(outside.path(), true);
+        let tree = Arc::clone(&browsers().lock()[&running.id].tree);
+        stop_all_browsers();
+        assert!(!tree.is_alive(), "a helper still runs");
+        assert!(folders.iter().all(|f| !f.exists()), "{folders:?}");
+        drop(running);
+    }
+
+    /// A folder that cannot be removed stays on the list: the end of the program tries again.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_folder_that_stays_is_tried_again_at_the_end_windows() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let _one = ONE_AT_A_TIME.lock();
+        let outside = tempfile::tempdir().unwrap();
+        let (mut stopped, folders) = start_fake(outside.path(), false);
+        let held = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .share_mode(0)
+            .open(folders[1].join("held"))
+            .unwrap();
+        stopped.stop();
+        remove_stopped(stopped.id, Instant::now() + Duration::from_millis(300));
+        assert!(folders[1].exists());
+        assert!(browsers().lock().contains_key(&stopped.id), "forgotten");
+        drop(held);
+        stop_all_browsers();
+        assert!(folders.iter().all(|f| !f.exists()), "{folders:?}");
+        assert!(browsers().lock().is_empty());
+    }
+
+    /// macOS and Linux: the copy of the usual cache is found when `PLAYWRIGHT_BROWSERS_PATH`
+    /// names a folder without one, and first when both have one.
+    #[test]
+    fn ffmpeg_is_looked_for_in_the_usual_cache_first() {
+        for (os, usual) in [
+            ("macos", "Library/Caches/ms-playwright"),
+            ("linux", ".cache/ms-playwright"),
+        ] {
+            let home = tempfile::tempdir().unwrap();
+            let other = tempfile::tempdir().unwrap();
+            let folders = HostFolders {
+                home: Some(home.path().into()),
+                playwright_cache: Some(other.path().into()),
+                ..Default::default()
+            };
+            let install = |cache: &Path| {
+                let ffmpeg = cache.join("ffmpeg-1011").join("ffmpeg-x");
+                std::fs::create_dir_all(ffmpeg.parent().unwrap()).unwrap();
+                std::fs::write(&ffmpeg, b"").unwrap();
+                ffmpeg
+            };
+            let usual = install(&home.path().join(usual));
+            assert_eq!(playwright_ffmpeg(os, &folders), Some(usual.clone()));
+            let named = install(other.path());
+            assert_eq!(playwright_ffmpeg(os, &folders), Some(usual.clone()));
+            std::fs::remove_file(usual).unwrap();
+            assert_eq!(playwright_ffmpeg(os, &folders), Some(named));
+        }
     }
 
     /// The helper alone, which nothing kills on any system: gone once is not gone for good.

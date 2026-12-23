@@ -10,6 +10,7 @@ manifest.
 | --- | --- |
 | Programs | `fondationd.exe` and `fondationd-launcher.exe`, from `fondationd-x86_64-pc-windows-msvc.zip`, in the folder you unpack them to (for example `%LOCALAPPDATA%\Fondation\bin`). Keep both in the same folder: the logon task runs the launcher, which starts the daemon next to it. |
 | Data | `%LOCALAPPDATA%\Fondation\data`, or the folder given with `--data-dir`. A folder the daemon makes is yours alone. The API token and the keys are readable by your account only, in any folder; see [Your own data folder](#your-own-data-folder) for one that exists already. |
+| Your folders | `%USERPROFILE%\.fondation`: the bots' folders (`bots`), the speech models and the folders of threads without a project. |
 | Logs | `%LOCALAPPDATA%\Fondation\logs\fondationd.err.log` (with `--data-dir`: `<data-dir>\logs`). Rotated above 10 MiB, three older generations kept. |
 | Logon task | `\Fondation\fondationd` in Task Scheduler, run at your logon, hidden, with your own rights (never a Windows service). |
 | Update files | In the programs folder: `<name>.exe.previous` and `fondationd.exe.previous.schema` (the rollback point), `<name>.old.exe` (removed at the next start). |
@@ -144,5 +145,7 @@ process exclusion stops the scan of every file the agents read and write.
   copied block by block and attached beside its source has the same identities: a folder of the
   copy is then taken for the one it copies. On a network share an allowed folder written in
   another case asks for a card.
+- Edge does not start under a service account (SYSTEM): previews and the agent browser need the
+  daemon in your own session, as the logon task runs it.
 - Tested on Windows 11 only; Windows 10 22H2 is not tested.
 - ARM64 is not built.

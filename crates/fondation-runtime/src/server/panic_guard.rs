@@ -12,6 +12,8 @@
 //!   "Export diagnostics" and opt-in crash reports.
 
 pub mod store;
+#[cfg(any(windows, test))]
+pub mod windows_forms;
 
 use std::any::Any;
 use std::panic::AssertUnwindSafe;

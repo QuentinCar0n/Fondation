@@ -611,6 +611,8 @@ mod replay;
 pub use replay::*;
 mod claude;
 pub mod claude_models;
+#[cfg(windows)]
+mod claude_notes;
 mod claude_partial;
 pub use claude::*;
 mod codex;

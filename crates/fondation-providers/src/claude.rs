@@ -230,14 +230,22 @@ impl ClaudeCliAdapter {
             model.as_deref(),
             req.model_options.as_ref(),
         ));
-        cmd.args(session_mcp::claude_args(&req.session_mcp));
-
         // The prompt goes in on stdin and tool approvals come back through it: a print-mode CLI
         // without a prompt tool refuses every call that needs approval on its own.
-        cmd.args(claude_permissions::permission_args(
-            req.runtime_mode,
-            req.interaction_mode,
-        ));
+        let permissions =
+            claude_permissions::permission_args(req.runtime_mode, req.interaction_mode);
+        #[cfg(windows)]
+        let _notes_file = {
+            let mut others = session_mcp::claude_server_args(&req.session_mcp);
+            others.extend(permissions);
+            let notes = &req.session_mcp.notes;
+            let (arg, file) = claude_notes::args(cmd.as_std(), notes, &others);
+            cmd.args(arg).args(others);
+            file
+        };
+        #[cfg(not(windows))]
+        cmd.args(session_mcp::claude_args(&req.session_mcp))
+            .args(permissions);
 
         let prompt = req.prompt_text();
 

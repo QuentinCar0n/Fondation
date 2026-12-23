@@ -50,7 +50,7 @@ pub fn agent_command(bin: &Path) -> Command {
 
 /// A `.cmd` or `.bat` file: started through cmd.exe.
 #[cfg(windows)]
-fn is_batch(path: &Path) -> bool {
+pub(crate) fn is_batch(path: &Path) -> bool {
     path.extension()
         .is_some_and(|x| x.eq_ignore_ascii_case("cmd") || x.eq_ignore_ascii_case("bat"))
 }

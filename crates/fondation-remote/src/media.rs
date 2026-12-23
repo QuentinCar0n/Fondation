@@ -161,6 +161,18 @@ fn hex_val(b: u8) -> Option<u8> {
     }
 }
 
+/// `/C:/a.png`, the path of `file:///C:/a.png`, is `C:/a.png` on Windows. Only a drive with its
+/// root loses the `/`: anything else (`//host/share`, `/C:a`) is judged as written.
+fn without_root_before_drive(path: &str) -> &str {
+    let is_drive =
+        matches!(path.as_bytes(), [b'/', d, b':', b'/' | b'\\', ..] if d.is_ascii_alphabetic());
+    if cfg!(windows) && is_drive {
+        &path[1..]
+    } else {
+        path
+    }
+}
+
 /// Turns what a message cites into a canonical file path: `file://` URLs, `~/`, absolute
 /// paths, and paths relative to `cwd` (the thread folder). The file must exist. Windows: a
 /// share or a device outside `known` is refused before anything is opened: this route takes no
@@ -180,7 +192,7 @@ pub fn resolve_media_path(
         // `file:///Users/a.png` or `file://localhost/Users/a.png`.
         let rest = rest.strip_prefix("localhost").unwrap_or(rest);
         decoded = percent_decode(rest);
-        decoded.as_str()
+        without_root_before_drive(&decoded)
     } else {
         raw
     };
@@ -1092,6 +1104,42 @@ mod tests {
             choose_variant(big, 9_000_000, Some(500), "gif"),
             Variant::Original
         );
+    }
+
+    /// `file:///C:/a%20b/x.png` names a file of the drive, under the same rules as its path.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_address_with_a_drive_resolves_windows() {
+        let dir = tempfile::Builder::new().prefix("media").tempdir().unwrap();
+        let folder = dir.path().join("a b é");
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("x.png");
+        std::fs::write(&file, png(2, 2, false)).unwrap();
+        let want = file.canonicalize().unwrap();
+        let plain = file.to_string_lossy().replace('\\', "/");
+        let get = |raw: &str| resolve_media_path(raw, None, dir.path(), &[]);
+        let escaped = plain.replace(' ', "%20").replace('é', "%C3%A9");
+        for url in [
+            format!("file:///{escaped}"),
+            format!("file://localhost/{escaped}"),
+            format!("file:///{}", escaped.replacen(':', "%3A", 1)),
+            format!("file:///{}", file.display()),
+        ] {
+            assert_eq!(get(&url).as_ref(), Ok(&want), "{url}");
+        }
+        for (url, error) in [
+            (
+                "file:////fondation-no-such-host/s/x.png",
+                MediaError::OutsideRoots,
+            ),
+            (
+                "file:///%5C%5Cfondation-no-such-host/s/x.png",
+                MediaError::BadPath,
+            ),
+            ("file:///C:/no-such-folder-7f3a/x.png", MediaError::NotFound),
+        ] {
+            assert_eq!(get(url), Err(error), "{url}");
+        }
     }
 
     #[test]

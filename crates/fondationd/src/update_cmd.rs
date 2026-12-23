@@ -257,7 +257,7 @@ mod tests {
         assert!(backup::backup_path(dir, 0).exists());
     }
 
-    /// Item 3: without a previous binary the rollback stops before the database goes back.
+    /// Without a previous binary the rollback stops before the database goes back.
     #[test]
     fn a_rollback_without_a_previous_binary_leaves_the_database() {
         let data = tempfile::tempdir().unwrap();
@@ -277,7 +277,7 @@ mod tests {
         );
     }
 
-    /// Item 3: the programs cannot be swapped after the database went back: the message says
+    /// The programs cannot be swapped after the database went back: the message says
     /// where the database is and that the same command finishes the rollback, which it does.
     #[cfg(windows)]
     #[test]
@@ -315,7 +315,7 @@ mod tests {
         assert_eq!(backup::current_version(data.path()).unwrap(), Some(0));
     }
 
-    /// Round 3, item 2: one true sentence for each state of the rollback point.
+    /// One true sentence for each state of the rollback point.
     #[test]
     fn the_rollback_line_tells_the_state_of_the_rollback_point() {
         use fondation_update::RollbackPoint;

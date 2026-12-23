@@ -1703,7 +1703,6 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "fondation-ext-api",
- "fondation-platform",
  "fondation-runtime",
  "fondation-store",
  "fondation-stream",

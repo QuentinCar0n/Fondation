@@ -8,7 +8,6 @@ publish.workspace = true
 # Jumpspace's daemon part (remote control of this Mac from an iPhone or iPad), a bundled
 # extension: preinstalled, on by default, never removable.
 [dependencies]
-fondation-platform = { path = "../fondation-platform" }
 fondation-runtime = { path = "../fondation-runtime" }
 fondation-ext-api = { path = "../fondation-ext-api" }
 fondation-stream = { path = "../fondation-stream" }

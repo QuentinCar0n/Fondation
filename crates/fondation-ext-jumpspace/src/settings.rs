@@ -5,9 +5,7 @@
 //! on the Mac is written and wins). Written atomically (temporary file in the same folder, then
 //! rename), mode 0600.
 
-use std::io;
-#[cfg(unix)]
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -190,14 +188,6 @@ pub fn linked(dir: &Path) -> bool {
         .is_some_and(|v| v["status"] == "linked")
 }
 
-#[cfg(windows)]
-pub fn save(dir: &Path, s: &Settings) -> io::Result<()> {
-    std::fs::create_dir_all(dir)?;
-    let body = serde_json::to_vec_pretty(s).map_err(io::Error::other)?;
-    fondation_platform::secret_file::write_private(&path(dir), &body)
-}
-
-#[cfg(unix)]
 pub fn save(dir: &Path, s: &Settings) -> io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     std::fs::create_dir_all(dir)?;

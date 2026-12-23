@@ -176,6 +176,8 @@ fn valid_field_name(n: &str) -> bool {
     matches!(c.next(), Some(ch) if ch.is_ascii_alphabetic())
         && n.len() <= 32
         && c.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        // It names the file of the value: not `NUL` on Windows.
+        && fondation_platform::drive_path::is_plain_name(n)
 }
 
 /// `secretRequestPageUrl`: only an http(s) page with a host.
@@ -595,6 +597,8 @@ mod tests {
 
     #[test]
     fn fields_validation_and_mismatch() {
+        assert!(valid_field_name("user_1") && !valid_field_name("../x"));
+        assert_eq!(valid_field_name("NUL"), cfg!(unix));
         assert!(parse_fields(&json!({ "fields": [{ "name": "1bad", "label": "x" }] })).is_err());
         assert!(
             parse_fields(

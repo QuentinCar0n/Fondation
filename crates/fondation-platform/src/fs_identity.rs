@@ -136,6 +136,13 @@ pub fn short_path(path: &Path) -> Option<std::path::PathBuf> {
     (short != path).then_some(short)
 }
 
+/// Whether an existing `path` is a symlink itself: not a junction, nor another reparse point.
+#[cfg(windows)]
+pub(crate) fn is_symlink(path: &Path) -> bool {
+    use windows_sys::Win32::System::SystemServices::IO_REPARSE_TAG_SYMLINK;
+    win::find(path).is_some_and(|d| d.dwReserved0 == IO_REPARSE_TAG_SYMLINK)
+}
+
 #[cfg(windows)]
 mod win {
     use std::ffi::OsString;
@@ -147,7 +154,7 @@ mod win {
     use std::path::{Component, Path, PathBuf};
     use windows_sys::Win32::Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-        GetFileInformationByHandle,
+        GetFileInformationByHandle, WIN32_FIND_DATAW,
     };
 
     use super::Same;
@@ -303,11 +310,10 @@ mod win {
         path.as_os_str().encode_wide().chain(Some(0)).collect()
     }
 
-    pub(super) fn find_name(path: &Path) -> Option<OsString> {
+    /// The folder's entry for `path`. For a reparse point, `dwReserved0` is its tag.
+    pub(super) fn find(path: &Path) -> Option<WIN32_FIND_DATAW> {
         use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
-        use windows_sys::Win32::Storage::FileSystem::{
-            FindClose, FindFirstFileW, WIN32_FIND_DATAW,
-        };
+        use windows_sys::Win32::Storage::FileSystem::{FindClose, FindFirstFileW};
         let name = wide(path);
         // SAFETY: zeroed is a valid out-buffer; `name` is NUL-terminated and outlives the call.
         let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
@@ -317,6 +323,11 @@ mod win {
         }
         // SAFETY: `h` is the search handle just opened.
         unsafe { FindClose(h) };
+        Some(data)
+    }
+
+    pub(super) fn find_name(path: &Path) -> Option<OsString> {
+        let data = find(path)?;
         let len = data.cFileName.iter().position(|&c| c == 0)?;
         (len > 0).then(|| OsString::from_wide(&data.cFileName[..len]))
     }

@@ -211,7 +211,7 @@ pub fn run_setup_script(tracker: &SetupTracker, cwd: &Path, script: &str) -> boo
 
 /// Whether the project (or any repository under it) declares submodules.
 pub fn has_submodules(root: &Path) -> bool {
-    root.join(".gitmodules").exists()
+    fondation_git::has_gitmodules(root)
 }
 
 pub fn worktree_setup_router() -> Router<Arc<CoreRuntime>> {

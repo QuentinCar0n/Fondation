@@ -11,6 +11,7 @@
 //! The route sits on the daemon router, so Fondation Connect carries it like every other route.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use axum::Router;
 use axum::body::Body;
@@ -406,6 +407,14 @@ async fn handle_input(
     }
 }
 
+/// Where an uploaded file goes in `dir`: under its own name, which must stay in that folder.
+fn upload_path(dir: &Path, name: &str) -> Result<PathBuf, ()> {
+    let name = name.replace(['/', '\\'], "_");
+    let name = if name.is_empty() { "file" } else { &name };
+    let plain = fondation_platform::drive_path::is_plain_name(name);
+    plain.then(|| dir.join(name)).ok_or(())
+}
+
 async fn upload_route(Query(q): Query<HashMap<String, String>>, mut form: Multipart) -> Response {
     let tab_id = q.get("tabId").cloned().unwrap_or_default();
     let Some(s) = preview_browser::session(&tab_id) else {
@@ -434,14 +443,13 @@ async fn upload_route(Query(q): Query<HashMap<String, String>>, mut form: Multip
         if field.name() != Some("file") {
             continue;
         }
-        let name = field
-            .file_name()
-            .unwrap_or("file")
-            .replace(['/', '\\'], "_");
+        let name = field.file_name().unwrap_or("file").to_string();
+        let Ok(path) = upload_path(&dir, &name) else {
+            return (StatusCode::BAD_REQUEST, "This file name cannot be used.").into_response();
+        };
         let Ok(bytes) = field.bytes().await else {
             return (StatusCode::BAD_REQUEST, "The upload was refused.").into_response();
         };
-        let path = dir.join(if name.is_empty() { "file".into() } else { name });
         if std::fs::write(&path, &bytes).is_err() {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -524,6 +532,22 @@ pub fn preview_stream_router<S: Clone + Send + Sync + 'static>() -> Router<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An uploaded file stays in its temporary folder: `C:api-token` would land in the daemon's
+    /// current folder, its data folder.
+    #[test]
+    fn an_uploaded_file_stays_in_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| upload_path(dir.path(), name);
+        assert_eq!(at("photo 1.png"), Ok(dir.path().join("photo 1.png")));
+        assert_eq!(at("a/b\\c"), Ok(dir.path().join("a_b_c")));
+        assert_eq!(at(""), Ok(dir.path().join("file")));
+        assert!(at("..").is_err());
+        #[cfg(windows)]
+        for name in ["C:api-token", "C:x", "x:stream", "NUL"] {
+            assert!(at(name).is_err(), "{name}");
+        }
+    }
 
     #[test]
     fn download_notice_names_its_source() {

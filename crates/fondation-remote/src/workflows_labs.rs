@@ -35,6 +35,7 @@ use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use fondation_platform::drive_path::is_plain_name;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -373,7 +374,7 @@ fn bad<E: std::fmt::Display>(e: E) -> ApiError {
 /// Nom de fichier sûr : pas de chemin, extension `.json`.
 pub fn safe_file(name: &str) -> Result<String, ApiError> {
     let n = name.trim();
-    if n.is_empty() || n.contains('/') || n.contains('\\') || n.starts_with('.') {
+    if n.contains('\\') || n.starts_with('.') || !is_plain_name(n) {
         return Err(bad("File name must be a plain name such as nightly.json"));
     }
     Ok(if n.ends_with(".json") {
@@ -1620,6 +1621,8 @@ mod tests {
             parse_definition(r#"{"name":"x","steps":[{"kind":"run","file":"../a"}]}"#).is_err()
         );
         assert!(safe_file("../x").is_err());
+        #[cfg(windows)]
+        assert!(safe_file("C:x").is_err() && safe_file("x:s").is_err());
         assert_eq!(safe_file("nightly").unwrap(), "nightly.json");
     }
 

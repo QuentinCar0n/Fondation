@@ -40,7 +40,7 @@ pub struct GithubRepo {
 }
 
 /// Nom de dossier sûr : pas vide, pas de séparateur, pas de `.`/`..`, pas de caractère de contrôle,
-/// pas de `:` sous Windows (`C:x` remplace le dossier parent, `x:y` est un flux de `x`).
+/// et sous Windows un nom créé tel quel (`drive_path::is_plain_name` : ni `C:x`, ni `x:y`, ni `NUL`).
 pub fn validate_folder_name(name: &str) -> Result<&str, GitError> {
     let n = name.trim();
     if n.is_empty()
@@ -48,7 +48,7 @@ pub fn validate_folder_name(name: &str) -> Result<&str, GitError> {
         || n == ".."
         || n.contains('/')
         || n.contains('\\')
-        || (cfg!(windows) && n.contains(':'))
+        || (cfg!(windows) && !fondation_platform::drive_path::is_plain_name(n))
         || n.chars().any(|c| c.is_control())
         || n.len() > 200
     {
@@ -580,7 +580,16 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_folder_name_holds_no_drive_and_no_stream_windows() {
-        for bad in ["C:x", "x:y", r"..\..\Users\me\x", r"a\b", "a/b", ".."] {
+        for bad in [
+            "C:x",
+            "x:y",
+            "NUL",
+            "x.",
+            r"..\..\Users\me\x",
+            r"a\b",
+            "a/b",
+            "..",
+        ] {
             assert!(validate_folder_name(bad).is_err(), "{bad}");
         }
         assert_eq!(validate_folder_name(" x ").unwrap(), "x");

@@ -87,6 +87,20 @@ pub fn is_folder_place(path: &Path) -> bool {
     }
 }
 
+/// Whether `name`, which comes from outside, may be joined to a folder: one component, which stays
+/// in that folder. Windows: also a name it creates as written (`C:x` replaces the folder, `x:y` is
+/// a stream of `x`, `NUL` a device, `x.` becomes `x`).
+pub fn is_plain_name(name: &str) -> bool {
+    let mut parts = Path::new(name).components();
+    let one = matches!(parts.next(), Some(Component::Normal(_))) && parts.next().is_none();
+    #[cfg(windows)]
+    let one = one
+        && !name.contains(|c: char| c.is_control() || r#"\:*?"<>|"#.contains(c))
+        && !changed_by_windows(name.as_ref())
+        && !is_device_name(name.as_ref());
+    one && !name.contains('/')
+}
+
 /// [`real_path`] (`roots` is `None`) or the walk of [`check`], where `roots` are taken as they
 /// are: they are the only places off a drive where something is opened.
 fn walk(path: &Path, roots: Option<&[PathBuf]>) -> Result<PathBuf, String> {
@@ -379,6 +393,23 @@ fn place_and_names(path: &Path) -> Option<(OsString, Vec<OsString>)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_plain_name_is_one_component() {
+        use super::is_plain_name;
+        for ok in ["x", "photo 1.png", ".env", "a..b", "nulle", "thr_01"] {
+            assert!(is_plain_name(ok), "{ok}");
+        }
+        for bad in ["", ".", "..", "a/b", "../x", "/x", "x/"] {
+            assert!(!is_plain_name(bad), "{bad}");
+        }
+        #[cfg(windows)]
+        for bad in [
+            "C:x", "x:stream", "NUL", "nul.txt", "com1", "x.", "x ", r"a\b", "a?", "a\nb",
+        ] {
+            assert!(!is_plain_name(bad), "{bad}");
+        }
+    }
+
     /// macOS and Linux: the check never refuses and never looks.
     #[cfg(unix)]
     #[test]

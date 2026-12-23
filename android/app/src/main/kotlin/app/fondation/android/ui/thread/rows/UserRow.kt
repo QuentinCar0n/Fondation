@@ -54,7 +54,7 @@ import app.fondation.android.ui.theme.rememberHaptics
 import app.fondation.android.ui.theme.rgb
 import app.fondation.android.ui.thread.TimelineActions
 import uniffi.fondation_client_core.AssistantCitationChip
-import uniffi.fondation_client_core.ComposerContextReference
+import app.fondation.android.ui.attachments.SentContexts
 import uniffi.fondation_client_core.TimelineEntry
 import uniffi.fondation_client_core.TimelineSender
 import uniffi.fondation_client_core.TimelineSenderKind
@@ -109,7 +109,7 @@ private fun BubbleContent(entry: TimelineEntry, message: TimelineUserMessage, ac
     val limit = message.lineLimit?.toInt()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         message.citations.forEach { QuoteChip(it, actions) }
-        if (message.contexts.isNotEmpty()) ContextChips(message.contexts)
+        if (message.contexts.isNotEmpty()) SentContexts(message.contexts, actions)
         if (message.showsText) {
             val text = style.text.copy(color = MessageColors.current.bubbleText, lineHeight = 1.3.em)
             if (message.skills.isEmpty()) BasicText(message.text, style = text, maxLines = limit ?: Int.MAX_VALUE, overflow = TextOverflow.Clip)
@@ -207,21 +207,6 @@ private fun QuoteChip(chip: AssistantCitationChip, actions: TimelineActions) {
             Text(stringResource(R.string.assistant_quote), Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = Type.scaled(12, FontWeight.Medium), color = c.muted)
             DropdownMenuItem(text = { Text(stringResource(R.string.open_quote), style = Type.scaled(16), color = c.fg) }, onClick = { menu = false; actions.openQuote(chip.citation) })
             DropdownMenuItem(text = { Text(stringResource(R.string.copy_quote), style = Type.scaled(16), color = c.fg) }, onClick = { menu = false; copy(chip.citation.text) })
-        }
-    }
-}
-
-/** What was attached to the message as context. The sheet of each one belongs to the attachments area. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ContextChips(contexts: List<ComposerContextReference>) {
-    val c = Fondation.colors
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        contexts.forEach {
-            Row(Modifier.background(MessageColors.current.ink.copy(alpha = 0.08f), CircleShape).padding(horizontal = 10.dp, vertical = 6.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-                Symbol(if (it.available) Sym.Attach else Sym.Warning, 11, tint = c.muted)
-                Text(it.label, style = Type.scaled(13), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
         }
     }
 }

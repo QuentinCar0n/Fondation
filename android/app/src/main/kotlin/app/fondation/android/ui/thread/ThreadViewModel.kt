@@ -17,6 +17,7 @@ import app.fondation.android.ui.composer.MachineCatalog
 import app.fondation.android.ui.composer.MessageDraft
 import app.fondation.android.ui.composer.ThreadComposer
 import app.fondation.android.ui.composer.modelPrefs
+import app.fondation.android.data.MediaLoader
 import app.fondation.android.data.MessageQueue
 import uniffi.fondation_client_core.TurnAttachment
 import app.fondation.android.data.userText
@@ -92,7 +93,7 @@ data class ThreadState(
 
 class ThreadViewModel(
     private val repo: FondationRepository, savedState: SavedStateHandle, private val settings: SettingsStore, private val api: DaemonApi = CoreDaemonApi(repo),
-    val draft: MessageDraft, queue: MessageQueue, machine: MachineCatalog = MachineCatalog(api),
+    val draft: MessageDraft, queue: MessageQueue, machine: MachineCatalog = MachineCatalog(api), media: MediaLoader? = null,
 ) : ViewModel() {
     private data class Local(
         val error: UiError? = null,
@@ -116,7 +117,7 @@ class ThreadViewModel(
     val stopWatch = StopWatch(threadId, remote, viewModelScope, commands::show)
 
     val followUps = FollowUps(threadId, api, viewModelScope, commands::show)
-    val requests = ThreadRequests(threadId, api, repo, viewModelScope, project = { state.value.thread?.projectId }) { repo.call { refreshShell() } }
+    val requests = ThreadRequests(threadId, api, repo, viewModelScope, project = { state.value.thread?.projectId }, media = media) { repo.call { refreshShell() } }
     private var setup: Job? = null
 
     val composer = ThreadComposer(threadId, draft, queue, machine, settings::modelPrefs, api, repo, remote, commands, viewModelScope, { state.value })

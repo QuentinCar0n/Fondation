@@ -91,4 +91,6 @@
         <item quantity="other">Add %1$d photos</item>
     </plurals>
     <string name="context_file_unavailable">Attachment unavailable. Reconnect and try again.</string>
+    <string name="too_many_context">Too many context items</string>
+    <string name="too_many_context_detail">Remove some context from the draft and try again.</string>
 </resources>

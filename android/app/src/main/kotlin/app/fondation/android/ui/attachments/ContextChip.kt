@@ -33,7 +33,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.fondation.android.R
+import app.fondation.android.ui.components.FondationSheet
 import app.fondation.android.ui.components.InfoAlert
+import app.fondation.android.ui.components.SheetSize
 import app.fondation.android.ui.components.Symbol
 import app.fondation.android.ui.components.SymbolButton
 import app.fondation.android.ui.symbols.Sym
@@ -42,6 +44,7 @@ import app.fondation.android.ui.theme.HapticLevel
 import app.fondation.android.ui.theme.Type
 import app.fondation.android.ui.theme.rememberHaptics
 import app.fondation.android.ui.theme.rgb
+import app.fondation.android.ui.thread.TimelineActions
 import uniffi.fondation_client_core.ComposerContextReference
 import uniffi.fondation_client_core.composerContextInfo
 
@@ -97,11 +100,18 @@ fun ContextChip(ref: ComposerContextReference, onOpen: () -> Unit, copy: (() -> 
     if (failed) InfoAlert(stringResource(R.string.context_not_copied), stringResource(R.string.context_not_copied_detail)) { failed = false }
 }
 
-/** The context of a sent message: on one line when it fits. */
+/** The context of a sent message, on one line when it fits. A tap opens it, to read. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SentContexts(refs: List<ComposerContextReference>, onOpen: (ComposerContextReference) -> Unit) =
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { refs.forEach { ContextChip(it, { onOpen(it) }) } }
+fun SentContexts(refs: List<ComposerContextReference>, actions: TimelineActions) {
+    var opened by remember { mutableStateOf<ComposerContextReference?>(null) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { refs.forEach { ContextChip(it, { opened = it }) } }
+    opened?.let { ref ->
+        FondationSheet({ opened = null }, size = SheetSize.Medium) {
+            ContextSheet(ref, ContextActions(actions.canAct, actions.requests.media, actions::openThread, actions::openFile, skillPath = { name -> actions.skills.firstOrNull { it.name == name }?.path?.ifEmpty { null } })) { opened = null }
+        }
+    }
+}
 
 /** Why a paste of context did not go as asked. */
 @Composable
@@ -109,6 +119,7 @@ fun ContextAlerts(problem: ContextProblem?, onDismiss: () -> Unit) {
     val (title, text) = when (problem) {
         null -> return
         ContextProblem.Full -> stringResource(R.string.context_not_pasted) to stringResource(R.string.context_full)
+        ContextProblem.TooMany -> stringResource(R.string.too_many_context) to stringResource(R.string.too_many_context_detail)
         ContextProblem.Empty -> stringResource(R.string.context_not_pasted) to stringResource(R.string.context_copy_again)
         is ContextProblem.Partly -> stringResource(R.string.some_context_unavailable) to buildList {
             if (problem.files) add(stringResource(R.string.context_files_lost))

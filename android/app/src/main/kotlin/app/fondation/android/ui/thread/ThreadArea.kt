@@ -20,7 +20,7 @@ val ThreadArea = Area("thread") {
         val back = if (alone) null else navigator::back
         if (route.threadId in state.unavailable) ThreadNotFoundScreen(graph, route.threadId, navigator, back)
         else {
-            val vm = areaViewModel { ThreadViewModel(it.repository, SavedStateHandle(mapOf(THREAD_ID_KEY to route.threadId)), settings, it.daemon, it.drafts.of(DraftKey(route.threadId)), it.outbox, it.machineCatalog) }
+            val vm = areaViewModel { ThreadViewModel(it.repository, SavedStateHandle(mapOf(THREAD_ID_KEY to route.threadId)), settings, it.daemon, it.drafts.of(DraftKey(route.threadId)), it.outbox, it.machineCatalog, it.media) }
             ThreadScreen(vm, navigator, graph, onBack = back)
         }
     }

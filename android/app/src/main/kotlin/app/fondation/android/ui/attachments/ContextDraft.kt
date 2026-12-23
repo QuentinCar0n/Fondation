@@ -18,6 +18,8 @@ import uniffi.fondation_client_core.composerContextInfo
 sealed interface ContextProblem {
     /** The draft is full: the paste is taken back. */
     data object Full : ContextProblem
+    /** One more by hand does not fit. */
+    data object TooMany : ContextProblem
     /** Links without their content, and nothing else in the text. */
     data object Empty : ContextProblem
     /** [files]: some attachments are not on this machine. [threads]: titles of threads of another one. */
@@ -32,7 +34,7 @@ class ContextDraft(private val scope: CoroutineScope, private val environmentId:
     val state: StateFlow<ContextState> = _state.asStateFlow()
 
     fun add(record: ComposerContextRecord): Boolean {
-        if (_state.value.chips.size + fileCount() >= MAX) { _state.update { it.copy(problem = ContextProblem.Full) }; return false }
+        if (_state.value.chips.size + fileCount() >= MAX) { _state.update { it.copy(problem = ContextProblem.TooMany) }; return false }
         _state.update { s -> s.copy(chips = s.chips.filter { it.contextId != record.contextId } + reference(record)) }
         return true
     }

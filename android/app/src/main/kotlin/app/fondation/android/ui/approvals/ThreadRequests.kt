@@ -4,6 +4,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import app.fondation.android.data.DaemonAnswer
 import app.fondation.android.data.DaemonApi
 import app.fondation.android.data.FondationRepository
+import app.fondation.android.data.MediaLoader
 import app.fondation.android.data.parseObject
 import app.fondation.android.data.string
 import app.fondation.android.ui.attachments.AssetUploads
@@ -40,7 +41,7 @@ data class AnswerStatus(val sending: Boolean = false, val failure: String? = nul
  */
 class ThreadRequests(
     private val threadId: String, private val api: DaemonApi, private val repo: FondationRepository, private val scope: CoroutineScope,
-    uploads: AssetUploads = CoreAssetUploads(repo), private val project: () -> String? = { null }, private val afterwards: suspend () -> Unit = {},
+    uploads: AssetUploads = CoreAssetUploads(repo), private val project: () -> String? = { null }, val media: MediaLoader? = null, private val afterwards: suspend () -> Unit = {},
 ) {
     val files = QuestionFiles(uploads, scope)
     val mcp = McpSignIns(api)

@@ -2663,26 +2663,26 @@ mod tests {
 
     /// 1Password through a fake `op`: names only in the list, value only after approval and
     /// only in an owner-only file, never in the tool result or the log.
-    #[cfg(unix)]
     #[tokio::test]
     async fn onepassword_tools_with_fake_op() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let op = dir.path().join("op");
         std::fs::write(
             &op,
-            r#"#!/bin/sh
-case "$1 $2" in
-  "account list") echo '[{"url":"my.1password.com"}]' ;;
-  "item list") echo '[{"id":"i1","title":"Fake Item","category":"LOGIN","vault":{"id":"v1","name":"Test"}}]' ;;
-  "item get") echo '{"id":"i1","title":"Fake Item","vault":{"id":"v1","name":"Test"},"fields":[{"id":"password","label":"password","purpose":"PASSWORD"}]}' ;;
-  "read --no-newline") [ "$3" = "op://v1/i1/password" ] && printf 'fake-op-value-42' || exit 1 ;;
-  *) exit 1 ;;
-esac
+            r#"#!/usr/bin/env python3
+import sys
+a = sys.argv[1:]
+said = {
+  "account list": '[{"url":"my.1password.com"}]',
+  "item list": '[{"id":"i1","title":"Fake Item","category":"LOGIN","vault":{"id":"v1","name":"Test"}}]',
+  "item get": '{"id":"i1","title":"Fake Item","vault":{"id":"v1","name":"Test"},"fields":[{"id":"password","label":"password","purpose":"PASSWORD"}]}',
+  "read --no-newline": "fake-op-value-42" if a[2:3] == ["op://v1/i1/password"] else None,
+}.get(" ".join(a[:2]))
+sys.exit(1) if said is None else sys.stdout.write(said)
 "#,
         )
         .unwrap();
-        std::fs::set_permissions(&op, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let op = fondation_providers::agent_process::test_support::install_script_fake(&op);
         // SAFETY: only this test reads FONDATION_OP_PATH.
         unsafe { std::env::set_var("FONDATION_OP_PATH", &op) };
         let h = hub();

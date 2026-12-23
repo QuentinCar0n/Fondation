@@ -763,27 +763,25 @@ mod tests {
     }
 
     /// A fake relay that answers like OnePass for an unpaired client.
-    #[cfg(unix)]
     #[tokio::test]
     async fn probe_reads_counts_and_pairing_refusal() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let write = |name: &str, body: &str| {
             let p = dir.path().join(name);
             std::fs::write(&p, body).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-            p
+            fondation_providers::agent_process::test_support::install_script_fake(&p)
         };
         let ok = write(
-            "ok.sh",
-            r#"#!/bin/sh
-while IFS= read -r line; do
-  case "$line" in
-    *'"id":1'*) echo '{"jsonrpc":"2.0","id":1,"result":{}}' ;;
-    *list_vaults*) echo '{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"untrusted_vault_data\":[{\"id\":\"a\"}]}"}]}}' ;;
-    *list_items*) echo '{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"notice\":\"x\",\"untrusted_vault_data\":[{},{}]}"}]}}' ;;
-  esac
-done
+            "ok",
+            r#"#!/usr/bin/env python3
+import sys
+for line in iter(sys.stdin.readline, ""):
+    if '"id":1' in line:
+        print(r'{"jsonrpc":"2.0","id":1,"result":{}}', flush=True)
+    elif "list_vaults" in line:
+        print(r'{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"untrusted_vault_data\":[{\"id\":\"a\"}]}"}]}}', flush=True)
+    elif "list_items" in line:
+        print(r'{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"notice\":\"x\",\"untrusted_vault_data\":[{},{}]}"}]}}', flush=True)
 "#,
         );
         let p = probe_onepass(&OnePassLaunch {
@@ -796,14 +794,14 @@ done
             ("connected", Some(1), Some(2))
         );
         let unpaired = write(
-            "unpaired.sh",
-            r#"#!/bin/sh
-while IFS= read -r line; do
-  case "$line" in
-    *'"id":1'*) echo '{"jsonrpc":"2.0","id":1,"result":{}}' ;;
-    *list_vaults*) echo '{"jsonrpc":"2.0","id":2,"result":{"isError":true,"content":[{"type":"text","text":"client not paired: run onepass clients pair --surface mcp"}]}}' ;;
-  esac
-done
+            "unpaired",
+            r#"#!/usr/bin/env python3
+import sys
+for line in iter(sys.stdin.readline, ""):
+    if '"id":1' in line:
+        print(r'{"jsonrpc":"2.0","id":1,"result":{}}', flush=True)
+    elif "list_vaults" in line:
+        print(r'{"jsonrpc":"2.0","id":2,"result":{"isError":true,"content":[{"type":"text","text":"client not paired: run onepass clients pair --surface mcp"}]}}', flush=True)
 "#,
         );
         let p = probe_onepass(&OnePassLaunch {
@@ -813,8 +811,8 @@ done
         .await;
         assert_eq!(p.status, "approve");
         let away = write(
-            "away.sh",
-            "#!/bin/sh\necho 'onepass-mcp: OnePass is locked or not running.' >&2\nexit 1\n",
+            "away",
+            "#!/usr/bin/env python3\nimport sys\nsys.exit('onepass-mcp: OnePass is locked or not running.')\n",
         );
         let p = probe_onepass(&OnePassLaunch {
             command: away,

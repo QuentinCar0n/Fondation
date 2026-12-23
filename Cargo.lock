@@ -1655,6 +1655,7 @@ dependencies = [
  "futures-util",
  "parking_lot 0.12.5",
  "rand 0.8.8",
+ "regex",
  "reqwest",
  "rusqlite",
  "serde",

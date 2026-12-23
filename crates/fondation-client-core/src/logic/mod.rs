@@ -5,6 +5,7 @@
 //! What keeps something on the device goes through [`state::DeviceState`]; what needs the daemon
 //! goes through [`calls::DaemonCalls`].
 
+pub mod approvals;
 pub mod calls;
 pub mod charts;
 pub mod citations;

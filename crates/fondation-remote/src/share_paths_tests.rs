@@ -134,6 +134,18 @@ fn folder_routes_never_open_a_share() {
             }
         });
     }
+    // The checkout of a schedule, where its gate script runs: the script here would pass.
+    let gate = |checkout: &str| {
+        let opts = schedule_options::ScheduleOptions {
+            checkout_path: Some(checkout.into()),
+            gate_script: "exit 0".into(),
+            ..Default::default()
+        };
+        schedule_options::save(&r.rt.store, "s1", &opts);
+        schedule_options::gate_allows(&r.rt, "s1")
+    };
+    at_once("gate", || assert!(!gate(SPELLINGS[0])));
+    assert!(gate(r.proj.to_str().unwrap()));
     // What the user has is opened as before.
     let proj = r.proj.to_str().unwrap();
     assert!(browse::browse_dir(home, Some("~/proj"), &known).exists);

@@ -300,6 +300,11 @@ async fn run_update(target_version: String) -> Result<(), String> {
     .map_err(|_| "Could not download the update.".to_string())?;
     set_stage("installing", &target_version);
     verify_artifact(&bytes, &manifest.version, artifact, key)?;
+    // Off Windows nothing remembers the program this daemon started from. Read again after the
+    // download: Linux names a program replaced meanwhile `... (deleted)`, and the install then
+    // fails instead of putting this version over the one just installed.
+    #[cfg(not(windows))]
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let version = manifest.version.clone();
     let install = |exe: &Path, bytes: &[u8]| {
         fondation_update::install_release(

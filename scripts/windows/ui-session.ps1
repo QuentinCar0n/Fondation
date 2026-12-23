@@ -132,6 +132,21 @@ public static bool Logoff(int id) { return WTSLogoffSession(IntPtr.Zero, id, tru
 static LsaString Str(string s) {
     return new LsaString { Length = (ushort)(s.Length * 2), Max = (ushort)(s.Length * 2 + 2), Buffer = Marshal.StringToHGlobalUni(s) };
 }
+[DllImport("advapi32.dll")] static extern uint LsaOpenSecret(IntPtr h, ref LsaString name, uint access, out IntPtr secret);
+/// Whether Windows keeps a password for the automatic sign-in. It is not read.
+public static bool HasLogonSecret() {
+    var a = new LsaAttributes(); a.Length = Marshal.SizeOf(typeof(LsaAttributes));
+    IntPtr h, secret;
+    uint st = LsaOpenPolicy(IntPtr.Zero, ref a, 1, out h);
+    if (st != 0) throw new System.ComponentModel.Win32Exception(LsaNtStatusToWinError(st));
+    var key = Str("DefaultPassword");
+    try {
+        st = LsaOpenSecret(h, ref key, 0x20000, out secret);
+        if (st == 0) { LsaClose(secret); return true; }
+        if (st == 0xC0000034) return false;
+        throw new System.ComponentModel.Win32Exception(LsaNtStatusToWinError(st));
+    } finally { Marshal.FreeHGlobal(key.Buffer); LsaClose(h); }
+}
 /// Sets the password of the automatic sign-in, or deletes it (null).
 public static void SetLogonSecret(string value) {
     var a = new LsaAttributes(); a.Length = Marshal.SizeOf(typeof(LsaAttributes));
@@ -203,7 +218,9 @@ function Restore-Values([string]$File) {
 
 function Stop-Autologon {
     if (-not (Test-Path $autologonFile)) { return }
-    [FondationUi.Wts]::SetLogonSecret($null)
+    # Not $null: PowerShell gives a .NET string parameter "" for it, and the secret would stay.
+    [FondationUi.Wts]::SetLogonSecret([NullString]::Value)
+    if ([FondationUi.Wts]::HasLogonSecret()) { throw "the password of the automatic sign-in could not be deleted (LSA secret DefaultPassword)" }
     Restore-Values $autologonFile
 }
 function Clear-Leftovers {
@@ -233,6 +250,7 @@ try {
     # An automatic sign-in someone set up for this PC is not ours to replace.
     $now = Get-Item $winlogon
     if ($now.GetValue('AutoAdminLogon', '0') -eq '1' -or $null -ne $now.GetValue('DefaultPassword', $null)) { throw 'This PC already signs a user in automatically: turn that off first.' }
+    if ([FondationUi.Wts]::HasLogonSecret()) { throw 'Windows keeps a password for an automatic sign-in on this PC (LSA secret DefaultPassword). It is not of this script, which would replace it: remove it first if nothing needs it.' }
     Set-Values $policyFile $policies
     $bytes = New-Object byte[] 24
     $rng = [Security.Cryptography.RandomNumberGenerator]::Create()

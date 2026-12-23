@@ -1,37 +1,14 @@
+using Fondation.App.Areas;
 using Fondation.App.Core;
 using Fondation.App.Daemon;
+using Fondation.App.Platform;
 using Fondation.App.Settings;
 using Fondation.App.Shell;
-using Fondation.App.Theme;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
 
 namespace Fondation.App;
-
-/// <summary>What the windows and the pages share.</summary>
-public sealed class AppServices(SettingsStore settings, ThemeService theme, AppSession session, ShellViewModel shell)
-{
-    private SettingsWindow? settingsWindow;
-
-    public SettingsStore Settings => settings;
-    public ThemeService Theme => theme;
-    public AppSession Session => session;
-    public ShellViewModel Shell => shell;
-
-    /// <summary>Opens the settings, or brings their window to the front.</summary>
-    public void ShowSettings()
-    {
-        if (settingsWindow is null)
-        {
-            settingsWindow = new SettingsWindow(this);
-            settingsWindow.Closed += (_, _) => settingsWindow = null;
-        }
-        settingsWindow.Activate();
-    }
-
-    public void CloseSettings() => settingsWindow?.Close();
-}
 
 public partial class App : Application
 {
@@ -46,26 +23,79 @@ public partial class App : Application
         UnhandledException += (_, e) => log.Write($"unhandled: {e.Exception}");
     }
 
-    protected override async void OnLaunched(LaunchActivatedEventArgs args)
+    protected override async void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
         var ui = DispatcherQueue.GetForCurrentThread();
+        var ended = false;
+        // Nothing is drawn in a window that is gone.
+        void Post(Action act) { if (ended) return; if (ui.HasThreadAccess) act(); else ui.TryEnqueue(() => { if (!ended) act(); }); }
         var settings = new SettingsStore(AppPaths.Settings, log.Write);
-        // It opens the cache on the disk.
-        var core = await Task.Run(() => new CoreClient(AppPaths.Core, AppPaths.Secrets, log.Write));
+        // They open their files on the disk.
+        var (core, prefs) = await Task.Run(() => (new CoreClient(AppPaths.Core, AppPaths.Secrets, log.Write), new Prefs(AppPaths.Core, log.Write)));
         var supervisor = new DaemonSupervisor(
             new DaemonHost(), () => settings.Current.DaemonPort, port => settings.Update(s => s with { DaemonPort = port }), log.Write);
         var session = new AppSession(core, supervisor, log.Write);
-        var shell = new ShellViewModel(core, session, settings, a => ui.TryEnqueue(() => a()), log.Write);
-        var services = new AppServices(settings, new ThemeService(settings), session, shell);
+        var platform = new WindowsPlatform(log.Write);
+        var services = new AppServices(core, session, settings, prefs, platform, Post, log.Write);
+        AreaList.Register(services.Registry);
 
         window = new MainWindow(services);
+        services.MainWindowHandle = () => WinRT.Interop.WindowNative.GetWindowHandle(window);
+        // Later: the window must not go while it handles the key that ends it.
+        platform.QuitNow = () => ui.TryEnqueue(window.Quit);
+        platform.FocusPane = window.FocusPane;
+        services.Commands.Handle("tray.newChat", () => { window.ShowInFront(); services.Commands.Run("chat.new"); });
+        services.Commands.Handle("tray.settings", () => { window.ShowInFront(); services.Commands.Run("settings"); });
         window.Closed += (_, _) =>
         {
-            services.CloseSettings();
+            ended = true;
+            services.Launch.End();
+            services.CloseSurfaceWindows();
             session.Dispose();
         };
-        instance.Activated += (_, _) => ui.TryEnqueue(window.ShowInFront);
+        instance.Activated += (_, e) => ui.TryEnqueue(() => { window.ShowInFront(); Follow(services, ArgumentsOf(e)); });
         window.Activate();
         session.Start();
+        Follow(services, string.Join(' ', Environment.GetCommandLineArgs().Skip(1)));
+        ui.TryEnqueue(DispatcherQueuePriority.Low, () => SetJumpList());
+        if (Environment.GetEnvironmentVariable("FONDATION_APP_DIR") is not { Length: > 0 }) RegisterLinks();
+    }
+
+    private static string ArgumentsOf(AppActivationArguments e) => e.Data switch
+    {
+        Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs l => l.Arguments,
+        Windows.ApplicationModel.Activation.IProtocolActivatedEventArgs p => p.Uri.AbsoluteUri,
+        _ => "",
+    };
+
+    /// <summary>
+    /// What the jump list, a link or a second start asks for: <c>--command chat.new</c>,
+    /// <c>fondation://thread/id</c>. Other links go to the area that handles <c>link:</c>.
+    /// </summary>
+    private static void Follow(AppServices services, string arguments)
+    {
+        foreach (var part in arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim('"')))
+        {
+            if (!part.StartsWith("fondation:", StringComparison.OrdinalIgnoreCase) || !Uri.TryCreate(part, UriKind.Absolute, out var link)) continue;
+            if (link.Host == "thread" && link.AbsolutePath.Trim('/') is { Length: > 0 } id) services.Shell.Open(Uri.UnescapeDataString(id));
+            else services.Commands.Run("link:" + link.AbsoluteUri);
+            return;
+        }
+        // Only what the jump list offers: a link of a web page must not run any command.
+        var words = arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim('"')).ToList();
+        if (words.IndexOf("--command") is >= 0 and var at && at + 1 < words.Count && words[at + 1] is "chat.new" or "settings") services.Commands.Run(words[at + 1]);
+    }
+
+    private void SetJumpList()
+    {
+        try { JumpList.Set(Environment.ProcessPath!, [(Texts.Menu_NewChat, "chat.new"), (Texts.Shell_Settings, "settings")]); }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidCastException or UnauthorizedAccessException) { log.Write($"jump list: {e.Message}"); }
+    }
+
+    /// <summary>The links <c>fondation://</c> of this account open this app.</summary>
+    private void RegisterLinks()
+    {
+        try { ActivationRegistrationManager.RegisterForProtocolActivation("fondation", "", "Fondation", Environment.ProcessPath!); }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { log.Write($"links: {e.Message}"); }
     }
 }

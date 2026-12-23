@@ -1,0 +1,435 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Every English text of the app that does not come from the core. Texts.Key in C#, {x:Bind texts:Texts.Key} in XAML.
+  Each area writes under its own marker and prefixes its keys with its own word, so that two of them
+  never touch the same lines. Words in braces are values: Texts.Fill puts them in.
+-->
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+
+  <!-- area: shared -->
+
+  <!-- area: design -->
+  <data name="Error_Copy" xml:space="preserve"><value>Copy</value></data>
+  <data name="Error_Copied" xml:space="preserve"><value>Copied</value></data>
+  <data name="Error_CopyDetails" xml:space="preserve"><value>Copy details</value></data>
+  <data name="Error_Details" xml:space="preserve"><value>Details</value></data>
+  <data name="Error_ShowDetails" xml:space="preserve"><value>Show details</value></data>
+  <data name="Error_HideDetails" xml:space="preserve"><value>Hide details</value></data>
+  <data name="Error_ShowMore" xml:space="preserve"><value>Show more</value></data>
+  <data name="Error_ShowLess" xml:space="preserve"><value>Show less</value></data>
+  <data name="Setting_Expanded" xml:space="preserve"><value>Expanded</value></data>
+  <data name="Setting_Collapsed" xml:space="preserve"><value>Collapsed</value></data>
+  <data name="Setting_Advanced" xml:space="preserve"><value>Advanced</value></data>
+  <data name="Setting_Time" xml:space="preserve"><value>Time</value></data>
+  <data name="Setting_Decrease" xml:space="preserve"><value>Decrease {label}</value></data>
+  <data name="Setting_Increase" xml:space="preserve"><value>Increase {label}</value></data>
+  <data name="Setting_InUnit" xml:space="preserve"><value>{label} in {unit}</value></data>
+  <data name="Setting_Remove" xml:space="preserve"><value>Remove {text}</value></data>
+  <data name="Setting_Add" xml:space="preserve"><value>Add</value></data>
+  <data name="Setting_Continue" xml:space="preserve"><value>Continue</value></data>
+  <data name="Setting_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Setting_NoModels" xml:space="preserve"><value>No models available</value></data>
+  <data name="Scope_ApplyingFor" xml:space="preserve"><value>Applying settings for</value></data>
+  <data name="Scope_AllProjects" xml:space="preserve"><value>All projects</value></data>
+  <data name="Scope_NoProject" xml:space="preserve"><value>No project</value></data>
+  <data name="Scope_Across" xml:space="preserve"><value>across</value></data>
+  <data name="Scope_On" xml:space="preserve"><value>on</value></data>
+  <data name="Scope_Project" xml:space="preserve"><value>Project scope: {name}</value></data>
+  <data name="Scope_Environment" xml:space="preserve"><value>Environment scope: {name}</value></data>
+  <data name="Accent_UseActive" xml:space="preserve"><value>Use {name} theme, currently active</value></data>
+  <data name="Accent_Use" xml:space="preserve"><value>Use {name} theme</value></data>
+  <data name="Accent_Options" xml:space="preserve"><value>{name} theme options</value></data>
+  <data name="Theme_Title" xml:space="preserve"><value>Theme</value></data>
+  <data name="Theme_SerifHeadings" xml:space="preserve"><value>Serif headings</value></data>
+  <data name="Theme_SerifDetail" xml:space="preserve"><value>Titles use a serif face.</value></data>
+  <data name="Theme_GreenAccent" xml:space="preserve"><value>Green accent</value></data>
+  <data name="Theme_GreenDetail" xml:space="preserve"><value>A subtle green instead of the monochrome accent.</value></data>
+  <data name="Indicator_Title" xml:space="preserve"><value>Working indicator</value></data>
+  <data name="Indicator_Selected" xml:space="preserve"><value>{title} working indicator, selected</value></data>
+  <data name="Indicator_Name" xml:space="preserve"><value>{title} working indicator</value></data>
+  <data name="Editor_Create" xml:space="preserve"><value>Create theme</value></data>
+  <data name="Editor_Edit" xml:space="preserve"><value>Edit theme</value></data>
+  <data name="Editor_Minimize" xml:space="preserve"><value>Minimize the theme editor</value></data>
+  <data name="Editor_Expand" xml:space="preserve"><value>Expand the theme editor</value></data>
+  <data name="Editor_Close" xml:space="preserve"><value>Close the theme editor</value></data>
+  <data name="Editor_Name" xml:space="preserve"><value>Theme name</value></data>
+  <data name="Editor_NameExample" xml:space="preserve"><value>e.g. Rosewood</value></data>
+  <data name="Editor_Appearance" xml:space="preserve"><value>Appearance</value></data>
+  <data name="Editor_AppearanceLabel" xml:space="preserve"><value>Theme appearance</value></data>
+  <data name="Editor_Colors" xml:space="preserve"><value>Colors</value></data>
+  <data name="Editor_ColorsDetail" xml:space="preserve"><value>Two colors, rest derived</value></data>
+  <data name="Editor_Accent" xml:space="preserve"><value>Accent</value></data>
+  <data name="Editor_Background" xml:space="preserve"><value>Background</value></data>
+  <data name="Editor_Advanced" xml:space="preserve"><value>Advanced</value></data>
+  <data name="Editor_Css" xml:space="preserve"><value>CSS</value></data>
+  <data name="Editor_HexLabel" xml:space="preserve"><value>{label} picker hex value</value></data>
+  <data name="Editor_UseAdvanced" xml:space="preserve"><value>Use advanced theme colors</value></data>
+  <data name="Editor_Filter" xml:space="preserve"><value>Filter colors</value></data>
+  <data name="Editor_NoMatches" xml:space="preserve"><value>No matches.</value></data>
+  <data name="Editor_Foreground" xml:space="preserve"><value>Foreground</value></data>
+  <data name="Editor_Border" xml:space="preserve"><value>Border</value></data>
+  <data name="Editor_CustomCss" xml:space="preserve"><value>Custom CSS</value></data>
+  <data name="Editor_ClearCss" xml:space="preserve"><value>Clear CSS</value></data>
+  <data name="Editor_CssHint" xml:space="preserve"><value>Tab moves to the next control.</value></data>
+  <data name="Editor_CssNote" xml:space="preserve"><value>Saved with this theme and included when you export it. Web and desktop only. Rules that load remote files are ignored.</value></data>
+  <data name="Editor_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Editor_Save" xml:space="preserve"><value>Save changes</value></data>
+  <data name="Editor_NameFirst" xml:space="preserve"><value>Name your theme first.</value></data>
+  <data name="Editor_CreateFailed" xml:space="preserve"><value>Could not create the theme.</value></data>
+  <data name="Editor_SaveFailed" xml:space="preserve"><value>Could not save the theme.</value></data>
+  <data name="Working_Working" xml:space="preserve"><value>Working</value></data>
+  <data name="Working_Interrupt" xml:space="preserve"><value> to interrupt)</value></data>
+  <data name="Working_CodexHint" xml:space="preserve"><value>({timer} • esc to interrupt)</value></data>
+  <data name="Working_CodexHintNoTime" xml:space="preserve"><value>(esc to interrupt)</value></data>
+  <data name="Fold_WorkingFor" xml:space="preserve"><value>Working for {duration}</value></data>
+  <data name="Fold_WorkedFor" xml:space="preserve"><value>Worked for {duration}</value></data>
+  <data name="Fold_WorkingCodex" xml:space="preserve"><value>Working ({duration})</value></data>
+  <data name="Fold_Worked" xml:space="preserve"><value>Worked</value></data>
+  <data name="Fold_ToolCalls" xml:space="preserve"><value>Tool calls</value></data>
+  <data name="List_LoadingMore" xml:space="preserve"><value>Loading more {noun}</value></data>
+  <data name="List_End" xml:space="preserve"><value>End of list</value></data>
+  <data name="List_Failed" xml:space="preserve"><value>Couldn't load more.</value></data>
+  <data name="List_FailedLabel" xml:space="preserve"><value>Couldn't load more {noun}. Retry</value></data>
+  <data name="List_SaveView" xml:space="preserve"><value>Save current view…</value></data>
+  <data name="Data_NoData" xml:space="preserve"><value>No data</value></data>
+  <data name="Data_Loading" xml:space="preserve"><value>Loading</value></data>
+  <data name="Data_RingLabel" xml:space="preserve"><value>{label}, {n} percent of goal</value></data>
+  <data name="Data_SameAs" xml:space="preserve"><value>Same as</value></data>
+  <data name="Data_Usual" xml:space="preserve"><value>usual</value></data>
+  <data name="Data_VsUsual" xml:space="preserve"><value>vs usual</value></data>
+  <data name="Data_Goal" xml:space="preserve"><value>Goal {value}</value></data>
+  <data name="Data_Avg" xml:space="preserve"><value>Avg {value}</value></data>
+  <data name="Data_Average" xml:space="preserve"><value>Average {value}.</value></data>
+  <data name="Notice_Warning" xml:space="preserve"><value>Warning</value></data>
+  <data name="Notice_Notice" xml:space="preserve"><value>Notice</value></data>
+
+  <!-- area: shell -->
+  <data name="Menu_File" xml:space="preserve"><value>File</value></data>
+  <data name="Menu_Edit" xml:space="preserve"><value>Edit</value></data>
+  <data name="Menu_Go" xml:space="preserve"><value>Go</value></data>
+  <data name="Menu_Chat" xml:space="preserve"><value>Chat</value></data>
+  <data name="Menu_View" xml:space="preserve"><value>View</value></data>
+  <data name="Menu_Help" xml:space="preserve"><value>Help</value></data>
+  <data name="Menu_NewChat" xml:space="preserve"><value>New Chat</value></data>
+  <data name="Menu_NewChatWithoutProject" xml:space="preserve"><value>New Chat Without Project</value></data>
+  <data name="Menu_NewLocalChat" xml:space="preserve"><value>New Local Chat</value></data>
+  <data name="Menu_AddProject" xml:space="preserve"><value>Add Project…</value></data>
+  <data name="Menu_NewBot" xml:space="preserve"><value>New Bot…</value></data>
+  <data name="Menu_Settings" xml:space="preserve"><value>Settings…</value></data>
+  <data name="Menu_Quit" xml:space="preserve"><value>Exit Fondation</value></data>
+  <data name="Menu_FindInChat" xml:space="preserve"><value>Find in Chat</value></data>
+  <data name="Menu_CommandPalette" xml:space="preserve"><value>Command Palette</value></data>
+  <data name="Menu_GoToFile" xml:space="preserve"><value>Go to File</value></data>
+  <data name="Menu_SearchProject" xml:space="preserve"><value>Search Project Contents</value></data>
+  <data name="Menu_Back" xml:space="preserve"><value>Back</value></data>
+  <data name="Menu_Forward" xml:space="preserve"><value>Forward</value></data>
+  <data name="Menu_PreviousChat" xml:space="preserve"><value>Previous Chat</value></data>
+  <data name="Menu_NextChat" xml:space="preserve"><value>Next Chat</value></data>
+  <data name="Menu_PullRequests" xml:space="preserve"><value>Pull Requests</value></data>
+  <data name="Menu_Issues" xml:space="preserve"><value>Issues</value></data>
+  <data name="Menu_Usage" xml:space="preserve"><value>Usage</value></data>
+  <data name="Menu_Health" xml:space="preserve"><value>Health</value></data>
+  <data name="Menu_Stop" xml:space="preserve"><value>Stop</value></data>
+  <data name="Menu_Model" xml:space="preserve"><value>Model…</value></data>
+  <data name="Menu_Autonomy" xml:space="preserve"><value>Autonomy</value></data>
+  <data name="Permission_Supervised" xml:space="preserve"><value>Supervised</value></data>
+  <data name="Permission_AutoAcceptEdits" xml:space="preserve"><value>Auto-accept edits</value></data>
+  <data name="Permission_Auto" xml:space="preserve"><value>Auto</value></data>
+  <data name="Permission_FullAccess" xml:space="preserve"><value>Full access</value></data>
+  <data name="Menu_Pin" xml:space="preserve"><value>Pin / Unpin</value></data>
+  <data name="Menu_Settle" xml:space="preserve"><value>Settle</value></data>
+  <data name="Menu_Rename" xml:space="preserve"><value>Rename…</value></data>
+  <data name="Menu_RegenerateTitle" xml:space="preserve"><value>Regenerate Title</value></data>
+  <data name="Menu_Archive" xml:space="preserve"><value>Archive</value></data>
+  <data name="Menu_CopyLink" xml:space="preserve"><value>Copy Link</value></data>
+  <data name="Menu_Undo" xml:space="preserve"><value>Undo</value></data>
+  <data name="Menu_ToggleSidebar" xml:space="preserve"><value>Toggle Sidebar</value></data>
+  <data name="Menu_ToggleRightPanel" xml:space="preserve"><value>Toggle Right Panel</value></data>
+  <data name="Menu_MaximizeRightPanel" xml:space="preserve"><value>Maximize Right Panel</value></data>
+  <data name="Menu_ToggleChatDetails" xml:space="preserve"><value>Toggle Chat Details</value></data>
+  <data name="Menu_Changes" xml:space="preserve"><value>Changes</value></data>
+  <data name="Menu_Terminal" xml:space="preserve"><value>Terminal</value></data>
+  <data name="Menu_Preview" xml:space="preserve"><value>Preview</value></data>
+  <data name="Menu_ReopenClosedTab" xml:space="preserve"><value>Reopen Closed Tab</value></data>
+  <data name="Menu_Theme" xml:space="preserve"><value>Theme…</value></data>
+  <data name="Menu_CycleAppearance" xml:space="preserve"><value>Cycle Appearance</value></data>
+  <data name="Menu_ThemeEditor" xml:space="preserve"><value>Theme Editor</value></data>
+  <data name="Menu_FocusNext" xml:space="preserve"><value>Focus Next Workspace Area</value></data>
+  <data name="Menu_FocusPrevious" xml:space="preserve"><value>Focus Previous Workspace Area</value></data>
+  <data name="Menu_FondationHelp" xml:space="preserve"><value>Fondation Help</value></data>
+  <data name="Menu_KeyboardShortcuts" xml:space="preserve"><value>Keyboard Shortcuts</value></data>
+  <data name="Menu_Welcome" xml:space="preserve"><value>Welcome</value></data>
+  <data name="Menu_ReportProblem" xml:space="preserve"><value>Report a Problem…</value></data>
+  <data name="Menu_ContactSupport" xml:space="preserve"><value>Contact Support</value></data>
+  <data name="Menu_WhatsNew" xml:space="preserve"><value>What's New in Fondation</value></data>
+  <data name="Shell_AppMenu" xml:space="preserve"><value>Menu</value></data>
+  <data name="Shell_Home" xml:space="preserve"><value>Fondation home</value></data>
+  <data name="Shell_GoBack" xml:space="preserve"><value>Go back</value></data>
+  <data name="Shell_GoForward" xml:space="preserve"><value>Go forward</value></data>
+  <data name="Shell_ToggleSidebar" xml:space="preserve"><value>Toggle sidebar</value></data>
+  <data name="Shell_ToggleRightPanel" xml:space="preserve"><value>Toggle right panel</value></data>
+  <data name="Shell_MaximizePanel" xml:space="preserve"><value>Maximize panel</value></data>
+  <data name="Shell_RestorePanel" xml:space="preserve"><value>Restore panel size</value></data>
+  <data name="Shell_ResizeSidebar" xml:space="preserve"><value>Resize sidebar</value></data>
+  <data name="Shell_NewChat" xml:space="preserve"><value>New chat</value></data>
+  <data name="Shell_Search" xml:space="preserve"><value>Search</value></data>
+  <data name="Shell_SearchThreads" xml:space="preserve"><value>Search threads</value></data>
+  <data name="Shell_Settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="Shell_NotBuilt" xml:space="preserve"><value>{page} is not on Windows yet</value></data>
+  <data name="Shell_NotBuiltDetail" xml:space="preserve"><value>This page comes with a later version of the app.</value></data>
+  <data name="Shell_AutomationsOff" xml:space="preserve"><value>Automations is off</value></data>
+  <data name="Shell_AutomationsOffDetail" xml:space="preserve"><value>Turn it on in Settings &gt; Extensions.</value></data>
+  <data name="Shell_Open" xml:space="preserve"><value>Open Fondation</value></data>
+  <data name="Shell_FilesNotProjects" xml:space="preserve"><value>Only folders can be added as projects</value></data>
+  <data name="Quit_Hold" xml:space="preserve"><value>Hold Ctrl+Q or press twice to quit</value></data>
+  <data name="Quit_Again" xml:space="preserve"><value>Press Ctrl+Q again to quit</value></data>
+  <data name="Toast_Close" xml:space="preserve"><value>Close toast</value></data>
+  <data name="Toast_Label" xml:space="preserve"><value>Toast: {title}</value></data>
+  <data name="Toast_ShowRequests" xml:space="preserve"><value>Show requests</value></data>
+  <data name="Toast_HideRequests" xml:space="preserve"><value>Hide requests</value></data>
+  <data name="Toast_UnexpectedError" xml:space="preserve"><value>An unexpected error occurred.</value></data>
+  <data name="Copy_Failed" xml:space="preserve"><value>Could not copy</value></data>
+  <data name="Copy_FailedWhat" xml:space="preserve"><value>Could not copy {what}</value></data>
+  <data name="Copy_FailedDetail" xml:space="preserve"><value>An error occurred while copying.</value></data>
+  <data name="Copy_ThreadReference" xml:space="preserve"><value>thread reference</value></data>
+  <data name="Copy_ThreadReferenceDone" xml:space="preserve"><value>Copied thread reference</value></data>
+  <data name="Appearance_Light" xml:space="preserve"><value>Light</value></data>
+  <data name="Appearance_Dark" xml:space="preserve"><value>Dark</value></data>
+  <data name="Appearance_System" xml:space="preserve"><value>System</value></data>
+  <data name="Appearance_Now" xml:space="preserve"><value>Appearance: {mode}</value></data>
+  <data name="Connection_Reconnecting" xml:space="preserve"><value>{machine} is reconnecting…</value></data>
+  <data name="Connection_ReconnectingLabel" xml:space="preserve"><value>{machine} is reconnecting</value></data>
+  <data name="Connection_ThisPc" xml:space="preserve"><value>This PC</value></data>
+  <data name="Connection_Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="Connection_RetryNow" xml:space="preserve"><value>Retry now</value></data>
+  <data name="Compat_UpdateDaemon" xml:space="preserve"><value>Update Fondation on {machine}</value></data>
+  <data name="Compat_UpdateDaemonDetail" xml:space="preserve"><value>{machine} runs Fondation {version}, too old for this app. Update Fondation on {machine}, then reconnect.</value></data>
+  <data name="Compat_UpdateApp" xml:space="preserve"><value>Update this app</value></data>
+  <data name="Compat_UpdateAppDetail" xml:space="preserve"><value>{machine} runs Fondation {version}, which no longer works with this version of the app. Update this app, then reconnect.</value></data>
+  <data name="Compat_ThePc" xml:space="preserve"><value>the PC</value></data>
+  <data name="Palette_Search" xml:space="preserve"><value>Search commands, projects, and threads...</value></data>
+  <data name="Palette_SearchLabel" xml:space="preserve"><value>Search commands, projects, and threads</value></data>
+  <data name="Palette_SearchSub" xml:space="preserve"><value>Search...</value></data>
+  <data name="Palette_Back" xml:space="preserve"><value>Back</value></data>
+  <data name="Palette_SearchingMessages" xml:space="preserve"><value>Searching messages…</value></data>
+  <data name="Palette_NoResults" xml:space="preserve"><value>No results</value></data>
+  <data name="Palette_Navigate" xml:space="preserve"><value>Navigate</value></data>
+  <data name="Palette_Enter" xml:space="preserve"><value>Enter</value></data>
+  <data name="Palette_Select" xml:space="preserve"><value>Select</value></data>
+  <data name="Palette_Backspace" xml:space="preserve"><value>Backspace</value></data>
+  <data name="Palette_Esc" xml:space="preserve"><value>Esc</value></data>
+  <data name="Palette_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Palette_Suggested" xml:space="preserve"><value>Suggested</value></data>
+  <data name="Palette_Create" xml:space="preserve"><value>Create</value></data>
+  <data name="Palette_GoTo" xml:space="preserve"><value>Go to</value></data>
+  <data name="Palette_View" xml:space="preserve"><value>View</value></data>
+  <data name="Palette_Projects" xml:space="preserve"><value>Projects</value></data>
+  <data name="Palette_RecentChats" xml:space="preserve"><value>Recent Chats</value></data>
+  <data name="Palette_Chats" xml:space="preserve"><value>Chats</value></data>
+  <data name="Palette_ArchivedChats" xml:space="preserve"><value>Archived Chats</value></data>
+  <data name="Palette_Archived" xml:space="preserve"><value>Archived</value></data>
+  <data name="Palette_Settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="Palette_SettingsPage" xml:space="preserve"><value>Settings · {page}</value></data>
+  <data name="Palette_Web" xml:space="preserve"><value>Web</value></data>
+  <data name="Palette_WebSearch" xml:space="preserve"><value>Web search</value></data>
+  <data name="Palette_Directories" xml:space="preserve"><value>Directories</value></data>
+  <data name="Palette_Current" xml:space="preserve"><value>Current</value></data>
+  <data name="Palette_CurrentLocal" xml:space="preserve"><value>Current · Local · {path}</value></data>
+  <data name="Palette_Local" xml:space="preserve"><value>Local · {path}</value></data>
+  <data name="Palette_Themes" xml:space="preserve"><value>Themes</value></data>
+  <data name="Palette_Appearance" xml:space="preserve"><value>Appearance</value></data>
+  <data name="Palette_ChangeTheme" xml:space="preserve"><value>Change theme</value></data>
+  <data name="Palette_ChangeAppearance" xml:space="preserve"><value>Change appearance</value></data>
+  <data name="Palette_NewThreadIn" xml:space="preserve"><value>New thread in...</value></data>
+  <data name="Palette_NewChatIn" xml:space="preserve"><value>New chat in</value></data>
+  <data name="Palette_NewChatInEllipsis" xml:space="preserve"><value>New chat in...</value></data>
+  <data name="Palette_NewChatWithoutProject" xml:space="preserve"><value>New chat without a project</value></data>
+  <data name="Palette_NewBot" xml:space="preserve"><value>New bot</value></data>
+  <data name="Palette_NewProject" xml:space="preserve"><value>New project</value></data>
+  <data name="Palette_AddProject" xml:space="preserve"><value>Add project</value></data>
+  <data name="Palette_Triage" xml:space="preserve"><value>Triage an issue</value></data>
+  <data name="Palette_TriageDetail" xml:space="preserve"><value>An agent investigates a Fondation problem and helps file an issue</value></data>
+  <data name="Palette_FindInChat" xml:space="preserve"><value>Find in current chat</value></data>
+  <data name="Palette_GoToFile" xml:space="preserve"><value>Go to file</value></data>
+  <data name="Palette_SearchContents" xml:space="preserve"><value>Search project contents</value></data>
+  <data name="Palette_PullRequests" xml:space="preserve"><value>Pull requests</value></data>
+  <data name="Palette_Issues" xml:space="preserve"><value>Issues</value></data>
+  <data name="Palette_Usage" xml:space="preserve"><value>Usage</value></data>
+  <data name="Palette_Health" xml:space="preserve"><value>Health</value></data>
+  <data name="Palette_Workflows" xml:space="preserve"><value>Workflows</value></data>
+  <data name="Palette_ProjectSettings" xml:space="preserve"><value>Project settings</value></data>
+  <data name="Palette_Mcp" xml:space="preserve"><value>Use Fondation in another app (MCP)</value></data>
+  <data name="Palette_PinProject" xml:space="preserve"><value>Pin project {name}</value></data>
+  <data name="Palette_UnpinProject" xml:space="preserve"><value>Unpin project {name}</value></data>
+  <data name="Files_Search" xml:space="preserve"><value>Search files…</value></data>
+  <data name="Files_SearchLabel" xml:space="preserve"><value>Search files</value></data>
+  <data name="Files_Picker" xml:space="preserve"><value>File picker</value></data>
+  <data name="Files_NoProject" xml:space="preserve"><value>Open a thread in a project to search its files.</value></data>
+  <data name="Files_TypeToSearch" xml:space="preserve"><value>Type to search files</value></data>
+  <data name="Files_None" xml:space="preserve"><value>No matching files</value></data>
+  <data name="Files_First" xml:space="preserve"><value>Showing the first {count} files. Search to find the rest.</value></data>
+  <data name="Files_Open" xml:space="preserve"><value>Open file {path}</value></data>
+  <data name="Files_OpenFile" xml:space="preserve"><value>Open file</value></data>
+  <data name="Contents_Search" xml:space="preserve"><value>Search project contents</value></data>
+  <data name="Contents_MatchCase" xml:space="preserve"><value>Match case</value></data>
+  <data name="Contents_WholeWord" xml:space="preserve"><value>Match whole word</value></data>
+  <data name="Contents_Regex" xml:space="preserve"><value>Use regular expression</value></data>
+  <data name="Contents_On" xml:space="preserve"><value>on</value></data>
+  <data name="Contents_Off" xml:space="preserve"><value>off</value></data>
+  <data name="Contents_Invalid" xml:space="preserve"><value>Invalid search</value></data>
+  <data name="Contents_NoProject" xml:space="preserve"><value>Open a thread in a project to search it.</value></data>
+  <data name="Contents_Type" xml:space="preserve"><value>Type to search across your project.</value></data>
+  <data name="Contents_Count" xml:space="preserve"><value>{n} results in {files} files</value></data>
+  <data name="Contents_CountMore" xml:space="preserve"><value>{n}+ results in {files} files</value></data>
+  <data name="Move_Done" xml:space="preserve"><value>Moved to {name}</value></data>
+  <data name="Move_Project" xml:space="preserve"><value>project</value></data>
+  <data name="Move_Failed" xml:space="preserve"><value>Could not move thread</value></data>
+  <data name="Move_TurnedInto" xml:space="preserve"><value>Turned into project</value></data>
+  <data name="Move_TurnFailed" xml:space="preserve"><value>Could not turn thread into project</value></data>
+  <data name="Move_NoAnswer" xml:space="preserve"><value>The server did not answer.</value></data>
+  <data name="Move_CannotReceive" xml:space="preserve"><value>{peer} cannot receive threads from this machine yet.</value></data>
+  <data name="Thread_PinFailed" xml:space="preserve"><value>Couldn't update the chat</value></data>
+  <data name="Thread_StopFailed" xml:space="preserve"><value>Couldn't stop the run</value></data>
+  <data name="Thread_RegenerateFailed" xml:space="preserve"><value>Couldn't regenerate the title</value></data>
+  <data name="Keys_Title" xml:space="preserve"><value>Keybindings</value></data>
+  <data name="Keys_AllEnvironments" xml:space="preserve"><value>All environments</value></data>
+  <data name="Keys_Search" xml:space="preserve"><value>Search keybindings</value></data>
+  <data name="Keys_Add" xml:space="preserve"><value>Add keybinding</value></data>
+  <data name="Keys_OpenFile" xml:space="preserve"><value>Open keybindings.json</value></data>
+  <data name="Keys_NoMatch" xml:space="preserve"><value>No keybindings match your search.</value></data>
+  <data name="Keys_ReadOnly" xml:space="preserve"><value>This connection can view keybindings but cannot change them.</value></data>
+  <data name="Keys_Offline" xml:space="preserve"><value>Connect an environment to change keybindings.</value></data>
+  <data name="Keys_Custom" xml:space="preserve"><value>Custom</value></data>
+  <data name="Keys_When" xml:space="preserve"><value>When</value></data>
+  <data name="Keys_Always" xml:space="preserve"><value>Always</value></data>
+  <data name="Keys_NoShortcut" xml:space="preserve"><value>No keyboard shortcut assigned. Click Unassigned to set one.</value></data>
+  <data name="Keys_EditWhen" xml:space="preserve"><value>Edit when clause for {name}</value></data>
+  <data name="Keys_ConflictHelp" xml:space="preserve"><value>The most recent matching binding wins when both conditions can apply.</value></data>
+  <data name="Keys_UnknownHelp" xml:space="preserve"><value>Fondation does not recognize this condition yet. It can still be saved, but it may not match unless the runtime provides it.</value></data>
+  <data name="Keys_Unassigned" xml:space="preserve"><value>Unassigned</value></data>
+  <data name="Keys_Press" xml:space="preserve"><value>Press shortcut</value></data>
+  <data name="Keys_Edit" xml:space="preserve"><value>Edit shortcut for {name}: {keys}</value></data>
+  <data name="Keys_Actions" xml:space="preserve"><value>Actions for {name}</value></data>
+  <data name="Keys_Reset" xml:space="preserve"><value>Reset to default</value></data>
+  <data name="Keys_Unassign" xml:space="preserve"><value>Unassign</value></data>
+  <data name="Keys_Remove" xml:space="preserve"><value>Remove</value></data>
+  <data name="Keys_New" xml:space="preserve"><value>New keybinding</value></data>
+  <data name="Keys_CancelNew" xml:space="preserve"><value>Cancel new keybinding</value></data>
+  <data name="Keys_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Keys_SaveFailed" xml:space="preserve"><value>Unable to save keybinding</value></data>
+  <data name="Keys_SaveFailedDetail" xml:space="preserve"><value>The keybinding was not saved.</value></data>
+  <data name="Keys_RemoveFailed" xml:space="preserve"><value>Unable to remove keybinding</value></data>
+  <data name="Keys_RemoveFailedDetail" xml:space="preserve"><value>The keybinding was not removed.</value></data>
+  <data name="Keys_OpenFailed" xml:space="preserve"><value>Unable to open keybindings file</value></data>
+  <data name="Keys_OpenFailedDetail" xml:space="preserve"><value>The keybindings file was not opened.</value></data>
+  <data name="Keys_Invalid" xml:space="preserve"><value>Invalid keybindings configuration</value></data>
+  <data name="Keys_InvalidDetail" xml:space="preserve"><value>The saved keybindings could not be read, so the defaults are in use. Fix {path} or reset them in Settings.</value></data>
+  <data name="Keys_OpenFileAction" xml:space="preserve"><value>Open file</value></data>
+  <data name="When_Condition" xml:space="preserve"><value>Condition</value></data>
+  <data name="When_Group" xml:space="preserve"><value>Group</value></data>
+  <data name="When_Expression" xml:space="preserve"><value>When expression</value></data>
+  <data name="When_Help" xml:space="preserve"><value>Use variables with !, &amp;&amp;, ||, and parentheses.</value></data>
+  <data name="When_FixFirst" xml:space="preserve"><value>Fix the expression above to continue editing visually.</value></data>
+  <data name="When_Not" xml:space="preserve"><value>Not</value></data>
+  <data name="When_NegateGroup" xml:space="preserve"><value>Negate group</value></data>
+  <data name="When_Negate" xml:space="preserve"><value>Negate {name}</value></data>
+  <data name="When_And" xml:space="preserve"><value>and</value></data>
+  <data name="When_Or" xml:space="preserve"><value>or</value></data>
+  <data name="When_Clear" xml:space="preserve"><value>Clear all conditions</value></data>
+  <data name="When_RemoveGroup" xml:space="preserve"><value>Remove group and its conditions</value></data>
+  <data name="When_RemoveCondition" xml:space="preserve"><value>Remove condition</value></data>
+  <data name="Settings_Title" xml:space="preserve"><value>Settings</value></data>
+  <data name="Settings_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Settings_Search" xml:space="preserve"><value>Search settings</value></data>
+  <data name="Settings_NoneFound" xml:space="preserve"><value>No settings found</value></data>
+  <data name="Settings_Results" xml:space="preserve"><value>Settings search results</value></data>
+  <data name="Settings_Advanced" xml:space="preserve"><value>Advanced</value></data>
+  <data name="Settings_AdvancedSetting" xml:space="preserve"><value>Advanced setting</value></data>
+  <data name="Settings_AdvancedResult" xml:space="preserve"><value>{name}, advanced setting. Opens About to show advanced settings</value></data>
+  <data name="Settings_ResultIn" xml:space="preserve"><value>{name}, in {page}</value></data>
+  <data name="Settings_KeyboardShortcuts" xml:space="preserve"><value>Keyboard shortcuts</value></data>
+  <data name="Settings_View" xml:space="preserve"><value>Settings, {page}</value></data>
+  <data name="Settings_ShowAdvanced" xml:space="preserve"><value>Show advanced settings</value></data>
+  <data name="Panel_Surface" xml:space="preserve"><value>Open a surface</value></data>
+  <data name="Panel_NewTab" xml:space="preserve"><value>New tab</value></data>
+  <data name="Panel_CloseTab" xml:space="preserve"><value>Close tab</value></data>
+  <data name="Panel_Changes" xml:space="preserve"><value>Changes</value></data>
+  <data name="Panel_Preview" xml:space="preserve"><value>Preview</value></data>
+  <data name="Reader_Fondation" xml:space="preserve"><value>Fondation</value></data>
+  <data name="Banner_ContinueFailed" xml:space="preserve"><value>Could not continue with {label}</value></data>
+  <data name="Banner_AutoResumeFailed" xml:space="preserve"><value>Could not change auto-resume</value></data>
+  <data name="Banner_RequestCopied" xml:space="preserve"><value>Request copied</value></data>
+  <data name="Banner_RequestCopiedDetail" xml:space="preserve"><value>Send it to your workspace admin.</value></data>
+  <data name="Banner_ForceStopFailed" xml:space="preserve"><value>Could not force stop</value></data>
+  <data name="Banner_ForceStopFailedDetail" xml:space="preserve"><value>The agent's processes could not be stopped.</value></data>
+  <data name="Banner_More" xml:space="preserve"><value>+{n} more</value></data>
+  <data name="Banner_Dismiss" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="Project_AddFailed" xml:space="preserve"><value>Couldn't add the project</value></data>
+  <data name="Shell_FilesNotProjectsDetail" xml:space="preserve"><value>Drop files on a thread to attach them.</value></data>
+  <data name="Tray_StillRunning" xml:space="preserve"><value>Fondation is still running</value></data>
+  <data name="Tray_StillRunningDetail" xml:space="preserve"><value>It stays beside the clock so that your agents can go on. Exit from there or with Ctrl+Q.</value></data>
+  <data name="Connection_Offline" xml:space="preserve"><value>Offline</value></data>
+  <data name="Connection_ReconnectingShort" xml:space="preserve"><value>Reconnecting…</value></data>
+  <data name="Connection_Connecting" xml:space="preserve"><value>Connecting…</value></data>
+  <data name="Panel_OpenInWindow" xml:space="preserve"><value>Open in a window</value></data>
+  <data name="Project_Browse" xml:space="preserve"><value>Browse…</value></data>
+  <data name="Appearance_ColorScheme" xml:space="preserve"><value>Color scheme</value></data>
+  <data name="Appearance_Folders" xml:space="preserve"><value>Boring sidebar</value></data>
+  <data name="Appearance_FoldersDetail" xml:space="preserve"><value>Shows a folder for each project instead of one list of threads.</value></data>
+  <data name="Settings_ShowAdvancedDetail" xml:space="preserve"><value>Every setting and control. Off keeps Fondation simple.</value></data>
+  <data name="Panel_OpenFolder" xml:space="preserve"><value>Open folder</value></data>
+
+  <!-- area: connect -->
+  <data name="Daemon_Restart" xml:space="preserve"><value>Restart daemon</value></data>
+  <data name="Daemon_ThisPc" xml:space="preserve"><value>This PC</value></data>
+  <data name="Daemon_Folder" xml:space="preserve"><value>Data folder</value></data>
+
+  <!-- area: chats -->
+
+  <!-- area: markdown -->
+
+  <!-- area: composer -->
+
+  <!-- area: thread -->
+  <data name="Thread_Messages" xml:space="preserve"><value>Messages</value></data>
+
+  <!-- area: approvals -->
+
+  <!-- area: notifications -->
+
+  <!-- area: panel -->
+
+  <!-- area: git -->
+
+  <!-- area: settings-general -->
+
+  <!-- area: browser -->
+
+  <!-- area: issues -->
+
+  <!-- area: automations -->
+
+  <!-- area: settings-system -->
+
+  <!-- area: providers -->
+
+  <!-- area: extensions -->
+
+  <!-- area: usage -->
+
+  <!-- area: onboarding -->
+
+  <!-- area: bots -->
+
+  <!-- area: bots-settings -->
+
+  <!-- area: voice -->
+
+  <!-- area: health -->
+
+  <!-- area: remote-desktop -->
+</root>

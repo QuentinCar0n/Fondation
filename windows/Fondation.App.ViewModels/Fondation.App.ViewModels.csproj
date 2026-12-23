@@ -16,6 +16,21 @@
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
       <_Parameter1>Fondation.App.Tests</_Parameter1>
     </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Fondation</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <!-- Strings/Texts.resx gives the class Texts, one property per text: a missing one does not build. -->
+  <ItemGroup>
+    <EmbeddedResource Update="Strings/Texts.resx">
+      <LogicalName>Fondation.App.Texts.resources</LogicalName>
+      <StronglyTypedLanguage>CSharp</StronglyTypedLanguage>
+      <StronglyTypedNamespace>Fondation.App</StronglyTypedNamespace>
+      <StronglyTypedClassName>Texts</StronglyTypedClassName>
+      <StronglyTypedManifestPrefix>Fondation.App</StronglyTypedManifestPrefix>
+      <StronglyTypedFileName>$(IntermediateOutputPath)Texts.g.cs</StronglyTypedFileName>
+      <PublicClass>true</PublicClass>
+    </EmbeddedResource>
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" />

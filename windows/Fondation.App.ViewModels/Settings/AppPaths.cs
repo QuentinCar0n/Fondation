@@ -15,6 +15,7 @@ public static class AppPaths
     /// <summary>The core's cache. One client at a time may use it: the app runs once per account.</summary>
     public static string Core => Path.Combine(Root, "core");
     public static string Secrets => Path.Combine(Root, "secrets");
+    public static string Keybindings => Path.Combine(Root, "keybindings.json");
     public static string Log => Path.Combine(Root, "app.log");
 }
 

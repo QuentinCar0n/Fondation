@@ -148,6 +148,22 @@ internal sealed class FakeCore : ICoreClient
         Event?.Invoke(new CoreEvent.TimelineChanged(thread));
     }
 
+    public Uri? BaseUrl { get; set; } = new("http://127.0.0.1:7480");
+
+    /// <summary>The routes this daemon answers, by "GET /api/x"; the others give 404.</summary>
+    public Dictionary<string, Func<string?, CoreAnswer>> Routes { get; } = [];
+
+    /// <summary>Every request, "PUT /api/x {json}".</summary>
+    public List<string> Requests { get; } = [];
+
+    public Task<CoreAnswer> RequestAsync(string method, string path, string? json = null, CancellationToken stop = default)
+    {
+        lock (Requests) Requests.Add($"{method} {path}{(json is null ? "" : " " + json)}");
+        return Task.FromResult(Routes.TryGetValue($"{method} {path}", out var answer) ? answer(json) : new CoreAnswer(404, ""));
+    }
+
+    public void Disconnect() => Go(CoreConnection.Offline);
+
     public Task OpenThreadAsync(string threadId) =>
         Fails ? Task.FromException(new InvalidOperationException("refused")) : Task.CompletedTask;
 

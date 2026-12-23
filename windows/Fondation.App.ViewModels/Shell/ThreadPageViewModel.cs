@@ -4,18 +4,18 @@ using Fondation.App.Core;
 
 namespace Fondation.App.Shell;
 
-/// <summary>One line of the open thread.</summary>
-public sealed partial class TimelineRow(string id) : ObservableObject
+/// <summary>One item of the open thread; it lives as long as its id, and <see cref="Entry"/> changes in place.</summary>
+public sealed partial class TimelineRow(TimelineEntry entry) : ObservableObject
 {
-    public string Id { get; } = id;
+    public string Id { get; } = entry.Id;
 
-    [ObservableProperty] public partial TimelineRole Role { get; set; }
-    [ObservableProperty] public partial string Text { get; set; } = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Text))] public partial TimelineEntry Entry { get; set; } = entry;
+
+    public string Text => Entry.Text;
 }
 
 /// <summary>
-/// The open thread, read only: the text of its items as the core gives them. The real timeline
-/// (Markdown, tools, cards) and the composer come with their own page.
+/// The open thread: its items as the core gives them. What draws each one is registered by the areas.
 /// </summary>
 public sealed partial class ThreadPageViewModel(ICoreClient core, Action<string> log) : ObservableObject
 {
@@ -57,9 +57,8 @@ public sealed partial class ThreadPageViewModel(ICoreClient core, Action<string>
         var rows = new List<TimelineRow>();
         foreach (var i in core.Timeline(threadId).Where(i => i.Text.Length > 0).OrderBy(i => i.Ordinal))
         {
-            if (!known.TryGetValue(i.Id, out var row)) known[i.Id] = row = new TimelineRow(i.Id);
-            row.Role = i.Role;
-            row.Text = i.Text;
+            if (!known.TryGetValue(i.Id, out var row)) known[i.Id] = row = new TimelineRow(i);
+            row.Entry = i;
             rows.Add(row);
         }
         Rows.Sync(Items, rows);

@@ -12,7 +12,11 @@ public static class Program
     [STAThread]
     private static void Main()
     {
+#if !DEBUG
+        EnvironmentGuard.Clean();
+#endif
         WinRT.ComWrappersSupport.InitializeComWrappers();
+        Platform.JumpList.SetCurrentProcessExplicitAppUserModelID(Platform.JumpList.AppId);
         // One app per account and folder: the core allows one client on its cache. A second start
         // shows the window of the first one.
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AppPaths.Root.ToUpperInvariant())));

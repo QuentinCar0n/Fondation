@@ -42,8 +42,8 @@ public sealed partial class ProjectBadge : UserControl
             EndPoint = new Point(1, 1),
             GradientStops =
             {
-                new GradientStop { Color = ThemeService.ToColor(style.Top), Offset = 0 },
-                new GradientStop { Color = ThemeService.ToColor(style.Bottom), Offset = 1 },
+                new GradientStop { Color = Tokens.Rgb(style.Top | 0xFF000000), Offset = 0 },
+                new GradientStop { Color = Tokens.Rgb(style.Bottom | 0xFF000000), Offset = 1 },
             },
         };
         Glyph.Symbol = RoleIcon.SymbolOf(style.Glyph);

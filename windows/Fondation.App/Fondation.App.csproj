@@ -22,6 +22,7 @@
     <PublishTrimmed>false</PublishTrimmed>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\Fondation.ico</ApplicationIcon>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
@@ -33,6 +34,9 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fondation.App.ViewModels\Fondation.App.ViewModels.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="Assets\Fondation.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- The daemon goes beside the app, where DaemonSupervisor looks first. -->
   <PropertyGroup>

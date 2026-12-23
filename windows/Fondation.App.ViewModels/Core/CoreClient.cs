@@ -7,6 +7,11 @@ public sealed class CoreClient : ICoreClient
 {
     private readonly FondationClient client;
 
+    // The core has no generic request yet (asked for in the report): this one goes to the daemon of this
+    // PC only, with its token, never through a proxy, never to an address a redirect names.
+    private readonly HttpClient http = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
+    private string? token;
+
     /// <summary>Reads the disk (cache, secure store): call it off the UI thread.</summary>
     public CoreClient(string dataDirectory, string secretsDirectory, Action<string> log)
     {
@@ -27,8 +32,26 @@ public sealed class CoreClient : ICoreClient
             s.settledCount)
         : null;
 
+    public Uri? BaseUrl { get; private set; }
+
+    public async Task<CoreAnswer> RequestAsync(string method, string path, string? json = null, CancellationToken stop = default)
+    {
+        if (BaseUrl is not { } url) return CoreAnswer.None;
+        using var request = new HttpRequestMessage(new HttpMethod(method), new Uri(url, path));
+        if (json is not null) request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        if (token is not null && url.IsLoopback) request.Headers.Authorization = new("Bearer", token);
+        try
+        {
+            using var answer = await http.SendAsync(request, stop).ConfigureAwait(false);
+            return new CoreAnswer((int)answer.StatusCode, await answer.Content.ReadAsStringAsync(stop).ConfigureAwait(false));
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException) { return CoreAnswer.None; }
+    }
+
     public async Task ConnectLocalAsync(Uri baseUrl, string? apiToken)
     {
+        BaseUrl = new Uri(baseUrl.GetLeftPart(UriPartial.Authority));
+        token = apiToken;
         try
         {
             await client.Attach(baseUrl.GetLeftPart(UriPartial.Authority), apiToken).ConfigureAwait(false);
@@ -40,6 +63,8 @@ public sealed class CoreClient : ICoreClient
         }
     }
 
+    public void Disconnect() => client.Stop();
+
     public Task OpenThreadAsync(string threadId) => client.OpenThread(threadId);
 
     public IReadOnlyList<TimelineEntry> Timeline(string threadId) =>
@@ -49,6 +74,7 @@ public sealed class CoreClient : ICoreClient
     {
         client.Stop();
         client.Dispose();
+        http.Dispose();
     }
 
     private static TimelineRole Map(TimelineKind kind) => kind switch

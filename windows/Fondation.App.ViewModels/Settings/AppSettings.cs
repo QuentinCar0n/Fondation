@@ -1,28 +1,27 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace Fondation.App.Settings;
-
-[JsonConverter(typeof(JsonStringEnumConverter<ThemeMode>))]
-public enum ThemeMode { System, Light, Dark }
 
 /// <summary>Place of the main window, in physical pixels of the desktop.</summary>
 public sealed record WindowPlace(int X, int Y, int Width, int Height, bool Maximized);
 
-/// <summary>What the app remembers on this PC.</summary>
+/// <summary>
+/// What only the Windows app keeps on this PC. A setting that the Mac has too goes in <see cref="Prefs"/>
+/// under its key.
+/// </summary>
 public sealed record AppSettings
 {
-    public const double MinSidebar = 200, MaxSidebar = 420;
+    public const double MinSidebar = 200, MaxSidebar = 420, UsualSidebar = 255;
 
-    public ThemeMode Theme { get; init; } = ThemeMode.System;
-    public string Accent { get; init; } = "indigo";
-    /// <summary>The Mac's "Boring sidebar": threads in project folders instead of one flat list.</summary>
-    public bool GroupByProject { get; init; }
-    public double SidebarWidth { get; init; } = 255;
-    public bool SidebarVisible { get; init; } = true;
     public string[] CollapsedFolders { get; init; } = [];
     public WindowPlace? Window { get; init; }
     public int? DaemonPort { get; init; }
+
+    /// <summary>The last settings the daemon gave, as JSON: see <see cref="Settings.DaemonSettings"/>.</summary>
+    public string? DaemonSettings { get; init; }
+
+    /// <summary>The user was told once that closing the window leaves the app beside the clock.</summary>
+    public bool ToldAboutTray { get; init; }
 }
 
 /// <summary>
@@ -66,11 +65,7 @@ public sealed class SettingsStore
         try
         {
             var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(file)) ?? new AppSettings();
-            return s with
-            {
-                SidebarWidth = Math.Clamp(s.SidebarWidth, AppSettings.MinSidebar, AppSettings.MaxSidebar),
-                CollapsedFolders = s.CollapsedFolders ?? [],
-            };
+            return s with { CollapsedFolders = s.CollapsedFolders ?? [] };
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return new AppSettings(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)

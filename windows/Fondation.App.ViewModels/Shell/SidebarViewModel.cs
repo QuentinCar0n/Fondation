@@ -16,7 +16,11 @@ public sealed partial class SidebarViewModel : ObservableObject
     public const int FolderPreview = 3, ChatsPreview = 5;
     public const string ChatsId = "__chats__";
 
+    /// <summary>The Mac's "Boring sidebar": threads in project folders instead of one flat list.</summary>
+    public const string FoldersKey = "pref.labs.boringSidebar";
+
     private readonly SettingsStore settings;
+    private readonly Prefs prefs;
     private readonly Action<string> open;
     private readonly Func<long> now;
     private readonly HashSet<string> expanded = [];
@@ -24,9 +28,10 @@ public sealed partial class SidebarViewModel : ObservableObject
     private ShellInfo? shell;
     private string? selectedId;
 
-    public SidebarViewModel(SettingsStore settings, Action<string> open, Func<long> now)
+    public SidebarViewModel(SettingsStore settings, Prefs prefs, Action<string> open, Func<long> now)
     {
         this.settings = settings;
+        this.prefs = prefs;
         this.open = open;
         this.now = now;
         Refresh();
@@ -41,6 +46,9 @@ public sealed partial class SidebarViewModel : ObservableObject
 
     /// <summary>The first thread of the list, for Enter in the search field.</summary>
     public string? FirstThreadId => Rows.OfType<ThreadRow>().FirstOrDefault()?.Id;
+
+    /// <summary>Every thread in the order of the list, also those behind "Show more" and in closed folders.</summary>
+    public IReadOnlyList<string> ThreadOrder { get; private set; } = [];
 
     public void Show(ShellInfo? next)
     {
@@ -60,6 +68,7 @@ public sealed partial class SidebarViewModel : ObservableObject
     /// </summary>
     public void Refresh()
     {
+        ThreadOrder = Order();
         SettledCount = shell?.SettledCount.ToString() ?? "";
         var rows = Build().ToList();
         known.Clear();
@@ -68,6 +77,16 @@ public sealed partial class SidebarViewModel : ObservableObject
     }
 
     partial void OnSearchChanged(string value) => Refresh();
+
+    private IReadOnlyList<string> Order()
+    {
+        var threads = shell?.Threads.Where(t => !ProjectInfo.IsBotProject(t.ProjectId)).ToList() ?? [];
+        if (!prefs.Bool(FoldersKey)) return [.. threads.Select(t => t.Id)];
+        var known = (shell?.Projects ?? []).Where(p => p.Id != ProjectInfo.NoProjectId).Select(p => p.Id).ToHashSet();
+        bool InFolder(ThreadInfo t) => t.ProjectId is { } id && known.Contains(id);
+        return [.. threads.Where(t => !InFolder(t)).Concat(threads.Where(InFolder).GroupBy(t => t.ProjectId)
+            .OrderByDescending(g => g.Max(t => t.UpdatedAtMs)).SelectMany(g => g)).Select(t => t.Id)];
+    }
 
     private IEnumerable<SidebarRow> Build()
     {
@@ -84,7 +103,7 @@ public sealed partial class SidebarViewModel : ObservableObject
             return hits.Count == 0 ? [Message("No matching threads")] : hits.Select(t => Thread(t, projects, true));
         }
         if (threads.Count == 0) return [Message(projects.Count == 0 ? "No projects yet" : "No threads yet")];
-        return settings.Current.GroupByProject ? Folders(threads, projects) : threads.Select(t => Thread(t, projects, true));
+        return prefs.Bool(FoldersKey) ? Folders(threads, projects) : threads.Select(t => Thread(t, projects, true));
     }
 
     private IEnumerable<SidebarRow> Folders(List<ThreadInfo> threads, Dictionary<string, ProjectInfo> projects)

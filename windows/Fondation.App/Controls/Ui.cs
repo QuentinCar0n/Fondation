@@ -36,21 +36,3 @@ public sealed partial class SidebarTemplates : DataTemplateSelector
 
     protected override DataTemplate? SelectTemplateCore(object item, DependencyObject container) => SelectTemplateCore(item);
 }
-
-/// <summary>The template of each kind of line of a thread.</summary>
-public sealed partial class TimelineTemplates : DataTemplateSelector
-{
-    public DataTemplate? User { get; set; }
-    public DataTemplate? Assistant { get; set; }
-    public DataTemplate? Other { get; set; }
-
-    protected override DataTemplate? SelectTemplateCore(object item) => (item as TimelineRow)?.Role switch
-    {
-        Core.TimelineRole.User => User,
-        Core.TimelineRole.Assistant => Assistant,
-        _ => Other,
-    };
-
-    protected override DataTemplate? SelectTemplateCore(object item, DependencyObject container) => SelectTemplateCore(item);
-}
-

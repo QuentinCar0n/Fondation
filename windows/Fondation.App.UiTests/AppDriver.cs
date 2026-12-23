@@ -37,10 +37,27 @@ public sealed class AppDriver : IDisposable
     private readonly UIA3Automation automation = new();
     private readonly Application app;
 
-    public AppDriver()
+    /// <summary>
+    /// Every test starts like a first run: no daemon, no data. Only in the throwaway account of the harness, so
+    /// that a run by hand never deletes the data of a person.
+    /// </summary>
+    public static void StartFresh()
     {
-        app = Application.Launch(new ProcessStartInfo(Program) { UseShellExecute = false });
-        Window = Until("the main window", () => app.GetAllTopLevelWindows(automation).FirstOrDefault(w => w.Title == "Fondation"));
+        if (!Environment.UserName.StartsWith("fdui-", StringComparison.Ordinal)) throw new InvalidOperationException("these tests run through scripts/windows/ui-test.ps1");
+        foreach (var name in new[] { "Fondation", "fondationd-launcher", "fondationd" }) foreach (var p in Process.GetProcessesByName(name)) { p.Kill(); p.WaitForExit(5000); }
+        Until("the data of the test before gone", () =>
+        {
+            try { if (Directory.Exists(Home)) Directory.Delete(Home, true); return true; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        }, 20);
+    }
+
+    public AppDriver(string arguments = "")
+    {
+        app = Application.Launch(new ProcessStartInfo(Program, arguments) { UseShellExecute = false });
+        Window = Until("the main window", () => app.HasExited
+            ? throw new InvalidOperationException($"the app ended with {app.ExitCode} before it had a window")
+            : app.GetAllTopLevelWindows(automation).FirstOrDefault(w => w.Title == "Fondation"));
         ToFront(Window);
     }
 
@@ -92,7 +109,8 @@ public sealed class AppDriver : IDisposable
         Thread.Sleep(300);
     }
 
-    public void Click(string id, Window? inside = null) => Find(id, inside).AsButton().Invoke();
+    /// <summary>By UI Automation, as a screen reader: also when it must be scrolled to.</summary>
+    public void Click(string id) => Until($"the element {id}", () => Window.FindFirstDescendant(id)).AsButton().Invoke();
 
     /// <summary>
     /// Presses at <paramref name="from"/>, goes right by <paramref name="by"/>, releases. With real mouse input:
@@ -116,8 +134,44 @@ public sealed class AppDriver : IDisposable
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern void mouse_event(uint flags, int x, int y, uint data, nint extra);
 
-    public Window Settings() => Until("the settings window",
-        () => app.GetAllTopLevelWindows(automation).FirstOrDefault(w => w.Title == "Fondation settings"));
+    /// <summary>A shortcut, pressed for real: <c>Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_K)</c>.</summary>
+    public static void Keys(params FlaUI.Core.WindowsAPI.VirtualKeyShort[] keys)
+    {
+        Keyboard.TypeSimultaneously(keys);
+        Thread.Sleep(250);
+    }
+
+    /// <summary>Opens the settings sheet on a place: general, agents, about...</summary>
+    public void OpenSettings(string place)
+    {
+        if (!Shows("fd.settings.view")) Click("fd.sidebar.settings");
+        Click("fd.settings.nav." + place);
+        Until("the settings page " + place, () => Find("fd.settings.view").ItemStatus == place);
+    }
+
+    public void CloseSettings()
+    {
+        Click("fd.settings.close");
+        Until("the settings closed", () => !Shows("fd.settings.view"));
+    }
+
+    /// <summary>Light or Dark, by the settings, as a user.</summary>
+    public void SetMode(string mode)
+    {
+        OpenSettings("general");
+        var control = Until("the choice of the mode", () => Window.FindFirstDescendant("fd.settings.mode"));
+        Until("the mode " + mode, () => control.FindFirstDescendant(c => c.ByName(mode))).AsButton().Invoke();
+        Thread.Sleep(300);
+        CloseSettings();
+    }
+
+    /// <summary>Scrolls a view to a part of its height, 0 to 100.</summary>
+    public void ScrollTo(string id, double percent)
+    {
+        var scroll = Find(id).Patterns.Scroll.Pattern;
+        if (scroll.VerticallyScrollable) scroll.SetScrollPercent(-1, percent);
+        Thread.Sleep(200);
+    }
 
     public static void ToFront(Window window)
     {
@@ -154,12 +208,21 @@ public sealed class AppDriver : IDisposable
 
     public static void Until(string what, Func<bool> done, int seconds = 60) => Until<object>(what, () => done() ? new object() : null, seconds);
 
-    /// <summary>Closes the window as the user does, and waits for the end of the app.</summary>
-    public void Close()
+    /// <summary>Ctrl+Q twice, as a user, and waits for the end of the app.</summary>
+    public void Quit()
     {
-        Window.Close();
+        ToFront(Window);
+        Keys(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_Q);
+        Keys(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_Q);
         Until("the end of the app", () => app.HasExited, 20);
+        var log = Path.Combine(Home, "app", "app.log");
+        if (File.Exists(log)) File.Copy(log, Path.Combine(Shots, $"app-{DateTime.Now:HHmmss}.log.png"), true);
+        Assert.Equal(0, app.ExitCode);
     }
+
+    public bool HasExited => app.HasExited;
+
+    public Window[] Windows => app.GetAllTopLevelWindows(automation);
 
     public void Dispose()
     {

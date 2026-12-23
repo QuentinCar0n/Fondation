@@ -19,7 +19,22 @@ public sealed record ShellInfo(
 
 public enum TimelineRole { User, Assistant, Tool, Approval, Question, Other }
 
-public sealed record TimelineEntry(string Id, ulong Ordinal, TimelineRole Role, string Text, bool Streaming);
+public sealed record TimelineEntry(string Id, ulong Ordinal, TimelineRole Role, string Text, bool Streaming)
+{
+    /// <summary>
+    /// The item type the timeline rows are registered under. The core gives a role only: until it gives the
+    /// type of the item, these are the types that can be told.
+    /// </summary>
+    public string Type { get; init; } = Role switch
+    {
+        TimelineRole.User => "user_message",
+        TimelineRole.Assistant => "assistant_message",
+        TimelineRole.Tool => "tool",
+        TimelineRole.Approval => "approval_request",
+        TimelineRole.Question => "user_input_request",
+        _ => "other",
+    };
+}
 
 public abstract record CoreEvent
 {
@@ -49,7 +64,19 @@ public interface ICoreClient : IDisposable
     /// </summary>
     Task ConnectLocalAsync(Uri baseUrl, string? apiToken);
 
+    /// <summary>Stops following the daemon; the client stays usable from its cache.</summary>
+    void Disconnect();
+
     Task OpenThreadAsync(string threadId);
+
+    /// <summary>The daemon the client is attached to, or null.</summary>
+    Uri? BaseUrl { get; }
+
+    /// <summary>
+    /// Any route of the daemon, with the credential of the connection. Never throws: no answer is status 0.
+    /// The routes several areas use are in <see cref="CoreCalls"/>.
+    /// </summary>
+    Task<CoreAnswer> RequestAsync(string method, string path, string? json = null, CancellationToken stop = default);
 
     IReadOnlyList<TimelineEntry> Timeline(string threadId);
 }

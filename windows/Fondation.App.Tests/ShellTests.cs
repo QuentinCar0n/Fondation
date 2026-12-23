@@ -12,10 +12,19 @@ public sealed class ShellTests : IDisposable
     private const long Now = 1_800_000_000_000;
     private readonly TempFolder temp = new();
     private readonly SettingsStore settings;
+    private readonly Prefs prefs;
 
-    public ShellTests() => settings = new SettingsStore(temp.File("app/settings.json"), _ => { });
+    public ShellTests()
+    {
+        settings = new SettingsStore(temp.File("app/settings.json"), _ => { });
+        prefs = new Prefs(temp.File("core"), _ => { });
+    }
 
-    public void Dispose() => temp.Dispose();
+    public void Dispose()
+    {
+        prefs.Dispose();
+        temp.Dispose();
+    }
 
     private static ThreadInfo T(string id, string? project = "p1", string status = "idle", long age = 0) =>
         new(id, project, "Thread " + id, status, Now - age);
@@ -23,7 +32,7 @@ public sealed class ShellTests : IDisposable
     private static ShellInfo Shell(params ThreadInfo[] threads) =>
         new("PC", [new("p1", "web", @"C:\web"), new("p2", "api", @"C:\api"), new(ProjectInfo.NoProjectId, "No project", "")], threads, 4);
 
-    private SidebarViewModel Sidebar(List<string>? opened = null) => new(settings, id => opened?.Add(id), () => Now);
+    private SidebarViewModel Sidebar(List<string>? opened = null) => new(settings, prefs, id => opened?.Add(id), () => Now);
 
     [Fact]
     public void The_flat_list_has_a_card_per_thread_in_the_order_of_the_daemon()
@@ -44,7 +53,7 @@ public sealed class ShellTests : IDisposable
     [Fact]
     public void Folders_hold_the_threads_of_each_project()
     {
-        settings.Update(x => x with { GroupByProject = true });
+        prefs.Set(SidebarViewModel.FoldersKey, true);
         var s = Sidebar();
         s.Show(Shell(T("1"), T("2"), T("3"), T("4", age: 60_000), T("n", null), T("z", "p2", age: -5)));
         string[] Keys() => [.. s.Rows.Select(r => r.Key)];
@@ -115,7 +124,7 @@ public sealed class ShellTests : IDisposable
         var core = new FakeCore();
         var host = new FakeHost();
         using var session = new AppSession(core, new DaemonSupervisor(host, () => null, _ => { }, _ => { }), _ => { });
-        var shell = new ShellViewModel(core, session, settings, a => a(), _ => { });
+        var shell = new ShellViewModel(core, session, settings, prefs, a => a(), _ => { });
         core.Give(Shell(T("a"), T("b", null)));
         core.Timelines["a"] = [new("i2", 2, TimelineRole.Assistant, "yes", false), new("i1", 1, TimelineRole.User, "ok?", false)];
         Assert.Equal("New chat", shell.Title);

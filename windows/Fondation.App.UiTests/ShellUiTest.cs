@@ -18,6 +18,7 @@ public sealed class ShellUiTest(ITestOutputHelper output)
     [UiFact]
     public async Task The_shell_shows_opens_and_survives()
     {
+        AppDriver.StartFresh();
         System.Drawing.Rectangle place;
         int width;
         using (var app = new AppDriver())
@@ -33,7 +34,7 @@ public sealed class ShellUiTest(ITestOutputHelper output)
             }
             place = app.Window.BoundingRectangle;
             width = app.Find("thr_ui_1").BoundingRectangle.Width;
-            app.Close();
+            app.Quit();
         }
         AppDriver.Until("the end of the daemon the app started",
             () => Process.GetProcessesByName("fondationd").Length + Process.GetProcessesByName("fondationd-launcher").Length == 0, 15);
@@ -44,19 +45,17 @@ public sealed class ShellUiTest(ITestOutputHelper output)
             // The same place, mode and layout; the threads come from the daemon again.
             Assert.Equal(place, app.Window.BoundingRectangle);
             Assert.Equal(width, app.Find("thr_ui_1").BoundingRectangle.Width);
-            Assert.True(app.Shows("prj_ui_1"), "the folders are not remembered");
-            var settings = OpenSettings(app);
-            Nav(app, settings, "appearance");
-            AppDriver.Shot("14-second-start-settings", settings);
-            settings.Close();
+            app.Find("prj_ui_1");
+            AppDriver.Shot("14-second-start", app.Window);
             Note("a second start has the window, the mode and the threads of the first");
-            app.Close();
+            app.Quit();
         }
     }
 
     [UiFact]
     public async Task The_logon_task_owns_the_daemon()
     {
+        AppDriver.StartFresh();
         var before = AppDriver.Data;
         AppDriver.Data = Path.Combine(AppDriver.Home, "données de la tâche");
         var fondationd = Path.Combine(Path.GetDirectoryName(AppDriver.Program)!, "fondationd.exe");
@@ -68,7 +67,7 @@ public sealed class ShellUiTest(ITestOutputHelper output)
             using (var app = new AppDriver())
             {
                 app.Find("thr_task");
-                app.Close();
+                app.Quit();
             }
             await AppDriver.Api(HttpMethod.Get, "/api/health");
             Note("the app used the daemon of the task, in its own folder, and left it running");
@@ -79,7 +78,7 @@ public sealed class ShellUiTest(ITestOutputHelper output)
             {
                 AppDriver.Until("the task started by the app", () => Try(() => AppDriver.CreateThread("thr_task_2", "prj_task", "After the task ended", "claude")));
                 app.Find("thr_task_2");
-                app.Close();
+                app.Quit();
             }
             Assert.NotEmpty(Process.GetProcessesByName("fondationd"));
             Note("the task had ended: the app started it again, not a daemon of its own");
@@ -144,21 +143,20 @@ public sealed class ShellUiTest(ITestOutputHelper output)
         AppDriver.Until("the failed run in the sidebar", () => app.Find("thr_ui_1").HelpText == "Failed");
         Note("the thread is open, with its message and its status");
 
-        SetMode(app, "Light");
+        // The panel is open at first, on Changes.
+        app.Find("fd.panel.tab.diff");
+        app.SetMode("Light");
         AppDriver.Shot("02-thread-light", app.Window);
-        app.MouseClick("fd.panel.show");
-        Assert.Equal(folder, app.Find("fd.details.folder").Name);
-        AppDriver.Shot("03-panel-light", app.Window);
-        SetMode(app, "Dark", "04-settings-light", "05-settings-dark");
-        AppDriver.Shot("06-panel-dark", app.Window);
+        app.SetMode("Dark");
+        AppDriver.Shot("03-thread-dark", app.Window);
         app.MouseClick("fd.panel.hide");
-        AppDriver.Shot("07-thread-dark", app.Window);
+        AppDriver.Until("the panel gone", () => !app.Shows("fd.panel.hide"));
+        AppDriver.Shot("04-no-panel-dark", app.Window);
 
-        var settings = OpenSettings(app);
-        Nav(app, settings, "general");
-        app.Find("fd.settings.group", settings).AsToggleButton().Toggle();
-        AppDriver.Shot("08-settings-general-dark", settings);
-        settings.Close();
+        app.OpenSettings("general");
+        AppDriver.Shot("05-settings-dark", app.Window);
+        app.Find("fd.settings.group").AsToggleButton().Toggle();
+        app.CloseSettings();
         app.Find("prj_ui_1");
         AppDriver.Shot("09-folders-dark", app.Window);
 
@@ -175,9 +173,9 @@ public sealed class ShellUiTest(ITestOutputHelper output)
         AppDriver.Drag(new System.Drawing.Point(edge, y), 60);
         AppDriver.Until("a wider sidebar", () => app.Find("thr_ui_1").BoundingRectangle.Right + 8 > edge + 20, 10);
 
-        // Real keys: the shortcut, then the search.
+        // Real keys in the search of the sidebar.
         AppDriver.ToFront(app.Window);
-        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_F);
+        app.MouseClick("fd.sidebar.search");
         app.Find("fd.sidebar.searchField");
         Keyboard.Type("rate");
         AppDriver.Until("one thread found", () => app.Shows("thr_ui_3") && !app.Shows("thr_ui_1"));
@@ -194,13 +192,12 @@ public sealed class ShellUiTest(ITestOutputHelper output)
         AppDriver.Until("the daemon back", () => Try(() => AppDriver.CreateThread("thr_ui_6", "prj_ui_2", "After the crash", claude)));
         app.Find("thr_ui_6");
         Note($"the daemon was killed; the app shows a new thread {clock.ElapsedMilliseconds} ms later");
-        SetMode(app, "Light");
+        app.SetMode("Light");
         AppDriver.Shot("12-folders-light", app.Window);
 
-        var last = OpenSettings(app);
-        Nav(app, last, "appearance");
-        AppDriver.Until("the accent Rose", () => app.Find("fd.settings.accent", last).FindFirstDescendant(c => c.ByName("Rose"))).Patterns.SelectionItem.Pattern.Select();
-        last.Close();
+        app.OpenSettings("general");
+        app.Click("fd.accent.Rose");
+        app.CloseSettings();
         AppDriver.ToFront(app.Window);
         AppDriver.Shot("13-rose-light", app.Window);
     }
@@ -209,25 +206,5 @@ public sealed class ShellUiTest(ITestOutputHelper output)
     {
         try { call().GetAwaiter().GetResult(); return true; }
         catch (Exception e) when (e is HttpRequestException or IOException or Xunit.Sdk.TrueException) { return false; }
-    }
-
-    private static Window OpenSettings(AppDriver app)
-    {
-        app.Click("fd.sidebar.settings");
-        return app.Settings();
-    }
-
-    private static void Nav(AppDriver app, Window settings, string page) =>
-        app.Find("fd.settings.nav." + page, settings).Patterns.SelectionItem.Pattern.Select();
-
-    private static void SetMode(AppDriver app, string mode, string? before = null, string? after = null)
-    {
-        var settings = OpenSettings(app);
-        Nav(app, settings, "appearance");
-        if (before is not null) AppDriver.Shot(before, settings);
-        app.Find("fd.settings.mode", settings).AsComboBox().Select(mode);
-        if (after is not null) AppDriver.Shot(after, settings);
-        settings.Close();
-        AppDriver.ToFront(app.Window);
     }
 }

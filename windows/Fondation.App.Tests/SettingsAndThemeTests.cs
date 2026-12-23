@@ -15,12 +15,12 @@ public sealed class SettingsAndThemeTests : IDisposable
     {
         var file = temp.File("a/settings.json");
         var place = new WindowPlace(-10, 20, 1200, 800, true);
-        new SettingsStore(file, _ => { }).Update(s => s with { Theme = ThemeMode.Dark, Window = place, SidebarWidth = 9999 });
+        new SettingsStore(file, _ => { }).Update(s => s with { DaemonPort = 7, Window = place });
         var read = new SettingsStore(file, _ => { }).Current;
-        Assert.Equal((ThemeMode.Dark, place, AppSettings.MaxSidebar), (read.Theme, read.Window, read.SidebarWidth));
+        Assert.Equal((7, place), (read.DaemonPort, read.Window));
         File.WriteAllText(file, "{ not json");
         var log = "";
-        Assert.Equal(ThemeMode.System, new SettingsStore(file, m => log = m).Current.Theme);
+        Assert.Null(new SettingsStore(file, m => log = m).Current.Window);
         Assert.Contains("defaults", log);
     }
 
@@ -36,24 +36,6 @@ public sealed class SettingsAndThemeTests : IDisposable
         // The display it was on is gone: the default, centered.
         Assert.Equal(new ScreenArea(96, 52, 1728, 936), At(new(5000, 0, 1200, 800, false)));
         Assert.Equal(new ScreenArea(96, 52, 1728, 936), At(null, 2));
-    }
-
-    [Fact]
-    public void Accent_tokens_are_the_ones_of_the_apple_apps()
-    {
-        // AccentMath.swift by hand: 2E2E30 to 8EA5FD at 14 %, EAEAEB to 4353D6 at 10 %.
-        var dark = AccentTokens.Of(AccentPalette.Default, true);
-        Assert.Equal((0x8EA5FDu, 0x3B3F4Du), (dark.Accent, dark.SelectedRow));
-        Assert.Equal(0xD9DBE9u, AccentTokens.Of(AccentPalette.Default, false).SelectedRow);
-        foreach (var p in AccentPalette.All)
-        {
-            foreach (var isDark in new[] { true, false })
-            {
-                var t = AccentTokens.Of(p, isDark);
-                Assert.True(AccentMath.Contrast(t.Accent, t.OnAccent) >= 4.5, $"{p.Id} dark={isDark}");
-            }
-        }
-        Assert.Same(AccentPalette.Default, AccentPalette.Resolve("custom:x"));
     }
 
     [Theory]

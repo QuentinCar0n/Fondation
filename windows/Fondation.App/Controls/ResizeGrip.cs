@@ -1,46 +1,80 @@
+using Fondation.App.Theme;
 using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
+using Windows.System;
 
 namespace Fondation.App.Controls;
 
-/// <summary>The strip between two columns, with the cursor that says it can be dragged.</summary>
-public sealed partial class ResizeGrip : Grid
+/// <summary>
+/// The strip on the edge of a column: it is dragged, double clicked for the usual width, or moved by 20 with
+/// the arrows. A screen reader reads and sets its width.
+/// </summary>
+public sealed partial class ResizeGrip : UserControl
 {
-    private double? from;
+    private readonly double least, most, usual;
+    private readonly Func<double> width;
+    private readonly Action<double, bool> set;
+    private (double X, double Width)? from;
 
-    public ResizeGrip()
+    /// <param name="set">The new width, and whether it is the last one of the move.</param>
+    public ResizeGrip(string name, double least, double most, double usual, Func<double> width, Action<double, bool> set)
     {
+        (this.least, this.most, this.usual, this.width, this.set) = (least, most, usual, width, set);
         ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
-        Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        Content = new Border { Background = Tokens.Clear };
+        IsTabStop = true;
+        UseSystemFocusVisuals = true;
+        FocusVisualPrimaryBrush = Tokens.Brush("FocusRing");
+        FocusVisualSecondaryBrush = Tokens.Clear;
+        this.Named(name);
         PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || !CapturePointer(e.Pointer)) return;
-            from = At(e);
-            Started?.Invoke();
+            from = (At(e), width());
             e.Handled = true;
         };
-        PointerMoved += (_, e) => { if (from is { } x) Moved?.Invoke(At(e) - x); };
-        PointerReleased += (_, e) =>
-        {
-            if (from is { } x) Moved?.Invoke(At(e) - x);
-            ReleasePointerCapture(e.Pointer);
-        };
+        PointerMoved += (_, e) => Move(e, false);
+        PointerReleased += (_, e) => { Move(e, false); ReleasePointerCapture(e.Pointer); };
         PointerCaptureLost += (_, _) =>
         {
             if (from is null) return;
             from = null;
-            Ended?.Invoke();
+            set(width(), true);
+        };
+        DoubleTapped += (_, _) => set(usual, true);
+        KeyDown += (_, e) =>
+        {
+            var by = e.Key switch { VirtualKey.Left => -20, VirtualKey.Right => 20, _ => 0 };
+            if (by == 0) return;
+            set(Math.Clamp(width() + by, least, most), true);
+            e.Handled = true;
         };
     }
 
-    public event Action? Started;
-
-    /// <summary>How far the pointer is from where it was pressed. The grip moves with the column: the window does not.</summary>
-    public event Action<double>? Moved;
-
-    public event Action? Ended;
-
+    /// <summary>The grip moves with the column: only the window stands still.</summary>
     private double At(PointerRoutedEventArgs e) => e.GetCurrentPoint(XamlRoot.Content).Position.X;
+
+    private void Move(PointerRoutedEventArgs e, bool last)
+    {
+        if (from is { } f) set(Math.Clamp(f.Width + At(e) - f.X, least, most), last);
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+    private sealed partial class Peer(ResizeGrip owner) : FrameworkElementAutomationPeer(owner), IRangeValueProvider
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Thumb;
+        protected override object GetPatternCore(PatternInterface pattern) => pattern == PatternInterface.RangeValue ? this : base.GetPatternCore(pattern);
+        public bool IsReadOnly => false;
+        public double LargeChange => 20;
+        public double SmallChange => 20;
+        public double Minimum => owner.least;
+        public double Maximum => owner.most;
+        public double Value => owner.width();
+        public void SetValue(double value) => owner.set(Math.Clamp(value, owner.least, owner.most), true);
+    }
 }

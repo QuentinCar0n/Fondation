@@ -64,9 +64,20 @@ public sealed class AppSession(ICoreClient core, DaemonSupervisor supervisor, Ac
         loop = Task.Run(LoopAsync);
     }
 
+    private volatile bool paused;
+
+    /// <summary>"Disconnect server": the app stops following its daemon until <see cref="Retry"/>.</summary>
+    public void Disconnect()
+    {
+        paused = true;
+        core.Disconnect();
+        Wake();
+    }
+
     /// <summary>Looks for the daemon now (the Retry button).</summary>
     public void Retry()
     {
+        paused = false;
         retryAsked = true;
         Wake();
     }
@@ -111,7 +122,7 @@ public sealed class AppSession(ICoreClient core, DaemonSupervisor supervisor, Ac
             if (!retryAsked)
             {
                 // Nothing to start, or too many tries: only the user can change that.
-                var again = supervisor.Status.State != DaemonState.NotFound && failures < MaxFailures;
+                var again = !paused && supervisor.Status.State != DaemonState.NotFound && failures < MaxFailures;
                 var delay = again ? RetryUnit * Math.Min(30, 1 << failures) : Timeout.InfiniteTimeSpan;
                 failures++;
                 // The end of the daemon is known: a new signal is Retry, or quitting.

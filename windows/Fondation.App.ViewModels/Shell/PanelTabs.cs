@@ -1,0 +1,92 @@
+namespace Fondation.App.Shell;
+
+/// <summary>
+/// The tabs of the right panel (PanelTabsModel.swift). Closing the last tab closes the panel, unless the
+/// blank tab stays. The close key closes the active tab, then the blank one, then the empty panel, never
+/// the window.
+/// </summary>
+public sealed record PanelTabs
+{
+    public IReadOnlyList<string> Tabs { get; init; } = [];
+    public string Active { get; init; } = Fallback;
+    public bool BlankShown { get; init; }
+    public bool BlankActive { get; init; }
+    public IReadOnlyList<string> Closed { get; init; } = [];
+    public bool Open { get; init; }
+    public bool Maximized { get; init; }
+
+    /// <summary>The active surface when no tab is left: so that a toggle does not take it for an open one.</summary>
+    public const string Fallback = "diff";
+
+    /// <summary>The panel lists the surfaces: no tab, or the blank one.</summary>
+    public bool ShowsLauncher => Tabs.Count == 0 || BlankActive;
+
+    /// <summary>The surface on screen, or null.</summary>
+    public string? Shown => Open && !ShowsLauncher ? Active : null;
+
+    public PanelTabs Show(bool open) => this with
+    {
+        Open = open,
+        Maximized = open && Maximized,
+        // Opened again after its last tab was closed: Diff, not an empty panel.
+        Tabs = open && Tabs.Count == 0 && !BlankShown ? [Fallback] : Tabs,
+        Active = open && Tabs.Count == 0 && !BlankShown ? Fallback : Active,
+    };
+
+    /// <summary>Opens a surface, in place of the blank tab when it is chosen there.</summary>
+    public PanelTabs OpenTab(string id) => this with
+    {
+        Tabs = Tabs.Contains(id) ? Tabs : [.. Tabs, id],
+        Active = id,
+        BlankShown = BlankShown && !BlankActive,
+        BlankActive = false,
+        Open = true,
+    };
+
+    public PanelTabs Select(string id) => Tabs.Contains(id) ? this with { Active = id, BlankActive = false } : this;
+
+    public PanelTabs OpenBlank() => this with { BlankShown = true, BlankActive = true, Open = true };
+
+    public PanelTabs SelectBlank() => BlankShown ? this with { BlankActive = true } : this;
+
+    public PanelTabs CloseTab(string id)
+    {
+        if (!Tabs.Contains(id)) return this;
+        IReadOnlyList<string> left = [.. Tabs.Where(t => t != id)];
+        var open = Open && (left.Count > 0 || BlankShown);
+        return this with
+        {
+            Tabs = left,
+            Closed = [.. Closed, id],
+            Active = Active == id ? left.LastOrDefault() ?? Fallback : Active,
+            BlankActive = left.Count == 0 ? BlankShown : BlankActive,
+            Open = open,
+            Maximized = open && Maximized,
+        };
+    }
+
+    public PanelTabs CloseBlank()
+    {
+        var open = Open && Tabs.Count > 0;
+        return this with { BlankShown = false, BlankActive = false, Open = open, Maximized = open && Maximized };
+    }
+
+    /// <summary>The close key; null when the panel is closed: the key is not for it.</summary>
+    public PanelTabs? CloseCurrent() =>
+        !Open ? null
+        : BlankActive ? CloseBlank()
+        : Tabs.Contains(Active) ? CloseTab(Active)
+        : this with { Open = false, Maximized = false };
+
+    public PanelTabs Reopen() => Closed.Count == 0 ? this : (this with { Closed = [.. Closed.SkipLast(1)] }).OpenTab(Closed[^1]);
+
+    /// <summary>A command such as Terminal: Toggle: closes the panel when the surface shows, else opens it.</summary>
+    public PanelTabs Toggle(string id) => Shown == id ? Show(false) : OpenTab(id);
+
+    // Records compare their lists by reference.
+    public bool Equals(PanelTabs? other) => other is not null && Active == other.Active && BlankShown == other.BlankShown
+        && BlankActive == other.BlankActive && Open == other.Open && Maximized == other.Maximized
+        && Tabs.SequenceEqual(other.Tabs) && Closed.SequenceEqual(other.Closed);
+
+    public override int GetHashCode() => HashCode.Combine(Active, Open, Maximized, Tabs.Count, Closed.Count);
+}

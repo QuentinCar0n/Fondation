@@ -232,7 +232,7 @@ pub fn continue_accounts(
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum ProviderAccountCall {
     /// `check` repairs the links and says what it could not repair.
-    List { check: bool },
+    ReadAll { check: bool },
     Add {
         provider: String,
         label: String,
@@ -272,7 +272,7 @@ pub fn provider_account_plan(call: ProviderAccountCall) -> CallPlan {
     };
     let one = |id: &str| format!("/api/accounts/{}", segment(id));
     match call {
-        List { check } => CallPlan::get("/api/accounts").maybe("check", check.then_some("1")),
+        ReadAll { check } => CallPlan::get("/api/accounts").maybe("check", check.then_some("1")),
         Add {
             provider,
             label,

@@ -618,17 +618,46 @@ pub(crate) fn clone_folder_name(url: &str, name: &str) -> Result<String, String>
     }
 }
 
+/// Where the clone of `url` goes in `parent`: `name`, or `name-2`, `name-3`... when another folder
+/// has it already. The first one that is free, or that is a clone of `url` (true): never a folder
+/// that only has the same name (`git@host:notes.git` and `~/Fondation/notes`).
+fn clone_place(parent: &std::path::Path, name: &str, url: &str) -> (std::path::PathBuf, bool) {
+    let address = |s: &str| s.trim().trim_end_matches('/').to_string();
+    let mut n = 1;
+    loop {
+        let dest = match n {
+            1 => parent.join(name),
+            _ => parent.join(format!("{name}-{n}")),
+        };
+        if dest.symlink_metadata().is_err() {
+            return (dest, false);
+        }
+        // With a `.git` of its own: git would answer for a repository above it.
+        let origin = dest.join(".git").exists().then(|| {
+            fondation_git::git_command(&dest)
+                .args(["config", "--get", "remote.origin.url"])
+                .output()
+        });
+        if let Some(Ok(out)) = origin
+            && address(&String::from_utf8_lossy(&out.stdout)) == address(url)
+        {
+            return (dest, true);
+        }
+        n += 1;
+    }
+}
+
 /// "Add project and move": clones the repository under `~/Fondation/<name>` and adds the project.
 fn clone_project(rt: &Arc<FondationRuntime>, url: &str, name: &str) -> Result<(), String> {
     let home = std::env::var("HOME")
         .map(std::path::PathBuf::from)
         .map_err(|_| "No home folder.".to_string())?;
     let dir_name = clone_folder_name(url, name)?;
-    let dest = home.join("Fondation").join(dir_name);
-    if !dest.exists() {
+    let (dest, cloned) = clone_place(&home.join("Fondation"), &dir_name, url);
+    if !cloned {
         std::fs::create_dir_all(dest.parent().unwrap_or(&home)).map_err(|e| e.to_string())?;
         let out = fondation_git::git_command(std::path::Path::new("."))
-            .args(["clone", "--quiet", url])
+            .args(["clone", "--quiet", "--", url])
             .arg(&dest)
             .output()
             .map_err(|e| e.to_string())?;
@@ -817,6 +846,52 @@ mod tests {
             o.reason.as_deref(),
             Some("Build box is not reachable right now.")
         );
+    }
+
+    /// The folder of a clone is one name, from the address or else from the project.
+    #[test]
+    fn a_clone_is_named_after_its_repository() {
+        for (url, want) in [
+            ("git@host:notes.git", "notes"),
+            ("git@github.com:o/r.git", "r"),
+            ("https://x.dev/a/demo.git", "demo"),
+            ("https://x.dev/a/demo/", "demo"),
+            ("https://x.dev/a/..", "fallback"),
+        ] {
+            let got = clone_folder_name(url, "fallback");
+            assert_eq!(got.as_deref(), Ok(want), "{url}");
+        }
+        assert!(clone_folder_name("..", "../x").is_err());
+        assert!(clone_folder_name("..", "").is_err());
+    }
+
+    /// A folder of that name is used only when it is a clone of the same address.
+    #[test]
+    fn a_clone_never_takes_the_folder_of_another_project() {
+        let parent = tempfile::tempdir().unwrap();
+        let url = "git@host:notes.git";
+        let place = || clone_place(parent.path(), "notes", url);
+        let notes = parent.path().join("notes");
+        assert_eq!(place(), (notes.clone(), false));
+        // The user's own notes, without git.
+        std::fs::create_dir(&notes).unwrap();
+        let second = parent.path().join("notes-2");
+        assert_eq!(place(), (second.clone(), false));
+        let git = |dir: &std::path::Path, args: &[&str]| {
+            let out = fondation_git::git_command(dir).args(args).output().unwrap();
+            assert!(out.status.success(), "{out:?}");
+        };
+        // Another repository of that name.
+        git(&notes, &["init", "-q"]);
+        git(&notes, &["remote", "add", "origin", "git@other:notes.git"]);
+        assert_eq!(place(), (second.clone(), false));
+        // The clone made before.
+        std::fs::create_dir(&second).unwrap();
+        git(&second, &["init", "-q"]);
+        git(&second, &["remote", "add", "origin", url]);
+        assert_eq!(place(), (second, true));
+        git(&notes, &["remote", "set-url", "origin", url]);
+        assert_eq!(place(), (notes, true));
     }
 
     #[test]

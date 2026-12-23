@@ -314,7 +314,6 @@ async fn clone_names_stay_in_their_parent() {
     let named = |url: &str| thread_handoff::clone_folder_name(url, "fallback");
     assert_eq!(named(r"https://x.dev/a\..\..\evil").as_deref(), Ok("evil"));
     assert_eq!(named(r"C:\src\app").as_deref(), Ok("app"));
-    assert_eq!(named("https://x.dev/a/..").as_deref(), Ok("fallback"));
     assert!(thread_handoff::clone_folder_name("..", r"..\x").is_err());
     let source = r.proj.parent().unwrap().join("source");
     std::fs::create_dir(&source).unwrap();

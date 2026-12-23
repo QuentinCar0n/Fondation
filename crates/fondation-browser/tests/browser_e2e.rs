@@ -1,11 +1,16 @@
-//! Real headless Chromium against local pages. Skipped (with a note) when no browser is installed.
+//! Real headless Chromium against local pages. Skipped when no browser is
+//! installed, except in CI, where that is a failure.
 
 use std::time::Duration;
 
 use fondation_browser::page::Notice;
-use fondation_browser::{Browser, find_browser};
+use fondation_browser::test_support::{browser_or_skip, within};
+use fondation_browser::{Browser, BrowserExecutable};
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+/// The longest a test may take, its browser included (a few seconds when all goes well).
+const LIMIT: Duration = Duration::from_secs(120);
 
 /// Serves `tests/fixtures` on a free loopback port (OS-assigned, above 20000 on macOS and Linux).
 async fn serve_fixtures() -> u16 {
@@ -45,28 +50,21 @@ async fn serve_fixtures() -> u16 {
     port
 }
 
-macro_rules! browser_or_skip {
-    () => {
-        match find_browser() {
-            #[cfg(windows)]
-            Some(exe)
-                if exe.kind == "edge" && fondation_platform::service::check_account().is_err() =>
-            {
-                eprintln!("skipped: Edge does not start for a service account");
-                return;
-            }
-            Some(exe) => Browser::launch(&exe).await.expect("launch"),
-            None => {
-                eprintln!("no Chromium on this host; skipping");
-                return;
-            }
-        }
-    };
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn login_with_fake_captcha_password_and_intervention_detection() {
-    let browser = browser_or_skip!();
+    let Some(exe) = browser_or_skip() else {
+        return;
+    };
+    within(
+        LIMIT,
+        "login_with_fake_captcha_password_and_intervention_detection",
+        login_scenario(exe),
+    )
+    .await;
+}
+
+async fn login_scenario(exe: BrowserExecutable) {
+    let browser = Browser::launch(&exe).await.expect("launch");
     let port = serve_fixtures().await;
     let page = browser.new_page("", 900, 700).await.unwrap();
     let mut notices = page.subscribe();
@@ -154,7 +152,19 @@ async fn login_with_fake_captcha_password_and_intervention_detection() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn dialogs_select_upload_download_scroll_resize_and_frames() {
-    let browser = browser_or_skip!();
+    let Some(exe) = browser_or_skip() else {
+        return;
+    };
+    within(
+        LIMIT,
+        "dialogs_select_upload_download_scroll_resize_and_frames",
+        tools_scenario(exe),
+    )
+    .await;
+}
+
+async fn tools_scenario(exe: BrowserExecutable) {
+    let browser = Browser::launch(&exe).await.expect("launch");
     let port = serve_fixtures().await;
     let page = browser
         .new_page(&format!("http://127.0.0.1:{port}/tools.html"), 800, 600)
@@ -369,7 +379,19 @@ async fn dialogs_select_upload_download_scroll_resize_and_frames() {
 /// process of it has ended.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_dropped_browser_leaves_no_folder() {
-    let browser = browser_or_skip!();
+    let Some(exe) = browser_or_skip() else {
+        return;
+    };
+    within(
+        LIMIT,
+        "a_dropped_browser_leaves_no_folder",
+        drop_scenario(exe),
+    )
+    .await;
+}
+
+async fn drop_scenario(exe: BrowserExecutable) {
+    let browser = Browser::launch(&exe).await.expect("launch");
     let page = browser.new_page("about:blank", 400, 300).await.unwrap();
     let (profile, downloads) = (browser.profile_dir.clone(), browser.download_dir.clone());
     assert!(profile.join("DevToolsActivePort").is_file());

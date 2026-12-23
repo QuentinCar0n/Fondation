@@ -72,6 +72,8 @@ test-faults = ["fondation-runtime/test-faults"]
 test-support = []
 
 [dev-dependencies]
+fondation-platform = { path = "../fondation-platform", features = ["test-support"] }
+fondation-browser = { path = "../fondation-browser", features = ["test-support"] }
 fondation-runtime = { path = "../fondation-runtime", features = ["test-support"] }
 fondation-providers = { path = "../fondation-providers", features = ["test-support"] }
 fondation-auth = { path = "../fondation-auth" }

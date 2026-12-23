@@ -48,6 +48,7 @@ test-faults = []
 test-support = []
 
 [dev-dependencies]
+fondation-platform = { path = "../fondation-platform", features = ["test-support"] }
 tempfile.workspace = true
 toml = "0.8"
 tokio = { workspace = true, features = ["full", "test-util"] }

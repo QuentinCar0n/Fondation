@@ -519,6 +519,8 @@ pub fn discover_projects(home: &Path, limit: usize, scratch: &[PathBuf]) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    use fondation_platform::test_support::{OnCi, skip};
 
     #[test]
     fn normalizes_github_shorthand_and_rejects_junk() {
@@ -729,7 +731,10 @@ mod tests {
         let Some(other) =
             other.filter(|o| path_key(&o.to_string_lossy()) != path_key(&temp.to_string_lossy()))
         else {
-            eprintln!("skipped: the temp folder {temp:?} has one spelling only");
+            skip(
+                OnCi::Has,
+                &format!("the temp folder {temp:?} has one spelling only"),
+            );
             return;
         };
         let home = tempfile::tempdir().unwrap();
@@ -756,7 +761,7 @@ mod tests {
         let long = fs::canonicalize(&temp).unwrap();
         let long = PathBuf::from(long.to_string_lossy().trim_start_matches(r"\\?\"));
         let Some(short) = fondation_platform::fs_identity::short_path(&long) else {
-            eprintln!("skipped: no 8.3 names on this volume");
+            skip(OnCi::Has, "no 8.3 names on this volume");
             return;
         };
         for (given, recorded) in [(&short, &long), (&long, &short)] {

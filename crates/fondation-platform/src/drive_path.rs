@@ -392,6 +392,7 @@ mod tests {
     #[cfg(windows)]
     mod windows {
         use super::super::*;
+        use crate::test_support::{OnCi, skip};
 
         fn share() -> PathBuf {
             PathBuf::from(r"\\fondation-no-such-host\s\proj")
@@ -464,8 +465,10 @@ mod tests {
             let target = r"\\fondation-no-such-host\s";
             if let Err(e) = std::os::windows::fs::symlink_dir(target, &link) {
                 // A standard account without Developer Mode cannot make one; the CI account can.
-                assert!(std::env::var_os("CI").is_none(), "CI: {e}");
-                eprintln!("skipped: this account may not make a symlink");
+                skip(
+                    OnCi::Has,
+                    &format!("this account may not make a symlink: {e}"),
+                );
                 return;
             }
             let root = [tmp.path().to_path_buf()];
@@ -496,7 +499,7 @@ mod tests {
             let proj = PathBuf::from(format!(r"\\localhost\{}$\{}", &text[..1], &text[3..]));
             if !proj.is_dir() {
                 // Only an administrator reaches it, and a machine may have turned it off.
-                eprintln!("skipped: {} cannot be read", proj.display());
+                skip(OnCi::MayLack, &format!("{} cannot be read", proj.display()));
                 return;
             }
             std::fs::create_dir(real.join("src")).unwrap();

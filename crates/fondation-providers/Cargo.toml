@@ -17,10 +17,11 @@ uuid.workspace = true
 parking_lot.workspace = true
 
 [dev-dependencies]
+fondation-platform = { path = "../fondation-platform", features = ["test-support"] }
 tempfile.workspace = true
 # Its own tests use the fake agent CLIs of `agent_process::test_support`.
 fondation-providers = { path = ".", features = ["test-support"] }
 
 [features]
 # Fake agent CLIs for tests (`agent_process::test_support`), never in a shipped build.
-test-support = []
+test-support = ["fondation-platform/test-support"]

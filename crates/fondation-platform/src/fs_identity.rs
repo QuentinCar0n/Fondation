@@ -341,6 +341,8 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    use crate::test_support::{OnCi, skip};
 
     #[test]
     fn identity_and_links() {
@@ -469,7 +471,7 @@ mod tests {
                 assert_ne!(short.file_name(), long.file_name());
                 assert_eq!(disk_name(&short).unwrap(), "Fondation Long Folder");
             }
-            None => eprintln!("skipped: no 8.3 names on this volume"),
+            None => skip(OnCi::Has, "no 8.3 names on this volume"),
         }
     }
 
@@ -489,7 +491,11 @@ mod tests {
         if !std::fs::create_dir(cs.join("a"))
             .is_ok_and(|()| std::fs::create_dir(cs.join("A")).is_ok())
         {
-            eprintln!("skipped: no case-sensitive folder here (fsutil setCaseSensitiveInfo)");
+            // Windows sets the flag only where the Linux subsystem is on.
+            skip(
+                OnCi::MayLack,
+                "no case-sensitive folder here (fsutil setCaseSensitiveInfo)",
+            );
             return;
         }
         assert!(is_case_sensitive_dir(&cs).unwrap());

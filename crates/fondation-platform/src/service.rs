@@ -45,7 +45,7 @@ pub fn install(spec: &ServiceSpec) -> io::Result<()> {
     }
     #[cfg(windows)]
     {
-        task::install(spec)
+        task::install(spec, &crate::windows::current_account()?)
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
@@ -518,12 +518,27 @@ fn launcher_for(exe: &std::path::Path) -> PathBuf {
     exe.with_file_name(crate::daemon::LAUNCHER_EXE)
 }
 
-/// Windows: refuses a service account (SYSTEM, LocalService, NetworkService): the logon task
-/// would run for nobody. `install` calls it first; the CLI calls it before it touches the data
-/// directory.
+/// The account a Windows process runs as.
+#[cfg(any(windows, test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Account {
+    /// `DOMAIN\name` (`NameSamCompatible` form), as Task Scheduler takes it.
+    pub(crate) name: String,
+    /// SYSTEM, LocalService or NetworkService: no interactive logon of its own.
+    pub(crate) service: bool,
+}
+
+/// Windows: [`check_account`] for the account of this process. The CLI calls it before it
+/// touches the data directory.
 #[cfg(windows)]
-pub fn check_account() -> io::Result<()> {
-    let account = crate::windows::current_account()?;
+pub fn check_this_account() -> io::Result<()> {
+    check_account(&crate::windows::current_account()?)
+}
+
+/// Refuses a service account (SYSTEM, LocalService, NetworkService): the logon task would run
+/// for nobody. `install` calls it first.
+#[cfg(any(windows, test))]
+fn check_account(account: &Account) -> io::Result<()> {
     if account.service {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
@@ -539,7 +554,7 @@ pub fn check_account() -> io::Result<()> {
 #[cfg(windows)]
 mod task {
     use super::{
-        InstalledTask, ServiceSpec, ServiceStatus, TASK_NAME, TaskQuery, check_account,
+        Account, InstalledTask, ServiceSpec, ServiceStatus, TASK_NAME, TaskQuery, check_account,
         data_dir_of, launcher_for, parse_task_query, query_script, remove_folder_script, retried,
         split_args, task_xml,
     };
@@ -736,9 +751,9 @@ mod task {
         )))
     }
 
-    pub(super) fn install(spec: &ServiceSpec) -> io::Result<()> {
-        check_account()?;
-        let account = crate::windows::current_account()?;
+    /// `account`: the one of this process.
+    pub(super) fn install(spec: &ServiceSpec, account: &Account) -> io::Result<()> {
+        check_account(account)?;
         let launcher = launcher_for(&spec.exe);
         if !launcher.is_file() {
             return Err(io::Error::new(
@@ -1206,14 +1221,25 @@ mod tests {
         assert_eq!(data_dir_of("up --port 7433"), None);
     }
 
-    /// Installing as SYSTEM (as on the test VM) is refused before any folder is touched.
+    fn account(name: &str, service: bool) -> Account {
+        Account {
+            name: name.into(),
+            service,
+        }
+    }
+
+    #[test]
+    fn a_service_account_is_refused_by_name() {
+        let e = check_account(&account(r"NT AUTHORITY\SYSTEM", true)).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+        assert!(e.to_string().contains(r"NT AUTHORITY\SYSTEM"), "{e}");
+        check_account(&account(r"PC\Zoé", false)).unwrap();
+    }
+
+    /// Installing as SYSTEM is refused before any folder is touched, whoever runs the test.
     #[cfg(windows)]
     #[test]
     fn install_refuses_a_service_account() {
-        if !crate::windows::current_account().unwrap().service {
-            eprintln!("not a service account here, skipped");
-            return;
-        }
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("data");
         let s = ServiceSpec {
@@ -1221,7 +1247,7 @@ mod tests {
             args: vec!["up".into()],
             data_dir: data.clone(),
         };
-        let e = install(&s).unwrap_err();
+        let e = task::install(&s, &account(r"NT AUTHORITY\SYSTEM", true)).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied, "{e}");
         assert!(e.to_string().contains("service account"), "{e}");
         assert!(!data.exists());

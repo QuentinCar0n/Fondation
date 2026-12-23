@@ -1,5 +1,7 @@
 //! Windows only: the policy on names, identities and drives as Windows sees them.
 
+use fondation_platform::test_support::{OnCi, skip};
+
 use super::*;
 
 /// Windows: a credential location that does not exist is compared by name as Windows does:
@@ -53,9 +55,11 @@ fn make_case_sensitive(dir: &Path) -> bool {
         .output();
     let made = fondation_platform::fs_identity::is_case_sensitive_dir(dir).unwrap_or(false);
     if !made {
-        // Allowed in CI too: Windows sets the flag only where the Linux subsystem is on, and a
-        // runner image may not have it.
-        eprintln!("skipped: no case-sensitive folder here (fsutil setCaseSensitiveInfo)");
+        // Windows sets the flag only where the Linux subsystem is on.
+        skip(
+            OnCi::MayLack,
+            "no case-sensitive folder here (fsutil setCaseSensitiveInfo)",
+        );
     }
     made
 }
@@ -72,7 +76,7 @@ fn a_short_file_name_meets_the_name_rules_windows() {
     }
     let short = fondation_platform::fs_identity::short_path;
     let (Some(token), Some(history)) = (short(&token), short(&history)) else {
-        crate::engine_native::paths::tests::skip("no 8.3 names on this volume");
+        skip(OnCi::Has, "no 8.3 names on this volume");
         return;
     };
     assert!(token.file_name().unwrap().to_string_lossy().contains('~'));
@@ -134,7 +138,7 @@ fn another_drive_letter_meets_the_same_rules_windows() {
     let f = fixture();
     fs::create_dir_all(f.home.join(".ssh")).unwrap();
     let Some(drive) = Subst::new(&crate::engine_native::paths::tests::canon(&f.home)) else {
-        crate::engine_native::paths::tests::skip("no free drive letter for subst");
+        skip(OnCi::Has, "no free drive letter for subst");
         return;
     };
     let b = bot(BotMode::Auto, &[&f.home]);

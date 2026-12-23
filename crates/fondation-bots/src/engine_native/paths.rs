@@ -136,6 +136,8 @@ pub(super) fn missing(e: &std::io::Error) -> bool {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    #[cfg(windows)]
+    use fondation_platform::test_support::{OnCi, skip};
     use std::fs;
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
@@ -170,14 +172,6 @@ pub(crate) mod tests {
         #[cfg(unix)]
         let path = dir.path().to_path_buf();
         TestDir { _dir: dir, path }
-    }
-
-    /// A Windows test that cannot run here. In CI it fails: a skip there proves nothing and
-    /// nobody sees it. (Where the runner itself may lack the feature, the test prints why.)
-    #[cfg(windows)]
-    pub(crate) fn skip(why: &str) {
-        assert!(std::env::var_os("CI").is_none(), "CI: {why}");
-        eprintln!("skipped: {why}");
     }
 
     /// `fs::canonicalize`, without the `\\?\` that Windows adds (resolved paths name a drive as
@@ -377,9 +371,11 @@ pub(crate) mod tests {
         let made = fsutil("queryCaseSensitiveInfo", &[]).contains("enabled");
         fs::create_dir_all(cs.join("proj")).unwrap();
         if !made {
-            // Allowed in CI too: Windows sets the flag only where the Linux subsystem is on, and
-            // a runner image may not have it.
-            eprintln!("skipped: no case-sensitive folder here (fsutil setCaseSensitiveInfo)");
+            // Windows sets the flag only where the Linux subsystem is on.
+            skip(
+                OnCi::MayLack,
+                "no case-sensitive folder here (fsutil setCaseSensitiveInfo)",
+            );
             return;
         }
         assert!(is_within(&cs.join("proj").join("x"), &cs.join("proj")));
@@ -496,8 +492,11 @@ pub(crate) mod tests {
             .and_then(|()| fs::write(home.join("aux.rs"), "x"))
             .and_then(|()| fs::write(home.join("con.txt"), "x"));
         if made.is_err() || !home.join("aux").join("notes.txt").is_file() {
-            // Allowed in CI too: Windows 10 and Windows Server 2022 cannot make them.
-            eprintln!("skipped: this Windows does not make files or folders named like devices");
+            // Windows 10 and Windows Server 2022 cannot make them.
+            skip(
+                OnCi::MayLack,
+                "this Windows does not make files or folders named like devices",
+            );
             return;
         }
         let aux = home.join("aux");

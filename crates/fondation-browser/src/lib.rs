@@ -12,6 +12,8 @@
 
 pub mod page;
 pub mod scripts;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

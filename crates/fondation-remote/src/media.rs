@@ -1221,11 +1221,6 @@ mod tests {
         .is_ok();
         #[cfg(unix)]
         let linked = true;
-        // A CI runner is an administrator: there the link must have been made.
-        assert!(
-            linked || std::env::var_os("CI").is_none(),
-            "no file symlink in CI"
-        );
         let cases = [
             ("../secret.png".to_string(), StatusCode::FORBIDDEN),
             ("design/../../secret.png".to_string(), StatusCode::FORBIDDEN),
@@ -1241,7 +1236,10 @@ mod tests {
         ];
         for (path, want) in cases {
             if path == "design/link.png" && !linked {
-                eprintln!("skipped: design/link.png (this account may not make a file symlink)");
+                fondation_platform::test_support::skip(
+                    fondation_platform::test_support::OnCi::Has,
+                    "design/link.png: this account may not make a file symlink",
+                );
                 continue;
             }
             let (status, _, body) = get(

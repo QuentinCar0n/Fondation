@@ -64,6 +64,8 @@ fn is_link_meta(m: &std::fs::Metadata) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    use crate::test_support::{OnCi, skip};
 
     #[cfg(unix)]
     #[test]
@@ -174,7 +176,7 @@ mod tests {
         std::fs::write(&target, b"keep").unwrap();
         let link = d.path().join("link.txt");
         if std::os::windows::fs::symlink_file(&target, &link).is_err() {
-            eprintln!("skipped: this account may not make a file symlink");
+            skip(OnCi::Has, "this account may not make a file symlink");
             return;
         }
         let held = std::fs::OpenOptions::new()

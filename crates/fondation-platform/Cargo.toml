@@ -32,5 +32,9 @@ windows-sys = { workspace = true, features = [
     "Win32_UI_Shell",
 ] }
 
+[features]
+# `test_support`, for the tests of this and other crates. Only dev-dependencies turn it on.
+test-support = []
+
 [dev-dependencies]
 tempfile.workspace = true

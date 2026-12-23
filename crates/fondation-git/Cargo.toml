@@ -15,3 +15,6 @@ tempfile.workspace = true
 parking_lot.workspace = true
 serde_json.workspace = true
 serde.workspace = true
+
+[dev-dependencies]
+fondation-platform = { path = "../fondation-platform", features = ["test-support"] }

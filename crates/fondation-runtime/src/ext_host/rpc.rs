@@ -12,7 +12,7 @@ use std::time::Duration;
 use fondation_ext_api::HostHandle;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, ChildStdout};
 use tokio::sync::oneshot;
 
@@ -38,7 +38,7 @@ impl RpcClient {
         let reader = Arc::downgrade(&client);
         let pending = Arc::clone(&client.pending);
         tokio::spawn(async move {
-            let mut lines = BufReader::new(stdout).lines();
+            let mut lines = fondation_platform::lines::LossyLines::new(BufReader::new(stdout));
             while let Ok(Some(line)) = lines.next_line().await {
                 let Ok(msg) = serde_json::from_str::<Value>(&line) else {
                     tracing::debug!(extension = host.ext_id(), "extension_rpc_bad_line");

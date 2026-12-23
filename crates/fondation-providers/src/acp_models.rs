@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use fondation_protocol::ModelDescriptor;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncWriteExt, BufReader};
 
 /// One model the agent offers: its id (`azure/gpt-6-sol`) and display name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -544,7 +544,7 @@ pub async fn probe_outcome(command: &str, args: &[String], cwd: &Path) -> ProbeO
     let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         return ProbeOutcome::NoReply;
     };
-    let mut lines = BufReader::new(stdout).lines();
+    let mut lines = fondation_platform::lines::LossyLines::new(BufReader::new(stdout));
     let out = tokio::time::timeout(Duration::from_secs(25), async {
         send(
             &mut stdin,

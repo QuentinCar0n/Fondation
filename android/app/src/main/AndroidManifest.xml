@@ -35,6 +35,9 @@
         </service>
 
         <!-- Files shared or opened with another app (pictures, attachments, tables as PNG). -->
+        <!-- The buttons of an approval, and the answers that wait for a network. -->
+        <receiver android:name=".push.ApprovalActionReceiver" android:exported="false" />
+        <service android:name=".push.ApprovalAnswerJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

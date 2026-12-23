@@ -14,6 +14,9 @@ import app.fondation.android.data.SettingsStore
 import app.fondation.android.data.MediaLoader
 import app.fondation.android.data.ReadAloud
 import app.fondation.android.data.UniffiCoreClient
+import app.fondation.android.push.ApprovalAnswerJob
+import app.fondation.android.push.ApprovalAnswering
+import app.fondation.android.push.ApprovalNotifications
 import app.fondation.android.push.PushRegistrar
 import app.fondation.android.ui.composer.DraftStore
 import app.fondation.android.ui.composer.MachineCatalog
@@ -96,6 +99,9 @@ class AppGraph(
     val outbox by lazy { MessageQueue(repository, { settings.await().state }, scope) }
     val machineCatalog by lazy { MachineCatalog(daemon) }
 
+    val approvalNotifications by lazy { ApprovalNotifications(appContext) }
+    val approvalAnswering by lazy { ApprovalAnswering(repository, { settings.await().state }, scope, { approvalNotifications.result(it) }) { ApprovalAnswerJob.schedule(appContext, it) } }
+
     /** What the user shared with the app and has not put in a chat yet. */
     val share = ShareInbox()
 
@@ -116,6 +122,7 @@ class AppGraph(
 
     init {
         outbox.start()
+        approvalAnswering.start()
         scope.launch { MachineSync(repository, daemon, settings.await()).run() }
         if (BuildConfig.PUSH_ENABLED) {
             scope.launch {

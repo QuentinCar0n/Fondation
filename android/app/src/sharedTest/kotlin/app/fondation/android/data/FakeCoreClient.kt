@@ -75,6 +75,13 @@ class FakeCoreClient private constructor(
         guard("timeline"); timelineReads.add(threadId); return timelines[threadId].orEmpty()
     }
     val box = FakeOutbox()
+    @Volatile var answerQueue: AnswerQueue = object : AnswerQueue {
+        override val isEmpty = true
+        override val nextAttemptAtMs: Long? = null
+        override suspend fun answer(machine: String, answer: NotificationAnswer): AnswerResult = error("no queue")
+        override suspend fun flush(machine: String, allDue: Boolean): List<AnswerResult> = emptyList()
+    }
+    override fun answers(state: DeviceState): AnswerQueue = answerQueue
     override fun outbox(state: DeviceState): TurnOutbox = box
     override suspend fun sendMessage(threadId: String, text: String, options: SendOptions): SendReceipt {
         sendCalls.add(SendCall(threadId, text, options))

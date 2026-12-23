@@ -8,6 +8,7 @@ use super::machines::{self, TimelineHandoffRequest, TimelineLinkRequest};
 use super::message::TimelineUserMessage;
 use super::plans::TimelinePlan;
 use super::tools;
+use crate::logic::notices::display::{TimelineNotice, timeline_notice};
 use crate::logic::swift_text::{collapse, longer_than, trim, trim_lines};
 
 /// An item ready to draw.
@@ -248,53 +249,9 @@ pub struct TimelineWorkflowMember {
     pub thread_id: Option<String>,
 }
 
-/// A notice of the system: its own label when short, else a chip that opens to its text.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct TimelineNotice {
-    pub label: String,
-    pub body: Option<String>,
-    pub symbol: String,
-    pub is_warning: bool,
-}
-
-/// `FNoticeContent.make`.
-#[uniffi::export]
-pub fn timeline_notice(
-    level: Option<String>,
-    title: Option<String>,
-    message: Option<String>,
-) -> TimelineNotice {
-    notice(level.as_deref(), title.as_deref(), message.as_deref())
-}
-
-pub(crate) fn notice(
-    level: Option<&str>,
-    title: Option<&str>,
-    message: Option<&str>,
-) -> TimelineNotice {
-    let level = level.unwrap_or("").to_lowercase();
-    let is_warning = matches!(level.as_str(), "warning" | "warn" | "error");
-    let text = trim_lines(message.unwrap_or(""));
-    let heading = trim_lines(title.unwrap_or(""));
-    let word = if is_warning { "Warning" } else { "Notice" };
-    let (label, body) = if !heading.is_empty() {
-        (heading, text)
-    } else if text.contains('\n') || longer_than(text, 64) {
-        (word, text)
-    } else {
-        (if text.is_empty() { word } else { text }, "")
-    };
-    TimelineNotice {
-        label: label.into(),
-        body: (!body.is_empty()).then(|| body.into()),
-        symbol: if is_warning || !heading.is_empty() {
-            "exclamationmark.triangle"
-        } else {
-            "info.circle"
-        }
-        .into(),
-        is_warning,
-    }
+fn notice(level: Option<&str>, title: Option<&str>, message: Option<&str>) -> TimelineNotice {
+    let owned = |s: Option<&str>| s.map(Into::into);
+    timeline_notice(owned(level), owned(title), owned(message))
 }
 
 /// `TimelineWorkLabels.compaction`: "Context compaction 120,000 → 8,000 tokens".

@@ -1,5 +1,5 @@
 use super::super::agents::{is_live, wait_note};
-use super::super::cards::{compaction_label, notice, plain_card};
+use super::super::cards::{compaction_label, plain_card};
 use super::super::tools::{bare_name, label};
 use super::*;
 
@@ -192,33 +192,6 @@ fn a_card_is_live_once_the_daemon_writes_its_times() {
     assert!(!live(
         json!({ "type": "subagent", "status": "promoted", "started_at_ms": 1 })
     ));
-}
-
-// Notices
-
-#[test]
-fn notices() {
-    let short = notice(Some("info"), None, Some("Merged back from main"));
-    assert_eq!(
-        (short.label.as_str(), short.body, short.is_warning),
-        ("Merged back from main", None, false)
-    );
-    let text = "Permission prompt was skipped. ".repeat(4);
-    let long = notice(Some("warning"), None, Some(&text));
-    assert_eq!(
-        (long.label.as_str(), long.body.as_deref()),
-        ("Warning", Some(text.trim()))
-    );
-    assert_eq!(
-        (long.symbol.as_str(), long.is_warning),
-        ("exclamationmark.triangle", true)
-    );
-    let titled = notice(None, Some("Claude Code notice"), Some("Body"));
-    assert_eq!(
-        (titled.label.as_str(), titled.body.as_deref()),
-        ("Claude Code notice", Some("Body"))
-    );
-    assert_eq!(notice(None, None, None).label, "Notice");
 }
 
 fn card(kind: Value) -> TimelineCard {

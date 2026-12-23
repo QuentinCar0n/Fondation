@@ -146,7 +146,8 @@ copy of the database taken before that migration.
 
 Real-time protection scans the files the daemon writes (database, logs, attachments). Measured
 on Windows 11 Pro with real-time protection on, with `scripts/windows/daemon-e2e.ps1` (release
-programs, model `claude-haiku-5-5`), median of 3 runs each:
+programs, model `claude-haiku-5-5`), median of 3 runs each, on 22 December 2026, before the scenario
+got its two commands that wait for an approval:
 
 | | No exclusion | Data folder excluded |
 | --- | --- | --- |

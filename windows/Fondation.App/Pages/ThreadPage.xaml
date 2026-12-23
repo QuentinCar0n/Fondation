@@ -19,9 +19,14 @@
     <controls:TimelineTemplates x:Key="Templates" User="{StaticResource UserTemplate}" Assistant="{StaticResource AssistantTemplate}" Other="{StaticResource OtherTemplate}" />
   </UserControl.Resources>
   <Grid>
-    <ScrollViewer x:Name="Scroller" Padding="24,8,24,32">
-      <ItemsRepeater x:Name="List" MaxWidth="768" ItemsSource="{x:Bind Thread.Items}" ItemTemplate="{StaticResource Templates}"
-                     AutomationProperties.Name="Messages" AutomationProperties.AutomationId="fd.thread.timeline" />
+    <ScrollViewer x:Name="Scroller">
+      <!-- The outer grid fills the width: a scroll viewer misplaces a content with a width of its own. -->
+      <Grid Padding="24,8,24,32">
+        <Grid MaxWidth="768">
+          <ItemsRepeater x:Name="List" ItemsSource="{x:Bind Thread.Items}" ItemTemplate="{StaticResource Templates}"
+                         AutomationProperties.Name="Messages" AutomationProperties.AutomationId="fd.thread.timeline" />
+        </Grid>
+      </Grid>
     </ScrollViewer>
     <TextBlock Text="{x:Bind Thread.Message, Mode=OneWay}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"
                Foreground="{ThemeResource TextMutedBrush}" AutomationProperties.AutomationId="fd.thread.message" />

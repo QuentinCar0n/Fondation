@@ -10,6 +10,12 @@
       <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FFFFFF" />
       <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#FFFFFF" />
       <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#FFFFFF" />
+      <!-- SettingsColors.navPill and navHover: here and not in the list, which would keep the colors of the mode it was made in. -->
+      <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#1FECECEC" />
+      <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#1FECECEC" />
+      <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="#1FECECEC" />
+      <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="#0DECECEC" />
+      <SolidColorBrush x:Key="ListViewItemBackgroundPressed" Color="#0DECECEC" />
     </ResourceDictionary>
     <ResourceDictionary x:Key="Light">
       <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#2A6FDB" />
@@ -18,6 +24,12 @@
       <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FFFFFF" />
       <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#FFFFFF" />
       <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#FFFFFF" />
+      <!-- SettingsColors.navPill and navHover: here and not in the list, which would keep the colors of the mode it was made in. -->
+      <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#131A1A1A" />
+      <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#131A1A1A" />
+      <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="#131A1A1A" />
+      <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="#0A1A1A1A" />
+      <SolidColorBrush x:Key="ListViewItemBackgroundPressed" Color="#0A1A1A1A" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
@@ -31,7 +43,7 @@
     <Setter Property="MinHeight" Value="0" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
     <Setter Property="CornerRadius" Value="{StaticResource RowRadius}" />
     <Setter Property="UseSystemFocusVisuals" Value="True" />
     <Setter Property="FocusVisualMargin" Value="0" />

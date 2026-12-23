@@ -47,7 +47,7 @@ public sealed partial class ProjectBadge : UserControl
             },
         };
         Glyph.Symbol = RoleIcon.SymbolOf(style.Glyph);
-        // The icons have a margin in their box: 0.7 of the tile draws the 0.54 of the Mac.
-        Glyph.FontSize = Size * 0.7;
+        // The icons have a margin in their box: 0.62 of the tile draws the 0.54 of the Mac.
+        Glyph.FontSize = Size * 0.62;
     }
 }

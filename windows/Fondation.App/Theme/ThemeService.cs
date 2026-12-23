@@ -51,6 +51,9 @@ public sealed class ThemeService
         var tokens = Application.Current.Resources.MergedDictionaries.First(d => d.ThemeDictionaries.ContainsKey("HighContrast")
             && ((ResourceDictionary)d.ThemeDictionaries["Default"]).ContainsKey("AccentSoftBrush"));
         var palette = AccentPalette.Resolve(settings.Current.Accent);
+        // WinUI reads these once per control: those already shown keep their accent until they are made again.
+        foreach (var n in new[] { "", "Dark1", "Dark2", "Dark3" }) Application.Current.Resources["SystemAccentColor" + n] = ToColor(palette.Light);
+        foreach (var n in new[] { "Light1", "Light2", "Light3" }) Application.Current.Resources["SystemAccentColor" + n] = ToColor(palette.Dark);
         foreach (var (key, dark) in new[] { ("Default", true), ("Light", false) })
         {
             var theme = (ResourceDictionary)tokens.ThemeDictionaries[key];

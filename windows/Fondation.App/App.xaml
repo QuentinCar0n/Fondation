@@ -4,6 +4,14 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Application.Resources>
     <ResourceDictionary>
+      <!-- The accent of the WinUI controls: the default here, the chosen one from ThemeService. -->
+      <Color x:Key="SystemAccentColor">#4353D6</Color>
+      <Color x:Key="SystemAccentColorLight1">#8EA5FD</Color>
+      <Color x:Key="SystemAccentColorLight2">#8EA5FD</Color>
+      <Color x:Key="SystemAccentColorLight3">#8EA5FD</Color>
+      <Color x:Key="SystemAccentColorDark1">#4353D6</Color>
+      <Color x:Key="SystemAccentColorDark2">#4353D6</Color>
+      <Color x:Key="SystemAccentColorDark3">#4353D6</Color>
       <ResourceDictionary.MergedDictionaries>
         <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
         <ResourceDictionary Source="ms-appx:///Theme/Tokens.xaml" />

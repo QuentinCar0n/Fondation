@@ -43,6 +43,10 @@ public sealed class ShellUiTest(ITestOutputHelper output)
             Assert.Equal(place, app.Window.BoundingRectangle);
             app.Find("thr_ui_1");
             Assert.True(app.Shows("prj_ui_1"), "the folders are not remembered");
+            var settings = OpenSettings(app);
+            Nav(app, settings, "appearance");
+            AppDriver.Shot("14-second-start-settings", settings);
+            settings.Close();
             Note("a second start has the window, the mode and the threads of the first");
             app.Close();
         }
@@ -134,6 +138,13 @@ public sealed class ShellUiTest(ITestOutputHelper output)
         Note($"the daemon was killed; the app shows a new thread {clock.ElapsedMilliseconds} ms later");
         SetMode(app, "Light");
         AppDriver.Shot("12-folders-light", app.Window);
+
+        var last = OpenSettings(app);
+        Nav(app, last, "appearance");
+        AppDriver.Until("the accent Rose", () => app.Find("fd.settings.accent", last).FindFirstDescendant(c => c.ByName("Rose"))).Patterns.SelectionItem.Pattern.Select();
+        last.Close();
+        AppDriver.ToFront(app.Window);
+        AppDriver.Shot("13-rose-light", app.Window);
     }
 
     private static bool Try(Func<Task> call)

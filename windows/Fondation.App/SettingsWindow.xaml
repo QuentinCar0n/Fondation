@@ -17,11 +17,6 @@
       <ListView x:Name="Nav" Padding="8,12" SelectionMode="Single" SelectionChanged="OnSelected"
                 AutomationProperties.Name="Settings" AutomationProperties.AutomationId="fd.settings.nav">
         <ListView.Resources>
-          <StaticResource x:Key="ListViewItemBackgroundSelected" ResourceKey="SettingsNavPillBrush" />
-          <StaticResource x:Key="ListViewItemBackgroundSelectedPointerOver" ResourceKey="SettingsNavPillBrush" />
-          <StaticResource x:Key="ListViewItemBackgroundSelectedPressed" ResourceKey="SettingsNavPillBrush" />
-          <StaticResource x:Key="ListViewItemBackgroundPointerOver" ResourceKey="SettingsNavHoverBrush" />
-          <StaticResource x:Key="ListViewItemBackgroundPressed" ResourceKey="SettingsNavHoverBrush" />
           <x:Boolean x:Key="ListViewItemSelectionIndicatorVisualEnabled">False</x:Boolean>
           <CornerRadius x:Key="ListViewItemCornerRadius">8</CornerRadius>
         </ListView.Resources>
@@ -44,8 +39,8 @@
       </ListView>
     </Grid>
     <Border Grid.Row="2" Grid.Column="1" Background="{ThemeResource SettingsHairlineBrush}" />
-    <ScrollViewer x:Name="Scroller" Grid.Row="2" Grid.Column="2" Padding="20,18,20,32">
-      <ContentPresenter x:Name="PageHost" MaxWidth="880" HorizontalContentAlignment="Stretch" />
+    <ScrollViewer x:Name="Scroller" Grid.Row="2" Grid.Column="2">
+      <Grid Padding="20,18,20,32"><ContentPresenter x:Name="PageHost" MaxWidth="880" HorizontalContentAlignment="Stretch" /></Grid>
     </ScrollViewer>
   </Grid>
 </Window>

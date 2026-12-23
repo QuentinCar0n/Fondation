@@ -25,7 +25,8 @@ public sealed partial class AppearancePage : UserControl
                 Tag = p.Id,
                 MinWidth = 0,
                 MinHeight = 0,
-                Content = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12) },
+                CornerRadius = new CornerRadius(15),
+                Content = new Border { Width = 22, Height = 22, Margin = new Thickness(4), CornerRadius = new CornerRadius(11) },
             };
             ToolTipService.SetToolTip(item, p.Name);
             AutomationProperties.SetName(item, p.Name);

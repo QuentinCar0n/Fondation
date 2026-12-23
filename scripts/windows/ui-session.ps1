@@ -14,6 +14,8 @@ This script signs a throwaway user in on the console of the PC, without a restar
    and the automatic sign-in is off again, as soon as the desktop is there;
 3. it starts the command in that session through a scheduled task with the user's interactive
    token, waits for its end, and takes screenshots of the desktop;
+   The programs that Windows starts with every account are ended in that session, and the Start
+   menu that opens by itself at a first logon is closed, so they do not cover what is tested;
 4. it signs the user out, then removes the user, its profile, the task and the run folder, and puts
    back the registry values it changed.
 
@@ -274,6 +276,11 @@ try {
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Form; public short LogPixels; public int Bpp, W, H, Flags, Hz, A, B, C, D, E, F, G, I; }
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsW(string d, int i, ref Mode m);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsW(ref Mode m, int flags);
+[DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+[DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
+public static uint ForegroundProcess() { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); return pid; }
+public static void Escape() { keybd_event(0x1B, 1, 0, IntPtr.Zero); keybd_event(0x1B, 1, 2, IntPtr.Zero); }
 public static string Fit(int w, int h) {
     var m = new Mode(); m.Size = (short)Marshal.SizeOf(typeof(Mode)); var best = m;
     for (int i = 0; EnumDisplaySettingsW(null, i, ref m); i++)
@@ -282,17 +289,39 @@ public static string Fit(int w, int h) {
     return "display " + best.W + "x" + best.H + " (code " + ChangeDisplaySettingsW(ref best, 0) + ")";
 }
 "@
-    Set-Content "$run\display.txt" ([FondationUi.Display]::Fit($c.Width, $c.Height))
+    # A display that has just changed hands refuses for a moment.
+    for ($i = 0; $i -lt 20; $i++) {
+        $display = [FondationUi.Display]::Fit($c.Width, $c.Height)
+        if ($display -notmatch 'code -') { break }
+        Start-Sleep -Milliseconds 500
+    }
+    Set-Content "$run\display.txt" $display
     $env:FONDATION_UI_RUN = $run
     $env:FONDATION_UI_SHOTS = "$run\shots"
     foreach ($v in $c.Variables.PSObject.Properties) { Set-Item "env:$($v.Name)" ([string]$v.Value) }
     # In a file: the command line needs no quoting. The exit code is that of its last program.
     $body = "`$ProgressPreference = 'SilentlyContinue'`r`n`$global:LASTEXITCODE = 0`r`n" + $c.Command + "`r`nif (-not `$?) { if (`$LASTEXITCODE) { exit `$LASTEXITCODE }; exit 1 }`r`nexit `$LASTEXITCODE"
     Set-Content "$run\command.ps1" $body -Encoding UTF8
+    # Programs that start with every account (a tray app that opens its welcome window) would cover
+    # what is tested: they are ended here, in this session only, whenever they come.
+    $autostart = @(
+        foreach ($k in 'SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run') {
+            $key = Get-Item "HKLM:\$k" -ErrorAction SilentlyContinue
+            if ($key) { foreach ($n in $key.Property) { if ([string]$key.GetValue($n) -match '([^\\"]+)\.exe') { $Matches[1] } } }
+        }
+        $shell = New-Object -ComObject WScript.Shell
+        Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp" -Filter *.lnk -ErrorAction SilentlyContinue |
+            ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($shell.CreateShortcut($_.FullName).TargetPath) }
+    ) | Where-Object { $_ }
+    $mine = (Get-Process -Id $PID).SessionId
     $p = Start-Process cmd.exe -PassThru -NoNewWindow -ArgumentList "/d /c powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$run\command.ps1`" > `"$run\output.txt`" 2>&1"
     $null = $p.Handle
     $n = 0; $clock = [Diagnostics.Stopwatch]::StartNew()
     while (-not $p.WaitForExit(500)) {
+        # Windows opens the Start menu by itself at the first logon of an account, some time after it.
+        $front = Get-Process -Id ([FondationUi.Display]::ForegroundProcess()) -ErrorAction SilentlyContinue
+        if ($front -and $front.ProcessName -in "StartMenuExperienceHost", "SearchHost") { [FondationUi.Display]::Escape() }
+        if ($autostart) { Get-Process $autostart -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $mine } | Stop-Process -Force -ErrorAction SilentlyContinue }
         if ($c.ShotEvery -gt 0 -and $clock.Elapsed.TotalSeconds -ge $c.ShotEvery) { $n++; Save-Desktop ('desktop-{0:000}.png' -f $n); $clock.Restart() }
     }
     $code = $p.ExitCode

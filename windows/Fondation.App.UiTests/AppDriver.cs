@@ -5,7 +5,6 @@ using System.Text.Json;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
 using FlaUI.Core.Input;
-using FlaUI.Core.WindowsAPI;
 using FlaUI.UIA3;
 using Xunit;
 using Application = FlaUI.Core.Application;
@@ -91,9 +90,11 @@ public sealed class AppDriver : IDisposable
 
     public static void ToFront(Window window)
     {
-        // The Start menu is open at the first logon of an account, over every window.
-        if (Process.GetProcessesByName("StartMenuExperienceHost").Length > 0) Keyboard.Type(VirtualKeyShort.ESCAPE);
+        // A click on the empty part of the title bar, as a user: it also closes the Start menu, open at
+        // the first logon of an account. SetForegroundWindow alone may be refused.
         window.SetForeground();
+        var r = window.BoundingRectangle;
+        Mouse.Click(new System.Drawing.Point(r.Left + r.Width / 2, r.Top + 14));
         Thread.Sleep(400);
     }
 

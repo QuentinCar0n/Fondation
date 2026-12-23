@@ -1,4 +1,5 @@
 use super::*;
+use crate::engine_native::paths::resolve;
 use std::fs;
 use std::path::PathBuf;
 
@@ -225,4 +226,29 @@ fn shell_env_keeps_the_daemon_pid_marker() {
     let env = shell_env(base, &Redactor::default());
     let names: Vec<&str> = env.iter().map(|(k, _)| k.to_str().unwrap()).collect();
     assert_eq!(names, ["PATH", "Fondation_Daemon_Pid"]);
+}
+
+/// After `\\?\` a `/` belongs to the name, for the walk that judges the folder but not for the
+/// shell started there: `link/../x` would be judged as one missing name and run in `x`. It is
+/// refused; written with `\`, the shell runs in the folder judged, the one behind the junction.
+#[tokio::test]
+async fn a_shell_runs_in_the_folder_judged_windows() {
+    let (_d, dir) = temp_dir();
+    let (work, away) = (dir.join("work"), dir.join("away"));
+    for d in [work.join("x"), away.join("in"), away.join("x")] {
+        fs::create_dir_all(d).unwrap();
+    }
+    crate::engine_native::paths::tests::junction(&work.join("link"), &away.join("in"));
+    let verbatim = format!(r"\\?\{}", work.display());
+    for raw in [
+        format!(r"{verbatim}\link/../x"),
+        format!("{verbatim}/link/../x"),
+        format!(r"{verbatim}\x/y"),
+    ] {
+        assert!(resolve(&work, &raw, &dir).is_err(), "{raw}");
+    }
+    let judged = resolve(&work, r"link\..\x", &dir).unwrap();
+    let r = sh("(Get-Location).Path", &judged, SHELL_DEFAULT_TIMEOUT).await;
+    let ran = fs::canonicalize(r.output.trim()).unwrap();
+    assert_eq!(ran, fs::canonicalize(away.join("x")).unwrap());
 }

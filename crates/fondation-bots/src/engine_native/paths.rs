@@ -5,16 +5,11 @@
 //! before the policy judges where the path lands. Containment is compared component by
 //! component on those resolved paths, never by string prefix.
 
-use std::collections::VecDeque;
-use std::ffi::OsString;
-use std::io::ErrorKind;
-use std::path::{Component, Path, PathBuf};
+use fondation_platform::drive_path;
+use std::path::{Path, PathBuf};
 
 #[cfg(windows)]
 use super::win_place::{Need, Place, Walk};
-
-/// Links followed in one resolution before giving up (the kernel's `MAXSYMLINKS` is 32).
-const MAX_LINKS: usize = 40;
 
 /// Resolves `raw` as given by the model. Refuses a NUL byte, an empty path and the `~user`
 /// form; expands `~` and `~/...` (also `~\...` on Windows) to `home`; starts a relative path at `base`; then resolves `.`,
@@ -122,199 +117,20 @@ pub(crate) fn canonical(path: &Path) -> Option<PathBuf> {
     real_path(path).ok()
 }
 
-/// Walks an absolute path one component at a time. `out` holds only real folders (no link,
-/// no `.` or `..`), so `..` is a plain pop, and a link's target is spliced in front of the
-/// components still to walk. Missing components are kept as written; each one is still
-/// checked, so a link reached after `missing/..` is followed. On Windows only drive paths
-/// (`C:\`, `\\?\C:\`) are resolved: a device (`\\.\`, `\\?\GLOBALROOT`), volume
-/// (`\\?\Volume{...}`) or share (`\\server\share`, `\\?\UNC\`) path is refused, as given or as
-/// a link's target.
+/// Walks an absolute path one component at a time ([`drive_path::real_path`]). On Windows only
+/// drive paths are resolved: a device, volume or share path is refused before it is opened, as
+/// given or as a link's target.
 fn real_path(path: &Path) -> Result<PathBuf, String> {
-    let mut todo: VecDeque<Part> = VecDeque::new();
-    push_front(&mut todo, path)?;
-    let mut out = PathBuf::from("/");
-    let mut links = 0;
-    while let Some(part) = todo.pop_front() {
-        match part {
-            Part::Root(prefix) => out = root_dir(prefix, &out),
-            Part::Parent => {
-                out.pop();
-            }
-            Part::Name(name) => {
-                let next = out.join(&name);
-                // A colon is never part of a Windows name: `x:s` and `x::$DATA` are streams of
-                // `x`, which the rules on names would not see. A device name is a file or a
-                // folder only where one is on disk (Windows 11 allows `aux`, `con.txt`).
-                #[cfg(windows)]
-                if name.to_string_lossy().contains(':')
-                    || (is_device_name(&name)
-                        && !fondation_platform::fs_identity::is_on_disk(&next).unwrap_or(false))
-                {
-                    return Err(windows_name_refusal(&name));
-                }
-                match std::fs::symlink_metadata(&next) {
-                    Ok(meta) if meta.file_type().is_symlink() => {
-                        links += 1;
-                        if links > MAX_LINKS {
-                            return Err("too many levels of symbolic links".into());
-                        }
-                        let target = std::fs::read_link(&next)
-                            .map_err(|e| format!("cannot read a symbolic link: {}", e.kind()))?;
-                        push_front(&mut todo, &target)?;
-                    }
-                    Ok(_) => out = on_disk(&out, next),
-                    #[cfg(windows)]
-                    Err(e) if missing(&e) && changed_by_windows(&name) => {
-                        return Err(windows_name_refusal(&name));
-                    }
-                    Err(e) if missing(&e) => out = next,
-                    Err(e) => return Err(format!("cannot resolve the path: {}", e.kind())),
-                }
-            }
-        }
-    }
-    Ok(out)
-}
-
-/// `next` (an existing component under `out`) as it is named on disk. Windows: a name that
-/// may be an 8.3 alias (`PROGRA~1`, `ONEDRI~1`: Windows makes every alias with a `~`) or that
-/// ends with the dot or space Windows drops (`OneDrive.`) becomes the long name of what it
-/// opens, so the folder rules see the folder it names; a name that cannot be read is kept as
-/// written. Other names are kept, and case is ignored where paths are compared. An alias set
-/// by hand without `~` (`fsutil file setshortname`, administrators only) is not looked up:
-/// protected folders still match it by identity, and an allowed folder written so does not
-/// match (a card). Unix: `next`.
-fn on_disk(out: &Path, next: PathBuf) -> PathBuf {
-    #[cfg(windows)]
-    if next
-        .file_name()
-        .and_then(|n| n.to_str())
-        .is_none_or(may_be_an_alias)
-        && let Some(name) = fondation_platform::fs_identity::disk_name(&next)
-    {
-        return out.join(name);
-    }
-    let _ = out;
-    next
-}
-
-/// A name Windows may resolve to another one: with a `~` (an 8.3 alias), or ending with a dot
-/// or a space.
-#[cfg(windows)]
-fn may_be_an_alias(name: &str) -> bool {
-    name.contains('~') || name.ends_with(['.', ' '])
-}
-
-/// A name Windows would not create as written: it drops a trailing dot or space (`.aws.` is
-/// made as `.aws`). Refused when no such part exists, so a missing credential folder cannot be
-/// reached under another spelling.
-#[cfg(windows)]
-fn changed_by_windows(name: &std::ffi::OsStr) -> bool {
-    name.to_string_lossy().ends_with(['.', ' '])
-}
-
-/// A device name (`CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM1`..`COM9`,
-/// `LPT1`..`LPT9`, also with the superscript digits), alone or with an extension and trailing
-/// dots or spaces. Refused where no file or folder of that name exists: Windows would open the
-/// device, not a file of that name (Windows 11 lets a real `aux` folder or `con.txt` exist).
-#[cfg(windows)]
-fn is_device_name(name: &std::ffi::OsStr) -> bool {
-    let name = name.to_string_lossy();
-    let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ');
-    let upper = stem.to_ascii_uppercase();
-    if matches!(
-        upper.as_str(),
-        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-    ) {
-        return true;
-    }
-    let mut chars = stem.chars();
-    let head: String = chars
-        .by_ref()
-        .take(3)
-        .collect::<String>()
-        .to_ascii_uppercase();
-    let digit: Vec<char> = chars.collect();
-    (head == "COM" || head == "LPT")
-        && matches!(digit.as_slice(), [d] if ('1'..='9').contains(d) || matches!(d, '¹' | '²' | '³'))
-}
-
-#[cfg(windows)]
-fn windows_name_refusal(name: &std::ffi::OsStr) -> String {
-    format!(
-        "{:?} cannot be used on Windows: a name ending with a dot or a space, holding a colon, \
-         or naming a device (CON, NUL, COM1...) is not created as written; use the name without it",
-        name
-    )
-}
-
-/// One step of the walk (`.` is dropped when the path is split).
-enum Part {
-    /// The root folder, with the drive or share it names (Windows); `None` keeps the current one.
-    Root(Option<OsString>),
-    Parent,
-    Name(OsString),
-}
-
-/// Puts the components of `path` in front of `todo`, a root first when it is absolute. Refuses
-/// a Windows prefix that is not a drive, and a drive without its root (`C:x`).
-fn push_front(todo: &mut VecDeque<Part>, path: &Path) -> Result<(), String> {
-    let mut prefix = None;
-    let mut parts: Vec<Part> = Vec::new();
-    for c in path.components() {
-        match c {
-            Component::RootDir => parts.push(Part::Root(prefix.take())),
-            Component::ParentDir => parts.push(Part::Parent),
-            Component::Normal(name) => parts.push(Part::Name(name.to_os_string())),
-            Component::Prefix(p) => {
-                prefix = Some(normalized_prefix(p).ok_or(
-                    "only drive paths are supported (not a device, volume or network share path)",
-                )?);
-            }
-            Component::CurDir => {}
-        }
-    }
-    if prefix.is_some() {
-        return Err("a path must name the root of its drive (C:\\x, not C:x)".into());
-    }
-    for part in parts.into_iter().rev() {
-        todo.push_front(part);
-    }
-    Ok(())
+    drive_path::real_path(path)
 }
 
 /// The component does not exist, or a parent is a regular file: nothing to follow.
+#[cfg(windows)]
 pub(super) fn missing(e: &std::io::Error) -> bool {
-    matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
-}
-
-/// `/` on Unix. Windows: `prefix` (or the drive of `current` when `None`) then `\`.
-fn root_dir(prefix: Option<OsString>, current: &Path) -> PathBuf {
-    if cfg!(not(windows)) {
-        let _ = (prefix, current);
-        return PathBuf::from("/");
-    }
-    let prefix = prefix.or_else(|| match current.components().next() {
-        Some(Component::Prefix(p)) => normalized_prefix(p),
-        _ => None,
-    });
-    let mut root = PathBuf::from(prefix.unwrap_or_default());
-    root.push(std::path::MAIN_SEPARATOR_STR);
-    root
-}
-
-/// A drive as `C:` whatever its spelling (`\\?\c:` from `canonicalize`, `c:`), so that two
-/// resolved paths on one drive compare equal. `None` for any other prefix (device, volume,
-/// `GLOBALROOT`, share): those are not resolved, so the policy fails closed on them.
-fn normalized_prefix(p: std::path::PrefixComponent<'_>) -> Option<OsString> {
-    use std::path::Prefix;
-    match p.kind() {
-        Prefix::Disk(d) | Prefix::VerbatimDisk(d) => Some(OsString::from(format!(
-            "{}:",
-            char::from(d.to_ascii_uppercase())
-        ))),
-        _ => None,
-    }
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    )
 }
 
 #[cfg(test)]
@@ -354,6 +170,14 @@ pub(crate) mod tests {
         #[cfg(unix)]
         let path = dir.path().to_path_buf();
         TestDir { _dir: dir, path }
+    }
+
+    /// A Windows test that cannot run here. In CI it fails: a skip there proves nothing and
+    /// nobody sees it. (Where the runner itself may lack the feature, the test prints why.)
+    #[cfg(windows)]
+    pub(crate) fn skip(why: &str) {
+        assert!(std::env::var_os("CI").is_none(), "CI: {why}");
+        eprintln!("skipped: {why}");
     }
 
     /// `fs::canonicalize`, without the `\\?\` that Windows adds (resolved paths name a drive as
@@ -553,6 +377,8 @@ pub(crate) mod tests {
         let made = fsutil("queryCaseSensitiveInfo", &[]).contains("enabled");
         fs::create_dir_all(cs.join("proj")).unwrap();
         if !made {
+            // Allowed in CI too: Windows sets the flag only where the Linux subsystem is on, and
+            // a runner image may not have it.
             eprintln!("skipped: no case-sensitive folder here (fsutil setCaseSensitiveInfo)");
             return;
         }
@@ -644,8 +470,6 @@ pub(crate) mod tests {
             assert!(resolve(&cwd, "~", p).is_err(), "{raw}");
             assert!(canonical(p).is_none(), "{raw}");
             assert!(!is_within(&cwd, p) && !is_within(p, &cwd), "{raw}");
-            // A link's target written so is refused too.
-            assert!(push_front(&mut VecDeque::new(), p).is_err(), "{raw}");
         }
     }
 
@@ -672,6 +496,7 @@ pub(crate) mod tests {
             .and_then(|()| fs::write(home.join("aux.rs"), "x"))
             .and_then(|()| fs::write(home.join("con.txt"), "x"));
         if made.is_err() || !home.join("aux").join("notes.txt").is_file() {
+            // Allowed in CI too: Windows 10 and Windows Server 2022 cannot make them.
             eprintln!("skipped: this Windows does not make files or folders named like devices");
             return;
         }

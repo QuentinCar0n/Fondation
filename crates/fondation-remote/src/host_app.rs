@@ -492,6 +492,9 @@ async fn app_running(launcher: &Arc<dyn HostLauncher>) -> bool {
 
 async fn status(rt: &FondationRuntime) -> Value {
     let control = &rt.host_control;
+    // The stage first: "done" is set once the app runs, so an app looked for after it is there.
+    // The other way round, one answer could say "done" and "app not running" at once.
+    let relaunch = control.relaunch_status();
     json!({
         "app_running": app_running(&control.launcher()).await,
         "keep_reachable": keep_reachable_installed(),
@@ -499,7 +502,7 @@ async fn status(rt: &FondationRuntime) -> Value {
         "platform": std::env::consts::OS,
         "can_relaunch": cfg!(target_os = "macos"),
         "daemon_restart_via": *control.restart.lock(),
-        "relaunch": control.relaunch_status(),
+        "relaunch": relaunch,
     })
 }
 

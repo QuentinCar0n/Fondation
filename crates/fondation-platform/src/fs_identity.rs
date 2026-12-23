@@ -63,16 +63,11 @@ pub fn file_id(path: &Path, follow_links: bool) -> io::Result<FileId> {
     }
 }
 
-/// Whether `a` and `b` name the same file system object (links followed).
+/// Whether `a` and `b` name the same file system object (links followed). On
+/// Unix nothing is opened: closing any descriptor of a file drops this process's POSIX locks on
+/// it (`daemon.lock`).
 pub fn same_file(a: &Path, b: &Path) -> io::Result<bool> {
-    #[cfg(unix)]
-    {
-        same_file::is_same_file(a, b)
-    }
-    #[cfg(windows)]
-    {
-        Ok(file_id(a, true)? == file_id(b, true)?)
-    }
+    Ok(file_id(a, true)? == file_id(b, true)?)
 }
 
 /// The number of hard links of `path` itself (a final link is not followed).

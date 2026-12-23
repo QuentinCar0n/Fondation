@@ -6,6 +6,7 @@ pub(crate) mod account_calls;
 mod account_request;
 mod approvals;
 pub(crate) mod certs;
+mod enroll;
 pub(crate) mod mux;
 pub(crate) mod noise;
 pub(crate) mod overview;

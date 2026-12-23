@@ -6,7 +6,6 @@ use serde_json::{Map, Value};
 #[derive(Clone, Copy)]
 pub(crate) struct Fields<'a>(pub &'a Map<String, Value>);
 
-#[allow(dead_code)] // until the other areas use them
 impl<'a> Fields<'a> {
     /// `None`: not an object.
     pub fn of(v: &'a Value) -> Option<Self> {

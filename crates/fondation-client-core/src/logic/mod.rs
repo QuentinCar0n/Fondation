@@ -15,6 +15,7 @@ pub mod citations;
 #[allow(dead_code)] // The next areas use the rest.
 pub mod clock;
 pub mod composer;
+pub mod connectors;
 #[allow(dead_code)] // The next areas use the rest.
 pub(crate) mod dates;
 pub mod desktop;

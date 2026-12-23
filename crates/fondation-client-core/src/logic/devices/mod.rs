@@ -6,6 +6,7 @@ pub mod actions;
 pub mod calls;
 pub mod launch;
 pub mod panel;
+pub mod scope;
 pub mod screen;
 pub mod setup;
 pub mod touch;

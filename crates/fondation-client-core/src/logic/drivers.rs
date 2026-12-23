@@ -31,7 +31,7 @@ pub(crate) struct Attached {
 }
 
 impl Attached {
-    fn new(client: &Arc<FondationClient>) -> Self {
+    pub(crate) fn new(client: &Arc<FondationClient>) -> Self {
         Attached {
             client: Arc::clone(client),
             transport: client.attached().ok(),

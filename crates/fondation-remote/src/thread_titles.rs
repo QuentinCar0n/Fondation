@@ -5,8 +5,9 @@
 //! "New thread", or the start of that message the apps title a new chat with, `is_seed_title`), the
 //! daemon asks a small model for a 3 to 6 word title, through the CLI the user is already signed
 //! in to (no API key): `claude -p` for Claude instances, `codex exec` for Codex instances. The
-//! call runs in the background and never blocks the turn. On any failure the title the
-//! orchestrator derived from the first message stays, and one warning is logged.
+//! call runs in the background and never blocks the turn. On any failure the title derived from
+//! the first message stays (a chat still called "New chat" gets that message's first line), and
+//! one warning is logged. A first message with only files takes the name of the file, no model.
 //!
 //! - Which model: the kv value `text_generation_model` (Settings > "Title generation model"),
 //!   `{ "off": true }` or `{ "instance_id": "...", "model": "..." }`. Absent or empty: the
@@ -25,11 +26,12 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use fondation_protocol::{CommandEnvelope, OrchestrationCommand, ProviderInstanceConfig};
+use fondation_protocol::{AssetRef, CommandEnvelope, OrchestrationCommand, ProviderInstanceConfig};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 
+use crate::thread_bulk::derive_title;
 use crate::{FondationRuntime, now_ms};
 
 /// kv key of the "Title generation model" setting.
@@ -48,11 +50,12 @@ const MESSAGE_MAX_CHARS: usize = 2000;
 const REPLY_MAX_CHARS: usize = 1000;
 const CLAUDE_SMALL_MODEL: &str = "haiku";
 
-/// Titles the orchestrator gives a thread before its first message.
+/// Titles a thread has before its first message: the orchestrator's, and those the apps give an
+/// empty chat.
 pub fn is_generic_title(title: &str) -> bool {
     matches!(
         title.trim(),
-        "New thread" | "Nouveau thread" | "New chat" | ""
+        "New thread" | "Nouveau thread" | "New chat" | "Nouveau chat" | ""
     )
 }
 
@@ -78,6 +81,20 @@ pub fn is_seed_title(title: &str, first_message: &str) -> bool {
         .join(" ");
     let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ");
     !title.is_empty() && message.starts_with(&title)
+}
+
+/// Title of a chat whose first message has files and no text: the first file's name, and how many
+/// more there are.
+pub fn files_title(files: &[AssetRef]) -> Option<String> {
+    let first = files.iter().find_map(|f| {
+        let name = f.filename.rsplit(['/', '\\']).next()?.trim();
+        (!name.is_empty()).then_some(name)
+    })?;
+    let name = derive_title(first)?;
+    Some(match files.len() - 1 {
+        0 => name,
+        n => format!("{name} and {n} more"),
+    })
 }
 
 /// "Title generation model" setting.
@@ -543,30 +560,58 @@ pub async fn auto_title(
     )
     .await
     {
-        Ok(Some(t)) => t,
-        Ok(None) => return None,
+        Ok(t) => t,
         Err(e) => {
             tracing::warn!(thread_id = %thread_id, "title generation failed, keeping the first message title: {e}");
-            return None;
+            None
         }
     };
+    // No model: the orchestrator already put the first line on a "New thread", not on the names
+    // the apps give an empty chat.
+    let title = match title {
+        Some(t) => t,
+        None if is_generic_title(&seed_title) => derive_title(&first_message)?,
+        None => return None,
+    };
+    replace_title(&rt, &thread_id, &seed_title, title)
+}
+
+/// Puts an automatic title in place of `seed_title`, unless the thread has another title by now
+/// or the user named it.
+fn replace_title(
+    rt: &Arc<FondationRuntime>,
+    thread_id: &str,
+    seed_title: &str,
+    title: String,
+) -> Option<String> {
     let current = rt
         .store
         .load_orchestrator_state()
         .ok()?
         .threads
-        .get(&thread_id)
+        .get(thread_id)
         .cloned()?;
-    if current.title != seed_title || is_user_renamed(&rt, &thread_id) || current.title == title {
+    if current.title != seed_title || is_user_renamed(rt, thread_id) || current.title == title {
         return None;
     }
-    match apply_title(&rt, &thread_id, &title, AUTO_KEY_PREFIX) {
+    match apply_title(rt, thread_id, &title, AUTO_KEY_PREFIX) {
         Ok(()) => Some(title),
         Err(e) => {
             tracing::warn!(thread_id = %thread_id, "title update failed: {e}");
             None
         }
     }
+}
+
+/// The title of a chat that starts with files only ([`files_title`]). `seed_title` is the
+/// placeholder the chat had when the message was sent.
+pub fn title_from_files(
+    rt: &Arc<FondationRuntime>,
+    thread_id: &str,
+    seed_title: &str,
+    title: String,
+) {
+    replace_title(rt, thread_id, seed_title, title);
 }
 
 /// Starts `auto_title` without waiting.
@@ -770,7 +815,32 @@ mod tests {
     fn generic_titles() {
         assert!(is_generic_title("New thread"));
         assert!(is_generic_title("Nouveau thread"));
+        assert!(is_generic_title("New chat"));
+        assert!(is_generic_title("Nouveau chat"));
         assert!(!is_generic_title("Fix bug"));
+    }
+
+    #[test]
+    fn a_title_from_files_names_the_first_one() {
+        let files = |names: &[&str]| -> Vec<AssetRef> {
+            names
+                .iter()
+                .map(|n| AssetRef {
+                    hash_blake3: String::new(),
+                    filename: (*n).into(),
+                    mime: String::new(),
+                    size_bytes: 0,
+                })
+                .collect()
+        };
+        assert_eq!(files_title(&[]), None);
+        assert_eq!(files_title(&files(&["  "])), None);
+        assert_eq!(files_title(&files(&["a.pdf"])).unwrap(), "a.pdf");
+        assert_eq!(
+            files_title(&files(&["/tmp/x/plan v2.pdf", "b.txt"])).unwrap(),
+            "plan v2.pdf and 1 more"
+        );
+        assert!(files_title(&files(&[&"n".repeat(200)])).unwrap().len() < 70);
     }
 
     #[test]

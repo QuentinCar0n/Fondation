@@ -65,10 +65,13 @@ impl MessageInterceptor for BotInbox {
 }
 
 /// What `dispatch` does about the thread title once a command is committed
-/// (`thread_titles.rs`): ask a model after the first message, or remember a manual rename.
+/// (`thread_titles.rs`): ask a model after the first message, name the chat after its files when
+/// that message has no text, or remember a manual rename.
 enum TitleHook {
     None,
     FirstMessage(String, String),
+    /// Thread, its title before the message, its new title.
+    FirstFiles(String, String, String),
     UserRenamed(String),
 }
 
@@ -76,17 +79,32 @@ impl TitleHook {
     fn of(state: &OrchestratorState, envelope: &CommandEnvelope) -> Self {
         match &envelope.command {
             OrchestrationCommand::SendTurn {
-                thread_id, text, ..
+                thread_id,
+                text,
+                attachments,
+                ..
             }
             | OrchestrationCommand::QueueTurn {
-                thread_id, text, ..
-            } if !text.trim().is_empty()
-                && state
+                thread_id,
+                text,
+                attachments,
+                ..
+            } => {
+                let Some(title) = state
                     .threads
                     .get(thread_id)
-                    .is_some_and(|t| is_first_message(state, thread_id, &t.title, text)) =>
-            {
-                TitleHook::FirstMessage(thread_id.clone(), text.clone())
+                    .map(|t| &t.title)
+                    .filter(|t| is_first_message(state, thread_id, t, text))
+                else {
+                    return TitleHook::None;
+                };
+                if !text.trim().is_empty() {
+                    return TitleHook::FirstMessage(thread_id.clone(), text.clone());
+                }
+                match thread_titles::files_title(attachments) {
+                    Some(name) => TitleHook::FirstFiles(thread_id.clone(), title.clone(), name),
+                    None => TitleHook::None,
+                }
             }
             // A subagent starts titled "[role] <start of its prompt>" (orchestrator): the model
             // writes a short title from that prompt, as for a chat's first message (#17).
@@ -122,7 +140,8 @@ fn is_first_message(state: &OrchestratorState, thread_id: &str, title: &str, tex
     if thread_titles::is_generic_title(title) {
         return true;
     }
-    let fresh = !state.next_ordinal.contains_key(thread_id)
+    // Its creation is its first row (ordinal 1): a chat just created already has a next ordinal.
+    let fresh = state.next_ordinal.get(thread_id).is_none_or(|n| *n <= 2)
         && state
             .thread_runs
             .get(thread_id)
@@ -258,6 +277,9 @@ impl DispatchExecutor for RemoteDispatch {
         }
         match notes.title_hook {
             TitleHook::FirstMessage(id, text) => thread_titles::spawn_auto_title(&rt, id, text),
+            TitleHook::FirstFiles(id, seed, title) => {
+                thread_titles::title_from_files(&rt, &id, &seed, title);
+            }
             TitleHook::UserRenamed(id) => thread_titles::mark_user_renamed(&rt, &id),
             TitleHook::None => {}
         }
@@ -282,6 +304,9 @@ mod tests {
             "#12 Background agents",
             msg
         ));
+        // The row of its creation is not a message.
+        state.next_ordinal.insert("t1".into(), 2);
+        assert!(is_first_message(&state, "t1", "Montre le plan", msg));
         // Once the thread has messages, only the generic title is replaced.
         state.next_ordinal.insert("t1".into(), 4);
         assert!(!is_first_message(&state, "t1", "Montre le plan", msg));

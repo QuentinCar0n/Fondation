@@ -570,7 +570,7 @@ mod tests {
             CLAUDE_EXE_SHIM.replace("claude.exe", "claude.bat"),
             CLAUDE_EXE_SHIM.replace("claude.exe", "%X%.exe"),
             CLAUDE_EXE_SHIM.replace("%*", "%* & calc"),
-            // An early exit, and a shim that never sets dp0 (review, round 3).
+            // An early exit, and a shim that never sets dp0.
             "@echo off\r\nexit /b\r\n\"%dp0%\\probe.exe\" %*\r\n".to_string(),
             CLAUDE_EXE_SHIM.replace("SET dp0=%~dp0\r\n", ""),
             CLAUDE_EXE_SHIM.replace("GOTO start\r\n", ""),

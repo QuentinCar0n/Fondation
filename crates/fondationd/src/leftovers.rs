@@ -70,7 +70,7 @@ pub fn launcher_missing_note() -> Option<String> {
 mod tests {
     use super::*;
 
-    /// Round 2, item 6: while an update holds the folder, the repair touches nothing (the
+    /// While an update holds the folder, the repair touches nothing (the
     /// update may be between its two renames); once it is gone, the launcher comes back.
     #[test]
     fn the_repair_waits_for_an_update_in_progress() {
@@ -87,7 +87,7 @@ mod tests {
         assert!(matches!(restore_launcher_in(d), Repair::Nothing));
     }
 
-    /// Round 3, item 3: with the launcher there, no lock is taken and nothing is written, even
+    /// With the launcher there, no lock is taken and nothing is written, even
     /// while an update holds the folder.
     #[test]
     fn a_launcher_in_place_needs_no_lock() {

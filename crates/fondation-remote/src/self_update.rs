@@ -988,7 +988,7 @@ mod tests {
         }
     }
 
-    /// Item 10: the end of a self-update installs the verified artifact, then restarts; a
+    /// The end of a self-update installs the verified artifact, then restarts; a
     /// failed install never restarts. The restart is a closure, so no restart flag is set; the
     /// shared update state, set to "resuming" by the success path, is put back to its default
     /// by [`ResetUpdateState`].
@@ -1043,7 +1043,7 @@ mod tests {
         }
     }
 
-    /// Round 2, item 1: a program file replaced during the download (a `fondationd update`
+    /// A program file replaced during the download (a `fondationd update`
     /// from the command line) is seen under the lock, and the installer is never called.
     #[tokio::test]
     async fn a_program_replaced_during_the_download_is_not_updated_again() {
@@ -1089,7 +1089,7 @@ mod tests {
         assert!(installed.load(Ordering::SeqCst));
     }
 
-    /// Item 5: a daemon whose program file was replaced under it (a `fondationd update` from
+    /// A daemon whose program file was replaced under it (a `fondationd update` from
     /// the command line while it runs) sees it, with a real running exe.
     #[cfg(windows)]
     #[test]

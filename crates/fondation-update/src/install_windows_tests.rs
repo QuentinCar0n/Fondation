@@ -261,7 +261,7 @@ fn both_are_restored_when_the_installed_daemon_fails_its_check() {
     );
 }
 
-/// Item 1: the new launcher cannot be moved in, and the current one cannot be moved back: the
+/// The new launcher cannot be moved in, and the current one cannot be moved back: the
 /// folder is broken and the message says so, with the copy to rename by hand. The older
 /// rollback point stays.
 #[test]
@@ -292,7 +292,7 @@ fn a_swap_that_cannot_be_undone_says_the_folder_is_broken() {
     assert_eq!(read(&launcher), b"launcher v2");
 }
 
-/// Item 2: a failed update leaves the older `.previous` and its schema exactly as they were.
+/// A failed update leaves the older `.previous` and its schema exactly as they were.
 #[test]
 fn a_failed_update_keeps_the_older_rollback_point() {
     let dir = tempfile::tempdir().unwrap();
@@ -397,7 +397,7 @@ fn an_undo_that_fails_is_reported() {
     assert_rollback_point_kept(&exe, &launcher);
 }
 
-/// Round 2, item 3: the second branch of `undo`: the new daemon goes back out, but the running
+/// The second branch of `undo`: the new daemon goes back out, but the running
 /// copy cannot be renamed back in its place.
 #[test]
 fn an_undo_that_cannot_put_the_running_copy_back_says_what_to_rename() {
@@ -464,7 +464,7 @@ fn assert_no_rollback_point(exe: &Path, launcher: &Path) {
     assert!(left.is_empty(), "{left:?}");
 }
 
-/// Round 2, item 2: the commit fails on the launcher's copy, its first step: the older set
+/// The commit fails on the launcher's copy, its first step: the older set
 /// stays whole, and the text says the rollback goes back to it.
 #[test]
 fn a_commit_failing_on_its_first_step_keeps_the_older_set() {
@@ -490,7 +490,7 @@ fn a_commit_failing_on_its_first_step_keeps_the_older_set() {
     assert!(left.is_empty(), "{left:?}");
 }
 
-/// Round 2, item 2: the daemon's copy, then the schema, fail after the launcher's copy was
+/// The daemon's copy, then the schema, fail after the launcher's copy was
 /// moved: what no longer matches goes, and the text says no rollback is possible.
 #[test]
 fn a_commit_failing_after_its_first_step_leaves_no_rollback_point() {
@@ -517,7 +517,7 @@ fn a_commit_failing_after_its_first_step_leaves_no_rollback_point() {
     }
 }
 
-/// Round 3, item 1: the commit fails on the daemon's copy, and the daemon's older `.previous`
+/// The commit fails on the daemon's copy, and the daemon's older `.previous`
 /// can be neither removed nor renamed aside (held open): it stays with its own schema, and is
 /// what the rollback restores; the launcher's new copy goes.
 #[test]
@@ -554,7 +554,7 @@ fn a_daemon_copy_that_cannot_be_dropped_keeps_its_own_schema() {
     rollback_check(&exe).unwrap();
 }
 
-/// Round 3, item 1: on Windows the rollback refuses a daemon `.previous` without a schema
+/// On Windows the rollback refuses a daemon `.previous` without a schema
 /// record, or with the record of another binary.
 #[test]
 fn the_rollback_refuses_a_previous_without_its_own_schema() {
@@ -573,7 +573,7 @@ fn the_rollback_refuses_a_previous_without_its_own_schema() {
     assert_eq!(read(&dir.path().join("fondationd.exe")), b"daemon v2");
 }
 
-/// Round 2, item 2: a first update whose commit fails at once has no older set to keep.
+/// A first update whose commit fails at once has no older set to keep.
 #[test]
 fn a_first_update_whose_commit_fails_says_no_rollback_is_possible() {
     let dir = tempfile::tempdir().unwrap();
@@ -599,7 +599,7 @@ fn a_first_update_whose_commit_fails_says_no_rollback_is_possible() {
     assert!(warning.contains("no rollback is possible"), "{warning}");
 }
 
-/// Item 3: the rollback is checked before anything moves: a previous version must exist, and
+/// The rollback is checked before anything moves: a previous version must exist, and
 /// both programs must be movable.
 #[test]
 fn the_rollback_check_runs_before_anything_moves() {
@@ -623,7 +623,7 @@ fn the_rollback_check_runs_before_anything_moves() {
     assert_eq!(read(&exe), b"daemon v2");
 }
 
-/// Item 3: a stop between the two renames of the rollback, the repair of the missing program,
+/// A stop between the two renames of the rollback, the repair of the missing program,
 /// then the same rollback again ends at the previous version.
 #[test]
 fn a_rollback_stopped_halfway_finishes_when_run_again() {
@@ -665,7 +665,7 @@ fn a_rollback_whose_second_program_cannot_move_changes_nothing() {
     assert!(err.contains("by hand"), "{err}");
 }
 
-/// Item 7: without a launcher `.previous`, the rollback says the launcher was left as it is.
+/// Without a launcher `.previous`, the rollback says the launcher was left as it is.
 #[test]
 fn a_rollback_without_a_launcher_copy_says_so() {
     let dir = tempfile::tempdir().unwrap();
@@ -681,7 +681,7 @@ fn a_rollback_without_a_launcher_copy_says_so() {
     assert_eq!(read(&exe), b"v1");
 }
 
-/// Item 4: one update at a time in a folder.
+/// One update at a time in a folder.
 #[test]
 fn a_second_update_waits_for_the_first() {
     let dir = tempfile::tempdir().unwrap();

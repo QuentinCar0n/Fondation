@@ -380,8 +380,9 @@ pub fn mobile_pull_request(json: String) -> Result<MobilePullRequest, LogicError
 /// A call of the phone's page. The writes say they were confirmed: ask the user first.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum MobileForgeCall {
-    /// `state`: open, closed, merged, all. `fresh` waits for a new read of the host.
-    List {
+    /// `state`: open, closed, merged, all. `fresh` waits for a new read of the host. Not named
+    /// `List`: in Kotlin it would hide the type of the lists beside it.
+    ListPullRequests {
         state: String,
         limit: u32,
         fresh: bool,
@@ -439,14 +440,14 @@ pub enum MobileForgeCall {
     },
 }
 
-/// `project_id` is not used by `List` and `SearchAuthors`.
+/// `project_id` is not used by `ListPullRequests` and `SearchAuthors`.
 #[uniffi::export]
 pub fn mobile_forge_plan(project_id: String, call: MobileForgeCall) -> CallPlan {
     use MobileForgeCall::*;
     let mobile = |what: String| format!("/api/mobile/projects/{project_id}/prs/{what}");
     let activity = |what: String| format!("/api/activity/projects/{project_id}/{what}");
     match call {
-        List {
+        ListPullRequests {
             state,
             limit,
             fresh,

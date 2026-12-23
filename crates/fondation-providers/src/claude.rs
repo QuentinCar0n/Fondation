@@ -5,9 +5,6 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
 
-/// Shortest time between two activity signs from the other partial events.
-const ACTIVITY_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
-
 use async_trait::async_trait;
 use fondation_protocol::{
     ModelDescriptor, ProviderCapabilities, RuntimeMode, TurnItem, TurnItemKind,
@@ -19,6 +16,8 @@ use tokio::sync::mpsc;
 
 use super::*;
 
+/// Shortest time between two activity signs from the other partial events.
+const ACTIVITY_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 /// How long a turn waits for the CLI to exit once it sent a good `result`.
 pub(crate) const CLAUDE_RESULT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// How long a CLI that outlived its `result` may keep running before it is killed.
@@ -237,14 +236,7 @@ impl ClaudeCliAdapter {
         let mut stdout = BufReader::new(stdout);
         let mut line_buf = Vec::new();
         let mut read_error = None;
-        // Text of the turn, one row per segment: a tool call closes the segment and the text
-        // after it opens a new row, so text and tools keep their true order. Text
-        // blocks of one segment are paragraphs of the same row.
-        let mut msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
-        let mut accumulated = String::new();
-        // The text deltas of the message being written (`stream_event`), shown after
-        // `accumulated` until the whole message arrives and takes their place.
-        let mut live = claude_partial::LiveText::default();
+        let mut row = claude_partial::ReplyRow::new();
         let mut activity_sent: Option<std::time::Instant> = None;
         // The session id last bound: every line carries it, it is sent once.
         let mut bound_sid: Option<String> = None;
@@ -298,42 +290,25 @@ impl ClaudeCliAdapter {
                 continue;
             }
             if let Ok(val) = serde_json::from_str::<Value>(&line) {
-                // The text deltas not shown yet go out before any other line is handled, so they
-                // never wait for a delta that does not come. Not before the whole message, which
-                // takes their place.
-                let main_line = val.get("parent_tool_use_id").is_none_or(Value::is_null);
-                let main_delta = main_line
-                    && matches!(
-                        claude_partial::stream_event(&val),
-                        Some(claude_partial::StreamEvent::TextDelta(_))
-                    );
+                // A sub-agent's own lines (Task tool): its text and tools are not the reply.
+                let sub_agent = val.get("parent_tool_use_id").is_some_and(|p| !p.is_null());
+                let event = claude_partial::stream_event(&val).filter(|_| !sub_agent);
                 let assistant_line =
-                    main_line && val.get("type").and_then(Value::as_str) == Some("assistant");
-                let api_error =
-                    val.get("is_api_error_message").and_then(Value::as_bool) == Some(true);
-                let whole_message = assistant_line && !api_error;
-                // The attempt being written is dropped (a new API message, or the CLI's error
-                // text): its text is not sent, and a row that showed it goes back to the text that
-                // stands, or empty when nothing stands.
-                let dropped = (assistant_line && api_error)
-                    || (main_line
-                        && matches!(
-                            claude_partial::stream_event(&val),
-                            Some(claude_partial::StreamEvent::MessageStart)
-                        ));
-                if dropped {
-                    if live.shown() {
-                        let _ = tx
-                            .send(claude_partial::standing_row(req, &msg_id, &accumulated))
-                            .await;
+                    !sub_agent && val.get("type").and_then(Value::as_str) == Some("assistant");
+                let api_error = claude_partial::is_api_error(&val);
+                let now = std::time::Instant::now();
+                let update = match event {
+                    Some(claude_partial::StreamEvent::MessageStart) => {
+                        row.message_start(req, claude_partial::message_id(&val))
                     }
-                    live.clear();
-                } else if live.pending() && !main_delta && !whole_message {
-                    live.mark_sent(std::time::Instant::now());
-                    let text = claude_partial::shown(&accumulated, live.text());
-                    let _ = tx
-                        .send(claude_partial::streaming_row(req, &msg_id, text))
-                        .await;
+                    Some(claude_partial::StreamEvent::TextDelta(_)) => None,
+                    _ if assistant_line && api_error => row.api_error(req),
+                    // The whole message takes the place of its deltas.
+                    _ if assistant_line => None,
+                    _ => row.flush(req, now),
+                };
+                if let Some(e) = update {
+                    let _ = tx.send(e).await;
                 }
                 usage.observe(&val);
                 if let Some(at) = claude_session::rate_limit_event_reset_ms(&val, now_ms()) {
@@ -366,22 +341,10 @@ impl ClaudeCliAdapter {
                             // Stop hooks run after the final text: that text is done now, so
                             // its row stops streaming while the hook runs. A hook that asks to
                             // continue gets the next text in a new row.
-                            if event == "Stop" && !accumulated.is_empty() {
-                                let _ = tx
-                                    .send(ProviderEvent::ItemUpserted(TurnItem {
-                                        id: msg_id.clone(),
-                                        thread_id: req.thread_id.clone(),
-                                        run_id: req.run_id.clone(),
-                                        ordinal: 0,
-                                        created_at_ms: now_ms(),
-                                        updated_at_ms: now_ms(),
-                                        kind: TurnItemKind::AssistantMessage {
-                                            text: std::mem::take(&mut accumulated),
-                                            streaming: false,
-                                        },
-                                    }))
-                                    .await;
-                                msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
+                            if event == "Stop"
+                                && let Some(e) = row.close(req)
+                            {
+                                let _ = tx.send(e).await;
                             }
                             status
                         }
@@ -398,30 +361,16 @@ impl ClaudeCliAdapter {
                 }
 
                 let kind = val.get("type").and_then(Value::as_str).unwrap_or("");
-                // The CLI's own error text ("Not logged in · Please run /login") comes as a synthetic
-                // assistant message before the error result: the failure row says it, not a reply.
-                let api_error_message =
-                    val.get("is_api_error_message").and_then(Value::as_bool) == Some(true);
-                // A sub-agent's own lines (Task tool): its text and tools are not the reply.
-                let sub_agent = val.get("parent_tool_use_id").is_some_and(|p| !p.is_null());
                 match kind {
                     "stream_event" => {
                         use claude_partial::StreamEvent as E;
                         match claude_partial::stream_event(&val) {
-                            // A new API message (a retried one too): its text starts again.
-                            Some(E::MessageStart) if !sub_agent => live.clear(),
                             Some(E::TextDelta(t)) if !sub_agent => {
-                                live.push(t);
-                                let now = std::time::Instant::now();
-                                let len = claude_partial::shown_len(&accumulated, live.text());
-                                if live.due(len, now) {
-                                    live.mark_sent(now);
-                                    let text = claude_partial::shown(&accumulated, live.text());
-                                    let _ = tx
-                                        .send(claude_partial::streaming_row(req, &msg_id, text))
-                                        .await;
+                                if let Some(e) = row.delta(req, t, now) {
+                                    let _ = tx.send(e).await;
                                 }
                             }
+                            Some(E::MessageStop) if !sub_agent => row.message_stands(),
                             // Thinking, tool input, a block that starts, a sub-agent's text:
                             // the agent works, nothing to show yet.
                             Some(E::TextDelta(_) | E::Content)
@@ -440,11 +389,9 @@ impl ClaudeCliAdapter {
                         }
                     }
                     "assistant" | "user" if sub_agent => {}
-                    // Its deltas, if any, are not the reply.
-                    "assistant" if api_error_message => live.clear(),
+                    "assistant" if api_error => {}
                     "assistant" => {
-                        // The whole message takes the place of its deltas.
-                        live.clear();
+                        row.whole_message(claude_partial::message_id(&val));
                         if let Some(blocks) =
                             val.pointer("/message/content").and_then(Value::as_array)
                         {
@@ -457,6 +404,9 @@ impl ClaudeCliAdapter {
                                             .and_then(Value::as_str)
                                             .filter(|t| !t.trim().is_empty())
                                         {
+                                            if let Some(e) = row.settle(req) {
+                                                let _ = tx.send(e).await;
+                                            }
                                             let _ = tx
                                                 .send(ProviderEvent::ItemUpserted(TurnItem {
                                                     id: format!(
@@ -479,50 +429,17 @@ impl ClaudeCliAdapter {
                                     }
                                     Some("text") => {
                                         if let Some(t) = b.get("text").and_then(Value::as_str) {
-                                            // Each text block (before a tool, after it) is its
-                                            // own paragraph, not glued to the previous one
-                                            // ("relance sûre.La commande", pilot 2026-12-15).
-                                            if !accumulated.is_empty() && !t.is_empty() {
-                                                accumulated.push_str("\n\n");
-                                            }
-                                            accumulated.push_str(t);
                                             any_text |= !t.is_empty();
-                                            let _ = tx
-                                                .send(ProviderEvent::ItemUpserted(TurnItem {
-                                                    id: msg_id.clone(),
-                                                    thread_id: req.thread_id.clone(),
-                                                    run_id: req.run_id.clone(),
-                                                    ordinal: 0,
-                                                    created_at_ms: now_ms(),
-                                                    updated_at_ms: now_ms(),
-                                                    kind: TurnItemKind::AssistantMessage {
-                                                        text: accumulated.clone(),
-                                                        streaming: true,
-                                                    },
-                                                }))
-                                                .await;
+                                            if let Some(e) = row.text_block(req, t) {
+                                                let _ = tx.send(e).await;
+                                            }
                                         }
                                     }
                                     Some("tool_use") => {
                                         // The text so far is done: its row stops streaming
                                         // and the text after this tool gets its own row.
-                                        if !accumulated.is_empty() {
-                                            let _ = tx
-                                                .send(ProviderEvent::ItemUpserted(TurnItem {
-                                                    id: msg_id.clone(),
-                                                    thread_id: req.thread_id.clone(),
-                                                    run_id: req.run_id.clone(),
-                                                    ordinal: 0,
-                                                    created_at_ms: now_ms(),
-                                                    updated_at_ms: now_ms(),
-                                                    kind: TurnItemKind::AssistantMessage {
-                                                        text: std::mem::take(&mut accumulated),
-                                                        streaming: false,
-                                                    },
-                                                }))
-                                                .await;
-                                            msg_id =
-                                                format!("itm_{}", uuid::Uuid::now_v7().simple());
+                                        if let Some(e) = row.close(req) {
+                                            let _ = tx.send(e).await;
                                         }
                                         let tool_name =
                                             b.get("name").and_then(Value::as_str).unwrap_or("tool");
@@ -611,8 +528,12 @@ impl ClaudeCliAdapter {
                                 }
                             }
                         }
+                        if let Some(e) = row.settle(req) {
+                            let _ = tx.send(e).await;
+                        }
                     }
                     "user" => {
+                        row.message_stands();
                         if let Some(blocks) =
                             val.pointer("/message/content").and_then(Value::as_array)
                         {
@@ -666,7 +587,18 @@ impl ClaudeCliAdapter {
                                 let _ = tx.send(ProviderEvent::ItemUpserted(item.clone())).await;
                             }
                         }
-                        if val.get("is_error").and_then(Value::as_bool) == Some(true) {
+                        let is_error = val.get("is_error").and_then(Value::as_bool) == Some(true);
+                        let update = if is_error {
+                            row.close(req)
+                        } else {
+                            // `result` repeats the last text: used only when nothing streamed.
+                            let text = val.get("result").and_then(Value::as_str);
+                            row.result(req, text.filter(|_| !any_text))
+                        };
+                        if let Some(e) = update {
+                            let _ = tx.send(e).await;
+                        }
+                        if is_error {
                             result_error = claude_session::result_error_text(&val);
                             let err_msg = result_error.as_deref().unwrap_or("Claude error");
                             let lower = err_msg.to_ascii_lowercase();
@@ -686,36 +618,13 @@ impl ClaudeCliAdapter {
                                     })
                                     .await;
                             }
-                        } else if let Some(res) = val.get("result").and_then(Value::as_str) {
-                            // `result` repeats the last text: used only when nothing streamed.
-                            if !any_text {
-                                accumulated = res.to_string();
-                            }
-                            if !accumulated.is_empty() {
-                                let _ = tx
-                                    .send(ProviderEvent::ItemUpserted(TurnItem {
-                                        id: msg_id.clone(),
-                                        thread_id: req.thread_id.clone(),
-                                        run_id: req.run_id.clone(),
-                                        ordinal: 0,
-                                        created_at_ms: now_ms(),
-                                        updated_at_ms: now_ms(),
-                                        kind: TurnItemKind::AssistantMessage {
-                                            text: accumulated.clone(),
-                                            streaming: false,
-                                        },
-                                    }))
-                                    .await;
-                            }
                         }
-                        finished_ok = val.get("is_error").and_then(Value::as_bool) != Some(true);
+                        finished_ok = !is_error;
                         if finished_ok && steered > 0 {
                             // The CLI may answer the steered text as a next turn: its text gets
                             // a new row, and the turn ends at that turn's `result`.
                             follow_up = true;
-                            accumulated.clear();
                             any_text = false;
-                            msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
                             continue;
                         }
                         // Error or not, the turn is over: no unbounded wait for the exit.
@@ -726,6 +635,10 @@ impl ClaudeCliAdapter {
             }
         }
 
+        // Whatever ended the process, no reply row stays open and its last text is written.
+        if let Some(e) = row.close(req) {
+            let _ = tx.send(e).await;
+        }
         claude_permissions::close(&stdin).await;
         // A CLI that ended mid-hook (killed, crashed) never sent the hook's end.
         if hooks.any_running() {

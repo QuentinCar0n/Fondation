@@ -8,6 +8,7 @@ step. The published copy lives at the help URL set in
 - [Getting started](getting-started.md): install to a first working chat.
 - [Pair your iPhone](pairing.md): connect the iPhone or iPad app to your Mac.
 - [Bots](bots.md): agents that keep running, with their own memory and channels.
+- [Siri, Shortcuts and the Action button](shortcuts.md): dictate with one press, every action and link.
 - [Connection problems](troubleshooting-connection.md): the Mac service, the iPhone, agents.
 - [Your data](privacy.md): what stays on your Mac and what leaves it.
 

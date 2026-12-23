@@ -44,20 +44,23 @@ enum MSDictationLaunch {
     }
     #endif
 
-    private static func handle(_ action: FondationDictationAction) {
+    /// False: no take here and no Live Activity left by a kill, so there was nothing to act on.
+    private static func handle(_ action: FondationDictationAction) -> Bool {
         let d = MobileDictation.shared
         guard d.session.phase != .idle else {
             // No take in this process (cold launch after a kill, or the take already ended): its audio is in
             // the journal. Stop seals it, then the activity says so instead of showing a running clock.
+            let orphan = Activity<FondationDictationAttributes>.activities.contains { !["done", "saved"].contains($0.content.state.status) }
             MSDictationLive.shared.journal.sealInterrupted()
             endOrphanActivities()
-            return
+            return orphan
         }
         switch action {
         case .stop: d.stop()
         case .pause: d.pause()
         case .resume: d.resume()
         }
+        return true
     }
 
     /// Ends every dictation Live Activity this process does not drive.

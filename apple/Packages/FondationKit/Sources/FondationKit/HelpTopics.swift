@@ -16,7 +16,7 @@ public struct HelpTopic: Identifiable, Sendable, Equatable {
 }
 
 public enum HelpTopics {
-    public static let all: [HelpTopic] = [gettingStarted, pairing, bots, connection, privacy]
+    public static let all: [HelpTopic] = [gettingStarted, pairing, bots, shortcuts, connection, privacy]
 
     public static let gettingStarted = HelpTopic(
         id: "getting-started", title: "Getting started", symbol: "flag",
@@ -48,6 +48,15 @@ public enum HelpTopics {
             "Stop every bot at once with **Bots > Stop All Bots** or the stop shortcut in Settings.",
         ],
         page: "bots")
+
+    public static let shortcuts = HelpTopic(
+        id: "shortcuts", title: "Siri and Shortcuts", symbol: "mic",
+        paragraphs: [
+            "**Dictate with one press.** On the iPhone, open **Settings > Action Button**, swipe to **Controls** and pick **Dictate Chat**. Each press opens a new chat that is already listening.",
+            "**In the iPhone Control Center or Lock Screen**, add the **Dictate Chat** or **New Chat** control.",
+            "**In Shortcuts**, on the iPhone, the iPad and the Mac, Fondation can open a chat, send a message, start a task, and allow or decline a request.",
+        ],
+        page: "shortcuts")
 
     public static let connection = HelpTopic(
         id: "connection", title: "Connection problems", symbol: "wifi.exclamationmark",

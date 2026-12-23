@@ -90,12 +90,14 @@ final class MobilePendingTasks {
         persist()
     }
 
+    @discardableResult
     func enqueue(projectId: String?, text: String, provider: String?, model: String?, runtimeMode: String,
-                 useWorktree: Bool, baseBranch: String?) {
+                 useWorktree: Bool, baseBranch: String?) -> String {
         tasks.append(MobilePendingTask(key: "queued:\(UUID().uuidString)", kind: .queued, projectId: projectId, text: text,
                                        provider: provider, model: model, runtimeMode: runtimeMode,
                                        useWorktree: useWorktree, baseBranch: baseBranch, updatedAtMs: Self.nowMs))
         persist()
+        return tasks.last?.key ?? ""
     }
 
     func remove(_ key: String) {
@@ -104,7 +106,7 @@ final class MobilePendingTasks {
     }
 
     /// The ids of a queued task, made once and saved before the first try.
-    private func ensureIds(_ key: String) -> MobilePendingTask? {
+    func ensureIds(_ key: String) -> MobilePendingTask? {
         guard let i = tasks.firstIndex(where: { $0.key == key }) else { return nil }
         if tasks[i].threadId == nil || tasks[i].createKey == nil || tasks[i].runId == nil || tasks[i].sendKey == nil {
             tasks[i].threadId = tasks[i].threadId ?? "thr_\(UUID().uuidString.prefix(8).lowercased())"

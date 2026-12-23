@@ -17,6 +17,8 @@ targets:
       - path: AppIcon.icon
       # Boutons de la Live Activity de dictée (App Intents), compilés aussi dans l'extension.
       - path: Shared
+      # App Intents shared with the Mac app (#3).
+      - path: ../Shared/Intents
     dependencies:
       - package: FondationKit
       # Jumpspace, a bundled extension (plan 2026-12-19, phase 5).

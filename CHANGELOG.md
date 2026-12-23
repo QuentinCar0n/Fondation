@@ -10,6 +10,11 @@ in the `VERSION` file; `scripts/release/bump-version.sh` propagates it to Cargo 
 
 ### Added
 
+- **Start a chat with the Action button.** One press opens a new chat that is already listening. New
+  "Dictate Chat" and "New Chat" controls also go in Control Center and on the Lock Screen.
+- **Fondation in Siri and Shortcuts.** Open a chat, send a message, start a task, allow or decline a
+  request, and read what is running, on the iPhone, the iPad and the Mac. Allowing or declining always
+  asks that it is you. Every action and link is in the help page "Siri, Shortcuts and the Action button".
 - **The plan stays with you when you write.** Send a message while the agent still has steps to do,
   and its plan moves under your message as "Plan from before your last message" until the agent posts
   a new one. The plan card has a new design: every step in view on the Mac, one row that opens with a

@@ -57,6 +57,6 @@ public enum FondationDictationAction: String, Sendable { case stop, pause, resum
 
 @MainActor
 public enum FondationDictationBridge {
-    /// Branché par l'app au lancement ; nil dans l'extension widget.
-    public static var handler: ((FondationDictationAction) -> Void)?
+    /// Branché par l'app au lancement ; nil dans l'extension widget. False: there was no take to act on.
+    public static var handler: ((FondationDictationAction) -> Bool)?
 }

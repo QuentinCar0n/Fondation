@@ -132,11 +132,19 @@ enum MobileAppShortcuts {
         _ = open(url)
     }
 
-    /// Liens fondation://new, fondation://thread/<id>, fondation://usage, fondation://widgets, fondation://dictation.
+    /// Liens fondation://new, fondation://thread/<id>, fondation://usage, fondation://widgets, fondation://dictation,
+    /// and the action links of docs/help/shortcuts.md (ShortcutLink): with an option, they run through
+    /// MobileShortcutHost like the App Intents.
     @MainActor static func open(_ url: URL) -> Bool {
         guard url.scheme == "fondation" else { return false }
+        if let link = ShortcutLink(url: url), MobileShortcutHost.shared.handles(link) {
+            MobileShortcutHost.shared.open(link)
+            return true
+        }
         switch url.host {
         case "new":
+            // Prompt links (`prompt`, `repo`, `pr`) go to W4PromptLinks, which says the text came from a link.
+            guard ShortcutLink(url: url) != nil else { return false }
             NotificationCenter.default.post(name: Notification.Name("fondation.command"), object: "compose")
             return true
         case "usage":
@@ -195,6 +203,7 @@ private struct MobileWidgetPublisherModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .modifier(MobileWidgetsHost(store: store)) // "Make your own widgets": sheets, sync, onboarding
+            .modifier(MobileShortcutsRunner(store: store)) // Siri, Shortcuts, Action button, controls, links (#3)
             .onChange(of: store.shell?.activeThreads) { MobileWidgetPublisher.shared.publish(store) }
             .onChange(of: store.selectedThreadId) { _, id in
                 if let id { MobileAppShortcuts.noteOpened(id); MobileAppShortcuts.refresh(store) }

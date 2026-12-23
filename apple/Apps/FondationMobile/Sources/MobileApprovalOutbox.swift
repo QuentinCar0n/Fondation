@@ -120,21 +120,39 @@ final class MobileApprovalOutbox {
         guard !sending.contains(id) else { return .retry }
         sending.insert(id)
         defer { sending.remove(id) }
-        let base = store?.baseURL ?? MobileActiveEnvironment.launchURL()
-        let outcome: ApprovalSendOutcome
-        if let items = await Self.page(base: base, threadId: a.threadId) {
-            if let card = items.first(where: { $0.kind.type == "approval_request" && $0.kind.requestId == a.requestId }),
-               card.kind.decision == nil {
-                if a.isBot, a.choice.approves { recordGo(a, card: card) }
-                outcome = ApprovalSendOutcome.dispatch(status: await Self.dispatch(base: base, a))
-            } else {
-                let decided = items.first { $0.kind.requestId == a.requestId }?.kind.decision
-                outcome = .closed(decisionApproves: decided.map(Self.approves), choice: a.choice)
-            }
-        } else {
-            outcome = .retry
-        }
+        let outcome = await attempt(a)
         apply(outcome, to: a)
+        return outcome
+    }
+
+    /// Checks that this very request is still open, then answers it.
+    private func attempt(_ a: PendingApprovalAnswer) async -> ApprovalSendOutcome {
+        let base = store?.baseURL ?? MobileActiveEnvironment.launchURL()
+        guard let items = await Self.page(base: base, threadId: a.threadId) else { return .retry }
+        if let card = items.first(where: { $0.kind.type == "approval_request" && $0.kind.requestId == a.requestId }),
+           card.kind.decision == nil {
+            if a.isBot, a.choice.approves { recordGo(a, card: card) }
+            return ApprovalSendOutcome.dispatch(status: await Self.dispatch(base: base, a))
+        }
+        let decided = items.first { $0.kind.requestId == a.requestId }?.kind.decision
+        return .closed(decisionApproves: decided.map(Self.approves), choice: a.choice)
+    }
+
+    /// An answer from Shortcuts or Siri (#3): the same check and the same call, without the outbox. The
+    /// person gets the result at once, so nothing stays here to be sent later without them.
+    func answerNow(_ a: PendingApprovalAnswer) async -> ApprovalSendOutcome {
+        var outcome = await attempt(a)
+        // Same id, so the same idempotency key: a try whose answer was lost is applied once.
+        if outcome == .retry {
+            try? await Task.sleep(for: .seconds(1))
+            outcome = await attempt(a)
+        }
+        if outcome == .confirmed {
+            queue.items.filter { $0.threadId == a.threadId && $0.requestId == a.requestId }.forEach { queue.remove($0.id) }
+            save()
+            NoticeCenter.shared.markThreadReadLocally(a.threadId)
+        }
+        if let store { await store.refreshShell() }
         return outcome
     }
 

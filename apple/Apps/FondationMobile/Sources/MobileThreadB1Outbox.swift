@@ -172,12 +172,13 @@ final class MobileThreadOutbox {
     }
 
     /// Sends every queued message in order once the environment answers. Failed and in-flight
-    /// messages are left alone.
-    func flush(store: FondationStoreViewModel) async {
+    /// messages are left alone. `only`: messages of these chats, for a caller that has no chat open and
+    /// must not send to another Mac what was written for this one.
+    func flush(store: FondationStoreViewModel, only chats: Set<String>? = nil) async {
         guard store.isConnected, !flushing, hasQueued, !Self.held else { return }
         flushing = true
         defer { flushing = false }
-        for m in messages.filter({ $0.sendState == .queued }).sorted(by: { $0.createdAtMs < $1.createdAtMs }) {
+        for m in messages.filter({ $0.sendState == .queued && chats?.contains($0.threadId) != false }).sorted(by: { $0.createdAtMs < $1.createdAtMs }) {
             guard store.isConnected else { return }
             guard messages.contains(where: { $0.id == m.id && $0.sendState == .queued }) else { continue } // canceled meanwhile
             sendingId = m.id

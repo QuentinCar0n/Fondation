@@ -108,6 +108,7 @@ struct FondationMacApp: App {
                     NoticeCenter.shared.confirmOwner = { reason in await OwnerAuthentication.confirm(reason: reason) }
                     Jumpspace.register() // bundled extension: store, surface and launchers in the registry (plan 5.5)
                     RemoteDesktopRequests.shared.start(store) // demande de contrôle du Mac : notification et bandeau Always allow / Allow once / Deny
+                    MacShortcutHost.shared.attach(store) // Siri and Shortcuts (MacShortcutHost.swift, #3)
                     SnapShotService.shared.start() // Settings > SnapShots : raccourci global de capture
                     BotsStopHotkey.shared.start(store) // bots: global stop shortcut (KV bots.stop_hotkey)
                     // [browser] "Prendre la main" ouvre le panneau Browser sur l'onglet ; notification d'intervention.

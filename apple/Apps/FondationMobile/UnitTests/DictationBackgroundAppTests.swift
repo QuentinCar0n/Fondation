@@ -26,7 +26,7 @@ final class DictationBackgroundAppTests: XCTestCase {
         XCTAssertEqual(journal.recording(rec.id)?.state, .recording)
 
         XCTAssertEqual(MobileDictation.shared.session.phase, .idle)
-        FondationDictationBridge.handler?(.stop)
+        _ = FondationDictationBridge.handler?(.stop)
 
         let r = try XCTUnwrap(journal.recording(rec.id))
         XCTAssertEqual(r.state, .stopped)

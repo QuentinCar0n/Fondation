@@ -1,0 +1,10 @@
+//! OTHER: small rules several areas share: the words of a status, vibrations, sign-in methods,
+//! the surfaces of the right panel, guest links, scheduled tasks, and when to read lists again.
+
+pub mod guest_share;
+pub mod haptics;
+pub mod refresh;
+pub mod schedules;
+pub mod sign_in_methods;
+pub mod status;
+pub mod surfaces;

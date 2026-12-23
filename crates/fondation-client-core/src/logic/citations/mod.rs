@@ -3,6 +3,9 @@
 
 mod assistant;
 mod context;
+mod quote;
 
 pub use assistant::*;
 pub use context::*;
+pub use quote::*;
+pub(crate) use quote::{has_loosely, places};

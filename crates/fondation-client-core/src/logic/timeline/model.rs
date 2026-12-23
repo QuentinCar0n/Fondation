@@ -95,6 +95,8 @@ pub struct TimelineWork {
     pub stats: TimelineWorkStats,
     pub duration_ms: i64,
     pub item_count: u32,
+    /// The turn started sub-agents or a workflow: the "N agents" chip stands at the end of the line.
+    pub has_agents: bool,
     /// "Double tap to show 3 tool calls."
     pub hint: String,
     /// The items, only when the fold is open.
@@ -157,6 +159,7 @@ pub struct TimelineStatus {
 }
 
 mod feed;
+mod lookup;
 pub(crate) use feed::{FeedItem, FeedThread};
 
 #[derive(Default)]
@@ -407,6 +410,8 @@ struct Context {
     first_checkpoint: Option<u64>,
     last_agent_ordinal: u64,
     gaps: HashMap<String, TimelineGap>,
+    /// Turns with sub-agents or a workflow.
+    agent_runs: HashSet<String>,
 }
 
 /// The state and the folds, to draw rows.
@@ -596,7 +601,13 @@ impl State {
             (w[1].id.clone(), TimelineGap { after, before })
         };
         let agent = items.iter().rfind(|i| !i.is(Type::UserMessage));
+        let agents = |i: &&Arc<Item>| i.is(Type::Subagent) || i.is(Type::WorkflowOpening);
         Context {
+            agent_runs: items
+                .iter()
+                .filter(agents)
+                .map(|i| i.run_id.clone())
+                .collect(),
             proactive,
             streaks: FailureStreaks::new(items),
             latest_reply: last_reply.filter(finished).map(|i| i.id.clone()),
@@ -727,7 +738,8 @@ impl Rows<'_> {
                 ..
             } => {
                 let open = self.folds.is_work_open(&first.run_id, &first.id, *running);
-                (1_u8, duration_ms, running, open).hash(&mut h);
+                let agents = self.cx.agent_runs.contains(&first.run_id);
+                (1_u8, duration_ms, running, open, agents).hash(&mut h);
                 for i in items {
                     self.item_key(i, &mut h);
                 }
@@ -877,6 +889,7 @@ impl Rows<'_> {
             stats,
             duration_ms,
             item_count: n as u32,
+            has_agents: self.cx.agent_runs.contains(&items[0].run_id),
             hint: format!(
                 "Double tap to {} {n} tool call{}.",
                 if open { "hide" } else { "show" },

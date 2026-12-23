@@ -10,8 +10,8 @@ manifest.
 | --- | --- |
 | Programs | `fondationd.exe` and `fondationd-launcher.exe`, from `fondationd-x86_64-pc-windows-msvc.zip`, in the folder you unpack them to (for example `%LOCALAPPDATA%\Fondation\bin`). Keep both in the same folder: the logon task runs the launcher, which starts the daemon next to it. |
 | Data | `%LOCALAPPDATA%\Fondation\data`, or the folder given with `--data-dir`. A folder the daemon makes is yours alone. The API token and the keys are readable by your account only, in any folder; see [Your own data folder](#your-own-data-folder) for one that exists already. |
-| Your folders | `%USERPROFILE%\.fondation`: the bots' folders (`bots`), the speech models and the folders of threads without a project. |
-| Logs | `%LOCALAPPDATA%\Fondation\logs\fondationd.err.log` (with `--data-dir`: `<data-dir>\logs`). Rotated above 10 MiB, three older generations kept. |
+| Your folders | `%USERPROFILE%\.fondation`, whatever the data folder: the bots' folders (`bots`), the speech models (`speech-models`) and the folder of threads without a project (`no-project`). |
+| Logs | Two files in `%LOCALAPPDATA%\Fondation\logs` (with `--data-dir DIR`: `DIR\logs`). `fondationd.log` is what the daemon does. `fondationd.err.log` is why it did not start or was started again: look there first when nothing answers. Each is renamed above 10 MiB, and the three older ones are kept. |
 | Logon task | `\Fondation\fondationd` in Task Scheduler, run at your logon, hidden, with your own rights (never a Windows service). |
 | Update files | In the programs folder: `<name>.exe.previous` and `fondationd.exe.previous.schema` (the rollback point), `<name>.old.exe` (removed at the next start). |
 
@@ -38,10 +38,11 @@ Run these in a terminal of your own session (not as SYSTEM or another service ac
 
 `service install` registers the task and starts it now; it prints the data folder, the port and
 whether the daemon is shared, and says when it answers. A first install takes the default folder,
-port 7433 and this PC only. Running it again replaces the task and restarts the daemon; an option
-you do not give keeps what the installed task has. `--share` makes the daemon listen on every
-network interface instead of this PC only, so other devices of your network (or your Tailscale network) can reach it; they still
-need to be paired, or to send the API token of the data folder; `--no-share` turns it off again.
+port 7433 and this PC only. Running it again replaces the task and restarts the daemon with the
+options it had: a port, a data folder or `--share` you do not give again is kept. `--share` makes
+the daemon listen on every network interface instead of this PC only, so other devices of your
+network (or your Tailscale network) can reach it; they still need to be paired, or to send the API
+token of the data folder. `--no-share` turns it off again.
 `service status` says whether the task is installed and running, which data folder it uses and
 whether that folder is missing, and how the last run ended when it did not end well.
 `service uninstall` stops the daemon and removes the task; the data and the programs stay, delete
@@ -60,9 +61,13 @@ everything it started stop with it.
 With `--data-dir`, prefer a folder that does not exist yet: it is made private. A folder made
 below `C:\` or on another drive can usually be read and changed by every account of the PC:
 
-- when other accounts can write to it, or it belongs to another account, `service install` and
-  `fondationd up` refuse it (exit code 77) and print the `icacls` command that makes it yours alone;
-- when they can only read it, a warning is printed at install and written to the log.
+- when other accounts can write to it, `service install` refuses it and prints the `icacls` command
+  that makes it yours alone. A daemon that finds its folder like that at its start, after an update
+  for example, ends (exit code 77) and is not started again: `service status` says so, and
+  `fondationd.err.log` has the command;
+- when it belongs to another account, it is refused the same way: use another folder;
+- when they can only read it, `service install` prints a warning, and each start writes it to the
+  log.
 
 An `api-token` file that belongs to another account is refused too.
 
@@ -117,7 +122,7 @@ programs, model `claude-haiku-5-5`), median of 3 runs each:
 
 | | No exclusion | Data folder excluded |
 | --- | --- | --- |
-| Daemon start to first answer (native pass, the first start of the run) | 1.1 s | 1.3 s |
+| Daemon start to first answer | 1.1 s | 1.3 s |
 | First Claude turn (reply "OK"), native `claude.exe` | 1.8 s | 2.2 s |
 | First Claude turn, npm package | 1.8 s | 2.0 s |
 | Whole scenario (two short turns, a stopped turn, a command and a file, a restart) | 20.6 s | 23.3 s |
@@ -138,13 +143,17 @@ process exclusion stops the scan of every file the agents read and write.
 - One Windows account per PC can own the logon task `\Fondation\fondationd`.
 - The programs have no Authenticode signature yet: SmartScreen may warn when `fondationd.exe` is
   first started. The update checks the signed manifest and the SHA-256 of the zip.
-- Bots cannot control the computer on Windows. The Mac-only features (computer control, remote
-  desktop, simulators, Apple Mail) are not offered, and clients show them as unavailable on this
-  machine. A bot's iMessage channel cannot be turned on.
-- A native bot recognizes a protected or allowed folder by its identity on the disk. A volume
-  copied block by block and attached beside its source has the same identities: a folder of the
-  copy is then taken for the one it copies. On a network share an allowed folder written in
-  another case asks for a card.
+- Some features exist on a Mac only: computer control by a bot, its virtual machines, its mail,
+  calendar and iMessage tools, remote desktop, the simulators, Apple Mail, dictation with a model on
+  this machine, and opening or restarting the Fondation app from another device. The daemon refuses
+  them on Windows, but an app may still show their entry: choosing it gives an error or an empty
+  screen.
+- The PC is not kept awake while an agent works: with short sleep settings, a long turn stops when
+  the PC goes to sleep.
+- A bot that runs on a model directly, not through Claude Code or another agent, knows the folders
+  it may use, and those it may not, by their identity on the disk. A volume copied block by block
+  and attached beside its source has the same identities: a folder of the copy is then taken for the
+  one it copies. On a network share, an allowed folder written in another case asks for your approval.
 - The host pressure notice on Windows tells a full disk only (less than 5 GB free on the volume of
   the data folder). Memory and processor pressure are not measured, and the battery, power and idle
   state of the PC read "unknown" in Diagnostics.

@@ -3,6 +3,7 @@
 //! of their own Unix helpers.
 
 pub mod daemon;
+pub mod drive_path;
 pub mod exe_swap;
 pub mod fs_identity;
 pub mod fs_link;

@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 // Push is only enabled when a Firebase config is present (it is never committed).
@@ -33,7 +34,14 @@ android {
     }
 
     testOptions {
-        unitTests.all { it.useJUnitPlatform() }
+        unitTests.all { test ->
+            test.useJUnitPlatform()
+            // The rules of the core (themes, launch, links) are the real ones in JVM tests too: the
+            // host library comes from the cargo build, as in :core-bindings.
+            val targetDir = System.getenv("CARGO_TARGET_DIR")
+                ?: rootProject.projectDir.resolve("../target").canonicalPath
+            test.systemProperty("jna.library.path", (findProperty("coreLibDir") as String?) ?: "$targetDir/debug")
+        }
     }
 
     compileOptions {
@@ -53,7 +61,11 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.navigation3.runtime)
+    implementation(libs.androidx.navigation3.ui)
+    implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+    implementation(libs.androidx.lifecycle.process)
+    implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -69,6 +81,8 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 
+    testImplementation("net.java.dev.jna:jna:5.17.0")
+    testImplementation(kotlin("reflect"))
     testImplementation(libs.kotlin.test.junit5)
     testImplementation(libs.kotlinx.coroutines.test)
 

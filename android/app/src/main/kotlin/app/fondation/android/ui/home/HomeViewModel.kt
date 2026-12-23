@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.fondation.android.data.FondationRepository
 import app.fondation.android.data.UiError
 import app.fondation.android.data.uiError
+import app.fondation.android.ui.shell.PendingInsert
 import java.util.UUID
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +26,8 @@ data class HomeState(
     val draft: String = "",
     val sending: Boolean = false,
     val error: UiError? = null,
+    /** Said above the composer about a text that came from a link. */
+    val notice: String? = null,
 )
 
 /**
@@ -39,6 +42,7 @@ class HomeViewModel(private val repo: FondationRepository) : ViewModel() {
         val draft: String = "",
         val sending: Boolean = false,
         val error: UiError? = null,
+        val notice: String? = null,
     )
 
     private val local = MutableStateFlow(Local())
@@ -57,7 +61,7 @@ class HomeViewModel(private val repo: FondationRepository) : ViewModel() {
 
     private fun homeState(projects: List<ProjectView>, l: Local): HomeState {
         val selected = l.selected?.takeIf { id -> projects.any { it.id == id } } ?: projects.firstOrNull()?.id
-        return HomeState(projects, selected, l.draft, l.sending, l.error)
+        return HomeState(projects, selected, l.draft, l.sending, l.error, l.notice)
     }
 
     fun onDraft(text: String) {
@@ -68,6 +72,19 @@ class HomeViewModel(private val repo: FondationRepository) : ViewModel() {
     fun onProject(id: String) {
         if (id != homeState(repo.shell.value?.projects.orEmpty(), local.value).selectedProjectId) idempotencyKey = null
         local.value = local.value.copy(selected = id, error = null)
+    }
+
+    /** The shell starts a new chat: its project, unless a text waits here to be sent. */
+    fun freshDraft(projectId: String?) {
+        if (projectId != null && local.value.draft.isBlank()) onProject(projectId)
+    }
+
+    /** A text from a link or a share goes in the draft. The user reads it and sends it. */
+    fun insert(text: PendingInsert) {
+        val draft = local.value.draft
+        onDraft(if (draft.isBlank()) text.text else draft.trimEnd() + "\n\n" + text.text)
+        text.projectId?.let(::onProject)
+        local.value = local.value.copy(notice = text.notice)
     }
 
     fun send() {
@@ -90,7 +107,7 @@ class HomeViewModel(private val repo: FondationRepository) : ViewModel() {
                 idempotencyKey = null
                 // Keep text typed while the request was in flight.
                 val draft = local.value.draft.takeIf { it != sentDraft }.orEmpty()
-                local.value = local.value.copy(draft = draft, sending = false, error = null)
+                local.value = local.value.copy(draft = draft, sending = false, error = null, notice = null)
                 _openThread.send(opened)
             } else {
                 local.value = local.value.copy(sending = false, error = result.exceptionOrNull()?.uiError)

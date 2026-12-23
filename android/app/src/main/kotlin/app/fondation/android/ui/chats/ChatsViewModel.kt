@@ -9,12 +9,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import uniffi.fondation_client_core.ProjectSortKey
 import uniffi.fondation_client_core.ProjectView
+import uniffi.fondation_client_core.ThreadSortKey
 import uniffi.fondation_client_core.ThreadView
+import uniffi.fondation_client_core.orderProjectsByActivity
 
 data class ProjectGroup(val project: ProjectView, val threads: List<ThreadView>)
 
-data class ChatsState(val groups: List<ProjectGroup> = emptyList(), val refreshing: Boolean = false)
+data class ChatsState(
+    val groups: List<ProjectGroup> = emptyList(),
+    val refreshing: Boolean = false,
+    /** The projects of the user, the one used last first. */
+    val recentProjects: List<ProjectView> = emptyList(),
+)
 
 enum class ThreadBadge { RUNNING, WAITING, NONE }
 
@@ -32,7 +40,11 @@ class ChatsViewModel(private val repo: FondationRepository) : ViewModel() {
         val groups = shell?.projects.orEmpty().mapNotNull { p ->
             byProject[p.id]?.let { ProjectGroup(p, it.sortedByDescending { t -> t.updatedAtMs }) }
         }
-        ChatsState(groups, busy)
+        val order = orderProjectsByActivity(
+            shell?.projects.orEmpty().map { ProjectSortKey(it.id, it.name, 0) },
+            shell?.activeThreads.orEmpty().mapNotNull { t -> t.projectId?.let { ThreadSortKey(t.id, it, t.updatedAtMs, null, null) } },
+        )
+        ChatsState(groups, busy, order.mapNotNull { id -> shell?.projects?.firstOrNull { it.id == id } })
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ChatsState())
 
     fun refresh() {

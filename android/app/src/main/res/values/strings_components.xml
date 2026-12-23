@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the shared components. Each area keeps its own strings_<area>.xml. -->
+<resources>
+    <string name="product" translatable="false">Fondation</string>
+    <string name="ultra" translatable="false">Ultra</string>
+    <string name="threads">Threads</string>
+    <string name="brand_line">Mobile control surface for your live coding environments</string>
+    <string name="back">Back</string>
+    <string name="close">Close</string>
+    <string name="done">Done</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Copied</string>
+    <string name="details">Details</string>
+    <string name="show_details">Show details</string>
+    <string name="hide_details">Hide details</string>
+    <string name="retry">Retry</string>
+    <string name="retry_now">Retry now</string>
+    <string name="try_again">Try again</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="loading">Loading</string>
+    <string name="search">Search</string>
+    <string name="close_search">Close search</string>
+    <string name="clear_search">Clear search</string>
+    <string name="new_chat">New chat</string>
+    <string name="notifications">Notifications</string>
+    <string name="notifications_waiting">%1$d waiting</string>
+    <string name="error">Error</string>
+    <string name="error_report">Fondation error: %1$s</string>
+    <string name="copy_request_for_admin">Copy request for admin</string>
+    <string name="dismiss_error">Dismiss error</string>
+    <string name="fresh_session">Your next message starts a fresh session. The agent won\'t see earlier messages in this thread.</string>
+    <string name="keep_current_session">Keep the current session</string>
+    <string name="profile_photo">Profile photo</string>
+    <string name="profile_initials">Profile initials %1$s</string>
+    <string name="project_icon">%1$s icon</string>
+    <string name="status_needs_you">Needs you</string>
+    <string name="status_working">Working</string>
+    <string name="status_sleeping">Sleeping</string>
+    <string name="status_paused">Paused</string>
+    <string name="status_failed">Failed</string>
+    <string name="status_done">Done</string>
+    <string name="status_stopped">Stopped</string>
+    <string name="data_no_data">No data</string>
+    <string name="data_average">Avg %1$s</string>
+    <string name="data_goal">Goal %1$s</string>
+    <string name="data_average_spoken">Average %1$s.</string>
+    <string name="data_date">Date</string>
+    <string name="data_percent">%1$d percent</string>
+    <string name="data_ring">%1$s, %2$d percent of goal</string>
+    <string name="data_span">%1$s, %2$s to %3$s</string>
+</resources>

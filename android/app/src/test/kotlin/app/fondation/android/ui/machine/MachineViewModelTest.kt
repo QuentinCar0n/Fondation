@@ -2,7 +2,7 @@ package app.fondation.android.ui.machine
 
 import app.fondation.android.data.FakeCoreClient
 import app.fondation.android.data.FondationRepository
-import app.fondation.android.ui.Routes
+import app.fondation.android.ui.shell.Route
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -66,12 +66,12 @@ class MachineViewModelTest {
     }
 
     @Test fun signOutCallsCoreAndRoutes() = runTest(dispatcher) {
-        val routes = mutableListOf<String>()
+        val routes = mutableListOf<Route>()
         backgroundScope.launch { vm.navigate.collect { routes.add(it) } }
         advanceUntilIdle()
         vm.signOut()
         settle { routes.isNotEmpty() }
-        assertEquals(listOf(Routes.PAIRING), routes)
+        assertEquals(listOf<Route>(Route.Pairing()), routes)
         assertTrue("signout" in fake.accountCalls)
     }
 }

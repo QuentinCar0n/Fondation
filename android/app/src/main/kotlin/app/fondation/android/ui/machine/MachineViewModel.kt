@@ -5,7 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.fondation.android.data.FondationRepository
 import app.fondation.android.data.UiError
 import app.fondation.android.data.uiError
-import app.fondation.android.ui.Routes
+import app.fondation.android.ui.shell.Route
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -43,8 +43,8 @@ class MachineViewModel(private val repo: FondationRepository) : ViewModel() {
         MachineState(shell?.environmentName, c, s, e)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, MachineState())
 
-    private val _navigate = Channel<String>(Channel.BUFFERED)
-    val navigate: Flow<String> = _navigate.receiveAsFlow()
+    private val _navigate = Channel<Route>(Channel.BUFFERED)
+    val navigate: Flow<Route> = _navigate.receiveAsFlow()
 
     /** Signs the account out in the core, then goes back to pairing. */
     fun signOut() {
@@ -54,7 +54,7 @@ class MachineViewModel(private val repo: FondationRepository) : ViewModel() {
                 .onSuccess {
                     repo.forgetAccount()
                     accountTick.value++
-                    _navigate.send(Routes.PAIRING)
+                    _navigate.send(Route.Pairing())
                 }
                 .onFailure { error.value = it.uiError }
         }

@@ -5,19 +5,15 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,19 +22,33 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.fondation.android.data.UiError
+import app.fondation.android.ui.components.ButtonKind
+import app.fondation.android.ui.components.CapsuleButton
+import app.fondation.android.ui.components.FondationPage
+import app.fondation.android.ui.components.FormField
+import app.fondation.android.ui.components.Spinner
+import app.fondation.android.ui.components.Wordmark
+import app.fondation.android.ui.theme.Fondation
+import app.fondation.android.ui.theme.Shapes
+import app.fondation.android.ui.theme.Type
 
+/** [link]: a pairing link that opened the app. It fills the field: only the Pair button uses it. */
 @Composable
 fun PairingScreen(
     viewModel: PairingViewModel,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     notice: String? = null,
+    link: String? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state) { if (state == PairingState.Done) onDone() }
@@ -52,57 +62,58 @@ fun PairingScreen(
     val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { cameraGranted = it }
     LaunchedEffect(Unit) { if (!cameraGranted) askCamera.launch(Manifest.permission.CAMERA) }
 
-    var pasted by rememberSaveable { mutableStateOf("") }
+    var pasted by rememberSaveable(link) { mutableStateOf(link.orEmpty()) }
     val busy = state is PairingState.Working || state is PairingState.WaitingApproval ||
         state is PairingState.WaitingDeviceApproval
 
-    Column(
-        modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text("Pair with your computer", style = MaterialTheme.typography.headlineMedium)
-        notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Text("Scan the pairing code shown by Fondation on your computer.")
-        if (cameraGranted) {
-            QrScanner(onLink = { if (!busy && state !is PairingState.Done) viewModel.onLink(it) }, modifier = Modifier.fillMaxWidth().height(280.dp))
-        } else {
-            Text("Allow camera access to scan the code, or paste the link below.")
-            Button(onClick = { askCamera.launch(Manifest.permission.CAMERA) }) { Text("Allow camera") }
-        }
-        OutlinedTextField(
-            value = pasted, onValueChange = { pasted = it }, singleLine = true,
-            label = { Text("Or paste the pairing link") },
-            placeholder = { Text("fondation://pair?...") },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Button(onClick = { viewModel.onCode(pasted) }, enabled = !busy && pasted.isNotBlank()) { Text("Pair") }
-
-        when (val s = state) {
-            PairingState.Working -> CircularProgressIndicator()
-            is PairingState.WaitingApproval -> {
-                Text("Approve this device on your computer. It shows the code:")
-                Text(s.verificationCode, style = MaterialTheme.typography.displaySmall)
-            }
-            is PairingState.WaitingDeviceApproval -> {
-                Text("Approve this device in Fondation on a device already signed in to your account.")
-                s.approvalCode?.let {
-                    Text("It shows the code:")
-                    Text(it, style = MaterialTheme.typography.displaySmall)
+    val c = Fondation.colors
+    val body = Type.dynamic(15)
+    FondationPage(modifier, title = { Wordmark() }) { padding ->
+        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding), Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(16.dp), Arrangement.spacedBy(16.dp)) {
+                Text("Pair with your computer", style = Type.heading(28, FontWeight.Bold), color = c.fg)
+                notice?.let { Text(it, style = body, color = c.danger) }
+                Text("Scan the pairing code shown by Fondation on your computer.", style = body, color = c.muted)
+                if (cameraGranted) {
+                    QrScanner(
+                        onLink = { if (!busy && state !is PairingState.Done) viewModel.onLink(it) },
+                        modifier = Modifier.fillMaxWidth().height(280.dp).clip(Shapes.card),
+                    )
+                } else {
+                    Text("Allow camera access to scan the code, or paste the link below.", style = body, color = c.muted)
+                    CapsuleButton("Allow camera", { askCamera.launch(Manifest.permission.CAMERA) }, kind = ButtonKind.Secondary)
                 }
-                CircularProgressIndicator()
-                Button(onClick = viewModel::onCheckApproval) { Text("I approved it, continue") }
+                FormField(pasted, { pasted = it }, "Or paste the pairing link", placeholder = "fondation://pair?...")
+                CapsuleButton("Pair", { viewModel.onCode(pasted) }, enabled = !busy && pasted.isNotBlank(), readable = true)
+
+                when (val s = state) {
+                    PairingState.Working -> Spinner()
+                    is PairingState.WaitingApproval -> {
+                        Text("Approve this device on your computer. It shows the code:", style = body, color = c.fg)
+                        Text(s.verificationCode, style = Type.dynamic(34, FontWeight.Bold), color = c.fg)
+                    }
+                    is PairingState.WaitingDeviceApproval -> {
+                        Text("Approve this device in Fondation on a device already signed in to your account.", style = body, color = c.fg)
+                        s.approvalCode?.let {
+                            Text("It shows the code:", style = body, color = c.fg)
+                            Text(it, style = Type.dynamic(34, FontWeight.Bold), color = c.fg)
+                        }
+                        Spinner()
+                        CapsuleButton("I approved it, continue", viewModel::onCheckApproval, kind = ButtonKind.Secondary)
+                    }
+                    is PairingState.Failed -> Text(message(s.error), style = body, color = c.danger)
+                    is PairingState.ChooseMachine -> s.error?.let { Text(message(it), style = body, color = c.danger) }
+                    else -> {}
+                }
+                if (state !is PairingState.WaitingDeviceApproval) {
+                    ConnectSignIn(state, !busy, viewModel::onEmail, viewModel::onEmailCode, viewModel::onMachine)
+                }
+                Text(
+                    "Notifications on this phone need Fondation Connect. A device paired on the local network only gets no push.",
+                    style = Type.dynamic(13), color = c.muted,
+                )
             }
-            is PairingState.Failed -> Text(message(s.error), color = MaterialTheme.colorScheme.error)
-            is PairingState.ChooseMachine -> s.error?.let { Text(message(it), color = MaterialTheme.colorScheme.error) }
-            else -> {}
         }
-        if (state !is PairingState.WaitingDeviceApproval) {
-            ConnectSignIn(state, !busy, viewModel::onEmail, viewModel::onEmailCode, viewModel::onMachine)
-        }
-        Text(
-            "Notifications on this phone need Fondation Connect. A device paired on the local network only gets no push.",
-            style = MaterialTheme.typography.bodySmall,
-        )
     }
 }
 

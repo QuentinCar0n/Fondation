@@ -42,6 +42,11 @@ data class ThreadState(
     val title: String = "",
     /** Request ids whose answer is being sent. */
     val answering: Set<String> = emptySet(),
+    /** Under the title: the project, else the machine. */
+    val project: String? = null,
+    val machine: String? = null,
+    /** Neither the machine nor the cache named the thread yet. */
+    val titleLoading: Boolean = false,
 )
 
 class ThreadViewModel(private val repo: FondationRepository, savedState: SavedStateHandle) : ViewModel() {
@@ -51,6 +56,8 @@ class ThreadViewModel(private val repo: FondationRepository, savedState: SavedSt
         val error: UiError? = null,
         val answering: Set<String> = emptySet(),
     )
+
+    val connection: StateFlow<ConnectionState> = repo.connection
 
     val threadId: String = requireNotNull(savedState.get<String>(THREAD_ID_KEY)) { "missing threadId" }
 
@@ -62,7 +69,12 @@ class ThreadViewModel(private val repo: FondationRepository, savedState: SavedSt
 
     val state: StateFlow<ThreadState> = combine(timeline, repo.shell, local) { items, shell, l ->
         val thread = shell?.activeThreads?.firstOrNull { it.id == threadId }
-        ThreadState(items, isRunningStatus(thread?.status), l.draft, l.sending, l.error, thread?.title.orEmpty(), l.answering)
+        ThreadState(
+            items, isRunningStatus(thread?.status), l.draft, l.sending, l.error, thread?.title.orEmpty(), l.answering,
+            project = shell?.projects?.firstOrNull { it.id == thread?.projectId }?.name,
+            machine = shell?.environmentName?.ifBlank { null },
+            titleLoading = thread == null,
+        )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ThreadState())
 
     init {
@@ -95,6 +107,12 @@ class ThreadViewModel(private val repo: FondationRepository, savedState: SavedSt
     fun onDraft(text: String) {
         if (text != local.value.draft) idempotencyKey = null
         local.value = local.value.copy(draft = text, error = null)
+    }
+
+    /** Adds a text that comes from elsewhere (a link, a quote) after the draft. Nothing is sent. */
+    fun insert(text: String) {
+        val draft = local.value.draft
+        onDraft(if (draft.isBlank()) text else draft.trimEnd() + "\n\n" + text)
     }
 
     fun send() {

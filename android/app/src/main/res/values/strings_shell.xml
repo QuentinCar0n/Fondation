@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the shell: tabs, frame, links, palette, thread header, work panel. -->
+<resources>
+    <string name="app_name" translatable="false">Fondation</string>
+    <string name="tab_chats">Chats</string>
+    <string name="tab_pull_requests">PR / Issues</string>
+    <string name="tab_usage">Usage</string>
+    <string name="settings">Settings</string>
+    <string name="pull_requests">Pull requests</string>
+    <string name="issues">Issues</string>
+    <string name="pull_requests_or_issues">Pull requests or issues</string>
+    <string name="search_settings">Search settings</string>
+    <string name="settings_group_account">Account</string>
+    <string name="settings_group_app">App</string>
+    <string name="settings_group_more">More</string>
+    <string name="not_built_yet">This screen is not built yet.</string>
+
+    <string name="navigation">Navigation</string>
+    <string name="sections_hidden">All sections are hidden</string>
+    <string name="sections_hidden_detail">Show a section to add it back to navigation.</string>
+    <string name="edit_navigation_tabs">Edit navigation tabs</string>
+    <string name="route_not_found">Route not found</string>
+    <string name="return_home">Return home</string>
+    <string name="thread">Thread</string>
+    <string name="moved_to">Moved to %1$s</string>
+    <string name="the_new_project">the new project</string>
+    <string name="back_to_chat">Back to chat</string>
+    <string name="screen_failed">This screen couldn\'t be displayed</string>
+    <string name="sidebar_failed">The sidebar couldn\'t be displayed</string>
+    <string name="inspector_failed">The inspector couldn\'t be displayed</string>
+    <string name="open_settings">Open settings</string>
+    <string name="render_failure_detail">Try again. If it keeps happening, copy the details for a bug report.</string>
+    <string name="copy_details">Copy details</string>
+
+    <string name="select_setting">Select a setting</string>
+    <string name="select_setting_detail">Choose a page from the sidebar.</string>
+    <string name="select_pull_request">Select a pull request</string>
+    <string name="select_pull_request_detail">Choose a pull request from the sidebar to review it.</string>
+    <string name="select_issue">Select an issue</string>
+    <string name="select_issue_detail">Choose an issue from the sidebar to read it.</string>
+    <string name="select_chat">Select a chat</string>
+    <string name="select_chat_detail">Choose a chat from the sidebar or start a new one.</string>
+    <string name="select_thread">Select a thread</string>
+    <string name="select_thread_detail">Choose a thread from the sidebar or start a new task.</string>
+    <string name="no_environments">No environments connected</string>
+    <string name="no_environments_detail">Add an environment to load projects and start coding sessions.</string>
+    <string name="add_computer">Add computer</string>
+    <string name="maximize_content">Maximize content</string>
+    <string name="hide_sidebar">Hide sidebar</string>
+    <string name="show_sidebar">Show sidebar</string>
+    <string name="all_chats">All chats</string>
+    <string name="project_filter">Project filter, %1$s</string>
+    <string name="thread_not_found">Thread not found</string>
+    <string name="thread_not_found_detail">It may be deleted or not on %1$s.</string>
+
+    <string name="resize_detail_pane">Resize detail pane</string>
+    <string name="resize_inspector">Resize inspector</string>
+    <string name="points_wide">%1$d points wide</string>
+    <string name="pane_wider">Make pane wider</string>
+    <string name="pane_narrower">Make pane narrower</string>
+    <string name="inspector">Inspector</string>
+    <string name="workspace_panel">Workspace panel</string>
+    <string name="close_inspector">Close inspector</string>
+    <string name="close_panel">Close panel</string>
+    <string name="more_actions">More actions</string>
+    <string name="add_panel_surface">Add panel surface</string>
+    <string name="maximize_panel">Maximize panel</string>
+    <string name="restore_panel">Restore panel</string>
+    <string name="toggle_thread_details">Toggle thread details panel</string>
+    <string name="toggle_terminal_drawer">Toggle terminal drawer</string>
+    <string name="run_context">Run context: %1$s</string>
+    <string name="this_device">This device</string>
+    <string name="panel_changes">Changes</string>
+    <string name="panel_files">Files</string>
+    <string name="panel_terminal">Terminal</string>
+    <string name="panel_preview">Preview</string>
+    <string name="panel_pull_request">Pull request</string>
+    <string name="panel_devices">Devices</string>
+    <string name="panel_side_chat">Side chat</string>
+    <string name="maximize_thread">Maximize thread</string>
+    <string name="close_thread">Close thread</string>
+    <string name="reader_empty">Nothing in this thread yet.</string>
+    <string name="reader_failed">Couldn\'t load this thread.</string>
+
+    <string name="thread_title_loading">Loading thread title</string>
+    <string name="reconnecting">Reconnecting</string>
+    <string name="thread_actions">Thread actions</string>
+    <string name="git_controls">Git controls</string>
+    <string name="git">Git</string>
+    <string name="open_files">Open files</string>
+    <string name="close_files">Close files</string>
+    <string name="new_terminal">New terminal</string>
+    <string name="new_terminal_detail">Start another shell for this chat</string>
+    <string name="message">Message</string>
+    <string name="send">Send</string>
+    <string name="stop">Stop</string>
+
+    <string name="choose_project">Choose project</string>
+    <string name="start_a_task">Start a task</string>
+    <string name="add_project">Add project</string>
+    <string name="search_projects">Search projects</string>
+    <string name="no_project">No project</string>
+    <string name="no_project_detail">Start a task without a project</string>
+    <string name="loading_environments">Loading environments</string>
+    <string name="loading_environments_detail">Checking saved environments on this device.</string>
+    <string name="no_projects_found">No projects found</string>
+    <string name="no_projects_found_detail">The connected environment did not report any projects.</string>
+    <string name="add_new_project">Add new project</string>
+    <string name="start_without_project">Start without a project</string>
+    <string name="start_without_project_failed">Could not start without a project</string>
+    <string name="no_matching_projects">No matching projects</string>
+    <string name="no_matching_projects_detail">Try a different project name or workspace path.</string>
+
+    <string name="command_palette">Command palette</string>
+    <string name="close_command_palette">Close command palette</string>
+    <string name="palette_placeholder">Search commands, projects, and threads…</string>
+    <string name="palette_label">Search commands, projects, and threads</string>
+    <string name="palette_shortcut">Ctrl+%1$d</string>
+    <string name="in_messages">In messages</string>
+    <string name="searching">Searching…</string>
+    <string name="searching_messages">Searching messages…</string>
+    <string name="search_messages_failed">Couldn\'t search messages</string>
+    <string name="no_results">No results</string>
+    <string name="no_threads_yet">No threads yet</string>
+    <string name="untitled_thread">Untitled thread</string>
+    <string name="thread_reference">%1$s (%2$s)</string>
+
+    <string name="prompt_from_link">This prompt came from a link. Read it before you send.</string>
+    <string name="missing_repository">You don\'t have %1$s</string>
+    <string name="use_without_project">Use without project</string>
+    <string name="clone">Clone</string>
+    <string name="shortcut_new_task">New task</string>
+    <string name="setting_not_saved">The setting could not be saved on this phone</string>
+    <string name="approval_waits">A thread needs your approval</string>
+    <string name="open">Open</string>
+    <string name="notification_other_computer">This notification is from another computer.</string>
+</resources>

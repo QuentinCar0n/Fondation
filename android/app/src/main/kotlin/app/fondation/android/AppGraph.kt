@@ -3,31 +3,33 @@ package app.fondation.android
 import android.content.Context
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
+import app.fondation.android.data.DaemonApi
 import app.fondation.android.data.FondationRepository
 import app.fondation.android.data.KeystoreSecureStore
+import app.fondation.android.data.NoDaemonApi
+import app.fondation.android.data.SettingsStore
 import app.fondation.android.data.UniffiCoreClient
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import app.fondation.android.ui.chats.ChatsViewModel
-import app.fondation.android.ui.home.HomeViewModel
-import app.fondation.android.ui.machine.MachineViewModel
-import app.fondation.android.ui.pairing.PairingViewModel
-import app.fondation.android.ui.thread.ThreadViewModel
-import androidx.lifecycle.createSavedStateHandle
 import app.fondation.android.push.PushRegistrar
+import app.fondation.android.ui.shell.AppShortcuts
+import app.fondation.android.ui.shell.MachineGate
+import app.fondation.android.ui.shell.ShareInbox
 import com.google.firebase.messaging.FirebaseMessaging
 import java.io.File
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import uniffi.fondation_client_core.ConnectionState
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
+import uniffi.fondation_client_core.DeviceState
 import uniffi.fondation_client_core.FondationClient
 import uniffi.fondation_client_core.LogLevel
 import uniffi.fondation_client_core.Logger
+import uniffi.fondation_client_core.migrateMobilePrefs
 
 /** Hand-wired dependencies, created once in [FondationApp.onCreate]. */
 class AppGraph(context: Context) {
@@ -35,27 +37,34 @@ class AppGraph(context: Context) {
     val secureStore: KeystoreSecureStore = KeystoreSecureStore(appContext)
 
     private val scope = CoroutineScope(SupervisorJob())
+    private val dataDir by lazy { File(appContext.filesDir, "fondation").apply { mkdirs() } }
 
-    /** The core client is created on first use, off the main thread, in `filesDir/fondation`. */
-    fun pairingViewModelFactory(): ViewModelProvider.Factory = viewModelFactory {
-        initializer { PairingViewModel(repository, BuildConfig.ACCOUNT_URL) }
+    /**
+     * Settings of this phone. Opened off the main thread at launch (native library and a small
+     * database); the activity waits for it before its first frame.
+     */
+    val settings: Deferred<SettingsStore> = scope.async(Dispatchers.IO) {
+        val state = DeviceState.open(dataDir.absolutePath)
+        migrateMobilePrefs(state)
+        SettingsStore(state) { Log.w("fondation-settings", it) }
     }
 
-    fun homeViewModelFactory(): ViewModelProvider.Factory = viewModelFactory {
-        initializer { HomeViewModel(repository) }
-    }
+    val repository: FondationRepository = FondationRepository(
+        clientFactory = { observer -> UniffiCoreClient(FondationClient(dataDir.absolutePath, secureStore, observer, AndroidLogger)) },
+        scope = scope,
+        secureStore = secureStore,
+        log = { Log.w("fondation-core", it) },
+    )
 
-    fun chatsViewModelFactory(): ViewModelProvider.Factory = viewModelFactory {
-        initializer { ChatsViewModel(repository) }
-    }
+    /** Routes of the daemon the typed client does not have. */
+    val daemon: DaemonApi = NoDaemonApi
 
-    fun machineViewModelFactory(): ViewModelProvider.Factory = viewModelFactory {
-        initializer { MachineViewModel(repository) }
-    }
+    val gate = MachineGate(repository, scope)
 
-    fun threadViewModelFactory(): ViewModelProvider.Factory = viewModelFactory {
-        initializer { ThreadViewModel(repository, createSavedStateHandle()) }
-    }
+    /** What the user shared with the app and has not put in a chat yet. */
+    val share = ShareInbox()
+
+    val shortcuts = AppShortcuts(appContext)
 
     /**
      * Registers the FCM token with the account service, and this phone with the attached machine,
@@ -69,16 +78,6 @@ class AppGraph(context: Context) {
             log = { Log.w("fondation-push", it) },
         )
     }
-
-    val repository: FondationRepository = FondationRepository(
-        clientFactory = { observer ->
-            val dir = File(appContext.filesDir, "fondation").apply { mkdirs() }
-            UniffiCoreClient(FondationClient(dir.absolutePath, secureStore, observer, AndroidLogger))
-        },
-        scope = scope,
-        secureStore = secureStore,
-        log = { Log.w("fondation-core", it) },
-    )
 
     init {
         if (BuildConfig.PUSH_ENABLED) {

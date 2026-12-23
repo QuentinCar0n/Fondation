@@ -651,6 +651,8 @@ mod tests {
                 0o600
             );
         }
+        #[cfg(windows)]
+        assert!(fondation_platform::secret_file::is_private(std::path::Path::new(&p)).unwrap());
         let _ = std::fs::remove_dir_all(secrets_dir().join(&rid));
         assert_eq!(page_url("javascript:alert(1)"), None);
         assert!(page_url("https://accounts.example.com/login").is_some());

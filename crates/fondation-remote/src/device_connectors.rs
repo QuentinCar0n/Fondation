@@ -2362,6 +2362,8 @@ mod tests {
                 0o600
             );
         }
+        #[cfg(windows)]
+        assert!(fondation_platform::secret_file::is_private(std::path::Path::new(file)).unwrap());
         let _ = std::fs::remove_file(file);
         // Every use asks again.
         let v = rpc(&h, json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"secret_get","arguments":{"name":"TEST_API_KEY","delivery":"secretRef"}}})).await;

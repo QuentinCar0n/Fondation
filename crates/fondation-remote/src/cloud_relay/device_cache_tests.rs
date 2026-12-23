@@ -230,3 +230,13 @@ async fn revocation_and_forget_remove_the_copy() {
     st.forget_local();
     assert!(!path.exists());
 }
+
+/// The private key of the relay is readable by this account alone, also in a data folder that
+/// others can read.
+#[test]
+fn the_noise_key_is_private() {
+    let dir = tempfile::tempdir().unwrap();
+    super::CloudState::load(dir.path());
+    let key = dir.path().join("cloud_noise.key");
+    assert!(fondation_platform::secret_file::is_private(&key).unwrap());
+}

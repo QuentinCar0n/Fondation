@@ -469,6 +469,10 @@ mod tests {
             let mode = std::fs::metadata(p).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+        #[cfg(windows)]
+        assert!(
+            fondation_platform::secret_file::is_private(&secret_path(&s, "t1").unwrap()).unwrap()
+        );
         let sig = WebhookSignature::fondation();
         let body = br#"{"a":1}"#;
         let now = now_ms() / 1000;

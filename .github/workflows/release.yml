@@ -97,6 +97,7 @@ jobs:
     name: fondationd macOS universal
     needs: prepare
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 60
     env:
       FONDATION_GIT_COMMIT: ${{ needs.prepare.outputs.commit }}
     steps:
@@ -126,6 +127,7 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     env:
       FONDATION_GIT_COMMIT: ${{ needs.prepare.outputs.commit }}
     steps:
@@ -146,6 +148,7 @@ jobs:
     name: fondationd Windows x86_64
     needs: prepare
     runs-on: windows-latest
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash

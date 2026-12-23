@@ -898,8 +898,7 @@ pub fn run_gh(program: &Path, root: &Path, args: &[String]) -> Result<String, Gi
     }
     // `gh pr checkout` appelle git : le dossier du binaire gh contient souvent git aussi.
     if let Some(dir) = program.parent().filter(|d| !d.as_os_str().is_empty()) {
-        let path = std::env::var("PATH").unwrap_or_default();
-        cmd.env("PATH", format!("{}:{path}", dir.display()));
+        cmd.env("PATH", fondation_platform::path_list::path_with(dir));
     }
     let out = cmd.output().map_err(|e| GitError::Forge(e.to_string()))?;
     if !out.status.success() {

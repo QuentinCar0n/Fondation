@@ -8,7 +8,7 @@ const SEP: &str = ";";
 #[cfg(not(windows))]
 const SEP: &str = ":";
 
-/// Splits a PATH-style value into its entries (empty entries are dropped on Windows).
+/// Splits a PATH-style value into its entries (empty entries are kept).
 pub fn split(s: &OsStr) -> Vec<PathBuf> {
     std::env::split_paths(s).collect()
 }
@@ -30,9 +30,24 @@ where
     out
 }
 
+/// This process's `PATH` with `dir` in front, for a program that looks for its neighbours there
+/// (npm for `node`, `gh` for `git`).
+pub fn path_with(dir: &std::path::Path) -> OsString {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    join(std::iter::once(dir.to_path_buf()).chain(split(&path)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_comes_in_front_of_the_path() {
+        let dir = std::env::temp_dir();
+        let got = split(&path_with(&dir));
+        assert_eq!(got[0], dir);
+        assert_eq!(got[1..], split(&std::env::var_os("PATH").unwrap())[..]);
+    }
 
     #[test]
     fn path_list_roundtrip() {

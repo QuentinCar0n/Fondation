@@ -17,12 +17,12 @@ pub fn test_dir() -> tempfile::TempDir {
     #[cfg(windows)]
     {
         use std::io::Write;
-        use std::process::{ChildStdin, Command, Stdio};
+        use std::process::{Child, Command, Stdio};
         use std::sync::{Mutex, OnceLock};
-        // Never closed: the end of this program does it, which is what the cleaner waits for.
-        static CLEANER: OnceLock<Mutex<ChildStdin>> = OnceLock::new();
+        // Its stdin is never closed: the end of this program does it, which is what the cleaner waits for.
+        static CLEANER: OnceLock<Mutex<Child>> = OnceLock::new();
         let cleaner = CLEANER.get_or_init(|| {
-            let mut child = Command::new(std::env::current_exe().unwrap())
+            let child = Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "test_dir::folder_cleaner", "--ignored"])
                 .env(CLEANER_ENV, "1")
                 .stdin(Stdio::piped())
@@ -30,9 +30,11 @@ pub fn test_dir() -> tempfile::TempDir {
                 .stderr(Stdio::null())
                 .spawn()
                 .unwrap();
-            Mutex::new(child.stdin.take().unwrap())
+            Mutex::new(child)
         });
-        writeln!(cleaner.lock().unwrap(), "{}", dir.path().display()).unwrap();
+        let mut cleaner = cleaner.lock().unwrap();
+        let stdin = cleaner.stdin.as_mut().unwrap();
+        writeln!(stdin, "{}", dir.path().display()).unwrap();
     }
     dir
 }

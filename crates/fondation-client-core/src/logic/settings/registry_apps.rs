@@ -240,6 +240,8 @@ pub(super) const APPS: &[Entry] = &[
     e("APP-226", "pref.project.icon.*", Kind::Text, Text(""), Preferences, Device, Desktop, "Icon chosen for a project, by its id"),
     e("APP-227", "fondation.projectScripts.*", Kind::Json, Json("[]"), Preferences, Device, Desktop, "Actions of a project on this device"),
     e("APP-228", "fondation.worktreeRepos.*", Kind::Json, Absent, Preferences, Device, Desktop, "Repositories chosen for the worktrees of a project"),
+    e("APP-231", "fondation.worktreeCommandsApproved.*", Kind::Text, Text(""), Preferences, Device, Desktop, "Commands of a project approved for its worktrees"),
+    e("APP-230", "activity.kind", Kind::Choice(&["pullRequests", "issues"]), Text("pullRequests"), Preferences, Device, Desktop, "List the sidebar button opens: the last one shown"),
     e("APP-229", "fondation.worktreeBaseBranch.*", Kind::Text, Text(""), Preferences, Device, Desktop, "Branch the worktrees of a project start from"),
     e("APP-230", "providerBannerDismissed.*", Kind::Text, Text(""), Preferences, Device, Desktop, "State of an account whose card was closed: available, version, sign-in, program"),
     e("APP-231", "fondation.mobile.openThreadsAtLastUserMessage", Kind::Bool, Bool(false), Preferences, Device, Mobile, "Settings > Chat: a thread opens at the last message of the user"),

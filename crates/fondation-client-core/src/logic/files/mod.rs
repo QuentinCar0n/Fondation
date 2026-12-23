@@ -3,6 +3,7 @@
 
 mod archives;
 mod documents;
+mod icon_choice;
 mod icons;
 mod intake;
 mod media;
@@ -14,6 +15,7 @@ mod xml;
 
 pub use archives::*;
 pub use documents::*;
+pub use icon_choice::*;
 pub use icons::*;
 pub use intake::*;
 pub use media::*;

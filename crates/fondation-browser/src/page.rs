@@ -231,11 +231,11 @@ pub fn normalize_url(raw: &str) -> Result<String, String> {
 
 /// Paths an agent may attach with the `upload` action: regular files under one of `roots`
 /// once symlinks and `..` are resolved. Returns the canonical paths, which the page gets.
-pub fn confine_upload_paths(paths: &[String], roots: &[PathBuf]) -> Result<Vec<String>, String> {
+pub fn confine_upload_paths(paths: &[String], given: &[PathBuf]) -> Result<Vec<String>, String> {
     if paths.is_empty() {
         return Err("Provide paths.".into());
     }
-    let roots: Vec<PathBuf> = roots
+    let roots: Vec<PathBuf> = given
         .iter()
         .filter_map(|r| std::fs::canonicalize(r).ok())
         .collect();
@@ -245,13 +245,13 @@ pub fn confine_upload_paths(paths: &[String], roots: &[PathBuf]) -> Result<Vec<S
             let refused = || {
                 format!("Only files of this thread's project or attachments can be uploaded: {p}")
             };
-            if !Path::new(p).is_absolute() {
+            let path = Path::new(p);
+            // Windows: a share is refused on its text, before `canonicalize` would sign in to it.
+            if !path.is_absolute() || fondation_platform::drive_path::check(path, given).is_err() {
                 return Err(refused());
             }
-            let real = std::fs::canonicalize(p).map_err(|_| format!("No such file: {p}"))?;
-            if !real.is_file() {
-                return Err(format!("No such file: {p}"));
-            }
+            let real = std::fs::canonicalize(p).ok().filter(|r| r.is_file());
+            let real = real.ok_or_else(|| format!("No such file: {p}"))?;
             if !roots.iter().any(|r| real.starts_with(r)) {
                 return Err(refused());
             }

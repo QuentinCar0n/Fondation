@@ -7,6 +7,7 @@
 
 use super::*;
 use fondation_auth::{AssetStore, HostIdentity};
+use fondation_mcp::McpRuntimeBridge as _;
 use fondation_providers::ProviderRegistry;
 use fondation_store::FondationStore;
 use std::path::{Path, PathBuf};
@@ -189,6 +190,51 @@ fn a_link_of_a_project_to_a_share_is_not_followed() {
     });
 }
 
+/// The files of a repository read by a route without a token, or at the start of a thread. The
+/// share is one that answers (the administrative one of this machine), so that a link followed
+/// would be seen: each file holds what the reader looks for.
+#[test]
+fn a_file_of_a_project_behind_a_link_to_a_share_is_not_read() {
+    use fondation_platform::test_support::{OnCi, skip};
+    let r = rig();
+    let there = r.proj.parent().unwrap().join("there");
+    std::fs::create_dir(&there).unwrap();
+    let layout = r#"{ "worktreeLayout": { "create": "echo hi" } }"#;
+    for (name, text) in [
+        ("fondation.json", layout),
+        ("package.json", r#"{ "react": 1, "vite": 1 }"#),
+        (".gitmodules", ""),
+        ("project.yml", ""),
+    ] {
+        std::fs::write(there.join(name), text).unwrap();
+    }
+    let read = |p: &Path| {
+        (
+            !crate::worktree_layout::declared(p).is_empty(),
+            automations_glue::project_kind(p) != fondation_automations::ProjectKind::Other,
+            fondation_git::has_gitmodules(p),
+        )
+    };
+    assert_eq!(read(&there), (true, true, true));
+    let text = there.to_str().unwrap();
+    let share = PathBuf::from(format!(r"\\localhost\{}$\{}", &text[..1], &text[3..]));
+    if !share.is_dir() {
+        return skip(OnCi::MayLack, "the administrative share cannot be read");
+    }
+    for name in ["fondation.json", ".gitmodules", "package.json"] {
+        if let Err(e) = std::os::windows::fs::symlink_file(share.join(name), r.proj.join(name)) {
+            return skip(
+                OnCi::Has,
+                &format!("this account may not make a symlink: {e}"),
+            );
+        }
+    }
+    assert_eq!(read(&r.proj), (false, false, false));
+    std::os::windows::fs::symlink_file(share.join("project.yml"), r.proj.join("project.yml"))
+        .unwrap();
+    assert_eq!(read(&r.proj), (false, false, false));
+}
+
 /// An agent's tools: an upload by path, a session file, a clone's source and its parent.
 #[tokio::test]
 async fn agent_tools_never_open_a_share() {
@@ -213,6 +259,25 @@ async fn agent_tools_never_open_a_share() {
             "{raw}: {e}"
         );
     }
+    // The browser's upload: the roots are those of the thread.
+    for raw in SPELLINGS {
+        let e = fondation_browser::page::confine_upload_paths(
+            &[raw.to_string()],
+            std::slice::from_ref(&r.proj),
+        )
+        .unwrap_err();
+        assert!(e.starts_with("Only files of this thread"), "{raw}: {e}");
+    }
+    let bridge = mcp_bridge::RuntimeMcpBridge {
+        rt: Arc::clone(&r.rt),
+    };
+    let args = json!({ "name": "S", "root_path": SHARE });
+    let e = bridge
+        .call_tool("fondation_project_create", args)
+        .await
+        .unwrap_err();
+    assert!(e.contains("only drive paths"), "{e}");
+    assert_eq!(r.rt.known_folders(), std::slice::from_ref(&r.proj));
     let parent = r.proj.to_str().unwrap();
     for (url, parent) in [
         (r"\\fondation-no-such-host\s\repo", parent),

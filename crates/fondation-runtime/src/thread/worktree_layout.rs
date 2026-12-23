@@ -22,6 +22,7 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use fondation_platform::drive_path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -55,7 +56,10 @@ fn read_project_file(root: &Path) -> Option<Value> {
     [PROJECT_FILE, LEGACY_PROJECT_FILE]
         .into_iter()
         .find_map(|name| {
-            let text = std::fs::read_to_string(root.join(name)).ok()?;
+            let path = root.join(name);
+            // Windows: a link of the repository to a share is not followed (no token is asked).
+            drive_path::check(&path, &[root.to_path_buf()]).ok()?;
+            let text = std::fs::read_to_string(path).ok()?;
             serde_json::from_str(&text).ok()
         })
 }

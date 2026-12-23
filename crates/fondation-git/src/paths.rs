@@ -34,6 +34,13 @@ pub fn resolve_safe_path(root: &Path, rel: &str) -> Result<PathBuf, GitError> {
     Ok(joined)
 }
 
+/// Whether `root` has a `.gitmodules` file. Windows: a link of the repository to a share is not
+/// followed, and counts as none.
+pub fn has_gitmodules(root: &Path) -> bool {
+    let file = root.join(".gitmodules");
+    fondation_platform::drive_path::check(&file, &[root.to_path_buf()]).is_ok() && file.exists()
+}
+
 /// True when the deepest existing part of `path` resolves (links followed) inside `root`. A file
 /// about to be written does not exist yet: its nearest existing parent decides. A dangling link
 /// is refused, since writing through it would create its target wherever it points.

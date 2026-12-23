@@ -110,6 +110,10 @@ fn walk(path: &Path, roots: Option<&[PathBuf]>) -> Result<PathBuf, String> {
     let mut out = PathBuf::from("/");
     enter(&mut todo, &mut out, path, roots)?;
     let mut links = 0;
+    // The last absolute link followed is a junction: Windows applies a later relative target to
+    // the text that led there, this walk to the folder the junction leads to.
+    #[cfg(windows)]
+    let mut junction = false;
     let _ = as_given;
     while let Some(part) = todo.pop_front() {
         match part {
@@ -149,6 +153,17 @@ fn walk(path: &Path, roots: Option<&[PathBuf]>) -> Result<PathBuf, String> {
                         #[cfg(windows)]
                         if as_given && parent_after_name(&target) {
                             return Err("a link's target climbs out of a folder it names".into());
+                        }
+                        #[cfg(windows)]
+                        if target.is_absolute() {
+                            junction = !crate::fs_identity::is_symlink(&next);
+                        } else if as_given
+                            && junction
+                            && target
+                                .components()
+                                .any(|c| matches!(c, Component::ParentDir | Component::RootDir))
+                        {
+                            return Err("a link behind a junction leaves its folder".into());
                         }
                         enter(&mut todo, &mut out, &target, roots)?;
                     }
@@ -514,6 +529,42 @@ mod tests {
             assert!(check(&tmp.path().join("in").join("x"), &root).is_ok());
             std::os::windows::fs::symlink_dir(r"docs\..\real", tmp.path().join("odd")).unwrap();
             assert!(check(&tmp.path().join("odd").join("x"), &root).is_err());
+        }
+
+        /// Windows applies the `..` of a link behind a junction to the text that led to it: here
+        /// `b\j2\lnk` is `b\y`, which leads to `good`, and not the missing `a\y`.
+        #[test]
+        fn a_link_that_climbs_behind_a_junction_is_refused() {
+            use std::os::windows::fs::symlink_dir;
+            let tmp = tempfile::tempdir().unwrap();
+            let t = |rel: &str| tmp.path().join(rel);
+            for d in [r"a\real2", r"a\sub", "b", "good"] {
+                std::fs::create_dir_all(t(d)).unwrap();
+            }
+            std::fs::write(t(r"good\f.txt"), "x").unwrap();
+            crate::windows::make_junction(&t(r"a\real2"), &t(r"b\j2")).unwrap();
+            if let Err(e) = symlink_dir(r"..\y", t(r"a\real2\lnk")) {
+                skip(
+                    OnCi::Has,
+                    &format!("this account may not make a symlink: {e}"),
+                );
+                return;
+            }
+            symlink_dir(t("good"), t(r"b\y")).unwrap();
+            let climbs = t(r"b\j2\lnk\f.txt");
+            assert_eq!(std::fs::read_to_string(&climbs).unwrap(), "x");
+            let e = check(&climbs, &[]).unwrap_err();
+            assert!(e.contains("junction"), "{e}");
+            // The same link reached without the junction, or behind a symlink, is where the walk
+            // says; so is one that goes down.
+            assert!(check(&t(r"a\real2\lnk\f.txt"), &[]).is_ok());
+            symlink_dir(t(r"a\real2"), t(r"b\s2")).unwrap();
+            assert!(check(&t(r"b\s2\lnk\f.txt"), &[]).is_ok());
+            std::fs::create_dir(t(r"a\real2\in")).unwrap();
+            symlink_dir("in", t(r"a\real2\down")).unwrap();
+            assert!(check(&t(r"b\j2\down\f.txt"), &[]).is_ok());
+            symlink_dir(r"\x", t(r"a\real2\top")).unwrap();
+            assert!(check(&t(r"b\j2\top\f.txt"), &[]).is_err());
         }
 
         /// A project really on a share (the administrative one of this machine) is opened, and a

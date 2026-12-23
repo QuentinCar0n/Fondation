@@ -388,6 +388,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .and_then(Value::as_str)
                     .ok_or_else(|| "missing root_path".to_string())?
                     .to_string();
+                given_root(rt, &root_path)?;
                 let pid = format!("prj_{}", uuid::Uuid::now_v7().simple());
                 let r = rt.dispatch(CommandEnvelope {
                     idempotency_key: format!("cp_{pid}"),

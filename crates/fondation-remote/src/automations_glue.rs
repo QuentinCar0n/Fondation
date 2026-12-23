@@ -28,6 +28,7 @@ use fondation_automations::{
     ListedIssue, PrRequest, ProjectInfo, ProjectKind, SystemClock, TurnUsage, Workspace,
     automations_routes,
 };
+use fondation_platform::drive_path;
 use fondation_protocol::AuthScope;
 use fondation_usage::UsageLedger;
 use parking_lot::Mutex;
@@ -156,7 +157,13 @@ pub fn parse_repo_slug(url: &str) -> Option<String> {
 /// What UI a project has: Apple (Xcode, SwiftPM, xcodegen), web (package.json with a front-end
 /// framework), else other.
 pub fn project_kind(root: &Path) -> ProjectKind {
-    let has = |p: &str| root.join(p).exists();
+    // Windows: no link of the project to a share is followed (a route reads this without a token).
+    let known = [root.to_path_buf()];
+    let reachable = |p: &str| {
+        let p = root.join(p);
+        drive_path::check(&p, &known).is_ok().then_some(p)
+    };
+    let has = |p: &str| reachable(p).is_some_and(|p| p.exists());
     let xcode = std::fs::read_dir(root)
         .map(|rd| {
             rd.filter_map(|e| e.ok()).any(|e| {
@@ -168,7 +175,7 @@ pub fn project_kind(root: &Path) -> ProjectKind {
     if xcode || has("project.yml") || has("Package.swift") || has("apple") || has("ios") {
         return ProjectKind::Apple;
     }
-    if let Ok(pkg) = std::fs::read_to_string(root.join("package.json")) {
+    if let Some(pkg) = reachable("package.json").and_then(|p| std::fs::read_to_string(p).ok()) {
         let web = [
             "\"react\"",
             "\"vue\"",

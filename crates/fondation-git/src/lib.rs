@@ -6,7 +6,7 @@ mod run;
 pub mod sources;
 
 pub use network::bound_network;
-pub use paths::resolve_safe_path;
+pub use paths::{has_gitmodules, resolve_safe_path};
 pub use run::{git_command, git_ok, git_output, git_stdout};
 
 use std::collections::HashMap;
@@ -967,7 +967,7 @@ impl GitService {
             "top-level" | "top" => false,
             _ => true,
         };
-        if !worktree_path.join(".gitmodules").exists() {
+        if !has_gitmodules(worktree_path) {
             return Ok(());
         }
         let mut cmd = git_command(worktree_path);

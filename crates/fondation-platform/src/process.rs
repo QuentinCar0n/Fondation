@@ -107,6 +107,18 @@ pub fn spawn_tree_std(
     }
 }
 
+/// Windows: starts a program that must outlive this one (an editor), without a console window and
+/// outside the job of the launcher, which ends with it. `spawn` gets the creation flags. An outer
+/// job that lets nothing leave refuses the first try: a plain start then.
+#[cfg(windows)]
+pub fn spawn_apart<T>(mut spawn: impl FnMut(u32) -> io::Result<T>) -> io::Result<T> {
+    use windows_sys::Win32::System::Threading::{CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW};
+    match spawn(CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => spawn(CREATE_NO_WINDOW),
+        done => done,
+    }
+}
+
 /// Windows: lets Ctrl+C reach this process again and, by inheritance, every process it starts
 /// afterwards. A process created with `CREATE_NEW_PROCESS_GROUP` (as [`spawn_tree_std`] starts
 /// the daemon) ignores Ctrl+C, and so does each child it starts: Ctrl+C was dead in the app's
@@ -347,6 +359,15 @@ impl ProcessTree {
         Ok(InterruptOutcome::Killed)
     }
 
+    /// A process of the tree may start one outside of it ([`spawn_apart`]). Every other one stays
+    /// in the tree.
+    pub fn allow_apart(&self) -> io::Result<()> {
+        win::set_limits(
+            self.job,
+            win::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | win::JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+        )
+    }
+
     /// TerminateJobObject: ends every process in the tree.
     pub fn kill(&self) -> io::Result<()> {
         win::terminate_job(self.job)
@@ -360,7 +381,7 @@ impl ProcessTree {
     /// Lets the tree go without ending it: the job stops being kill-on-close, then its handle
     /// closes; the processes left in it run on. On error the tree is killed by the drop.
     pub fn release(self) -> io::Result<()> {
-        win::keep_on_close(self.job)
+        win::set_limits(self.job, 0)
     }
 }
 
@@ -382,10 +403,13 @@ mod win {
         CTRL_BREAK_EVENT, GenerateConsoleCtrlEvent, GetConsoleProcessList,
     };
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-        JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
-        QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
+        AssignProcessToJobObject, CreateJobObjectW, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
+        JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+        TerminateJobObject,
+    };
+    pub use windows_sys::Win32::System::JobObjects::{
+        JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     };
     use windows_sys::Win32::System::Threading::{
         OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE, TerminateProcess,
@@ -491,11 +515,12 @@ mod win {
         }
     }
 
-    /// Clears JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE on `job`.
-    pub fn keep_on_close(job: usize) -> io::Result<()> {
+    /// Gives `job` these limits (`JOB_OBJECT_LIMIT_*`) and no other.
+    pub fn set_limits(job: usize, limits: u32) -> io::Result<()> {
         // SAFETY: the job of a live `ProcessTree`; `info` is ours, given with its size.
         unsafe {
-            let info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = zeroed();
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = zeroed();
+            info.BasicLimitInformation.LimitFlags = limits;
             let ok = SetInformationJobObject(
                 job as HANDLE,
                 JobObjectExtendedLimitInformation,

@@ -291,6 +291,41 @@ fn the_daemon_goes_with_the_launcher() {
     }
 }
 
+/// An editor opened from the app stays when the daemon ends; an agent and what it started go.
+#[test]
+fn an_editor_outlives_the_launcher_and_an_agent_does_not() {
+    let rig = Rig::new();
+    let mut launcher = rig.command("children").spawn().unwrap();
+    let t0 = Instant::now();
+    let pids = loop {
+        let runs = rig.runs();
+        let pid = |role: &str| {
+            let line = runs
+                .iter()
+                .find(|l| l.contains(&format!("child={role} ")))?;
+            line.rsplit("pid=").next()?.parse::<u32>().ok()
+        };
+        if let (Some(agent), Some(tool), Some(editor)) = (pid("agent"), pid("tool"), pid("editor"))
+        {
+            break (agent, tool, editor);
+        }
+        assert!(t0.elapsed() < Duration::from_secs(20), "{runs:?}");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let (agent, tool, editor) = pids;
+    assert!(alive(agent) && alive(tool) && alive(editor));
+    launcher.kill().unwrap();
+    launcher.wait().unwrap();
+    let t0 = Instant::now();
+    while alive(agent) || alive(tool) {
+        assert!(t0.elapsed() < Duration::from_secs(5), "{pids:?}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let stayed = alive(editor);
+    let _ = fondation_platform::process::signal_pid(editor, false);
+    assert!(stayed, "the editor went with the launcher");
+}
+
 fn alive(pid: u32) -> bool {
     let out = Command::new("tasklist")
         .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])

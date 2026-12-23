@@ -193,6 +193,13 @@ fn run_once(
             return None;
         }
     };
+    // An editor opened from the app stays when the daemon ends (`process::spawn_apart`).
+    if let Err(e) = tree.allow_apart() {
+        note(
+            err_log,
+            &format!("an editor opened from the app will close with the daemon: {e}"),
+        );
+    }
     let status = child.wait();
     // Whatever the daemon left in its job goes with it.
     drop(tree);

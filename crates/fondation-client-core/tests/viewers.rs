@@ -6,12 +6,19 @@ mod support;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::RawQuery;
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use fondation_client_core::FondationClient;
 use fondation_client_core::logic::desktop::input::DesktopCommand;
 use fondation_client_core::logic::desktop::packets::{DesktopFormat, DesktopFrame};
 use fondation_client_core::logic::desktop::session::{
     DesktopEndKind, DesktopObserver, DesktopOptions, DesktopState, DesktopStream, DesktopView,
+};
+use fondation_client_core::logic::devices::screen::{
+    DeviceScreen, DeviceScreenObserver, DeviceScreenOptions, DeviceScreenView,
+};
+use fondation_client_core::logic::devices::video::DeviceProfile;
+use fondation_client_core::logic::preview::stream::{
+    PreviewObserver, PreviewOptions, PreviewStream, PreviewView,
 };
 use fondation_client_core::logic::viewer::ViewPoint;
 use support::rig::{new_client, until};
@@ -182,4 +189,176 @@ async fn a_machine_without_remote_desktop_ends_the_session() {
     };
     assert_eq!(end.kind, DesktopEndKind::ConnectionLost);
     assert_eq!(end.message, "Could not reach remote desktop on the Mac.");
+}
+
+#[derive(Default)]
+struct Device(Mutex<Vec<String>>);
+impl DeviceScreenObserver for Device {
+    fn on_view(&self, v: DeviceScreenView) {
+        let live = v.live_video;
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("live={live} {:?}", v.reason));
+    }
+    fn on_format(&self, f: DesktopFormat) {
+        self.0.lock().unwrap().push(format!("format {}", f.width));
+    }
+    fn on_frame(&self, _: DesktopFrame) {
+        self.0.lock().unwrap().push("frame".into());
+    }
+    fn on_picture(&self, data: Vec<u8>) {
+        self.0.lock().unwrap().push(format!("picture {}", data[0]));
+    }
+}
+
+/// Pictures show first, stop while the video runs, and come back when it ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_shows_pictures_until_the_video_runs() {
+    use axum::http::{HeaderMap, StatusCode};
+    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+    let (asks, video) = (asked.clone(), Arc::new(Mutex::new(0)));
+    let picture = move |RawQuery(q): RawQuery| {
+        let asks = asks.clone();
+        async move {
+            let q = q.unwrap_or_default();
+            let known = q.contains("since=t1");
+            asks.lock().unwrap().push(q);
+            if known {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                return (StatusCode::NOT_MODIFIED, HeaderMap::new(), vec![]);
+            }
+            let mut h = HeaderMap::new();
+            h.insert("etag", "\"t1\"".parse().unwrap());
+            (StatusCode::OK, h, vec![7u8, 7])
+        }
+    };
+    let stream = move |ws: WebSocketUpgrade| {
+        let video = video.clone();
+        async move {
+            ws.on_upgrade(move |mut ws: WebSocket| async move {
+                let first = {
+                    let mut n = video.lock().unwrap();
+                    *n += 1;
+                    *n == 1
+                };
+                if !first {
+                    let off = r#"{"type":"unavailable","reason":"asleep"}"#;
+                    let _ = ws.send(Message::Text(off.into())).await;
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                let format = vec![1u8, 0, 4, 0, 9, 2, 0, 1, 7, 0, 1, 8];
+                let _ = ws.send(Message::Binary(format.into())).await;
+                let _ = ws.send(frame(1)).await;
+                tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+            })
+        }
+    };
+    let app = axum::Router::new()
+        .route("/api/devices/A/frame", axum::routing::get(picture))
+        .route("/api/devices/A/stream", axum::routing::get(stream));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move {
+        let _ = axum::serve(l, app).await;
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let (client, ..) = new_client(dir.path());
+    let _ = client.attach(url, None).await;
+    let seen = Arc::new(Device::default());
+    let options = DeviceScreenOptions {
+        device_id: "A".into(),
+        platform: "ios".into(),
+        profile: DeviceProfile::Focus,
+        relay: false,
+    };
+    let screen = DeviceScreen::new(client, options, seen.clone());
+    screen.start();
+    until("the video ends for good", || {
+        let seen = seen.0.lock().unwrap();
+        seen.contains(&"live=false Some(\"asleep\")".to_string())
+    })
+    .await;
+    let list = seen.0.lock().unwrap().clone();
+    let at = |what: &str| list.iter().position(|l| l == what).unwrap_or(usize::MAX);
+    assert!(at("picture 7") < at("frame"), "{list:?}");
+    assert_eq!(list.iter().filter(|l| *l == "picture 7").count(), 1);
+    let before = asked.lock().unwrap().len();
+    until("the pictures are back", || {
+        asked.lock().unwrap().len() > before + 1
+    })
+    .await;
+    screen.stop();
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!(asked[0], "waitMs=400");
+    assert_eq!(asked[1], "waitMs=400&since=t1");
+    assert_eq!(asked.last().unwrap(), "waitMs=1500&since=t1");
+}
+
+#[derive(Default)]
+struct Page(Mutex<Vec<PreviewView>>, Mutex<usize>);
+impl PreviewObserver for Page {
+    fn on_view(&self, v: PreviewView) {
+        self.0.lock().unwrap().push(v);
+    }
+    fn on_frame(&self, _: Vec<u8>) {
+        *self.1.lock().unwrap() += 1;
+    }
+}
+
+async fn page(mut ws: WebSocket, log: Log) {
+    let say = |s: &str| Message::Text(s.to_string().into());
+    let _ = ws.send(Message::Binary(vec![0xFF, 0xD8].into())).await;
+    let _ = ws
+        .send(say(
+            r#"{"type":"control","canOperate":true,"controller":"agent"}"#,
+        ))
+        .await;
+    while let Some(Ok(m)) = ws.recv().await {
+        let Message::Text(t) = m else { continue };
+        log.lock().unwrap().push(t.to_string());
+        if t.contains("takeControl") {
+            let _ = ws
+                .send(say(
+                    r#"{"type":"control","canOperate":true,"controller":"you"}"#,
+                ))
+                .await;
+        }
+        if t.contains("navigate") {
+            let gone = CloseFrame {
+                code: 4404,
+                reason: "".into(),
+            };
+            let _ = ws.send(Message::Close(Some(gone))).await;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tab_of_the_machine_is_driven_from_here() {
+    let log = Log::default();
+    let (client, _dir) = attached("/api/preview-stream/ws", log.clone(), page).await;
+    let seen = Arc::new(Page::default());
+    let options = PreviewOptions {
+        thread_id: "t".into(),
+        tab_id: "b".into(),
+        viewer_id: "win:1".into(),
+    };
+    let stream = PreviewStream::new(client, options, seen.clone());
+    stream.start(800, 600);
+    until("the agent drives", || stream.view().controller.is_some()).await;
+    stream.navigate("https://a.b".into());
+    until("the tab is closed", || stream.view().gone).await;
+    assert_eq!(*seen.1.lock().unwrap(), 1);
+    let log = log.lock().unwrap().clone();
+    assert_eq!(
+        log,
+        [
+            "open threadId=t&tabId=b&maxWidth=800&maxHeight=600&viewer=win%3A1",
+            r#"{"type":"ack"}"#,
+            r#"{"type":"takeControl"}"#,
+            r#"{"type":"navigate","url":"https://a.b"}"#,
+        ]
+    );
 }

@@ -109,12 +109,12 @@ pub(crate) enum ServerMessage {
     },
 }
 
-fn be(bytes: &[u8]) -> u64 {
+pub(crate) fn be(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0, |n, b| n << 8 | u64::from(*b))
 }
 
 /// Takes `n` bytes from the front.
-fn take<'a>(b: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
+pub(crate) fn take<'a>(b: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
     let (head, rest) = b.split_at_checked(n)?;
     *b = rest;
     Some(head)

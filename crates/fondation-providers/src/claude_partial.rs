@@ -9,18 +9,6 @@ use serde_json::Value;
 
 use crate::{ProviderEvent, TurnRequest, now_ms};
 
-/// First Claude Code with `--include-partial-messages`: npm `@anthropic-ai/claude-code` 1.0.108
-/// (1.0.107 and older have no such option and refuse it).
-pub(crate) const PARTIAL_MESSAGES_SINCE: (u64, u64, u64) = (1, 0, 108);
-
-/// Whether the CLI of `cli_version` (`claude --version`) takes `--include-partial-messages`.
-/// An unknown version is taken as a current one.
-pub(crate) fn supports_partial_messages(cli_version: Option<&str>) -> bool {
-    cli_version
-        .and_then(crate::model_catalog::parse_version)
-        .is_none_or(|v| v >= PARTIAL_MESSAGES_SINCE)
-}
-
 /// Shortest time between two updates of the row.
 const MIN_EVERY: Duration = Duration::from_millis(150);
 /// Most bytes of row text written per second while a reply is written.
@@ -182,15 +170,6 @@ pub(crate) fn streaming_row(req: &TurnRequest, id: &str, text: String) -> Provid
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn the_flag_is_given_from_1_0_108() {
-        assert!(supports_partial_messages(None));
-        assert!(supports_partial_messages(Some("2.1.355 (Claude Code)")));
-        assert!(supports_partial_messages(Some("1.0.108 (Claude Code)")));
-        assert!(!supports_partial_messages(Some("1.0.107 (Claude Code)")));
-        assert!(!supports_partial_messages(Some("0.2.126")));
-    }
 
     #[test]
     fn the_interval_grows_with_the_text() {

@@ -37,7 +37,9 @@
 pub mod client_routes;
 pub mod client_tokens;
 
-use std::io::{Read, Write};
+use std::io::Read;
+#[cfg(unix)]
+use std::io::Write;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -471,36 +473,73 @@ pub async fn enforce(State(guard): State<Arc<Guard>>, req: Request, next: Next) 
 pub fn ensure_token(data_dir: &Path) -> std::io::Result<String> {
     let path = data_dir.join(TOKEN_FILE);
     if let Some(t) = read_token(&path)? {
+        #[cfg(windows)]
+        own_and_private(&path)?;
+        #[cfg(unix)]
         tighten(&path);
         return Ok(t);
     }
     let bytes: [u8; 32] = rand::random();
     let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    match opts.open(&path) {
-        Ok(mut f) => {
-            // The file is still empty: restrict it before the token goes in.
-            #[cfg(windows)]
-            if let Err(e) = fondation_platform::secret_file::restrict(&path) {
-                drop(f);
-                let _ = std::fs::remove_file(&path);
-                return Err(e);
-            }
-            f.write_all(token.as_bytes())?;
-            f.sync_all()?;
-            Ok(token)
-        }
+    match create_token(&path, &token) {
+        Ok(()) => Ok(token),
         // Another router (the tunnel listener) created it first.
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            #[cfg(windows)]
+            own_and_private(&path)?;
             read_token(&path)?.ok_or_else(|| std::io::Error::other("api token file is empty"))
         }
         Err(e) => Err(e),
+    }
+}
+
+/// Writes the token file, which must not exist, at mode 0600.
+#[cfg(unix)]
+fn create_token(path: &Path, token: &str) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    f.write_all(token.as_bytes())?;
+    f.sync_all()
+}
+
+/// Writes the token file, which must not exist: it appears complete and private (its ACL is in
+/// the call that creates it).
+#[cfg(windows)]
+fn create_token(path: &Path, token: &str) -> std::io::Result<()> {
+    fondation_platform::secret_file::create_private(path, token.as_bytes())
+}
+
+/// Refuses a token file another account owns (it may have written the token itself, in a data
+/// folder it can write to), or one that cannot be made private.
+#[cfg(windows)]
+fn own_and_private(path: &Path) -> std::io::Result<()> {
+    use fondation_platform::secret_file;
+    let refuse = |why: String| {
+        std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!(
+                "the API token file {} {why}. Delete it (a new one is made), and use a data folder that only you can write to",
+                path.display()
+            ),
+        )
+    };
+    if let Some(owner) = secret_file::foreign_owner(path)? {
+        return Err(refuse(format!("belongs to another account ({owner})")));
+    }
+    match secret_file::tighten(path) {
+        Ok(changed) => {
+            if changed {
+                tracing::warn!(path = %path.display(), "api_token_was_not_private");
+            }
+            Ok(())
+        }
+        Err(e) => Err(refuse(format!(
+            "may be read by other accounts and its permissions cannot be changed ({e})"
+        ))),
     }
 }
 
@@ -546,19 +585,13 @@ fn read_token(path: &Path) -> std::io::Result<Option<String>> {
     }
 }
 
-fn tighten(_path: &Path) {
-    #[cfg(windows)]
-    if !fondation_platform::secret_file::is_private(_path).unwrap_or(true) {
-        let _ = fondation_platform::secret_file::restrict(_path);
-    }
-    #[cfg(unix)]
+#[cfg(unix)]
+fn tighten(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    if let Ok(m) = std::fs::metadata(path)
+        && m.permissions().mode() & 0o077 != 0
     {
-        use std::os::unix::fs::PermissionsExt;
-        if let Ok(m) = std::fs::metadata(_path)
-            && m.permissions().mode() & 0o077 != 0
-        {
-            let _ = std::fs::set_permissions(_path, std::fs::Permissions::from_mode(0o600));
-        }
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
     }
 }
 
@@ -1272,6 +1305,33 @@ mod tests {
             let mode = std::fs::metadata(&p).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+        #[cfg(windows)]
+        assert!(fondation_platform::secret_file::is_private(&p).unwrap());
+    }
+
+    /// A token another account put in a data folder it can write to is not taken: it knows it.
+    #[cfg(windows)]
+    #[test]
+    fn a_token_file_of_another_account_is_refused_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = token_path(dir.path());
+        std::fs::write(&p, "0123456789abcdef0123456789abcdef").unwrap();
+        // Guests, any account that is not this one; only an administrator may give a file away.
+        let out = std::process::Command::new("icacls")
+            .arg(&p)
+            .args(["/setowner", "*S-1-5-32-546"])
+            .output()
+            .unwrap();
+        if !out.status.success() {
+            assert!(std::env::var_os("CI").is_none(), "CI: {out:?}");
+            eprintln!("skipped: this account may not give a file away");
+            return;
+        }
+        let e = ensure_token(dir.path()).unwrap_err().to_string();
+        assert!(e.contains("belongs to another account"), "{e}");
+        assert!(Guard::for_data_dir(dir.path()).token.is_none());
+        std::fs::remove_file(&p).unwrap();
+        assert_eq!(ensure_token(dir.path()).unwrap().len(), 64);
     }
 
     #[test]

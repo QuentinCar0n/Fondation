@@ -37,16 +37,25 @@ pub(crate) fn local_app_data() -> io::Result<PathBuf> {
     if let Some(v) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
         return Ok(PathBuf::from(v));
     }
+    known_folder(&FOLDERID_LocalAppData).map_err(|e| {
+        io::Error::other(format!(
+            "cannot resolve the LocalAppData folder ({e}) and LOCALAPPDATA is unset"
+        ))
+    })
+}
+
+/// The folder `id` of the account this process runs as.
+pub(crate) fn known_folder(id: &windows_sys::core::GUID) -> io::Result<PathBuf> {
+    // SAFETY: `id` is a valid GUID, `p` an out pointer freed with CoTaskMemFree, and the string
+    // it gives ends with a NUL.
     unsafe {
         let mut p: *mut u16 = null_mut();
-        let hr = SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, null_mut(), &mut p);
+        let hr = SHGetKnownFolderPath(id, 0, null_mut(), &mut p);
         if hr < 0 || p.is_null() {
             if !p.is_null() {
                 CoTaskMemFree(p.cast());
             }
-            return Err(io::Error::other(format!(
-                "cannot resolve the LocalAppData folder (HRESULT {hr:#x}) and LOCALAPPDATA is unset"
-            )));
+            return Err(io::Error::other(format!("HRESULT {hr:#x}")));
         }
         let mut n = 0;
         while *p.add(n) != 0 {
@@ -104,8 +113,16 @@ pub(crate) struct Account {
 
 /// The account of this process's token: its SID (`current_user_sid`) looked up by name.
 pub(crate) fn current_account() -> io::Result<Account> {
-    use windows_sys::Win32::Security::{LookupAccountSidW, SID_NAME_USE};
     let sid = current_user_sid()?;
+    Ok(Account {
+        name: account_name(&sid)?,
+        service: is_service_sid(&sid),
+    })
+}
+
+/// `DOMAIN\name` of a SID (the name alone for one without a domain).
+fn account_name(sid: &[u8]) -> io::Result<String> {
+    use windows_sys::Win32::Security::{LookupAccountSidW, SID_NAME_USE};
     let mut name = vec![0u16; 256];
     let mut domain = vec![0u16; 256];
     loop {
@@ -126,13 +143,10 @@ pub(crate) fn current_account() -> io::Result<Account> {
         if ok != 0 {
             let name = String::from_utf16_lossy(&name[..n as usize]);
             let domain = String::from_utf16_lossy(&domain[..d as usize]);
-            return Ok(Account {
-                name: if domain.is_empty() {
-                    name
-                } else {
-                    format!(r"{domain}\{name}")
-                },
-                service: is_service_sid(&sid),
+            return Ok(if domain.is_empty() {
+                name
+            } else {
+                format!(r"{domain}\{name}")
             });
         }
         let err = io::Error::last_os_error();
@@ -145,6 +159,29 @@ pub(crate) fn current_account() -> io::Result<Account> {
         name.resize(n as usize + 1, 0);
         domain.resize(d as usize + 1, 0);
     }
+}
+
+/// The SID of this process's account as text.
+pub(crate) fn current_user_sid_text() -> io::Result<String> {
+    Ok(sid_text(&current_user_sid()?))
+}
+
+/// `S-1-5-...`, the form `icacls` takes after a `*`.
+fn sid_text(sid: &[u8]) -> String {
+    let sub = |i: usize| {
+        let at = 8 + 4 * i;
+        sid.get(at..at + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let authority = sid
+        .get(2..8)
+        .map_or(0, |b| b.iter().fold(0u64, |a, x| (a << 8) | u64::from(*x)));
+    let mut out = format!("S-1-{authority}");
+    let count = sid.get(1).copied().unwrap_or(0);
+    for part in (0..usize::from(count)).filter_map(sub) {
+        out.push_str(&format!("-{part}"));
+    }
+    out
 }
 
 /// S-1-5-18 (SYSTEM), S-1-5-19 (LocalService) or S-1-5-20 (NetworkService), from the SID bytes:
@@ -321,6 +358,160 @@ pub(crate) fn restrict(path: &Path) -> io::Result<()> {
     restrict_handle(&f, inherit)
 }
 
+/// The bytes of a SID the system gave.
+///
+/// # Safety
+/// `sid` points to a valid SID.
+unsafe fn sid_bytes(sid: *mut c_void) -> Vec<u8> {
+    // SAFETY: a valid SID is `GetLengthSid` bytes long.
+    unsafe { std::slice::from_raw_parts(sid as *const u8, GetLengthSid(sid) as usize).to_vec() }
+}
+
+/// Whether what `sid` may do on a file is no concern: this account, SYSTEM, the Administrators
+/// group and the services of Windows (`NT SERVICE\TrustedInstaller`), which reach every file
+/// anyway, and the placeholders for the owner (`CREATOR OWNER`, `OWNER RIGHTS`), judged as the
+/// owner.
+fn is_trusted_sid(sid: &[u8], me: &[u8]) -> bool {
+    sid == me
+        || matches!(
+            sid_text(sid).as_str(),
+            "S-1-5-18" | "S-1-5-32-544" | "S-1-3-0" | "S-1-3-4"
+        )
+        || sid_text(sid).starts_with("S-1-5-80-")
+}
+
+/// What accounts other than the user (and those that reach every file) may do with a path.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Others {
+    /// The owner, when it is another ordinary account: it can give itself any right.
+    pub(crate) owner: Option<Vec<u8>>,
+    /// Who can change it, or what is put in it.
+    pub(crate) write: Vec<Vec<u8>>,
+    /// Who can only read it.
+    pub(crate) read: Vec<Vec<u8>>,
+}
+
+impl Others {
+    /// Names for a message; `S-1-...` for an account that no longer exists.
+    pub(crate) fn names(sids: &[Vec<u8>]) -> String {
+        sids.iter()
+            .map(|s| account_name(s).unwrap_or_else(|_| sid_text(s)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    pub(crate) fn sid_texts(&self) -> Vec<String> {
+        self.write
+            .iter()
+            .chain(&self.read)
+            .map(|s| sid_text(s))
+            .collect()
+    }
+}
+
+/// Reads owner and DACL of `path`. An entry that only what is created inside inherits counts
+/// too: the files of a folder get it. A deny entry is not weighed (it can only make the answer
+/// too strict).
+pub(crate) fn others_on(path: &Path) -> io::Result<Others> {
+    use windows_sys::Win32::Foundation::{GENERIC_ALL, GENERIC_READ};
+    use windows_sys::Win32::Security::OWNER_SECURITY_INFORMATION;
+    use windows_sys::Win32::Storage::FileSystem::{
+        DELETE, FILE_APPEND_DATA, FILE_DELETE_CHILD, FILE_READ_DATA, FILE_WRITE_DATA, WRITE_OWNER,
+    };
+    const WRITES: u32 = FILE_WRITE_DATA
+        | FILE_APPEND_DATA
+        | FILE_DELETE_CHILD
+        | DELETE
+        | WRITE_DAC
+        | WRITE_OWNER
+        | GENERIC_WRITE
+        | GENERIC_ALL;
+    let me = current_user_sid()?;
+    let w = wide(path);
+    let mut out = Others::default();
+    // SAFETY: out pointers of GetNamedSecurityInfoW point into `sd`, freed at the end; each ACE
+    // read is inside the DACL it comes from.
+    unsafe {
+        let mut owner: *mut c_void = null_mut();
+        let mut dacl: *mut ACL = null_mut();
+        let mut sd: PSECURITY_DESCRIPTOR = null_mut();
+        let rc = GetNamedSecurityInfoW(
+            w.as_ptr(),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            &mut owner,
+            null_mut(),
+            &mut dacl,
+            null_mut(),
+            &mut sd,
+        );
+        if rc != ERROR_SUCCESS {
+            return Err(win_err(rc));
+        }
+        if !owner.is_null() {
+            let sid = sid_bytes(owner);
+            out.owner = (!is_trusted_sid(&sid, &me)).then_some(sid);
+        }
+        if dacl.is_null() {
+            // No DACL (FAT, or removed): everyone, S-1-1-0.
+            out.write.push(vec![1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]);
+        } else {
+            for i in 0..u32::from((*dacl).AceCount) {
+                let mut ace: *mut c_void = null_mut();
+                if GetAce(dacl, i, &mut ace) == 0 {
+                    continue;
+                }
+                let a = &*(ace as *const ACCESS_ALLOWED_ACE);
+                // ACCESS_ALLOWED_ACE_TYPE and ACCESS_ALLOWED_CALLBACK_ACE_TYPE, same start.
+                if !matches!(a.Header.AceType, 0 | 9) {
+                    continue;
+                }
+                let sid = sid_bytes(std::ptr::addr_of!(a.SidStart) as *mut c_void);
+                if is_trusted_sid(&sid, &me) {
+                    continue;
+                }
+                let list = if a.Mask & WRITES != 0 {
+                    &mut out.write
+                } else if a.Mask & (FILE_READ_DATA | GENERIC_READ) != 0 {
+                    &mut out.read
+                } else {
+                    continue;
+                };
+                if !list.contains(&sid) {
+                    list.push(sid);
+                }
+            }
+        }
+        LocalFree(sd);
+    }
+    out.read.retain(|s| !out.write.contains(s));
+    Ok(out)
+}
+
+/// [`write_private`] for a file that must not exist: complete and private when it appears, and
+/// `AlreadyExists` when another one is there.
+pub(crate) fn create_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW};
+    let tmp = crate::secret_file::tmp_path(path);
+    let result = (|| {
+        let mut f = create_private_new(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        let (from, to) = (wide(&tmp), wide(path));
+        // SAFETY: two NUL-terminated strings that outlive the call. Without
+        // MOVEFILE_REPLACE_EXISTING an existing target is an error.
+        if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
 /// Reads the DACL of `path`: `(ace_count, first ACE is allow for current user, protected)`.
 fn inspect(path: &Path) -> io::Result<(u16, bool, bool)> {
     let me = current_user_sid()?;
@@ -446,6 +637,24 @@ pub(crate) fn make_junction(src: &Path, dst: &Path) -> io::Result<()> {
         let _ = fs::remove_dir(dst);
     }
     result
+}
+
+/// Gives `path` the DACL `sddl` (a test's folder as another program made it).
+#[cfg(test)]
+pub(crate) fn set_sddl(path: &Path, sddl: &str) {
+    let out = std::process::Command::new(
+        system_dir()
+            .unwrap()
+            .join(r"WindowsPowerShell\v1.0\powershell.exe"),
+    )
+    .args(["-NoProfile", "-NonInteractive", "-Command"])
+    .arg(format!(
+        "$i = Get-Item -LiteralPath '{}'; $a = $i.GetAccessControl('Access'); $a.SetSecurityDescriptorSddlForm('{sddl}', 'Access'); $i.SetAccessControl($a)",
+        path.display()
+    ))
+    .output()
+    .unwrap();
+    assert!(out.status.success(), "{out:?}");
 }
 
 #[cfg(test)]

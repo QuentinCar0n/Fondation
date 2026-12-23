@@ -1276,6 +1276,7 @@ dependencies = [
  "base64 0.22.1",
  "blake3",
  "ed25519-dalek",
+ "fondation-platform",
  "fondation-protocol",
  "parking_lot 0.12.5",
  "rand 0.8.8",
@@ -1283,6 +1284,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "tracing",
  "uuid",
 ]
 

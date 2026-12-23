@@ -1,6 +1,6 @@
 //! Credentials this daemon holds for linked machines (SEC1: a linked daemon needs a token too).
 //!
-//! `<data>/peer-tokens.json` (mode 0600) maps an environment id to the bearer token that machine
+//! `<data>/peer-tokens.json` (mode 0600, on Windows an ACL for this account alone) maps an environment id to the bearer token that machine
 //! accepts: a paired client token (`fct_...`). `/api/peers` never returns it.
 //!
 //! - `POST /api/peers` takes the link plus, optionally, `token` (given by the other machine,
@@ -36,6 +36,15 @@ fn path(data_dir: &Path) -> PathBuf {
 }
 
 fn read(data_dir: &Path) -> HashMap<String, String> {
+    #[cfg(windows)]
+    {
+        let file = path(data_dir);
+        if file.exists()
+            && let Err(e) = fondation_platform::secret_file::tighten(&file)
+        {
+            tracing::warn!(path = %file.display(), error = %e, "peer_tokens_not_private");
+        }
+    }
     std::fs::read(path(data_dir))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
@@ -44,7 +53,7 @@ fn read(data_dir: &Path) -> HashMap<String, String> {
 
 fn write(data_dir: &Path, map: &HashMap<String, String>) -> std::io::Result<()> {
     let bytes = serde_json::to_vec_pretty(map).map_err(std::io::Error::other)?;
-    // Temporary file at 0600, renamed over the old one.
+    // A private temporary file, renamed over the old one.
     fondation_auth::write_atomic(&path(data_dir), &bytes).map_err(|e| match e {
         fondation_auth::AuthError::Io(e) => e,
         other => std::io::Error::other(other.to_string()),
@@ -290,6 +299,19 @@ mod tests {
                 .permissions()
                 .mode();
             assert_eq!(mode & 0o777, 0o600);
+        }
+        #[cfg(windows)]
+        {
+            use fondation_platform::secret_file::is_private;
+            let file = dir.path().join(FILE);
+            assert!(is_private(&file).unwrap());
+            // Written by an older version: private again once read.
+            let bytes = std::fs::read(&file).unwrap();
+            std::fs::remove_file(&file).unwrap();
+            std::fs::write(&file, bytes).unwrap();
+            assert!(!is_private(&file).unwrap());
+            assert_eq!(get(dir.path(), "env_c").as_deref(), Some("fct_c"));
+            assert!(is_private(&file).unwrap());
         }
     }
 

@@ -5,7 +5,6 @@
 mod support;
 
 use std::path::Path;
-use std::sync::{Arc, Mutex};
 
 use fondation_client_core::{
     ClientError, ConnectionState, FondationClient, RequestMethod, RequestOptions,
@@ -31,6 +30,8 @@ fn text(p: &Path) -> String {
 // Windows also wants the daemon's lock on the folder, which only the real program takes.
 #[cfg(not(windows))]
 mod in_process {
+    use std::sync::{Arc, Mutex};
+
     use super::*;
     use support::TestDaemon;
 

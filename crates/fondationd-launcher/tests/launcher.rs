@@ -105,9 +105,11 @@ fn a_crash_is_restarted_after_a_second_then_success_ends() {
 #[test]
 fn a_locked_data_dir_ends_with_75_and_one_line() {
     let rig = Rig::new();
-    let (status, _) = rig.run("75");
+    let (status, took) = rig.run("75,75,75,0");
     assert_eq!(status.code(), Some(75));
-    assert_eq!(rig.runs().len(), 1);
+    // Twice more, 1 s apart.
+    assert_eq!(rig.runs().len(), 3);
+    assert!(took >= Duration::from_secs(2), "{took:?}");
     let log = rig.err_log();
     assert_eq!(
         log.matches("fondationd-launcher: fondationd exited 75")
@@ -115,6 +117,66 @@ fn a_locked_data_dir_ends_with_75_and_one_line() {
         1,
         "{log}"
     );
+}
+
+/// A lock held for a moment (a daemon ending, a command) does not end the task.
+#[test]
+fn a_data_dir_locked_for_a_moment_is_tried_again() {
+    let rig = Rig::new();
+    let (status, _) = rig.run("75,0");
+    assert_eq!(status.code(), Some(0));
+    assert_eq!(rig.runs().len(), 2);
+    assert!(!rig.err_log().contains("exited 75: another"));
+}
+
+/// Only the user can change a data directory others write to: no restart.
+#[test]
+fn a_data_dir_others_write_to_ends_with_77() {
+    let rig = Rig::new();
+    let (status, _) = rig.run("77,0");
+    assert_eq!(status.code(), Some(77));
+    assert_eq!(rig.runs().len(), 1);
+    assert!(rig.err_log().contains("exited 77"), "{}", rig.err_log());
+}
+
+/// The task starts in the programs folder; the daemon starts in its data directory, made again
+/// if it was deleted.
+#[test]
+fn the_daemon_starts_in_its_data_directory() {
+    let rig = Rig::new();
+    let bin = rig.launcher.parent().unwrap();
+    let status = rig.command("0").current_dir(bin).status().unwrap();
+    assert_eq!(status.code(), Some(0));
+    let runs = rig.runs();
+    let want = format!("cwd={} ", rig.data.display());
+    assert!(runs[0].contains(&want), "{want} in {runs:?}");
+}
+
+/// While an update holds the folder the launcher does not touch it, and starts what the update
+/// puts there.
+#[test]
+fn a_repair_waits_for_the_update_that_holds_the_folder() {
+    use fondation_platform::exe_swap::UpdateLock;
+    let rig = Rig::new();
+    let bin = rig.launcher.parent().unwrap().to_path_buf();
+    let (exe, old) = (bin.join("fondationd.exe"), bin.join("fondationd.old.exe"));
+    let update = UpdateLock::try_acquire(&bin).unwrap().unwrap();
+    std::fs::rename(&exe, &old).unwrap();
+    let mut launcher = rig.command("0").spawn().unwrap();
+    let t0 = Instant::now();
+    while !rig.err_log().contains("waiting for it") {
+        assert!(t0.elapsed() < Duration::from_secs(20), "{}", rig.err_log());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(old.is_file() && !exe.exists(), "left to the update");
+    assert!(launcher.try_wait().unwrap().is_none());
+    // The update goes on: the new program in place, then the lock.
+    std::fs::copy(&old, &exe).unwrap();
+    drop(update);
+    assert_eq!(launcher.wait().unwrap().code(), Some(0));
+    assert!(old.is_file(), "its copy is the update's to remove");
+    assert!(!rig.err_log().contains("restored it"), "{}", rig.err_log());
 }
 
 #[test]
@@ -188,6 +250,8 @@ fn a_missing_daemon_is_restored_before_it_starts() {
     assert_eq!(status.code(), Some(0));
     assert!(exe.is_file());
     assert!(bin.join("fondationd.exe.previous").is_file());
+    let log = rig.err_log();
+    assert!(log.contains("the version before the last update"), "{log}");
 }
 
 /// Killing the launcher (as `schtasks /End` does) takes the daemon with it.

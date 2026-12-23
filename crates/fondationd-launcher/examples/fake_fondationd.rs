@@ -1,6 +1,6 @@
 //! Test double of `fondationd.exe` for the launcher's integration test (tests/launcher.rs).
 //!
-//! Run N (counted in `FAKE_STATE`) appends `run=N pid=<pid> supervised=<FONDATION_SUPERVISED> args=...` to
+//! Run N (counted in `FAKE_STATE`) appends `run=N pid=<pid> supervised=<FONDATION_SUPERVISED> cwd=<folder> args=...` to
 //! `FAKE_STATE`, writes `fake stderr N` to stderr, then follows step N of `FAKE_PLAN` (comma
 //! separated): an exit code, `abort` for a crash, or `sleep` (two minutes). Past the plan it exits 0.
 
@@ -17,9 +17,10 @@ fn main() {
         .expect("state file");
     writeln!(
         f,
-        "run={n} pid={} supervised={} args={}",
+        "run={n} pid={} supervised={} cwd={} args={}",
         std::process::id(),
         std::env::var("FONDATION_SUPERVISED").unwrap_or_default(),
+        std::env::current_dir().unwrap_or_default().display(),
         args.join(" ")
     )
     .expect("write state");

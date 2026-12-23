@@ -4,7 +4,9 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use fondation_platform::daemon::{EXIT_DATA_DIR_LOCKED, EXIT_RESTART_REQUESTED};
+use fondation_platform::daemon::{
+    EXIT_DATA_DIR_LOCKED, EXIT_DATA_DIR_NOT_PRIVATE, EXIT_RESTART_REQUESTED,
+};
 
 /// Wait before the first restart after a failure.
 pub const FIRST_DELAY: Duration = Duration::from_secs(1);
@@ -12,6 +14,9 @@ pub const FIRST_DELAY: Duration = Duration::from_secs(1);
 pub const MAX_DELAY: Duration = Duration::from_secs(60);
 /// A run this long resets the wait to `FIRST_DELAY`.
 pub const HEALTHY_RUN: Duration = Duration::from_secs(600);
+/// A locked data directory is tried this many times again, `FIRST_DELAY` apart: a daemon that is
+/// just ending, or a command that looked at the lock, holds it for a moment only.
+pub const LOCKED_RETRIES: u32 = 2;
 
 /// What to do once the daemon has exited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,11 +33,16 @@ pub enum Next {
 #[derive(Debug, Clone)]
 pub struct Backoff {
     delay: Duration,
+    /// Starts in a row that found the data directory locked.
+    locked: u32,
 }
 
 impl Default for Backoff {
     fn default() -> Self {
-        Self { delay: FIRST_DELAY }
+        Self {
+            delay: FIRST_DELAY,
+            locked: 0,
+        }
     }
 }
 
@@ -43,9 +53,18 @@ impl Backoff {
         if ran_for >= HEALTHY_RUN {
             self.delay = FIRST_DELAY;
         }
+        if exit == Some(EXIT_DATA_DIR_LOCKED) {
+            self.locked += 1;
+            return if self.locked > LOCKED_RETRIES {
+                Next::Locked
+            } else {
+                Next::Restart(FIRST_DELAY)
+            };
+        }
+        self.locked = 0;
         match exit {
             Some(0) => Next::Exit(0),
-            Some(EXIT_DATA_DIR_LOCKED) => Next::Locked,
+            Some(EXIT_DATA_DIR_NOT_PRIVATE) => Next::Exit(EXIT_DATA_DIR_NOT_PRIVATE),
             Some(EXIT_RESTART_REQUESTED) => Next::Restart(Duration::ZERO),
             _ => {
                 let wait = self.delay;
@@ -78,9 +97,24 @@ mod tests {
     const S: Duration = Duration::from_secs(1);
 
     #[test]
-    fn clean_exit_ends_and_lock_is_not_retried() {
+    fn clean_exit_and_an_unsafe_folder_end() {
         assert_eq!(Backoff::default().next(Some(0), S), Next::Exit(0));
-        assert_eq!(Backoff::default().next(Some(75), S), Next::Locked);
+        assert_eq!(Backoff::default().next(Some(77), S), Next::Exit(77));
+    }
+
+    #[test]
+    fn a_locked_folder_is_tried_twice_again() {
+        let mut b = Backoff::default();
+        assert_eq!(b.next(Some(75), S), Next::Restart(FIRST_DELAY));
+        assert_eq!(b.next(Some(75), S), Next::Restart(FIRST_DELAY));
+        assert_eq!(b.next(Some(75), S), Next::Locked);
+        // It is no failure of the daemon, and a start that found it free counts from zero.
+        let mut b = Backoff::default();
+        b.next(Some(75), S);
+        assert_eq!(b.next(Some(1), S), Next::Restart(FIRST_DELAY));
+        assert_eq!(b.next(Some(75), S), Next::Restart(FIRST_DELAY));
+        assert_eq!(b.next(Some(75), S), Next::Restart(FIRST_DELAY));
+        assert_eq!(b.next(Some(75), S), Next::Locked);
     }
 
     #[test]

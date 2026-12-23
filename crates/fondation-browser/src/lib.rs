@@ -740,12 +740,17 @@ fn playwright_ffmpeg(os: &str, folders: &HostFolders) -> Option<PathBuf> {
         })
 }
 
-/// What to run once on the host when [`find_ffmpeg`] finds none.
-pub const FFMPEG_COMMAND: &str = if cfg!(windows) {
-    "winget install ffmpeg"
-} else {
-    "brew install ffmpeg"
-};
+/// Said when [`find_ffmpeg`] finds none, with what to run once on the host.
+pub(crate) fn ffmpeg_missing() -> String {
+    let command = if cfg!(windows) {
+        "winget install ffmpeg"
+    } else {
+        "brew install ffmpeg"
+    };
+    format!(
+        "Recording needs ffmpeg on the host. Run this once on the host, then try again: {command}"
+    )
+}
 
 #[cfg(test)]
 mod tests {

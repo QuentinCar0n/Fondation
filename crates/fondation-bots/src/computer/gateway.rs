@@ -2247,14 +2247,7 @@ mod tests {
         };
         let call = ask(gate.clone(), nt.clone(), target.clone());
         let card = wait_card(&t, 1).await;
-        assert_eq!(
-            card.title,
-            if cfg!(windows) {
-                "shell on this PC"
-            } else {
-                "shell on this Mac"
-            }
-        );
+        assert!(card.title == concat!("shell on this ", fondation_platform::host_word!()));
         assert_eq!(card.detail, "Run in /tmp: echo [redacted]");
         assert_eq!(card.thread_id, THREAD);
         assert_eq!(bot(&t).status, BotStatus::WaitingApproval);

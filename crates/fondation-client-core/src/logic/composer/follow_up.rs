@@ -65,6 +65,8 @@ pub struct FollowUpLabel {
     pub help: String,
     /// Id for the one-tap switch.
     pub client_msg_id: String,
+    /// A copy of a steered message also runs after the turn: the switch is no longer offered.
+    pub also_queued: bool,
 }
 
 fn label(r: &FollowUpRecord) -> FollowUpLabel {
@@ -73,6 +75,7 @@ fn label(r: &FollowUpRecord) -> FollowUpLabel {
         label: label.into(),
         help: format!("{label}: {}", r.reason),
         client_msg_id: r.client_msg_id.clone(),
+        also_queued: r.also_queued,
     }
 }
 

@@ -12,3 +12,4 @@ pub mod human_error;
 pub mod project_icon;
 pub mod read_aloud;
 pub mod sender;
+pub mod spoken;

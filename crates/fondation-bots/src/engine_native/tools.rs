@@ -84,7 +84,24 @@ pub const MAX_KEY_REPEAT: u64 = 100;
 /// JSON (the raw text is its value); [`route`] refuses such a call before any tool runs.
 pub const INVALID_JSON_KEY: &str = "__invalid_json";
 
-const SHELL_DESC: &str = "Run a command with /bin/zsh -c. It starts in the bot's work/ folder, or in `cwd` (a relative `cwd` starts at the bot's folder). Returns the exit code and the last 32 KiB of output. Stopped after `timeout_secs` (120 by default, 600 at most). Subject to the bot's mode: in Supervised the user approves each command.";
+/// The shell a command runs in, for the tool's description and its `command`.
+#[cfg(not(windows))]
+const SHELL_RUN: [&str; 2] = [
+    "Run a command with /bin/zsh -c.",
+    "Command line run with /bin/zsh -c.",
+];
+#[cfg(windows)]
+const SHELL_RUN: [&str; 2] = [
+    "Run a command in Windows PowerShell 5.1. Write PowerShell 5.1: `;` between commands (`&&` and `||` do not exist there), `$env:NAME` for an environment variable, `$null` instead of `/dev/null`.",
+    "Script run in Windows PowerShell 5.1.",
+];
+/// Windows: how the exit code comes back.
+#[cfg(not(windows))]
+const SHELL_EXIT: &str = "";
+#[cfg(windows)]
+const SHELL_EXIT: &str = fondation_platform::shell::WINDOWS_EXIT_RULE;
+
+const SHELL_DESC: &str = "It starts in the bot's work/ folder, or in `cwd` (a relative `cwd` starts at the bot's folder). Returns the exit code and the last 32 KiB of output. Stopped after `timeout_secs` (120 by default, 600 at most). Subject to the bot's mode: in Supervised the user approves each command.";
 const READ_FILE_DESC: &str = "Read a UTF-8 text file, 256 KiB at most. A relative path starts at the bot's folder, which holds MEMORY.md and work/.";
 const WRITE_FILE_DESC: &str = "Write a UTF-8 text file, replacing its content (created if missing). A relative path starts at the bot's folder; keep MEMORY.md up to date with it.";
 
@@ -92,14 +109,21 @@ const WRITE_FILE_DESC: &str = "Write a UTF-8 text file, replacing its content (c
 /// `write_file` (the names `native_policy::NativeToolCall` judges).
 pub fn local_tool_specs() -> Vec<ToolSpec> {
     let string = |d: &str| json!({ "type": "string", "description": d });
+    static SHELL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let mut text = format!("{} {SHELL_DESC}", SHELL_RUN[0]);
+        if !SHELL_EXIT.is_empty() {
+            text = format!("{text} {SHELL_EXIT}");
+        }
+        text
+    });
     vec![
         ToolSpec {
             name: "shell",
-            description: SHELL_DESC,
+            description: &SHELL,
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "command": string("Command line run with /bin/zsh -c."),
+                    "command": string(SHELL_RUN[1]),
                     "cwd": string("Folder to run in."),
                     "timeout_secs": {
                         "type": "integer",
@@ -591,6 +615,25 @@ fn translate_step(step: &str) -> String {
 mod tests {
     use super::*;
     use crate::engine_native::wire::ToolOutput;
+
+    /// The model is told the shell its commands really run in.
+    #[test]
+    fn the_shell_tool_names_the_shell_of_this_system() {
+        for vendor in [
+            NativeVendor::Anthropic,
+            NativeVendor::Openai,
+            NativeVendor::Xai,
+        ] {
+            let catalog = catalog_for(vendor);
+            let shell = catalog.custom.iter().find(|s| s.name == "shell").unwrap();
+            let text = format!("{} {}", shell.description, shell.input_schema);
+            assert_eq!(text.contains("zsh"), !cfg!(windows), "{text}");
+            for word in ["PowerShell 5.1", "$env:NAME", "`;`", "$LASTEXITCODE"] {
+                assert_eq!(text.contains(word), cfg!(windows), "{word}: {text}");
+            }
+            assert!(text.contains("Returns the exit code"));
+        }
+    }
 
     /// Result of a member call skipped because an earlier one of the batch failed.
     fn not_executed(call: &ToolCall) -> ToolOutput {

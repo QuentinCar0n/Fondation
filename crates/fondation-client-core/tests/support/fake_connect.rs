@@ -99,6 +99,9 @@ struct Inner {
     require_approval: AtomicBool,
     pushes: Mutex<Vec<Value>>,
     hello: Mutex<Vec<Value>>,
+    /// Account calls to answer 401, as when the access token died early.
+    refuse_access: AtomicUsize,
+    avatar: Mutex<Vec<u8>>,
 }
 
 pub struct FakeConnect {
@@ -145,6 +148,8 @@ impl FakeConnect {
             require_approval: AtomicBool::new(false),
             pushes: Mutex::new(Vec::new()),
             hello: Mutex::new(Vec::new()),
+            refuse_access: AtomicUsize::new(0),
+            avatar: Mutex::new(Vec::new()),
         });
         let app = Router::new()
             .route("/v1/auth/email/start", post(|| async { Json(json!({})) }))
@@ -155,6 +160,8 @@ impl FakeConnect {
             .route("/v1/hosts", get(hosts))
             .route("/v1/devices/push-token", post(push))
             .route("/v1/relay/connect", get(relay))
+            .route("/v1/account", get(account).patch(rename_account))
+            .route("/v1/account/avatar", get(get_avatar).put(put_avatar))
             .with_state(Arc::clone(&inner));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -165,6 +172,11 @@ impl FakeConnect {
             url: format!("http://{addr}"),
             inner,
         }
+    }
+
+    /// The next `n` calls of `/v1/account` answer 401.
+    pub fn refuse_access(&self, n: usize) {
+        self.inner.refuse_access.store(n, SeqCst);
     }
 
     pub fn host_id(&self) -> String {
@@ -392,6 +404,44 @@ async fn push(
     Json(json!({"saved": true})).into_response()
 }
 
+async fn account(State(i): State<Arc<Inner>>, h: HeaderMap) -> impl IntoResponse {
+    let refused = i
+        .refuse_access
+        .try_update(SeqCst, SeqCst, |n| n.checked_sub(1))
+        .is_ok();
+    if refused || !authed(&h) {
+        return (StatusCode::UNAUTHORIZED, Json(json!({}))).into_response();
+    }
+    Json(json!({"account_id": "acc_1", "name": "Tester"})).into_response()
+}
+
+async fn rename_account(h: HeaderMap, Json(b): Json<Value>) -> impl IntoResponse {
+    if !authed(&h) {
+        return (StatusCode::UNAUTHORIZED, Json(json!({}))).into_response();
+    }
+    if b["name"] == "" {
+        let e = json!({"error": {"code": "name_empty", "message": "Give a name."}});
+        return (StatusCode::BAD_REQUEST, Json(e)).into_response();
+    }
+    Json(b).into_response()
+}
+
+async fn put_avatar(
+    State(i): State<Arc<Inner>>,
+    h: HeaderMap,
+    b: axum::body::Bytes,
+) -> impl IntoResponse {
+    if !authed(&h) || h.get("content-type").is_none_or(|v| v != "image/png") {
+        return StatusCode::UNAUTHORIZED;
+    }
+    *i.avatar.lock() = b.to_vec();
+    StatusCode::NO_CONTENT
+}
+
+async fn get_avatar(State(i): State<Arc<Inner>>) -> impl IntoResponse {
+    i.avatar.lock().clone()
+}
+
 async fn relay(
     State(i): State<Arc<Inner>>,
     Query(q): Query<std::collections::HashMap<String, String>>,
@@ -499,6 +549,11 @@ async fn run_link(i: &Arc<Inner>, mut ws: WebSocket, host: &str) {
     let mut stops: std::collections::HashMap<u32, Arc<AtomicBool>> = Default::default();
     let mut rx_count = 0u64;
     let mut since_ack = 0u32;
+    // The daemon's window: data waits while this much is not acknowledged.
+    const WINDOW: usize = 8 << 20;
+    let mut unacked: std::collections::VecDeque<(u64, usize)> = Default::default();
+    let mut unacked_bytes = 0usize;
+    let mut tx_seq = 0u64;
     let seal = |t: &mut snow::TransportState, plain: &[u8]| {
         let mut buf = vec![0u8; plain.len() + 64];
         let n = t.write_message(plain, &mut buf).unwrap();
@@ -508,8 +563,11 @@ async fn run_link(i: &Arc<Inner>, mut ws: WebSocket, host: &str) {
     loop {
         tokio::select! {
             _ = i.kill.notified() => return,
-            out = data_rx.recv() => {
+            out = data_rx.recv(), if unacked_bytes < WINDOW => {
                 let Some(plain) = out else { return };
+                tx_seq += 1;
+                unacked.push_back((tx_seq, plain.len()));
+                unacked_bytes += plain.len();
                 if ws.send(seal(&mut t, &plain)).await.is_err() { return }
             }
             out = frame_rx.recv() => {
@@ -528,7 +586,11 @@ async fn run_link(i: &Arc<Inner>, mut ws: WebSocket, host: &str) {
                 let sid = u32::from_be_bytes(buf[1..5].try_into().unwrap());
                 if kind == 5 {
                     i.acks.fetch_add(1, SeqCst);
-                    *i.last_ack.lock() = u64::from_be_bytes(buf[5..13].try_into().unwrap());
+                    let upto = u64::from_be_bytes(buf[5..13].try_into().unwrap());
+                    *i.last_ack.lock() = upto;
+                    while unacked.front().is_some_and(|(s, _)| *s <= upto) {
+                        unacked_bytes -= unacked.pop_front().map_or(0, |(_, n)| n);
+                    }
                     continue;
                 }
                 rx_count += 1;
@@ -537,7 +599,7 @@ async fn run_link(i: &Arc<Inner>, mut ws: WebSocket, host: &str) {
                     1 => {
                         let Ok(tcp) = tokio::net::TcpStream::connect(i.daemon_addr).await else {
                             let mut f = vec![3u8]; f.extend_from_slice(&sid.to_be_bytes());
-                            let _ = frame_tx.send(f);
+                            let _ = data_tx.send(f).await;
                             continue;
                         };
                         let (mut rd, mut wr) = tcp.into_split();

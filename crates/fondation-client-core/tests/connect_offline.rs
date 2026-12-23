@@ -593,7 +593,7 @@ async fn a_stalled_local_reader_loses_its_stream_and_the_session_carries_on() {
     )
     .await
     .unwrap();
-    // Nobody reads `slow`: the client ends that stream with a CLOSE once 8 MiB are waiting.
+    // Nobody reads `slow`: the client ends that stream with a CLOSE once 10 MiB are waiting.
     until("close for the stalled stream", 20, || {
         r.fake.closes_seen() >= 1
     })

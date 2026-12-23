@@ -45,6 +45,54 @@ pub enum ClientError {
     RootChanged,
     #[error("server error {code}: {detail}")]
     Server { code: u16, detail: String },
+    /// The app cancelled the call (`Transfer::cancel`). Nothing is left on disk.
+    #[error("cancelled")]
+    Cancelled,
+}
+
+impl ClientError {
+    /// A malformed argument of a call: nothing was sent.
+    pub(crate) fn bad_argument(detail: &str) -> Self {
+        ClientError::Server {
+            code: 400,
+            detail: detail.to_string(),
+        }
+    }
+
+    pub(crate) fn network(detail: &str) -> Self {
+        ClientError::Network {
+            detail: detail.to_string(),
+        }
+    }
+
+    pub(crate) fn invalid_state(detail: &str) -> Self {
+        ClientError::InvalidState {
+            detail: detail.to_string(),
+        }
+    }
+}
+
+/// Longest plain text answer kept as the detail of an error, in characters.
+const MAX_TEXT_DETAIL: usize = 2000;
+
+/// `error_from_response` on the bytes of the answer. Many handlers refuse with plain text (and
+/// the Apple apps show it): it becomes the detail when the body is not JSON.
+pub(crate) fn error_from_bytes(status: u16, bytes: &[u8]) -> ClientError {
+    match serde_json::from_slice::<Value>(bytes) {
+        Ok(Value::String(text)) => text_error(status, &text),
+        Ok(body) => error_from_response(status, &body),
+        Err(_) => text_error(status, &String::from_utf8_lossy(bytes)),
+    }
+}
+
+fn text_error(status: u16, text: &str) -> ClientError {
+    match error_from_response(status, &Value::Null) {
+        ClientError::Server { code, .. } => ClientError::Server {
+            code,
+            detail: text.trim().chars().take(MAX_TEXT_DETAIL).collect(),
+        },
+        other => other,
+    }
 }
 
 /// Maps an HTTP error response to a `ClientError`.
@@ -107,6 +155,23 @@ mod tests {
         assert!(
             matches!(error_from_response(500, &json!({"error":{"message":"boom"}})), ClientError::Server { code: 500, ref detail } if detail == "boom")
         );
+    }
+    #[test]
+    fn plain_text_becomes_the_detail() {
+        assert!(
+            matches!(error_from_bytes(409, b" thread is busy\n"), ClientError::Server { code: 409, ref detail } if detail == "thread is busy")
+        );
+        assert!(
+            matches!(error_from_bytes(404, b""), ClientError::Server { code: 404, ref detail } if detail.is_empty())
+        );
+        assert!(matches!(
+            error_from_bytes(401, b"no"),
+            ClientError::Unauthorized
+        ));
+        assert!(matches!(
+            error_from_bytes(401, br#"{"code":"client_revoked"}"#),
+            ClientError::Revoked
+        ));
     }
     #[test]
     fn server_string_error() {

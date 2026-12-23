@@ -502,6 +502,24 @@ impl AccountAuth {
         Ok(s)
     }
 
+    /// The session to try again with after the service refused `refused`: another call may have
+    /// refreshed already, else it is refreshed now.
+    pub(super) async fn session_after_refusal(
+        &self,
+        refused: &str,
+    ) -> Result<AccountSession, ClientError> {
+        let _g = self.lock.lock().await;
+        let current = self.session().ok_or(ClientError::Unauthorized)?;
+        if current.access_token != refused {
+            return Ok(current);
+        }
+        self.refresh_locked(&current).await
+    }
+
+    pub(super) fn http(&self) -> &reqwest::Client {
+        &self.http
+    }
+
     /// An authenticated call; one refresh and retry on 401.
     pub async fn authed_json(
         &self,
@@ -522,14 +540,7 @@ impl AccountAuth {
             .await
         {
             Err(ClientError::Unauthorized) => {
-                let _g = self.lock.lock().await;
-                // Another call may have refreshed already.
-                let current = self.session().ok_or(ClientError::Unauthorized)?;
-                let s = if current.access_token != s.access_token {
-                    current
-                } else {
-                    self.refresh_locked(&current).await?
-                };
+                let s = self.session_after_refusal(&s.access_token).await?;
                 self.call(
                     &s.service_url,
                     method,

@@ -40,6 +40,7 @@ fun Throwable.toUiError(): UiError = when (this) {
         else UiError.Server(code.toInt(), detail)
     is ClientException.ProtocolMismatch -> UiError.Other("protocol mismatch (daemon speaks version $got)")
     is ClientException.InvalidState -> UiError.Other(detail)
+    is ClientException.Cancelled -> UiError.Other("cancelled")
     else -> UiError.Other(message ?: javaClass.simpleName)
 }
 

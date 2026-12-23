@@ -22,11 +22,11 @@ fondation-auth = { path = "../fondation-auth" }
 uniffi.workspace = true
 rusqlite.workspace = true
 tokio.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-reqwest.workspace = true
+reqwest = { workspace = true, features = ["multipart", "stream"] }
 serde.workspace = true
 uuid.workspace = true
 futures-util.workspace = true
@@ -39,6 +39,10 @@ sha2.workspace = true
 base64.workspace = true
 rand.workspace = true
 tokio-util.workspace = true
+
+# The data folder and the token file rules of the daemon on this machine. No daemon on Android.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+fondation-platform = { path = "../fondation-platform" }
 
 [target.'cfg(windows)'.dependencies]
 socket2 = { version = "0.6", features = ["all"] }

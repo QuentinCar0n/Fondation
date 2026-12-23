@@ -353,8 +353,9 @@ impl FondationClient {
                         .as_ref()
                         .zip(transport.upgrade())
                         .is_some_and(|(a, b)| Arc::ptr_eq(a, &b))
+                        && let Some(old) = current.take()
                     {
-                        *current = None;
+                        old.leave();
                     }
                 }
                 self.emit(ClientEvent::NoticePosted {
@@ -373,7 +374,9 @@ impl FondationClient {
             .is_some_and(|t| t.bridge().is_some());
         if tunneled {
             self.halt_stream();
-            *lock(&self.transport) = None;
+            if let Some(old) = lock(&self.transport).take() {
+                old.leave();
+            }
         }
     }
 
@@ -453,7 +456,12 @@ impl FondationClient {
                 lock(&self.timelines).clear();
             }
             *slot = Some(key);
-            *current = Some(transport);
+            if let Some(old) = current.replace(Arc::clone(&transport))
+                && (reset || old.bridge().is_some())
+            {
+                // Transfers and sockets of the daemon left, or of the tunnel that goes now.
+                old.leave();
+            }
         }
         self.transition(ConnectionState::Offline, None, true);
         tracing::info!("attached to daemon");

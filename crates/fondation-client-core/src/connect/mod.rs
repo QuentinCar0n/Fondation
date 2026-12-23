@@ -2,6 +2,7 @@
 //! (`crates/fondation-remote/src/cloud_relay.rs`, `cloud_mux.rs`) speaks.
 
 pub(crate) mod account;
+mod account_request;
 pub(crate) mod certs;
 pub(crate) mod mux;
 pub(crate) mod noise;

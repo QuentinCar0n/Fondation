@@ -200,6 +200,7 @@ impl Drop for TestDaemon {
 }
 
 pub mod fake_connect;
+pub mod rig;
 
 /// Run states that make the daemon refuse a new command with "thread is busy" (400).
 const BUSY_STATES: [&str; 5] = [

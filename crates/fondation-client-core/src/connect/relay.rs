@@ -25,8 +25,8 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -69,9 +69,23 @@ const HEAD_TIMEOUT: Duration = Duration::from_secs(2);
 const HEAD_PERMITS: usize = 32;
 /// Bytes from the daemon waiting for one local socket to take them. A local reader that stalls
 /// past this loses its stream (CLOSE is sent), the session and the other streams carry on.
-pub(crate) const MAX_INBOUND_PENDING: usize = 8 << 20;
+/// Larger than `HOLD_ACK_ABOVE` plus the daemon's window, so a reader that is only slower than
+/// the relay never gets there.
+pub(crate) const MAX_INBOUND_PENDING: usize = 10 << 20;
 /// The same, summed over all streams: past this the stream holding the most is closed.
 pub(crate) const MAX_INBOUND_TOTAL: usize = 32 << 20;
+
+/// Above this many bytes waiting for one local reader that keeps reading, ACKs are held back: the
+/// daemon stops at its window (`MAX_UNACKED_BYTES`) until the reader has caught up. This slows
+/// the whole session, so a reader that reads nothing for `READER_STALL` no longer counts.
+const HOLD_ACK_ABOVE: usize = 1 << 20;
+const READER_STALL: Duration = Duration::from_secs(5);
+/// How often a held ACK is looked at again.
+const HOLD_POLL: Duration = Duration::from_millis(10);
+/// Bytes received after which the actor lets the other tasks of its thread run. Frames that are
+/// already in memory never make it wait: without this it would go through megabytes of them
+/// while the writers of the local sockets, woken on the same thread, take nothing.
+const YIELD_EVERY: usize = 256 * 1024;
 
 static INBOUND_PER_STREAM: AtomicUsize = AtomicUsize::new(MAX_INBOUND_PENDING);
 static INBOUND_TOTAL: AtomicUsize = AtomicUsize::new(MAX_INBOUND_TOTAL);
@@ -350,6 +364,7 @@ async fn writer_task(
     mut wr: OwnedWriteHalf,
     mut rx: mpsc::UnboundedReceiver<Vec<u8>>,
     pending: Arc<AtomicUsize>,
+    took: Arc<Mutex<Instant>>,
     abort: CancellationToken,
 ) {
     loop {
@@ -364,6 +379,7 @@ async fn writer_task(
             r = wr.write_all(&chunk) => r,
         };
         pending.fetch_sub(n, SeqCst);
+        *took.lock().unwrap_or_else(|p| p.into_inner()) = Instant::now();
         if written.is_err() {
             return;
         }
@@ -607,10 +623,22 @@ struct Stream {
     writer: mpsc::UnboundedSender<Vec<u8>>,
     /// Bytes handed to the writer and not yet written to the local socket.
     pending: Arc<AtomicUsize>,
+    /// When the local socket last took bytes.
+    took: Arc<Mutex<Instant>>,
     /// Stops the local reader only (the daemon closed the stream): the writer still flushes.
     reader: CancellationToken,
     /// Ends the stream at once, both directions (session gone, or the local side stalled).
     abort: CancellationToken,
+}
+
+impl Stream {
+    /// Time since the local socket last took bytes.
+    fn idle(&self) -> Duration {
+        self.took
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .elapsed()
+    }
 }
 
 struct Actor {
@@ -666,6 +694,14 @@ impl Actor {
         for (_, s) in self.streams.drain() {
             s.abort.cancel();
         }
+    }
+
+    /// Whether a local reader is behind and still reading (see `HOLD_ACK_ABOVE`).
+    fn holds_ack(&self) -> bool {
+        self.streams.values().any(|s| {
+            s.pending.load(SeqCst) > HOLD_ACK_ABOVE
+                && s.took.lock().unwrap_or_else(|p| p.into_inner()).elapsed() < READER_STALL
+        })
     }
 
     fn update_window(&self) {
@@ -763,7 +799,12 @@ impl Actor {
         let mut ping = tokio::time::interval(PING_EVERY);
         ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         ping.tick().await;
+        let mut since_yield = 0usize;
         loop {
+            if since_yield >= YIELD_EVERY {
+                since_yield = 0;
+                tokio::task::yield_now().await;
+            }
             let ack_wait = async {
                 match ack_at {
                     Some(t) => tokio::time::sleep_until(t).await,
@@ -777,6 +818,7 @@ impl Actor {
                     match msg {
                         Some(Ok(Message::Binary(ct))) => match link.noise.open(&ct) {
                             Ok(plain) => {
+                                since_yield += plain.len();
                                 link.bad_opens = 0;
                                 if self.on_plain(link, &plain, &mut ack_at).await.is_err() {
                                     return dropped;
@@ -812,7 +854,9 @@ impl Actor {
                 }
                 _ = ack_wait => {
                     ack_at = None;
-                    if self.mux.since_ack() > 0 {
+                    if self.holds_ack() {
+                        ack_at = Some(Instant::now() + HOLD_POLL);
+                    } else if self.mux.since_ack() > 0 {
                         let ack = self.mux.ack_frame();
                         if link.send_plain(&ack).await.is_err() {
                             return dropped;
@@ -866,6 +910,11 @@ impl Actor {
                             INBOUND_TOTAL.load(SeqCst),
                         ) {
                             if let Some(s) = self.streams.remove(&victim) {
+                                tracing::warn!(
+                                    pending = s.pending.load(SeqCst),
+                                    idle_ms = s.idle().as_millis() as u64,
+                                    "tunnel stream closed: its local reader is too slow"
+                                );
                                 s.abort.cancel();
                             }
                             self.send_frame(link, victim, FrameKind::Close, &[]).await?;
@@ -879,7 +928,9 @@ impl Actor {
                     // OPEN and CONTROL are not sent to a device; unknown kinds are ignored.
                     _ => {}
                 }
-                if self.mux.since_ack() >= ACK_EVERY {
+                if self.holds_ack() {
+                    ack_at.get_or_insert(Instant::now() + HOLD_POLL);
+                } else if self.mux.since_ack() >= ACK_EVERY {
                     let ack = self.mux.ack_frame();
                     *ack_at = None;
                     link.send_plain(&ack).await?;
@@ -912,16 +963,18 @@ impl Actor {
                 let abort = self.cancel.child_token();
                 let reader = abort.child_token();
                 let pending = Arc::new(AtomicUsize::new(0));
+                let took = Arc::new(Mutex::new(Instant::now()));
                 self.streams.insert(
                     sid,
                     Stream {
                         writer: tx,
                         pending: Arc::clone(&pending),
+                        took: Arc::clone(&took),
                         reader: reader.clone(),
                         abort: abort.clone(),
                     },
                 );
-                tokio::spawn(writer_task(write, rx, pending, abort));
+                tokio::spawn(writer_task(write, rx, pending, took, abort));
                 tokio::spawn(reader_task(
                     sid,
                     read,

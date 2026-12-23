@@ -92,6 +92,8 @@ async fn run_loop(weak: Weak<FondationClient>, epoch: u64) {
                 ended
             }
             Err(ClientError::Network { .. } | ClientError::Server { .. }) => Ended::Lost,
+            // A local daemon that restarts with a new token: read again at the next try.
+            Err(ClientError::Unauthorized) if transport.is_local() => Ended::Lost,
             Err(e) => {
                 // Revoked was announced by `authed`; anything else cannot be fixed by retrying.
                 if let Some(client) = weak.upgrade() {

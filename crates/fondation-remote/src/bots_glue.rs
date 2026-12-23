@@ -917,7 +917,11 @@ pub fn import_write_refused(rt: &FondationRuntime) -> Option<&'static str> {
 }
 
 /// Refusal of an `/api/kv` read of channel data without the API token (401).
-pub const CHANNEL_KV_READ_REFUSED: &str = "Reading bot channel data needs the Fondation API token (Authorization: Bearer), even on this Mac.";
+pub const CHANNEL_KV_READ_REFUSED: &str = concat!(
+    "Reading bot channel data needs the Fondation API token (Authorization: Bearer), even on this ",
+    fondation_platform::host_word!(),
+    "."
+);
 
 /// Whether `key` holds bot channel data (P3): a bot's channel settings (allowed Telegram ids
 /// and iMessage handles), its counters and recent unknown senders, the Telegram offset, and the

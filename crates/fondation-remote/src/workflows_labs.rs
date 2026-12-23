@@ -1433,12 +1433,15 @@ impl WfAgentHost for RuntimeAgentHost {
         let Ok(page) = self.rt.store.get_thread_page(thread_id, None, 40) else {
             return AgentPoll::Running;
         };
+        // A row whose text was taken back (a dropped attempt) is no answer.
         let said = || {
             page.items.iter().rev().find_map(|i| match &i.kind {
                 TurnItemKind::AssistantMessage {
                     text,
                     streaming: false,
-                } if i.run_id == run_id || run_id.is_empty() => Some(text.clone()),
+                } if (i.run_id == run_id || run_id.is_empty()) && !text.trim().is_empty() => {
+                    Some(text.clone())
+                }
                 _ => None,
             })
         };

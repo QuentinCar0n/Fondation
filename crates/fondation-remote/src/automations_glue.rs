@@ -352,6 +352,7 @@ impl AgentRunner for RuntimeAgent {
         let Ok(page) = rt.store.get_thread_page(&h.thread_id, None, 60) else {
             return AgentPoll::Running;
         };
+        // A row whose text was taken back (a dropped attempt) is no answer.
         let said = || {
             page.items
                 .iter()
@@ -360,7 +361,7 @@ impl AgentRunner for RuntimeAgent {
                     TurnItemKind::AssistantMessage {
                         text,
                         streaming: false,
-                    } if i.run_id == h.run_id => Some(text.clone()),
+                    } if i.run_id == h.run_id && !text.trim().is_empty() => Some(text.clone()),
                     _ => None,
                 })
                 .unwrap_or_default()
@@ -997,5 +998,100 @@ mod tests {
             .unwrap();
         let v: serde_json::Value = serde_json::from_slice(&b).unwrap();
         assert_eq!(v["automations"].as_array().unwrap().len(), 1);
+    }
+
+    /// An attempt the CLI dropped leaves an empty row, last when the next one only ran a tool: what
+    /// a bot reports, an automation reads and a workflow step says is the last text there is.
+    #[test]
+    fn the_last_reply_is_the_last_one_with_text() {
+        use crate::workflows_labs::WfAgentHost as _;
+        use fondation_bots::host::BotHost as _;
+        use fondation_protocol::{OrchestrationCommand as C, TurnItem, TurnItemKind};
+        let dir = tempfile::tempdir().unwrap();
+        let id = fondation_auth::HostIdentity::load_or_create(&dir.path().join("id.json"));
+        let store = fondation_store::FondationStore::open(&dir.path().join("db")).unwrap();
+        let assets = fondation_auth::AssetStore::new(dir.path().join("assets")).unwrap();
+        let providers = Arc::new(fondation_providers::ProviderRegistry::default());
+        let rt =
+            FondationRuntime::new(id.unwrap(), Arc::new(store), Arc::new(assets), providers, 0);
+        let mut n = 0;
+        let mut commit = |cmd: C| {
+            n += 1;
+            let st = rt.store.load_orchestrator_state().unwrap();
+            let d = fondation_orchestrator::decide(&st, cmd, n).unwrap();
+            rt.store.commit_decision(&format!("k{n}"), &d, n).unwrap();
+        };
+        let (t, r) = ("thr".to_string(), "run".to_string());
+        commit(C::CreateProject {
+            project_id: "p".into(),
+            name: "P".into(),
+            root_path: dir.path().display().to_string(),
+        });
+        let json = |v: serde_json::Value| serde_json::from_value::<C>(v).unwrap();
+        commit(json(serde_json::json!({
+            "type": "create_thread", "thread_id": t, "project_id": "p", "title": "T",
+            "provider_instance_id": "replay", "model_id": null, "runtime_mode": "supervised",
+            "interaction_mode": "default", "use_worktree": false, "base_branch": null,
+        })));
+        commit(json(serde_json::json!({
+            "type": "send_turn", "thread_id": t, "run_id": r, "text": "go", "attachments": [],
+        })));
+        commit(C::ProviderTurnStarted {
+            thread_id: t.clone(),
+            run_id: r.clone(),
+        });
+        for (n, text) in ["Le rapport.", "", " \n"].into_iter().enumerate() {
+            commit(C::ProviderItemUpserted {
+                item: TurnItem {
+                    id: format!("itm_{n}"),
+                    thread_id: t.clone(),
+                    run_id: r.clone(),
+                    ordinal: 10 + n as u64,
+                    created_at_ms: 1,
+                    updated_at_ms: 1,
+                    kind: TurnItemKind::AssistantMessage {
+                        text: text.into(),
+                        streaming: false,
+                    },
+                },
+            });
+        }
+        commit(C::ProviderTurnCompleted {
+            thread_id: t.clone(),
+            run_id: r.clone(),
+        });
+        commit(C::CheckpointCaptured {
+            thread_id: t.clone(),
+            run_id: r.clone(),
+            checkpoint_id: "c".into(),
+            git_ref: String::new(),
+            added: 0,
+            removed: 0,
+        });
+        let bot = crate::bots_glue::RuntimeBotHost::new(&rt).poll_turn(&t, &r);
+        assert!(
+            matches!(&bot, fondation_bots::host::TurnPoll::Done { report: Some(s) } if s == "Le rapport."),
+            "bot: {bot:?}"
+        );
+        let step = crate::workflows_labs::RuntimeAgentHost {
+            rt: Arc::clone(&rt),
+        }
+        .poll(&t, &r);
+        assert!(
+            matches!(&step, crate::workflows_labs::AgentPoll::Done(Some(s)) if s == "Le rapport."),
+            "workflow"
+        );
+        let agent = RuntimeAgent {
+            rt: Arc::downgrade(&rt),
+        };
+        let handle = AgentHandle {
+            thread_id: t,
+            run_id: r,
+        };
+        let said = agent.poll(&handle);
+        assert!(
+            matches!(&said, AgentPoll::Done(s) if s == "Le rapport."),
+            "automation"
+        );
     }
 }

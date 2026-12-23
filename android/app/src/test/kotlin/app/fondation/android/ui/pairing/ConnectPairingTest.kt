@@ -4,6 +4,7 @@ import app.fondation.android.data.FakeCoreClient
 import app.fondation.android.data.FondationRepository
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -71,7 +72,10 @@ class ConnectPairingTest {
         val calls = AtomicInteger()
         fake.pending = true
         fake.approvalCode = "AAAA-BBBB"
+        val seen = CompletableDeferred<Unit>()
         fake.machinesImpl = {
+            // Approved only once the code was on screen.
+            if (calls.get() > 0) seen.await()
             if (calls.getAndIncrement() < 2) throw ClientException.Server(403u, "Approve this device from a device already signed in.")
             fake.pending = false
             machines
@@ -79,6 +83,7 @@ class ConnectPairingTest {
         signIn()
         settle { vm.state.value is PairingState.WaitingDeviceApproval }
         assertEquals(PairingState.WaitingDeviceApproval("AAAA-BBBB"), vm.state.value)
+        seen.complete(Unit)
         settle { vm.state.value is PairingState.ChooseMachine }
         assertEquals(PairingState.ChooseMachine(machines), vm.state.value)
     }

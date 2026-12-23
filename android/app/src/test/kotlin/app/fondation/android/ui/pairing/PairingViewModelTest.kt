@@ -4,6 +4,7 @@ import app.fondation.android.data.FakeCoreClient
 import app.fondation.android.data.FondationRepository
 import uniffi.fondation_client_core.SecureStore
 import app.fondation.android.data.UiError
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -68,11 +69,15 @@ class PairingViewModelTest {
 
     @Test fun pendingApprovalPollsUntilPaired() = runTest(dispatcher) {
         fake.pairImpl = { PairOutcome.PendingApproval("req", "1234") }
+        // The computer answers once the code was on screen: else the whole pairing can pass between two looks.
+        val seen = CompletableDeferred<Unit>()
         fake.resumeImpl = {
+            seen.await()
             if (fake.resumeCalls.get() < 3) PairOutcome.PendingApproval("req", "1234") else PairOutcome.Paired("c")
         }
         vm.onLink(link)
         settle { vm.state.value == PairingState.WaitingApproval("1234") }
+        seen.complete(Unit)
         settle { vm.state.value == PairingState.Done }
         assertEquals(3, fake.resumeCalls.get())
         assertEquals(1, fake.starts.get())

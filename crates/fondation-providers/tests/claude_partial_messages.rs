@@ -90,6 +90,10 @@ elif scenario == "dropped_then_tool":
     start("m1"); text("Voici"); ping()
     start("m2"); blocks("m2", THINKING); blocks("m2", BASH); stop(); tool_result()
     start("m3"); text("Fini"); ping(); blocks("m3", block("Fini")); stop(); result("Fini")
+elif scenario == "dropped_then_thinking":
+    # One line of another message, its reasoning first, without a new `message_start`.
+    start("m1"); text("Voici"); ping()
+    blocks("m2", THINKING, block("Fini")); result("Fini")
 elif scenario == "fallback_tool":
     # The whole message without a new `message_start`: the CLI fell back to a request without stream.
     start("m1"); text("Voici"); ping()
@@ -342,6 +346,10 @@ async fn an_answer_after_a_dropped_attempt_is_below_its_tools() {
     assert_eq!(
         short(&run("dropped_then_tool").await),
         [".", "(reasoning)", "$ ls", "Fini."]
+    );
+    assert_eq!(
+        short(&run("dropped_then_thinking").await),
+        [".", "(reasoning)", "Fini."]
     );
     assert_eq!(short(&run("fallback_tool").await), [".", "$ ls", "Fini."]);
     assert_eq!(short(&run("no_text").await), [".", "Fini."]);

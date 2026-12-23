@@ -75,6 +75,7 @@ pub(crate) mod native_child_work;
 pub mod no_project;
 pub(crate) mod notice_presence;
 pub mod observability;
+mod open_editor;
 pub mod panic_guard;
 pub(crate) mod peer_delegation;
 pub(crate) mod peer_link_agent;
@@ -1422,7 +1423,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         )
         .route(
             "/api/projects/{project_id}/open-editor",
-            post(api_open_editor),
+            post(open_editor::api_open_editor),
         )
         // Git & Worktrees
         .route("/api/projects/{project_id}/git/status", get(api_git_status))
@@ -2390,24 +2391,6 @@ async fn api_project_read_file_raw(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
     Ok(([(header::CONTENT_TYPE, mime)], bytes))
-}
-
-async fn api_open_editor(
-    State(rt): State<Arc<FondationRuntime>>,
-    AxumPath(project_id): AxumPath<String>,
-) -> Result<Json<Value>, (StatusCode, String)> {
-    let root = rt
-        .resolve_project_root(&project_id)
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "project not found".into()))?;
-    let editor = rt
-        .store
-        .get_settings()
-        .map(|s| s.preferred_editor)
-        .unwrap_or_else(|_| "cursor".into());
-    let _ = std::process::Command::new(&editor).arg(&root).spawn();
-    Ok(Json(
-        json!({ "opened": root.display().to_string(), "editor": editor }),
-    ))
 }
 
 // ── Git VCS & Worktrees ──

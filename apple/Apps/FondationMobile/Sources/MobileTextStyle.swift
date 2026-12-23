@@ -30,7 +30,8 @@ private struct MobileTextStyleModifier: ViewModifier {
         let style = self.style
         MobileTextStyle.update(style)
         return content
-            .fontDesign(style.fontDesign)
+            // Nil for the system font: `.default` also replaces the monospaced design of code.
+            .fontDesign(style.design == .system ? nil : style.fontDesign)
             .environment(\.markdownTextStyle, style)
     }
 }

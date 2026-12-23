@@ -148,22 +148,25 @@ public sealed class AppDriver : IDisposable
     /// <summary>Presses, goes to another point in small steps, releases.</summary>
     public static void DragTo(System.Drawing.Point from, System.Drawing.Point to)
     {
-        const uint move = 1, down = 2, up = 4;
-        Mouse.Position = from;
-        mouse_event(move, 1, 0, 0, 0);
-        mouse_event(move, -1, 0, 0, 0);
+        const uint move = 1, down = 2, up = 4, absolute = 0x8000;
+        int width = GetSystemMetrics(0), height = GetSystemMetrics(1);
+        // Real input at a place of the screen, counted from 0 to 65535.
+        void Go(double x, double y) => mouse_event(move | absolute, (int)Math.Round(x * 65535 / (width - 1)), (int)Math.Round(y * 65535 / (height - 1)), 0, 0);
+        Go(from.X, from.Y);
+        Thread.Sleep(50);
         mouse_event(down, 0, 0, 0, 0);
         const int steps = 30;
         for (var i = 1; i <= steps; i++)
         {
-            Mouse.Position = new(from.X + (to.X - from.X) * i / steps, from.Y + (to.Y - from.Y) * i / steps);
-            mouse_event(move, 1, 0, 0, 0);
-            mouse_event(move, -1, 0, 0, 0);
+            Go(from.X + (to.X - from.X) * (double)i / steps, from.Y + (to.Y - from.Y) * (double)i / steps);
             Thread.Sleep(15);
         }
         mouse_event(up, 0, 0, 0, 0);
         Thread.Sleep(300);
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int what);
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern void mouse_event(uint flags, int x, int y, uint data, nint extra);

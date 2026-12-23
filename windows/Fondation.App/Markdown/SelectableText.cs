@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Fondation.App.Theme;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using uniffi.fondation_client_core;
@@ -48,7 +49,7 @@ internal sealed class SelectableText
         Open = open;
         View = new RichTextBlock
         {
-            FontSize = look.Size, FontWeight = look.Weight, Foreground = Tokens.Brush(look.Brush), IsTextSelectionEnabled = true, IsTabStop = false,
+            FontSize = look.Size, FontWeight = look.Weight, Foreground = Tokens.Brush(look.Brush), IsTextSelectionEnabled = true,
             TextWrapping = look.Wrap ? TextWrapping.Wrap : TextWrapping.NoWrap, TextAlignment = look.Align, LineHeight = Math.Round(look.Size * (1.19 + look.Leading), 1),
             SelectionHighlightColor = Tokens.Brush("Selection"), ContextFlyout = null, SelectionFlyout = null, MaxLines = look.MaxLines,
             TextTrimming = look.MaxLines > 0 ? TextTrimming.CharacterEllipsis : TextTrimming.None,
@@ -83,6 +84,8 @@ internal sealed class SelectableText
     public SelectableText Set(MarkdownText text)
     {
         Text = text.text;
+        // Without the end of the paragraph the control adds.
+        AutomationProperties.SetName(View, Text);
         if (runs.Count == 1 && links.Count == 0 && code.Ranges.Count == 0 && text.spans.Count == 0)
         {
             // A plain text that grows: the same run.

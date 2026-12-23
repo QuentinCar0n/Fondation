@@ -81,7 +81,7 @@ public static class TokenTable
             ["SurfaceBorder"] = Pick(0x16FFFFFF, 0x14000000),
             ["FailureMark"] = Pick(0xFFDBA861, 0xFFA86B14),
             ["Guest"] = 0xFFD946EF,
-            ["Selection"] = Alpha(accent, 0.35),
+            ["Selection"] = Mix(Themed(p?.canvas, 0x000000, 0xFFFFFF), accent, dark ? 0.45 : 0.30),
             // Accent
             ["Accent"] = accent,
             ["OnAccent"] = Solid(c.onAccent),
@@ -303,6 +303,13 @@ public static class TokenTable
     ];
 
     private static uint Solid(uint rgb) => rgb | 0xFF000000;
+
+    /// <summary>This part of the second color over the first.</summary>
+    private static uint Mix(uint under, uint over, double part)
+    {
+        uint At(int shift) => (uint)Math.Round(((under >> shift) & 0xFF) * (1 - part) + ((over >> shift) & 0xFF) * part) << shift;
+        return Solid(At(16) | At(8) | At(0));
+    }
 
     /// <summary>The color at this opacity, 0 to 1.</summary>
     public static uint Alpha(uint rgb, double opacity) =>

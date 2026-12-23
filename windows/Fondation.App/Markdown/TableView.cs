@@ -175,7 +175,6 @@ internal sealed partial class TableGrid : Panel
                 var column = table.columns[c];
                 var text = Kit.Text("", size - 1, header ? "FgMuted" : "Text", header ? FontWeights.Medium : null, wrap: true).With(t =>
                 {
-                    t.LineHeight = Math.Round((size - 1) * (header ? 1.49 : 1.62), 1);
                     t.VerticalAlignment = VerticalAlignment.Top;
                     t.IsTextSelectionEnabled = true;
                     t.TextAlignment = column.align switch { TableAlign.Center => TextAlignment.Center, TableAlign.Trailing => TextAlignment.Right, _ => TextAlignment.Left };

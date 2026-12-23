@@ -25,7 +25,7 @@ use crate::transport::HttpTransport;
 
 /// The daemon attached when a job starts. Once the client moves to another one, every call is
 /// "no answer": the rest of the job must not reach the wrong machine.
-struct Attached {
+pub(crate) struct Attached {
     client: Arc<FondationClient>,
     transport: Option<Arc<HttpTransport>>,
 }
@@ -64,7 +64,7 @@ impl DaemonCalls for Attached {
 }
 
 /// Runs a job on the client's runtime. `None`: the client is closing.
-async fn job<T, F, Fut>(client: &Arc<FondationClient>, work: F) -> Option<T>
+pub(crate) async fn job<T, F, Fut>(client: &Arc<FondationClient>, work: F) -> Option<T>
 where
     T: Send + 'static,
     F: FnOnce(Attached) -> Fut,

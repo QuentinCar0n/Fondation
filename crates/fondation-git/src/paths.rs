@@ -58,6 +58,7 @@ fn stays_inside(root: &Path, path: &Path) -> bool {
 mod windows_tests {
     use super::*;
     use fondation_platform::fs_link::link_or_copy;
+    use fondation_platform::test_support::{OnCi, skip};
 
     /// The junction form of `links_out_of_the_project_are_refused`, and a link to a share, which
     /// is refused without opening it.
@@ -71,17 +72,29 @@ mod windows_tests {
         fs::write(outside.join("secret"), "x").unwrap();
         link_or_copy(&outside, &root.join("docs")).unwrap();
         link_or_copy(&root.join("src"), &root.join("alias")).unwrap();
+        let gone = dir.path().join("gone");
+        fs::create_dir(&gone).unwrap();
+        link_or_copy(&gone, &root.join("dangling")).unwrap();
+        fs::remove_dir(&gone).unwrap();
+        for link in ["docs", "alias", "dangling"] {
+            let meta = fs::symlink_metadata(root.join(link)).unwrap();
+            assert!(
+                meta.file_type().is_symlink(),
+                "{link} is a copy, not a link"
+            );
+        }
+        assert!(resolve_safe_path(&root, "dangling").is_err());
         assert!(resolve_safe_path(&root, "docs/secret").is_err());
         assert!(resolve_safe_path(&root, "docs/new.txt").is_err());
         assert!(resolve_safe_path(&root, "../outside/secret").is_err());
         assert!(resolve_safe_path(&root, "src/a.rs:stream").is_err());
         assert!(resolve_safe_path(&root, "alias/a.rs").is_ok());
         assert!(resolve_safe_path(&root, "src/new/deep.rs").is_ok());
+        assert!(resolve_safe_path(&root, "").is_ok());
         let share = r"\\fondation-no-such-host\s";
         if std::os::windows::fs::symlink_dir(share, root.join("net")).is_err() {
             // Developer Mode or an administrator is needed; the CI account is one.
-            assert!(std::env::var_os("CI").is_none(), "no symlink in CI");
-            eprintln!("skipped: this account may not make a symlink");
+            skip(OnCi::Has, "this account may not make a symlink");
             return;
         }
         // Looking the host up takes seconds; the refusal comes from the link's text.

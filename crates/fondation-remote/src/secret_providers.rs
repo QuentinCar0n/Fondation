@@ -356,21 +356,25 @@ async fn api_check(
 mod tests {
     use super::*;
 
-    // `op` stand-in: a shell script, so the tests that run it are Unix only.
-    #[cfg(unix)]
+    /// `op` stand-in, called as `op read --no-newline --account ACCT REF`.
     fn fake_op(dir: &Path) -> std::path::PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let p = dir.join("op");
         std::fs::write(
             &p,
-            "#!/bin/sh\n# op read --no-newline --account ACCT REF\n[ \"$4\" = \"acme.1password.com\" ] || { echo '[ERROR] 2026/12/14 10:00:00 account not found' >&2; exit 1; }\n[ \"$5\" = \"op://Dev/api/key\" ] && printf 'v-42' && exit 0\necho '[ERROR] 2026/12/14 10:00:00 could not find item' >&2; exit 1\n",
+            r#"#!/usr/bin/env python3
+import sys
+at = "[ERROR] 2026/12/14 10:00:00 "
+if sys.argv[4] != "acme.1password.com":
+    sys.exit(at + "account not found")
+if sys.argv[5] != "op://Dev/api/key":
+    sys.exit(at + "could not find item")
+sys.stdout.write("v-42")
+"#,
         )
         .unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        p
+        fondation_providers::agent_process::test_support::install_script_fake(&p)
     }
 
-    #[cfg(unix)]
     fn dir() -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("secretprov_{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&d).unwrap();
@@ -388,7 +392,6 @@ mod tests {
         assert!(!valid_reference("a\nb"));
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn resolves_with_the_account_and_reports_op_errors() {
         let d = dir();
@@ -432,7 +435,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn provider_env_mixes_values_and_secrets_and_skips_failures() {
         let d = dir();

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
@@ -102,6 +102,18 @@ struct Inner {
     /// Account calls to answer 401, as when the access token died early.
     refuse_access: AtomicUsize,
     avatar: Mutex<Vec<u8>>,
+    /// Devices that wait for approval, machines that ask to join and link codes, as the service
+    /// lists them; and what the client asked for, by path.
+    waiting: Mutex<Waiting>,
+    asked: Mutex<Vec<(String, Value)>>,
+}
+
+#[derive(Default)]
+struct Waiting {
+    devices: Vec<Value>,
+    requests: Vec<Value>,
+    links: std::collections::HashMap<String, Value>,
+    fail_hosts: Option<(u16, Value)>,
 }
 
 pub struct FakeConnect {
@@ -150,6 +162,8 @@ impl FakeConnect {
             hello: Mutex::new(Vec::new()),
             refuse_access: AtomicUsize::new(0),
             avatar: Mutex::new(Vec::new()),
+            waiting: Mutex::default(),
+            asked: Mutex::new(Vec::new()),
         });
         let app = Router::new()
             .route("/v1/auth/email/start", post(|| async { Json(json!({})) }))
@@ -162,6 +176,20 @@ impl FakeConnect {
             .route("/v1/relay/connect", get(relay))
             .route("/v1/account", get(account).patch(rename_account))
             .route("/v1/account/avatar", get(get_avatar).put(put_avatar))
+            .route(
+                "/v1/auth/providers",
+                get(|| async {
+                    Json(json!({"email": true, "apple": false, "github": true, "passkey": false}))
+                }),
+            )
+            .route("/v1/auth/exchange", post(exchange))
+            .route("/v1/devices/name", post(rename_device))
+            .route("/v1/devices/{id}/{verb}", post(on_record))
+            .route("/v1/host-requests", get(requests))
+            .route("/v1/host-requests/{id}/{verb}", post(on_record))
+            .route("/v1/host-links/{id}", get(link))
+            .route("/v1/host-links/{id}/{verb}", post(on_record))
+            .route("/v1/hosts/{id}", axum::routing::delete(deregister))
             .with_state(Arc::clone(&inner));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -172,6 +200,32 @@ impl FakeConnect {
             url: format!("http://{addr}"),
             inner,
         }
+    }
+
+    /// A phone that signed in and waits.
+    pub fn add_waiting_device(&self, d: Value) {
+        self.inner.waiting.lock().devices = vec![d];
+    }
+    /// A machine that asks to join, also reachable by the code of `fondationd connect link`.
+    pub fn add_waiting_host(&self, code: &str, h: Value) {
+        let mut w = self.inner.waiting.lock();
+        w.links.insert(code.into(), h.clone());
+        w.requests = vec![h];
+    }
+    pub fn fail_hosts(&self, status: u16, body: Value) {
+        self.inner.waiting.lock().fail_hosts = Some((status, body));
+    }
+    /// The bodies the client sent to a path, in order.
+    pub fn asked(&self, path: &str) -> Vec<Value> {
+        let all = self.inner.asked.lock();
+        let mine = all.iter().filter(|(p, _)| p == path);
+        mine.map(|(_, b)| b.clone()).collect()
+    }
+    /// Id and signing key of the device that signed in.
+    pub fn client_device(&self) -> (String, Vec<u8>) {
+        let c = self.inner.client.lock();
+        let c = c.as_ref().expect("a device signed in");
+        (c.id.clone(), c.sign.clone())
     }
 
     /// The next `n` calls of `/v1/account` answer 401.
@@ -276,16 +330,20 @@ async fn verify(State(i): State<Arc<Inner>>, Json(b): Json<Value>) -> impl IntoR
     let sign = unb64(d["sign_pub"].as_str().unwrap());
     let noise = unb64(d["noise_pub"].as_str().unwrap());
     let id = device_id(&sign);
-    // The proof of possession is bound to "<email>:<code>".
-    let credential = format!(
-        "{}:{}",
-        b["email"].as_str().unwrap(),
-        b["code"].as_str().unwrap().replace(' ', "")
-    );
+    // The proof of possession is bound to "<email>:<code>", or to the token of the link.
+    let credential = match b["token"].as_str() {
+        Some(token) => token.to_string(),
+        None => format!(
+            "{}:{}",
+            b["email"].as_str().unwrap(),
+            b["code"].as_str().unwrap().replace(' ', "")
+        ),
+    };
+    let known = b["code"] == "1234 5678" || b["token"] == "mail-token";
     let msg = pop("signin", &id, &sha(credential.as_bytes()));
     let vk = ed25519_dalek::VerifyingKey::from_bytes(&sign.clone().try_into().unwrap()).unwrap();
     let sig = ed25519_dalek::Signature::from_slice(&unb64(d["pop_sig"].as_str().unwrap())).unwrap();
-    if vk.verify_strict(&msg, &sig).is_err() || b["code"] != "1234 5678" {
+    if vk.verify_strict(&msg, &sig).is_err() || !known {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({"error":{"code":"bad_code","message":"Wrong code."}})),
@@ -299,6 +357,74 @@ async fn verify(State(i): State<Arc<Inner>>, Json(b): Json<Value>) -> impl IntoR
         "pending"
     };
     Json(session(&i, status, 1)).into_response()
+}
+
+/// GitHub's one-time code. Same checks as the e-mail, bound to the code.
+async fn exchange(State(i): State<Arc<Inner>>, Json(b): Json<Value>) -> impl IntoResponse {
+    let code = b["code"].clone();
+    if code != "gh-code" {
+        return (
+            StatusCode::BAD_REQUEST,
+            [("x-request-id", "req-7")],
+            Json(json!({"error":{"code":"bad_code","message":"This sign-in expired."}})),
+        )
+            .into_response();
+    }
+    let as_token = json!({"token": "mail-token", "device": b["device"]});
+    let d = &b["device"];
+    let sign = unb64(d["sign_pub"].as_str().unwrap());
+    let msg = pop("signin", &device_id(&sign), &sha(b"gh-code"));
+    let vk = ed25519_dalek::VerifyingKey::from_bytes(&sign.clone().try_into().unwrap()).unwrap();
+    let sig = ed25519_dalek::Signature::from_slice(&unb64(d["pop_sig"].as_str().unwrap())).unwrap();
+    assert!(
+        vk.verify_strict(&msg, &sig).is_ok(),
+        "proof bound to the code"
+    );
+    let noise = unb64(as_token["device"]["noise_pub"].as_str().unwrap());
+    *i.client.lock() = Some(ClientDevice {
+        id: device_id(&sign),
+        noise,
+        sign,
+    });
+    Json(session(&i, "pending", 1)).into_response()
+}
+
+async fn rename_device(State(i): State<Arc<Inner>>, Json(b): Json<Value>) -> impl IntoResponse {
+    i.asked.lock().push(("/v1/devices/name".into(), b));
+    Json(json!({}))
+}
+
+async fn on_record(
+    State(i): State<Arc<Inner>>,
+    uri: axum::http::Uri,
+    h: HeaderMap,
+    Json(b): Json<Value>,
+) -> impl IntoResponse {
+    if !authed(&h) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    i.asked.lock().push((uri.path().into(), b));
+    Json(json!({})).into_response()
+}
+
+async fn requests(State(i): State<Arc<Inner>>) -> impl IntoResponse {
+    Json(json!({"requests": i.waiting.lock().requests}))
+}
+
+async fn link(State(i): State<Arc<Inner>>, Path(code): Path<String>) -> impl IntoResponse {
+    match i.waiting.lock().links.get(&code) {
+        Some(h) => Json(h.clone()).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({"error":{"code":"not_found","message":"No machine shows this code."}})),
+        )
+            .into_response(),
+    }
+}
+
+async fn deregister(State(i): State<Arc<Inner>>, uri: axum::http::Uri) -> impl IntoResponse {
+    i.asked.lock().push((uri.path().into(), Value::Null));
+    StatusCode::NO_CONTENT
 }
 
 async fn refresh(State(i): State<Arc<Inner>>, Json(b): Json<Value>) -> impl IntoResponse {
@@ -352,7 +478,9 @@ async fn devices(State(i): State<Arc<Inner>>, h: HeaderMap) -> impl IntoResponse
         let sig = root.sign(&device_cert(&c.id, &c.noise, &c.sign, &root_id));
         let mut e = entry(&c.id, &c.noise, &c.sign, &root_id, &sig.to_bytes());
         e["is_current"] = json!(true);
+        e["name"] = json!(i.device_names.lock().last());
         list.push(e);
+        list.extend(i.waiting.lock().devices.iter().cloned());
     }
     let delay = i.devices_delay_ms.load(SeqCst);
     if delay > 0 {
@@ -375,6 +503,9 @@ async fn hosts(State(i): State<Arc<Inner>>, h: HeaderMap) -> impl IntoResponse {
         )
             .into_response();
     }
+    if let Some((status, body)) = i.waiting.lock().fail_hosts.clone() {
+        return (StatusCode::from_u16(status).unwrap(), Json(body)).into_response();
+    }
     let root = i.root.lock().0.clone();
     let root_id = device_id(&root.verifying_key().to_bytes());
     let sign = i.host_sign.verifying_key().to_bytes();
@@ -387,8 +518,8 @@ async fn hosts(State(i): State<Arc<Inner>>, h: HeaderMap) -> impl IntoResponse {
     };
     Json(json!({"hosts": [{
         "id": id, "name": "fake-host", "online": true, "issuer": root_id,
-        "noise_pub": b64(&shown_noise), "sign_pub": b64(&sign), "cert_sig": b64(&sig.to_bytes()),
-    }]}))
+        "noise_pub": b64(&shown_noise), "sign_pub": b64(&sign), "cert_sig": b64(&sig.to_bytes()), "os": "linux", "approved_at": "2026-12-23T10:11:12Z",
+    }], "host_limit": 5, "hosts_used": 1}))
     .into_response()
 }
 
@@ -412,7 +543,21 @@ async fn account(State(i): State<Arc<Inner>>, h: HeaderMap) -> impl IntoResponse
     if refused || !authed(&h) {
         return (StatusCode::UNAUTHORIZED, Json(json!({}))).into_response();
     }
-    Json(json!({"account_id": "acc_1", "name": "Tester"})).into_response()
+    let device = i.client.lock().as_ref().map(|c| c.id.clone());
+    let status = if i.approved.load(SeqCst) {
+        "approved"
+    } else {
+        "pending"
+    };
+    Json(json!({
+        "id": i.account_id.lock().clone(), "display_name": "Tester", "email": "tester@fondation-test.invalid",
+        "root_device_id": device_id(&i.root.lock().0.verifying_key().to_bytes()),
+        "root_fingerprint": "from-the-service", "plan": "",
+        "identities": [{"id": "i1", "provider": "github", "label": "tester", "email": ""}],
+        "device": {"id": device, "status": status},
+        "avatar": {"etag": "e1", "url": "/v1/account/avatar"},
+    }))
+    .into_response()
 }
 
 async fn rename_account(h: HeaderMap, Json(b): Json<Value>) -> impl IntoResponse {

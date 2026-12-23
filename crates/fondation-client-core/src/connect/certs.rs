@@ -43,6 +43,11 @@ pub(crate) fn host_id(sign_pub: &[u8]) -> String {
     format!("host_{}", hex(&sha256(sign_pub)[..12]))
 }
 
+/// The "root key" of an account, as its screens show it.
+pub(crate) fn root_fingerprint(root_sign_pub: &[u8]) -> String {
+    hex(&sha256(root_sign_pub)[..8])
+}
+
 pub(crate) fn device_cert(id: &str, noise: &[u8], sign: &[u8], issuer: &str) -> Vec<u8> {
     format!(
         "fondation-device-cert/1\ndevice:{id}\nnoise:{}\nsign:{}\nissuer:{issuer}",
@@ -61,13 +66,16 @@ pub(crate) fn host_cert(id: &str, noise: &[u8], sign: &[u8], issuer: &str) -> Ve
     .into_bytes()
 }
 
+pub(crate) fn revocation(target: &str, issuer: &str, at_s: i64) -> Vec<u8> {
+    format!("fondation-revoke/1\ntarget:{target}\nissuer:{issuer}\nat:{at_s}").into_bytes()
+}
+
 pub(crate) fn proof_of_possession(purpose: &str, id: &str, nonce: &[u8]) -> Vec<u8> {
     format!("fondation-pop/1\n{purpose}\n{id}\n{}", b64(nonce)).into_bytes()
 }
 
-/// First 40 bits of a SHA-256, Crockford base32, `XXXX-XXXX` (the service computes it too; the
-/// client only checks it in tests).
-#[cfg(test)]
+/// First 40 bits of a SHA-256, Crockford base32, `XXXX-XXXX`: what two screens compare before a
+/// device or a machine is approved.
 pub(crate) fn approval_code(sign: &[u8], noise: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(b"fondation-code/1");
@@ -199,7 +207,6 @@ impl DeviceKeys {
     pub fn noise_private(&self) -> &Zeroizing<[u8; 32]> {
         &self.noise_private
     }
-    #[cfg(test)]
     pub fn noise_pub(&self) -> [u8; 32] {
         self.noise_public
     }
@@ -266,6 +273,10 @@ mod tests {
         assert_eq!(
             String::from_utf8(proof_of_possession("signin", "dev_a", &[3; 3])).unwrap(),
             "fondation-pop/1\nsignin\ndev_a\nAwMD"
+        );
+        assert_eq!(
+            String::from_utf8(revocation("dev_a", "dev_r", 7)).unwrap(),
+            "fondation-revoke/1\ntarget:dev_a\nissuer:dev_r\nat:7"
         );
     }
 

@@ -29,6 +29,12 @@ mod visits;
 pub use client::{ClientEvent, ConnectionState, FondationClient};
 pub use commands::{CreatedThread, SendOptions, SendReceipt};
 pub use connect::account::{MachineView, PushPlatform};
+pub use connect::account_calls::AccountError;
+pub use connect::overview::{
+    AccountDevice, AccountHost, AccountIdentity, AccountMachine, AccountOverview, AccountProfile,
+    MachineDate, MachineKind, MachineLink, account_host_spaces_left, account_machine_list,
+};
+pub use connect::sign_in::{AccountProviders, assumed_account_providers};
 pub use error::ClientError;
 pub use feed::TimelineFeed;
 pub use ffi_types::{

@@ -140,7 +140,7 @@ pub(crate) fn require_secure_url(url: &str) -> Result<(), ClientError> {
 }
 
 /// Sign-in name and platform of this device.
-fn device_label() -> (&'static str, &'static str) {
+pub(super) fn device_label() -> (&'static str, &'static str) {
     if cfg!(target_os = "android") {
         ("Fondation for Android", "android")
     } else if cfg!(windows) {
@@ -173,7 +173,7 @@ impl AccountAuth {
         })
     }
 
-    fn session(&self) -> Option<AccountSession> {
+    pub(super) fn session(&self) -> Option<AccountSession> {
         serde_json::from_str(&self.store.get(SESSION_KEY.into())?).ok()
     }
 
@@ -248,7 +248,7 @@ impl AccountAuth {
     /// A stored value that cannot be decoded (a damaged one, or a format of an older build)
     /// is replaced by a new identity only while this install has no account session: a device
     /// that is signed in would lose its identity, so there it is an error that says what to do.
-    fn device_keys_locked(&self) -> Result<Arc<DeviceKeys>, ClientError> {
+    pub(super) fn device_keys_locked(&self) -> Result<Arc<DeviceKeys>, ClientError> {
         match self.store.get(DEVICE_KEY.into()) {
             Some(v) => match DeviceKeys::from_store(&v) {
                 Some(k) => Ok(Arc::new(k)),
@@ -386,6 +386,17 @@ impl AccountAuth {
             )
             .await?;
         let session = AccountSession::from_wire(service_url, &v, now_ms())?;
+        self.keep_session_locked(&session).await?;
+        tracing::info!(approved = session.approved(), "account sign-in done");
+        Ok(())
+    }
+
+    /// Keeps the session of a sign-in, then pins the account root when the device is approved.
+    /// The caller holds `self.lock`.
+    pub(super) async fn keep_session_locked(
+        &self,
+        session: &AccountSession,
+    ) -> Result<(), ClientError> {
         // The pinned root and the certificate belong to one account: another account starts
         // clean, the same one keeps its pin.
         if self.cert_json().get("account_id").and_then(Value::as_str) != Some(&session.account_id) {
@@ -397,11 +408,10 @@ impl AccountAuth {
             m.remove("cert_sig");
             self.save_cert_json(m)?;
         }
-        self.save(&session)?;
+        self.save(session)?;
         if session.approved() {
-            self.sync_device_cert(&session).await?;
+            self.sync_device_cert(session).await?;
         }
-        tracing::info!(approved = session.approved(), "account sign-in done");
         Ok(())
     }
 
@@ -436,6 +446,53 @@ impl AccountAuth {
         Ok(())
     }
 
+    /// Sticky: every later call fails the same way until the user signs out.
+    fn keep_root_change(&self) {
+        let mut m = self.cert_json();
+        m.insert("root_changed".into(), json!(true));
+        // A store that drops the write must not hide the error to act on.
+        if let Err(save) = self.save_cert_json(m) {
+            tracing::warn!(error = %save, "could not persist the root change");
+        }
+    }
+
+    /// `check_root_locked` for a device list read outside the lock.
+    pub(super) async fn check_root(
+        &self,
+        account_id: &str,
+        devices: &Value,
+    ) -> Result<(), ClientError> {
+        let _g = self.lock.lock().await;
+        // Signed out, or in as someone else, while the list came.
+        if self.session().is_none_or(|s| s.account_id != account_id) {
+            return Err(ClientError::Unauthorized);
+        }
+        let checked = self.check_root_locked(account_id, devices);
+        if matches!(checked, Err(ClientError::RootChanged)) {
+            self.keep_root_change();
+        }
+        checked
+    }
+
+    /// Serializes with every other change of the session and of the keys.
+    pub(super) async fn hold(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.lock.lock().await
+    }
+
+    /// The identity of this device, when there is one. Never makes one.
+    pub(super) async fn stored_keys(&self) -> Result<Arc<DeviceKeys>, ClientError> {
+        let _g = self.lock.lock().await;
+        self.store
+            .get(DEVICE_KEY.into())
+            .and_then(|v| DeviceKeys::from_store(&v))
+            .map(Arc::new)
+            .ok_or_else(|| {
+                invalid_state(
+                    "the stored device identity cannot be read: sign out and sign in again",
+                )
+            })
+    }
+
     async fn refresh_locked(&self, s: &AccountSession) -> Result<AccountSession, ClientError> {
         let v = self
             .call(
@@ -463,13 +520,7 @@ impl AccountAuth {
             && let Err(e) = self.sync_device_cert(&fresh).await
         {
             if matches!(e, ClientError::RootChanged) {
-                // Sticky: every later call fails the same way until the user signs out.
-                let mut m = self.cert_json();
-                m.insert("root_changed".into(), json!(true));
-                // A store that drops the write must not hide the error to act on.
-                if let Err(save) = self.save_cert_json(m) {
-                    tracing::warn!(error = %save, "could not persist the root change");
-                }
+                self.keep_root_change();
             }
             return Err(e);
         }
@@ -868,6 +919,7 @@ impl FondationClient {
         self.drop_tunnel();
         // What was cached from the account's machines goes with the account.
         self.forget_cached(CONNECT_KEY_PREFIX, true);
+        super::overview::forget_snapshot(std::path::Path::new(&self.data_dir));
         let auth = Arc::clone(&self.account);
         self.run(async move {
             auth.sign_out().await;

@@ -76,7 +76,7 @@ pub enum ClientEvent {
 pub struct FondationClient {
     pub(crate) runtime: Option<tokio::runtime::Runtime>,
     #[allow(dead_code)]
-    data_dir: String,
+    pub(crate) data_dir: String,
     pub(crate) platform: Platform,
     pub(crate) state: Mutex<ConnectionState>,
     pub(crate) me: std::sync::Weak<FondationClient>,

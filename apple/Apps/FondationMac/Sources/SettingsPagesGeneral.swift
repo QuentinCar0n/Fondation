@@ -670,7 +670,7 @@ struct DiffsSettingsPage: View {
             }
         }
         SSection("Pull requests") {
-            SRow("Open pull requests and changes panels proactively", info: "Open linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.") {
+            SRow("Open pull requests and changes panels proactively", info: "Changes opens at the first file a chat edits. Its pull request opens when the turn ends. Close the panel and it stays closed in that chat.") {
                 SSwitch(isOn: $proactive, label: "Open pull requests and changes panels proactively")
             }
             SRow("Open pull requests in Fondation", info: "Clicking a pull request link opens it in Fondation. Turn off to open pull request links like any other link, on your git host.") {

@@ -83,7 +83,7 @@ public enum FTone: String, CaseIterable, Sendable {
     public var color: Color {
         switch self {
         case .neutral: return .secondary
-        case .accent: return .accentColor
+        case .accent: return FStyle.accentAuto
         case .success: return .green
         case .warning: return .orange
         case .danger: return .red

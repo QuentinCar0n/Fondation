@@ -350,7 +350,7 @@ struct RemoteDesktopSetupSheetContent: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(current && state != .granted ? Color.accentColor.opacity(0.06) : Color.clear)
+        .background(current && state != .granted ? FStyle.accentAuto.opacity(0.06) : Color.clear)
     }
 
     static func instruction(_ p: HelperSetupPermission, relaunched: Bool) -> String {
@@ -415,9 +415,9 @@ struct RemoteDesktopSetupSheetContent: View {
             case .unknown:
                 ProgressView().controlSize(.small)
             case .missing:
-                Circle().strokeBorder(current ? Color.accentColor : SettingsColors.muted(scheme).opacity(0.6), lineWidth: 1.5)
+                Circle().strokeBorder(current ? FStyle.accentAuto : SettingsColors.muted(scheme).opacity(0.6), lineWidth: 1.5)
                 Text("\(number)").font(SFont.ui(11.5, .semibold))
-                    .foregroundStyle(current ? Color.accentColor : SettingsColors.muted(scheme))
+                    .foregroundStyle(current ? FStyle.accentAuto : SettingsColors.muted(scheme))
             }
         }
         .frame(width: 22, height: 22)

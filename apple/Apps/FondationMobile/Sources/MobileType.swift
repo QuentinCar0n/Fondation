@@ -10,11 +10,18 @@ extension Font {
     /// `.monospaced` takes the Monospace font setting.
     static func scaled(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design? = nil,
                        relativeTo style: UIFont.TextStyle = .body) -> Font {
-        let grown = min(max(UIFontMetrics(forTextStyle: style).scaledValue(for: size), size * 0.9), size * 1.4)
+        let grown = ScaledSize.of(size, relativeTo: style)
         if design == .monospaced, let mono = MobileTextStyle.monoName {
             return .custom(mono, fixedSize: grown).weight(weight)
         }
         return .system(size: grown, weight: weight, design: design)
+    }
+}
+
+/// The growth of `Font.scaled`, for what must follow the text: row heights, measured titles.
+enum ScaledSize {
+    static func of(_ size: CGFloat, relativeTo style: UIFont.TextStyle = .body) -> CGFloat {
+        min(max(UIFontMetrics(forTextStyle: style).scaledValue(for: size), size * 0.9), size * 1.4)
     }
 }
 

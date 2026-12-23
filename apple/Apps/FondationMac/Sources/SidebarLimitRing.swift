@@ -191,7 +191,7 @@ struct SidebarLimitTooltip: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(scheme == .dark ? FStyle.hex(0x1C1C1C) : .white))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(scheme == .dark ? FStyle.surfaceDark : .white))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
             .strokeBorder(scheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.09), lineWidth: 0.5))
         .shadow(color: .black.opacity(scheme == .dark ? 0.45 : 0.12), radius: 12, y: 6)

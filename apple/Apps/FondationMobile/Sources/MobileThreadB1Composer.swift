@@ -139,23 +139,18 @@ struct MobileThreadB1CompactMenuItem: View {
     }
 }
 
-/// "This connection cannot control this task. You can still edit your draft." under the composer.
-struct MobileThreadB1OperateDenied: View {
+/// A connection that can only read the chat: the line above the composer says it ("View only on this
+/// connection", ThreadStatusStrip), and the composer is dimmed and does not answer.
+struct MobileThreadB1ViewOnly: ViewModifier {
     let store: FondationStoreViewModel
     private var scopes = MobileThreadB2Scopes.shared
 
     init(store: FondationStoreViewModel) { self.store = store }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            Color.clear.frame(height: 0) // keeps the view alive so the task below runs
-            if store.isConnected && !scopes.canOperateThread {
-                Text("This connection cannot control this task. You can still edit your draft.")
-                    .font(.scaled(12)).foregroundStyle(MStyle.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 8).padding(.horizontal, 4)
-            }
-        }
-        .task(id: store.baseURL) { await scopes.load(store.baseURL) }
+    func body(content: Content) -> some View {
+        let viewOnly = store.isConnected && !scopes.canOperateThread
+        content
+            .disabled(viewOnly)
+            .opacity(viewOnly ? 0.45 : 1)
     }
 }

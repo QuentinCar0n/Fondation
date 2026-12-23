@@ -55,7 +55,7 @@ struct ComposerMenuPanel<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) { content() }
             .padding(4)
             .frame(width: width, alignment: .leading)
-            .background(scheme == .dark ? FStyle.hex(0x141414) : FStyle.hex(0xFFFFFF))
+            .background(scheme == .dark ? FStyle.surfaceDark : FStyle.hex(0xFFFFFF))
     }
 }
 
@@ -668,7 +668,7 @@ struct ModelMenuPanel: View {
             .frame(height: 26)
             .padding(.bottom, 6)
             .overlay(alignment: .bottom) {
-                Rectangle().fill(searchFocused ? FStyle.hex(0x346BF1) : line).frame(height: 1)
+                Rectangle().fill(searchFocused ? FStyle.accent(scheme) : line).frame(height: 1)
             }
             .padding(.horizontal, 12)
             .padding(.top, 9)
@@ -817,10 +817,10 @@ struct ModelMenuPanel: View {
                     Text("NEW")
                         .font(.system(size: 9, weight: .bold))
                         .tracking(0.4)
-                        .foregroundStyle(FStyle.hex(0x346BF1))
+                        .foregroundStyle(FStyle.accent(scheme))
                         .padding(.horizontal, 3)
                         .padding(.vertical, 1)
-                        .background(FStyle.hex(0x346BF1).opacity(0.14), in: RoundedRectangle(cornerRadius: 3, style: .continuous))
+                        .background(FStyle.accent(scheme).opacity(0.14), in: RoundedRectangle(cornerRadius: 3, style: .continuous))
                         .help("New model")
                         .accessibilityLabel("New model")
                 }
@@ -1435,7 +1435,7 @@ struct BranchPickerList: View {
             .frame(height: 26)
             .padding(.bottom, 6)
             .overlay(alignment: .bottom) {
-                Rectangle().fill(focused ? FStyle.hex(0x346BF1) : FStyle.fg(scheme).opacity(0.056)).frame(height: 1)
+                Rectangle().fill(focused ? FStyle.accent(scheme) : FStyle.fg(scheme).opacity(0.056)).frame(height: 1)
             }
             .padding(.horizontal, 12)
             .padding(.top, 9)
@@ -2070,7 +2070,7 @@ private struct RailItemButton<Icon: View>: View {
         .overlay(alignment: .trailing) {
             if selected {
                 UnevenRoundedRectangle(topLeadingRadius: 1.5, bottomLeadingRadius: 1.5, style: .continuous)
-                    .fill(FStyle.hex(0x346BF1)).frame(width: 2.5, height: 18)
+                    .fill(FStyle.accent(scheme)).frame(width: 2.5, height: 18)
             }
         }
         .animation(.easeOut(duration: 0.12), value: hover)

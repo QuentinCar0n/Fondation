@@ -659,12 +659,12 @@ struct MobileGitOverviewSheet: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
                 }
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { Task { await refresh() } } label: { Image(systemName: "arrow.clockwise") }
                         .disabled(busy || refreshing)
                         .accessibilityLabel("Refresh repository status")
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
                 }
             }
@@ -784,7 +784,7 @@ struct MobileGitBranchesSheet: View {
             .navigationTitle("Branches & worktrees")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
                 }
             }
@@ -990,7 +990,7 @@ struct MobileGitConfirmSheet: View {
             .navigationTitle("Confirm action")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
                 }
             }

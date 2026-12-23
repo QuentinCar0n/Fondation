@@ -170,7 +170,7 @@ struct MobileThreadAComposerFeedbackNotice: View {
                     MobileCopy.copy(fid)
                 } label: {
                     Text("Copy ID").font(.scaled(16, weight: .medium))
-                        .foregroundStyle(scheme == .dark ? FStyle.hex(0x4B7CF3) : FStyle.hex(0x1B4ED8))
+                        .foregroundStyle(MStyle.primary)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.plain)

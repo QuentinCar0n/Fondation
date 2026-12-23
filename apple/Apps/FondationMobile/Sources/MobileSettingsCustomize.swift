@@ -15,9 +15,9 @@ struct MobileCustomizeScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                // Section 4 Agents (plan, 3.3) : AI providers, Permissions, Connectors, Memory en mode simple.
+                // Section 4 Agents (plan, 3.3) : Accounts, Permissions, Connectors, Memory en mode simple.
                 MSSection {
-                    link("AI providers", symbol: "cpu.fill", color: FStyle.hex(0xD97757),
+                    link("Accounts", symbol: "cpu.fill", color: FStyle.hex(0xD97757),
                          value: store.providers.isEmpty ? nil : "\(store.providers.count) added", enabled: store.isConnected) {
                         MobileSettingsPage(store: store, title: "Providers")
                     }

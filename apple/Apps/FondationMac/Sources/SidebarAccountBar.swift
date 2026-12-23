@@ -463,7 +463,7 @@ struct SidebarAccountUnavailableCard: View {
         }
         .padding(12)
         .frame(width: width, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(scheme == .dark ? FStyle.hex(0x161616) : FStyle.hex(0xFFFFFF)))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(scheme == .dark ? FStyle.surfaceDark : FStyle.hex(0xFFFFFF)))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(scheme == .dark ? .white.opacity(0.09) : .black.opacity(0.09), lineWidth: 0.5))
         .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.12), radius: 24, y: 12)
         .onKeyPress(.escape) { dismiss(); return .handled }
@@ -546,7 +546,7 @@ struct SidebarAccountMenu: View {
         .accessibilityLabel("Account menu")
     }
 
-    private var surface: Color { scheme == .dark ? FStyle.hex(0x161616) : FStyle.hex(0xFFFFFF) }
+    private var surface: Color { scheme == .dark ? FStyle.surfaceDark : FStyle.hex(0xFFFFFF) }
     private var edge: Color { scheme == .dark ? .white.opacity(0.09) : .black.opacity(0.09) }
     private var hairline: some View { Rectangle().fill(edge).frame(height: 0.5) }
     private var muted: Color { FStyle.fg(scheme).opacity(0.55) }

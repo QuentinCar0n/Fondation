@@ -141,9 +141,9 @@ struct ActivityRowChrome: ViewModifier {
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
             .background(shape.fill(danger ? FStyle.removed.opacity(0.12)
-                : selected ? AU.blue.opacity(scheme == .dark ? 0.16 : 0.10)
+                : selected ? AU.accent.opacity(scheme == .dark ? 0.16 : 0.10)
                 : hover ? AU.fg(scheme).opacity(0.045) : .clear))
-            .overlay(shape.strokeBorder(selected ? AU.blue.opacity(0.35) : .clear, lineWidth: 1))
+            .overlay(shape.strokeBorder(selected ? AU.accent.opacity(0.35) : .clear, lineWidth: 1))
             .contentShape(Rectangle())
     }
 }
@@ -291,7 +291,7 @@ struct ActivityGroupButton: View {
                 if chevron { AUIcon(glyph: .chevronDown, size: 11, color: AU.muted(scheme).opacity(0.7)) }
             }
             .overlay(alignment: .topTrailing) {
-                if badge { Circle().fill(AU.blue).frame(width: 6, height: 6).offset(x: 4, y: -2) }
+                if badge { Circle().fill(AU.accent).frame(width: 6, height: 6).offset(x: 4, y: -2) }
             }
             .padding(.horizontal, 9)
             .frame(height: ALC.control)

@@ -901,11 +901,11 @@ struct DropFilesOverlay: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.accentColor.opacity(0.035))
+                .fill(FStyle.accentAuto.opacity(0.035))
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.accentColor.opacity(0.6), style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                .strokeBorder(FStyle.accentAuto.opacity(0.6), style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
             HStack(spacing: 8) {
-                FIcon(name: .attach, size: 16, color: .accentColor)
+                FIcon(name: .attach, size: 16, color: FStyle.accentAuto)
                 Text("Drop files to attach")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(FStyle.fg(scheme))
@@ -913,7 +913,7 @@ struct DropFilesOverlay: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .background(Capsule().fill(FStyle.canvas(scheme).opacity(0.95)))
-            .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.25), lineWidth: 1))
+            .overlay(Capsule().strokeBorder(FStyle.accentAuto.opacity(0.25), lineWidth: 1))
             .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.updatesFrequently)
@@ -1947,10 +1947,6 @@ enum PendingQuestion {
     static func placeholder(_ store: FondationStoreViewModel, fallback: String) -> String {
         guard let q = current(store) else { return fallback }
         if let mq = PendingQuestionModel.shared.question(q) {
-            let name = mq.header.isEmpty ? "this question" : mq.header
-            if (q.kind.questions ?? []).count > 1 || !mq.header.isEmpty {
-                return mq.options.isEmpty ? "Type your answer for \(name)" : "Type another answer for \(name), or press Return to submit"
-            }
             if mq.options.isEmpty { return "Type your answer" }
             // Short: the options and Submit answer already say how to answer (UI grid S5, no text
             // that explains the UI). Return with a blank field still sends the selected option.
@@ -1997,16 +1993,15 @@ enum PendingQuestion {
         }
     }
 
-    /// Questionnaire affiché en entier : Return envoie quand tout est répondu, sinon passe à la
-    /// prochaine question sans réponse (qui devient la question active).
+    /// Form: Return does what the card's main button does, the next question or Submit.
     static func advance(_ store: FondationStoreViewModel, item: TurnItem) {
         let m = PendingQuestionModel.shared
         guard let qs = item.kind.questions, !qs.isEmpty, !m.responding else { return }
-        if let answers = PendingUserInput.answers(qs, m.drafts) {
-            m.submitForm(store, item: item, answers: answers)
-            return
+        switch QuestionFormStep.after(min(m.index, qs.count - 1), qs, m.drafts) {
+        case .show(let next): m.index = next
+        case .submit: if let answers = PendingUserInput.answers(qs, m.drafts) { m.submitForm(store, item: item, answers: answers) }
+        case .wait: break
         }
-        if let next = QuestionFormCard.nextUnanswered(qs, m.drafts, after: min(m.index, qs.count - 1)) { m.index = next }
     }
 
     static func canSubmit(_ store: FondationStoreViewModel, text: String) -> Bool {
@@ -2014,9 +2009,21 @@ enum PendingQuestion {
         let m = PendingQuestionModel.shared
         if m.question(q) != nil, let qs = q.kind.questions {
             return !m.responding && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                || PendingUserInput.answers(qs, m.drafts) != nil)
+                || QuestionFormStep.after(min(m.index, qs.count - 1), qs, m.drafts) != .wait)
         }
         return !m.responding && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || m.optionAnswer(q) != nil)
+    }
+}
+
+extension PendingQuestion {
+    /// Composer button while a question waits. A form has its own Back, Skip and Next in the card:
+    /// the composer shows its button only for a typed answer, so one action is not drawn twice.
+    static func submitTitle(_ store: FondationStoreViewModel, text: String) -> String? {
+        guard let q = current(store) else { return nil }
+        guard let qs = q.kind.questions, !qs.isEmpty else { return "Submit answer" }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let i = min(PendingQuestionModel.shared.index, qs.count - 1)
+        return QuestionFormCard.mainLabel(i + 1 < qs.count ? .show(i + 1) : .submit, index: i, count: qs.count)
     }
 }
 
@@ -2055,9 +2062,7 @@ struct ComposerPendingQuestionPanel: View {
         HStack(spacing: 0) {
             Button { model.collapsed.toggle() } label: {
                 HStack(spacing: 8) {
-                    Text("Question")
-                        .font(.system(size: 14))
-                        .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
+                    QuestionStepTitle(count: item.kind.questions?.count ?? 1, index: model.index, layout: .mac)
                     if model.collapsed {
                         Rectangle().fill(ComposerDrawerStyle.outline(scheme)).frame(width: 1, height: 12)
                         Text(item.kind.prompt ?? "")
@@ -2109,9 +2114,9 @@ struct ComposerPendingQuestionPanel: View {
         }
     }
 
-    /// Questionnaire en entier (Claude `AskUserQuestion`, Codex `requestUserInput`) : une section par
-    /// question, options avec description et aperçu, champ "Other", Skip et Submit. Défile au-delà
-    /// de 440 pt pour laisser le composer visible.
+    /// Form (Claude `AskUserQuestion`, Codex `requestUserInput`), one question at a time: options with
+    /// description and preview, "Other" field, Back, Skip and Next. Scrolls past 440 pt so the composer
+    /// stays in view.
     private func formBody(_ qs: [UserInputQuestionDTO]) -> some View {
         @Bindable var m = model
         let card = QuestionFormCard(
@@ -2256,16 +2261,21 @@ struct ComposerPendingQuestionPanel: View {
                 let m = PendingQuestionModel.shared
                 guard !m.collapsed, !m.responding else { return false }
                 if !multiQs.isEmpty {
-                    // Questionnaire : le chiffre coche l'option de la question active (sauf dans un
-                    // champ "Other"), un choix unique passe à la prochaine question sans réponse.
+                    // Form: the digit checks the option of the question shown (not in an "Other" field),
+                    // a single choice then shows the next question, as a click does.
                     guard !m.otherFocused else { return false }
                     let i = min(m.index, multiQs.count - 1)
                     let q = multiQs[i]
                     guard n <= q.options.count else { return false }
                     if !repeatKey {
-                        m.drafts[q.id] = PendingUserInput.toggle(q, m.drafts[q.id], q.options[n - 1].answerValue)
-                        if !q.multiSelect, let next = QuestionFormCard.nextUnanswered(multiQs, m.drafts, after: i) {
-                            m.index = next
+                        let option = q.options[n - 1], request = m.requestId
+                        m.drafts[q.id] = PendingUserInput.toggle(q, m.drafts[q.id], option.answerValue)
+                        if QuestionFormStep.movesOnPick(i, multiQs, option) {
+                            Task { @MainActor in
+                                try? await Task.sleep(for: QuestionFormStep.pickDelay)
+                                guard m.requestId == request, m.index == i, !m.responding else { return }
+                                m.index = i + 1
+                            }
                         }
                     }
                     return true
@@ -2292,15 +2302,16 @@ struct ComposerPendingQuestionPanel: View {
     }
 }
 
-/// Bouton d'envoi pendant une question : "Submit answer" (texte), désactivé sans réponse.
+/// Composer button while a question waits: "Submit answer", or "Next" in a form; off without an answer.
 struct ComposerSubmitAnswerButton: View {
     @Environment(\.colorScheme) private var scheme
+    let title: String
     let enabled: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text("Submit answer")
+            Text(title)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(enabled ? FStyle.canvas(scheme) : FStyle.fgMuted(scheme))
                 .padding(.horizontal, 16)
@@ -2311,7 +2322,7 @@ struct ComposerSubmitAnswerButton: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .keyboardShortcut(.return, modifiers: .command)
-        .accessibilityLabel("Submit answer")
+        .accessibilityLabel(title)
     }
 }
 

@@ -19,7 +19,7 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.composer.risk` | Mac: the warning tag beside + when the open thread runs in a risky mode (Full access) | the mode, `full_access` |
 | `fd.composer.model` | Model / provider picker | provider instance id |
 | `fd.sidebar.newThread` | New thread / new chat button | |
-| `fd.sidebar.search` | Thread search field | |
+| `fd.sidebar.search` | Search button of the chat list (Mac, iPad); on the iPhone, the field "Search chats" | |
 | `fd.sidebar.project.<projectId>` | Project row / header | |
 | `fd.sidebar.thread.<threadId>` | Thread row in the list | run state kind (`idle`, `running`, `awaiting_input`, `completed`, `failed`, `cancelled`...) |
 | `fd.thread.view` | Open thread screen (container) | thread id |
@@ -31,7 +31,9 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.approval.approve` | Approve (once) button | |
 | `fd.approval.decline` | Decline button | |
 | `fd.approval.decision` | Resolved approval label (after decision) | `approve_once` \| `approve_always` \| `decline` ... |
-| `fd.question.card` | Pending question card | request id |
+| `fd.question.card` | Pending question card, one question at a time | request id |
+| `fd.question.back` / `fd.question.skip` / `fd.question.next` | Question card with several questions: previous, skip, next | |
+| `fd.question.submit` | Question card: sends the answers (last question) | |
 | `fd.plan.card` | Plan card | |
 | `fd.plan.toggle` | Header of the agent's step plan: folds or opens it. Its label says where the plan stands: `Plan from before your last message, 2 of 3` (Mac), `<step>, From before your last message` (iOS) | `Expanded` \| `Collapsed` |
 | `fd.error.card` | Error row/card in the timeline | error code |

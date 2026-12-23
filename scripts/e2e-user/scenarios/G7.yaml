@@ -25,9 +25,9 @@ steps:
   - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
   - sleep: 1000
   - ios: { screenshot: "G7-chats-light" }
-  # The full list heads with its destinations (Bots, Health, Archived chats, Search).
+  # The full list heads with its destinations (Bots, Health, Archived chats).
   - ios: { visible: "fd.chats.more.bots" }
-  - ios: { visible: "fd.sidebar.search" }
+  - ios: { visible: "Search chats" }
   - simulator: { appearance: "dark" }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }

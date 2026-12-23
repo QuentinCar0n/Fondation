@@ -192,6 +192,29 @@ public extension FStyle {
     /// Anneau de focus clavier (accent à 55 %).
     static func focusRing(_ s: ColorScheme) -> Color { hex(accentHex(s), 0.55) }
 
+    /// The theme accent as one colour that follows light and dark by itself, for a place without a
+    /// `colorScheme`. Replaces `Color.accentColor`, which is the system's blue, not the accent chosen
+    /// in Fondation.
+    static var accentAuto: Color { auto(light: accentHex(.light), dark: accentHex(.dark)) }
+
+    /// Text or glyph on `accentAuto`.
+    static var onAccentAuto: Color { auto(light: onAccentHex(.light), dark: onAccentHex(.dark)) }
+
+    private static func onAccentHex(_ s: ColorScheme) -> UInt32 {
+        if let p = FondationThemeStore.shared.palette(s) { return AccentMath.readableOn(p.accent, preferred: p.onAccent) }
+        return AccentMath.bestOn(AccentStore.shared.accent(s))
+    }
+
+    private static func auto(light: UInt32, dark: UInt32) -> Color {
+        #if os(macOS)
+        Color(nsColor: NSColor(name: nil) { NSColor(hex($0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light)) })
+        #elseif os(watchOS)
+        hex(dark)
+        #else
+        Color(uiColor: UIColor { UIColor(hex($0.userInterfaceStyle == .dark ? dark : light)) })
+        #endif
+    }
+
     /// Accent courant en hexadécimal (thème + palette).
     static func accentHex(_ s: ColorScheme) -> UInt32 {
         if let p = FondationThemeStore.shared.palette(s) { return p.accent }

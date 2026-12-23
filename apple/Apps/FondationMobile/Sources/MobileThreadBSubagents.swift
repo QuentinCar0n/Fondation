@@ -318,7 +318,7 @@ struct MobileThreadBAgentsSheet: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
                 }
             }
@@ -430,7 +430,7 @@ struct MobileThreadBNativeChildWorkSheet: View {
             .navigationTitle("Subagent work")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
                 }
             }

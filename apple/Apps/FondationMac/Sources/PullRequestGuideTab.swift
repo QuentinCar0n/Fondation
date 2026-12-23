@@ -106,9 +106,9 @@ struct PullRequestGuideTab: View {
             }
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill((guide.running ? AU.blue : FStyle.hex(0xF59E0B)).opacity(0.08)))
+                .fill((guide.running ? AU.accent : FStyle.hex(0xF59E0B)).opacity(0.08)))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder((guide.running ? AU.blue : FStyle.hex(0xF59E0B)).opacity(0.3), lineWidth: 1))
+                .strokeBorder((guide.running ? AU.accent : FStyle.hex(0xF59E0B)).opacity(0.3), lineWidth: 1))
         }
     }
 

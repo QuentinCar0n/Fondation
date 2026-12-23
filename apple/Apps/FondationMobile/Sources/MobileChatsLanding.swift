@@ -310,7 +310,7 @@ struct MobileChatsPageToolbar: ToolbarContent {
     }
 }
 
-/// One destination row at the top of the full list (Bots, Health, Mac screen, Archived chats, Search).
+/// One destination row at the top of the full list (Bots, Health, Mac screen, Archived chats).
 struct MobileChatsDestinationRow: View {
     let icon: String
     let title: String
@@ -350,11 +350,10 @@ struct MobileChatsDestinationRow: View {
 }
 
 /// The destinations of the full list, in the order of the old More menu: Bots, Health, the Mac
-/// screen (when on), the screens of declarative extensions, Archived chats and Search.
+/// screen (when on), the screens of declarative extensions and Archived chats. Search is the field above them (MobileChatsSearch).
 struct MobileChatsDestinations: View {
     @Bindable var store: FondationStoreViewModel
     let onArchived: () -> Void
-    let onSearch: () -> Void
     @State private var desktop = MobileRemoteDesktop.shared
 
     var body: some View {
@@ -376,7 +375,6 @@ struct MobileChatsDestinations: View {
         MobileChatsDestinationRow(icon: "archivebox", title: "Archived chats",
                                   value: store.archivedThreadIds.isEmpty ? nil : "\(store.archivedThreadIds.count)",
                                   identifier: "fd.chats.more.archived", action: onArchived)
-        MobileChatsDestinationRow(icon: "magnifyingglass", title: "Search", identifier: "fd.sidebar.search", action: onSearch)
     }
 }
 

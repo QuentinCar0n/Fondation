@@ -79,10 +79,13 @@ struct MobileChatsSections {
 
 /// Fixed row heights (constant list cell heights while scrolling): one title line by default,
 /// two only with Settings > Thread rows > Title "Wrap to two lines" and a title that does not fit.
+/// 56 pt at the default text size; both lines and the row grow with the text (`Font.scaled`).
 @MainActor
 enum MobileChatRowMetrics {
-    static let oneLine: CGFloat = 56
-    private static let titleFont = UIFont.systemFont(ofSize: 16)
+    static let titleSize: CGFloat = 16
+    static var subtitleHeight: CGFloat { ScaledSize.of(16) }
+    static var oneLine: CGFloat { 56 + ScaledSize.of(titleSize) * 1.2 - titleSize * 1.2 + subtitleHeight - 16 }
+    private static var titleFont: UIFont { .systemFont(ofSize: ScaledSize.of(titleSize)) }
     private static var widthCache: [String: CGFloat] = [:]
 
     static var wraps: Bool { UserDefaults.standard.string(forKey: MobilePref.titleForm.key) == "wrap" }
@@ -104,10 +107,11 @@ enum MobileChatRowMetrics {
     }
 
     private static func width(_ text: String) -> CGFloat {
-        if let w = widthCache[text] { return w }
+        let font = titleFont, key = "\(font.pointSize)|\(text)"
+        if let w = widthCache[key] { return w }
         if widthCache.count > 4000 { widthCache.removeAll() }
-        let w = ceil((text as NSString).size(withAttributes: [.font: titleFont]).width)
-        widthCache[text] = w
+        let w = ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        widthCache[key] = w
         return w
     }
 }
@@ -160,7 +164,7 @@ struct MobileChatRow: View, Equatable {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(t.title)
-                        .font(.system(size: 16))
+                        .font(.scaled(MobileChatRowMetrics.titleSize))
                         .foregroundStyle(MStyle.fg)
                         .lineLimit(selecting ? 2 : data.titleLines)
                         .threadTitleFade(t.title)
@@ -220,8 +224,8 @@ struct MobileChatRow: View, Equatable {
             if !data.issues.isEmpty { MobileThreadAIssueChip(links: data.issues, onOpen: onOpenIssues) }
             if let pr = data.pullRequest, shows.shows("pullRequest") { pullRequestChip(pr) }
         }
-        .font(.system(size: 13))
-        .frame(height: 16)
+        .font(.scaled(13))
+        .frame(height: MobileChatRowMetrics.subtitleHeight)
     }
 
     /// Separator only, drawn as a shape: a "·" text was its own accessibility element, too thin for the
@@ -349,7 +353,7 @@ struct MobileProjectGroupRow: View {
             Button { onToggle?() } label: {
                 HStack(spacing: 12) {
                     MobileScreensProjectIcon(projectId: p.id, name: p.name, size: 24)
-                    Text(name).font(.system(size: 16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
+                    Text(name).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
                     if let dot { Circle().fill(dot.color).frame(width: 6, height: 6) }
                     Spacer(minLength: 4)
                 }
@@ -402,7 +406,7 @@ struct MobileChatsShowAllRow: View {
 
     var body: some View {
         Button(action: onPress) {
-            Text(label).font(.system(size: 14)).foregroundStyle(MStyle.muted)
+            Text(label).font(.scaled(14)).foregroundStyle(MStyle.muted)
                 .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                 .padding(.leading, indent)
                 .contentShape(Rectangle())

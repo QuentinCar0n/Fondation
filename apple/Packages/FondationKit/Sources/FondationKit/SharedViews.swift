@@ -1271,7 +1271,7 @@ struct ProposedPlanCard: View {
                         sentDecision = true
                         callbacks.onApprovePlan(item.id, true, nil)
                     }
-                    .fProminentButton(fill: 0xD97757, glass: false) // FondationPalette.terracotta
+                    .fAccentProminentButton(glass: false)
                     .accessibilityIdentifier("fd.plan.approve")
                     Button("Revise") {
                         guard sentDecision == nil else { return }

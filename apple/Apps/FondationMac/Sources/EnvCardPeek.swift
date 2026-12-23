@@ -54,7 +54,7 @@ struct EnvCardPeek<Card: View>: View {
         Button { pinned.toggle() } label: {
             Image(systemName: pinned ? "pin.fill" : "pin")
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(pinned ? Color.accentColor : FStyle.fgMuted(scheme))
+                .foregroundStyle(pinned ? FStyle.accentAuto : FStyle.fgMuted(scheme))
                 .frame(width: 22, height: 22)
                 .background(.regularMaterial, in: Circle())
                 .overlay(Circle().strokeBorder(FStyle.divider(scheme), lineWidth: 0.5))

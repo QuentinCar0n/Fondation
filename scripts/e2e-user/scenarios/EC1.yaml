@@ -16,6 +16,8 @@ steps:
   - mac: { gone: "Run context", timeout_ms: 2000 }
   - mac: { tap: "Toggle thread details panel" }
   - mac: { visible: "Run context", timeout_ms: 3000 }
+  # The pin comes back with the window: a run stopped halfway leaves the card pinned.
+  - mac: { press: "Unpin thread details", optional: true }
   - mac: { screenshot: "EC1-open" }
   # Inner rows act in place: the card stays.
   - mac: { tap: "fd.diff.open" }

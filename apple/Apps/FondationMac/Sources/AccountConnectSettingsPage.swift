@@ -530,7 +530,7 @@ struct MacAccountHeaderRow: View {
                         Circle().fill(.black.opacity(0.35))
                         ProgressView().controlSize(.small)
                     } else if dropTargeted {
-                        Circle().strokeBorder(Color.accentColor, lineWidth: 2.5)
+                        Circle().strokeBorder(FStyle.accentAuto, lineWidth: 2.5)
                     }
                 }
                 .onDrop(of: [.image, .fileURL], isTargeted: $dropTargeted) { providers in

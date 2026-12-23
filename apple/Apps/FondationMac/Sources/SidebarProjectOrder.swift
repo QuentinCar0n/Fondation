@@ -59,7 +59,7 @@ struct ProjectReorderModifier: ViewModifier {
                     return true
                 }
                 .overlay(alignment: .top) {
-                    if targeted { Rectangle().fill(Color.accentColor).frame(height: 2).padding(.horizontal, 12) }
+                    if targeted { Rectangle().fill(FStyle.accentAuto).frame(height: 2).padding(.horizontal, 12) }
                 }
                 .accessibilityHint("Drag to reorder projects")
         } else {

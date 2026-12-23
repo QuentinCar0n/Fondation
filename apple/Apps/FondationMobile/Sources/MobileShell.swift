@@ -2281,6 +2281,7 @@ struct MobileShellView: View {
                     // Composer iPhone à deux niveaux (style app Claude) : champ arrondi en haut, rangée d'accessoires
                     // dessous ; replié ou non, le champ est directement saisissable.
                     fullComposer(newThread: false)
+                        .modifier(MobileThreadB1ViewOnly(store: store)) // [threads-B1]
                         .background { if embedded && !isPad { MobileComposerZoomAnchor(role: .chat).accessibilityHidden(true) } } // [motion]
                 }
             }
@@ -2290,8 +2291,8 @@ struct MobileShellView: View {
             }
             // [bots] The team room, read again on each daemon change and each thread opened.
             .task(id: "\(store.baseURL.absoluteString)|\(threadId)") { await BotRoomState.shared.refresh(store) }
-            MobileThreadB1OperateDenied(store: store).frame(width: colWidth) // [threads-B1]
-                .padding(.bottom, 12)
+            Color.clear.frame(height: 12)
+                .task(id: store.baseURL) { await MobileThreadB2Scopes.shared.load(store.baseURL) } // [threads-B1] view only or not
         }
     }
 

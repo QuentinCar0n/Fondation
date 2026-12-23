@@ -170,9 +170,9 @@ struct ForgeHeaderButton: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: icon).font(.system(size: 12))
-                    .foregroundStyle(active ? Color.white : AU.muted(scheme))
+                    .foregroundStyle(active ? AU.onAccent : AU.muted(scheme))
                 Text(title).font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(active ? Color.white : AU.fg(scheme))
+                    .foregroundStyle(active ? AU.onAccent : AU.fg(scheme))
                     .auLabel(title, size: 14, weight: .medium)
                     .offset(y: -1)
             }
@@ -192,7 +192,7 @@ struct AUHeaderChrome: ViewModifier {
     func body(content: Content) -> some View {
         if primary {
             content
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AU.blue.opacity(hover ? 0.9 : 1)))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AU.accent.opacity(hover ? 0.9 : 1)))
                 .overlay(
                     RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
                         .mask(VStack(spacing: 0) { Rectangle().frame(height: 1); Spacer(minLength: 0) })
@@ -560,9 +560,9 @@ struct PullRequestDetailPage: View {
                     Image(systemName: "arrow.triangle.merge").font(.system(size: 10))
                     Text(label).font(.system(size: 11.5, weight: .medium))
                 }
-                .foregroundStyle(FStyle.hex(0x3B82F6))
+                .foregroundStyle(FStyle.accent(scheme))
                 .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(Capsule().fill(FStyle.hex(0x3B82F6).opacity(0.12)))
+                .background(Capsule().fill(FStyle.accent(scheme).opacity(0.12)))
                 .help("\(label): the host will merge this on its own once its requirements are met")
                 .accessibilityLabel(label)
             }

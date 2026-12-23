@@ -19,7 +19,7 @@ steps:
   - sleep: 800
   - ios: { screenshot: "LK1-question-in-front" }
   - ios: { tap: "QUIC 0-RTT (Recommandé)" }
-  - ios: { tap: "Submit answers" }
+  - ios: { tap: "fd.question.submit" }
   - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
   # Over the Terminal panel of another chat, which must not come back by itself afterwards.
   - daemon: { create_thread: { title: "LK1 other" }, as: other }
@@ -38,7 +38,7 @@ steps:
   - sleep: 800
   - ios: { screenshot: "LK1-question-over-terminal" }
   - ios: { tap: "QUIC 0-RTT (Recommandé)" }
-  - ios: { tap: "Submit answers" }
+  - ios: { tap: "fd.question.submit" }
   - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
   - ios: { tap: "#BackButton" }
   - ios: { visible: "fd.thread.view", timeout_ms: 5000 }

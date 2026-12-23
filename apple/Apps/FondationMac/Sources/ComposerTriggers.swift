@@ -611,8 +611,8 @@ final class ComposerTriggerController {
 
 /// Couleurs du tiroir accroché au composer.
 enum ComposerDrawerStyle {
-    /// Fond verre : surface-raised à 80 % (#101010 mesuré sur noir).
-    static func surface(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x101010) : FStyle.hex(0xFFFFFF, 0.92) }
+    /// Fond du tiroir : surface relevée en sombre, blanc presque plein en clair.
+    static func surface(_ s: ColorScheme) -> Color { s == .dark ? FStyle.surfaceDark : FStyle.hex(0xFFFFFF, 0.92) }
     /// Contour : blanc 5 % (sombre), noir 8 % (clair).
     static func outline(_ s: ColorScheme) -> Color { s == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.08) }
     /// Ligne active : accent blanc 4 %.
@@ -1213,7 +1213,7 @@ private struct QueuedMessageRow: View {
             .padding(.vertical, 8)
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(isEditing ? Color.accentColor.opacity(0.6) : ComposerDrawerStyle.secondary(scheme).opacity(0.4),
+                    .strokeBorder(isEditing ? FStyle.accentAuto.opacity(0.6) : ComposerDrawerStyle.secondary(scheme).opacity(0.4),
                                   style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             )
             .modifier(TrailingFraction(fraction: 0.8))
@@ -1463,7 +1463,7 @@ private struct StashTabButton: View {
                 Text("\(stash.count)")
                     .font(.system(size: 12, weight: .medium))
                     .monospacedDigit()
-                    .foregroundStyle(pulse ? Color.accentColor : ComposerDrawerStyle.secondary(scheme))
+                    .foregroundStyle(pulse ? FStyle.accentAuto : ComposerDrawerStyle.secondary(scheme))
                     .frame(minWidth: 24)
                 if expanded {
                     ComposerIcon(name: "chevron-down", size: 14)

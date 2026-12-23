@@ -108,20 +108,20 @@ public extension ThemePalette {
 
     // ── Fondation : valeurs historiques, pour les aperçus seulement (les jetons gardent leur chemin rapide) ──
     static let fondationDark = ThemePalette(
-        canvas: 0x000000, sidebar: 0x050503, border: 0x303030, divider: 0x1D1D1D,
-        selectedRow: 0x383839, pill: 0x282828, composerBg: 0x0B0B0B, composerBorder: 0x333333,
-        cardBg: 0x0C0C0C, cardBorder: 0x3E3E3E, groupedCard: 0x1A1B1B, bubble: 0x1E1E1E,
-        codeBg: 0x191919, text: 0xE2E2E2, textStrong: 0xF9F9FB, textMuted: 0x8A8A8B,
-        textDim: 0x6A6A6A, fg: 0xF5F5F5, fgMuted: 0xA1A1A1, hairline: 0x2A2A2A, hairlineAlpha: 1,
-        panelDivider: 0x121212, accent: 0x346BF1, onAccent: 0xFFFFFF)
+        canvas: FStyle.Dark.canvas, sidebar: FStyle.Dark.sidebar, border: FStyle.Dark.border, divider: FStyle.Dark.line,
+        selectedRow: 0x383839, pill: FStyle.Dark.pill, composerBg: FStyle.Dark.raised, composerBorder: FStyle.Dark.controlBorder,
+        cardBg: FStyle.Dark.raised, cardBorder: 0x3E3E3E, groupedCard: 0x1A1B1B, bubble: FStyle.Dark.bubble,
+        codeBg: FStyle.Dark.code, text: 0xE2E2E2, textStrong: 0xF9F9FB, textMuted: 0x8A8A8B,
+        textDim: 0x8A8A8A, fg: 0xF5F5F5, fgMuted: 0xA1A1A1, hairline: FStyle.Dark.border, hairlineAlpha: 1,
+        panelDivider: FStyle.Dark.line, accent: 0x8EA5FD, onAccent: 0x0A0A0A)
 
     static let fondationLight = ThemePalette(
         canvas: 0xFFFFFF, sidebar: 0xF7F7F7, border: 0xE3E3E3, divider: 0xEDEDED,
         selectedRow: 0xE6E6E7, pill: 0xEBEBEB, composerBg: 0xFFFFFF, composerBorder: 0xDADADA,
         cardBg: 0xFFFFFF, cardBorder: 0xDADADA, groupedCard: 0xF4F4F4, bubble: 0xF0F0F0,
         codeBg: 0xF2F2F2, text: 0x1A1A1A, textStrong: 0x000000, textMuted: 0x6E6E6E,
-        textDim: 0x9A9A9A, fg: 0x0A0A0A, fgMuted: 0x636363, hairline: 0x000000, hairlineAlpha: 0.1,
-        panelDivider: 0xEDEDED, accent: 0x346BF1, onAccent: 0xFFFFFF)
+        textDim: 0x6B6B6B, fg: 0x0A0A0A, fgMuted: 0x636363, hairline: 0x000000, hairlineAlpha: 0.1,
+        panelDivider: 0xEDEDED, accent: 0x4353D6, onAccent: 0xFFFFFF)
 
     /// Mobile (MStyle) : écran #0A0A0A, cartes #1A1B1B.
     static let fondationMobile: ThemePalette = {

@@ -16,8 +16,9 @@ enum MThread {
     static func fg(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xF5F5F5) : FStyle.hex(0x27272A) }
     static func secondaryFg(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x838383) : FStyle.hex(0x6F6F79) }
     static func tertiaryFg(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x818181) : FStyle.hex(0x6F6F79) }
-    static func primary(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x346BF1) : FStyle.hex(0x1B4ED8) }
-    static func primaryText(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x4B7CF3) : FStyle.hex(0x1B4ED8) }
+    /// The theme accent, as every other primary action.
+    static func primary(_ s: ColorScheme) -> Color { FStyle.accent(s) }
+    static func primaryText(_ s: ColorScheme) -> Color { FStyle.accent(s) }
     static func secondary(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x111111) : FStyle.hex(0xFAFAFA) }
     static func secondaryLabel(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xF5F5F5) : FStyle.hex(0x27272A) }
     static func danger(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x301214) : FStyle.hex(0xFCEBEC) }
@@ -66,7 +67,7 @@ struct MThreadButton: View {
     }
     private var labelColor: Color {
         switch tone {
-        case .primary: .white
+        case .primary: FStyle.onAccent(scheme)
         case .secondary: MThread.secondaryLabel(scheme)
         case .danger: MThread.dangerFg(scheme)
         case .text: MThread.primaryText(scheme)
@@ -170,43 +171,20 @@ struct MobileApprovalCard: View {
 
 // MARK: - PendingUserInputCard.tsx
 
+/// A question in the timeline: `MobileUserInputFormCard` while it waits (one question or several),
+/// the question and its answer once a plain one is settled.
 struct MobileUserInputCard: View {
-    @ScaledMetric(relativeTo: .callout) private var promptSize: CGFloat = 16
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.timelineStore) private var store
-    @Environment(\.timelineCanOperateThread) private var canOperate
-    @Environment(\.questionAnswerField) private var answerField // [wave19] QuestionAttachments
     let item: TurnItem
     let callbacks: TurnItemCallbacks
-    @State private var collapsed = false
-    @State private var selected: String?
-    /// Choix d'une question à choix multiples, dans l'ordre des options.
-    @State private var picked: Set<String> = []
-    @State private var custom = ""
-    @State private var responding = false
-
-    private var multi: Bool { item.kind.multiSelect == true }
-
-    private var answer: String? {
-        let typed = custom.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !typed.isEmpty { return typed }
-        guard multi else { return selected }
-        let chosen = (item.kind.options ?? []).filter { picked.contains($0) }
-        return chosen.isEmpty ? nil : chosen.joined(separator: ", ")
-    }
 
     var body: some View {
-        if !(item.kind.questions ?? []).isEmpty {
-            // Plusieurs questions d'un coup.
-            MobileUserInputFormCard(item: item)
-        } else if let ans = item.kind.answer {
-            // Question déjà réglée : question puis réponse (QuestionAnswerHistory).
+        if (item.kind.questions ?? []).isEmpty, let answer = item.kind.answer {
             VStack(alignment: .leading, spacing: 6) {
                 Text(item.kind.prompt ?? "")
                     .font(.subheadline)
                     .foregroundStyle(MThread.secondaryFg(scheme))
-                Text(ans.isEmpty ? "Dismissed" : ans)
+                Text(answer.isEmpty ? "Skipped" : answer)
                     .font(.callout)
                     .foregroundStyle(MThread.fg(scheme))
                 // [wave19] Fichiers joints à la réponse.
@@ -218,146 +196,9 @@ struct MobileUserInputCard: View {
                 }
             }
             .mThreadCard()
-        } else if collapsed {
-            HStack {
-                Spacer()
-                Button { withAnimation(.easeOut(duration: 0.2)) { collapsed = false } } label: {
-                    HStack(spacing: 6) {
-                        Text("1 question").font(.subheadline.weight(.medium))
-                        Image(systemName: "chevron.up").font(.system(size: 12, weight: .semibold))
-                    }
-                    .foregroundStyle(MThread.fg(scheme))
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 32)
-                    .background(.regularMaterial, in: Capsule())
-                    .overlay(Capsule().stroke(MThread.border(scheme), lineWidth: 1))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(MThreadPressStyle())
-                .accessibilityLabel("Expand user input, 1 question")
-                Spacer()
-            }
         } else {
-            card
+            MobileUserInputFormCard(item: item, callbacks: callbacks)
         }
-    }
-
-    private var card: some View {
-        let live = MobileThreadCards.isLive(item, store)
-        let uploading = item.kind.requestId.map { QuestionAnswerAttachments.shared.isUploading($0) } ?? false
-        return VStack(alignment: .leading, spacing: 10) {
-            if !live { MobileRequestGoneNotice() }
-            VStack(alignment: .leading, spacing: 8) {
-                MarkdownView(item.kind.prompt ?? "", fontSize: promptSize)
-                if multi {
-                    // PendingUserInputCard.tsx : indice des questions à choix multiples.
-                    Text("Select all that apply")
-                        .font(.footnote)
-                        .foregroundStyle(MThread.secondaryFg(scheme))
-                }
-                if let opts = item.kind.options, !opts.isEmpty {
-                    VStack(spacing: 0) {
-                        ForEach(Array(opts.enumerated()), id: \.element) { idx, opt in
-                            if idx > 0 { Rectangle().fill(MThread.borderSubtle(scheme)).frame(height: 1) }
-                            optionRow(opt)
-                        }
-                    }
-                    .background(MThread.grouped(scheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-                // QuestionAttachments.tsx : champ de réponse libre (avec pièces jointes quand l'app le fournit).
-                if let answerField, let reqId = item.kind.requestId {
-                    answerField(reqId, $custom, responding || !live || !canOperate)
-                } else {
-                    TextField("Or type a custom answer", text: $custom, axis: .vertical)
-                        .font(.body)
-                        .lineLimit(1...5)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .background(MThread.grouped(scheme), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .disabled(responding || !live || !canOperate)
-                        .accessibilityLabel("Or type a custom answer")
-                }
-            }
-            .padding(.top, 4)
-            let controls = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                : AnyLayout(HStackLayout(spacing: 12))
-            controls {
-                Button { withAnimation(.easeOut(duration: 0.2)) { collapsed = true } } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(MThread.fg(scheme))
-                        .frame(width: 44, height: 44)
-                        .background(MThread.grouped(scheme), in: Circle())
-                }
-                .buttonStyle(MThreadPressStyle())
-                .accessibilityLabel("Collapse user input")
-                MThreadButton(label: "Submit answers", tone: answer != nil ? .primary : .secondary,
-                          disabled: responding || uploading || answer == nil || !live || !canOperate) {
-                    // A second tap before the button redraws disabled must not send the answer twice (QU1).
-                    guard !responding, let reqId = item.kind.requestId, let a = answer else { return }
-                    responding = true
-                    callbacks.onAnswerQuestion(reqId, a)
-                }
-            }
-            MThreadButton(label: "Dismiss without answering", tone: .text, disabled: responding || uploading || !live || !canOperate) {
-                guard !responding, let reqId = item.kind.requestId else { return }
-                responding = true
-                callbacks.onAnswerQuestion(reqId, "")
-            }
-            if !canOperate { // [threads-B2] !canOperateThread
-                Text("This connection cannot submit answers.")
-                    .font(.footnote)
-                    .foregroundStyle(MThread.tertiaryFg(scheme))
-            }
-        }
-        .modifier(MThreadRespondingUnlock(responding: $responding, requestId: item.kind.requestId, store: store))
-        .mThreadCard()
-        // E2E contract: pending question card.
-        .accessibilityElement(children: .contain)
-        .e2eMarker("fd.question.card", value: item.kind.requestId ?? "")
-    }
-
-    private func optionRow(_ opt: String) -> some View {
-        let on = multi ? picked.contains(opt) : selected == opt
-        return Button {
-            Haptics.select()
-            if multi {
-                if on { picked.remove(opt) } else { picked.insert(opt) }
-            } else {
-                selected = on ? nil : opt
-            }
-        } label: {
-            HStack(spacing: 12) {
-                Text(opt)
-                    .font(.callout)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(MThread.fg(scheme))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                ZStack {
-                    if on {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(MThread.primaryText(scheme))
-                    }
-                }
-                .frame(width: 24, height: 24)
-                .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(minHeight: 56)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(MThreadPressStyle())
-        .disabled(responding || !canOperate || !MobileThreadCards.isLive(item, store))
-        .accessibilityLabel(opt)
-        // Rôle "checkbox" en choix multiples, "radio" sinon ; l'état coché est annoncé.
-        .accessibilityValue(multi ? (on ? "checked" : "unchecked") : "")
-        .accessibilityAddTraits(on ? [.isSelected] : [])
     }
 }
 

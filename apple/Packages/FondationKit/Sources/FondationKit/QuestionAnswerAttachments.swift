@@ -52,15 +52,15 @@ public final class QuestionAnswerAttachments {
     }
 }
 
-/// Champ de réponse libre fourni par l'app : (id de la demande, texte, désactivé) -> vue.
-public typealias QuestionAnswerFieldBuilder = @MainActor (_ requestId: String, _ text: Binding<String>, _ disabled: Bool) -> AnyView
+/// Free answer field given by the app: (request id, placeholder, text, disabled) -> view.
+public typealias QuestionAnswerFieldBuilder = @MainActor (_ requestId: String, _ placeholder: String, _ text: Binding<String>, _ disabled: Bool) -> AnyView
 
 private struct QuestionAnswerFieldKey: EnvironmentKey {
     static let defaultValue: QuestionAnswerFieldBuilder? = nil
 }
 
 public extension EnvironmentValues {
-    /// [wave19] Champ « Or type a custom answer » avec pièces jointes, fourni par l'app.
+    /// [wave19] Free answer field with attachments, given by the app.
     var questionAnswerField: QuestionAnswerFieldBuilder? {
         get { self[QuestionAnswerFieldKey.self] }
         set { self[QuestionAnswerFieldKey.self] = newValue }

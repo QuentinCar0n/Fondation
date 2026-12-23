@@ -1338,7 +1338,7 @@ struct ProjectScopeMenu: View {
                         ZStack(alignment: .bottomTrailing) {
                             FIcon(name: .folder, size: 15, color: FStyle.fgMuted(scheme))
                             if state.scope == "all" {
-                                Image(systemName: "checkmark.circle.fill").font(.system(size: 8)).foregroundStyle(.white, FStyle.hex(0x3B82F6)).offset(x: 2, y: 2)
+                                Image(systemName: "checkmark.circle.fill").font(.system(size: 8)).foregroundStyle(FStyle.onAccent(scheme), FStyle.accent(scheme)).offset(x: 2, y: 2)
                             }
                         }
                     } action: { state.scope = "all"; onClose() }

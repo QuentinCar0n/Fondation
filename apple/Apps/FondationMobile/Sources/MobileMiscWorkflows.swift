@@ -841,7 +841,11 @@ struct MobileWorkflowStepSheet: View {
             .background(MStyle.screen)
             .navigationTitle(item.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
+                }
+            }
         }
         .task {
             // Petite attente : la feuille montre son état de chargement pendant la requête.

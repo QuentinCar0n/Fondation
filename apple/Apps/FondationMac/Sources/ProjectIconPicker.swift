@@ -228,7 +228,7 @@ struct ProjectIconPickerSheet: View {
                         ForEach(icons, id: \.self) { n in
                             Button { iconName = n } label: {
                                 LucideIcon(name: n, size: 16).foregroundStyle(ProjectIconPalette.color(color)).frame(width: 34, height: 34)
-                                    .background(RoundedRectangle(cornerRadius: 7).fill(iconName == n ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.04)))
+                                    .background(RoundedRectangle(cornerRadius: 7).fill(iconName == n ? FStyle.accentAuto.opacity(0.22) : Color.primary.opacity(0.04)))
                             }
                             .buttonStyle(.plain).help(n).accessibilityLabel(n)
                         }
@@ -248,7 +248,7 @@ struct ProjectIconPickerSheet: View {
                             ForEach(s.items, id: \.0) { e in
                                 Button { emoji = e.0; pasted = "" } label: {
                                     Text(e.0).font(.system(size: 18)).frame(width: 34, height: 34)
-                                        .background(RoundedRectangle(cornerRadius: 7).fill(emoji == e.0 && pasted.isEmpty ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.04)))
+                                        .background(RoundedRectangle(cornerRadius: 7).fill(emoji == e.0 && pasted.isEmpty ? FStyle.accentAuto.opacity(0.22) : Color.primary.opacity(0.04)))
                                 }
                                 .buttonStyle(.plain).help(e.1).accessibilityLabel(e.1)
                             }

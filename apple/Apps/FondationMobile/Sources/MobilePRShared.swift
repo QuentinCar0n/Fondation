@@ -10,7 +10,7 @@ enum MobilePR {
     static var emerald: Color { MStyle.adaptive(light: 0x009966, dark: 0x00D492) } // adaptive-emerald-600-400
     static var subtle: Color { MStyle.overlay.opacity(0.06) }
     static var subtleStrong: Color { MStyle.overlay.opacity(0.1) }
-    static let selected = FStyle.hex(0x346BF1, 0.18)
+    static var selected: Color { MStyle.primarySoft }
 
     struct Status { let label: String; let icon: String; let tint: Color; let custom: Bool }
 

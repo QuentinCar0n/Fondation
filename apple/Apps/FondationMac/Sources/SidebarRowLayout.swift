@@ -137,7 +137,8 @@ struct SidebarRowLayout: Codable, Equatable {
 /// Données d'une carte : chaque jeton reçoit sa vue, ou rien quand il n'a pas de contenu.
 struct SidebarCardContent {
     var projectIcon: AnyView
-    var projectName: String
+    /// nil: not shown, with its icon (with a single project, its name on every row says nothing).
+    var projectName: String?
     var title: (_ wrap: Bool) -> AnyView
     /// Machine name, nil when only one machine is connected (then the token draws nothing).
     var environment: String?
@@ -159,6 +160,7 @@ struct SidebarCardLines: View {
 
     private func hasContent(_ token: String) -> Bool {
         switch SidebarRowLayout.id(token) {
+        case "projectIcon", "projectName": content.projectName != nil
         case "environment": content.environment != nil
         case "branch": (content.branch ?? "").isEmpty == false
         case "terminals": content.terminals > 0
@@ -193,7 +195,7 @@ struct SidebarCardLines: View {
             ForEach(lines, id: \.0) { line, tokens in
                 HStack(spacing: 6) {
                     ForEach(Array(tokens.enumerated()), id: \.offset) { i, token in
-                        tokenView(token, afterProjectName: i > 0 && SidebarRowLayout.id(tokens[i - 1]) == "projectName")
+                        tokenView(token, afterProjectName: content.projectName != nil && i > 0 && SidebarRowLayout.id(tokens[i - 1]) == "projectName")
                     }
                     if !tokens.contains(where: { SidebarRowLayout.id($0) == "spacer" }) { Spacer(minLength: 0) }
                 }
@@ -206,8 +208,8 @@ struct SidebarCardLines: View {
     private func tokenView(_ token: String, afterProjectName: Bool) -> some View {
         let muted = FStyle.textMuted(scheme)
         switch SidebarRowLayout.id(token) {
-        case "projectIcon": content.projectIcon
-        case "projectName": Text(content.projectName).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1)
+        case "projectIcon": if content.projectName != nil { content.projectIcon }
+        case "projectName": if let name = content.projectName { Text(name).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1) }
         case "title": content.title(SidebarRowLayout.form(token) == "wrap")
         case "environment":
             if let env = content.environment {

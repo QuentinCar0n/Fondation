@@ -122,7 +122,7 @@ struct MobileScreensQuoteSheet: View {
             .navigationTitle("Quote")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button { close() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Close Quote")
                         .disabled(tooLong)

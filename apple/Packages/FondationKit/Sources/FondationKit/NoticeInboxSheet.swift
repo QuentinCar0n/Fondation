@@ -75,7 +75,7 @@ public struct NoticeInboxSheet: View {
                                 Button(r.read ? "Unread" : "Read", systemImage: r.read ? "envelope.badge" : "envelope.open") {
                                     center.setRead(r.key, !r.read)
                                 }
-                                .tint(.blue)
+                                .tint(FStyle.accent(scheme))
                             }
                             .contextMenu {
                                 Button(r.read ? "Mark as unread" : "Mark as read", systemImage: r.read ? "envelope.badge" : "envelope.open") {
@@ -96,8 +96,18 @@ public struct NoticeInboxSheet: View {
             .navigationTitle("Notifications")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if #available(iOS 26.0, *) {
+                        Button(role: .close) { close() }
+                            .accessibilityIdentifier("fd.notices.close")
+                    } else {
+                        Button { close() } label: { Image(systemName: "xmark") }
+                            .accessibilityLabel("Close")
+                            .accessibilityIdentifier("fd.notices.close")
+                    }
+                }
                 if hasRecent {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button("Mark all as read", systemImage: "envelope.open") { center.markAllRead() }
                                 .disabled(center.unreadCount == 0)
@@ -110,16 +120,6 @@ public struct NoticeInboxSheet: View {
                         }
                         .accessibilityLabel("More")
                         .accessibilityIdentifier("fd.notices.more")
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if #available(iOS 26.0, *) {
-                        Button(role: .close) { close() }
-                            .accessibilityIdentifier("fd.notices.close")
-                    } else {
-                        Button { close() } label: { Image(systemName: "xmark") }
-                            .accessibilityLabel("Close")
-                            .accessibilityIdentifier("fd.notices.close")
                     }
                 }
             }
@@ -204,7 +204,7 @@ struct NoticeRecentRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Circle()
-                    .fill(unread ? Color.blue : Color.clear)
+                    .fill(unread ? FStyle.accent(scheme) : Color.clear)
                     .frame(width: 9, height: 9)
                     .accessibilityHidden(true)
             }
@@ -303,10 +303,8 @@ struct NoticeRequestRow: View {
             switch role {
             case .primary: base.fAccentProminentButton(glass: false)
             case .secondary: base.buttonStyle(.bordered).tint(.primary)
-            // The system red on its own pale fill reads near 3:1: a deeper red in light (#B00010,
-            // as the bell badge) and a lighter one in dark keep the label above 4.5:1.
-            case .destructive: base.buttonStyle(.bordered).tint(.red)
-                .foregroundStyle(scheme == .dark ? FStyle.hex(0xFF8A80) : FStyle.hex(0xB00010))
+            // "Not now" refuses, it destroys nothing: the same grey as in a chat (ApprovalCard).
+            case .destructive: base.buttonStyle(.bordered).tint(.primary)
             }
         }
     }

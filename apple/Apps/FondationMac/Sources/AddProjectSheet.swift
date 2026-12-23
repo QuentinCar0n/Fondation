@@ -590,7 +590,7 @@ struct AddProjectSheet: View {
 // ── Éléments de palette (mesurés sur la palette) ──
 
 enum PaletteColor {
-    static func panel(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x010101) : FStyle.hex(0xFFFFFF) }
+    static func panel(_ s: ColorScheme) -> Color { s == .dark ? FStyle.surfaceDark : FStyle.hex(0xFFFFFF) }
     static func panelBorder(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xFFFFFF, 0.08) : FStyle.border(s) }
     static func strong(_ s: ColorScheme) -> Color { OnbColor.strong(s) }
     static func muted(_ s: ColorScheme) -> Color { OnbColor.muted(s) }

@@ -62,7 +62,7 @@ struct MobileSettingsProviders: View {
                 } else if !loaded || MSTest.on("providers-discovering") {
                     Text("Discovering sign-in methods…").font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
                 } else if store.providers.isEmpty && offConfigs.isEmpty {
-                    Text("No providers yet. Add one in Fondation on the Mac.").font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                    Text("No AI accounts yet. Add one in Fondation on the Mac.").font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
                 }
                 ForEach(Array(store.providers.enumerated()), id: \.element.id) { i, p in
                     providerRow(p, cfg: configs.first { $0.instanceId == p.instanceId }, separated: i > 0)
@@ -108,7 +108,7 @@ struct MobileSettingsProviders: View {
                 }
             }
         }
-        .msPageChrome("Providers", store: store)
+        .msPageChrome("Accounts", store: store)
         .sheet(isPresented: $adding) { MobileSettingsClaudeAccountForm(store: store, existing: nil) { await reload() } }
         .sheet(item: $editing) { c in MobileSettingsClaudeAccountForm(store: store, existing: c) { await reload() } }
         .alert("Remove \(removing?.label ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {

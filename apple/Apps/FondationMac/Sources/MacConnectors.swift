@@ -785,7 +785,7 @@ struct AppleMailSetupSheetContent: View {
                 .padding(.leading, 34)
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(Color.accentColor.opacity(0.06))
+            .background(FStyle.accentAuto.opacity(0.06))
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(SettingsColors.card(scheme)))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(SettingsColors.cardBorder(scheme), lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -822,8 +822,8 @@ struct AppleMailSetupSheetContent: View {
             if status == nil {
                 ProgressView().controlSize(.small)
             } else {
-                Circle().strokeBorder(Color.accentColor, lineWidth: 1.5)
-                Text("1").font(SFont.ui(11.5, .semibold)).foregroundStyle(Color.accentColor)
+                Circle().strokeBorder(FStyle.accentAuto, lineWidth: 1.5)
+                Text("1").font(SFont.ui(11.5, .semibold)).foregroundStyle(FStyle.accentAuto)
             }
         }
         .frame(width: 22, height: 22)

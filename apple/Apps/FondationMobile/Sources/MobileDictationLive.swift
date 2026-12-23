@@ -260,12 +260,12 @@ struct MSDictationLiveBanners: ViewModifier {
                         }
                     }
                     if !live.saved.isEmpty && dictation.session.phase == .idle {
-                        banner(icon: "waveform.badge.exclamationmark", text: savedTitle, tint: .accentColor) {
+                        banner(icon: "waveform.badge.exclamationmark", text: savedTitle, tint: FStyle.accentAuto) {
                             Button("Review") { showSaved = true }.font(.scaled(13, weight: .semibold))
                         }
                     }
                     if dictation.session.phase == .idle, let offer = live.issuesOffer {
-                        banner(icon: "ladybug", text: "Turn this dictation into issues for \(offer.label)", tint: .accentColor) {
+                        banner(icon: "ladybug", text: "Turn this dictation into issues for \(offer.label)", tint: FStyle.accentAuto) {
                             HStack(spacing: 10) {
                                 Button("Make issues") { live.makeIssues() }.font(.scaled(13, weight: .semibold))
                                 Button { live.dismissIssues() } label: { Image(systemName: "xmark") }

@@ -61,21 +61,21 @@ public struct BotsHeroMark: View {
         let w = size * 0.4
         return ZStack {
             RoundedRectangle(cornerRadius: w * 0.32, style: .continuous)
-                .fill(LinearGradient(colors: [Color.accentColor.opacity(0.92), Color.accentColor], startPoint: .top, endPoint: .bottom))
-                .shadow(color: Color.accentColor.opacity(scheme == .dark ? 0.35 : 0.25), radius: w * 0.18, y: w * 0.08)
+                .fill(LinearGradient(colors: [FStyle.accentAuto.opacity(0.92), FStyle.accentAuto], startPoint: .top, endPoint: .bottom))
+                .shadow(color: FStyle.accentAuto.opacity(scheme == .dark ? 0.35 : 0.25), radius: w * 0.18, y: w * 0.08)
             HStack(spacing: w * 0.2) {
-                Capsule().fill(.white).frame(width: w * 0.12, height: w * 0.22)
-                Capsule().fill(.white).frame(width: w * 0.12, height: w * 0.22)
+                Capsule().fill(FStyle.onAccentAuto).frame(width: w * 0.12, height: w * 0.22)
+                Capsule().fill(FStyle.onAccentAuto).frame(width: w * 0.12, height: w * 0.22)
             }
             .offset(y: -w * 0.04)
-            Capsule().fill(.white.opacity(0.85)).frame(width: w * 0.26, height: w * 0.06)
+            Capsule().fill(FStyle.onAccentAuto.opacity(0.85)).frame(width: w * 0.26, height: w * 0.06)
                 .offset(y: w * 0.2)
         }
         .frame(width: w, height: w * 0.88)
         .overlay(alignment: .top) {
             VStack(spacing: 0) {
-                Circle().fill(Color.accentColor).frame(width: w * 0.12, height: w * 0.12)
-                Rectangle().fill(Color.accentColor).frame(width: max(1.5, w * 0.03), height: w * 0.12)
+                Circle().fill(FStyle.accentAuto).frame(width: w * 0.12, height: w * 0.12)
+                Rectangle().fill(FStyle.accentAuto).frame(width: max(1.5, w * 0.03), height: w * 0.12)
             }
             .offset(y: -w * 0.22)
         }

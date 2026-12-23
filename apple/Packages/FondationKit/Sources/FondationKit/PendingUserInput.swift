@@ -176,6 +176,25 @@ public enum PendingUserInput {
         return PendingUserInputDraft(selectedOptionValues: keep, customAnswer: text)
     }
 
+    /// Id of the one question made from a request without `questions`.
+    static let plainId = "answer"
+
+    /// A plain question (prompt and options) as a questionnaire of one question.
+    public static func plainQuestion(prompt: String, options: [String], multiSelect: Bool) -> UserInputQuestionDTO {
+        UserInputQuestionDTO(id: plainId, question: prompt, options: options.map { UserInputOptionDTO(label: $0, value: $0) },
+                             multiSelect: multiSelect, required: true)
+    }
+
+    /// The text a plain question sends (`respond_user_input.answer`): the free text or the option, or
+    /// the options checked, joined by ", " in the order they are offered.
+    public static func plainAnswer(_ answers: [String: UserInputAnswerDTO], options: [String]) -> String? {
+        switch answers[plainId] {
+        case .text(let s): return s
+        case .choices(let v): return v.isEmpty ? nil : options.filter(v.contains).joined(separator: ", ")
+        case nil: return nil
+        }
+    }
+
     /// Réponses par question, nil tant qu'une question attend encore.
     public static func answers(_ questions: [UserInputQuestionDTO], _ drafts: [String: PendingUserInputDraft]) -> [String: UserInputAnswerDTO]? {
         var out: [String: UserInputAnswerDTO] = [:]

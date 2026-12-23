@@ -1386,11 +1386,11 @@ struct MobileAttachmentDropZone: ViewModifier {
                 if targeted {
                     let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     ZStack {
-                        shape.fill(Color.accentColor.opacity(0.16))
-                        shape.strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
+                        shape.fill(FStyle.accentAuto.opacity(0.16))
+                        shape.strokeBorder(FStyle.accentAuto, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
                         Label("Drop to attach", systemImage: "paperclip")
                             .font(.scaled(14, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(FStyle.accentAuto)
                     }
                     .allowsHitTesting(false)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))

@@ -67,13 +67,13 @@ private struct AppNoticeButtonStyle: ViewModifier {
             switch role {
             case .primary: styled.fAccentProminentButton()
             case .secondary: styled.buttonStyle(.glass)
-            case .destructive: styled.buttonStyle(.glass).foregroundStyle(.red)
+            case .destructive: styled.buttonStyle(.glass)
             }
         } else {
             switch role {
             case .primary: styled.fAccentProminentButton(glass: false)
             case .secondary: styled.buttonStyle(.bordered)
-            case .destructive: styled.buttonStyle(.bordered).tint(.red)
+            case .destructive: styled.buttonStyle(.bordered).tint(.primary)
             }
         }
     }
@@ -88,7 +88,7 @@ private struct StaticCapsule: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(role == .primary ? onAccent : role == .destructive ? Color.red : Color.primary)
+            .foregroundStyle(role == .primary ? onAccent : Color.primary)
             .padding(.horizontal, 14).frame(height: 30)
             .background(role == .primary ? accent : Color.primary.opacity(0.08), in: Capsule())
     }

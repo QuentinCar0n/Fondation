@@ -24,6 +24,7 @@ private struct AccentProminentButton: ViewModifier {
     let glass: Bool
     let fill: UInt32?
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
 
     private var tint: Color { fill.map { FStyle.hex($0) } ?? FStyle.accent(scheme) }
     private var label: Color { fill.map { FStyle.hex(AccentMath.bestOn($0)) } ?? FStyle.onAccent(scheme) }
@@ -32,7 +33,9 @@ private struct AccentProminentButton: ViewModifier {
         #if os(macOS)
         content.buttonStyle(MacProminentStyle(glass: glass, tint: tint, label: label))
         #else
-        content.prominent(glass: glass).tint(tint).foregroundStyle(label)
+        // Disabled, the system drops the accent for a grey: the label picked for the accent (ink on a
+        // light accent) was unreadable on it.
+        content.prominent(glass: glass).tint(tint).foregroundStyle(isEnabled ? label : Color.primary.opacity(0.45))
         #endif
     }
 }

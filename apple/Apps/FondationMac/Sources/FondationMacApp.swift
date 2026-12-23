@@ -218,7 +218,7 @@ struct FondationMacRootView: View {
 
     @State private var openTabs: [RightSurface] = [.diff]
     @State private var rightSurface: RightSurface = .diff
-    @State private var showRightPanel = true
+    @State private var showRightPanel = RightPanelChoice.atLaunch // closed, then as last left
     @State private var showSidebar = true
     @State private var showEnvCard = true
     /// Carte de détails du thread montrée à la demande quand le panneau droit est ouvert : la carte
@@ -644,20 +644,17 @@ struct FondationMacRootView: View {
             handleCommand(note.object as? String ?? "")
         }
         // "Open file in preview browser" (aperçu de fichier HTML) : ouvre l'onglet Browser.
-        .onReceive(NotificationCenter.default.publisher(for: .fondationOpenInPreviewBrowser)) { _ in
-            showRightPanel = true
-            open(.browser)
-        }
+        .onReceive(NotificationCenter.default.publisher(for: .fondationOpenInPreviewBrowser)) { _ in open(.browser) }
         // Menu d'un lien de fichier / d'une image dans une réponse (FondationKit FileLinkCommands).
         .onReceive(NotificationCenter.default.publisher(for: .fondationFileLinkCommand)) { note in
             FileLinkCommandHandler.handle(note, store: store, openFile: { path in
                 let root = store.activeProject?.rootPath ?? ""
-                showRightPanel = true; open(.files)
+                open(.files)
                 if let pid = store.activeProject?.id { Task { await store.readFile(projectId: pid, path: path.hasPrefix(root + "/") ? String(path.dropFirst(root.count + 1)) : path) } }
-            }, openDiff: { showRightPanel = true; open(.diff) }, openBrowser: { showRightPanel = true; open(.browser) })
+            }, openDiff: { open(.diff) }, openBrowser: { open(.browser) })
         }
         // Settings > Diffs: a finished turn opens its pull request or Changes (ProactivePanelOpener.swift).
-        .modifier(ProactivePanelOpener(store: store) { open($0) })
+        .modifier(ProactivePanelOpener(store: store, panelOpen: showRightPanel) { open($0) })
         .modifier(ScreenReaderSupport(store: store)) // Settings > Chat > Screen reader
         .onAppear { installShellKeys(); AgentBrowserWatcher.shared.start(store: store) } // [agent-browser] ServerBrowserPanel.swift
         .onChange(of: store.selectedThreadId) { old, new in
@@ -673,7 +670,7 @@ struct FondationMacRootView: View {
             } else if new != nil {
                 page = nil
             }
-            shellThreadChanged(from: old, to: new)
+            shellThreadChanged(from: old, to: new); SeenChats.shared.moved(from: old, to: new)
             guestMonitor.watch(store, threadId: new)
         }
         .onAppear { guestMonitor.watch(store, threadId: store.selectedThreadId) }
@@ -716,7 +713,6 @@ struct FondationMacRootView: View {
             }
         }
         if env["FONDATION_ENV_CARD"] == "0" { showEnvCard = false }
-        if env["FONDATION_RIGHT"] == "0" { showRightPanel = false }
         // Ouvert après la première présentation : ouvert pendant le lancement, la fenêtre restait à 0×0 hors écran.
         if env["FONDATION_SETTINGS"] == "1" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { showSettings = true } }
         if let d = env["FONDATION_FLOAT_DEVICE"] { store.floatingDeviceId = d }
@@ -1586,7 +1582,7 @@ struct FondationMacRootView: View {
         // Mise en page (Settings > Appearance > Sidebar thread rows > Customize) : SidebarRowLayout.swift.
         SidebarCardLines(layout: layoutOverride ?? SidebarRowLayout.decodeCached(sidebarRowLayoutJSON), content: SidebarCardContent(
             projectIcon: AnyView(ProjectBadge(name: projectName, size: 14)),
-            projectName: projectName,
+            projectName: (store.shell?.projects.count ?? 0) > 1 || projectName == "No project" ? projectName : nil,
             title: { wrap in AnyView(
                     HStack(spacing: 6) {
                         if snoozes.isUnread(thread.id) {
@@ -1978,7 +1974,7 @@ struct FondationMacRootView: View {
             }),
             trailing: AnyView(Group {
                 if !showRightPanel {
-                    FIconButton(icon: .panelRight, help: "Toggle right panel (⌘⌥B)") { showRightPanel = true }
+                    FIconButton(icon: .panelRight, help: "Toggle right panel (⌘⌥B)") { setRightPanel(true) }
                 }
             })
         )
@@ -2097,7 +2093,7 @@ struct FondationMacRootView: View {
                 }
                 if !showRightPanel && !showNoProjectsHero && !botInspectorShown {
                     // Pas de bouton terminal : le terminal est une surface du panneau droit (⌥⌘T, ⌘J).
-                    FIconButton(icon: .panelRight, help: "Toggle right panel (⌘⌥B)") { showRightPanel = true }
+                    FIconButton(icon: .panelRight, help: "Toggle right panel (⌘⌥B)") { setRightPanel(true) }
                 }
             }
             .padding(.leading, 20)
@@ -2298,7 +2294,7 @@ struct FondationMacRootView: View {
                             .foregroundStyle(FStyle.textMuted(scheme))
                             .frame(maxWidth: .infinity)
                         }
-                        TimelineThreadHeader(store: store, page: page) { if !openTabs.contains(.terminal) { openTabs.append(.terminal) }; rightSurface = .terminal; showRightPanel = true }
+                        TimelineThreadHeader(store: store, page: page) { open(.terminal) }
                         ForEach(TimelineTailWindow.shared.visible(blocks, threadId: page.thread.id)) { block in
                             TimelineGapRow(store: store, block: block, items: page.items, threadId: page.thread.id)
                             switch block {
@@ -2469,11 +2465,7 @@ struct FondationMacRootView: View {
             })
         }
         model.head.append(MacTimelineFixedRow(id: "header", key: AnyHashable(page.thread)) {
-            AnyView(timelineRowEnvironment(TimelineThreadHeader(store: store, page: page) {
-                if !openTabs.contains(.terminal) { openTabs.append(.terminal) }
-                rightSurface = .terminal
-                showRightPanel = true
-            }, page: page))
+            AnyView(timelineRowEnvironment(TimelineThreadHeader(store: store, page: page) { open(.terminal) }, page: page))
         })
         model.blockIds = info.ids
         model.content = { b in
@@ -2905,7 +2897,9 @@ struct FondationMacRootView: View {
                         .keyboardShortcut("d", modifiers: [.command, .shift])
 
                     if PendingQuestion.current(store) != nil {
-                        ComposerSubmitAnswerButton(enabled: PendingQuestion.canSubmit(store, text: promptText)) { PendingQuestion.submit(store, text: &promptText) }
+                        if let title = PendingQuestion.submitTitle(store, text: promptText) {
+                            ComposerSubmitAnswerButton(title: title, enabled: PendingQuestion.canSubmit(store, text: promptText)) { PendingQuestion.submit(store, text: &promptText) }
+                        }
                     } else if isWorking, let tid = store.selectedThreadId, promptText.isEmpty {
                         Button { banners.stopRequestedAt[tid] = Date(); Task { await store.cancelRun(threadId: tid) } } label: {
                             Image(systemName: "stop.fill")
@@ -3012,9 +3006,15 @@ struct FondationMacRootView: View {
             showBlankTab = newValue.blankTabShown
             blankTabActive = newValue.blankTabActive
             closedTabs = newValue.closed
-            showRightPanel = newValue.panelOpen
-            if !newValue.panelOpen { rightMaximized = false }
+            if newValue.panelOpen != showRightPanel { setRightPanel(newValue.panelOpen) }
         }
+    }
+
+    /// The person opened or closed the panel: remembered for the next launch (RightPanelChoice).
+    private func setRightPanel(_ open: Bool) {
+        showRightPanel = open
+        if !open { rightMaximized = false }
+        RightPanelChoice.record(open: open, threadId: store.selectedThreadId)
     }
 
     /// Le dernier onglet fermé ferme aussi le panneau (PanelTabsModel).
@@ -3145,7 +3145,7 @@ struct FondationMacRootView: View {
                         rightMaximized.toggle()
                     }
                     Rectangle().fill(FStyle.fgMuted(scheme).opacity(0.25)).frame(width: 1, height: 16).padding(.horizontal, 4)
-                    FIconButton(icon: .panelRight, active: true, iconSize: 15, help: "Toggle right panel (⌘⌥B)") { showRightPanel = false }
+                    FIconButton(icon: .panelRight, active: true, iconSize: 15, help: "Toggle right panel (⌘⌥B)") { setRightPanel(false) }
                         .keyboardShortcut("\\", modifiers: .command)
                 }
             }
@@ -3916,7 +3916,7 @@ struct FondationMacRootView: View {
             guard promptText.isEmpty, let last = queued.messages(for: store.selectedThreadId).last, let e = queued.beginEdit(last.id) else { return false }
             promptText = e.text; pendingAttachments = e.attachments
         case "sidebar.toggle": showSidebar.toggle()
-        case "rightPanel.toggle": showRightPanel.toggle(); if !showRightPanel { rightMaximized = false }
+        case "rightPanel.toggle": setRightPanel(!showRightPanel)
         case "rightPanel.toggleMaximized":
             if !showRightPanel { showRightPanel = true }
             rightMaximized.toggle()
@@ -3928,11 +3928,11 @@ struct FondationMacRootView: View {
             openBlankTab()
         case "threadPanel.toggle": toggleThreadDetails()
         case "terminal.toggle": toggleTerminal()
-        case "terminal.open": showRightPanel = true; open(.terminal)
+        case "terminal.open": open(.terminal)
         case "terminal.new": NotificationCenter.default.post(name: .fondationTerminalNew, object: nil)
         case "terminal.split", "terminal.splitVertical", "terminal.close", "terminal.next", "terminal.previous": guard TerminalFocus.active else { return false }; NotificationCenter.default.post(name: TerminalShortcuts.name(cmd), object: nil)
-        case "diff.toggle": if showRightPanel && rightSurface == .diff { showRightPanel = false } else { open(.diff) }
-        case "preview.toggle": if showRightPanel && rightSurface == .browser { showRightPanel = false } else { open(.browser) }
+        case "diff.toggle": if showRightPanel && rightSurface == .diff { setRightPanel(false) } else { open(.diff) }
+        case "preview.toggle": if showRightPanel && rightSurface == .browser { setRightPanel(false) } else { open(.browser) }
         case "preview.refresh", "preview.focusUrl", "preview.zoomIn", "preview.zoomOut", "preview.resetZoom", "preview.find":
             guard showRightPanel, rightSurface == .browser else { return false }
             NotificationCenter.default.post(name: .fondationPreviewCommand, object: cmd)
@@ -4529,7 +4529,7 @@ struct FondationMacRootView: View {
         case "newThread": startDraft()
         case "palette": paletteStart = nil; showSearchSheet = true
         case "toggleSidebar": showSidebar.toggle()
-        case "toggleRight": showRightPanel.toggle()
+        case "toggleRight": setRightPanel(!showRightPanel)
         case "toggleTerminal": toggleTerminal()
         case "toggleEnvCard": toggleThreadDetails()
         case "back": if page != nil { page = nil } else { goBack() }

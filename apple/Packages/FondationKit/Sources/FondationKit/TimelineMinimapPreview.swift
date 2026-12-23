@@ -47,7 +47,7 @@ struct TimelineMinimapPreviewCard: View {
         }
     }
 
-    private var surface: Color { scheme == .dark ? FStyle.hex(0x161616) : FStyle.hex(0xFFFFFF) }
+    private var surface: Color { scheme == .dark ? FStyle.surfaceDark : FStyle.hex(0xFFFFFF) }
     private var stroke: Color { scheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.10) }
 
     var body: some View {

@@ -71,8 +71,7 @@ steps:
   - ios: { tap: "fd.settings.close" }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
-  # Search: the Search row shows and focuses the field under the header.
-  - ios: { tap: "fd.sidebar.search" }
+  # Search: the field under the header (no Search row since the 2026-12-22 review).
   - ios: { type: "Search chats", text: "épinglé" }
   - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 5000 }
   - ios: { screenshot: "NAV1-search-light" }
@@ -105,7 +104,7 @@ steps:
   # Signed out (the bench): the account opens sign-in, whose Settings button leads on.
   - ios: { tap: "fd.account.signin.settings", timeout_ms: 3000, optional: true }
   - ios: { visible: "fd.settings.close", timeout_ms: 5000 }
-  - ios: { visible: "fd.settings.account" }
+  - ios: { visible: "Sign in" }
   - ios: { visible: "AI accounts" }
   - ios: { visible: "Computers" }
   - ios: { visible: "fd.settings.search" }

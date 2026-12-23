@@ -247,8 +247,7 @@ public final class SystemAppNoticeDelivery: AppNoticeDelivery {
         let options: UNNotificationActionOptions
         switch a.role {
         // Answering from the lock screen needs the device unlocked.
-        case .primary: options = [.authenticationRequired]
-        case .destructive: options = [.destructive, .authenticationRequired]
+        case .primary, .destructive: options = [.authenticationRequired]
         case .secondary: options = [.foreground, .authenticationRequired]
         }
         return UNNotificationAction(identifier: NoticeCenter.systemActionIdentifier(a.id), title: a.title, options: options)

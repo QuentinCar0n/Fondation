@@ -164,7 +164,7 @@ struct ExpandedMediaView: View {
                     Button { tool = t } label: {
                         Label(t.title, systemImage: t.icon).labelStyle(.titleAndIcon).font(.system(size: 12))
                             .padding(.horizontal, 8).padding(.vertical, 4)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(tool == t ? Color.accentColor.opacity(0.25) : .clear))
+                            .background(RoundedRectangle(cornerRadius: 6).fill(tool == t ? FStyle.accentAuto.opacity(0.25) : .clear))
                     }
                     .buttonStyle(.plain)
                     .help(t.help)

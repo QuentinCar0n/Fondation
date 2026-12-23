@@ -440,9 +440,9 @@ struct UsagePricesDialog: View {
 
     private func dialogButton(_ t: String, primary: Bool, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(t).font(.system(size: 13, weight: .medium)).foregroundStyle(primary ? .white : AU.fg(scheme))
+            Text(t).font(.system(size: 13, weight: .medium)).foregroundStyle(primary ? AU.onAccent : AU.fg(scheme))
                 .padding(.horizontal, 12).frame(height: 30)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(primary ? AU.blue : Color.clear))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(primary ? AU.accent : Color.clear))
                 .modifier(AUControlChrome())
         }
         .buttonStyle(.plain)

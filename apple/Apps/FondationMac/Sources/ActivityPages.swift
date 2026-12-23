@@ -22,9 +22,10 @@ enum AU {
     /// Bordures fines (cartes, séparateurs de menu) : blanc 8 %.
     static func hairline(_ s: ColorScheme) -> Color { s == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08) }
     /// bg-card.
-    static func card(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x111111) : FStyle.hex(0xFFFFFF) }
-    /// oklch(0.571 0.21 264) : bleu primaire / anneau de focus.
-    static let blue = FStyle.hex(0x2D61E8)
+    static func card(_ s: ColorScheme) -> Color { s == .dark ? FStyle.surfaceDark : FStyle.hex(0xFFFFFF) }
+    /// Primary actions, focus ring, selection: the theme accent, light and dark.
+    static var accent: Color { FStyle.accentAuto }
+    static var onAccent: Color { FStyle.onAccentAuto }
     static let maxColumn: CGFloat = 1104
 }
 
@@ -312,9 +313,9 @@ struct AUSearchField: View {
         .background(shape.fill(AU.controlBg(scheme)))
         .overlay {
             if focused {
-                shape.inset(by: 1).strokeBorder(AU.blue.opacity(0.24), lineWidth: 3)
+                shape.inset(by: 1).strokeBorder(AU.accent.opacity(0.24), lineWidth: 3)
                     .blur(radius: 0.4)
-                shape.strokeBorder(AU.blue, lineWidth: 1)
+                shape.strokeBorder(AU.accent, lineWidth: 1)
             } else {
                 shape.strokeBorder(AU.controlBorder(scheme), lineWidth: 1)
                 shape.strokeBorder(Color.white.opacity(scheme == .dark ? 0.06 : 0), lineWidth: 1)
@@ -432,7 +433,7 @@ struct AUMenuPanelChrome: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         content
             .padding(5)
-            .background(shape.fill(scheme == .dark ? FStyle.hex(0x111111, 0.836) : Color.white.opacity(0.95)))
+            .background(shape.fill(scheme == .dark ? FStyle.surfaceDark.opacity(0.95) : Color.white.opacity(0.95)))
             .overlay(shape.strokeBorder(scheme == .dark ? FStyle.hex(0xF5F5F5, 0.1) : Color.black.opacity(0.1), lineWidth: 1))
             .clipShape(shape)
             .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
@@ -687,10 +688,10 @@ struct ActivityMenuLabel: View {
     var active: Bool
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: icon).font(.system(size: 12)).foregroundStyle(active ? Color.white : AU.muted(scheme))
-            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(active ? Color.white : AU.fg(scheme))
+            Image(systemName: icon).font(.system(size: 12)).foregroundStyle(active ? AU.onAccent : AU.muted(scheme))
+            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(active ? AU.onAccent : AU.fg(scheme))
                 .auLabel(title, size: 14, weight: .medium).offset(y: -1)
-            AUIcon(glyph: .chevronDown, size: 12, color: active ? Color.white.opacity(0.8) : AU.muted(scheme).opacity(0.7))
+            AUIcon(glyph: .chevronDown, size: 12, color: active ? AU.onAccent.opacity(0.8) : AU.muted(scheme).opacity(0.7))
         }
         .padding(.leading, 10).padding(.trailing, 10)
         .frame(height: 32)
@@ -1041,7 +1042,7 @@ struct PullRequestsPage: View {
             ActivityIconButton(glyph: .moreHorizontal, axLabel: "More list controls") { toggle("more") }
                 .auMenuAnchor("more").auMenuAnchor("sort").auMenuAnchor("filters").auMenuAnchor("views").auMenuAnchor("provider")
                 .overlay(alignment: .topTrailing) {
-                    if filtersActive { Circle().fill(AU.blue).frame(width: 6, height: 6).offset(x: 1, y: -1) }
+                    if filtersActive { Circle().fill(AU.accent).frame(width: 6, height: 6).offset(x: 1, y: -1) }
                 }
             refreshButton
         }
@@ -1641,7 +1642,7 @@ struct IssuesPage: View {
             ActivityIconButton(glyph: .moreHorizontal, axLabel: "More list controls") { toggle("more") }
                 .auMenuAnchor("more").auMenuAnchor("sort").auMenuAnchor("filters").auMenuAnchor("views").auMenuAnchor("tracker")
                 .overlay(alignment: .topTrailing) {
-                    if filtersActive { Circle().fill(AU.blue).frame(width: 6, height: 6).offset(x: 1, y: -1) }
+                    if filtersActive { Circle().fill(AU.accent).frame(width: 6, height: 6).offset(x: 1, y: -1) }
                 }
             refreshButton
         }
@@ -2348,7 +2349,7 @@ struct UsagePage: View {
             }
             .padding(.horizontal, 15)
             .frame(height: 64)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(scheme == .dark ? FStyle.hex(0x070707) : AU.card(scheme)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(scheme == .dark ? FStyle.surfaceDark : AU.card(scheme)))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(scheme == .dark ? Color.white.opacity(0.048) : AU.hairline(scheme), lineWidth: 1))
             .padding(.top, 20)
             HStack(spacing: 12) {
@@ -2364,7 +2365,7 @@ struct UsagePage: View {
             }
             .padding(.horizontal, 15)
             .frame(height: 64)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(scheme == .dark ? FStyle.hex(0x070707) : AU.card(scheme)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(scheme == .dark ? FStyle.surfaceDark : AU.card(scheme)))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(scheme == .dark ? Color.white.opacity(0.048) : AU.hairline(scheme), lineWidth: 1))
             .padding(.top, 8)
             HStack(spacing: 8) {
@@ -2384,10 +2385,10 @@ struct UsagePage: View {
                     includeAgents = allowClaude || allowCodex
                     if tab == "limits" { tab = "cost" }
                 } label: {
-                    Text("Allow").font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
+                    Text("Allow").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.onAccent)
                         .auLabel("Allow", size: 14, weight: .medium).offset(y: -1)
                         .padding(.horizontal, 12).frame(height: 32)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AU.blue))
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AU.accent))
                         .overlay(
                             RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
                                 .mask(VStack(spacing: 0) { Rectangle().frame(height: 1); Spacer(minLength: 0) })
@@ -2494,7 +2495,7 @@ struct UsagePage: View {
                                 if allowedSources.isEmpty { agentSourcesRaw = "claude,codex" }
                                 if includeAgents { reload() } else { includeAgents = true }
                             } label: {
-                                Text("Turn on").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.blue)
+                                Text("Turn on").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.accent)
                             }
                             .buttonStyle(.plain)
                             .help("Read Claude Code and Codex session logs on this Mac")
@@ -2764,13 +2765,13 @@ struct UsagePage: View {
     }
 }
 
-/// Carte (bg-card #070707 à 40 %, bordure blanc 4,8 %, rayon 12).
+/// Carte (surface relevée, bordure blanc 4,8 %, rayon 12).
 struct AUCardChrome: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         content
-            .background(shape.fill(scheme == .dark ? FStyle.hex(0x070707) : Color.white))
+            .background(shape.fill(scheme == .dark ? FStyle.surfaceDark : Color.white))
             .overlay(shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.048) : Color.black.opacity(0.08), lineWidth: 1))
             .clipShape(shape)
     }
@@ -2784,7 +2785,7 @@ struct AUSwitch: View {
         Button { isOn.toggle() } label: {
             ZStack(alignment: isOn ? .trailing : .leading) {
                 // Light mode: a grey track and a white knob (a white 16 % track and a black knob vanished).
-                Capsule().fill(isOn ? AU.blue : (scheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.14)))
+                Capsule().fill(isOn ? AU.accent : (scheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.14)))
                 Circle().fill(scheme == .dark ? Color.black : Color.white).frame(width: 14, height: 14).padding(2)
                     .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.18), radius: 1, y: 0.5)
             }

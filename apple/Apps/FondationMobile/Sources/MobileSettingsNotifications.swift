@@ -124,8 +124,8 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
     private static var categories: Set<UNNotificationCategory> {
         // [IOS-3] [CORE-1] One verb set: "Allow" is once for a thread command and the rest of the
         // task for a bot (as "Go" was); "Not now" declines. Same action ids as before.
-        func verb(_ id: String, _ v: ApprovalVerb, destructive: Bool = false) -> UNNotificationAction {
-            UNNotificationAction(identifier: id, title: v.title(), options: destructive ? [.authenticationRequired, .destructive] : [.authenticationRequired],
+        func verb(_ id: String, _ v: ApprovalVerb) -> UNNotificationAction {
+            UNNotificationAction(identifier: id, title: v.title(), options: [.authenticationRequired],
                                  icon: UNNotificationActionIcon(systemImageName: v.systemImage))
         }
         let reply = UNTextInputNotificationAction(identifier: Action.reply, title: "Reply", options: [.authenticationRequired],
@@ -138,7 +138,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
                                          icon: UNNotificationActionIcon(systemImageName: "arrow.clockwise"))
         return [
             UNNotificationCategory(identifier: Category.approval,
-                                   actions: [verb(Action.approve, .allow), verb(Action.approveSession, .allowSession), verb(Action.deny, .notNow, destructive: true)],
+                                   actions: [verb(Action.approve, .allow), verb(Action.approveSession, .allowSession), verb(Action.deny, .notNow)],
                                    intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.botApproval, actions: [verb(Action.approve, .allow), verb(Action.deny, .notNow)], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.question, actions: [reply], intentIdentifiers: []),

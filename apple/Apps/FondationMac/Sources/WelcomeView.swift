@@ -983,15 +983,10 @@ struct WelcomeView: View {
 // ── Primitives visuelles de l'onboarding (valeurs mesurées /welcome, thème sombre) ──
 
 enum OnbColor {
-    /// Bleu des boutons pleins et des cases cochées (oklch(0.571 0.21 264)).
-    /// Accent des boutons primaires : bleu d'origine, sinon l'accent du thème (Claude corail, Codex monochrome ou vert).
-    static func accent(_ s: ColorScheme) -> Color {
-        FStyle.theme == .fondation ? FStyle.hex(0x356AF4) : FStyle.accent(s)
-    }
-    /// Texte et coche posés sur l'accent (sombre sur l'accent blanc de Codex en sombre).
-    static func onAccent(_ s: ColorScheme) -> Color {
-        FStyle.theme == .fondation ? .white : FStyle.onAccent(s)
-    }
+    /// Primary buttons and checked boxes: the theme accent.
+    static func accent(_ s: ColorScheme) -> Color { FStyle.accent(s) }
+    /// Text and check mark on the accent.
+    static func onAccent(_ s: ColorScheme) -> Color { FStyle.onAccent(s) }
     /// Vert "Ready" (emerald-400).
     static let ready = FStyle.hex(0x00D492)
     /// Poids natifs équivalents au rendu web (CoreText épaissit le texte clair sur fond sombre).

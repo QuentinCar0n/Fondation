@@ -36,9 +36,9 @@ steps:
   - ios: { tap: "#BackButton" }
   - ios: { visible: "fd.chats.list.close", timeout_ms: 5000 }
   - ios: { gone: "#BackButton", timeout_ms: 3000 }
-  # Search: the row opens the field, its Close button closes the search (it did nothing: the
+  # Search: the field opens the search, its Close button closes it (it did nothing: the
   # list's swipe-back strip lay over the header's trailing buttons).
-  - ios: { tap: "fd.sidebar.search" }
+  - ios: { tap: "Search chats" }
   - ios: { visible: "Close", timeout_ms: 5000 }
   - ios: { type: "Search chats", text: "zzz" }
   - ios: { tap: "Close" }

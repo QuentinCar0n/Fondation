@@ -275,7 +275,7 @@ struct MobileLinkRequestSheet: View {
                 }
                 Spacer(minLength: 0)
                 if selected == id {
-                    Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Color.accentColor)
+                    Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(FStyle.accentAuto)
                 }
             }
             .padding(16)
@@ -318,7 +318,7 @@ struct MobileLinkRequestSheet: View {
                 Text("Use a pairing code instead").font(.body).frame(maxWidth: .infinity, minHeight: 36)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(FStyle.accentAuto)
         }
     }
 
@@ -336,7 +336,7 @@ struct MobileLinkRequestSheet: View {
                             }
                             Spacer(minLength: 0)
                             if access == lvl {
-                                Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Color.accentColor)
+                                Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(FStyle.accentAuto)
                             }
                         }
                         .padding(16)

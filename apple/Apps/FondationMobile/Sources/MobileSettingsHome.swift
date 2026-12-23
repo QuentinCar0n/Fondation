@@ -40,7 +40,7 @@ enum MSHomeIndex {
     static let account: [MSHomeEntry] = [
         manageAccount,
         .init(title: "AI accounts", icon: "sparkles", route: "Agents",
-              keywords: ["Agents", "AI providers", "Providers", "Accounts", "Claude", "Codex", "Permissions", "Connectors", "Memory"]),
+              keywords: ["Agents", "AI providers", "Providers", "Accounts", "Claude", "Codex", "Cursor", "OpenCode", "Login", "Permissions", "Connectors", "Memory"]),
         .init(title: "Usage & limits", icon: "chart.bar.xaxis", keywords: ["Usage", "Limits", "Plan"]),
         .init(title: "Computers", icon: "desktopcomputer", route: "Environments",
               keywords: ["Remote control", "Environments", "Machines", "Connections", "Fondation Connect", "Pairing"]),
@@ -72,7 +72,6 @@ enum MSHomeIndex {
 
     /// Toutes les pages, pour la recherche. Les titres restent ceux des routes existantes.
     static let leaves: [MSHomeEntry] = main + advanced + [
-        .init(title: "AI providers", icon: "sparkles", route: "Providers", keywords: ["Providers", "Claude", "Codex", "Accounts"]),
         .init(title: "Connectors", icon: "link", keywords: ["Email", "Calendar", "Contacts", "Reminders", "Passwords", "Health", "Finances", "Location"]),
         .init(title: "Memory", icon: "externaldrive.badge.icloud", keywords: ["Conversation backup", "Back up now", "GitHub", "Repository", "MEMORY.md", "Exclude from backup"]),
         .init(title: "Appearance", icon: "paintbrush", keywords: ["Theme", "Claude", "Codex", "Fondation", "Color scheme", "Font", "Text size"]),
@@ -150,7 +149,8 @@ struct MobileSettingsHome: View {
             VStack(alignment: .leading, spacing: 22) {
                 if q.isEmpty {
                     // iPhone (home redesign, 2026-12-19): the account as a centred header; iPad keeps the card.
-                    if phone { hero } else { accountCard }
+                    // Signed out there is no account to show: the first row, "Sign in", says it once.
+                    if account.isSignedIn { if phone { hero } else { accountCard } }
                     overflow
                     group("Account", accountEntries)
                     group("App", MSHomeIndex.app)
@@ -184,7 +184,6 @@ struct MobileSettingsHome: View {
     // ── Compte ──
 
     private var displayName: String {
-        guard account.isSignedIn else { return "Sign in" }
         guard let p = account.profile else { return "Signed in" }
         // Never the e-mail here (privacy): it shows only on the account detail page.
         return p.displayName.isEmpty ? "Your account" : p.displayName
@@ -197,13 +196,13 @@ struct MobileSettingsHome: View {
     }
 
     /// iPhone header: the account picture, then its name with a chevron that opens the account menu
-    /// (manage or sign in, AI accounts).
+    /// (manage, AI accounts).
     private var hero: some View {
         VStack(spacing: 12) {
             MobileAccountPicture(size: 76)
             Menu {
                 Button { heroPage = "Fondation Account" } label: {
-                    Label(account.isSignedIn ? "Manage account" : "Sign in", systemImage: "person.crop.circle")
+                    Label("Manage account", systemImage: "person.crop.circle")
                 }
                 Button { heroPage = "Agents" } label: { Label("AI accounts", systemImage: "sparkles") }
             } label: {
@@ -456,7 +455,7 @@ struct MobileSettingsAccountSection: View {
     }
 }
 
-/// 4 Agents : AI providers, Permissions, Connectors, Memory (MobileCustomizeScreen, qui remplace
+/// 4 Agents : comptes d'IA (« Accounts »), Permissions, Connectors, Memory (MobileCustomizeScreen, qui remplace
 /// l'ancienne carte « Customize »). Skills, MCP servers, Widgets et Chat defaults : avancé.
 struct MobileSettingsAgentsSection: View {
     @Bindable var store: FondationStoreViewModel

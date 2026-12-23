@@ -242,7 +242,7 @@ private struct RemoteDesktopDeviceRow<Trailing: View>: View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: .regular))
-                .foregroundStyle(highlight ? Color.accentColor : SettingsColors.muted(scheme))
+                .foregroundStyle(highlight ? FStyle.accentAuto : SettingsColors.muted(scheme))
                 .frame(width: 26)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
@@ -258,7 +258,7 @@ private struct RemoteDesktopDeviceRow<Trailing: View>: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 13)
-        .background(highlight ? Color.accentColor.opacity(0.08) : Color.clear)
+        .background(highlight ? FStyle.accentAuto.opacity(0.08) : Color.clear)
         .accessibilityElement(children: .contain)
     }
 }

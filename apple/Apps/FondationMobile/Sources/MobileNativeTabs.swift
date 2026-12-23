@@ -584,6 +584,7 @@ struct MobileSettingsPage: View {
         case "Environments": "Computers"
         case "Archive": "Archived chats"
         case "Agents", "Customize": "AI accounts"
+        case "Providers": "Accounts"
         case "Projects": "Chats & projects"
         default: route
         }

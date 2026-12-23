@@ -162,8 +162,10 @@ struct MobileListRowData: Identifiable, Equatable {
 @MainActor
 enum MobileRowMetrics {
     private static var widthCache: [String: CGFloat] = [:]
-    private static let titleFont = UIFont.systemFont(ofSize: 17)
-    private static let trailingFont = UIFont.systemFont(ofSize: 15, weight: .bold)
+    /// Same growth as the `.scaled` fonts of the row, so a row is as tall as its text.
+    private static var titleFont: UIFont { .systemFont(ofSize: ScaledSize.of(17)) }
+    private static var trailingFont: UIFont { .systemFont(ofSize: ScaledSize.of(15), weight: .bold) }
+    private static var timeFont: UIFont { .systemFont(ofSize: ScaledSize.of(15)) }
 
     private static func width(_ text: String, _ font: UIFont) -> CGFloat {
         let key = "\(font.pointSize)|\(font.fontName)|\(text)"
@@ -180,13 +182,13 @@ enum MobileRowMetrics {
         // List width minus 20 pt padding each side, 20 pt badge and 8 pt spacing.
         var available = MobileChatsListWidth.shared.width - 40 - 28
         if data.shelf == .snoozed {
-            available -= 8 + 17 + width(data.timeLabel, UIFont.systemFont(ofSize: 15))
+            available -= 8 + 17 + width(data.timeLabel, timeFont)
         } else if let s = data.status {
             // Working timers grow ("Working 59m"): reserve the widest form.
             let label = s.timerStartMs != nil ? "\(s.label) 59m" : s.label
             available -= 8 + 17 + width(label, trailingFont)
         } else {
-            available -= 8 + width(data.timeLabel, UIFont.systemFont(ofSize: 15))
+            available -= 8 + width(data.timeLabel, timeFont)
         }
         if t.pinned == true { available -= 8 + 12 }
         if t.runState.isWorking { available -= 8 + 16 }
@@ -195,8 +197,8 @@ enum MobileRowMetrics {
         let lines = oneLine || width(t.title, titleFont) <= available ? 1 : 2
         data.titleLines = lines
         let compact = data.shelf == .settled || data.shelf == .snoozed
-        let title: CGFloat = lines == 1 ? 24 : ceil(titleFont.lineHeight * 2)
-        data.rowHeight = 18 + title + (compact ? 0 : 4 + 17)
+        let title: CGFloat = lines == 1 ? ScaledSize.of(24) : ceil(titleFont.lineHeight * 2)
+        data.rowHeight = 18 + title + (compact ? 0 : 4 + ScaledSize.of(17))
     }
 }
 
@@ -393,10 +395,9 @@ struct MobileChatsListScreen: View {
             MobileScreensSidebarListEmpty(state: store.hasAttemptedConnection && !store.isConnected ? .noEnvironment : .loading,
                                           onAddEnvironment: { addEnvironment = true })
         } else if store.shell == nil && store.hasAttemptedConnection && !store.isConnected {
-            // Health and Search work without the Mac: the destinations stay on top (iPhone).
+            // Health works without the Mac: the destinations stay on top (iPhone).
             if !sidebar {
-                MobileChatsDestinations(store: store, onArchived: { showArchived = true },
-                                        onSearch: { searchTaps += 1; searching = true })
+                MobileChatsDestinations(store: store, onArchived: { showArchived = true })
             }
             unavailableState
         } else if store.shell == nil {
@@ -404,8 +405,7 @@ struct MobileChatsListScreen: View {
         } else {
             // iPhone: the destinations of the old More menu head the page.
             if !sidebar && query.isEmpty && !selecting {
-                MobileChatsDestinations(store: store, onArchived: { showArchived = true },
-                                        onSearch: { searchTaps += 1; searching = true })
+                MobileChatsDestinations(store: store, onArchived: { showArchived = true })
             }
             filterChips
             if environmentShown { threadEntries(model) } else { environmentEmptyState }

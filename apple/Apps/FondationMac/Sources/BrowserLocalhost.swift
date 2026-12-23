@@ -127,7 +127,7 @@ struct LocalhostForwardButton: View {
             Button { toggle(port) } label: {
                 Image(systemName: on ? "point.3.filled.connected.trianglepath.dotted" : "point.3.connected.trianglepath.dotted")
                     .font(.system(size: 13))
-                    .foregroundStyle(on ? Color.accentColor : FStyle.textMuted(scheme))
+                    .foregroundStyle(on ? FStyle.accentAuto : FStyle.textMuted(scheme))
                     .frame(width: 24, height: 24).contentShape(Rectangle())
             }
             .buttonStyle(.plain)

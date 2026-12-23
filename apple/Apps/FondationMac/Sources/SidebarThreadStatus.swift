@@ -2,19 +2,21 @@ import FondationKit
 import SwiftUI
 
 /// Status of a thread row (design review NAV-1, CORE-2 words): "Needs you" in amber with a dot,
-/// "Working" with the spinner, "Failed" in red, "Done" in discreet green, else the age.
+/// "Working" with the spinner, "Failed" in red, "Done" in discreet green for a chat that just finished
+/// and that the person has not opened since, else the age. A finished chat they have read says nothing,
+/// as on the iPhone: "Needs you" and "Failed" stand out.
 /// Words, symbols and tones come from the shared `FStatus` (FondationKit); "Working" keeps the Mac spinner.
 enum SidebarThreadStatus: Equatable {
     case needsYou, working, failed, done, age
 
-    init(_ thread: ThreadSummary, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
+    init(_ thread: ThreadSummary, seen: Bool = false, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
         if thread.pendingApprovals > 0 || thread.runState.isAwaitingInput {
             self = .needsYou
         } else if thread.runState.isWorking {
             self = .working
         } else if thread.runState.kind == "failed" {
             self = .failed
-        } else if thread.runState.kind == "completed" && nowMs - thread.updatedAtMs < 120_000 {
+        } else if !seen && thread.runState.kind == "completed" && nowMs - thread.updatedAtMs < 120_000 {
             self = .done
         } else {
             self = .age
@@ -32,13 +34,31 @@ enum SidebarThreadStatus: Equatable {
     }
 }
 
+/// When the person last had each chat open, for this session.
+@MainActor @Observable
+final class SeenChats {
+    static let shared = SeenChats()
+    private var open: String?
+    private var leftAtMs: [String: Int64] = [:]
+
+    func moved(from old: String?, to new: String?) {
+        if let old { leftAtMs[old] = Int64(Date().timeIntervalSince1970 * 1000) }
+        open = new
+    }
+
+    /// Open now, or opened after its last update.
+    func seen(_ thread: ThreadSummary) -> Bool {
+        open == thread.id || (leftAtMs[thread.id] ?? 0) >= thread.updatedAtMs
+    }
+}
+
 /// Status at the end of a thread row (sidebar card, grouped rows, lists).
 struct ThreadStatusLabel: View {
     @Environment(\.colorScheme) private var scheme
     let thread: ThreadSummary
 
     var body: some View {
-        let status = SidebarThreadStatus(thread)
+        let status = SidebarThreadStatus(thread, seen: SeenChats.shared.seen(thread))
         Group {
             switch status {
             case .needsYou:

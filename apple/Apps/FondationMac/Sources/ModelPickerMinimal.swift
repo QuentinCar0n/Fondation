@@ -407,9 +407,9 @@ struct ModelEffortDot: View {
 
     var body: some View {
         Circle()
-            .fill(FStyle.hex(0x346BF1).opacity(level))
+            .fill(FStyle.accent(scheme).opacity(level))
             .frame(width: size, height: size)
-            .overlay(Circle().stroke(scheme == .dark ? FStyle.hex(0x141414) : .white, lineWidth: 1.5))
+            .overlay(Circle().stroke(scheme == .dark ? FStyle.surfaceDark : .white, lineWidth: 1.5))
             .accessibilityHidden(true)
     }
 }

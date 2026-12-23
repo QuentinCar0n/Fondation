@@ -25,6 +25,22 @@ public sealed record ActivityMenuItem(string Id, string Title)
     public IReadOnlyList<ActivityMenuItem>? Items { get; init; }
     public Action? Run { get; init; }
 
+    /// <summary>Red.</summary>
+    public bool Destructive { get; init; }
+
+    /// <summary>
+    /// The words of a second click, in red: "Delete now". The Mac swaps the title and keeps the menu open; a
+    /// menu of Windows closes at a click, so they are the one item of a submenu.
+    /// </summary>
+    public string Confirm { get; init; } = "";
+
+    /// <summary>What opens beside the item: its own items, or the second click.</summary>
+    internal IReadOnlyList<ActivityMenuItem>? Below =>
+        Items ?? (Confirm.Length > 0 ? new[] { new ActivityMenuItem(Id + ".confirm", Confirm) { Destructive = true, Run = Run } } : null);
+
+    /// <summary>A line that only says something.</summary>
+    public bool Disabled { get; init; }
+
     /// <summary>auChoice: a submenu of which one option is chosen.</summary>
     public static ActivityMenuItem Choice(string title, IReadOnlyList<(string Value, string Label, AppIcon Icon)> options, string value, Action<string> set, AppIcon icon = AppIcon.None) => new(title, title)
     {
@@ -91,7 +107,7 @@ public static class Activity
             foreach (var i in items)
             {
                 if (i.SeparatorBefore) into.Add(new MenuFlyoutSeparator());
-                if (i.Items is { } sub)
+                if (i.Below is { } sub)
                 {
                     var parent = new MenuFlyoutSubItem { Text = i.Value.Length == 0 ? i.Title : $"{i.Title}   {i.Value}" };
                     if (i.Icon != AppIcon.None) parent.Icon = Kit.Icon(i.Icon);
@@ -103,6 +119,8 @@ public static class Activity
                 item.Text = i.Title;
                 item.KeyboardAcceleratorTextOverride = i.Value;
                 if (i.Icon != AppIcon.None) item.Icon = Kit.Icon(i.Icon);
+                item.IsEnabled = !i.Disabled;
+                if (i.Destructive) item.Foreground = Tokens.Brush("ToneDanger");
                 item.Click += (_, _) => i.Run?.Invoke();
                 into.Add(item);
             }

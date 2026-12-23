@@ -128,7 +128,7 @@ public sealed partial class GalleryPage : UserControl
 
     private static UIElement Lists()
     {
-        IReadOnlyList<ActivityMenuItem> menu = [new("a", "Updated") { Checked = true }, ActivityMenuItem.Choice("Author", [("me", "Me", AppIcon.Person), ("any", "Anybody", AppIcon.People)], "me", _ => { }), new("s", Texts.List_SaveView) { Icon = AppIcon.Add, SeparatorBefore = true }];
+        IReadOnlyList<ActivityMenuItem> menu = [new("a", "Updated") { Checked = true }, ActivityMenuItem.Choice("Author", [("me", "Me", AppIcon.Person), ("any", "Anybody", AppIcon.People)], "me", _ => { }), new("s", Texts.List_SaveView) { Icon = AppIcon.Add, SeparatorBefore = true }, new("d", "Delete") { Confirm = "Delete now" }];
         return Kit.Column(0,
             Group("Controls", Activity.WithGlass(Activity.Search("Search issues", _ => { }, autofocus: false)).With(g => g.MaxWidth = 420).With(g => g.HorizontalAlignment = HorizontalAlignment.Left),
                 Wrap(Activity.Button("Refresh", icon: AppIcon.Refresh), Activity.MenuButton(AppIcon.Sort, "Sort", () => menu), Activity.MenuButton(AppIcon.Filter, "Filter", () => menu, true), Activity.IconButton(AppIcon.Close, "Close", () => { }),

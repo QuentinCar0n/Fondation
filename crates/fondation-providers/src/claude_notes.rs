@@ -26,7 +26,7 @@ static FOLDER: OnceLock<PathBuf> = OnceLock::new();
 /// Puts the notes files of this process in a private folder of `data_dir`, emptied first: a daemon
 /// that was killed left the ones of its last turns. The daemon calls it at its start.
 pub fn use_notes_folder(data_dir: &Path) -> std::io::Result<()> {
-    let dir = data_dir.join("session-notes");
+    let dir = notes_folder(data_dir)?;
     match std::fs::remove_dir_all(&dir) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
         _ => {}
@@ -34,6 +34,11 @@ pub fn use_notes_folder(data_dir: &Path) -> std::io::Result<()> {
     fondation_platform::secret_file::ensure_private_dir(&dir)?;
     let _ = FOLDER.set(dir);
     Ok(())
+}
+
+/// With its full path: the CLI opens the file from the folder of its project, not from ours.
+fn notes_folder(data_dir: &Path) -> std::io::Result<PathBuf> {
+    Ok(std::path::absolute(data_dir)?.join("session-notes"))
 }
 
 /// The file holding the notes of one turn, removed when dropped (the CLI reads it as it starts).
@@ -163,6 +168,15 @@ mod tests {
         assert!(fondation_platform::secret_file::is_private(&file.0).unwrap());
         drop(file);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn the_notes_folder_has_its_full_path() {
+        let here = std::env::current_dir().unwrap();
+        assert_eq!(
+            notes_folder(Path::new("data")).unwrap(),
+            here.join("data").join("session-notes")
+        );
     }
 
     /// The longest note is cut, the ones after it stay whole and in place.

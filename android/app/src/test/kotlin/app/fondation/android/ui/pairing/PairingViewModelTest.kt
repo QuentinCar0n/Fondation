@@ -137,18 +137,22 @@ class PairingViewModelTest {
 
     @Test fun twoOnLinkCallsIssueOnePair() = runTest(dispatcher) {
         fake.pairImpl = { PairOutcome.PendingApproval("req", "1234") }
-        fake.resumeImpl = { PairOutcome.PendingApproval("req", "1234") }
+        val seen = CompletableDeferred<Unit>()
+        fake.resumeImpl = { seen.await(); PairOutcome.PendingApproval("req", "1234") }
         vm.onLink(link)
         vm.onLink(link)
         settle { vm.state.value == PairingState.WaitingApproval("1234") }
+        seen.complete(Unit)
         assertEquals(1, fake.pairLinks.size)
     }
 
     @Test fun scanDuringWaitingApprovalDoesNotRestartPairing() = runTest(dispatcher) {
         fake.pairImpl = { PairOutcome.PendingApproval("req", "1234") }
-        fake.resumeImpl = { PairOutcome.PendingApproval("req", "1234") }
+        val seen = CompletableDeferred<Unit>()
+        fake.resumeImpl = { seen.await(); PairOutcome.PendingApproval("req", "1234") }
         vm.onLink(link)
         settle { vm.state.value == PairingState.WaitingApproval("1234") }
+        seen.complete(Unit)
         vm.onLink(link)
         vm.onCode(link)
         settle { vm.state.value is PairingState.Failed }

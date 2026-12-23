@@ -2843,7 +2843,7 @@ mod tests {
             {"name": "TELEGRAM_BOT_AB12", "description": "Telegram token of bot Ops"},
             {"name": "GITHUB_TOKEN", "description": "gh"},
         ]);
-        let mcp = serde_json::json!("mcp-bearer-secret");
+        let mcp = serde_json::json!("mcp-bearer-secret-of-32-characters-or-more");
         r.rt.store
             .put_kv("device_connectors.vault", &vault, 1)
             .unwrap();

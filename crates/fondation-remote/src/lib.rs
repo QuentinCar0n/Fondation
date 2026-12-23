@@ -152,6 +152,8 @@ pub mod usage_summary;
 pub(crate) mod voice;
 pub(crate) mod voice_openrouter;
 pub(crate) mod webhook_deliveries;
+#[cfg(windows)]
+mod windows_processes;
 mod wire_frames;
 // Custom Home Screen widgets ("Make your own widgets"): spec, store, sources, MCP tools.
 pub(crate) mod widgets;

@@ -1,8 +1,8 @@
 //! Settings extras: live process tree and signals, in-memory resource history,
 //! and scoped pairing links ("Create link" with a client label and permissions).
 //!
-//! Process data comes from `ps` so no extra dependency is needed. Only descendants of the
-//! daemon process are listed or signalled.
+//! Process data comes from `ps` so no extra dependency is needed (Windows: from the system, see
+//! `windows_processes`). Only descendants of the daemon process are listed or signalled.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -32,6 +32,7 @@ pub struct ProcessRow {
 }
 
 /// Parses `ps -axo pid=,ppid=,%cpu=,rss=,etime=,command=` output.
+#[cfg(any(not(windows), test))]
 pub fn parse_ps(out: &str) -> Vec<ProcessRow> {
     out.lines()
         .filter_map(|line| {
@@ -75,7 +76,34 @@ pub fn descendants(rows: &[ProcessRow], root: u32) -> Vec<ProcessRow> {
     out
 }
 
-fn ps_snapshot() -> Vec<ProcessRow> {
+/// Windows: `Err` when the processes cannot be read. The routes say so (503) and the history keeps
+/// no sample: an empty list or a zero would read as "nothing runs".
+#[cfg(windows)]
+pub(crate) fn ps_snapshot() -> Result<Vec<ProcessRow>, String> {
+    crate::windows_processes::rows(std::process::id()).map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+pub(crate) fn ps_snapshot() -> Result<Vec<ProcessRow>, String> {
+    Ok(ps_rows())
+}
+
+/// The rows of `ps`, off the async threads.
+async fn processes() -> Result<Vec<ProcessRow>, String> {
+    tokio::task::spawn_blocking(ps_snapshot)
+        .await
+        .unwrap_or_else(|_| Ok(Vec::new()))
+}
+
+fn unreadable(why: String) -> (StatusCode, String) {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        format!("The processes of this machine could not be read: {why}"),
+    )
+}
+
+#[cfg(not(windows))]
+fn ps_rows() -> Vec<ProcessRow> {
     let out = std::process::Command::new("ps")
         .args(["-axo", "pid=,ppid=,%cpu=,rss=,etime=,command="])
         .output();
@@ -145,9 +173,10 @@ async fn sample_while_read(s: &'static Sampler) {
             }
         }
         let root = std::process::id();
-        let rows = tokio::task::spawn_blocking(ps_snapshot)
-            .await
-            .unwrap_or_default();
+        let Ok(rows) = processes().await else {
+            tokio::time::sleep(SAMPLE_EVERY).await;
+            continue;
+        };
         let own = rows.iter().find(|r| r.pid == root).cloned();
         let kids = descendants(&rows, root);
         let cpu = kids.iter().map(|r| r.cpu).sum::<f64>() + own.as_ref().map_or(0.0, |r| r.cpu);
@@ -168,12 +197,12 @@ async fn sample_while_read(s: &'static Sampler) {
     }
 }
 
-async fn api_processes() -> Json<Value> {
+async fn api_processes() -> Result<Json<Value>, (StatusCode, String)> {
     let root = std::process::id();
-    let rows = tokio::task::spawn_blocking(ps_snapshot)
-        .await
-        .unwrap_or_default();
-    Json(json!({ "server_pid": root, "processes": descendants(&rows, root) }))
+    let rows = processes().await.map_err(unreadable)?;
+    Ok(Json(
+        json!({ "server_pid": root, "processes": descendants(&rows, root) }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -196,10 +225,14 @@ async fn api_signal(
             ));
         }
     };
+    if cfg!(windows) && matches!(sig, Signal::Int) {
+        return Err((
+            StatusCode::CONFLICT,
+            "Windows cannot interrupt a single process. Use Kill.".into(),
+        ));
+    }
     let root = std::process::id();
-    let rows = tokio::task::spawn_blocking(ps_snapshot)
-        .await
-        .unwrap_or_default();
+    let rows = processes().await.map_err(unreadable)?;
     if !descendants(&rows, root).iter().any(|r| r.pid == pid) {
         return Err((
             StatusCode::NOT_FOUND,
@@ -436,17 +469,38 @@ mod tests {
         )
         .await;
         assert_eq!(r.unwrap_err().0, StatusCode::BAD_REQUEST);
+        let body = SignalBody {
+            signal: "SIGINT".into(),
+        };
+        let want = if cfg!(windows) {
+            StatusCode::CONFLICT
+        } else {
+            StatusCode::NOT_FOUND
+        };
+        let r = api_signal(Path(1), Json(body)).await;
+        assert_eq!(r.unwrap_err().0, want);
     }
 
     #[tokio::test]
     #[allow(clippy::zombie_processes)]
     async fn signal_kills_own_child() {
+        #[cfg(windows)]
+        let mut child = std::process::Command::new("ping.exe")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        #[cfg(not(windows))]
         let mut child = std::process::Command::new("sleep")
             .arg("30")
             .spawn()
             .unwrap();
         let pid = child.id();
-        if !ps_snapshot().iter().any(|r| r.pid == pid) {
+        let listed = api_processes().await.unwrap().0;
+        let listed = listed["processes"].as_array().unwrap();
+        // Windows needs no `ps`: the child is always there.
+        assert!(!cfg!(windows) || listed.iter().any(|p| p["pid"] == pid));
+        if !ps_snapshot().unwrap().iter().any(|r| r.pid == pid) {
             // `ps` is restricted (sandboxed runner): nothing to verify here.
             let _ = child.kill();
             return;

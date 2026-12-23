@@ -145,6 +145,11 @@ process exclusion stops the scan of every file the agents read and write.
   copied block by block and attached beside its source has the same identities: a folder of the
   copy is then taken for the one it copies. On a network share an allowed folder written in
   another case asks for a card.
+- The host pressure notice on Windows tells a full disk only (less than 5 GB free on the volume of
+  the data folder). Memory and processor pressure are not measured, and the battery, power and idle
+  state of the PC read "unknown" in Diagnostics.
+- Memory and processor use in Diagnostics come from Windows itself. One process cannot be
+  interrupted there, only ended (Kill).
 - Edge does not start under a service account (SYSTEM): previews and the agent browser need the
   daemon in your own session, as the logon task runs it.
 - Tested on Windows 11 only; Windows 10 22H2 is not tested.

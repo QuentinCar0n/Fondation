@@ -86,6 +86,9 @@ pub fn current_rss_kb() -> u64 {
             return (ru.ru_maxrss.max(0) as u64) / 1024;
         }
     }
+    if let Some(bytes) = fondation_platform::process::memory_bytes(std::process::id()) {
+        return bytes / 1024;
+    }
     0
 }
 
@@ -132,6 +135,12 @@ fn windows_computer_name(computer_name: Option<String>) -> String {
 
 #[cfg(test)]
 mod machine_name_tests {
+    #[cfg(windows)]
+    #[test]
+    fn the_daemons_memory_is_measured_windows() {
+        assert!(super::current_rss_kb() > 1024);
+    }
+
     #[test]
     fn windows_machine_name_is_the_computer_name() {
         use super::windows_computer_name as name;

@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::time::Instant;
 
+use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use parking_lot::Mutex;
@@ -17,7 +18,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::now_ms;
-use crate::settings_extras::{ProcessRow, descendants, parse_ps};
+use crate::settings_extras::{ProcessRow, descendants, ps_snapshot};
 
 /// Native counters of one process.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
@@ -93,7 +94,20 @@ mod native {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+mod native {
+    use super::Counters;
+    pub fn counters(pid: u32) -> Option<Counters> {
+        let u = fondation_platform::proc_list::usage(pid)?;
+        Some(Counters {
+            cpu_time_ms: u.cpu_ms,
+            read_bytes: u.read_bytes,
+            write_bytes: u.write_bytes,
+        })
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 mod native {
     use super::Counters;
     pub fn counters(_pid: u32) -> Option<Counters> {
@@ -223,6 +237,11 @@ fn collector() -> &'static Mutex<Collector> {
 
 fn category(row: &ProcessRow, root: u32) -> &'static str {
     let c = row.command.to_ascii_lowercase();
+    let shells: &[&str] = if cfg!(windows) {
+        &["powershell", "pwsh", "cmd.exe", "bash"]
+    } else {
+        &["zsh", "bash", "/fish", "login"]
+    };
     if row.pid == root {
         "server"
     } else if c.contains("claude")
@@ -231,8 +250,7 @@ fn category(row: &ProcessRow, root: u32) -> &'static str {
         || c.contains("acp")
     {
         "provider"
-    } else if c.contains("zsh") || c.contains("bash") || c.contains("/fish") || c.contains("login")
-    {
+    } else if shells.iter().any(|s| c.contains(s)) {
         "terminal"
     } else {
         "backendChild"
@@ -299,7 +317,7 @@ pub fn snapshot_from(
     c.last.retain(|pid, _| live.contains(pid));
     c.peak_rss_kb.retain(|pid, _| live.contains(pid));
     c.last_read_ms = Some(now);
-    let native_ok = cfg!(target_os = "macos") && inaccessible < tree.len() as u64;
+    let native_ok = cfg!(any(target_os = "macos", windows)) && inaccessible < tree.len() as u64;
     json!({
         "readAt": now,
         "sampleIntervalMs": 0,
@@ -321,27 +339,19 @@ pub fn snapshot_from(
     })
 }
 
-fn ps_rows() -> Vec<ProcessRow> {
-    parse_ps(&run(
-        "ps",
-        &["-axo", "pid=,ppid=,%cpu=,rss=,etime=,command="],
-    ))
-    .into_iter()
-    .filter(|r| !r.command.starts_with("ps -axo pid="))
-    .collect()
-}
-
-async fn api_snapshot() -> Json<Value> {
+async fn api_snapshot() -> Result<Json<Value>, (StatusCode, String)> {
     let v = tokio::task::spawn_blocking(|| {
-        let mut snap = snapshot_from(&ps_rows(), std::process::id(), &native::counters, now_ms());
+        let rows = ps_snapshot()?;
+        let mut snap = snapshot_from(&rows, std::process::id(), &native::counters, now_ms());
         let power = host_power();
         snap["speedLimitPercent"] = json!(power.speed_limit_percent);
         snap["power"] = serde_json::to_value(&power).unwrap_or(Value::Null);
-        snap
+        Ok(snap)
     })
     .await
-    .unwrap_or(Value::Null);
-    Json(v)
+    .unwrap_or(Ok(Value::Null))
+    .map_err(|e: String| (StatusCode::SERVICE_UNAVAILABLE, e))?;
+    Ok(Json(v))
 }
 
 /// "Retry monitor": drops the collector state and counts the restart.
@@ -438,7 +448,7 @@ mod tests {
         assert_eq!(restart(), b["health"]["restartCount"].as_u64().unwrap() + 1);
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     #[test]
     fn reads_own_native_counters() {
         let n = native::counters(std::process::id()).expect("own process readable");

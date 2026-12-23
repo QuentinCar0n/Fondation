@@ -278,7 +278,10 @@ impl AcpStdioAdapter {
     ) {
         let dir = std::env::temp_dir().join("fondation-acp-probe");
         let _ = std::fs::create_dir_all(&dir);
-        let (outcome, mcp_http) = acp_models::probe_with_mcp(&command, &args, &dir).await;
+        let outcome = acp_models::probe_with_mcp(&command, &args, &dir, &|http| {
+            probe_state.lock().mcp_http = Some(http);
+        })
+        .await;
         let (found, failure) = match outcome {
             acp_models::ProbeOutcome::Session(c) => (c, None),
             acp_models::ProbeOutcome::SignIn => (None, Some("signin")),
@@ -287,9 +290,6 @@ impl AcpStdioAdapter {
         {
             let mut st = probe_state.lock();
             st.failure = failure;
-            if mcp_http.is_some() {
-                st.mcp_http = mcp_http;
-            }
             if failure.is_none() {
                 st.listed_at = Some(unix_now());
             }
@@ -419,10 +419,12 @@ impl ProviderAdapter for AcpStdioAdapter {
         }]
     }
     fn capabilities(&self) -> ProviderCapabilities {
+        let mcp_http = self.probe_state.lock().mcp_http;
         ProviderCapabilities {
             can_resume_session: true,
             can_stream_reasoning: true,
-            can_inject_mcp: self.probe_state.lock().mcp_http == Some(true),
+            can_inject_mcp: mcp_http == Some(true),
+            mcp_unchecked: mcp_http.is_none(),
             supported_runtime_modes: vec![RuntimeMode::Supervised, RuntimeMode::FullAccess],
             ..Default::default()
         }

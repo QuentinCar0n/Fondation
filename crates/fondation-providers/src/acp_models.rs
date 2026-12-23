@@ -505,26 +505,16 @@ pub async fn probe(command: &str, args: &[String], cwd: &Path) -> Option<AcpMode
 
 /// [`probe`] that also tells a sign-in request and a silent agent apart.
 pub async fn probe_outcome(command: &str, args: &[String], cwd: &Path) -> ProbeOutcome {
-    probe_with_mcp(command, args, cwd).await.0
+    probe_with_mcp(command, args, cwd, &|_| {}).await
 }
 
-/// [`probe_outcome`], with whether the agent takes HTTP MCP servers
-/// (`agentCapabilities.mcpCapabilities.http`); `None` when it did not answer `initialize`.
+/// [`probe_outcome`], saying as soon as the agent answers `initialize` whether it takes HTTP MCP
+/// servers (`agentCapabilities.mcpCapabilities.http`): the model list can take much longer.
 pub async fn probe_with_mcp(
     command: &str,
     args: &[String],
     cwd: &Path,
-) -> (ProbeOutcome, Option<bool>) {
-    let mut mcp_http = None;
-    let outcome = probe_inner(command, args, cwd, &mut mcp_http).await;
-    (outcome, mcp_http)
-}
-
-async fn probe_inner(
-    command: &str,
-    args: &[String],
-    cwd: &Path,
-    mcp_http: &mut Option<bool>,
+    mcp_http: &(dyn Fn(bool) + Send + Sync),
 ) -> ProbeOutcome {
     let Ok(mut child) = Command::new(crate::exe(Path::new(command)))
         .args(args)
@@ -568,7 +558,7 @@ async fn probe_inner(
             let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
             if v.get("id") == Some(&json!(1)) && v.get("method").is_none() {
                 v.get("result")?;
-                *mcp_http = Some(
+                mcp_http(
                     v.pointer("/result/agentCapabilities/mcpCapabilities/http") == Some(&json!(true)),
                 );
                 can_delete = v.pointer("/result/agentCapabilities/sessionCapabilities/delete").is_some();

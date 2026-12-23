@@ -1862,6 +1862,7 @@ async fn api_dispatch(
     if let Some(refused) = connection_scopes::refusal(&env.command) {
         return Err(refused.into_response());
     }
+    coordinator::ask_agent(&rt, &env.command).await;
     rt.dispatch(env)
         .map(Json)
         .map_err(|e| (bots_glue::dispatch_error_status(&e), e).into_response())

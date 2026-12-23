@@ -168,6 +168,10 @@ pub struct ProviderCapabilities {
     pub can_steer_mid_turn: bool,
     pub can_stream_reasoning: bool,
     pub can_inject_mcp: bool,
+    /// `can_inject_mcp` is not known yet: the agent was not asked, or did not answer (#12).
+    /// Absent once it is known.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mcp_unchecked: bool,
     pub supported_runtime_modes: Vec<RuntimeMode>,
     pub has_native_plan_mode: bool,
     pub supports_subagents: bool,

@@ -264,6 +264,7 @@ impl ProviderAdapter for ReplayAdapter {
             can_steer_mid_turn: true,
             can_stream_reasoning: true,
             can_inject_mcp: true,
+            mcp_unchecked: false,
             supported_runtime_modes: vec![
                 RuntimeMode::Supervised,
                 RuntimeMode::AutoAcceptEdits,

@@ -15,6 +15,7 @@ use std::time::Duration;
 use fondation_protocol::{
     CommandEnvelope, OrchestrationCommand, RunState, ServerSettings, TurnItemKind,
 };
+use fondation_providers::ProviderAdapter;
 use fondation_store::FondationStore;
 use parking_lot::Mutex;
 use tokio::sync::Notify;
@@ -29,6 +30,9 @@ pub const MAX_TURNS_PER_ACCOUNT: usize = 6;
 const SUMMARY_TIMEOUT: Duration = Duration::from_secs(45);
 
 const SUMMARY_SYSTEM: &str = "You summarize the work of a coding agent for the person who asked for it. Reply with the summary only.";
+
+/// How long the switch to coordinator waits for an ACP agent's first answer.
+const ASK_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Longest report summary (characters): the child's last answer is cut there.
 pub const SUMMARY_MAX_CHARS: usize = 400;
@@ -268,13 +272,12 @@ pub(crate) fn take_context(
     })
 }
 
-/// Why `SetThreadMode` to coordinator is refused for this chat, if it is: an ACP agent that
-/// takes no HTTP MCP server cannot reach the `fondation-agents` tools.
-pub(crate) fn mode_refusal(
+/// The ACP agent of the chat that `command` turns into a coordinator, if it is such a command.
+fn acp_coordinator(
     rt: &FondationRuntime,
     state: &fondation_orchestrator::OrchestratorState,
     command: &OrchestrationCommand,
-) -> Option<String> {
+) -> Option<Arc<dyn ProviderAdapter>> {
     let OrchestrationCommand::SetThreadMode {
         thread_id,
         mode: fondation_protocol::ThreadMode::Coordinator,
@@ -283,13 +286,67 @@ pub(crate) fn mode_refusal(
         return None;
     };
     let instance = &state.threads.get(thread_id)?.provider_instance_id;
-    let adapter = rt.providers.get(instance)?;
-    (adapter.driver_kind() == "acp" && !adapter.capabilities().can_inject_mcp).then(|| {
-        format!(
-            "{} cannot use Fondation's tools (it takes no HTTP MCP server), so it cannot run sub-agents.",
-            adapter.label()
-        )
+    rt.providers
+        .get(instance)
+        .filter(|a| a.driver_kind() == "acp")
+}
+
+/// Before a client's `SetThreadMode` to coordinator is decided: an ACP agent nobody asked yet is
+/// asked whether it takes HTTP MCP servers. Returns at its answer, not at the end of its model
+/// list, and after [`ASK_TIMEOUT`] at the latest.
+pub(crate) async fn ask_agent(rt: &FondationRuntime, command: &OrchestrationCommand) {
+    if !matches!(command, OrchestrationCommand::SetThreadMode { .. }) {
+        return;
+    }
+    let Some(adapter) = rt
+        .store
+        .load_orchestrator_state()
+        .ok()
+        .and_then(|s| acp_coordinator(rt, &s, command))
+    else {
+        return;
+    };
+    let unknown = || adapter.capabilities().mcp_unchecked;
+    if !unknown() {
+        return;
+    }
+    let probe = tokio::spawn({
+        let adapter = Arc::clone(&adapter);
+        async move { adapter.refresh_models().await }
+    });
+    let answered = tokio::time::timeout(ASK_TIMEOUT, async {
+        while unknown() && !probe.is_finished() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     })
+    .await;
+    if answered.is_err() || unknown() {
+        tracing::info!(provider_instance_id = %adapter.instance_id(), "coordinator_agent_did_not_answer");
+    }
+}
+
+/// Why `SetThreadMode` to coordinator is refused for this chat, if it is: an ACP agent that
+/// takes no HTTP MCP server cannot reach the `fondation-agents` tools, and one that never
+/// answered ([`ask_agent`]) may not.
+pub(crate) fn mode_refusal(
+    rt: &FondationRuntime,
+    state: &fondation_orchestrator::OrchestratorState,
+    command: &OrchestrationCommand,
+) -> Option<String> {
+    let adapter = acp_coordinator(rt, state, command)?;
+    let caps = adapter.capabilities();
+    let label = adapter.label();
+    if caps.can_inject_mcp {
+        None
+    } else if caps.mcp_unchecked {
+        Some(format!(
+            "{label} did not answer, so Fondation cannot tell yet if it can run sub-agents. Check that it is installed and signed in, then try again."
+        ))
+    } else {
+        Some(format!(
+            "{label} cannot use Fondation's tools (it takes no HTTP MCP server), so it cannot run sub-agents."
+        ))
+    }
 }
 
 static TURN_LIMIT: AtomicUsize = AtomicUsize::new(MAX_TURNS_PER_ACCOUNT);

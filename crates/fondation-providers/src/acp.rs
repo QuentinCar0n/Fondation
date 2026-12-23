@@ -561,7 +561,7 @@ impl ProviderAdapter for AcpStdioAdapter {
                 Some((f.code, f.message, f.detail))
             }
         };
-        tree.finish(status.is_some() && failure.is_none());
+        tree.finish(failure.is_none());
         match failure {
             None => {
                 let _ = tx
@@ -696,7 +696,8 @@ pub(crate) fn rpc_error_text(v: &Value) -> String {
 pub(crate) const CHILD_EXIT_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Ends a provider process: stdin closed first so it can save its session and exit, then a
-/// bounded wait, then SIGKILL. Returns the exit status when it exited on its own.
+/// bounded wait, then the process is killed, alone: what it left running is the turn's end to
+/// decide ([`crate::agent_process::AgentTree::finish`]). Returns the exit status when it exited on its own.
 pub(crate) async fn stop_child_gracefully(
     child: &mut tokio::process::Child,
     stdin: &claude_permissions::SharedStdin,
@@ -705,7 +706,7 @@ pub(crate) async fn stop_child_gracefully(
     match tokio::time::timeout(CHILD_EXIT_GRACE, child.wait()).await {
         Ok(status) => status.ok(),
         Err(_) => {
-            let _ = child.kill().await;
+            crate::agent_process::kill_agent(child).await;
             None
         }
     }

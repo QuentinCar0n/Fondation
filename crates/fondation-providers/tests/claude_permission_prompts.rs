@@ -91,9 +91,10 @@ impl Drop for TempDir {
     }
 }
 
-fn fake(dir: &Path) -> PathBuf {
+/// The fake, its command tool named `tool`.
+fn fake(dir: &Path, tool: &str) -> PathBuf {
     let p = dir.join("claude");
-    std::fs::write(&p, FAKE_CLAUDE).unwrap();
+    std::fs::write(&p, FAKE_CLAUDE.replace("\"Bash\"", &format!("\"{tool}\""))).unwrap();
     fondation_providers::agent_process::test_support::install_script_fake(&p);
     p
 }
@@ -137,7 +138,17 @@ async fn turn_answering(
     approved: bool,
     text: Option<&str>,
 ) -> (Vec<ProviderEvent>, Vec<(String, Value)>) {
-    let adapter = Arc::new(ClaudeCliAdapter::new("claude-test", Some(fake(dir))));
+    turn_with_tool(dir, "Bash", mode, approved, text).await
+}
+
+async fn turn_with_tool(
+    dir: &Path,
+    tool: &str,
+    mode: RuntimeMode,
+    approved: bool,
+    text: Option<&str>,
+) -> (Vec<ProviderEvent>, Vec<(String, Value)>) {
+    let adapter = Arc::new(ClaudeCliAdapter::new("claude-test", Some(fake(dir, tool))));
     let (tx, mut rx) = fondation_providers::event_channel();
     let run = {
         let a = Arc::clone(&adapter);
@@ -253,6 +264,16 @@ fn bash_exit(events: &[ProviderEvent]) -> Option<Option<i32>> {
         },
         _ => None,
     })
+}
+
+/// Claude Code on Windows has a `PowerShell` tool with the same input as `Bash`: the same card
+/// and the same command row.
+#[tokio::test]
+async fn the_powershell_tool_is_a_command_like_bash() {
+    let dir = TempDir::new();
+    let (events, _) =
+        turn_with_tool(&dir.0, "PowerShell", RuntimeMode::Supervised, true, None).await;
+    assert_eq!(bash_exit(&events), Some(Some(0)), "{events:?}");
 }
 
 #[tokio::test]

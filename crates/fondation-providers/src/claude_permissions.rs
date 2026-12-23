@@ -215,7 +215,7 @@ impl PermissionRegistry {
 pub fn card_text(tool_name: &str, input: &Value) -> (String, Option<String>) {
     let s = |k: &str| input.get(k).and_then(Value::as_str).map(str::to_string);
     let (title, detail) = match tool_name {
-        "Bash" => ("Run command".to_string(), s("command")),
+        "Bash" | "PowerShell" => ("Run command".to_string(), s("command")),
         "Edit" | "MultiEdit" | "NotebookEdit" => (
             "Edit file".to_string(),
             s("file_path").or_else(|| s("notebook_path")),

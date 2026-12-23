@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
+#[cfg(not(windows))]
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -35,17 +36,34 @@ pub enum AuthError {
 }
 
 /// Atomic file write (write temp in same directory + sync_all + rename).
-/// Prevents non-atomic config corruption.
+/// Prevents non-atomic config corruption. The file is private: mode 0600, on Windows an ACL for
+/// this account alone, whatever its folder gives.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), AuthError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
-    tmp.write_all(bytes)?;
-    tmp.as_file().sync_all()?;
-    tmp.persist(path).map_err(|e| AuthError::Io(e.error))?;
-    Ok(())
+    #[cfg(windows)]
+    {
+        Ok(fondation_platform::secret_file::write_private(path, bytes)?)
+    }
+    #[cfg(not(windows))]
+    {
+        let parent = path.parent().unwrap_or_else(|| Path::new("."));
+        let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+        tmp.write_all(bytes)?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(path).map_err(|e| AuthError::Io(e.error))?;
+        Ok(())
+    }
+}
+
+/// Windows: a secret written by an older version, or in a folder others reach, gets the ACL of a
+/// new one before it is read.
+#[cfg(windows)]
+fn tighten(path: &Path) {
+    if let Err(e) = fondation_platform::secret_file::tighten(path) {
+        tracing::warn!(path = %path.display(), error = %e, "secret_file_not_private");
+    }
 }
 
 /// Persistent Ed25519 host identity (never tied to a network route or cloud account).
@@ -63,6 +81,8 @@ struct StoredIdentity {
 impl HostIdentity {
     pub fn load_or_create(path: &Path) -> Result<Self, AuthError> {
         if path.exists() {
+            #[cfg(windows)]
+            tighten(path);
             let raw = fs::read_to_string(path)?;
             let stored: StoredIdentity = serde_json::from_str(&raw)?;
             let bytes = URL_SAFE_NO_PAD
@@ -334,6 +354,35 @@ fn now_secs() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The private key is readable by this account alone, whatever its folder gives, and a file
+    /// of an older version becomes so once it is loaded.
+    #[test]
+    fn the_identity_file_is_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("identity.json");
+        let id = HostIdentity::load_or_create(&path).unwrap().environment_id;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        #[cfg(windows)]
+        {
+            use fondation_platform::secret_file::is_private;
+            assert!(is_private(&path).unwrap());
+            let bytes = fs::read(&path).unwrap();
+            fs::remove_file(&path).unwrap();
+            fs::write(&path, bytes).unwrap();
+            assert!(!is_private(&path).unwrap());
+            let again = HostIdentity::load_or_create(&path).unwrap();
+            assert_eq!(again.environment_id, id);
+            assert!(is_private(&path).unwrap());
+        }
+        #[cfg(unix)]
+        let _ = id;
+    }
 
     #[test]
     fn scope_narrowing_never_widens() {

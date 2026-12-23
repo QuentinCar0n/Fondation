@@ -258,19 +258,12 @@ impl ClientTokens {
             clients: clients.to_vec(),
         })
         .map_err(std::io::Error::other)?;
-        // `write_atomic` writes a temporary file (mode 0600) and renames it over the old one.
-        #[cfg(unix)]
+        // `write_atomic` writes a temporary file (mode 0600, on Windows an ACL for this account
+        // alone) and renames it over the old one.
         fondation_auth::write_atomic(&self.path, &bytes).map_err(|e| match e {
             fondation_auth::AuthError::Io(e) => e,
             other => std::io::Error::other(other.to_string()),
         })?;
-        #[cfg(windows)]
-        {
-            if let Some(dir) = self.path.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            fondation_platform::secret_file::write_private(&self.path, &bytes)?;
-        }
         tighten(&self.path);
         Ok(())
     }
@@ -319,8 +312,10 @@ fn constant_eq(a: &[u8], b: &[u8]) -> bool {
 
 fn tighten(_path: &Path) {
     #[cfg(windows)]
-    if !fondation_platform::secret_file::is_private(_path).unwrap_or(true) {
-        let _ = fondation_platform::secret_file::restrict(_path);
+    if _path.exists()
+        && let Err(e) = fondation_platform::secret_file::tighten(_path)
+    {
+        tracing::warn!(path = %_path.display(), error = %e, "client_tokens_not_private");
     }
     #[cfg(unix)]
     {

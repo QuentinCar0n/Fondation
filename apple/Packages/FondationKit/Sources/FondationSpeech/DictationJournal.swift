@@ -43,6 +43,14 @@ public struct DictationRecording: Codable, Equatable, Sendable, Identifiable {
     public var deliveredAt: Date?
     /// Every pause of the take (call, Siri, Pause button): each one starts a new audio part (#19).
     public var pausedAt: [Date]?
+    /// Segments of a take that some engines missed, or that a retry has begun (#18). Nil in old manifests
+    /// and in takes transcribed in one go.
+    public var pieces: [DictationPiece]?
+    /// Run of the app that gave the first words to a draft, and when the message holding them was sent.
+    public var handedBy: UUID?
+    public var sentAt: Date?
+    /// Incomplete text that `text` replaces: take saved without `pieces`, transcribed again as a whole.
+    public var replaces: String?
 
     public init(id: UUID = UUID(), createdAt: Date = .now, originKey: String?, originLabel: String?, language: DictationLanguage) {
         self.id = id; self.createdAt = createdAt; self.updatedAt = createdAt
@@ -82,6 +90,8 @@ public struct DictationJournal: Sendable {
                   var r = try? Self.decoder.decode(DictationRecording.self, from: data) else { continue }
             // Durée réelle d'après les morceaux (l'app a pu être tuée avant la mise à jour du manifeste).
             r.seconds = Double(partURLs(r.id).reduce(0) { $0 + ((try? fm.attributesOfItem(atPath: $1.path)[.size] as? Int) ?? 0) }) / 2 / Double(dictationSampleRate)
+            // The words to add depend on what the draft still holds (a kill empties an iPhone draft).
+            if r.state == .transcribed, r.pieces != nil { r.text = r.textToAdd }
             out.append(r)
         }
         return out.sorted { $0.createdAt < $1.createdAt }
@@ -112,13 +122,17 @@ public struct DictationJournal: Sendable {
     ///   process ran out of background time) and failed takes still worth an automatic retry;
     /// - `ready`: text already written, waiting for a draft. Never put in a draft on its own (the draft
     ///   may already hold it), shown as "text ready" instead.
-    /// A partial take already put its words in the draft: retried only on request, never twice on its own.
+    /// A partial take already put its words in the draft. Only its missing segments are retried, so it is
+    /// planned like a failed take. Two exceptions stay on request, because the retry gives text the draft
+    /// may already hold: a take saved without its segments, and one whose draft may be gone with a kill.
     public func recoveryPlan(excluding: Set<UUID> = [], maxAttempts: Int = 6, minSeconds: Double = 0.3) -> DictationRecoveryPlan {
         var plan = DictationRecoveryPlan()
         for r in pending() where !excluding.contains(r.id) && r.seconds > minSeconds {
             switch r.state {
             case .recording, .stopped: plan.transcribe.append(r.id)
-            case .failed where r.lastError != "partial" && r.lastError != "no-speech" && r.attempts < maxAttempts:
+            case .failed where r.lastError == "partial":
+                if !r.missingPieces.isEmpty, r.handedTextIsSafe, r.attempts < maxAttempts { plan.transcribe.append(r.id) }
+            case .failed where r.lastError != "no-speech" && r.attempts < maxAttempts:
                 plan.transcribe.append(r.id)
             case .transcribed where !(r.text ?? "").isEmpty: plan.ready.append(r.id)
             default: break
@@ -133,10 +147,27 @@ public struct DictationJournal: Sendable {
     }
 
     /// Tout l'audio de la dictée, mono 16 kHz.
-    public func samples(_ id: UUID) -> [Float] {
+    public func samples(_ id: UUID) -> [Float] { samples(id, frames: 0..<Int.max) }
+
+    /// Audio between two moments of the take (seconds): only that stretch is read from the disk.
+    public func samples(_ id: UUID, from: Double, to: Double) -> [Float] {
+        let rate = Double(dictationSampleRate)
+        let first = max(0, Int((from * rate).rounded()))
+        return samples(id, frames: first..<max(first, Int((to * rate).rounded())))
+    }
+
+    private func samples(_ id: UUID, frames: Range<Int>) -> [Float] {
         var out: [Float] = []
+        var offset = 0
         for u in partURLs(id) {
-            guard let d = try? Data(contentsOf: u) else { continue }
+            guard offset < frames.upperBound else { break }
+            let count = ((try? FileManager.default.attributesOfItem(atPath: u.path)[.size] as? Int) ?? 0) / 2
+            let wanted = frames.clamped(to: offset..<(offset + count))
+            let skip = wanted.lowerBound - offset
+            offset += count
+            guard !wanted.isEmpty, let h = try? FileHandle(forReadingFrom: u) else { continue }
+            defer { try? h.close() }
+            guard (try? h.seek(toOffset: UInt64(skip * 2))) != nil, let d = try? h.read(upToCount: wanted.count * 2) else { continue }
             out.reserveCapacity(out.count + d.count / 2)
             d.withUnsafeBytes { raw in
                 let n = raw.count / 2
@@ -160,6 +191,13 @@ public struct DictationJournal: Sendable {
     func write(_ r: DictationRecording) {
         try? FileManager.default.createDirectory(at: folder(r.id), withIntermediateDirectories: true)
         if let data = try? Self.encoder.encode(r) { try? data.write(to: manifestURL(r.id), options: .atomic) }
+    }
+
+    /// The message that held the words of this take was sent, or its field was cleared. A complete take goes;
+    /// one with segments still to transcribe keeps its audio, and later gives only the words found since.
+    public func confirmSent(_ id: UUID) {
+        guard let r = recording(id) else { return }
+        if r.state == .transcribed { remove(id) } else { update(id) { $0.sentAt = .now } }
     }
 
     /// Supprime la dictée et son audio : texte confirmé, ou suppression demandée.

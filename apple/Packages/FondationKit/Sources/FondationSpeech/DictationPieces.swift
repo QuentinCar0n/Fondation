@@ -1,0 +1,109 @@
+import Foundation
+
+// Pieces of a take (#18). The engines that work on segments can lose some of them (connection cut in the
+// middle of a take). The journal keeps, for each segment, its place in the audio and what became of it:
+// a retry then sends only the missing segments, and their words go back between the words around them.
+
+/// One segment of a take: where it is in the audio (seconds), and its text.
+public struct DictationPiece: Codable, Equatable, Sendable {
+    public enum State: String, Codable, Sendable {
+        /// Nothing left to do: text found, or no speech in it.
+        case done
+        /// No engine answered. Retried without a tap when the connection is back.
+        case missing
+        /// An engine answered with no words although there was sound: audio kept, retried on request.
+        case silent
+    }
+
+    public var start: Double
+    public var end: Double
+    public var text: String
+    public var state: State
+    /// This text was already given to the draft, when the take ended.
+    public var handedOver: Bool
+
+    public init(start: Double, end: Double, text: String = "", state: State, handedOver: Bool = false) {
+        self.start = start; self.end = end; self.text = text; self.state = state; self.handedOver = handedOver
+    }
+}
+
+/// This run of the app. A draft can live in memory only: words given to a draft by an earlier run may be
+/// gone with it, so they count as delivered only once the app confirmed they were sent.
+enum DictationProcess { static let id = UUID() }
+
+extension DictationRecording {
+    /// Segments that no engine has transcribed yet.
+    public var missingPieces: [DictationPiece] { (pieces ?? []).filter { $0.state == .missing } }
+
+    /// The words given to the draft are safe: sent, or given by this run of the app.
+    var handedTextIsSafe: Bool { sentAt != nil || handedBy == DictationProcess.id }
+
+    /// All the words known for this take, in order.
+    public var fullText: String { pieces.map { TranscriptText.join($0.map(\.text)) } ?? text ?? "" }
+
+    /// The words the draft does not have yet. Only these are added after a retry.
+    public var textToAdd: String {
+        guard let pieces else { return text ?? "" }
+        return TranscriptText.join(pieces.filter { !($0.handedOver && handedTextIsSafe) }.map(\.text))
+    }
+}
+
+/// Puts the words found by a retry at their place in a draft.
+public enum DictationMerge {
+    /// `draft` with the words of `take` it does not have yet: next to the nearest words of the same take
+    /// that are still in the draft, or at the end when none is left (sent, cleared or rewritten).
+    public static func insert(_ take: DictationRecording, into draft: String) -> String {
+        // Takes saved before the pieces existed are transcribed again as a whole: the new text replaces the
+        // incomplete one.
+        if let old = take.replaces, let r = find(old, in: draft, last: true) {
+            return draft.replacingCharacters(in: r, with: take.fullText)
+        }
+        guard let pieces = take.pieces else { return append(take.text ?? "", to: draft) }
+        var out = draft
+        for i in pieces.indices where !pieces[i].text.isEmpty {
+            let p = pieces[i]
+            if p.handedOver, take.handedTextIsSafe || find(p.text, in: out, last: true) != nil { continue }
+            out = place(i, pieces, in: out)
+        }
+        return out
+    }
+
+    private static func place(_ i: Int, _ pieces: [DictationPiece], in draft: String) -> String {
+        for distance in 1..<max(2, pieces.count) {
+            if i - distance >= 0, let r = find(pieces[i - distance].text, in: draft, last: true) {
+                return insert(pieces[i].text, at: r.upperBound, in: draft)
+            }
+            if i + distance < pieces.count, let r = find(pieces[i + distance].text, in: draft, last: false) {
+                return insert(pieces[i].text, at: r.lowerBound, in: draft)
+            }
+        }
+        return append(pieces[i].text, to: draft)
+    }
+
+    private static func append(_ text: String, to draft: String) -> String { insert(text, at: draft.endIndex, in: draft) }
+
+    private static func insert(_ text: String, at index: String.Index, in draft: String) -> String {
+        guard !text.isEmpty else { return draft }
+        let before = draft[..<index], after = draft[index...]
+        let left = before.last.map { $0.isWhitespace ? "" : " " } ?? ""
+        let right = after.first.map { $0.isWhitespace ? "" : " " } ?? ""
+        return String(before) + left + text + right + String(after)
+    }
+
+    /// Range of `text` as whole words, never inside a longer word.
+    private static func find(_ text: String, in draft: String, last: Bool) -> Range<String.Index>? {
+        guard !text.isEmpty else { return nil }
+        func inWord(_ c: Character?) -> Bool { c.map { $0.isLetter || $0.isNumber } ?? false }
+        var from = draft.startIndex, found: Range<String.Index>?
+        while let r = draft.range(of: text, range: from..<draft.endIndex) {
+            let cutsBefore = inWord(text.first) && r.lowerBound > draft.startIndex && inWord(draft[draft.index(before: r.lowerBound)])
+            let cutsAfter = inWord(text.last) && r.upperBound < draft.endIndex && inWord(draft[r.upperBound])
+            if !cutsBefore, !cutsAfter {
+                found = r
+                if !last { return r }
+            }
+            from = draft.index(after: r.lowerBound)
+        }
+        return found
+    }
+}

@@ -156,6 +156,8 @@ public final class AppleLiveTranscriber: @unchecked Sendable {
     private let onUpdate: Update
     private let lock = NSLock()
     private var impl: LiveImpl?
+    /// Audio received while the engine gets ready: replayed as soon as it is, so the first words count (#18).
+    private var early: [AVAudioPCMBuffer]? = []
 
     public init(language: DictationLanguage, vocabulary: [String], lastDetected: DictationLanguage?, onUpdate: @escaping Update) {
         self.language = language; self.vocabulary = vocabulary; self.lastDetected = lastDetected; self.onUpdate = onUpdate
@@ -163,6 +165,13 @@ public final class AppleLiveTranscriber: @unchecked Sendable {
 
     /// Prépare le moteur pour le format du micro. Lève une erreur si Apple n'est pas utilisable.
     public func start(inputFormat: AVAudioFormat) async throws {
+        do { try await open(inputFormat: inputFormat) } catch {
+            lock.withLock { early = nil }
+            throw error
+        }
+    }
+
+    private func open(inputFormat: AVAudioFormat) async throws {
         var made: LiveImpl?
         if #available(iOS 26, macOS 26, *), AppleSpeech.modernAvailable {
             var langs: [DictationLanguage] = []
@@ -184,12 +193,23 @@ public final class AppleLiveTranscriber: @unchecked Sendable {
             try l.start(inputFormat: inputFormat)
             made = l
         }
-        lock.withLock { impl = made }
+        // Under the lock: a new buffer waits until the early ones are in, the order is kept.
+        let cancelled = lock.withLock { () -> Bool in
+            guard let waiting = early else { return true }
+            for b in waiting { made?.append(b) }
+            early = nil
+            impl = made
+            return false
+        }
+        if cancelled { made?.cancel() }
     }
 
     /// Appelé sur le fil audio.
     public func append(_ buffer: AVAudioPCMBuffer) {
-        lock.lock(); let i = impl; lock.unlock()
+        lock.lock()
+        let i = impl
+        if i == nil, early != nil, let copy = buffer.copy() as? AVAudioPCMBuffer { early?.append(copy) }
+        lock.unlock()
         i?.append(buffer)
     }
 
@@ -200,7 +220,7 @@ public final class AppleLiveTranscriber: @unchecked Sendable {
     }
 
     public func cancel() {
-        lock.lock(); let i = impl; impl = nil; lock.unlock()
+        lock.lock(); let i = impl; impl = nil; early = nil; lock.unlock()
         i?.cancel()
     }
 }

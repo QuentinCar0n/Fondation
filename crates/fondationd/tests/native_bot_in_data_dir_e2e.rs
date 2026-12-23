@@ -4,24 +4,18 @@
 //! turn ended with `home_unavailable`.
 #![cfg(windows)]
 
+mod support;
+
 #[allow(dead_code)]
 #[path = "../../fondation-bots/tests/support/fake_vendor.rs"]
 mod fake_vendor;
 
-use std::net::TcpListener;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use fake_vendor::FakeVendor;
 use serde_json::{Value, json};
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
+use support::{Daemon, Started};
 
 #[tokio::test]
 async fn a_native_turn_runs_when_the_daemon_starts_in_its_data_folder() {
@@ -36,10 +30,9 @@ async fn a_native_turn_runs_when_the_daemon_starts_in_its_data_folder() {
     let profile = tmp.path().join("Jean Dupont");
     let data = profile.join("AppData").join("Local").join("Fondation");
     std::fs::create_dir_all(&data).unwrap();
-    let port = free_port();
-    let mut child = Kill(
-        Command::new(env!("CARGO_BIN_EXE_fondationd"))
-            .arg("--data-dir")
+    let daemon = Daemon::start(&data, Started::Daemon, |port| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_fondationd"));
+        cmd.arg("--data-dir")
             .arg(&data)
             .args(["up", "--port", &port.to_string()])
             .current_dir(&data)
@@ -52,31 +45,15 @@ async fn a_native_turn_runs_when_the_daemon_starts_in_its_data_folder() {
             .env("FONDATION_MODEL_MANIFEST_REFRESH", "0")
             .env("RUST_LOG", "info")
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("spawn fondationd"),
-    );
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .no_proxy()
-        .build()
-        .unwrap();
-    let base = format!("http://127.0.0.1:{port}");
-    let started = Instant::now();
-    while !http
-        .get(format!("{base}/api/health"))
-        .send()
-        .await
-        .is_ok_and(|r| r.status().is_success())
-    {
-        assert!(child.0.try_wait().unwrap().is_none(), "the daemon exited");
-        assert!(started.elapsed() < Duration::from_secs(60), "no answer");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+            .stderr(Stdio::null());
+        cmd
+    })
+    .await;
+    let http = support::http();
     let token = std::fs::read_to_string(data.join("api-token")).expect("api-token");
     let send = async |method: reqwest::Method, path: &str, body: Value| {
         let r = http
-            .request(method, format!("{base}{path}"))
+            .request(method, daemon.url(path))
             .bearer_auth(token.trim())
             .json(&body)
             .send()
@@ -137,7 +114,7 @@ async fn a_native_turn_runs_when_the_daemon_starts_in_its_data_folder() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     };
     drop(db);
-    drop(child);
+    drop(daemon);
     let logs: String = std::fs::read_dir(data.join("logs"))
         .into_iter()
         .flatten()
@@ -149,14 +126,4 @@ async fn a_native_turn_runs_when_the_daemon_starts_in_its_data_folder() {
     let requests = vendor.requests.lock();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].path, "/v1/messages");
-}
-
-/// Kills the daemon when the test ends, passed or not.
-struct Kill(std::process::Child);
-
-impl Drop for Kill {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
 }

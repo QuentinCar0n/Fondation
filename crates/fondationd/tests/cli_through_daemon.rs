@@ -1,18 +1,12 @@
 //! Audit C9: CLI subcommands next to a running daemon go through its API instead of opening a
 //! second store on its data directory (stale cache, no events, search index writer lock).
 
-use std::net::TcpListener;
+mod support;
+
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
+use support::{Daemon, Started};
 
 fn cli(dir: &Path, args: &[&str]) -> (i32, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_fondationd"))
@@ -33,23 +27,18 @@ fn cli(dir: &Path, args: &[&str]) -> (i32, String, String) {
 async fn project_add_and_list_reach_the_running_daemon() {
     let dir = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
-    let port = free_port();
-    let mut daemon = Command::new(env!("CARGO_BIN_EXE_fondationd"))
-        .arg("--data-dir")
-        .arg(dir.path())
-        .args(["up", "--port", &port.to_string()])
-        .env("FONDATION_DIRECT_DISABLED", "1")
-        .env("FONDATION_MODEL_MANIFEST_REFRESH", "0")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn fondationd");
-    // The sidecar is written once the listener answers.
-    let t0 = Instant::now();
-    while !dir.path().join("daemon.json").exists() {
-        assert!(t0.elapsed() < Duration::from_secs(20), "no sidecar");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    let daemon = Daemon::start(dir.path(), Started::Daemon, |port| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_fondationd"));
+        cmd.arg("--data-dir")
+            .arg(dir.path())
+            .args(["up", "--port", &port.to_string()])
+            .env("FONDATION_DIRECT_DISABLED", "1")
+            .env("FONDATION_MODEL_MANIFEST_REFRESH", "0")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        cmd
+    })
+    .await;
 
     let root_s = root.path().to_string_lossy().into_owned();
     let (code, out, err) = cli(dir.path(), &["project", "add", "via-daemon", &root_s]);
@@ -57,7 +46,9 @@ async fn project_add_and_list_reach_the_running_daemon() {
     assert!(out.contains("Added project"), "{out}");
 
     // The daemon itself has it (its shell), not only the database file.
-    let shell: serde_json::Value = reqwest::get(format!("http://127.0.0.1:{port}/api/shell"))
+    let shell: serde_json::Value = support::http()
+        .get(daemon.url("/api/shell"))
+        .send()
         .await
         .unwrap()
         .json()
@@ -72,7 +63,4 @@ async fn project_add_and_list_reach_the_running_daemon() {
     let (code, _, err) = cli(dir.path(), &["thread", "settle", "thr_missing"]);
     assert_eq!(code, 1);
     assert!(!err.contains("panicked"), "{err}");
-
-    let _ = daemon.kill();
-    let _ = daemon.wait();
 }

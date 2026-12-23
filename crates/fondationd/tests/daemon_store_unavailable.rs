@@ -2,17 +2,12 @@
 //! (`expect("open sqlite store")`), and launchd restarted it in a loop. The daemon now stays up
 //! and answers every request with `503 store_unavailable` and the reason.
 
-use std::net::TcpListener;
+mod support;
+
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
+use support::free_port;
 
 #[tokio::test]
 async fn a_store_that_cannot_open_is_reported_not_crash_looped() {

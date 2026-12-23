@@ -701,6 +701,7 @@ fn run_chrome(chrome: &Path, args: &[&str], limit: Duration) -> Result<(), Strin
     fondation_browser::remove_folders(
         &[profile.path().to_path_buf()],
         Instant::now() + Duration::from_secs(5),
+        Duration::ZERO,
     );
     done
 }

@@ -16,11 +16,13 @@
 //!   every one needs `orchestration:operate`. The `Welcome` frame announces the same grant.
 //! - `gate_frame(payload)`: the WebSocket terminal frames need the terminal scopes.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
+use fondation_platform::drive_path;
 use fondation_protocol::{AuthScope, FramePayload, OrchestrationCommand};
 use serde_json::{Value, json};
 
@@ -108,11 +110,47 @@ fn daemon_only(command: &OrchestrationCommand) -> bool {
     )
 }
 
+/// The id a client gives the thread it makes: the name of that thread's worktree folder.
+fn new_thread_id(command: &OrchestrationCommand) -> Option<&str> {
+    use OrchestrationCommand as C;
+    match command {
+        C::CreateThread { thread_id, .. } => Some(thread_id),
+        C::ForkThread { new_thread_id, .. } => Some(new_thread_id),
+        _ => None,
+    }
+}
+
+/// Whether the command gives a project a folder that is on a share, or behind a link to one
+/// (Windows), without full access: every later request may open that folder. macOS and Linux:
+/// never.
+fn share_refused(command: &OrchestrationCommand, granted: &[AuthScope]) -> bool {
+    use OrchestrationCommand as C;
+    let root = match command {
+        C::CreateProject { root_path, .. } => Some(root_path),
+        C::UpdateProject { root_path, .. } => root_path.as_ref(),
+        _ => None,
+    };
+    root.is_some_and(|r| drive_path::check(Path::new(r), &[]).is_err())
+        && !AuthScope::ALL.iter().all(|s| granted.contains(s))
+}
+
 pub fn refusal(command: &OrchestrationCommand) -> Option<(StatusCode, String)> {
     if daemon_only(command) && crate::server::local_guard::current_client().is_some() {
         return Some((
             StatusCode::FORBIDDEN,
             "This connection cannot send this command.".into(),
+        ));
+    }
+    if let Some(id) = new_thread_id(command)
+        && !drive_path::is_plain_name(id)
+    {
+        return Some((StatusCode::BAD_REQUEST, "invalid thread id".into()));
+    }
+    if share_refused(command, &granted()) {
+        return Some((
+            StatusCode::FORBIDDEN,
+            "This connection cannot use a project folder that is not on a drive of this computer."
+                .into(),
         ));
     }
     let (scope, message) = needed(command)?;
@@ -213,6 +251,53 @@ mod tests {
         assert_eq!(granted_from(None), AuthScope::ALL.to_vec());
         assert_eq!(granted_from(Some("  ")), AuthScope::ALL.to_vec());
         assert!(!granted_from(Some("read-only")).contains(&AuthScope::OrchestrationOperate));
+    }
+
+    /// A thread's id names its worktree folder: a client cannot give one that leaves it.
+    #[test]
+    fn a_thread_id_is_one_folder_name() {
+        let refused = |id: &str| {
+            let v = json!({ "type": "fork_thread", "source_thread_id": "s", "new_thread_id": id });
+            refusal(&serde_json::from_value(v).unwrap()).map(|r| r.0)
+        };
+        assert_eq!(refused("thr_01"), None);
+        for bad in ["..", "a/../../b", ""] {
+            assert_eq!(refused(bad), Some(StatusCode::BAD_REQUEST), "{bad}");
+        }
+        #[cfg(windows)]
+        for bad in ["C:x", "x:stream", "NUL"] {
+            assert_eq!(refused(bad), Some(StatusCode::BAD_REQUEST), "{bad}");
+        }
+    }
+
+    /// Windows: a project folder on a share needs every scope, given at once or later.
+    #[test]
+    fn a_project_on_a_share_needs_full_access() {
+        for (root, off) in [
+            (r"\\fondation-no-such-host\s\p", true),
+            (r"C:\src\p", false),
+        ] {
+            let create = OrchestrationCommand::CreateProject {
+                project_id: "p".into(),
+                name: "P".into(),
+                root_path: root.into(),
+            };
+            let update = OrchestrationCommand::UpdateProject {
+                project_id: "p".into(),
+                name: None,
+                default_branch: None,
+                default_provider_instance_id: None,
+                default_runtime_mode: None,
+                setup_script: None,
+                auto_pull: None,
+                root_path: Some(root.into()),
+            };
+            for command in [create, update] {
+                let operate = share_refused(&command, &[AuthScope::OrchestrationOperate]);
+                assert_eq!(operate, off && cfg!(windows), "{root}");
+                assert!(!share_refused(&command, AuthScope::ALL), "{root}");
+            }
+        }
     }
 
     #[test]

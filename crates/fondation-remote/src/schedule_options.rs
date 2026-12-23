@@ -406,7 +406,11 @@ pub fn gate_allows(rt: &FondationRuntime, task_id: &str) -> bool {
         .clone()
         .filter(|p| !p.trim().is_empty())
         .or(root);
-    match root {
+    // Windows: a checkout on a share outside the projects is not opened, and the gate stays shut.
+    let on_a_drive = |r: &String| {
+        fondation_platform::drive_path::check(std::path::Path::new(r), &rt.known_folders()).is_ok()
+    };
+    match root.filter(on_a_drive) {
         Some(r) => gate_passes(&opts.gate_script, &r),
         None => false,
     }

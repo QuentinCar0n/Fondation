@@ -997,6 +997,10 @@ async fn async_main(cli: Cli) {
                     }
                 }
             };
+            #[cfg(windows)]
+            if let Err(e) = fondation_providers::use_notes_folder(&data_dir) {
+                tracing::warn!(error = %e, "session_notes_folder_failed");
+            }
             // Turns a previous daemon left running (crash, update, quit) end before clients
             // connect, so no thread stays "working" forever. Only the daemon does this: CLI
             // subcommands share `init_runtime` with a daemon that may still be running.

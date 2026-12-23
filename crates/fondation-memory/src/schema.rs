@@ -4,7 +4,7 @@ use rusqlite::Connection;
 
 use crate::EMBEDDING_DIMS;
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 
 /// Registers `sqlite-vec` on this connection only (not process wide, so the daemon's other
 /// databases stay as they are).
@@ -82,7 +82,24 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         CREATE VIRTUAL TABLE IF NOT EXISTS memories_vec USING vec0(
             embedding float[{EMBEDDING_DIMS}] distance_metric=cosine
         );
-        PRAGMA user_version = {VERSION};
         "
-    ))
+    ))?;
+    // Version 2: the memory a correction names, and the nightly pass's hidden date.
+    for (column, sql) in [
+        ("replaces", "ALTER TABLE memories ADD COLUMN replaces TEXT"),
+        (
+            "hidden_at",
+            "ALTER TABLE memories ADD COLUMN hidden_at INTEGER",
+        ),
+    ] {
+        let exists: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM pragma_table_info('memories') WHERE name = ?1)",
+            [column],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            conn.execute_batch(sql)?;
+        }
+    }
+    conn.execute_batch(&format!("PRAGMA user_version = {VERSION};"))
 }

@@ -78,7 +78,11 @@ pub fn recall(
     for (id, (score, kw, vec)) in scores {
         let Ok(m) = store.get(&id) else { continue };
         // The vector index holds every status: keep live active memories of allowed scopes.
-        if m.status != Status::Active || !m.is_live() || !q.scopes.contains(&m.scope) {
+        if m.status != Status::Active
+            || !m.is_live()
+            || m.hidden_at.is_some()
+            || !q.scopes.contains(&m.scope)
+        {
             continue;
         }
         let tie = Scope::parse(&m.scope).map_or(0.0, |s| (3 - s.rank()) as f32 * 1e-4);

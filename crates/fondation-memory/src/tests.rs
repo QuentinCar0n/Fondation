@@ -93,7 +93,13 @@ fn same_text_is_a_duplicate_and_user_confirms_pending() {
             1,
         )
         .unwrap();
-    let again = s.add(agent("user", "prefers  dark mode", ""), 2).unwrap();
+    // Proposed again: still waiting. (An agent told to remember it: see correction_tests.)
+    let again = s
+        .add(
+            agent("user", "prefers  dark mode", "").status(Status::Pending),
+            2,
+        )
+        .unwrap();
     assert!(again.duplicate);
     assert_eq!(again.memory.id, p.memory.id);
     assert_eq!(again.memory.status, Status::Pending);

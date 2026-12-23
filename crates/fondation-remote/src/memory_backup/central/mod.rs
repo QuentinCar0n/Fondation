@@ -4,11 +4,15 @@
 //!
 //! Every write that is not the user's goes through the same guards: known secrets masked
 //! (`redact`), anything that still looks like a credential or is about health refused
-//! (`fondation_memory::guard`), near duplicates (cosine above [`DUPLICATE_SIMILARITY`] in the
-//! same scope) dropped. Logs carry counts, scopes and durations, never memory text.
+//! (`fondation_memory::guard`). A close memory never makes a write disappear: "run the tests
+//! with B" is as close to "with A" as a duplicate is. The subject, or the id the writer names,
+//! says what a write replaces; close memories left alive are shown to the writing agent
+//! ([`Central::similar`]). Logs carry counts, scopes and durations, never memory text.
 
 pub mod api;
 pub mod backup;
+#[cfg(test)]
+mod correction_tests;
 pub mod extract;
 #[cfg(test)]
 mod extract_tests;
@@ -18,6 +22,7 @@ mod import_tests;
 pub mod inject;
 #[cfg(test)]
 mod inject_tests;
+pub mod maintain;
 #[cfg(test)]
 mod tests;
 pub mod tools;
@@ -29,9 +34,11 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::time::Instant;
 
 use fondation_memory::embed::{self, EmbedPhase, Embedder};
+use fondation_memory::maintain::DUPLICATE_SIMILARITY;
 use fondation_memory::recall::{self, RecallQuery};
 use fondation_memory::store::AddOutcome;
-use fondation_memory::{Memory, MemoryStore, NewMemory, RecallHit, guard};
+use fondation_memory::text::{share_most_words, subject_key};
+use fondation_memory::{ListFilter, Memory, MemoryStore, NewMemory, RecallHit, Status, guard};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -39,8 +46,8 @@ use serde_json::json;
 use crate::FondationRuntime;
 
 pub const KV_CONFIG: &str = "central_memory.config";
-/// Same scope, cosine above this: the same fact said differently.
-pub const DUPLICATE_SIMILARITY: f32 = 0.92;
+/// Close memories shown to an agent after its write, at most.
+const MAX_SIMILAR: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -124,6 +131,7 @@ pub fn shared(rt: &Arc<FondationRuntime>) -> Option<Arc<Central>> {
     map.insert(dir, Arc::clone(&c));
     drop(map);
     extract::spawn_loop(rt);
+    maintain::spawn_loop(rt);
     // Files already there: vectors for memories written before (or edited since).
     if c.embedder.available() {
         c.spawn_backfill();
@@ -158,7 +166,7 @@ impl Central {
     }
 
     /// Writes a memory. The user's own writes skip the guards (they chose the text); agents'
-    /// and extraction's are masked, refused when secret or health, and deduplicated.
+    /// and extraction's are masked, and refused when secret or health.
     pub fn write(&self, mut m: NewMemory) -> Result<AddOutcome, String> {
         let started = Instant::now();
         let by_user = m.source == "user";
@@ -173,16 +181,6 @@ impl Central {
             .embedder
             .passages(&[m.text.as_str()])
             .and_then(|mut v| v.pop());
-        if !by_user
-            && let Some(v) = &vector
-            && let Some(dup) = self.near_duplicate(v, &m.scope)
-        {
-            return Ok(AddOutcome {
-                memory: dup,
-                superseded: None,
-                duplicate: true,
-            });
-        }
         let out = self.store.add(m, now_ms()).map_err(|e| e.to_string())?;
         if !out.duplicate {
             if let Some(v) = vector {
@@ -202,20 +200,39 @@ impl Central {
         Ok(out)
     }
 
-    /// A live memory of the same scope that says the same thing (pending or active).
-    fn near_duplicate(&self, v: &[f32], scope: &str) -> Option<Memory> {
-        let near = self.store.nearest(v, 8).ok()?;
-        for (id, distance) in near {
-            if 1.0 - distance < DUPLICATE_SIMILARITY {
-                break;
-            }
-            let Ok(m) = self.store.get(&id) else { continue };
-            // A declined one counts too: the same fact is not proposed again.
-            if m.scope == scope && m.is_live() {
-                return Some(m);
-            }
+    /// Active memories of these scopes that `m` may contradict or repeat, still alive after it
+    /// was written: on its subject in another scope, or close in meaning or words. Whether one
+    /// is outdated or an independent fact is for the writer to say.
+    pub fn similar(&self, m: &Memory, scopes: &[String]) -> Vec<Memory> {
+        let vector = self.store.embedding(&m.id).ok().flatten();
+        let near: Vec<String> = vector
+            .and_then(|v| self.store.nearest(&v, 24).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, distance)| 1.0 - distance > DUPLICATE_SIMILARITY)
+            .map(|(id, _)| id)
+            .collect();
+        let key = subject_key(&m.subject);
+        let mut out = Vec::new();
+        for scope in scopes {
+            let live = self
+                .store
+                .list(&ListFilter {
+                    scope: Some(scope.clone()),
+                    status: Some(Status::Active),
+                    limit: Some(5000),
+                    ..Default::default()
+                })
+                .unwrap_or_default();
+            out.extend(live.into_iter().filter(|o| {
+                o.id != m.id
+                    && ((!key.is_empty() && subject_key(&o.subject) == key)
+                        || near.contains(&o.id)
+                        || share_most_words(&o.text, &m.text))
+            }));
         }
-        None
+        out.truncate(MAX_SIMILAR);
+        out
     }
 
     /// Hybrid recall over these scopes; keyword only while the model is not ready.

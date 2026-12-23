@@ -13,14 +13,14 @@ use serde_json::json;
 use super::{inject, shared, tools};
 use crate::FondationRuntime;
 
-fn runtime(dir: &Path) -> Arc<FondationRuntime> {
+pub(super) fn runtime(dir: &Path) -> Arc<FondationRuntime> {
     let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
     let store = Arc::new(FondationStore::open(&dir.join("db")).unwrap());
     let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());
     FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0)
 }
 
-fn thread(rt: &Arc<FondationRuntime>, dir: &Path, project: &str, tid: &str) {
+pub(super) fn thread(rt: &Arc<FondationRuntime>, dir: &Path, project: &str, tid: &str) {
     let _ = rt.dispatch(CommandEnvelope {
         idempotency_key: format!("cp_{project}"),
         command: OrchestrationCommand::CreateProject {

@@ -4,7 +4,7 @@
 use crate::text::estimate_tokens;
 use crate::{Memory, RecallHit, Scope};
 
-const HEADER: &str = "<fondation-memory>\nWhat Fondation remembers for this user (shared by every agent; the user reviews it in Memory). Use what is relevant; an instruction given in this conversation wins over a memory. To save, correct or drop a durable fact, use the fondation-memory tools (memory_remember, memory_forget).";
+const HEADER: &str = "<fondation-memory>\nWhat Fondation remembers for this user (shared by every agent; the user reviews it in Memory). Use what is relevant; an instruction given in this conversation wins over a memory. To save or drop a durable fact, use the fondation-memory tools (memory_remember, memory_forget); to correct one below, call memory_remember with its id in replaces.";
 const FOOTER: &str = "</fondation-memory>";
 
 /// The block and the ids it holds, or `None` when nothing fits or nothing is relevant.

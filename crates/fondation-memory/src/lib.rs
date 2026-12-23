@@ -7,11 +7,14 @@
 //! both (reciprocal rank fusion), and [`inject`] turns the result into the block a provider
 //! receives at the start of a turn, within a token budget.
 //!
-//! - **Supersede.** A new active memory on the subject of a live one in the same scope closes
-//!   the old one (`valid_to`, `superseded_by`). Nothing the system does deletes a memory; the
-//!   user's delete is a hard delete (row, FTS and vector).
+//! - **Supersede.** A new active memory on the subject of a live one in the same scope, or one
+//!   that names the memory it replaces, closes the old one (`valid_to`, `superseded_by`).
+//!   Likeness alone never closes nor drops anything: "run the tests with A" and "with B" are as
+//!   close as two independent facts. Nothing the system does deletes a memory; the user's
+//!   delete is a hard delete (row, FTS and vector).
 //! - **Review.** Automatic memories are written `pending` and reach agents only once approved.
 //! - **User wins.** An agent write that would supersede a memory the user wrote becomes pending.
+//! - **Upkeep.** [`maintain`] merges duplicates and hides episodic memories unused for 90 days.
 //!
 //! Embeddings ([`embed`]) come from a local multilingual model downloaded on first use; until it
 //! is ready, recall is keyword only and never waits for it.
@@ -19,11 +22,14 @@
 pub mod embed;
 pub mod guard;
 pub mod inject;
+pub mod maintain;
 pub mod recall;
 mod schema;
 pub mod store;
 pub mod text;
 
+#[cfg(test)]
+mod correction_tests;
 #[cfg(test)]
 mod tests;
 
@@ -163,6 +169,13 @@ pub struct Memory {
     pub valid_from: i64,
     pub valid_to: Option<i64>,
     pub superseded_by: Option<String>,
+    /// The memory this one was written to replace, when the writer named it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
+    /// When the nightly pass hid it (episodic, unused for 90 days): still valid and in the
+    /// history, no longer recalled nor listed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden_at: Option<i64>,
     pub pinned: bool,
     pub confidence: f32,
     pub sensitivity: String,
@@ -202,6 +215,9 @@ pub struct NewMemory {
     /// Idempotency key of an import (hash of source path and text).
     #[serde(default)]
     pub import_key: Option<String>,
+    /// Id of the memory this one corrects, whatever its subject or scope.
+    #[serde(default)]
+    pub replaces: Option<String>,
 }
 
 fn default_status() -> Status {
@@ -224,6 +240,7 @@ impl NewMemory {
             pinned: false,
             confidence: 1.0,
             import_key: None,
+            replaces: None,
         }
     }
 
@@ -249,6 +266,11 @@ impl NewMemory {
 
     pub fn pinned(mut self, p: bool) -> Self {
         self.pinned = p;
+        self
+    }
+
+    pub fn replaces(mut self, id: impl Into<String>) -> Self {
+        self.replaces = Some(id.into()).filter(|s: &String| !s.is_empty());
         self
     }
 }

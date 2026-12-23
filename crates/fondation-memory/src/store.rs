@@ -7,17 +7,18 @@ use parking_lot::Mutex;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 
-use crate::text::{clean_text, normalize_subject, normalize_text};
+use crate::text::{clean_text, normalize_subject, normalize_text, subject_key};
 use crate::{
     EMBEDDING_DIMS, Kind, Memory, MemoryError, MemoryPatch, NewMemory, Result, Scope, Status,
     schema,
 };
 
 const COLUMNS: &str = "id, scope, kind, text, subject, source, status, valid_from, valid_to, \
-    superseded_by, pinned, confidence, sensitivity, created_at, updated_at, last_used_at, use_count";
+    superseded_by, pinned, confidence, sensitivity, created_at, updated_at, last_used_at, use_count, \
+    replaces, hidden_at";
 
 pub struct MemoryStore {
-    conn: Mutex<Connection>,
+    pub(crate) conn: Mutex<Connection>,
 }
 
 /// What a write did.
@@ -25,7 +26,7 @@ pub struct MemoryStore {
 #[serde(rename_all = "camelCase")]
 pub struct AddOutcome {
     pub memory: Memory,
-    /// The live memory this one replaced (same scope and subject).
+    /// The live memory this one replaced (same scope and subject, or named by the writer).
     pub superseded: Option<String>,
     /// The write matched an existing memory: nothing new was stored.
     pub duplicate: bool,
@@ -67,6 +68,8 @@ fn row_memory(r: &Row<'_>) -> rusqlite::Result<Memory> {
         updated_at: r.get(14)?,
         last_used_at: r.get(15)?,
         use_count: r.get::<_, i64>(16)?.max(0) as u32,
+        replaces: r.get(17)?,
+        hidden_at: r.get(18)?,
     })
 }
 
@@ -104,9 +107,9 @@ impl MemoryStore {
         get_in(&c, id)?.ok_or(MemoryError::NotFound)
     }
 
-    /// Writes a memory: same text in the same scope is a duplicate; a new active memory on the
-    /// subject of a live one supersedes it, unless the live one is the user's and the writer is
-    /// not (then the new one waits in Pending).
+    /// Writes a memory. The same text in the same scope is not stored twice. A new active memory
+    /// closes the live ones on its subject and the one it names in `replaces`, unless one of
+    /// them is the user's and the writer is not (then the new one waits in Pending).
     pub fn add(&self, m: NewMemory, now: i64) -> Result<AddOutcome> {
         let scope = Scope::parse(&m.scope)
             .ok_or_else(|| MemoryError::Invalid(format!("Unknown scope: {}", m.scope)))?
@@ -115,7 +118,8 @@ impl MemoryStore {
         if text.is_empty() {
             return Err(MemoryError::Invalid("A memory needs a text.".into()));
         }
-        let subject = normalize_subject(&m.subject);
+        let by_user = m.source == "user";
+        let mut subject = normalize_subject(&m.subject);
         let mut c = self.conn.lock();
         let tx = c.transaction()?;
         if let Some(key) = m.import_key.as_deref() {
@@ -127,69 +131,113 @@ impl MemoryStore {
                 )
                 .optional()?;
             if let Some(id) = found {
+                return duplicate(&tx, &id);
+            }
+        }
+        let target = match m.replaces.as_deref() {
+            Some(id) => Some(get_in(&tx, id)?.ok_or(MemoryError::NotFound)?),
+            None => None,
+        };
+        // A correction keeps the subject of what it corrects, so the next one finds it.
+        if let Some(t) = &target
+            && t.scope == scope
+            && !t.subject.is_empty()
+        {
+            subject = t.subject.clone();
+        }
+        // The subject comes first: what this write replaces is known before any dedup.
+        let mut closes = live_on_subject(&tx, &scope, &subject, "")?;
+        if let Some(t) = target
+            && t.is_live()
+            && t.status != Status::Rejected
+            && closes.iter().all(|o| o.id != t.id)
+        {
+            closes.push(t);
+        }
+        let mut same = same_text(&tx, &scope, &text)?;
+        // A pending copy brings what it was written to replace.
+        for p in same.iter().filter(|x| x.status == Status::Pending) {
+            closes.extend(live_on_subject(&tx, &scope, &p.subject, "")?);
+            if let Some(named) = p.replaces.as_deref()
+                && let Some(old) = get_in(&tx, named)?
+                && old.is_live()
+                && old.status == Status::Active
+            {
+                closes.push(old);
+            }
+        }
+        // The most settled one speaks for the others: active, then pending, then declined.
+        same.sort_by_key(|x| match x.status {
+            Status::Active => 0,
+            Status::Pending => 1,
+            Status::Rejected => 2,
+        });
+        closes.retain(|o| same.iter().all(|x| x.id != o.id));
+        let protected = !by_user && closes.iter().any(Memory::written_by_user);
+
+        if let Some(known) = same.first() {
+            // A proposal adds nothing to a text already there, and an agent does not bring back
+            // what the user declined.
+            if !by_user && (m.status != Status::Active || known.status == Status::Rejected) {
+                let id = known.id.clone();
+                return duplicate(&tx, &id);
+            }
+            // The user's memory stands in the way: the change waits in Pending.
+            if protected {
+                if let Some(p) = same.iter().find(|x| x.status == Status::Pending) {
+                    let id = p.id.clone();
+                    return duplicate(&tx, &id);
+                }
+            } else {
+                // Said again: this one is true now, whatever stood on its subject.
+                let id = known.id.clone();
+                if by_user {
+                    tx.execute(
+                        "UPDATE memories SET source = 'user', confidence = 1, \
+                         pinned = MAX(pinned, ?2) WHERE id = ?1",
+                        params![id, m.pinned as i64],
+                    )?;
+                }
+                if !subject.is_empty() && (by_user || !known.written_by_user()) {
+                    tx.execute(
+                        "UPDATE memories SET subject = ?2 WHERE id = ?1 AND subject != ?2",
+                        params![id, subject],
+                    )?;
+                }
+                tx.execute(
+                    "UPDATE memories SET updated_at = ?2, hidden_at = NULL, \
+                     valid_from = CASE WHEN status = 'active' THEN valid_from ELSE ?2 END, \
+                     status = 'active' WHERE id = ?1",
+                    params![id, now],
+                )?;
+                for old in &closes {
+                    supersede(&tx, &old.id, &id, now)?;
+                }
                 let memory = get_in(&tx, &id)?.ok_or(MemoryError::NotFound)?;
+                tx.commit()?;
                 return Ok(AddOutcome {
                     memory,
-                    superseded: None,
+                    superseded: closes.first().map(|o| o.id.clone()),
                     duplicate: true,
                 });
             }
         }
-        // Same text already live in this scope (pending, active or declined).
-        let norm = normalize_text(&text);
-        let same: Option<Memory> = {
-            let mut st = tx.prepare(&format!(
-                "SELECT {COLUMNS} FROM memories WHERE scope = ?1 AND valid_to IS NULL"
-            ))?;
-            let rows = st.query_map([&scope], row_memory)?;
-            let mut found = None;
-            for r in rows {
-                let r = r?;
-                if normalize_text(&r.text) == norm {
-                    found = Some(r);
-                    break;
-                }
-            }
-            found
-        };
-        if let Some(existing) = same {
-            // The user saying it again confirms a pending one.
-            if m.source == "user" && existing.status == Status::Pending {
-                tx.execute(
-                    "UPDATE memories SET status = 'active', updated_at = ?2 WHERE id = ?1",
-                    params![existing.id, now],
-                )?;
-            }
-            let memory = get_in(&tx, &existing.id)?.ok_or(MemoryError::NotFound)?;
-            tx.commit()?;
-            return Ok(AddOutcome {
-                memory,
-                superseded: None,
-                duplicate: true,
-            });
-        }
-        let mut status = m.status;
-        let live = if subject.is_empty() {
-            None
+
+        let status = if protected && m.status == Status::Active {
+            Status::Pending
         } else {
-            live_on_subject(&tx, &scope, &subject, None)?
+            m.status
         };
-        if status == Status::Active
-            && m.source != "user"
-            && live.as_ref().is_some_and(Memory::written_by_user)
-        {
-            status = Status::Pending;
-        }
         let id = new_id();
-        let confidence = if m.source == "user" {
+        let confidence = if by_user {
             1.0
         } else {
             m.confidence.clamp(0.0, 1.0)
         };
         tx.execute(
             "INSERT INTO memories (id, scope, kind, text, subject, source, status, valid_from, \
-             pinned, confidence, created_at, updated_at, import_key) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?8, ?8, ?11)",
+             pinned, confidence, created_at, updated_at, import_key, replaces) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?8, ?8, ?11, ?12)",
             params![
                 id,
                 scope,
@@ -202,14 +250,15 @@ impl MemoryStore {
                 m.pinned as i64,
                 f64::from(confidence),
                 m.import_key,
+                m.replaces,
             ],
         )?;
         let mut superseded = None;
-        if status == Status::Active
-            && let Some(old) = live
-        {
-            supersede(&tx, &old.id, &id, now)?;
-            superseded = Some(old.id);
+        if status == Status::Active {
+            for old in &closes {
+                supersede(&tx, &old.id, &id, now)?;
+            }
+            superseded = closes.first().map(|o| o.id.clone());
         }
         let memory = get_in(&tx, &id)?.ok_or(MemoryError::NotFound)?;
         tx.commit()?;
@@ -220,28 +269,37 @@ impl MemoryStore {
         })
     }
 
-    /// Pending to active: it supersedes the live memory on its subject.
+    /// Pending to active: it closes the live memories on its subject, the one it was written to
+    /// replace and any other copy of its text.
     pub fn approve(&self, id: &str, now: i64) -> Result<AddOutcome> {
         let mut c = self.conn.lock();
         let tx = c.transaction()?;
         let m = get_in(&tx, id)?.ok_or(MemoryError::NotFound)?;
         tx.execute(
             "UPDATE memories SET status = 'active', valid_from = ?2, updated_at = ?2, \
-             valid_to = NULL, superseded_by = NULL WHERE id = ?1",
+             valid_to = NULL, superseded_by = NULL, hidden_at = NULL WHERE id = ?1",
             params![id, now],
         )?;
-        let mut superseded = None;
-        if !m.subject.is_empty()
-            && let Some(old) = live_on_subject(&tx, &m.scope, &m.subject, Some(id))?
+        let mut closes = live_on_subject(&tx, &m.scope, &m.subject, id)?;
+        if let Some(named) = m.replaces.as_deref()
+            && let Some(old) = get_in(&tx, named)?
+            && old.is_live()
         {
+            closes.push(old);
+        }
+        closes.extend(
+            same_text(&tx, &m.scope, &m.text)?
+                .into_iter()
+                .filter(|x| x.id != id),
+        );
+        for old in &closes {
             supersede(&tx, &old.id, id, now)?;
-            superseded = Some(old.id);
         }
         let memory = get_in(&tx, id)?.ok_or(MemoryError::NotFound)?;
         tx.commit()?;
         Ok(AddOutcome {
             memory,
-            superseded,
+            superseded: closes.first().map(|o| o.id.clone()),
             duplicate: false,
         })
     }
@@ -296,7 +354,7 @@ impl MemoryStore {
         tx.execute(
             "UPDATE memories SET text = ?2, scope = ?3, kind = ?4, subject = ?5, pinned = ?6, \
              source = ?7, confidence = CASE WHEN ?7 = 'user' THEN 1 ELSE confidence END, \
-             updated_at = ?8, embedded = CASE WHEN ?9 THEN 0 ELSE embedded END WHERE id = ?1",
+             updated_at = ?8, hidden_at = NULL, embedded = CASE WHEN ?9 THEN 0 ELSE embedded END WHERE id = ?1",
             params![
                 id,
                 m.text,
@@ -315,12 +373,10 @@ impl MemoryStore {
                 [id],
             )?;
         }
-        if m.status == Status::Active
-            && m.valid_to.is_none()
-            && !m.subject.is_empty()
-            && let Some(old) = live_on_subject(&tx, &m.scope, &m.subject, Some(id))?
-        {
-            supersede(&tx, &old.id, id, now)?;
+        if m.status == Status::Active && m.valid_to.is_none() {
+            for old in live_on_subject(&tx, &m.scope, &m.subject, id)? {
+                supersede(&tx, &old.id, id, now)?;
+            }
         }
         let out = get_in(&tx, id)?.ok_or(MemoryError::NotFound)?;
         tx.commit()?;
@@ -405,7 +461,7 @@ impl MemoryStore {
             sql.push_str(&format!(" AND m.kind = ?{}", args.len()));
         }
         if !f.include_history {
-            sql.push_str(" AND m.valid_to IS NULL");
+            sql.push_str(" AND m.valid_to IS NULL AND m.hidden_at IS NULL");
         }
         sql.push_str(&format!(
             " ORDER BY m.pinned DESC, m.updated_at DESC LIMIT {}",
@@ -416,19 +472,39 @@ impl MemoryStore {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The memory and every other one on its subject in its scope, newest first.
+    /// The memory, every other one on its subject in its scope, and those it replaced or was
+    /// replaced by, newest first.
     pub fn history(&self, id: &str) -> Result<Vec<Memory>> {
         let c = self.conn.lock();
         let m = get_in(&c, id)?.ok_or(MemoryError::NotFound)?;
-        if m.subject.is_empty() {
-            return Ok(vec![m]);
+        let key = subject_key(&m.subject);
+        let mut out = Vec::new();
+        if !m.subject.is_empty() {
+            out = in_scope(&c, &m.scope, "status != 'rejected'")?;
+            out.retain(|x| x.id != m.id && !x.subject.is_empty() && subject_key(&x.subject) == key);
         }
-        let mut st = c.prepare(&format!(
-            "SELECT {COLUMNS} FROM memories WHERE scope = ?1 AND subject = ?2 \
-             AND status != 'rejected' ORDER BY valid_from DESC"
-        ))?;
-        let rows = st.query_map(params![m.scope, m.subject], row_memory)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        out.push(m);
+        // Named replacements may cross subjects and scopes: follow the links both ways.
+        let mut i = 0;
+        while i < out.len() {
+            let mut st = c.prepare(&format!(
+                "SELECT {COLUMNS} FROM memories WHERE superseded_by = ?1 OR id = ?2 OR id = ?3"
+            ))?;
+            let linked: Vec<Memory> = st
+                .query_map(
+                    params![out[i].id, out[i].superseded_by, out[i].replaces],
+                    row_memory,
+                )?
+                .collect::<rusqlite::Result<_>>()?;
+            for l in linked {
+                if out.iter().all(|x| x.id != l.id) {
+                    out.push(l);
+                }
+            }
+            i += 1;
+        }
+        out.sort_by_key(|x| std::cmp::Reverse(x.valid_from));
+        Ok(out)
     }
 
     /// Live active memories in these scopes that the user pinned.
@@ -465,6 +541,7 @@ impl MemoryStore {
         let mut st = c.prepare(&format!(
             "SELECT m.id FROM memories_fts f JOIN memories m ON m.rowid = f.rowid \
              WHERE memories_fts MATCH ?1 AND m.status = 'active' AND m.valid_to IS NULL \
+             AND m.hidden_at IS NULL \
              AND m.scope IN ({marks}) ORDER BY bm25(memories_fts) LIMIT {}",
             k.clamp(1, 200)
         ))?;
@@ -489,6 +566,12 @@ impl MemoryStore {
             Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)? as f32))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The stored vector of a memory, `None` until it is embedded.
+    pub fn embedding(&self, id: &str) -> Result<Option<Vec<f32>>> {
+        let c = self.conn.lock();
+        Ok(embedding_in(&c, id)?)
     }
 
     pub fn set_embedding(&self, id: &str, embedding: &[f32]) -> Result<()> {
@@ -558,8 +641,9 @@ impl MemoryStore {
             let n = tx.execute(
                 "INSERT OR IGNORE INTO memories (id, scope, kind, text, subject, source, status, \
                  valid_from, valid_to, superseded_by, pinned, confidence, sensitivity, \
-                 created_at, updated_at, last_used_at, use_count) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+                 created_at, updated_at, last_used_at, use_count, replaces, hidden_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
+                 ?17, ?18, ?19)",
                 params![
                     m.id,
                     m.scope,
@@ -578,6 +662,8 @@ impl MemoryStore {
                     m.updated_at,
                     m.last_used_at,
                     i64::from(m.use_count),
+                    m.replaces,
+                    m.hidden_at,
                 ],
             )?;
             added += n;
@@ -611,7 +697,8 @@ impl MemoryStore {
         let c = self.conn.lock();
         let q = |s: &str| -> rusqlite::Result<u32> {
             c.query_row(
-                "SELECT COUNT(*) FROM memories WHERE status = ?1 AND valid_to IS NULL",
+                "SELECT COUNT(*) FROM memories WHERE status = ?1 AND valid_to IS NULL \
+                 AND hidden_at IS NULL",
                 [s],
                 |r| r.get::<_, i64>(0).map(|n| n as u32),
             )
@@ -629,25 +716,70 @@ fn get_in(c: &Connection, id: &str) -> Result<Option<Memory>> {
     .optional()?)
 }
 
+/// Memories of a scope matching a fixed SQL condition.
+pub(crate) fn in_scope(c: &Connection, scope: &str, and: &str) -> Result<Vec<Memory>> {
+    let mut st = c.prepare(&format!(
+        "SELECT {COLUMNS} FROM memories WHERE scope = ?1 AND {and} ORDER BY valid_from DESC"
+    ))?;
+    let rows = st.query_map([scope], row_memory)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Live active memories on a subject (see [`subject_key`]), newest first. None for no subject.
 fn live_on_subject(
     c: &Connection,
     scope: &str,
     subject: &str,
-    except: Option<&str>,
-) -> Result<Option<Memory>> {
-    Ok(c.query_row(
-        &format!(
-            "SELECT {COLUMNS} FROM memories WHERE scope = ?1 AND subject = ?2 \
-                 AND status = 'active' AND valid_to IS NULL AND id != ?3 \
-                 ORDER BY valid_from DESC LIMIT 1"
-        ),
-        params![scope, subject, except.unwrap_or("")],
-        row_memory,
-    )
-    .optional()?)
+    except: &str,
+) -> Result<Vec<Memory>> {
+    if subject.is_empty() {
+        return Ok(Vec::new());
+    }
+    let key = subject_key(subject);
+    let mut v = in_scope(
+        c,
+        scope,
+        "status = 'active' AND valid_to IS NULL AND subject != ''",
+    )?;
+    v.retain(|m| m.id != except && subject_key(&m.subject) == key);
+    Ok(v)
 }
 
-fn supersede(c: &Connection, old: &str, new: &str, now: i64) -> Result<()> {
+/// Live memories of a scope with this very text, whatever their status.
+fn same_text(c: &Connection, scope: &str, text: &str) -> Result<Vec<Memory>> {
+    let norm = normalize_text(text);
+    let mut v = in_scope(c, scope, "valid_to IS NULL")?;
+    v.retain(|m| normalize_text(&m.text) == norm);
+    Ok(v)
+}
+
+fn duplicate(c: &Connection, id: &str) -> Result<AddOutcome> {
+    Ok(AddOutcome {
+        memory: get_in(c, id)?.ok_or(MemoryError::NotFound)?,
+        superseded: None,
+        duplicate: true,
+    })
+}
+
+pub(crate) fn embedding_in(c: &Connection, id: &str) -> rusqlite::Result<Option<Vec<f32>>> {
+    let blob: Option<Vec<u8>> = c
+        .query_row(
+            "SELECT v.embedding FROM memories_vec v \
+             WHERE v.rowid = (SELECT rowid FROM memories WHERE id = ?1)",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(blob.map(|b| {
+        b.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|x| f32::from_le_bytes(*x))
+            .collect()
+    }))
+}
+
+pub(crate) fn supersede(c: &Connection, old: &str, new: &str, now: i64) -> Result<()> {
     c.execute(
         "UPDATE memories SET valid_to = ?3, superseded_by = ?2, updated_at = ?3 WHERE id = ?1",
         params![old, new, now],

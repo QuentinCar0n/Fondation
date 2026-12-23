@@ -4,7 +4,8 @@
 
 use std::sync::Arc;
 
-use fondation_memory::{Kind, NewMemory, Scope};
+use fondation_memory::store::AddOutcome;
+use fondation_memory::{Kind, Memory, NewMemory, Scope, Status};
 use serde_json::{Value, json};
 
 use super::inject::{agent_of, turn_scopes};
@@ -29,16 +30,17 @@ pub fn tool_list() -> Vec<Value> {
         }),
         json!({
             "name": "memory_remember",
-            "description": "Save one durable, self-contained fact, preference or procedure for every future agent (not a summary of the conversation). Give a short subject (\"test command\", \"reply language\") so a newer memory on the same subject replaces the old one. Never secrets, never health information.",
+            "description": "Save one durable, self-contained fact, preference or procedure for every future agent (not a summary of the conversation). The subject says what it is about (\"test command\", \"reply language\"): a newer memory on the same subject replaces the old one, so two facts that are both true need two subjects (\"staging port\", \"production port\"). To correct a memory you have read, give its id in replaces. Never secrets, never health information.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "text": { "type": "string", "description": "One or two sentences, at most 1000 characters." },
-                    "subject": { "type": "string" },
+                    "subject": { "type": "string", "description": "Two to four words naming what the memory is about, not its value." },
+                    "replaces": { "type": "string", "description": "Id of the memory this one corrects, from memory_recall or the injected memory block." },
                     "kind": { "type": "string", "enum": ["semantic", "procedural", "episodic"], "default": "semantic" },
-                    "scope": { "type": "string", "enum": ["project", "user", "thread", "agent"], "default": "project", "description": "project: this project only; user: everywhere; thread: this conversation; agent: this bot." }
+                    "scope": { "type": "string", "enum": ["project", "user", "thread", "agent"], "default": "project", "description": "project: this project only; user: everywhere; thread: this conversation; agent: this bot. A correction keeps the scope of the memory it replaces unless you give one." }
                 },
-                "required": ["text"]
+                "required": ["text", "subject"]
             }
         }),
         json!({
@@ -60,6 +62,43 @@ fn arg<'a>(args: &'a Value, k: &str) -> Option<&'a str> {
         .filter(|s| !s.is_empty())
 }
 
+/// What `memory_remember` tells the agent, with the close memories it may have outdated.
+fn remembered(out: &AddOutcome, similar: &[Memory]) -> String {
+    let id = &out.memory.id;
+    let mut text = match (out.memory.status, &out.superseded, out.duplicate) {
+        (Status::Rejected, _, _) => {
+            return format!("Not saved: the user declined this memory ({id}).");
+        }
+        (Status::Pending, _, _) => {
+            return format!(
+                "Saved as {id}, waiting for the user's approval: it would replace a memory the user wrote."
+            );
+        }
+        (_, Some(old), _) => format!("Saved as {id}; it replaces {old}."),
+        (_, None, true) => format!("Already remembered as {id}."),
+        (_, None, false) => format!("Saved as {id}."),
+    };
+    if !similar.is_empty() {
+        text.push_str(
+            "\nClose memories are still active. If yours corrects one of them, call memory_remember again with the same text and subject and that id in replaces; leave the ones that are also true.",
+        );
+        for m in similar {
+            text.push_str(&format!(
+                "\n- {} ({}, subject: {}) {}",
+                m.id,
+                super::scope_kind(&m.scope),
+                if m.subject.is_empty() {
+                    "none"
+                } else {
+                    &m.subject
+                },
+                m.text.replace('\n', " ")
+            ));
+        }
+    }
+    text
+}
+
 /// Runs one of [`NAMES`] (blocking: call from `spawn_blocking`).
 pub fn run(
     rt: &Arc<FondationRuntime>,
@@ -77,6 +116,8 @@ pub fn run(
             let q = arg(args, "query").ok_or("memory_recall needs a query.")?;
             let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(8) as usize;
             let hits = c.recall(q, scopes, limit.clamp(1, 30));
+            let ids: Vec<String> = hits.iter().map(|h| h.memory.id.clone()).collect();
+            let _ = c.store.touch_used(&ids, crate::now_ms());
             log(q, hits.len());
             let list: Vec<Value> = hits
                 .iter()
@@ -96,35 +137,44 @@ pub fn run(
             let kind = arg(args, "kind")
                 .and_then(Kind::parse)
                 .unwrap_or(Kind::Semantic);
-            let scope = match arg(args, "scope").unwrap_or("project") {
-                "user" => Scope::User,
-                "thread" => Scope::Thread(thread_id.into()),
-                "agent" => Scope::Agent(
-                    agent_of(rt, thread_id).ok_or("This thread is not a bot's: no agent scope.")?,
+            let replaced = match arg(args, "replaces") {
+                Some(id) => Some(
+                    c.store
+                        .get(id)
+                        .ok()
+                        .filter(|m| scopes.contains(&m.scope))
+                        .ok_or("replaces: no memory with this id is visible from this thread.")?,
                 ),
-                _ => match project {
-                    Some(p) => Scope::Project(p),
-                    None => Scope::User,
-                },
+                None => None,
             };
-            let m = NewMemory::new(scope.key(), kind, text)
-                .subject(arg(args, "subject").unwrap_or(""))
+            let subject = arg(args, "subject")
+                .or(replaced.as_ref().map(|m| m.subject.as_str()))
+                .filter(|s| !fondation_memory::text::normalize_subject(s).is_empty())
+                .ok_or(
+                    "memory_remember needs a subject: two to four words naming what the memory is about (\"test command\"), so that a later correction replaces it.",
+                )?;
+            let scope = match (arg(args, "scope"), &replaced) {
+                (None, Some(old)) => old.scope.clone(),
+                (Some("user"), _) => Scope::User.key(),
+                (Some("thread"), _) => Scope::Thread(thread_id.into()).key(),
+                (Some("agent"), _) => {
+                    let agent = agent_of(rt, thread_id);
+                    Scope::Agent(agent.ok_or("This thread is not a bot's: no agent scope.")?).key()
+                }
+                _ => project.map_or(Scope::User, Scope::Project).key(),
+            };
+            let mut m = NewMemory::new(scope, kind, text)
+                .subject(subject)
                 .source(thread_id)
                 .confidence(0.7);
+            m.replaces = replaced.map(|old| old.id);
             let out = c.write(m)?;
-            log(&format!("{} ({})", out.memory.id, scope.key()), 1);
-            Ok(if out.duplicate {
-                format!("Already remembered as {}.", out.memory.id)
-            } else if out.memory.status == fondation_memory::Status::Pending {
-                format!(
-                    "Saved as {}, waiting for the user's approval: it would replace a memory the user wrote.",
-                    out.memory.id
-                )
-            } else if let Some(old) = out.superseded {
-                format!("Saved as {}; it replaces {old}.", out.memory.id)
-            } else {
-                format!("Saved as {}.", out.memory.id)
-            })
+            log(&format!("{} ({})", out.memory.id, out.memory.scope), 1);
+            let similar = match out.memory.status {
+                Status::Active => c.similar(&out.memory, &scopes),
+                _ => Vec::new(),
+            };
+            Ok(remembered(&out, &similar))
         }
         "memory_forget" => {
             let id = arg(args, "id").ok_or("memory_forget needs an id.")?;

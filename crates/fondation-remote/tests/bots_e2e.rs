@@ -7,8 +7,8 @@
 //! (`tests/support/fake_computer_helper.py`), injected with `bots_glue::install_with`: the
 //! repository's cargo config turns the default helper off (`FONDATION_COMPUTER_HELPER=none`).
 //! No real provider, helper or `~/.fondation/bots` folder is touched.
-// Executable fake `claude` and the Computer Helper socket: Unix only.
-#![cfg(unix)]
+//! Windows has no Computer Helper: the tests that make a computer call are ignored there, and the
+//! others run without one, as the product does.
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use fondation_auth::{AssetStore, HostIdentity};
-use fondation_bots::computer::ProcessHelperClient;
+use fondation_bots::computer::{HelperClient, ProcessHelperClient};
 use fondation_bots::{
     BOT_REQUEST_PREFIX, InboxEntry, InboxState, JournalDecision, JournalEntry, JournalOutcome,
 };
@@ -36,60 +36,7 @@ const PROVIDER: &str = "claude-test";
 /// Longest wait of any step (a turn, a card, a journal entry).
 const STEP: Duration = Duration::from_secs(30);
 
-const FAKE_CLAUDE: &str = r#"#!/usr/bin/env python3
-import json, os, sys, time, urllib.request
-here = os.path.dirname(os.path.abspath(__file__))
-
-def log(tag, value):
-    with open(os.path.join(here, "log"), "a") as f:
-        f.write(tag + " " + json.dumps(value) + "\n")
-
-prompt = None
-if "--input-format" in sys.argv:
-    try:
-        prompt = json.loads(sys.stdin.readline())["message"]["content"]
-    except Exception:
-        pass
-log("PROMPT", prompt)
-log("ARGV", sys.argv[1:])
-# Like Claude Code, the session transcript lives in the account folder the daemon names, so a
-# later `--resume s1` finds it (the daemon replays the conversation when it is missing).
-cfg_dir = os.environ.get("CLAUDE_CONFIG_DIR")
-if cfg_dir:
-    os.makedirs(os.path.join(cfg_dir, "projects", "fake"), exist_ok=True)
-    open(os.path.join(cfg_dir, "projects", "fake", "s1.jsonl"), "a").close()
-cfg = next((a[len("--mcp-config="):] for a in sys.argv if a.startswith("--mcp-config=")), None)
-srv = json.loads(cfg)["mcpServers"].get("fondation-computer") if cfg else None
-if srv:
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    def rpc(i, method, params):
-        body = json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}).encode()
-        headers = dict(srv.get("headers", {}), **{"Content-Type": "application/json"})
-        req = urllib.request.Request(srv["url"], data=body, headers=headers, method="POST")
-        return json.loads(opener.open(req, timeout=600).read())
-    log("INIT", rpc(1, "initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"])
-    log("TOOLS", [t["name"] for t in rpc(2, "tools/list", {})["result"]["tools"]])
-    path = os.path.join(here, "calls.json")
-    calls = json.load(open(path)) if os.path.exists(path) else []
-    for n, call in enumerate(calls):
-        res = rpc(10 + n, "tools/call", {"name": call["name"], "arguments": call.get("arguments", {})})
-        log("CALL", {"name": call["name"], "result": res.get("result"), "error": res.get("error")})
-else:
-    log("NO_COMPUTER", None)
-hang = os.path.join(here, "hang")
-if os.path.exists(hang):
-    log("HANG", None)
-    while os.path.exists(hang):
-        time.sleep(0.1)
-limit = os.path.join(here, "limit")
-if os.path.exists(limit):
-    os.remove(limit)
-    log("LIMIT", None)
-    # The CLI names the reset (`...|<epoch seconds>`): here 5 minutes from now.
-    print(json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True, "result": "Claude AI usage limit reached|%d" % (int(time.time()) + 300), "session_id": "s1"}))
-    sys.exit(0)
-print(json.dumps({"type": "result", "subtype": "success", "result": "report: done", "session_id": "s1"}))
-"#;
+const FAKE_CLAUDE: &str = include_str!("support/bots_fake_claude.py");
 
 fn fake_helper() -> PathBuf {
     PathBuf::from(concat!(
@@ -98,10 +45,20 @@ fn fake_helper() -> PathBuf {
     ))
 }
 
-fn write_exec(path: &Path, body: &str) {
-    std::fs::write(path, body).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+/// The fake Computer Helper; none on Windows, where the daemon then has its own answer to it.
+fn helper_client(agent_dir: &Path, helper_script: Value) -> Option<Arc<dyn HelperClient>> {
+    if cfg!(windows) {
+        return None;
+    }
+    let script = agent_dir.join("helper.json");
+    std::fs::write(&script, helper_script.to_string()).unwrap();
+    let log = agent_dir.join("helper.log").display().to_string();
+    let env = vec![
+        ("FAKE_HELPER_SCRIPT".into(), script.display().to_string()),
+        ("FAKE_HELPER_LOG".into(), log),
+    ];
+    let helper = ProcessHelperClient::spawn_with_env(&fake_helper(), env).unwrap();
+    Some(Arc::new(helper))
 }
 
 /// One daemon: the runtime, its base URL and the folder of its fake `claude` (`calls.json`,
@@ -130,20 +87,9 @@ async fn spawn_daemon_at(
 ) -> Daemon {
     std::fs::create_dir_all(agent_dir).unwrap();
     let bin = agent_dir.join("fake-claude");
-    write_exec(&bin, FAKE_CLAUDE);
-    let script = agent_dir.join("helper.json");
-    std::fs::write(&script, helper_script.to_string()).unwrap();
-    let helper = ProcessHelperClient::spawn_with_env(
-        &fake_helper(),
-        vec![
-            ("FAKE_HELPER_SCRIPT".into(), script.display().to_string()),
-            (
-                "FAKE_HELPER_LOG".into(),
-                agent_dir.join("helper.log").display().to_string(),
-            ),
-        ],
-    )
-    .unwrap();
+    std::fs::write(&bin, FAKE_CLAUDE).unwrap();
+    fondation_providers::agent_process::test_support::install_script_fake(&bin);
+    let helper = helper_client(agent_dir, helper_script);
     let id = HostIdentity::load_or_create(&state_dir.join("id.json")).unwrap();
     let store = Arc::new(FondationStore::open(&state_dir.join("data")).unwrap());
     let assets = Arc::new(AssetStore::new(state_dir.join("assets")).unwrap());
@@ -161,7 +107,7 @@ async fn spawn_daemon_at(
         fondation_remote::boot_recovery::reconcile_interrupted_runs(&rt);
     }
     // Before `build_router`: its own install then serves this runtime (fake helper, test root).
-    let _ = bots_glue::install_with(&rt, Some(Arc::new(helper)), Some(state_dir.join("bots")));
+    let _ = bots_glue::install_with(&rt, helper, Some(state_dir.join("bots")));
     let app = build_router(Arc::clone(&rt)).into_make_service_with_connect_info::<SocketAddr>();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     Daemon {
@@ -475,6 +421,7 @@ async fn supervised_turn_up_to_card(dir: &Path, policy: Option<Value>) -> (Daemo
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "calls ax_press: no Computer Helper on Windows")]
 async fn full_turn_with_approved_card() {
     let dir = tempfile::tempdir().unwrap();
     let (d, bot, request_id) = supervised_turn_up_to_card(dir.path(), None).await;
@@ -545,6 +492,7 @@ async fn full_turn_with_approved_card() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "calls ax_press: no Computer Helper on Windows")]
 async fn refused_card_is_returned_to_model() {
     let dir = tempfile::tempdir().unwrap();
     let (d, bot, request_id) = supervised_turn_up_to_card(dir.path(), None).await;
@@ -585,6 +533,7 @@ async fn refused_card_is_returned_to_model() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "calls ax_press: no Computer Helper on Windows")]
 async fn card_timeout_refuses_action() {
     let dir = tempfile::tempdir().unwrap();
     let policy = json!({ "approvalTimeoutSecs": 1 });
@@ -623,6 +572,7 @@ async fn card_timeout_refuses_action() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "calls click: no Computer Helper on Windows")]
 async fn auto_bot_runs_allowed_app_without_card() {
     let dir = tempfile::tempdir().unwrap();
     let d = spawn_daemon(dir.path(), textedit_helper()).await;
@@ -655,6 +605,7 @@ async fn auto_bot_runs_allowed_app_without_card() {
 /// Verdict P1: in Auto, with the frontmost app allowed, a click in the menu bar and a press
 /// on a menu item still get a card (the Apple menu can restart or log out).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "calls click: no Computer Helper on Windows")]
 async fn menu_bar_click_and_menu_item_press_card_in_auto() {
     let dir = tempfile::tempdir().unwrap();
     let mut helper = textedit_helper();
@@ -708,6 +659,7 @@ async fn menu_bar_click_and_menu_item_press_card_in_auto() {
 /// switched apps): the call answers `target_changed`, journaled `blocked`. A key sequence
 /// is carded even in an allowed app.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "calls type: no Computer Helper on Windows")]
 async fn app_switch_during_an_action_answers_target_changed() {
     let dir = tempfile::tempdir().unwrap();
     let mut helper = textedit_helper();
@@ -771,6 +723,7 @@ async fn app_switch_during_an_action_answers_target_changed() {
 /// card wait. The answer clears the helper's takeover mark (`ack_user_events`), so the
 /// approved action runs and the bot does not pause.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "calls ax_press: no Computer Helper on Windows")]
 async fn card_answered_on_the_mac_is_not_a_takeover() {
     let dir = tempfile::tempdir().unwrap();
     let witness = dir.path().join("user_event");
@@ -889,6 +842,7 @@ fn all_entries(d: &Daemon, bot: &Value) -> Vec<InboxEntry> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "calls type: no Computer Helper on Windows")]
 async fn global_stop_during_action() {
     let dir = tempfile::tempdir().unwrap();
     let d = spawn_daemon(
@@ -987,6 +941,7 @@ async fn global_stop_during_action() {
 /// The never-capture list is read fresh at every turn start: a change between two turns
 /// reaches the helper before the second turn's first tool call.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "calls screenshot: no Computer Helper on Windows")]
 async fn never_capture_change_reaches_the_helper_before_the_next_turn() {
     let dir = tempfile::tempdir().unwrap();
     let d = spawn_daemon(dir.path(), json!({ "frontmostApp": "com.apple.TextEdit" })).await;
@@ -1023,6 +978,7 @@ async fn never_capture_change_reaches_the_helper_before_the_next_turn() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "calls screenshot: no Computer Helper on Windows")]
 async fn screen_locked_tools_report_locked() {
     let dir = tempfile::tempdir().unwrap();
     let d = spawn_daemon(
@@ -1072,6 +1028,7 @@ async fn screen_locked_tools_report_locked() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "calls click: no Computer Helper on Windows")]
 async fn user_took_control_pauses_bot() {
     let dir = tempfile::tempdir().unwrap();
     let d = spawn_daemon(
@@ -1254,6 +1211,7 @@ async fn daemon_restart_mid_turn_relaunches_entry() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "calls ax_tree: no Computer Helper on Windows")]
 async fn scheduled_task_targets_bot() {
     let dir = tempfile::tempdir().unwrap();
     let d = spawn_daemon(dir.path(), json!({ "frontmostApp": "com.apple.TextEdit" })).await;
@@ -1422,6 +1380,7 @@ async fn screen_holder(d: &Daemon) -> Value {
 /// Two Auto bots: A takes the screen and stays mid-turn; B's `screenshot` gets `screen_busy`
 /// (nothing reaches the helper); once A's turn ends, B's next `screenshot` runs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "calls screenshot: no Computer Helper on Windows")]
 async fn second_bot_waits_for_the_screen() {
     let dir = tempfile::tempdir().unwrap();
     let d = spawn_daemon(dir.path(), textedit_helper()).await;
@@ -1522,6 +1481,7 @@ async fn second_bot_waits_for_the_screen() {
 /// An Auto bot clicks an allowed app without a card on "Run now"; the same click in the turn
 /// of a webhook delivery to the same task waits for a card (webhook turns run Supervised).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "calls click: no Computer Helper on Windows")]
 async fn webhook_turn_cards_an_auto_bot_action() {
     let dir = tempfile::tempdir().unwrap();
     let d = spawn_daemon(dir.path(), textedit_helper()).await;
@@ -1666,6 +1626,7 @@ fn argvs(d: &Daemon) -> Vec<Vec<String>> {
 /// A Full access bot fed by a webhook: the provider runs Supervised (asks before shell and file
 /// tools) and the GUI click waits for a card. The next local turn runs full access again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "calls click: no Computer Helper on Windows")]
 async fn webhook_turn_of_full_access_bot_runs_supervised() {
     let dir = tempfile::tempdir().unwrap();
     let d = spawn_daemon(dir.path(), textedit_helper()).await;
@@ -2182,6 +2143,7 @@ async fn bot_projects_are_reserved_for_their_bot() {
 /// it (`reset_banners`, `set_stopped`, the running banner), so a takeover after the relaunch
 /// still pauses the bot.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(windows, ignore = "calls app_list: no Computer Helper on Windows")]
 async fn helper_relaunched_mid_turn_gets_its_banner_and_takeover_back() {
     let dir = tempfile::tempdir().unwrap();
     let exit = dir.path().join("helper_exit");

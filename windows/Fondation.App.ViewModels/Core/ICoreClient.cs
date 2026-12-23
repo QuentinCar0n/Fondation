@@ -128,6 +128,12 @@ public interface ICoreClient : IDisposable
     Task<CoreAnswer> UploadAsync(string path, string file, string mime, Action<double> progress, CancellationToken stop = default);
 
     /// <summary>Sends a message as the composer does: started, steered or queued. Tried again on a lost answer.</summary>
+    /// <summary>A small file of the daemon, and its mark; with the <paramref name="known"/> mark it answers 304 when nothing changed.</summary>
+    Task<BytesAnswer> BytesAsync(string path, string known, TimeSpan limit);
+
+    /// <summary>What the daemon answers to a GET, written in <paramref name="file"/> with its folder; null: it did not come.</summary>
+    Task<string?> DownloadAsync(string path, string file, CancellationToken stop = default);
+
     internal Task<TurnSendResult> SendTurnAsync(OutgoingTurn turn, TargetThread? target);
 
     /// <summary>Makes a thread; null: the app is closing.</summary>

@@ -8,6 +8,9 @@
     <Border x:Name="Tile" BorderBrush="#29FFFFFF" BorderThickness="0.5">
       <controls:RoleIcon x:Name="Glyph" Foreground="White" IconVariant="Filled" />
     </Border>
+    <!-- The icon the project brings, or the one a person chose. -->
+    <Border x:Name="Picture" Visibility="Collapsed" />
+    <ContentPresenter x:Name="Chosen" Visibility="Collapsed" />
     <!-- No project: the dotted square. -->
     <Rectangle x:Name="Dashed" Stroke="{ThemeResource FgMutedBrush}" StrokeThickness="1.2" StrokeDashArray="1.8,1.8" />
   </Grid>

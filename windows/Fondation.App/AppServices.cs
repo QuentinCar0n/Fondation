@@ -31,6 +31,9 @@ public sealed class AppServices : AppModel
     /// <summary>The threads of the sidebar with what can be done to them; the area Chats makes it.</summary>
     public ChatViews.ListContext? Chats { get; set; }
 
+    /// <summary>The message being written; the area Composer makes it.</summary>
+    public Composer.ComposerViewModel? Composer { get; set; }
+
     /// <summary>Files dropped on a thread of the sidebar; the area Composer takes them.</summary>
     public Action<string, IReadOnlyList<Windows.Storage.IStorageItem>>? ThreadFiles { get; set; }
     public AppRegistry Registry { get; }

@@ -184,6 +184,10 @@ internal sealed class FakeCore : ICoreClient, ITimelineSource
         return RequestAsync("POST", path.Split('?')[0], null, stop);
     }
 
+    public Task<BytesAnswer> BytesAsync(string path, string known, TimeSpan limit) => Task.FromResult(new BytesAnswer(404, null, ""));
+
+    public Task<string?> DownloadAsync(string path, string file, CancellationToken stop = default) => Task.FromResult<string?>(null);
+
     public List<uniffi.fondation_client_core.OutgoingTurn> Turns { get; } = [];
     public List<uniffi.fondation_client_core.NewThread> Made { get; } = [];
     public string? TurnFailure { get; set; }

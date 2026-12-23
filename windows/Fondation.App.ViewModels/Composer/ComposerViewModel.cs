@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Fondation.App.Core;
+using Fondation.App.Settings;
 using Fondation.App.Shell;
 using uniffi.fondation_client_core;
 
@@ -59,6 +60,9 @@ public sealed partial class ComposerViewModel : ObservableObject
         Queue = new MessageQueue(app.Core);
         Models = new ModelChoice(app.Core, app.Prefs, providers);
         Providers = providers;
+        Scripts = new ProjectScripts(app.Core, app.Prefs, app.Facts);
+        // The keys of the actions of the project on screen.
+        app.Keys.Scripts = () => app.Shell.ActiveProject is { } p ? [.. Scripts.Of(p.Id).Where(s => s.Keybinding is not null).Select(s => new KeybindingScript(s.Id, s.Name, s.Keybinding!))] : [];
         UseWorktree = app.Prefs.Text(WorkspaceKey) == "worktree";
         Mode = app.Daemon.Text("default_runtime_mode", "auto");
         TakeDraft(null);
@@ -69,6 +73,8 @@ public sealed partial class ComposerViewModel : ObservableObject
             if (e.PropertyName is nameof(ShellViewModel.DraftProject)) { Picked = null; ShowDraftRow(); _ = LoadRepositoriesAsync(); Tell(); }
         };
         app.Facts.Changed += Follow;
+        // What the simple interface hides comes and goes at once.
+        app.Prefs.Changed += key => { if (key is SettingsNavViewModel.ModeKey or SendKey or FollowUpKey) post(Tell); };
         app.Daemon.Changed += () => { if (Thread is null && draftMode is null) Mode = app.Daemon.Text("default_runtime_mode", Mode); Tell(); };
         Files.Changed += () => { ShowDraftRow(); Tell(); };
         Models.Changed += Tell;
@@ -93,6 +99,9 @@ public sealed partial class ComposerViewModel : ObservableObject
     public MessageQueue Queue { get; }
     public ModelChoice Models { get; }
     public ProviderBook Providers { get; }
+
+    /// <summary>The actions of the projects: their keys, and what starts a worktree.</summary>
+    public ProjectScripts Scripts { get; }
 
     /// <summary>What is not a property of its own changed: the button, the notices, the labels.</summary>
     public event Action? StateChanged;
@@ -404,6 +413,25 @@ public sealed partial class ComposerViewModel : ObservableObject
         Tell();
     }
 
+    /// <summary>The key says what it did, the menu does not.</summary>
+    public void SayPrevious()
+    {
+        PickPrevious();
+        app.Toasts.Show(ToastKind.Info, Picked is { } p ? Texts.Workspace_PickedPrevious.Fill(("label", p.Label)) : Texts.Workspace_NoPrevious);
+    }
+
+    public void ToggleWorktree()
+    {
+        SetWorktree(!UseWorktree);
+        app.Toasts.Show(ToastKind.Info, UseWorktree ? Texts.Workspace_New : Texts.Workspace_Current);
+    }
+
+    public void StepEffort(int by)
+    {
+        Models.StepEffort(by);
+        app.Toasts.Show(ToastKind.Info, Texts.Composer_Effort.Fill(("level", Rust.EffortTitle(Models.Effort))));
+    }
+
     // The repositories of the project
 
     internal IReadOnlyList<WorktreeRepository> Repositories { get; private set; } = [];
@@ -521,6 +549,9 @@ public sealed partial class ComposerViewModel : ObservableObject
         citations.Remove(c);
         Tell();
     }
+
+    /// <summary>The comment of a passage changed.</summary>
+    public void CitationChanged() => Tell();
 
     public void AskInSideChat()
     {
@@ -885,6 +916,8 @@ public sealed partial class ComposerViewModel : ObservableObject
     /// <summary>The thread is born with its first message; null: refused, and the user was told.</summary>
     private async Task<string?> CreateAsync(ProjectInfo project, string text, string provider, string mode, string plan)
     {
+        IReadOnlyList<ProjectScript> scripts = UseWorktree ? Scripts.ForWorktrees(project.Id) : [];
+        if (!await Scripts.MayRunAsync(project, scripts)) return null;
         var several = UseWorktree && Repositories.Count > 1;
         var chosen = RepositoryChoice.selected;
         if (several) await app.Core.RequestAsync("PUT", $"/api/projects/{project.Id}/worktree-repositories", JsonSerializer.Serialize(new { repositories = chosen }));
@@ -902,6 +935,7 @@ public sealed partial class ComposerViewModel : ObservableObject
         }
         await app.Core.RefreshAsync();
         app.Shell.Open(made.threadId);
+        _ = Scripts.RunWhenReadyAsync(made.threadId, scripts);
         return made.threadId;
     }
 

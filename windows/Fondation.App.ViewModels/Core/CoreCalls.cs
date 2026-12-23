@@ -3,6 +3,9 @@ using System.Text.Json.Nodes;
 
 namespace Fondation.App.Core;
 
+/// <summary>Bytes the daemon gave. 0: no answer. <paramref name="ETag"/>: "" when it has none.</summary>
+public sealed record BytesAnswer(int Status, byte[]? Data, string ETag);
+
 /// <summary>The answer of a route of the daemon. Status 0: no answer.</summary>
 public sealed record CoreAnswer(int Status, string Body)
 {

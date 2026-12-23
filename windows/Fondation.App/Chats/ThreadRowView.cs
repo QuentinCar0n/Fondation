@@ -117,52 +117,12 @@ public sealed partial class ThreadRowView : RowSurface
         bar.Shown(Face.IsSelected);
     }
 
-    // The lines of a card
-
-    private StackPanel Card()
+    private StackPanel Card() => RowLines.Of(Face.Lines, new RowFacts(Face.ProjectName, Face.HasProject, Face.Machine, Face.Branch, Face.Subagents), (id, form) => id switch
     {
-        var lines = Face.Lines.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split(' ')).ToList();
-        var column = Kit.Column(lines.Count > 2 ? 5 : 2);
-        foreach (var line in lines) column.Children.Add(Line(line[0], line[1..]));
-        return column;
-    }
-
-    /// <summary>Tokens from left to right; a spacer takes the room that is left, else the end of the line does.</summary>
-    private Grid Line(string line, string[] tokens)
-    {
-        var cells = new List<(string, UIElement?)>();
-        var spaced = tokens.Contains("spacer");
-        for (var i = 0; i < tokens.Length; i++)
-        {
-            var parts = tokens[i].Split(':');
-            var (id, form) = (parts[0], parts.Length > 1 ? parts[1] : "");
-            var element = id == "spacer" ? new Border { MinWidth = 0 } : Token(id, form, i > 0 && tokens[i - 1] == "projectName");
-            // The title takes the room before the spacer, so that it is what gets shorter.
-            var title = id == "title";
-            cells.Add((title || (id == "spacer" && !tokens.Any(t => t.StartsWith("title", StringComparison.Ordinal))) ? "*" : "Auto", element));
-        }
-        if (!spaced && !tokens.Any(t => t.StartsWith("title", StringComparison.Ordinal))) cells.Add(("*", new Border()));
-        return Kit.Line(6, [.. cells]).With(g => g.MinHeight = line == "top" ? 20 : 18);
-    }
-
-    private FrameworkElement? Token(string id, string form, bool afterProject)
-    {
-        TextBlock Words(string text, double most = 160) => Kit.Text(text, 12, "TextMuted").With(t => t.MaxWidth = most);
-        FrameworkElement Counter(AppIcon icon, int n, string help) => Kit.Row(3, Kit.Icon(icon, 11, "TextMuted"), Kit.Text(n.ToString(), 12, "TextMuted")).Tip(help).Named($"{help}: {n}");
-        switch (id)
-        {
-            case "title": return TitleOf(form == "wrap");
-            case "projectIcon": return new ProjectBadge { ProjectName = Face.ProjectName, HasProject = Face.HasProject, Size = 14 };
-            case "projectName": return Words(Face.ProjectName);
-            case "environment" when afterProject && form != "compact": return Words("· " + Face.Machine, 90).Tip(Face.Machine);
-            case "environment": return Kit.Row(6, Kit.Icon(AppIcon.Laptop, 12, "TextMuted"), form == "compact" ? null : Words(Face.Machine, 90)).Tip(Face.Machine);
-            case "branch": return Kit.Row(4, Kit.Icon(AppIcon.Branch, 11, "TextMuted"), form == "compact" ? null : Words(Face.Branch, 110)).Tip(Face.Branch);
-            case "subagents": return Counter(AppIcon.Bot, Face.Subagents, Texts.Row_Subagents);
-            case "agents": return new ProviderMark(context.Chats.Providers, Face.ProviderId, 12, 9).Tip(Face.ProviderLabel);
-            case "time": return end;
-            default: return null;
-        }
-    }
+        "title" => TitleOf(form == "wrap"),
+        "agents" => Face.ProviderId.Length == 0 ? null : new ProviderMark(context.Chats.Providers, Face.ProviderId, 12, 9).Tip(Face.ProviderLabel),
+        _ => end,
+    });
 
     private FrameworkElement TitleOf(bool wrap)
     {

@@ -459,6 +459,67 @@
   <data name="NewChat_Advanced" xml:space="preserve"><value>New thread ({key})</value></data>
   <data name="NewChat_InProject" xml:space="preserve"><value>New thread ({key})
 New thread in current project: Shift+click</value></data>
+  <data name="Row_Issues" xml:space="preserve"><value>Linked issues</value></data>
+  <data name="Icon_Title" xml:space="preserve"><value>Choose project icon</value></data>
+  <data name="Icon_Subtitle" xml:space="preserve"><value>Choose an icon, emoji, or monogram.</value></data>
+  <data name="Icon_Type" xml:space="preserve"><value>Icon type</value></data>
+  <data name="Icon_Icons" xml:space="preserve"><value>Icons</value></data>
+  <data name="Icon_Emoji" xml:space="preserve"><value>Emoji</value></data>
+  <data name="Icon_Monogram" xml:space="preserve"><value>Monogram</value></data>
+  <data name="Icon_Color" xml:space="preserve"><value>Color</value></data>
+  <data name="Icon_ColorLabel" xml:space="preserve"><value>Icon color</value></data>
+  <data name="Icon_Search" xml:space="preserve"><value>Search all Lucide icons</value></data>
+  <data name="Icon_SearchLabel" xml:space="preserve"><value>Search Lucide icons</value></data>
+  <data name="Icon_None" xml:space="preserve"><value>No icons found.</value></data>
+  <data name="Icon_Paste" xml:space="preserve"><value>Or paste any emoji</value></data>
+  <data name="Icon_PasteHint" xml:space="preserve"><value>Paste an emoji</value></data>
+  <data name="Icon_PasteLabel" xml:space="preserve"><value>Custom emoji</value></data>
+  <data name="Icon_Letters" xml:space="preserve"><value>Letters</value></data>
+  <data name="Icon_LettersHelp" xml:space="preserve"><value>One or two letters or numbers.</value></data>
+  <data name="Icon_Save" xml:space="preserve"><value>Save icon</value></data>
+  <data name="Layout_Title" xml:space="preserve"><value>Sidebar thread rows</value></data>
+  <data name="Layout_Subtitle" xml:space="preserve"><value>Choose what each thread row shows, and where.</value></data>
+  <data name="Layout_Preview" xml:space="preserve"><value>Preview</value></data>
+  <data name="Layout_One" xml:space="preserve"><value>One environment</value></data>
+  <data name="Layout_Several" xml:space="preserve"><value>Multiple environments</value></data>
+  <data name="Layout_Randomize" xml:space="preserve"><value>Randomize</value></data>
+  <data name="Layout_Width" xml:space="preserve"><value>Preview width</value></data>
+  <data name="Layout_Drag" xml:space="preserve"><value>Layout · drag items to move them</value></data>
+  <data name="Layout_Status" xml:space="preserve"><value>A thread's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.</value></data>
+  <data name="Layout_Height" xml:space="preserve"><value>Row height</value></data>
+  <data name="Layout_Fit" xml:space="preserve"><value>Fit each thread</value></data>
+  <data name="Layout_Same" xml:space="preserve"><value>Same height</value></data>
+  <data name="Layout_Reset" xml:space="preserve"><value>Reset</value></data>
+  <data name="Layout_Done" xml:space="preserve"><value>Done</value></data>
+  <data name="Layout_Top" xml:space="preserve"><value>Top</value></data>
+  <data name="Layout_Middle" xml:space="preserve"><value>Middle</value></data>
+  <data name="Layout_Bottom" xml:space="preserve"><value>Bottom</value></data>
+  <data name="Layout_Hidden" xml:space="preserve"><value>Hidden</value></data>
+  <data name="Layout_DropHere" xml:space="preserve"><value>Drop an item here to hide it.</value></data>
+  <data name="Layout_Spacer" xml:space="preserve"><value>Spacer</value></data>
+  <data name="Layout_AddSpacer" xml:space="preserve"><value>Add spacer</value></data>
+  <data name="Layout_AddTo" xml:space="preserve"><value>Add to {line}</value></data>
+  <data name="Layout_ShowAs" xml:space="preserve"><value>Show {name} as</value></data>
+  <data name="Layout_MoveTo" xml:space="preserve"><value>Move to {line}</value></data>
+  <data name="Layout_Hide" xml:space="preserve"><value>Hide</value></data>
+  <data name="Layout_Remove" xml:space="preserve"><value>Remove</value></data>
+  <data name="Layout_Left" xml:space="preserve"><value>Move left</value></data>
+  <data name="Layout_Right" xml:space="preserve"><value>Move right</value></data>
+  <data name="Layout_Move" xml:space="preserve"><value>Move {name}</value></data>
+  <data name="Layout_Keys" xml:space="preserve"><value>Use the arrow keys to move this item: left and right within its line, up and down to another line.</value></data>
+  <data name="Layout_PickedUp" xml:space="preserve"><value>Picked up {name}.</value></data>
+  <data name="Layout_PutBack" xml:space="preserve"><value>Put {name} back.</value></data>
+  <data name="Layout_Sample1" xml:space="preserve"><value>Fix the flaky deploy check</value></data>
+  <data name="Layout_Sample2" xml:space="preserve"><value>Review the onboarding copy</value></data>
+  <data name="Layout_Sample3" xml:space="preserve"><value>Rename the settings sections</value></data>
+  <data name="Layout_SampleWorking" xml:space="preserve"><value>Working</value></data>
+  <data name="Layout_SampleNeeds" xml:space="preserve"><value>Needs you</value></data>
+  <data name="Layout_SampleMachine" xml:space="preserve"><value>Studio Mac</value></data>
+  <data name="Origin_From" xml:space="preserve"><value>From {origin}</value></data>
+  <data name="Origin_Tip" xml:space="preserve"><value>Started by an agent on {origin} through a linked environment.</value></data>
+  <data name="Account_Tip" xml:space="preserve"><value>This thread runs on {label}</value></data>
+  <data name="Strip_Hint" xml:space="preserve"><value>Shows the end of the thread</value></data>
+  <data name="Strip_Retry" xml:space="preserve"><value>Retry</value></data>
   <data name="Projects_Title" xml:space="preserve"><value>Projects</value></data>
   <data name="Projects_Search" xml:space="preserve"><value>Search projects...</value></data>
   <data name="Projects_SearchLabel" xml:space="preserve"><value>Search projects</value></data>
@@ -731,6 +792,7 @@ New thread in current project: Shift+click</value></data>
   <data name="Badge_FromDetail" xml:space="preserve"><value>Started by an agent on {origin} through a linked environment.</value></data>
   <data name="Account_RunsOn" xml:space="preserve"><value>This thread runs on {label}</value></data>
   <data name="Account_Label" xml:space="preserve"><value>Account: {label}</value></data>
+  <data name="Activity_Both" xml:space="preserve"><value>Pull requests and issues</value></data>
 
   <!-- area: markdown -->
   <data name="Markdown_ResponseText" xml:space="preserve"><value>Response text</value></data>
@@ -972,6 +1034,214 @@ New thread in current project: Shift+click</value></data>
   <data name="Paste_Large" xml:space="preserve"><value>Large paste attached as {name}</value></data>
   <data name="Paste_LargeDetail" xml:space="preserve"><value>{size} · Use Ctrl+Shift+V to keep a large paste inline.</value></data>
   <data name="Archived_Failed" xml:space="preserve"><value>The thread could not be unarchived. Try again.</value></data>
+  <data name="Model_Picker" xml:space="preserve"><value>Model picker</value></data>
+  <data name="Model_Search" xml:space="preserve"><value>Search models...</value></data>
+  <data name="Model_SearchShort" xml:space="preserve"><value>Search models</value></data>
+  <data name="Model_Favorites" xml:space="preserve"><value>Favorites</value></data>
+  <data name="Model_AddProvider" xml:space="preserve"><value>Add provider</value></data>
+  <data name="Model_ProviderSettings" xml:space="preserve"><value>Provider settings</value></data>
+  <data name="Model_NotReady" xml:space="preserve"><value>{name}: Not ready.</value></data>
+  <data name="Model_Unauthenticated" xml:space="preserve"><value>{name} is unauthenticated</value></data>
+  <data name="Model_SignIn" xml:space="preserve"><value>Sign in to use it here.</value></data>
+  <data name="Model_NotSetUp" xml:space="preserve"><value>{name} is not set up on this machine.</value></data>
+  <data name="Model_SetUp" xml:space="preserve"><value>Set up {name}</value></data>
+  <data name="Model_SetUpTip" xml:space="preserve"><value>Open provider setup</value></data>
+  <data name="Model_NoFavorites" xml:space="preserve"><value>No favorites yet</value></data>
+  <data name="Model_Searching" xml:space="preserve"><value>Searching project models...</value></data>
+  <data name="Model_NoneFound" xml:space="preserve"><value>No models found</value></data>
+  <data name="Model_NewBadge" xml:space="preserve"><value>NEW</value></data>
+  <data name="Model_New" xml:space="preserve"><value>New model</value></data>
+  <data name="Model_Key" xml:space="preserve"><value>Ctrl+{number}</value></data>
+  <data name="Model_KeyLabel" xml:space="preserve"><value>Shortcut Control {number}</value></data>
+  <data name="Model_Star" xml:space="preserve"><value>Add to favorites</value></data>
+  <data name="Model_Unstar" xml:space="preserve"><value>Remove from favorites</value></data>
+  <data name="Model_StarMenu" xml:space="preserve"><value>Add to Favorites</value></data>
+  <data name="Model_UnstarMenu" xml:space="preserve"><value>Remove from Favorites</value></data>
+  <data name="Model_Favorite" xml:space="preserve"><value>Favorite</value></data>
+  <data name="Model_Reasoning" xml:space="preserve"><value>Reasoning</value></data>
+  <data name="Model_Thinking" xml:space="preserve"><value>Thinking</value></data>
+  <data name="Model_Agent" xml:space="preserve"><value>Agent</value></data>
+  <data name="Model_AgentLabel" xml:space="preserve"><value>Agent, {agent}</value></data>
+  <data name="Model_AgentValue" xml:space="preserve"><value>Agent: {agent}</value></data>
+  <data name="Model_Standard" xml:space="preserve"><value>Standard</value></data>
+  <data name="Model_FastMode" xml:space="preserve"><value>Fast Mode</value></data>
+  <data name="Model_Ultracode" xml:space="preserve"><value>Ultracode</value></data>
+  <data name="Model_More" xml:space="preserve"><value>More models</value></data>
+  <data name="Model_Fewer" xml:space="preserve"><value>Fewer models</value></data>
+  <data name="Model_MoreLabel" xml:space="preserve"><value>More models, {count}</value></data>
+  <data name="Permissions_Title" xml:space="preserve"><value>Permissions</value></data>
+  <data name="Permissions_Label" xml:space="preserve"><value>Permissions: {title}</value></data>
+  <data name="Permissions_ToChange" xml:space="preserve"><value>To change it, turn on "{title}" in Settings &gt; About.</value></data>
+  <data name="Attach_TipLocal" xml:space="preserve"><value>Attach files or a folder, permissions</value></data>
+  <data name="Attach_Tip" xml:space="preserve"><value>Attach files, permissions</value></data>
+  <data name="Attach_NameLocal" xml:space="preserve"><value>Attach files or a folder</value></data>
+  <data name="Attach_Name" xml:space="preserve"><value>Attach files</value></data>
+  <data name="Attach_Hint" xml:space="preserve"><value>Also sets permissions</value></data>
+  <data name="Attach_Title" xml:space="preserve"><value>Add to message</value></data>
+  <data name="Attach_Files" xml:space="preserve"><value>Files…</value></data>
+  <data name="Attach_FilesDetail" xml:space="preserve"><value>Documents, code, PDFs</value></data>
+  <data name="Attach_Photos" xml:space="preserve"><value>Photos…</value></data>
+  <data name="Attach_PhotosDetail" xml:space="preserve"><value>Images and videos</value></data>
+  <data name="Attach_Folder" xml:space="preserve"><value>Folder…</value></data>
+  <data name="Attach_FolderDetail" xml:space="preserve"><value>Reference a folder on this PC</value></data>
+  <data name="Attach_Connectors" xml:space="preserve"><value>Connectors</value></data>
+  <data name="Attach_ConnectorsDetail" xml:space="preserve"><value>Apps and MCP servers</value></data>
+  <data name="Attach_Skills" xml:space="preserve"><value>Skills</value></data>
+  <data name="Attach_SkillsDetail" xml:space="preserve"><value>Reusable instructions</value></data>
+  <data name="Attach_Compact" xml:space="preserve"><value>Compact history first</value></data>
+  <data name="Attach_CompactKeeps" xml:space="preserve"><value>Next send keeps all {tokens} tokens</value></data>
+  <data name="Attach_CompactDoes" xml:space="preserve"><value>Next send compacts {tokens} tokens first</value></data>
+  <data name="Attach_Dismiss" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="Attach_Remove" xml:space="preserve"><value>Remove {name}</value></data>
+  <data name="Attach_FailedShort" xml:space="preserve"><value>Failed · Click to retry</value></data>
+  <data name="Attach_Percent" xml:space="preserve"><value>Uploading {percent}%</value></data>
+  <data name="Attach_Uploading" xml:space="preserve"><value>Uploading…</value></data>
+  <data name="Attach_FailedTip" xml:space="preserve"><value>Upload failed. Click to retry.</value></data>
+  <data name="Attach_UploadingName" xml:space="preserve"><value>Uploading {name}</value></data>
+  <data name="Attach_UploadingPercent" xml:space="preserve"><value>Uploading {name}, {percent}%</value></data>
+  <data name="Attach_Retry" xml:space="preserve"><value>Retry upload for {name}</value></data>
+  <data name="Attach_Preview" xml:space="preserve"><value>Preview {name}</value></data>
+  <data name="Attach_PreviewMenu" xml:space="preserve"><value>Preview</value></data>
+  <data name="Attach_RemoveMenu" xml:space="preserve"><value>Remove</value></data>
+  <data name="Trigger_Instructions" xml:space="preserve"><value>View instructions</value></data>
+  <data name="Trigger_PullRequest" xml:space="preserve"><value>PR #{number} - {state}</value></data>
+  <data name="Trigger_Open" xml:space="preserve"><value>Open</value></data>
+  <data name="Trigger_Draft" xml:space="preserve"><value>Draft</value></data>
+  <data name="Trigger_Closed" xml:space="preserve"><value>Closed</value></data>
+  <data name="Trigger_Merged" xml:space="preserve"><value>Merged</value></data>
+  <data name="Stash_Title" xml:space="preserve"><value>Stash</value></data>
+  <data name="Stash_Count" xml:space="preserve"><value>Stashed prompts: {count}</value></data>
+  <data name="Stash_OpenLabel" xml:space="preserve"><value>Stashed prompts: {count}. Open stash.</value></data>
+  <data name="Stash_Close" xml:space="preserve"><value>Close stash</value></data>
+  <data name="Stash_List" xml:space="preserve"><value>Stashed prompts</value></data>
+  <data name="Stash_File" xml:space="preserve"><value>{count} attachment</value></data>
+  <data name="Stash_Files" xml:space="preserve"><value>{count} attachments</value></data>
+  <data name="Stash_Restore" xml:space="preserve"><value>Restore stashed prompt</value></data>
+  <data name="Stash_RestoreLabel" xml:space="preserve"><value>Restore stashed prompt: {text}</value></data>
+  <data name="Stash_Delete" xml:space="preserve"><value>Delete stashed prompt</value></data>
+  <data name="Stash_Empty" xml:space="preserve"><value>Nothing stashed yet. Press Ctrl+S with a prompt in the composer to stash it.</value></data>
+  <data name="Queue_One" xml:space="preserve"><value>{count} queued message</value></data>
+  <data name="Queue_Several" xml:space="preserve"><value>{count} queued messages</value></data>
+  <data name="Queue_Paused" xml:space="preserve"><value>Queue paused</value></data>
+  <data name="Queue_Resume" xml:space="preserve"><value>Resume queue</value></data>
+  <data name="Queue_All" xml:space="preserve"><value>Show all {count} queued</value></data>
+  <data name="Queue_Fewer" xml:space="preserve"><value>Show fewer</value></data>
+  <data name="Queue_Label" xml:space="preserve"><value>Queued message {position} of {total}, not sent</value></data>
+  <data name="Queue_Editing" xml:space="preserve"><value>Editing in the composer</value></data>
+  <data name="Queue_CancelEdit" xml:space="preserve"><value>Cancel editing queued message</value></data>
+  <data name="Queue_SendNow" xml:space="preserve"><value>Send now</value></data>
+  <data name="Queue_SendNowKey" xml:space="preserve"><value>Ctrl+Enter</value></data>
+  <data name="Queue_WhyTip" xml:space="preserve"><value>Send now to steer the running turn with it instead.</value></data>
+  <data name="Queue_EditTip" xml:space="preserve"><value>Edit in the composer</value></data>
+  <data name="Queue_EditTipKey" xml:space="preserve"><value>Edit in the composer (Alt+Up)</value></data>
+  <data name="Queue_EditLabel" xml:space="preserve"><value>Edit queued message</value></data>
+  <data name="Queue_RemoveTip" xml:space="preserve"><value>Remove from queue</value></data>
+  <data name="Queue_RemoveLabel" xml:space="preserve"><value>Remove queued message</value></data>
+  <data name="Queue_IntoTurn" xml:space="preserve"><value>Send into the current turn</value></data>
+  <data name="Queue_StartTurn" xml:space="preserve"><value>Start a turn with this message</value></data>
+  <data name="Queue_ToFront" xml:space="preserve"><value>Move to front</value></data>
+  <data name="Branch_Search" xml:space="preserve"><value>Search refs...</value></data>
+  <data name="Branch_Current" xml:space="preserve"><value>current</value></data>
+  <data name="Branch_Create" xml:space="preserve"><value>Create branch "{name}"</value></data>
+  <data name="Branch_None" xml:space="preserve"><value>No refs found</value></data>
+  <data name="Branch_Label" xml:space="preserve"><value>Branch: {branch}</value></data>
+  <data name="Branch_SwitchFailed" xml:space="preserve"><value>Failed to switch ref.</value></data>
+  <data name="Branch_CreateFailed" xml:space="preserve"><value>Failed to create and switch ref.</value></data>
+  <data name="Home_WorkOn" xml:space="preserve"><value>What should we work on</value></data>
+  <data name="Home_Build" xml:space="preserve"><value>What should we build</value></data>
+  <data name="Home_BuildIn" xml:space="preserve"><value>What should we build in</value></data>
+  <data name="Home_Without" xml:space="preserve"><value>or start without a project</value></data>
+  <data name="Home_WithoutTip" xml:space="preserve"><value>New thread without a project</value></data>
+  <data name="Home_ChooseProject" xml:space="preserve"><value>Choose a project</value></data>
+  <data name="Home_ProjectLabel" xml:space="preserve"><value>Project: {name}</value></data>
+  <data name="Workspace_Title" xml:space="preserve"><value>Workspace</value></data>
+  <data name="Workspace_New" xml:space="preserve"><value>New worktree</value></data>
+  <data name="Workspace_Current" xml:space="preserve"><value>Current checkout</value></data>
+  <data name="Workspace_Previous" xml:space="preserve"><value>Previous worktree ({branch})</value></data>
+  <data name="Workspace_PreviousPlain" xml:space="preserve"><value>Previous worktree</value></data>
+  <data name="Workspace_Label" xml:space="preserve"><value>Workspace: {title}</value></data>
+  <data name="Workspace_PickedPrevious" xml:space="preserve"><value>Previous worktree: {label}</value></data>
+  <data name="Workspace_NoPrevious" xml:space="preserve"><value>No previous worktree</value></data>
+  <data name="Composer_Effort" xml:space="preserve"><value>Effort: {level}</value></data>
+  <data name="Triage_Title" xml:space="preserve"><value>What went wrong?</value></data>
+  <data name="Triage_Detail" xml:space="preserve"><value>The agent reads Fondation's logs and source here, and asks before it applies a fix or posts anything.</value></data>
+  <data name="Triage_OrRun" xml:space="preserve"><value>or run</value></data>
+  <data name="Triage_Command" xml:space="preserve"><value>fondationd doctor</value></data>
+  <data name="Triage_Copy" xml:space="preserve"><value>Copy command, for a terminal</value></data>
+  <data name="Picker_CurrentLocal" xml:space="preserve"><value>Current · Local · {path}</value></data>
+  <data name="Picker_Local" xml:space="preserve"><value>Local · {path}</value></data>
+  <data name="Picker_Current" xml:space="preserve"><value>Current</value></data>
+  <data name="Picker_CurrentLabel" xml:space="preserve"><value>{name}, current project</value></data>
+  <data name="Picker_NoProjectCurrent" xml:space="preserve"><value>No project, current</value></data>
+  <data name="Picker_Add" xml:space="preserve"><value>Add a project…</value></data>
+  <data name="Picker_AddLabel" xml:space="preserve"><value>Add a project</value></data>
+  <data name="Picker_None" xml:space="preserve"><value>No projects found</value></data>
+  <data name="Repositories_Label" xml:space="preserve"><value>Repositories in the new worktree: {label}</value></data>
+  <data name="Repositories_Filter" xml:space="preserve"><value>Filter repositories</value></data>
+  <data name="Repositories_Choose" xml:space="preserve"><value>Choose the repositories this thread works on</value></data>
+  <data name="Repositories_Each" xml:space="preserve"><value>Each gets its own worktree on the thread's branch</value></data>
+  <data name="Repositories_NoMatch" xml:space="preserve"><value>No repositories match</value></data>
+  <data name="Repositories_StartFrom" xml:space="preserve"><value>Start from this branch where a repository has it</value></data>
+  <data name="Repositories_BasePlaceholder" xml:space="preserve"><value>Each repository's default branch</value></data>
+  <data name="Repositories_Base" xml:space="preserve"><value>Base branch</value></data>
+  <data name="Repositories_All" xml:space="preserve"><value>Select all</value></data>
+  <data name="Repositories_None" xml:space="preserve"><value>Select none</value></data>
+  <data name="Composer_AskShort" xml:space="preserve"><value>Ask anything...</value></data>
+  <data name="Composer_Expand" xml:space="preserve"><value>Expand composer</value></data>
+  <data name="Composer_Submit" xml:space="preserve"><value>Submit message</value></data>
+  <data name="Composer_SubmitAnswer" xml:space="preserve"><value>Submit answer</value></data>
+  <data name="Composer_Message" xml:space="preserve"><value>Message {title}</value></data>
+  <data name="Cite_Title" xml:space="preserve"><value>Cite</value></data>
+  <data name="Cite_SideChat" xml:space="preserve"><value>Ask in side chat</value></data>
+  <data name="Cite_View" xml:space="preserve"><value>View cited assistant text: {label}</value></data>
+  <data name="Cite_AddComment" xml:space="preserve"><value>Add comment to citation</value></data>
+  <data name="Cite_EditComment" xml:space="preserve"><value>Edit citation comment</value></data>
+  <data name="Cite_Remove" xml:space="preserve"><value>Remove citation</value></data>
+  <data name="Cite_Placeholder" xml:space="preserve"><value>Add an optional comment...</value></data>
+  <data name="Cite_CommentLabel" xml:space="preserve"><value>Comment on selected text</value></data>
+  <data name="Cite_CommentTip" xml:space="preserve"><value>Enter to save the citation comment; Ctrl+Enter to save and send; Shift+Enter for a new line.</value></data>
+  <data name="Cite_TooLong" xml:space="preserve"><value>Comments can contain up to {max} characters.</value></data>
+  <data name="Cite_Shorten" xml:space="preserve"><value>Shorten comment</value></data>
+  <data name="Held_Title" xml:space="preserve"><value>Sending message</value></data>
+  <data name="Held_Detail" xml:space="preserve"><value>Edit or press Esc to cancel</value></data>
+  <data name="Fresh_Title" xml:space="preserve"><value>Your next message starts a fresh session</value></data>
+  <data name="Fresh_Detail" xml:space="preserve"><value>The agent won't see earlier messages in this thread.</value></data>
+  <data name="Fresh_Keep" xml:space="preserve"><value>Keep the current session</value></data>
+  <data name="Reply_Title" xml:space="preserve"><value>Replying to</value></data>
+  <data name="Reply_Cancel" xml:space="preserve"><value>Cancel reply</value></data>
+  <data name="ReadOnly_Title" xml:space="preserve"><value>Read-only</value></data>
+  <data name="ReadOnly_Team" xml:space="preserve"><value>Team room</value></data>
+  <data name="Archived_Title" xml:space="preserve"><value>Archived</value></data>
+  <data name="Archived_Detail" xml:space="preserve"><value>Unarchive this thread to send a message.</value></data>
+  <data name="Archived_Back" xml:space="preserve"><value>Unarchive</value></data>
+  <data name="Context_Local" xml:space="preserve"><value>Local</value></data>
+  <data name="Context_Worktree" xml:space="preserve"><value>Worktree {name}</value></data>
+  <data name="Context_LocalTip" xml:space="preserve"><value>This thread works in the project folder</value></data>
+  <data name="Suggest_Tab" xml:space="preserve"><value>Tab</value></data>
+  <data name="Suggest_Use" xml:space="preserve"><value>Use suggested prompt</value></data>
+  <data name="Stop_Interrupt" xml:space="preserve"><value>Interrupt</value></data>
+  <data name="Stop_Stopping" xml:space="preserve"><value>Stopping…</value></data>
+  <data name="Stop_Label" xml:space="preserve"><value>Stop</value></data>
+  <data name="Stop_StoppingLabel" xml:space="preserve"><value>Stopping</value></data>
+  <data name="Drop_Files" xml:space="preserve"><value>Drop files to attach</value></data>
+  <data name="Script_Add" xml:space="preserve"><value>Add Action</value></data>
+  <data name="Script_Edit" xml:space="preserve"><value>Edit Action</value></data>
+  <data name="Script_Name" xml:space="preserve"><value>Name</value></data>
+  <data name="Script_NameHint" xml:space="preserve"><value>Dev server</value></data>
+  <data name="Script_Keys" xml:space="preserve"><value>Keybinding</value></data>
+  <data name="Script_Record" xml:space="preserve"><value>Record shortcut</value></data>
+  <data name="Script_Press" xml:space="preserve"><value>Press shortcut…</value></data>
+  <data name="Script_ClearKeys" xml:space="preserve"><value>Clear shortcut</value></data>
+  <data name="Script_Command" xml:space="preserve"><value>Command</value></data>
+  <data name="Script_Preview" xml:space="preserve"><value>Preview URL</value></data>
+  <data name="Script_Optional" xml:space="preserve"><value>(optional)</value></data>
+  <data name="Script_OnWorktree" xml:space="preserve"><value>Run automatically on worktree creation</value></data>
+  <data name="Script_Save" xml:space="preserve"><value>Save action</value></data>
+  <data name="Approve_Title" xml:space="preserve"><value>Let this project run its worktree commands?</value></data>
+  <data name="Approve_Detail" xml:space="preserve"><value> sets up worktree threads with its own commands from {source}. They run on this environment's machine with your permissions, outside any agent sandbox. You are asked again whenever their text changes.</value></data>
+  <data name="Approve_Source" xml:space="preserve"><value>project scripts</value></data>
+  <data name="Approve_When" xml:space="preserve"><value>Runs when a worktree thread starts, and when its folder is restored</value></data>
+  <data name="Approve_Yes" xml:space="preserve"><value>Approve and continue</value></data>
 
   <!-- area: thread -->
   <data name="Thread_Messages" xml:space="preserve"><value>Messages</value></data>

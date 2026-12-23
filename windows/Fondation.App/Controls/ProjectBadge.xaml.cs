@@ -1,3 +1,4 @@
+using Fondation.App.ChatViews;
 using Fondation.App.Theme;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -6,7 +7,10 @@ using Windows.Foundation;
 
 namespace Fondation.App.Controls;
 
-/// <summary>The generated icon of a project (GeneratedProjectIcon), or the dotted square without one.</summary>
+/// <summary>
+/// The icon of a project: the one a person chose, else the one it brings, else a generated one (ProjectBadge,
+/// GeneratedProjectIcon); the dotted square without a project.
+/// </summary>
 public sealed partial class ProjectBadge : UserControl
 {
     public static readonly DependencyProperty ProjectNameProperty = DependencyProperty.Register(
@@ -16,9 +20,13 @@ public sealed partial class ProjectBadge : UserControl
     public static readonly DependencyProperty SizeProperty = DependencyProperty.Register(
         nameof(Size), typeof(double), typeof(ProjectBadge), new PropertyMetadata(14.0, (d, _) => ((ProjectBadge)d).Draw()));
 
+    private string chosen = "";
+    private double chosenSize;
+
     public ProjectBadge()
     {
         InitializeComponent();
+        this.While(() => { if (ProjectIcons.Shared is { } icons) { icons.Changed += Draw; Draw(); } }, () => { if (ProjectIcons.Shared is { } icons) icons.Changed -= Draw; });
         Draw();
     }
 
@@ -29,11 +37,22 @@ public sealed partial class ProjectBadge : UserControl
     private void Draw()
     {
         Width = Height = Size;
-        Tile.Visibility = HasProject ? Visibility.Visible : Visibility.Collapsed;
+        var icons = HasProject && ProjectName.Length > 0 ? ProjectIcons.Shared : null;
+        var choice = icons?.ChoiceOf(ProjectName) ?? "";
+        if (choice != chosen || Size != chosenSize) (Chosen.Content, chosen, chosenSize) = (choice.Length == 0 ? null : ProjectIcons.Glyph(Rust.ProjectIconChoice(choice), Size), choice, Size);
+        var picture = Chosen.Content is null ? icons?.ImageOf(ProjectName) : null;
+        Chosen.Shown(Chosen.Content is not null);
+        Picture.Shown(picture is not null);
+        if (picture is not null)
+        {
+            Picture.CornerRadius = new CornerRadius(Size * 0.22);
+            if ((Picture.Background as ImageBrush)?.ImageSource != picture) Picture.Background = new ImageBrush { ImageSource = picture, Stretch = Stretch.Uniform };
+        }
+        Tile.Shown(HasProject && Chosen.Content is null && picture is null);
         Dashed.Visibility = HasProject ? Visibility.Collapsed : Visibility.Visible;
         Dashed.Margin = new Thickness(Size * 0.08);
         Dashed.RadiusX = Dashed.RadiusY = Size * 0.2;
-        if (!HasProject) return;
+        if (Tile.Visibility == Visibility.Collapsed) return;
         var style = ProjectIconStyle.Of(ProjectName);
         Tile.CornerRadius = new CornerRadius(Size * 0.24);
         Tile.Background = new LinearGradientBrush

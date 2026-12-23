@@ -65,6 +65,9 @@ internal sealed class KeyRouter
             "alt+right" when !Editing => "navigation.forward",
 #if DEBUG
             "ctrl+shift+f12" => "debug.gallery",
+            "ctrl+shift+f11" => "debug.rowLayout",
+            "ctrl+shift+f9" => "debug.projectIcon",
+            "ctrl+shift+f8" => "script.add",
 #endif
             _ => null,
         };

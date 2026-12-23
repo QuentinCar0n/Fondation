@@ -27,6 +27,8 @@ public sealed class ChatsUiTest(ITestOutputHelper output)
             await Moves(app);
             Folders(app);
             AddProject(app);
+            Layout(app);
+            Icons(app);
         }
         catch
         {
@@ -52,6 +54,7 @@ public sealed class ChatsUiTest(ITestOutputHelper output)
         foreach (var (id, name) in new[] { ("prj_c_1", "web-shop"), ("prj_c_2", "Fondation"), ("prj_c_3", "api-server") })
         {
             Directory.CreateDirectory(Path.Combine(folder, name));
+            Brand(name, Path.Combine(folder, name));
             await AppDriver.Dispatch(new { type = "create_project", project_id = id, name, root_path = Path.Combine(folder, name) });
         }
         var claude = (await AppDriver.Api(HttpMethod.Get, "/api/providers")).EnumerateArray().First(p => p.GetProperty("driver_kind").GetString() == "claude").GetProperty("instance_id").GetString()!;
@@ -68,6 +71,16 @@ public sealed class ChatsUiTest(ITestOutputHelper output)
         await AppDriver.Dispatch(new { type = "snooze_thread", thread_id = "thr_nap", snoozed_until_ms = DateTimeOffset.UtcNow.AddHours(20).ToUnixTimeMilliseconds() });
         app.Find("thr_pin");
         AppDriver.Until("the snoozed shelf", () => app.Shows("fd.sidebar.shelf.snoozed"));
+    }
+
+    /// <summary>One project brings a picture with wide margins, another a drawing, the third nothing.</summary>
+    private static void Brand(string name, string folder)
+    {
+        if (name == "api-server") File.WriteAllText(Path.Combine(folder, "logo.svg"), "<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='#0f766e'/><path d='M16 24h32M16 40h32' stroke='white' stroke-width='8' stroke-linecap='round'/></svg>");
+        if (name != "Fondation") return;
+        using var picture = new System.Drawing.Bitmap(128, 128);
+        using (var g = System.Drawing.Graphics.FromImage(picture)) g.FillEllipse(System.Drawing.Brushes.Gold, 32, 32, 64, 64);
+        picture.Save(Path.Combine(folder, "icon.png"), System.Drawing.Imaging.ImageFormat.Png);
     }
 
     private static void Advanced(AppDriver app)
@@ -298,5 +311,64 @@ public sealed class ChatsUiTest(ITestOutputHelper output)
         Escape();
         AppDriver.Until("the dialog closed", () => !app.Shows("fd.addProject.field"));
         Note("a folder was made and added");
+    }
+
+    private void Layout(AppDriver app)
+    {
+        AppDriver.ToFront(app.Window);
+        AppDriver.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT, VirtualKeyShort.F11);
+        app.Find("fd.rowLayout.item.branch");
+        AppDriver.Shot("chats-27-row-layout-dark", app.Window);
+        // The keyboard moves an item from line to line.
+        app.Find("fd.rowLayout.item.branch").Focus();
+        AppDriver.Keys(VirtualKeyShort.UP);
+        AppDriver.Until("Branch on the bottom line", () => app.Find("fd.rowLayout.bottom").FindFirstDescendant("fd.rowLayout.item.branch"));
+        app.Find("fd.rowLayout.item.branch").AsButton().Invoke();
+        Item(app, "Icon only");
+        AppDriver.Shot("chats-28-row-layout-menu-dark", app.Window);
+        Item(app, "Move to Top").Click();
+        AppDriver.Until("Branch on the top line", () => app.Find("fd.rowLayout.top").FindFirstDescendant("fd.rowLayout.item.branch"));
+        app.Click("fd.rowLayout.height.same");
+        AppDriver.Until("the height", () => app.Find("fd.rowLayout.height.same").ItemStatus == "selected");
+        AppDriver.Shot("chats-29-row-layout-changed-dark", app.Window);
+        app.Click("fd.rowLayout.reset");
+        AppDriver.Until("Branch hidden again", () => app.Find("fd.rowLayout.hidden").FindFirstDescendant("fd.rowLayout.item.branch"));
+        app.Click("fd.rowLayout.done");
+        AppDriver.Until("the sheet closed", () => !app.Shows("fd.rowLayout.done"));
+        Note("the layout of the rows");
+    }
+
+    private void Icons(AppDriver app)
+    {
+        app.Click("thr_1");
+        AppDriver.Until("the thread open", () => app.Find("thr_1").ItemStatus == "selected");
+        AppDriver.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT, VirtualKeyShort.F9);
+        app.Find("fd.projectIcon.search").AsTextBox().Text = "glo";
+        AppDriver.Until("the globe", () => app.Find("fd.projectIcon").FindFirstDescendant(c => c.ByName("globe"))).AsButton().Invoke();
+        app.Click("fd.projectIcon.color.teal");
+        app.Find("fd.projectIcon.search").AsTextBox().Text = "";
+        AppDriver.Shot("chats-30-project-icon-dark", app.Window);
+        AppDriver.Until("the tab Emoji", () => app.Find("fd.projectIcon.type").FindFirstDescendant(c => c.ByName("Emoji"))).AsButton().Invoke();
+        AppDriver.Until("the emoji", () => app.Find("fd.projectIcon").FindFirstDescendant(c => c.ByName("Rocket")));
+        AppDriver.Shot("chats-31-project-emoji-dark", app.Window);
+        AppDriver.Until("the tab Monogram", () => app.Find("fd.projectIcon.type").FindFirstDescendant(c => c.ByName("Monogram"))).AsButton().Invoke();
+        app.Find("fd.projectIcon.letters").AsTextBox().Text = "W-";
+        AppDriver.Until("no save of a dash", () => !app.Find("fd.projectIcon.save").IsEnabled);
+        app.Find("fd.projectIcon.letters").AsTextBox().Text = "ws";
+        AppDriver.Shot("chats-32-project-monogram-dark", app.Window);
+        app.Click("fd.projectIcon.save");
+        AppDriver.Until("the sheet closed", () => !app.Shows("fd.projectIcon.save"));
+        AppDriver.Shot("chats-33-icons-dark", app.Window);
+        app.SetMode("Light");
+        AppDriver.ToFront(app.Window);
+        AppDriver.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT, VirtualKeyShort.F9);
+        app.Find("fd.projectIcon.letters");
+        AppDriver.Shot("chats-34-project-icon-light", app.Window);
+        Escape();
+        AppDriver.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT, VirtualKeyShort.F11);
+        app.Find("fd.rowLayout.item.branch");
+        AppDriver.Shot("chats-35-row-layout-light", app.Window);
+        Escape();
+        Note("icons of projects");
     }
 }

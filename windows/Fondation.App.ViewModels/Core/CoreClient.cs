@@ -95,6 +95,34 @@ public sealed partial class CoreClient : ICoreClient, ITimelineSource
         catch (ClientException) { return CoreAnswer.None; }
     }
 
+    public async Task<BytesAnswer> BytesAsync(string path, string known, TimeSpan limit)
+    {
+        try
+        {
+            List<HttpHeader>? headers = known.Length == 0 ? null : [new HttpHeader("If-None-Match", known)];
+            var answer = await client.RequestBytes(RequestMethod.Get, path, [], null, new BytesOptions(idleTimeoutMs: (ulong)limit.TotalMilliseconds, headers: headers, anyStatus: true), null).ConfigureAwait(false);
+            return new(answer.status, answer.data, answer.headers.Find(h => h.name.Equals("etag", StringComparison.OrdinalIgnoreCase))?.value ?? "");
+        }
+        catch (ClientException) { return new(0, null, ""); }
+    }
+
+    public async Task<string?> DownloadAsync(string path, string file, CancellationToken stop = default)
+    {
+        try
+        {
+            var folder = Path.GetDirectoryName(file)!;
+            Directory.CreateDirectory(folder);
+            using var transfer = new Transfer(null);
+            await using var cancel = stop.Register(transfer.Cancel);
+            // Always a file: a video does not go through the memory. It takes its name once it is whole.
+            var answer = await client.RequestBytes(RequestMethod.Get, path, [], null, new BytesOptions(folder: folder, maxInMemory: 0), transfer).ConfigureAwait(false);
+            if (answer.filePath is not { } made) return null;
+            File.Move(made, file, true);
+            return file;
+        }
+        catch (Exception e) when (e is ClientException or IOException or UnauthorizedAccessException) { return null; }
+    }
+
     Task<TurnSendResult> ICoreClient.SendTurnAsync(OutgoingTurn turn, TargetThread? target) => client.SendTurn(turn, target);
 
     Task<NewThreadResult?> ICoreClient.CreateThreadAsync(NewThread thread) => client.CreateThreadWith(thread);

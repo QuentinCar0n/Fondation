@@ -116,7 +116,7 @@ public sealed partial class MainWindow : Window
             services.Settings.Update(s => s with { ToldAboutTray = true });
             tray.Tell(Texts.Tray_StillRunning, Texts.Tray_StillRunningDetail);
         };
-        Closed += (_, _) => { closed = true; tray.Dispose(); awake.Dispose(); };
+        Closed += (_, _) => { closed = true; services.Composer?.Keep(); tray.Dispose(); awake.Dispose(); };
         if (services.Keys.Invalid) TellInvalidKeys();
         else services.Keys.Changed += () => { if (services.Keys.Invalid) TellInvalidKeys(); };
     }

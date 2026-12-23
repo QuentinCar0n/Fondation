@@ -22,11 +22,14 @@ internal static class ChatsArea
         chats.Announce = words => s.Reader.Say(words);
         chats.Ask = async q => s.MainRoot() is { } root && await Dialogs.AskAsync(root, q.Title, q.Message, q.Confirm, q.Destructive);
         s.Chats = context;
+        var icons = ProjectIcons.Shared = new ProjectIcons(s);
 
         app.Fill(Slot.SidebarSearch, 0, _ => new SearchRow(context));
         app.Fill(Slot.SidebarList, 100, _ => new ThreadList(context));
         app.Fill(Slot.SidebarNotice, 0, _ => new HealthLine(context, health));
+        app.Fill(Slot.SidebarFooter, 10, _ => new ActivityButton(s));
         app.Fill(Slot.SidebarFooter, 50, _ => new UndoPill(context));
+        app.Fill(Slot.ThreadOverlay, 100, _ => new ThreadUnavailable(s));
         app.Fill(Slot.AccountBar, -10, _ => new HealthDot(context, health));
         app.Fill(Slot.SidebarOverlay, 0, _ => new FolderDrop(context));
 
@@ -36,8 +39,16 @@ internal static class ChatsArea
         Dialog(ChatDialogs.Snooze, (a, close) => new SnoozeDialog(context, (IReadOnlyList<string>)a!, close));
         Dialog(ChatDialogs.Move, (a, close) => new MoveDialog(context, (string)a!, close));
         Dialog(ChatDialogs.Continue, (_, close) => new ContinueDialog(context, close));
+        Dialog(ChatDialogs.RowLayout, (_, close) => new RowLayoutSheet(context, close), OverlayFrame.Dialog);
+        Dialog(ChatDialogs.ProjectIcon, (a, close) => new ProjectIconSheet((ProjectIconRequest)a!, icons, close), OverlayFrame.Dialog);
         Dialog(UpdateDialog.Id, (_, close) => new UpdateDialog(context, health, close), OverlayFrame.Dialog);
         app.Overlay(new(OverlayIds.AddProject, OverlayFrame.Palette, (_, request) => new AddProjectView(s, request as AddProjectRequest)));
+
+#if DEBUG
+        // Until the settings have the rows that open them: Ctrl+Shift+F11 and Ctrl+Shift+F9.
+        s.Commands.Handle("debug.rowLayout", () => s.Shell.Overlays.Show(ChatDialogs.RowLayout));
+        s.Commands.Handle("debug.projectIcon", () => { if (s.Shell.ActiveProject is { } p) s.Shell.Overlays.Show(ChatDialogs.ProjectIcon, new ProjectIconRequest(p.Id, p.Name)); });
+#endif
 
         // The commands of a thread, for the rows that are chosen or the thread on screen; with the questions and the undo.
         void On(string command, Func<IReadOnlyList<string>, Task> run, Func<IReadOnlyList<string>, bool>? may = null) => s.Commands.Handle(command, () =>

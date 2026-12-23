@@ -28,14 +28,27 @@ public sealed partial class SidebarView : UserControl, ITitleBarContent
         menu.Click += (_, _) => MenuBuilder.Build(services).ShowAt(menu);
         var toggle = SoftButton.OfIcon(AppIcon.ToggleSidebar, keys.WithHint(Texts.Shell_ToggleSidebar, "sidebar.toggle"), () => services.Commands.Run("sidebar.toggle"))
             .Named(Texts.Shell_ToggleSidebar, "fd.sidebar.toggle");
-        var home = new SoftButton { MinHeight = 28, Padding = new Thickness(4, 0, 4, 0), Content = new Wordmark(14) }.Does(() => shell.StartDraft()).Tip(Texts.Shell_Home).Named(Texts.Shell_Home, "fd.sidebar.home");
+        Wordmark[] names = [new(14), new(13), new(12), new(11)];
+        var home = new SoftButton { MinHeight = 28, Padding = new Thickness(4, 0, 4, 0), Content = names[0] }.Does(() => shell.StartDraft()).Tip(Texts.Shell_Home).Named(Texts.Shell_Home, "fd.sidebar.home");
         back = SoftButton.OfIcon(AppIcon.GoBack, keys.WithHint(Texts.Shell_GoBack, "navigation.back"), () => services.Commands.Run("navigation.back"), iconSize: 14).Named(Texts.Shell_GoBack, "fd.nav.back");
         forward = SoftButton.OfIcon(AppIcon.GoForward, keys.WithHint(Texts.Shell_GoForward, "navigation.forward"), () => services.Commands.Run("navigation.forward"), iconSize: 14).Named(Texts.Shell_GoForward, "fd.nav.forward");
         title = Kit.Row(2, [menu, toggle, home, .. services.Registry.Make(Slot.SidebarTitle)]);
         var arrows = Kit.Row(2, back, forward);
         var head = Kit.Line(2, ("*", title), ("Auto", arrows)).With(g => { g.Height = 52; g.Padding = new Thickness(10, 0, 10, 0); });
-        // When the room is short the arrows go: the keys stay.
-        head.SizeChanged += (_, e) => arrows.Shown(e.NewSize.Width >= title.Children.Sum(c => c.DesiredSize.Width + title.Spacing) + 80);
+        // When the room is short the arrows go, and their keys stay; then the name gets smaller.
+        void Fit()
+        {
+            foreach (var n in names) if (n.DesiredSize.Width == 0) n.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
+            var others = 38 + title.Children.Where(c => !ReferenceEquals(c, home)).Sum(c => c.DesiredSize.Width + title.Spacing);
+            foreach (var (name, shown) in new[] { (0, true), (1, true), (0, false), (1, false), (2, false), (3, false) })
+            {
+                if (name < 3 && others + names[name].DesiredSize.Width + (shown ? 62 : 0) > head.ActualWidth) continue;
+                if (!ReferenceEquals(home.Content, names[name])) home.Content = names[name];
+                arrows.Shown(shown);
+                return;
+            }
+        }
+        head.SizeChanged += (_, _) => Fit();
         TitleBarControls = [title, arrows];
 
         // The search, the projects and New chat are of the area Chats.

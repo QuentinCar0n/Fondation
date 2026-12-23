@@ -37,6 +37,74 @@ public sealed partial class UndoPill : UserControl
     }
 }
 
+/// <summary>One entry for the pull requests and the issues: the last list shown, and a second click closes it.</summary>
+public sealed partial class ActivityButton : UserControl
+{
+    private const string PullsKey = "pref.nav.prs", IssuesKey = "pref.nav.issues", LastKey = "activity.kind";
+
+    public ActivityButton(AppServices services)
+    {
+        IsTabStop = false;
+        var (shell, prefs) = (services.Shell, services.Prefs);
+        bool Here() => shell.Page is PageIds.PullRequests or PageIds.Issues;
+        void Open()
+        {
+            if (Here()) { shell.ClosePage(); return; }
+            var issues = prefs.Text(LastKey) == PageIds.Issues ? prefs.Bool(IssuesKey) : !prefs.Bool(PullsKey);
+            shell.ShowPage(issues ? PageIds.Issues : PageIds.PullRequests);
+        }
+        void Draw()
+        {
+            var (pulls, issues) = (prefs.Bool(PullsKey), prefs.Bool(IssuesKey));
+            var words = pulls && issues ? Texts.Activity_Both : pulls ? Texts.Palette_PullRequests : Texts.Palette_Issues;
+            this.Shown(pulls || issues);
+            Content = SoftButton.OfIcon(AppIcon.PullRequest, words, Open, 32, rest: Here() ? "Fg" : "FooterIcon").Colors(Here() ? "Fg08" : null, "Fg06").Named(words, "fd.sidebar.activity").State(Here() ? "selected" : "");
+        }
+        void Page(object? _, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName != nameof(ShellViewModel.Page)) return;
+            if (Here()) prefs.Set(LastKey, shell.Page!);
+            Draw();
+        }
+        void Pref(string key) { if (key is PullsKey or IssuesKey) DispatcherQueue.TryEnqueue(Draw); }
+        shell.PropertyChanged += Page;
+        prefs.Changed += Pref;
+        Draw();
+    }
+}
+
+/// <summary>In place of a conversation that no connected machine has (ThreadUnavailableView).</summary>
+public sealed partial class ThreadUnavailable : UserControl
+{
+    /// <summary>A thread that was just made is not in the list yet.</summary>
+    private static readonly TimeSpan After = TimeSpan.FromSeconds(1.5);
+
+    public ThreadUnavailable(AppServices services)
+    {
+        IsTabStop = false;
+        var shell = services.Shell;
+        var open = DialogCard.Button(Texts.Unavailable_Open, () => services.OpenSettings("environments"), true).With(b => b.HorizontalAlignment = HorizontalAlignment.Center).Id("fd.thread.unavailable.open");
+        var column = Kit.Column(10, Kit.Icon(AppIcon.MessageFailed, 26).With(i => i.HorizontalAlignment = HorizontalAlignment.Center),
+            Kit.Text(Texts.Unavailable_Title, 16, "TextStrong", FontWeights.SemiBold).With(t => t.HorizontalAlignment = HorizontalAlignment.Center).Heading(1),
+            Kit.Text(Texts.Unavailable_Detail, 13, "FgMuted", wrap: true).With(t => t.TextAlignment = TextAlignment.Center), open)
+            .With(c => { c.MaxWidth = 360; c.VerticalAlignment = VerticalAlignment.Center; });
+        Content = new Border { Background = Tokens.Brush("Canvas"), Child = column };
+        this.Named(Texts.Unavailable_Title, "fd.thread.unavailable").Shown(false);
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = After;
+        timer.IsRepeating = false;
+        bool Missing() => shell.ThreadId is not null && shell.Current is null && services.Core.Shell is not null;
+        timer.Tick += (_, _) => this.Shown(Missing());
+        void Follow(object? _, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName is not (nameof(ShellViewModel.Current) or nameof(ShellViewModel.ThreadId))) return;
+            if (!Missing()) this.Shown(false); else if (!timer.IsRunning) timer.Start();
+        }
+        shell.PropertyChanged += Follow;
+        if (Missing()) timer.Start();
+    }
+}
+
 /// <summary>What asks for the user above the foot of the sidebar: one line, the most urgent (SidebarHealthFooter).</summary>
 public sealed partial class HealthLine : UserControl
 {

@@ -454,7 +454,7 @@ enum FIconName: String {
     case cloudUpload, fileDiff, arrowRight, refresh, rowsStacked, columnsSplit, wrap, pilcrow, check
     case star, zap, ultracode, claude, x, grip, terminal, globe, gitCommit, gitPullRequest, link
     case openai, lock, pencilLine, shieldCheck, folderGit, bot
-    case earth, squareTerminal, files, link2, smartphone, messages
+    case earth, squareTerminal, files, link2, smartphone, messages, gauge, blocks
 }
 
 struct FIconDef {
@@ -520,7 +520,7 @@ enum FIcons {
         .squareTerminal: FIconDef(d: ["m7 11 2-2-2-2", "M11 13h4", rect(3, 3, 18, 18, 2)]),
         .files: FIconDef(d: ["M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8", "M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z", "M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1"]),
         .link2: FIconDef(d: ["M9 17H7A5 5 0 0 1 7 7h2", "M15 7h2a5 5 0 1 1 0 10h-2", "M8 12h8"]),
-        .smartphone: FIconDef(d: [rect(5, 2, 14, 20, 2), "M12 18h.01"]),
+        .smartphone: FIconDef(d: [rect(5, 2, 14, 20, 2), "M12 18h.01"]), .gauge: .gauge, .blocks: .blocks,
         .messages: FIconDef(d: ["M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z", "M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1"]),
         .bot: FIconDef(d: ["M12 8V4H8", rect(4, 8, 16, 12, 2), "M2 14h2", "M20 14h2", "M15 13v2", "M9 13v2"]),
         .lock: FIconDef(d: [rect(3, 11, 18, 11, 2), "M7 11V7a5 5 0 0 1 10 0v4"]),

@@ -52,15 +52,21 @@ public struct ExtensionContribution: Codable, Sendable, Equatable, Hashable, Ide
     public var title: String
     public var placement: String?
     public var platforms: [String]
+    /// Icon name (`ExtensionIcon`), and seconds between two renders while the surface is visible.
+    public var icon: String?
+    public var refreshSeconds: Int?
 
-    public init(id: String, title: String, placement: String? = nil, platforms: [String] = []) {
+    public init(id: String, title: String, placement: String? = nil, platforms: [String] = [],
+                icon: String? = nil, refreshSeconds: Int? = nil) {
         self.id = id
         self.title = title
         self.placement = placement
         self.platforms = platforms
+        self.icon = icon
+        self.refreshSeconds = refreshSeconds
     }
 
-    enum CodingKeys: String, CodingKey { case id, title, placement, platforms }
+    enum CodingKeys: String, CodingKey { case id, title, placement, platforms, icon, refreshSeconds = "refresh_s" }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -68,6 +74,8 @@ public struct ExtensionContribution: Codable, Sendable, Equatable, Hashable, Ide
         title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? id
         placement = try? c.decodeIfPresent(String.self, forKey: .placement)
         platforms = (try? c.decodeIfPresent([String].self, forKey: .platforms)) ?? []
+        icon = try? c.decodeIfPresent(String.self, forKey: .icon)
+        refreshSeconds = try? c.decodeIfPresent(Int.self, forKey: .refreshSeconds)
     }
 }
 

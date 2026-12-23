@@ -1,21 +1,46 @@
 //! Assembly: the bundled extensions this daemon registers with the extension host
 //! (`FondationRuntime::extensions`). Each is on by default and never removable.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use fondation_automations::extension::AutomationsExtension;
-use fondation_ext_api::Extension;
+use fondation_ext_api::{Extension, Manifest};
 use fondation_ext_jumpspace::extension::JumpspaceExtension;
-use fondation_runtime::RegistryError;
+use fondation_runtime::{ProcessExtension, RegistryError};
 
 use crate::{FondationRuntime, automations_glue};
 
 /// The bundled extensions, built on this runtime's seams.
 pub fn bundled(rt: &Arc<FondationRuntime>) -> Vec<Arc<dyn Extension>> {
-    vec![
+    let mut list: Vec<Arc<dyn Extension>> = vec![
         AutomationsExtension::new(automations_glue::install(rt)),
         JumpspaceExtension::new(),
-    ]
+    ];
+    // The real folder of the binary: `fondationd` can be started through a link.
+    let exe = std::env::current_exe().and_then(|p| p.canonicalize()).ok();
+    match exe.as_deref().and_then(Path::parent).and_then(vitals) {
+        Some(ext) => list.push(ext),
+        None => tracing::info!("vitals_program_absent"),
+    }
+    list
+}
+
+/// The Vitals extension, when its program is in `dir`. The Mac app ships it there; a Linux host or
+/// a daemon installed alone has none and does not list the extension. Never looked up on `PATH`:
+/// a built-in extension only runs the program that was shipped with it.
+fn vitals(dir: &Path) -> Option<Arc<ProcessExtension>> {
+    let manifest = match Manifest::parse(include_str!("../extensions/vitals.toml")) {
+        Ok(m) => m,
+        Err(e) => {
+            tracing::error!(error = %e, "vitals_manifest_unreadable");
+            return None;
+        }
+    };
+    let program = dir.join(&manifest.daemon.as_ref()?.command);
+    program
+        .is_file()
+        .then(|| ProcessExtension::with_command(manifest, program, Vec::new()))
 }
 
 /// Registers every bundled extension once. A second router built on the same runtime finds
@@ -40,7 +65,7 @@ pub(crate) fn register_bundled(rt: &Arc<FondationRuntime>) {
 fn register_dev(rt: &Arc<FondationRuntime>, dirs: Option<std::ffi::OsString>) {
     let Some(dirs) = dirs else { return };
     for dir in std::env::split_paths(&dirs).filter(|d| !d.as_os_str().is_empty()) {
-        match fondation_runtime::ProcessExtension::from_manifest(&dir) {
+        match ProcessExtension::from_manifest(&dir) {
             Ok(ext) => match rt.extensions.register(ext) {
                 Ok(()) => tracing::info!(dir = %dir.display(), "dev_extension_registered"),
                 Err(RegistryError::Duplicate(_)) => {}
@@ -76,6 +101,48 @@ mod tests {
             "{ids:?}"
         );
         register_dev(&rt, None);
+    }
+
+    const VITALS: &str = "dev.fondation.vitals";
+
+    #[tokio::test]
+    async fn vitals_is_listed_only_next_to_its_program() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(vitals(dir.path()).is_none(), "no program");
+        std::fs::create_dir(dir.path().join("fondation-vitals")).unwrap();
+        assert!(
+            vitals(dir.path()).is_none(),
+            "a folder with the name is not it"
+        );
+
+        let bin = tempfile::tempdir().unwrap();
+        std::fs::write(bin.path().join("fondation-vitals"), "").unwrap();
+        let ext = vitals(bin.path()).expect("the program is there");
+        let rt = runtime(dir.path());
+        rt.extensions.register_bundled(ext).unwrap();
+        let d = rt
+            .extensions
+            .list(fondation_runtime::Caller::Owner)
+            .into_iter()
+            .find(|d| d.id == VITALS)
+            .unwrap();
+        assert!(d.enabled && d.builtin && !d.removable);
+    }
+
+    /// The program ends by itself soon after the last screen closes, and the apps ask often enough
+    /// for a live graph.
+    #[test]
+    fn vitals_manifest_values() {
+        let m = Manifest::parse(include_str!("../extensions/vitals.toml")).unwrap();
+        assert_eq!(m.id, VITALS);
+        assert_eq!(
+            (m.resources.max_memory_mb, m.resources.idle_shutdown_s),
+            (100, 30)
+        );
+        let s = &m.contributes.surface[0];
+        assert_eq!((s.id.as_str(), s.title.as_str()), ("vitals", "Mac vitals"));
+        assert_eq!((s.icon.as_deref(), s.refresh_s), (Some("gauge"), Some(2)));
+        assert_eq!(s.platforms, ["macos", "ios", "ipados"]);
     }
     use crate::{AssetStore, FondationStore, HostIdentity, ProviderRegistry, build_router};
     use axum::Router;

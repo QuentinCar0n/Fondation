@@ -105,6 +105,72 @@
     ]
   },
   {
+    "type": "gauge",
+    "label": "Disk",
+    "max": 1.0,
+    "min": 0.0,
+    "style": "ring",
+    "tone": "warning",
+    "value": 0.9,
+    "value_label": "90%"
+  },
+  {
+    "type": "tabs",
+    "items": [
+      {
+        "child": {
+          "type": "section",
+          "child": {
+            "type": "stacked_bars",
+            "bars": [
+              [
+                0.1,
+                0.05
+              ],
+              [
+                0.08,
+                0.04
+              ]
+            ],
+            "max": 1.0,
+            "max_label": "100%",
+            "period": "Last 60 s",
+            "series": [
+              {
+                "name": "User",
+                "tone": "primary"
+              },
+              {
+                "name": "System",
+                "tone": "secondary"
+              }
+            ],
+            "summary": "12% now"
+          },
+          "title": "Processor",
+          "trailing": "12%"
+        },
+        "id": "cpu",
+        "title": "CPU"
+      }
+    ]
+  },
+  {
+    "type": "meter_list",
+    "rows": [
+      {
+        "fraction": 0.42,
+        "label": "Xcode",
+        "tone": "critical",
+        "value": "42%"
+      },
+      {
+        "label": "Uptime",
+        "value": "3 days"
+      }
+    ]
+  },
+  {
     "type": "hologram",
     "depth": 3
   }

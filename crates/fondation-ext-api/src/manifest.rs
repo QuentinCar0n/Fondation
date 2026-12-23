@@ -91,6 +91,12 @@ pub struct Contribution {
     /// Where a launcher sits (`chatsHeader`, `chatsList`, `computersRow`, `macMenuBar`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placement: Option<String>,
+    /// Icon name from the list the apps know (`gauge`); an unknown name draws the generic icon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Seconds between two renders while the surface is visible. Missing: rendered once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_s: Option<u32>,
 }
 
 /// Every contribution of an extension, by kind.
@@ -223,6 +229,16 @@ mod tests {
         assert_eq!(m.resources.max_memory_mb, 50);
         assert_eq!(m.resources.max_cpu_percent, 150);
         assert!(!m.permissions.sensitive());
+    }
+
+    #[test]
+    fn contribution_icon_and_refresh_are_optional() {
+        let s = &Manifest::parse(ECHO).unwrap().contributes.surface[0];
+        assert_eq!((s.icon.as_deref(), s.refresh_s), (None, None));
+        assert!(serde_json::to_value(s).unwrap().get("refresh_s").is_none());
+        let live = format!("{ECHO}icon = \"gauge\"\nrefresh_s = 2\n");
+        let s = &Manifest::parse(&live).unwrap().contributes.surface[0];
+        assert_eq!((s.icon.as_deref(), s.refresh_s), (Some("gauge"), Some(2)));
     }
 
     #[test]

@@ -350,7 +350,7 @@ struct MobileChatsDestinationRow: View {
 }
 
 /// The destinations of the full list, in the order of the old More menu: Bots, Health, the Mac
-/// screen (when on), Archived chats and Search.
+/// screen (when on), the screens of declarative extensions, Archived chats and Search.
 struct MobileChatsDestinations: View {
     @Bindable var store: FondationStoreViewModel
     let onArchived: () -> Void
@@ -372,6 +372,7 @@ struct MobileChatsDestinations: View {
             }
             .accessibilityHint("Connect to \(MobileRemoteDesktop.name(s))")
         }
+        MobileExtensionSurfaceRows()
         MobileChatsDestinationRow(icon: "archivebox", title: "Archived chats",
                                   value: store.archivedThreadIds.isEmpty ? nil : "\(store.archivedThreadIds.count)",
                                   identifier: "fd.chats.more.archived", action: onArchived)

@@ -171,11 +171,15 @@ jobs:
         run: |
           HELPER_APP="$(scripts/release/build-computer-helper.sh)"
           echo "COMPUTER_HELPER_APP=$HELPER_APP" >> "$GITHUB_ENV"
-      - name: Build app (Release, universal, fondationd and the computer helper in Contents/Helpers)
+      - name: Build fondation-vitals (Release, universal)
+        run: |
+          VITALS_HELPER="$(scripts/release/build-vitals-helper.sh)"
+          echo "VITALS_HELPER=$VITALS_HELPER" >> "$GITHUB_ENV"
+      - name: Build app (Release, universal, fondationd and the helpers in Contents/Helpers)
         run: |
           chmod +x daemon/fondationd-macos-universal
           scripts/release/build-mac-app.sh --daemon daemon/fondationd-macos-universal --out out \
-            --computer-helper "$COMPUTER_HELPER_APP" --derived-data "$RUNNER_TEMP/dd"
+            --computer-helper "$COMPUTER_HELPER_APP" --vitals-helper "$VITALS_HELPER" --derived-data "$RUNNER_TEMP/dd"
       - name: Import Developer ID certificate
         if: env.HAS_CERT == 'true'
         env:

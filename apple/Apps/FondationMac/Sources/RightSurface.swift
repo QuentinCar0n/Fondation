@@ -43,15 +43,23 @@ extension SurfaceDescriptor {
                 v
             } else if let ext = extensionId {
                 // A tier B extension: its declarative UI, drawn natively.
-                DeclarativeSurface(store: store, extensionId: ext, contributionId: id)
+                DeclarativeSurface(store: store, extensionId: ext, contributionId: id, refreshSeconds: refreshSeconds)
             }
         }
     }
 }
 
 extension FIcon {
-    /// A lucide icon by name (`SurfaceDescriptor.fIcon`); an unknown name draws the zap icon.
+    /// A lucide icon by name (`SurfaceDescriptor.fIcon`); an unknown name draws the
+    /// generic extension icon.
     init(name: String, size: CGFloat = 16, color: Color? = nil) {
-        self.init(name: FIconName(rawValue: name) ?? .zap, size: size, color: color)
+        self.init(name: FIconName(rawValue: name) ?? .blocks, size: size, color: color)
     }
+}
+
+/// Glyphs of extension surfaces: `gauge` by name (manifest `icon`), `blocks` for a name the app
+/// does not know.
+extension FIconDef {
+    static let gauge = FIconDef(d: ["m12 14 4-4", "M3.34 19a10 10 0 1 1 17.32 0"])
+    static let blocks = FIconDef(d: [FIcons.rect(14, 3, 7, 7, 1), "M10 21V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H3"])
 }

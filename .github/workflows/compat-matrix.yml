@@ -77,11 +77,14 @@ jobs:
           if arch -x86_64 /usr/bin/true 2>/dev/null; then arch -x86_64 "$BIN" --version; else echo "no Rosetta, x86_64 slice not run"; fi
       - name: FondationMac universal (scripts/release/build-mac-app.sh)
         run: |
+          VITALS_HELPER="$(scripts/release/build-vitals-helper.sh)"
           scripts/release/build-mac-app.sh --daemon "$RUNNER_TEMP/daemon/fondationd-macos-universal" \
+            --vitals-helper "$VITALS_HELPER" \
             --out "$RUNNER_TEMP/app" --derived-data "$RUNNER_TEMP/dd-mac-universal"
           APP="$RUNNER_TEMP/app/Fondation.app"
           lipo "$APP/Contents/MacOS/FondationMac" -verify_arch arm64 x86_64
           lipo "$APP/Contents/Helpers/fondationd" -verify_arch arm64 x86_64
+          lipo "$APP/Contents/Helpers/fondation-vitals" -verify_arch arm64 x86_64
           MIN="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")"
           echo "LSMinimumSystemVersion $MIN"
           test "$MIN" = "15.0"

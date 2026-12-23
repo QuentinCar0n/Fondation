@@ -43,6 +43,8 @@ enum MobileScreensRoute: Hashable {
     case health
     /// Usage limits (MobileUsageRing.swift), pushed from the usage ring of the chats list header.
     case usage
+    /// Screen of a declarative extension (MobileExtensionSurfaces.swift), listed by its manifest.
+    case extensionSurface(SurfaceDescriptor)
 
     /// Écrans présentés en feuille (les feuilles Git sont dans MobileThreadGit.swift).
     var isSheet: Bool {
@@ -172,6 +174,8 @@ struct MobileScreensDestination: View {
             MobileHealthScreen(store: store)
         case .usage:
             MobileUsagePage(store: store)
+        case .extensionSurface(let surface):
+            MobileExtensionSurfaceScreen(store: store, surface: surface)
         case .threadAgents(let tid):
             MobileThreadBAgentsSheet(store: store, threadId: tid) { cid in // [threads-B] ThreadAgentsSheet
                 onReturnHome(); MobileSubagents.open(cid, store: store, embedded: true)

@@ -72,3 +72,10 @@ Fondation: fondationd downloads it from Hugging Face on first use.
 
 Rust crates and Swift packages used by Fondation keep their own licenses (mostly MIT or
 Apache-2.0); see Cargo.lock and the Swift package manifests for the full list.
+
+-------------------------------------------------------------------------------
+Third-party code: Mac vitals (fondation-vitals)
+-------------------------------------------------------------------------------
+
+apple/Tools/FondationVitals contains code of Vitals (https://github.com/QuentinCar0n/vitals), MIT
+License. The license text is in apple/Tools/FondationVitals/LICENSE-Vitals.

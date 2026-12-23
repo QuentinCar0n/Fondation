@@ -237,6 +237,9 @@ jobs:
       - name: FondationComputerHelper tests
         working-directory: apple/Tools/FondationComputerHelper
         run: swift test
+      - name: FondationVitals tests
+        working-directory: apple/Tools/FondationVitals
+        run: swift test
       - name: Build FondationMac (Debug, no signing)
         working-directory: apple/Apps/FondationMac
         run: |

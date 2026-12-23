@@ -64,6 +64,47 @@ pub struct Series {
     pub points: Vec<Point>,
 }
 
+/// Colour role of a bar, a gauge or a row. The app picks the colour (theme, light or dark).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Tone {
+    #[default]
+    Primary,
+    Secondary,
+    Warning,
+    Critical,
+    #[serde(other)]
+    Unknown,
+}
+
+/// One tab of `Tabs`. The app keeps the chosen `id` between two renders.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TabItem {
+    pub id: String,
+    pub title: String,
+    pub child: Box<UINode>,
+}
+
+/// One layer of `StackedBars`, from the bottom up. An empty name keeps the layer out of the legend.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BarSeries {
+    pub name: String,
+    #[serde(default)]
+    pub tone: Tone,
+}
+
+/// One row of a `MeterList`: a label, a value ready to show, and a bar when `fraction` is set.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MeterRow {
+    pub label: String,
+    pub value: String,
+    /// 0 to 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fraction: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
+}
+
 /// A node of an extension's declarative UI.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -103,6 +144,48 @@ pub enum UINode {
         max: f64,
         #[serde(default)]
         label: String,
+        /// `ring`; anything else draws the linear gauge.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<String>,
+        /// The value ready to show ("42%").
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value_label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+    },
+    Tabs {
+        #[serde(default)]
+        items: Vec<TabItem>,
+    },
+    /// A titled block; `trailing` is its main value.
+    Section {
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trailing: Option<String>,
+        child: Box<UINode>,
+    },
+    /// Bars side by side, oldest first; each bar has one value per series.
+    StackedBars {
+        #[serde(default)]
+        series: Vec<BarSeries>,
+        #[serde(default)]
+        bars: Vec<Vec<f64>>,
+        /// Top of the scale; missing: the highest bar.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max: Option<f64>,
+        /// `max` ready to show ("12 MB/s").
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_label: Option<String>,
+        /// What the bars cover ("Last 60 s").
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        period: Option<String>,
+        /// What VoiceOver reads instead of the bars.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary: Option<String>,
+    },
+    MeterList {
+        #[serde(default)]
+        rows: Vec<MeterRow>,
     },
     Table {
         #[serde(default)]
@@ -197,6 +280,9 @@ pub(crate) fn sample_nodes() -> Vec<UINode> {
             min: 0.0,
             max: 1.0,
             label: "Memory".into(),
+            style: None,
+            value_label: None,
+            tone: None,
         },
         UINode::Table {
             columns: vec!["Name".into(), "Value".into()],
@@ -219,6 +305,58 @@ pub(crate) fn sample_nodes() -> Vec<UINode> {
                 text: "left".into(),
                 style: None,
             }],
+        },
+        UINode::Gauge {
+            value: 0.9,
+            min: 0.0,
+            max: 1.0,
+            label: "Disk".into(),
+            style: Some("ring".into()),
+            value_label: Some("90%".into()),
+            tone: Some(Tone::Warning),
+        },
+        UINode::Tabs {
+            items: vec![TabItem {
+                id: "cpu".into(),
+                title: "CPU".into(),
+                child: Box::new(UINode::Section {
+                    title: "Processor".into(),
+                    trailing: Some("12%".into()),
+                    child: Box::new(UINode::StackedBars {
+                        series: vec![
+                            BarSeries {
+                                name: "User".into(),
+                                tone: Tone::Primary,
+                            },
+                            BarSeries {
+                                name: "System".into(),
+                                tone: Tone::Secondary,
+                            },
+                        ],
+                        bars: vec![vec![0.1, 0.05], vec![0.08, 0.04]],
+                        max: Some(1.0),
+                        max_label: Some("100%".into()),
+                        period: Some("Last 60 s".into()),
+                        summary: Some("12% now".into()),
+                    }),
+                }),
+            }],
+        },
+        UINode::MeterList {
+            rows: vec![
+                MeterRow {
+                    label: "Xcode".into(),
+                    value: "42%".into(),
+                    fraction: Some(0.42),
+                    tone: Some(Tone::Critical),
+                },
+                MeterRow {
+                    label: "Uptime".into(),
+                    value: "3 days".into(),
+                    fraction: None,
+                    tone: None,
+                },
+            ],
         },
     ]
 }
@@ -306,9 +444,21 @@ mod tests {
                 value: 0.5,
                 min: 0.0,
                 max: 1.0,
-                label: String::new()
+                label: String::new(),
+                style: None,
+                value_label: None,
+                tone: None,
             }
         );
+    }
+
+    #[test]
+    fn unknown_tone_decodes() {
+        let r: MeterRow =
+            serde_json::from_str(r#"{"label":"a","value":"1","tone":"sparkling"}"#).unwrap();
+        assert_eq!(r.tone, Some(Tone::Unknown));
+        let b: BarSeries = serde_json::from_str(r#"{"name":"User"}"#).unwrap();
+        assert_eq!(b.tone, Tone::Primary);
     }
 
     /// Writes the fixture the Swift renderer tests decode (`FONDATION_WRITE_FIXTURES=1`), and

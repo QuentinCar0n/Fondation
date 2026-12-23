@@ -16,6 +16,9 @@ in the `VERSION` file; `scripts/release/bump-version.sh` propagates it to Cargo 
   tap on the iPhone.
 - **Claude shows its plan too.** Claude's own task list appears as the plan of the chat, as Codex's
   already did.
+- **See how your Mac is doing.** The new Vitals extension shows its CPU, memory, disk, network and
+  sensors, live. Open "Mac vitals" from New tab on the Mac, or from the chats list on the iPhone and
+  the iPad. It measures only while its screen is open. Turn it off in Settings > Extensions.
 
 ### Changed
 

@@ -108,9 +108,26 @@ public final class ContributionRegistry {
     }
 
     /// Core surfaces plus those of enabled extensions, for `p`, sorted by `order` (ties keep
-    /// registration order).
+    /// registration order). The surfaces of declarative extensions come last (`manifestSurfaces`).
     public func surfaces(_ p: UIPlatform, catalog: ExtensionCatalog?) -> [SurfaceDescriptor] {
         Self.sorted(surfaceEntries.map(\.descriptor).filter { Self.visible($0.extensionId, $0.platforms, p, catalog) }, \.order)
+            + manifestSurfaces(p, catalog: catalog)
+    }
+
+    /// The surfaces that enabled declarative (tier B) extensions list in their manifest, in catalog
+    /// order. Nothing registers them: they follow the catalog. An id the app already registered, or
+    /// an earlier extension took, wins (ids are the keys of saved tabs).
+    public func manifestSurfaces(_ p: UIPlatform, catalog: ExtensionCatalog?) -> [SurfaceDescriptor] {
+        var taken = Set(surfaceEntries.map(\.descriptor.id))
+        var out: [SurfaceDescriptor] = []
+        for e in catalog?.extensions ?? [] where e.tier == "declarative" && catalog?.isEnabled(e.id) == true {
+            for c in e.contributes.surface {
+                let s = SurfaceDescriptor.fromManifest(e, c, order: 1000 + out.count)
+                guard s.platforms.contains(p), taken.insert(s.id).inserted else { continue }
+                out.append(s)
+            }
+        }
+        return out
     }
 
     public func settingsPages(_ p: UIPlatform, catalog: ExtensionCatalog?) -> [SettingsPageDescriptor] {

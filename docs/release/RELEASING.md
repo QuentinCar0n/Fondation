@@ -253,6 +253,7 @@ The pre-commit hook (`scripts/githooks/pre-commit`) runs rustfmt on the staged R
 | `scripts/release/check-version.sh [--tag vX.Y.Z]` | verify the version is consistent |
 | `scripts/release/gen-update-key.sh` | generate the update key pair |
 | `scripts/release/build-daemon.sh` | build `fondationd` (macOS universal, host, Linux) |
+| `scripts/release/build-vitals-helper.sh` | build `fondation-vitals`, the program of the Vitals extension |
 | `scripts/release/build-mac-app.sh` | build `Fondation.app` with the embedded daemon |
 | `scripts/release/sign-mac-app.sh` | sign inside out (Sparkle, helper, app), hardened runtime |
 | `scripts/release/notarize.sh` | notarytool submit, wait, staple |

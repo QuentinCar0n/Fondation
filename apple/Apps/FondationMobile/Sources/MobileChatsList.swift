@@ -414,6 +414,8 @@ struct MobileChatsListScreen: View {
 
     /// Everything under the filter chips: pending tasks, bots, the shelves and their empty state.
     @ViewBuilder private func threadEntries(_ model: MobileChatsListModel) -> some View {
+        // iPhone: the extensions' screens are among the destinations (MobileChatsDestinations).
+        if sidebar && query.isEmpty && projectScope == "all" && !selecting { MobileExtensionSurfaceRows() }
         pendingRows
         // [bots] Bots above the projects: one row on iPhone, a section on the iPad sidebar.
         if query.isEmpty && projectScope == "all" && uiMode == .advanced { MobileAutomationsEntry(store: store, sidebar: sidebar) } // [ui-mode]

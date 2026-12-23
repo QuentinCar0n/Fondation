@@ -98,6 +98,7 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.extensions.row.<id>` | Settings > Extensions: one extension row; `<id>` = extension id (`dev.fondation.automations`) | `enabled` \| `disabled` |
 | `fd.extensions.toggle.<id>` | Its on/off switch (absent when this device may not flip it) | |
 | `fd.extensions.permissions.<id>` | Its permissions disclosure; label lists them in plain words | |
+| `fd.chats.extension.<surface>` | iOS chats list (iPad: sidebar): the row that opens an extension's screen, for example `vitals` | |
 | `fd.jumpspace.entry` | iPhone chats More menu: "Mac screen", shown while Jumpspace is on and remote control allowed. A menu item keeps neither its id nor its label on iOS: scenarios find it by the title "Mac screen" | |
 | `fd.jumpspace.computers` | iOS Computers screen: the "Connect to <Mac>" row | |
 | `fd.jumpspace.view` | iOS full screen Mac viewer | |

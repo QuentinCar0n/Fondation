@@ -3,17 +3,11 @@
 //! and a folder under `~` lands in the profile.
 #![cfg(windows)]
 
-use std::net::TcpListener;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+mod support;
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
+use std::process::{Command, Stdio};
+
+use support::{Daemon, Started};
 
 #[tokio::test]
 async fn up_without_home_uses_the_profile() {
@@ -22,10 +16,9 @@ async fn up_without_home_uses_the_profile() {
     std::fs::create_dir_all(&profile).unwrap();
     let data = tmp.path().join("data");
     let log = tmp.path().join("stdout.log");
-    let port = free_port();
-    let mut child = Kill(
-        Command::new(env!("CARGO_BIN_EXE_fondationd"))
-            .arg("--data-dir")
+    let daemon = Daemon::start(&data, Started::Daemon, |port| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_fondationd"));
+        cmd.arg("--data-dir")
             .arg(&data)
             .args(["up", "--port", &port.to_string()])
             .env_remove("HOME")
@@ -35,34 +28,14 @@ async fn up_without_home_uses_the_profile() {
             .env("FONDATION_MODEL_MANIFEST_REFRESH", "0")
             .env("RUST_LOG", "info")
             .stdout(std::fs::File::create(&log).unwrap())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("spawn fondationd"),
-    );
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(5))
-        .no_proxy()
-        .build()
-        .unwrap();
-    let base = format!("http://127.0.0.1:{port}");
-    let t0 = Instant::now();
-    loop {
-        if http
-            .get(format!("{base}/api/health"))
-            .send()
-            .await
-            .is_ok_and(|r| r.status().is_success())
-        {
-            break;
-        }
-        assert!(child.0.try_wait().unwrap().is_none(), "the daemon exited");
-        assert!(t0.elapsed() < Duration::from_secs(30), "no answer");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-
+            .stderr(Stdio::null());
+        cmd
+    })
+    .await;
+    let http = support::http();
     let token = std::fs::read_to_string(data.join("api-token")).expect("api-token");
     let r = http
-        .post(format!("{base}/api/shell/no-project"))
+        .post(daemon.url("/api/shell/no-project"))
         .bearer_auth(token.trim())
         .send()
         .await
@@ -79,7 +52,7 @@ async fn up_without_home_uses_the_profile() {
         "{body}"
     );
 
-    drop(child);
+    drop(daemon);
     let logged = std::fs::read_to_string(&log).unwrap_or_default();
     let file_logs: String = std::fs::read_dir(data.join("logs"))
         .into_iter()
@@ -91,14 +64,4 @@ async fn up_without_home_uses_the_profile() {
         !logged.contains("bot_native_home_unset") && !file_logs.contains("bot_native_home_unset"),
         "{logged}"
     );
-}
-
-/// Kills the daemon when the test ends, passed or not.
-struct Kill(std::process::Child);
-
-impl Drop for Kill {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
 }

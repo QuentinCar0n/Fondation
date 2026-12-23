@@ -3,17 +3,12 @@
 //! the whole history was reindexed; now `/api/health` answers during the refill and
 //! `/api/diagnostics` says `search_rebuilding`.
 
-use std::net::TcpListener;
+mod support;
+
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
+use support::free_port;
 
 #[tokio::test]
 async fn listener_answers_health_before_index_rebuild_ends() {

@@ -3,18 +3,13 @@
 //! `fondationd up` puts back a launcher an interrupted update left missing.
 #![cfg(windows)]
 
-use std::net::TcpListener;
-use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+mod support;
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use support::{Daemon, Started, free_port, wait_with_limit};
 
 fn up(exe: &Path, dir: &Path, port: u16) -> Command {
     let mut cmd = Command::new(exe);
@@ -29,25 +24,6 @@ fn up(exe: &Path, dir: &Path, port: u16) -> Command {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     cmd
-}
-
-/// Waits for `child` (the limit only guards a hang; the exit itself ends the wait).
-fn wait_with_limit(child: Child, limit: Duration) -> std::process::Output {
-    let pid = child.id();
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(child.wait_with_output());
-    });
-    match rx.recv_timeout(limit) {
-        Ok(out) => out.unwrap(),
-        Err(_) => {
-            // By its process id only.
-            let _ = Command::new("taskkill")
-                .args(["/F", "/T", "/PID", &pid.to_string()])
-                .output();
-            panic!("fondationd (pid {pid}) did not exit within {limit:?}");
-        }
-    }
 }
 
 /// The hook exists in Windows debug builds only.
@@ -79,41 +55,17 @@ fn a_supervised_daemon_exits_76_on_the_restart_after_a_self_update() {
     );
 }
 
-async fn healthy(http: &reqwest::Client, port: u16) -> bool {
-    http.get(format!("http://127.0.0.1:{port}/api/health"))
-        .send()
-        .await
-        .is_ok_and(|r| r.status().is_success())
-}
-
 #[tokio::test]
 async fn up_puts_back_a_launcher_an_interrupted_update_left_missing() {
     let tmp = tempfile::tempdir().unwrap();
     let data = tmp.path().join("data");
     // A first daemon owns the data directory, so the second one exits 75 after its start.
-    let port = free_port();
-    let mut first = up(Path::new(env!("CARGO_BIN_EXE_fondationd")), &data, port)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(2))
-        .no_proxy()
-        .build()
-        .unwrap();
-    let t0 = Instant::now();
-    while !healthy(&http, port).await {
-        assert!(
-            first.try_wait().unwrap().is_none(),
-            "the first daemon exited"
-        );
-        assert!(
-            t0.elapsed() < Duration::from_secs(60),
-            "the first daemon never answered"
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    let _first = Daemon::start(&data, Started::Daemon, |port| {
+        let mut cmd = up(Path::new(env!("CARGO_BIN_EXE_fondationd")), &data, port);
+        cmd.stdout(Stdio::null()).stderr(Stdio::null());
+        cmd
+    })
+    .await;
 
     // The folder of the second: a stop between the two renames of the launcher.
     let bin = tmp.path().join("Jean Dupont").join("bin");
@@ -144,7 +96,4 @@ async fn up_puts_back_a_launcher_an_interrupted_update_left_missing() {
         !bin.join("fondationd.update-tmp.exe").exists(),
         "left files cleaned"
     );
-
-    let _ = first.kill();
-    let _ = first.wait();
 }

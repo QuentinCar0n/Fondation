@@ -2,21 +2,14 @@
 //! daemon of the default one.
 #![cfg(windows)]
 
-use std::net::TcpListener;
+mod support;
+
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use fondation_platform::secret_file::is_private;
-
-struct Kill(std::process::Child);
-
-impl Drop for Kill {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
+use support::{Daemon, Kill, Started};
 
 fn fondationd(profile: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_fondationd"));
@@ -111,30 +104,20 @@ fn up_refuses_a_data_dir_others_can_write_to() {
 
 /// `connect status` with no option finds the daemon of the default folder, on whatever port it
 /// is, and is let in with its token.
-#[test]
-fn connect_finds_the_daemon_of_the_default_folder() {
+#[tokio::test]
+async fn connect_finds_the_daemon_of_the_default_folder() {
     let tmp = tempfile::tempdir().unwrap();
     let profile = tmp.path().join("Jean Dupont");
     std::fs::create_dir_all(profile.join("AppData").join("Local")).unwrap();
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let _daemon = Kill(
-        fondationd(&profile)
-            .args(["up", "--port", &port.to_string()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap(),
-    );
     let data = profile.join(r"AppData\Local\Fondation\data");
-    let t0 = Instant::now();
-    while !data.join("daemon.json").exists() {
-        assert!(t0.elapsed() < Duration::from_secs(60), "no daemon.json");
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    let _daemon = Daemon::start(&data, Started::Daemon, |port| {
+        let mut cmd = fondationd(&profile);
+        cmd.args(["up", "--port", &port.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        cmd
+    })
+    .await;
     assert!(is_private(&data).unwrap());
     // A proxy of the environment is not used for this PC.
     let out = fondationd(&profile)

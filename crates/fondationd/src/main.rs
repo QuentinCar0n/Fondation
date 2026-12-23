@@ -249,11 +249,26 @@ enum ConnectAction {
 
 #[derive(Subcommand)]
 enum ServiceAction {
+    #[cfg(not(windows))]
     Install {
         #[arg(long, default_value_t = 7433)]
         port: u16,
         #[arg(long)]
         share: bool,
+    },
+    /// Install the logon task and start it. An option that is not given (--data-dir included)
+    /// keeps what the installed task has
+    #[cfg(windows)]
+    Install {
+        /// Port of the daemon (7433 for a new task)
+        #[arg(long)]
+        port: Option<u16>,
+        /// Listen on every network interface
+        #[arg(long, conflicts_with = "no_share")]
+        share: bool,
+        /// Listen on this PC only
+        #[arg(long)]
+        no_share: bool,
     },
     Uninstall,
     Status,
@@ -363,17 +378,26 @@ fn replay_only() -> bool {
     replay_enabled() && std::env::var("FONDATION_REPLAY_ONLY").is_ok_and(|v| v == "1")
 }
 
+/// Windows: who else can read the data directory of this `up`, to log.
+#[cfg(windows)]
+static DATA_DIR_WARNING: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
 /// Server mode only: one daemon per data directory. A second `fondationd up` on the same directory
 /// ends here with one line and `EXIT_DATA_DIR_LOCKED`, before it touches the store or the index.
 fn lock_data_dir_or_exit(data_dir: &Path) -> Arc<data_dir_lock::DataDirLock> {
-    // Windows: a data directory created here is private to the user; an existing one is left as is.
+    // Windows: a data directory created here is private to the user, and one that others can
+    // write to is refused before anything in it is read.
     #[cfg(windows)]
-    if let Err(e) = data_dir_lock::create_private_if_missing(data_dir) {
-        eprintln!(
-            "fondationd: cannot create data directory {}: {e}",
-            data_dir.display()
-        );
-        std::process::exit(1);
+    match data_dir_lock::prepare_data_dir(data_dir) {
+        Ok(None) => {}
+        // Logged once the log is open (`async_main`).
+        Ok(Some(warning)) => {
+            let _ = DATA_DIR_WARNING.set(warning);
+        }
+        Err(why) => {
+            eprintln!("fondationd: {why}");
+            std::process::exit(fondation_platform::daemon::EXIT_DATA_DIR_NOT_PRIVATE);
+        }
     }
     match data_dir_lock::DataDirLock::acquire(data_dir) {
         Ok(lock) => Arc::new(lock),
@@ -663,9 +687,19 @@ fn spawn_boot_work(store: Arc<FondationStore>) {
     });
 }
 
+/// Windows: the first command run on a missing data directory (`doctor`, `pair`, `thread`...)
+/// makes it private, as `up` does. Elsewhere nothing: the files are at 0600.
+fn make_private_data_dir(_dir: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    data_dir_lock::create_private_if_missing(_dir)
+        .map_err(|e| format!("cannot create data directory {}: {e}", _dir.display()))?;
+    Ok(())
+}
+
 /// Opens identity, store and assets. Never panics: the daemon reports a store it cannot open
 /// instead of crash-looping under launchd `KeepAlive` (audit C1).
 fn try_init_runtime(data_dir: &Path, port: u16) -> Result<Arc<FondationRuntime>, String> {
+    make_private_data_dir(data_dir)?;
     let identity = HostIdentity::load_or_create(&data_dir.join("identity.json"))
         .map_err(|e| format!("cannot load the host identity: {e}"))?;
     // A missing search index is refilled after the listener is bound (`spawn_boot_work`).
@@ -846,6 +880,10 @@ async fn async_main(cli: Cli) {
         );
         registry.init();
     }
+    #[cfg(windows)]
+    if let Some(warning) = DATA_DIR_WARNING.get() {
+        tracing::warn!("{warning}");
+    }
     // A panicking request or task is logged once and isolated; the daemon keeps running. Each
     // panic is also kept, redacted, under diagnostics/panics (OPS2).
     fondation_remote::panic_guard::store::set_data_dir(&data_dir);
@@ -902,6 +940,7 @@ async fn async_main(cli: Cli) {
             mac_defaults,
             json,
         } => {
+            or_exit(make_private_data_dir(&data_dir));
             let code = import_settings::run(
                 &data_dir,
                 import_settings::Args {
@@ -1159,15 +1198,19 @@ async fn async_main(cli: Cli) {
         #[cfg(windows)]
         Commands::Service { action } => {
             let action = match action {
-                ServiceAction::Install { port, share } => {
-                    service_cmd::Action::Install { port, share }
-                }
+                ServiceAction::Install {
+                    port,
+                    share,
+                    no_share,
+                } => service_cmd::Action::Install(service_cmd::Options {
+                    data_dir: explicit_data_dir.clone(),
+                    port,
+                    share: (share || no_share).then_some(share),
+                }),
                 ServiceAction::Uninstall => service_cmd::Action::Uninstall,
                 ServiceAction::Status => service_cmd::Action::Status,
             };
-            std::process::exit(
-                service_cmd::run(action, &data_dir, explicit_data_dir.as_deref()).await,
-            );
+            std::process::exit(service_cmd::run(action, explicit_data_dir.as_deref()).await);
         }
         #[cfg(not(windows))]
         Commands::Service { action } => {
@@ -1297,7 +1340,10 @@ async fn async_main(cli: Cli) {
                 }
             }
         }
-        Commands::Triage => match fondation_remote::triage::prepare_for_cli(&data_dir) {
+        Commands::Triage => match make_private_data_dir(&data_dir)
+            .map_err(std::io::Error::other)
+            .and_then(|()| fondation_remote::triage::prepare_for_cli(&data_dir))
+        {
             Ok(p) => {
                 println!("Triage session: {}", p.session_dir);
                 println!("Start a thread without a project and send:\n\n{}", p.prompt);

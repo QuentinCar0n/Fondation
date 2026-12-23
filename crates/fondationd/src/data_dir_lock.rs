@@ -195,7 +195,7 @@ impl DataDirLock {
     }
 }
 
-/// Windows: a data directory `up` creates itself is private to the user (`ensure_private_dir`);
+/// Windows: a data directory any command creates is private to the user (`ensure_private_dir`);
 /// one that already exists keeps its permissions. Returns whether it was created.
 #[cfg(windows)]
 pub fn create_private_if_missing(dir: &Path) -> std::io::Result<bool> {
@@ -204,6 +204,29 @@ pub fn create_private_if_missing(dir: &Path) -> std::io::Result<bool> {
     }
     fondation_platform::secret_file::ensure_private_dir(dir)?;
     Ok(true)
+}
+
+/// Windows: makes the data directory when it is missing (private), and refuses, with the text to
+/// print, an existing one that other accounts can write to or that is another account's: they
+/// could plant an API token in it, or replace the database. `Ok(Some(warning))` when others can
+/// only read it, or its permissions cannot be read.
+#[cfg(windows)]
+pub fn prepare_data_dir(dir: &Path) -> Result<Option<String>, String> {
+    use fondation_platform::secret_file::{FolderAccess, folder_access};
+    let shown = fondation_platform::paths::shown(dir);
+    if create_private_if_missing(dir)
+        .map_err(|e| format!("cannot create data directory {shown}: {e}"))?
+    {
+        return Ok(None);
+    }
+    match folder_access(dir) {
+        Ok(FolderAccess::Private) => Ok(None),
+        Ok(FolderAccess::Readable(warning)) => Ok(Some(warning)),
+        Ok(FolderAccess::Writable(why)) => Err(why),
+        Err(e) => Ok(Some(format!(
+            "cannot read who has access to the data folder {shown} ({e}): other accounts may reach it"
+        ))),
+    }
 }
 
 /// `F_SETLK` with `F_WRLCK` over the whole file (`l_start` 0, `l_len` 0), without waiting.
@@ -524,6 +547,37 @@ mod tests {
         assert!(!before, "a plain folder of the temp dir is not owner-only");
         assert!(!create_private_if_missing(&existing).unwrap());
         assert_eq!(is_private(&existing).unwrap(), before);
+    }
+
+    /// Gives other accounts a right on `dir`, as `icacls /grant` does.
+    #[cfg(windows)]
+    fn grant(dir: &Path, who_and_what: &str) {
+        let out = std::process::Command::new("icacls")
+            .arg(dir)
+            .args(["/grant", who_and_what])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_data_dir_others_write_to_is_refused_and_a_readable_one_warned_about() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Zoé data");
+        assert_eq!(prepare_data_dir(&dir), Ok(None));
+        assert!(fondation_platform::secret_file::is_private(&dir).unwrap());
+        assert_eq!(prepare_data_dir(&dir), Ok(None));
+        // Users: read, then what a folder made below `C:\` gives Authenticated Users.
+        grant(&dir, "*S-1-5-32-545:(OI)(CI)RX");
+        let warning = prepare_data_dir(&dir).unwrap().unwrap();
+        assert!(warning.contains("can read"), "{warning}");
+        grant(&dir, "*S-1-5-11:(OI)(CI)(IO)M");
+        let why = prepare_data_dir(&dir).unwrap_err();
+        assert!(
+            why.contains("can write") && why.contains("icacls") && why.contains("--data-dir"),
+            "{why}"
+        );
     }
 
     #[test]

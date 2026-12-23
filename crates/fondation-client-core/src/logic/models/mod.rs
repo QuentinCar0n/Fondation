@@ -2,6 +2,7 @@
 //! the plain wire types stay with the calls that read them.
 
 pub mod brand;
+pub mod picker;
 pub mod recents;
 pub mod references;
 pub mod routing;
@@ -46,6 +47,11 @@ pub struct ModelInfo {
     pub upstream: Option<String>,
     pub supports_fast_mode: Option<bool>,
     pub agents: Option<Vec<String>>,
+    /// Reasoning levels of the model; none: every level.
+    #[uniffi(default = None)]
+    pub efforts: Option<Vec<String>>,
+    #[uniffi(default = None)]
+    pub default_effort: Option<String>,
 }
 
 /// `None`: the list cannot be read, keep the last one.

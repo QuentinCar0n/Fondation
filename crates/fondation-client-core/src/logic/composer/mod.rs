@@ -1,9 +1,11 @@
 //! COMPOSER: what sending a message does, the queue behind a running turn, and the side chat.
 
+pub mod desk;
 pub mod follow_up;
 pub mod queue;
 pub mod send;
 pub mod side_chat;
+pub mod triggers;
 
 use serde::{Deserialize, Serialize};
 

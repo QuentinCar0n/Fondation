@@ -16,6 +16,7 @@ use axum::http::StatusCode;
 use axum::routing::post;
 use axum::{Json, Router};
 use fondation_protocol::CommandEnvelope;
+use fondation_providers::agent_process::{agent_command, spawn_agent};
 use serde_json::{Value, json};
 
 use crate::FondationRuntime;
@@ -82,6 +83,41 @@ pub fn sign_out_command(
     }
 }
 
+/// Runs a [`SignOutCommand::Run`]. The agent is found and started as a turn starts it, so an npm
+/// install works on Windows too; past the time limit it is ended with what it started.
+pub async fn run_sign_out(
+    program: &str,
+    args: &[String],
+    env: Vec<(String, String)>,
+) -> Result<(), String> {
+    let mut cmd = agent_command(std::path::Path::new(program));
+    cmd.args(args)
+        .envs(env)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+    let (mut child, tree) =
+        spawn_agent(&mut cmd).map_err(|e| format!("{program} could not start: {e}"))?;
+    let status = tokio::time::timeout(SIGN_OUT_LIMIT, child.wait())
+        .await
+        .map_err(|_| {
+            format!(
+                "{program} did not finish within {} s",
+                SIGN_OUT_LIMIT.as_secs()
+            )
+        })?
+        .map_err(|e| e.to_string())?;
+    tree.finish(status.success());
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{program} ended with {status}"))
+    }
+}
+
+const SIGN_OUT_LIMIT: Duration = Duration::from_secs(30);
+
 type ApiErr = (StatusCode, Json<Value>);
 
 fn err(code: StatusCode, message: &str) -> ApiErr {
@@ -146,20 +182,12 @@ async fn api_sign_out(
     }
     stopped.sort();
 
-    if let SignOutCommand::Run { program, args, env } = command {
-        let mut cmd = tokio::process::Command::new(&program);
-        cmd.args(&args)
-            .envs(env)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .kill_on_drop(true);
-        let outcome = tokio::time::timeout(Duration::from_secs(30), cmd.status()).await;
-        let ok = matches!(outcome, Ok(Ok(s)) if s.success());
-        if !ok {
-            tracing::warn!(instance_id = %instance_id, "provider_sign_out_failed");
-            return Err(err(StatusCode::BAD_GATEWAY, "Could not sign out."));
-        }
+    if let SignOutCommand::Run { program, args, env } = command
+        && let Err(e) = run_sign_out(&program, &args, env).await
+    {
+        tracing::warn!(instance_id = %instance_id, error = %e, "provider_sign_out_failed");
+        let message = format!("Could not sign out: {e}.");
+        return Err(err(StatusCode::BAD_GATEWAY, &message));
     }
     tracing::info!(instance_id = %instance_id, stopped = stopped.len(), "provider_signed_out");
     Ok(Json(
@@ -174,6 +202,32 @@ pub fn provider_sign_out_router() -> Router<Arc<FondationRuntime>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_sign_out_runs_an_npm_installed_cli_and_says_why_it_failed() {
+        use fondation_providers::agent_process::test_support::{Launcher, install_script_fake_as};
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("codex");
+        std::fs::write(
+            &bin,
+            "#!/usr/bin/env python3\nimport os, sys\nsys.exit(0 if sys.argv[1:] == ['logout'] and os.environ.get('CODEX_HOME') == 'x' else 3)\n",
+        )
+        .unwrap();
+        install_script_fake_as(&bin, Launcher::NpmShim);
+        let program = bin.display().to_string();
+        let env = vec![("CODEX_HOME".to_string(), "x".to_string())];
+        run_sign_out(&program, &["logout".into()], env)
+            .await
+            .unwrap();
+        let err = run_sign_out(&program, &["logout".into()], vec![])
+            .await
+            .unwrap_err();
+        assert!(err.contains('3'), "{err}");
+        let err = run_sign_out("fondation-no-such-cli", &[], vec![])
+            .await
+            .unwrap_err();
+        assert!(err.contains("could not start"), "{err}");
+    }
 
     #[test]
     fn sign_out_command_per_driver() {

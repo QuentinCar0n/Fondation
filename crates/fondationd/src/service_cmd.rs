@@ -6,13 +6,19 @@
 //! messages); refuses to run inside the task's own daemon (an app terminal or an agent, which
 //! `schtasks /End` would stop half way); refuses to start a second daemon next to one it did not
 //! start (a `fondationd up` run by hand), says which (pid and port); and only reports success
-//! once the task's daemon answers, with the port it really answers on. `uninstall` refuses to
-//! run inside the task's daemon too, and says when a daemon still runs on the data directory.
+//! once the task's daemon answers, with the port it really answers on. An option that is not
+//! given (`--data-dir`, `--port`, `--share`) keeps what the installed task has, and the values
+//! written are printed. A data directory other accounts can write to is refused. `uninstall`
+//! refuses to run inside the task's daemon too, and says when a daemon still runs on the data
+//! directory. `status` names a missing data directory and what the last run ended with. The data
+//! directory meant is the one given, else the installed task's, else the default one.
 //! "Inside" is an ancestor (the launcher, or the live holder of the data directory), or, where
 //! a parent has exited (Git Bash), the `FONDATION_DAEMON_PID` the supervised daemon leaves to
 //! its terminals and agents, when it names the task's live daemon.
 
 use std::path::Path;
+#[cfg(any(windows, test))]
+use std::path::PathBuf;
 
 /// What `fondationd up` gets from the logon job: `up [--data-dir <absolute>] --port <port>
 /// [--share]`. `data_dir` is the `--data-dir` the user gave, if any (Windows passes it; the
@@ -30,6 +36,56 @@ pub fn service_args(port: u16, share: bool, data_dir: Option<&Path>) -> Vec<Stri
         args.push("--share".into());
     }
     args
+}
+
+/// The options of `service install`; `None`: not given.
+#[cfg(any(windows, test))]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Options {
+    pub data_dir: Option<PathBuf>,
+    pub port: Option<u16>,
+    pub share: Option<bool>,
+}
+
+#[cfg(any(windows, test))]
+impl Options {
+    /// What the installed task's arguments ([`service_args`]) say.
+    fn installed(args: &[String]) -> Self {
+        use fondation_platform::daemon::option_value;
+        Self {
+            data_dir: option_value(args, "--data-dir").map(PathBuf::from),
+            port: option_value(args, "--port").and_then(|p| p.parse().ok()),
+            share: Some(args.iter().any(|a| a == "--share")),
+        }
+    }
+
+    /// These options, those not given taken from the installed task's.
+    fn or(self, installed: Self) -> Self {
+        Self {
+            data_dir: self.data_dir.or(installed.data_dir),
+            port: self.port.or(installed.port),
+            share: self.share.or(installed.share),
+        }
+    }
+}
+
+/// What the last run of the task ended with, for `service status`; `None` when there is nothing
+/// to say (it runs, never ran, or ended well).
+#[cfg(any(windows, test))]
+fn last_result_text(running: bool, code: Option<u32>) -> Option<String> {
+    use fondation_platform::daemon::{EXIT_DATA_DIR_LOCKED, EXIT_DATA_DIR_NOT_PRIVATE};
+    const LOCKED: u32 = EXIT_DATA_DIR_LOCKED as u32;
+    const NOT_PRIVATE: u32 = EXIT_DATA_DIR_NOT_PRIVATE as u32;
+    // 0x41301: running now; 0x41303: has not run yet.
+    let code = code.filter(|c| !running && !matches!(c, 0 | 0x41301 | 0x41303))?;
+    Some(match code {
+        LOCKED => "another fondationd held the data folder (75)".into(),
+        NOT_PRIVATE => "other accounts can write to the data folder (77)".into(),
+        0x41306 => "it was stopped (0x41306)".into(),
+        0x8007_0002 => "the launcher was not found (0x80070002)".into(),
+        0x8007_010B => "the folder it starts in does not exist (0x8007010b)".into(),
+        c => format!("{c:#x}"),
+    })
 }
 
 /// The ancestor of this process that `schtasks /End` would stop with the task: the launcher,
@@ -116,12 +172,16 @@ mod windows {
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
 
-    use fondation_platform::service::{self, ServiceSpec, ServiceStatus, TASK_NAME};
+    use fondation_platform::service::{self, InstalledTask, ServiceSpec, ServiceStatus, TASK_NAME};
 
-    use super::{Verdict, ended_with_the_task, marker_is_the_task, service_args, verdict};
+    use super::{
+        Options, Verdict, ended_with_the_task, last_result_text, marker_is_the_task, service_args,
+        verdict,
+    };
     use crate::cli_daemon;
-    use crate::data_dir_lock::{DataDirLock, LOCK_FILE, LockError, SIDECAR_FILE};
-    use fondation_platform::daemon::DAEMON_PID_ENV;
+    use crate::data_dir_lock::{SIDECAR_FILE, prepare_data_dir};
+    use fondation_platform::daemon::{DAEMON_PID_ENV, data_dir_locked as lock_held};
+    use fondation_platform::paths::shown;
 
     /// How long `install` waits for the task's daemon to answer.
     const ANSWER_WAIT: Duration = Duration::from_secs(15);
@@ -130,8 +190,11 @@ mod windows {
     /// How long `uninstall` gives the task's daemon to go before checking what is left.
     const STOP_WAIT: Duration = Duration::from_secs(5);
 
+    /// The port of a new task.
+    const DEFAULT_PORT: u16 = 7433;
+
     pub enum Action {
-        Install { port: u16, share: bool },
+        Install(Options),
         Uninstall,
         Status,
     }
@@ -151,11 +214,6 @@ mod windows {
             let show = |v: Option<u64>| v.map_or_else(|| "unknown".into(), |v| v.to_string());
             write!(f, "pid {}, port {}", show(self.pid), show(self.port))
         }
-    }
-
-    fn lock_held(data_dir: &Path) -> bool {
-        data_dir.join(LOCK_FILE).exists()
-            && matches!(DataDirLock::acquire(data_dir), Err(LockError::Held))
     }
 
     fn sidecar(data_dir: &Path) -> Option<serde_json::Value> {
@@ -230,19 +288,15 @@ mod windows {
         Ok(())
     }
 
-    pub async fn run(action: Action, data_dir: &Path, explicit_data_dir: Option<&Path>) -> i32 {
+    pub async fn run(action: Action, explicit_data_dir: Option<&Path>) -> i32 {
         match action {
-            Action::Install { port, share } => {
-                install(data_dir, explicit_data_dir.is_some(), port, share).await
-            }
-            Action::Uninstall => uninstall(data_dir).await,
-            Action::Status => match service::status() {
-                Ok(st) => {
-                    let installed = st != ServiceStatus::NotInstalled;
-                    let running = matches!(st, ServiceStatus::Installed { running: true });
-                    println!(
-                        "Scheduled task installed: {installed}, running: {running} ({TASK_NAME})"
-                    );
+            Action::Install(options) => install(options).await,
+            Action::Uninstall => uninstall(explicit_data_dir).await,
+            Action::Status => match service::installed_task() {
+                Ok(task) => {
+                    for line in status_lines(task.as_ref(), explicit_data_dir) {
+                        println!("{line}");
+                    }
                     if let Some(note) = crate::leftovers::launcher_missing_note() {
                         println!("{note}");
                     }
@@ -254,6 +308,48 @@ mod windows {
                 }
             },
         }
+    }
+
+    /// The data directory a command means: the one given, else the installed task's, else the
+    /// default one.
+    fn data_dir_or_default(dir: Option<PathBuf>) -> std::io::Result<PathBuf> {
+        match dir {
+            Some(d) => std::path::absolute(d),
+            None => fondation_platform::paths::default_data_dir(),
+        }
+    }
+
+    pub(super) fn status_lines(
+        task: Option<&InstalledTask>,
+        explicit: Option<&Path>,
+    ) -> Vec<String> {
+        let running = task.is_some_and(|t| t.running);
+        let mut lines = vec![format!(
+            "Scheduled task installed: {}, running: {running} ({TASK_NAME})",
+            task.is_some()
+        )];
+        let Some(task) = task else {
+            return lines;
+        };
+        if let Some(owner) = &task.other_account {
+            lines.push(format!("It belongs to another account: {owner}"));
+            return lines;
+        }
+        let options = Options::installed(&task.args);
+        if let Ok(dir) = data_dir_or_default(explicit.map(Path::to_path_buf).or(options.data_dir)) {
+            lines.push(if dir.is_dir() {
+                format!("Data folder: {}", shown(&dir))
+            } else {
+                format!(
+                    "Data folder: {} is missing; it is made again, empty, at the next start",
+                    shown(&dir)
+                )
+            });
+        }
+        if let Some(why) = last_result_text(running, task.last_result) {
+            lines.push(format!("Its last run ended: {why}"));
+        }
+        lines
     }
 
     /// The logon job for `exe`: the data directory made absolute once, for the arguments (when
@@ -273,17 +369,31 @@ mod windows {
         })
     }
 
-    async fn install(data_dir: &Path, explicit: bool, port: u16, share: bool) -> i32 {
+    async fn install(given: Options) -> i32 {
         // First: nothing of the data directory is touched for a service account.
         if let Err(e) = service::check_account() {
             eprintln!("fondationd service install: {e}");
             return 1;
         }
+        // Running it again without an option restarts the daemon as it was.
+        let options = match service::installed_task() {
+            Ok(Some(task)) if task.other_account.is_none() => {
+                given.or(Options::installed(&task.args))
+            }
+            Ok(_) => given,
+            Err(e) => {
+                eprintln!("fondationd service install: {e}");
+                return 1;
+            }
+        };
+        let port = options.port.unwrap_or(DEFAULT_PORT);
+        let share = options.share.unwrap_or(false);
+        let explicit = options.data_dir.is_some();
         // The task runs the launcher: a launcher an interrupted update left missing comes
         // back first, as at `fondationd up` (`service::install` refuses a missing one).
         crate::leftovers::restore_launcher();
-        let spec = match std::env::current_exe()
-            .and_then(|exe| install_spec(exe, data_dir, explicit, port, share))
+        let spec = match data_dir_or_default(options.data_dir)
+            .and_then(|dir| install_spec(std::env::current_exe()?, &dir, explicit, port, share))
         {
             Ok(spec) => spec,
             Err(e) => {
@@ -335,10 +445,28 @@ mod windows {
                 return 1;
             }
         }
+        match prepare_data_dir(&data_dir) {
+            Ok(None) => {}
+            Ok(Some(warning)) => eprintln!("fondationd service install: warning: {warning}"),
+            Err(why) => {
+                eprintln!("fondationd service install: {why}");
+                return 1;
+            }
+        }
         if let Err(e) = service::install(&spec) {
             eprintln!("fondationd service install: {e}");
             return 1;
         }
+        println!("Data folder: {}", shown(&data_dir));
+        println!("Port: {port}");
+        println!(
+            "Share: {}",
+            if share {
+                "yes (every network interface; --no-share for this PC only)"
+            } else {
+                "no (this PC only)"
+            }
+        );
         let t0 = Instant::now();
         while t0.elapsed() < ANSWER_WAIT {
             if cli_daemon::live_daemon(&data_dir).await.is_some() {
@@ -366,17 +494,32 @@ mod windows {
         1
     }
 
-    async fn uninstall(data_dir: &Path) -> i32 {
-        let data_dir = std::path::absolute(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
+    async fn uninstall(explicit: Option<&Path>) -> i32 {
+        // Read before the task goes: it names the directory its daemon holds.
+        let installed = || {
+            let task = service::installed_task().ok().flatten()?;
+            Options::installed(&task.args).data_dir
+        };
+        let data_dir = match data_dir_or_default(explicit.map(Path::to_path_buf).or_else(installed))
+        {
+            Ok(dir) => dir,
+            Err(e) => {
+                eprintln!("fondationd service uninstall: {e}");
+                return 1;
+            }
+        };
         if let Err(line) = inside_the_task("uninstall", &data_dir) {
             eprintln!("{line}");
             return 1;
         }
-        if let Err(e) = service::uninstall() {
-            eprintln!("fondationd service uninstall: {e}");
-            return 1;
+        match service::uninstall() {
+            Ok(true) => println!("Uninstalled scheduled task {TASK_NAME}"),
+            Ok(false) => println!("Scheduled task {TASK_NAME} is not installed"),
+            Err(e) => {
+                eprintln!("fondationd service uninstall: {e}");
+                return 1;
+            }
         }
-        println!("Uninstalled scheduled task {TASK_NAME}");
         let t0 = Instant::now();
         while lock_held(&data_dir) && t0.elapsed() < STOP_WAIT {
             tokio::time::sleep(Duration::from_millis(200)).await;
@@ -421,6 +564,70 @@ mod tests {
         let abs = std::path::Path::new(&rel[2]);
         assert!(abs.is_absolute(), "{rel:?}");
         assert_eq!(abs, std::env::current_dir().unwrap().join("rel-data"));
+    }
+
+    /// `service install` again without an option writes what the task has; an option given wins.
+    #[test]
+    fn options_not_given_come_from_the_installed_task() {
+        let tmp = std::env::temp_dir().join("Jean Dupont");
+        let was = Options::installed(&service_args(7500, true, Some(&tmp)));
+        assert_eq!(
+            was,
+            Options {
+                data_dir: Some(tmp.clone()),
+                port: Some(7500),
+                share: Some(true)
+            }
+        );
+        assert_eq!(Options::default().or(was.clone()), was);
+        let changed = Options {
+            data_dir: Some("other".into()),
+            port: Some(1),
+            share: Some(false),
+        };
+        assert_eq!(changed.clone().or(was), changed);
+        let plain = Options::installed(&service_args(7433, false, None));
+        assert_eq!((plain.data_dir, plain.share), (None, Some(false)));
+    }
+
+    #[test]
+    fn the_last_result_of_the_task_is_told_in_words() {
+        for quiet in [None, Some(0), Some(0x41301), Some(0x41303)] {
+            assert_eq!(last_result_text(false, quiet), None);
+        }
+        assert_eq!(last_result_text(true, Some(1)), None);
+        for (code, words) in [
+            (75, "another fondationd"),
+            (77, "other accounts can write"),
+            (0x8007_010B, "folder it starts in"),
+            (0xC000_0005, "0xc0000005"),
+        ] {
+            let text = last_result_text(false, Some(code)).unwrap();
+            assert!(text.contains(words), "{text}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn status_names_a_missing_data_folder_and_the_last_result_windows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let gone = tmp.path().join("gone");
+        let mut task = fondation_platform::service::InstalledTask {
+            running: false,
+            args: service_args(7433, false, Some(&gone)),
+            last_result: Some(77),
+            other_account: None,
+        };
+        let text = windows::status_lines(Some(&task), None).join("\n");
+        assert!(text.contains("installed: true, running: false"), "{text}");
+        assert!(text.contains("gone is missing"), "{text}");
+        assert!(text.contains("(77)"), "{text}");
+        let text = windows::status_lines(Some(&task), Some(tmp.path())).join("\n");
+        assert!(!text.contains("missing"), "{text}");
+        task.other_account = Some("Zoé".into());
+        let text = windows::status_lines(Some(&task), None).join("\n");
+        assert!(text.contains("another account: Zoé"), "{text}");
+        assert_eq!(windows::status_lines(None, None).len(), 1);
     }
 
     #[test]
@@ -582,7 +789,8 @@ mod tests {
         assert_eq!(verdict(false, false, false), Verdict::Foreign);
     }
 
-    /// A relative `--data-dir` ends absolute in the arguments and the working directory.
+    /// A relative `--data-dir` ends absolute in the arguments; the task starts in the folder of
+    /// the programs, which exists as long as the task can run at all.
     #[cfg(windows)]
     #[test]
     fn a_relative_data_dir_is_absolute_in_the_task() {
@@ -607,8 +815,7 @@ mod tests {
             .nth(1)
             .and_then(|r| r.split("</WorkingDirectory>").next())
             .unwrap();
-        assert!(Path::new(workdir).is_absolute(), "{xml}");
-        assert_eq!(Path::new(workdir), abs);
+        assert_eq!(Path::new(workdir), Path::new(r"C:\f"), "{xml}");
         assert!(
             xml.contains(&format!("--data-dir \"{}\"", abs.display())),
             "{xml}"

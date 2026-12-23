@@ -7,9 +7,11 @@
 //!
 //! Windows: a task XML (logon trigger of the user of the process token, interactive token,
 //! least privilege, restart on failure 3 times 1 minute apart, no run time limit, normal
-//! priority, hidden). The task runs `fondationd-launcher.exe` (next to `fondationd.exe`) with
-//! the daemon's arguments: it starts the daemon without a window and starts it again after a
-//! crash. `install` refuses a service account (SYSTEM, LocalService, NetworkService), then
+//! priority, hidden). The task runs `fondationd-launcher.exe` (next to `fondationd.exe`, and
+//! from that folder: a task whose working directory is missing never starts, and the data
+//! directory may be deleted) with the daemon's arguments: it makes the data directory, starts
+//! the daemon in it without a window and starts it again after a crash. `install` refuses a
+//! service account (SYSTEM, LocalService, NetworkService) and a task of another account, then
 //! registers the XML (`schtasks /Create /XML <file> /F`; the file is private and always
 //! removed), ends the previous instance only once that worked, waits (10 s at most, else an
 //! error) until the task no longer runs and its old and new data directories are unlocked, and
@@ -21,7 +23,7 @@ use std::io;
 use std::path::PathBuf;
 
 /// What the logon job runs: `exe args...` (Windows: the launcher next to `exe`, with `args`).
-/// `data_dir` holds the macOS logs and is the Windows working directory.
+/// `data_dir` holds the macOS logs; Windows makes it private when it is missing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceSpec {
     pub exe: PathBuf,
@@ -52,11 +54,12 @@ pub fn install(spec: &ServiceSpec) -> io::Result<()> {
     }
 }
 
-/// Stops and removes the logon job. Nothing installed is not an error.
-pub fn uninstall() -> io::Result<()> {
+/// Stops and removes the logon job. Nothing installed is not an error: Windows then answers
+/// `Ok(false)` (macOS always `Ok(true)`).
+pub fn uninstall() -> io::Result<bool> {
     #[cfg(target_os = "macos")]
     {
-        launchd::uninstall()
+        launchd::uninstall().map(|()| true)
     }
     #[cfg(windows)]
     {
@@ -94,6 +97,25 @@ pub fn installed_launcher() -> io::Result<Option<PathBuf>> {
     {
         Ok(None)
     }
+}
+
+/// Windows: the installed logon task, as `service install` and `service status` need it.
+#[cfg(windows)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstalledTask {
+    pub running: bool,
+    /// The arguments its launcher gives the daemon (`up --port 7433 ...`).
+    pub args: Vec<String>,
+    /// The exit code of its last run, or a Task Scheduler code (`0x41303`: it never ran).
+    pub last_result: Option<u32>,
+    /// The account it belongs to, when that is not the one of this process.
+    pub other_account: Option<String>,
+}
+
+/// Windows: the installed logon task, `None` when there is none.
+#[cfg(windows)]
+pub fn installed_task() -> io::Result<Option<InstalledTask>> {
+    task::installed_task()
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
@@ -234,7 +256,7 @@ fn quote_arg(arg: &str) -> String {
 }
 
 /// The Task Scheduler definition run at `user_id`'s logon: `command` (the launcher) with the
-/// daemon's arguments.
+/// daemon's arguments, from the launcher's own folder.
 #[cfg(any(windows, test))]
 pub fn task_xml(spec: &ServiceSpec, user_id: &str, command: &std::path::Path) -> String {
     let user = xml_text(user_id);
@@ -248,7 +270,9 @@ pub fn task_xml(spec: &ServiceSpec, user_id: &str, command: &std::path::Path) ->
             .collect::<Vec<_>>()
             .join(" "),
     );
-    let workdir = xml_text(&spec.data_dir.to_string_lossy());
+    // `rsplit_once`, not `parent`: the path is a Windows one on every system that tests this.
+    let folder = exe.trim_matches('"').rsplit_once('\\');
+    let workdir = xml_text(folder.map_or("", |(dir, _)| dir));
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -305,7 +329,7 @@ pub fn task_xml(spec: &ServiceSpec, user_id: &str, command: &std::path::Path) ->
 }
 
 /// What the state query says: the task's status and, when installed, the arguments of its
-/// action (the old definition's `--data-dir`, for `install`).
+/// action (the old definition's options, for `install`).
 #[cfg(any(windows, test))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TaskQuery {
@@ -313,11 +337,27 @@ struct TaskQuery {
     arguments: Option<String>,
     /// The program of its action (the launcher).
     execute: Option<String>,
+    /// The account it runs as, by name (often without its domain) and by SID when it has one.
+    user: Option<String>,
+    sid: Option<String>,
+    last_result: Option<u32>,
+}
+
+#[cfg(any(windows, test))]
+impl TaskQuery {
+    /// The account the task belongs to when it is not the one of SID `me`. A task that names no
+    /// account (nothing this program writes) belongs to nobody.
+    fn other_account(&self, me: &str) -> Option<String> {
+        if self.sid.as_deref() == Some(me) || self.user.as_deref() == Some(me) {
+            return None;
+        }
+        self.user.clone().or_else(|| self.sid.clone())
+    }
 }
 
 /// `stdout` of the state query (`query_script`) read as a status: `not-found`, or
-/// `state=<State>` (`Ready`, `Running`, `Disabled`, ...) then `args=<arguments>` and
-/// `exe=<program>`. A failed run or any other text is an error, never "not installed" nor
+/// `state=<State>` (`Ready`, `Running`, `Disabled`, ...) then `args=<arguments>`,
+/// `exe=<program>`, `user=<account>`, `sid=<SID>` and `result=<last result>`. A failed run or any other text is an error, never "not installed" nor
 /// "not running".
 #[cfg(any(windows, test))]
 fn parse_task_query(success: bool, stdout: &str, stderr: &str) -> io::Result<TaskQuery> {
@@ -328,6 +368,9 @@ fn parse_task_query(success: bool, stdout: &str, stderr: &str) -> io::Result<Tas
                 status: ServiceStatus::NotInstalled,
                 arguments: None,
                 execute: None,
+                user: None,
+                sid: None,
+                last_result: None,
             });
         }
         let mut lines = out.lines().map(str::trim);
@@ -345,6 +388,9 @@ fn parse_task_query(success: bool, stdout: &str, stderr: &str) -> io::Result<Tas
                 },
                 arguments: field("args="),
                 execute: field("exe="),
+                user: field("user="),
+                sid: field("sid="),
+                last_result: field("result=").and_then(|r| r.parse().ok()),
             });
         }
     }
@@ -373,7 +419,10 @@ fn utf8_script(body: &str) -> String {
 fn query_script(cmdlet: &str, name: &str) -> String {
     let folder = TASK_NAME.rsplit_once('\\').map_or("", |(f, _)| f);
     utf8_script(&format!(
-        "try {{ $t = {cmdlet} -TaskPath '\\{folder}\\' -TaskName '{name}' -ErrorAction Stop; 'state=' + $t.State; 'args=' + $t.Actions[0].Arguments; 'exe=' + $t.Actions[0].Execute }} \
+        "try {{ $t = {cmdlet} -TaskPath '\\{folder}\\' -TaskName '{name}' -ErrorAction Stop; 'state=' + $t.State; 'args=' + $t.Actions[0].Arguments; 'exe=' + $t.Actions[0].Execute; \
+         $u = [string]$t.Principal.UserId; 'user=' + $u; \
+         try {{ if ($u -like 'S-1-*') {{ 'sid=' + $u }} elseif ($u) {{ 'sid=' + (New-Object Security.Principal.NTAccount $u).Translate([Security.Principal.SecurityIdentifier]).Value }} }} catch {{ }}; \
+         try {{ 'result=' + (Get-ScheduledTaskInfo -InputObject $t -ErrorAction Stop).LastTaskResult }} catch {{ }} }} \
          catch {{ if ([string]$_.FullyQualifiedErrorId -like 'CmdletizationQuery_NotFound*') {{ 'not-found' }} \
          else {{ [Console]::Error.WriteLine([string]$_.FullyQualifiedErrorId + ': ' + $_.Exception.Message); exit 3 }} }}"
     ))
@@ -450,17 +499,17 @@ fn split_args(line: &str) -> Vec<String> {
 /// The `--data-dir` of the task's arguments, if any.
 #[cfg(any(windows, test))]
 fn data_dir_of(arguments: &str) -> Option<PathBuf> {
-    let args = split_args(arguments);
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--data-dir" {
-            return it.next().map(PathBuf::from);
-        }
-        if let Some(v) = a.strip_prefix("--data-dir=") {
-            return Some(PathBuf::from(v));
-        }
-    }
-    None
+    crate::daemon::option_value(&split_args(arguments), "--data-dir").map(PathBuf::from)
+}
+
+/// The PowerShell that removes the task's folder when nothing is left in it. Errors end it
+/// quietly: an empty folder does no harm.
+#[cfg(windows)]
+fn remove_folder_script(folder: &str) -> String {
+    format!(
+        "try {{ $s = New-Object -ComObject Schedule.Service; $s.Connect(); $f = $s.GetFolder('\\{folder}'); \
+         if ($f.GetTasks(1).Count -eq 0 -and $f.GetFolders(0).Count -eq 0) {{ $s.GetFolder('\\').DeleteFolder('{folder}', 0) }} }} catch {{ }}; exit 0"
+    )
 }
 
 /// The launcher the task runs: `fondationd-launcher.exe` next to the daemon binary.
@@ -490,9 +539,11 @@ pub fn check_account() -> io::Result<()> {
 #[cfg(windows)]
 mod task {
     use super::{
-        ServiceSpec, ServiceStatus, TASK_NAME, TaskQuery, check_account, data_dir_of, launcher_for,
-        parse_task_query, query_script, retried, task_xml,
+        InstalledTask, ServiceSpec, ServiceStatus, TASK_NAME, TaskQuery, check_account,
+        data_dir_of, launcher_for, parse_task_query, query_script, remove_folder_script, retried,
+        split_args, task_xml,
     };
+    use crate::daemon::data_dir_locked;
     use std::io;
     use std::os::windows::process::CommandExt;
     use std::path::{Path, PathBuf};
@@ -556,6 +607,23 @@ mod task {
         query_with_name("Get-ScheduledTask", name)
     }
 
+    /// Registers a test's own task in the task folder.
+    #[cfg(test)]
+    pub(super) fn register_for_test(name: &str, xml: &str) {
+        let file = TaskFile::write(xml).unwrap();
+        let path = file.0.to_string_lossy().into_owned();
+        let task = format!(r"Fondation\{name}");
+        let out = schtasks(&["/Create", "/TN", &task, "/XML", &path, "/F"]).unwrap();
+        assert!(out.status.success(), "{}", failed("/Create", &out));
+    }
+
+    #[cfg(test)]
+    pub(super) fn delete_for_test(name: &str) {
+        let task = format!(r"Fondation\{name}");
+        let out = schtasks(&["/Delete", "/TN", &task, "/F"]).unwrap();
+        assert!(out.status.success(), "{}", failed("/Delete", &out));
+    }
+
     /// The task XML, private to the user, removed when this guard goes (whatever happens).
     struct TaskFile(PathBuf);
 
@@ -585,25 +653,6 @@ mod task {
         }
     }
 
-    /// Whether someone holds the data directory lock of `data_dir` (no lock file: nobody).
-    fn lock_held(data_dir: &Path) -> bool {
-        let path = data_dir.join(crate::daemon::LOCK_FILE);
-        match std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&path)
-        {
-            Err(_) => false,
-            Ok(f) => match f.try_lock() {
-                Ok(()) => {
-                    let _ = f.unlock();
-                    false
-                }
-                Err(_) => true,
-            },
-        }
-    }
-
     /// The state query after `/End`: tried 3 times, 500 ms apart. The final error says the
     /// previous daemon was stopped and how to start the task again.
     fn query_after_end() -> io::Result<TaskQuery> {
@@ -626,7 +675,7 @@ mod task {
                 query_after_end()?.status,
                 ServiceStatus::Installed { running: true }
             );
-            let held: Vec<&PathBuf> = dirs.iter().filter(|d| lock_held(d)).collect();
+            let held: Vec<&PathBuf> = dirs.iter().filter(|d| data_dir_locked(d)).collect();
             if !running && held.is_empty() {
                 return Ok(());
             }
@@ -673,7 +722,7 @@ mod task {
                         false
                     }
                 };
-                if running || lock_held(data_dir) {
+                if running || data_dir_locked(data_dir) {
                     return Ok(());
                 }
                 if t0.elapsed() >= RUN_CHECK {
@@ -701,12 +750,12 @@ mod task {
                 ),
             ));
         }
-        // Also the working directory: it must exist when the task starts. A folder that is
-        // already there keeps its permissions.
+        let before = query()?;
+        refuse_foreign(&before, "replaced")?;
+        // A folder that is already there keeps its permissions.
         if !spec.data_dir.exists() {
             crate::secret_file::ensure_private_dir(&spec.data_dir)?;
         }
-        let before = query()?;
         let file = TaskFile::write(&task_xml(spec, &account.name, &launcher))?;
         // Registered first: when this fails, the old definition and its daemon keep running.
         let created = schtasks(&[
@@ -741,16 +790,47 @@ mod task {
         run_and_check(&spec.data_dir)
     }
 
-    pub(super) fn uninstall() -> io::Result<()> {
-        if query()?.status == ServiceStatus::NotInstalled {
+    /// An administrator sees and can change the task of every account: the one of another user
+    /// is left alone.
+    fn refuse_foreign(task: &TaskQuery, what: &str) -> io::Result<()> {
+        let Some(owner) = task.other_account(&crate::windows::current_user_sid_text()?) else {
             return Ok(());
+        };
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "scheduled task {TASK_NAME} belongs to another account ({owner}) and is not {what}: one account of this PC can have it. Run `fondationd service uninstall` in the session of {owner} first"
+            ),
+        ))
+    }
+
+    pub(super) fn installed_task() -> io::Result<Option<InstalledTask>> {
+        let q = query()?;
+        let ServiceStatus::Installed { running } = q.status else {
+            return Ok(None);
+        };
+        Ok(Some(InstalledTask {
+            running,
+            args: q.arguments.as_deref().map(split_args).unwrap_or_default(),
+            last_result: q.last_result,
+            other_account: q.other_account(&crate::windows::current_user_sid_text()?),
+        }))
+    }
+
+    pub(super) fn uninstall() -> io::Result<bool> {
+        let before = query()?;
+        if before.status == ServiceStatus::NotInstalled {
+            return Ok(false);
         }
+        refuse_foreign(&before, "removed")?;
         let _ = schtasks(&["/End", "/TN", TASK_NAME]);
         let out = schtasks(&["/Delete", "/TN", TASK_NAME, "/F"])?;
         if !out.status.success() {
             return Err(failed("/Delete", &out));
         }
-        Ok(())
+        let folder = TASK_NAME.rsplit_once('\\').map_or("", |(f, _)| f);
+        let _ = powershell(&remove_folder_script(folder));
+        Ok(true)
     }
 
     pub(super) fn installed_launcher() -> io::Result<Option<PathBuf>> {
@@ -836,7 +916,7 @@ mod tests {
             "{xml}"
         );
         assert!(xml.contains(
-            r"<WorkingDirectory>C:\Users\Jean Dupont\AppData\Local\Fondation\data</WorkingDirectory>"
+            r"<WorkingDirectory>C:\Users\Jean Dupont\AppData\Local\Fondation\bin</WorkingDirectory>"
         ));
         assert_eq!(
             xml.matches(r"<UserId>FONDEV\Jean Dupont</UserId>").count(),
@@ -967,6 +1047,82 @@ mod tests {
             q.arguments.as_deref().and_then(data_dir_of),
             Some(PathBuf::from(r"C:\Zoé\d"))
         );
+    }
+
+    /// The task of another account is told by its SID; a name alone may lack its domain.
+    #[test]
+    fn a_task_of_another_account_is_named() {
+        let q = |text: &str| parse_task_query(true, &format!("state=Ready\n{text}"), "").unwrap();
+        let me = "S-1-5-21-1-2-3-1001";
+        assert_eq!(
+            q("user=Zoé\nsid=S-1-5-21-1-2-3-1001").other_account(me),
+            None
+        );
+        assert_eq!(q("user=S-1-5-21-1-2-3-1001").other_account(me), None);
+        assert_eq!(
+            q("user=Zoé\nsid=S-1-5-21-1-2-3-1002").other_account(me),
+            Some("Zoé".into())
+        );
+        // Its account was deleted: only the SID is left, and it is not this one.
+        assert!(q("user=S-1-5-21-9-9-9-1").other_account(me).is_some());
+        assert!(q("user=gone").other_account(me).is_some());
+        assert_eq!(q("args=up").other_account(me), None);
+        assert_eq!(q("result=77\n").last_result, Some(77));
+        assert_eq!(q("result=267011").last_result, Some(0x41303));
+        assert_eq!(q("result=").last_result, None);
+    }
+
+    /// A real task (disabled, removed at the end) read back: arguments with an accent and a
+    /// space, the account by its SID, the last result. Then its folder goes with it, unless the
+    /// task of this PC is in there too.
+    #[cfg(windows)]
+    #[test]
+    fn a_registered_task_is_read_back_and_its_folder_removed_windows() {
+        let name = format!("test-{}", std::process::id());
+        let s = spec(
+            r"C:\no such\fondationd.exe",
+            r"C:\d",
+            &["up", "--data-dir", r"C:\Zoé d", "--port", "7500", "--share"],
+        );
+        let account = crate::windows::current_account().unwrap().name;
+        let launcher = std::path::Path::new(r"C:\no such\fondationd-launcher.exe");
+        let xml = task_xml(&s, &account, launcher)
+            .replace("<Enabled>true</Enabled>", "<Enabled>false</Enabled>");
+        let had_one = task::query_with_name("Get-ScheduledTask", "fondationd")
+            .unwrap()
+            .status
+            != ServiceStatus::NotInstalled;
+        task::register_for_test(&name, &xml);
+        let q = task::query_with_name("Get-ScheduledTask", &name);
+        task::delete_for_test(&name);
+        let q = q.unwrap();
+        assert_eq!(q.status, ServiceStatus::Installed { running: false });
+        assert_eq!(
+            q.arguments.as_deref().map(split_args),
+            Some(s.args.clone()),
+            "{q:?}"
+        );
+        let me = crate::windows::current_user_sid_text().unwrap();
+        assert_eq!(q.sid.as_deref(), Some(me.as_str()), "{q:?}");
+        assert_eq!(q.other_account(&me), None);
+        assert_eq!(q.last_result, Some(0x41303), "has not run yet");
+        let out = task::powershell(&remove_folder_script("Fondation")).unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let there = task::powershell(
+            "$s = New-Object -ComObject Schedule.Service; $s.Connect(); $n = @($s.GetFolder('\\').GetFolders(0) | Where-Object { $_.Name -eq 'Fondation' }).Count; \"folders=$n\"",
+        )
+        .unwrap();
+        let there = String::from_utf8_lossy(&there.stdout).trim().to_string();
+        assert_eq!(there, format!("folders={}", u8::from(had_one)));
+    }
+
+    /// A folder that does not exist, or that holds a task, is left alone; the script never fails.
+    #[cfg(windows)]
+    #[test]
+    fn removing_a_missing_task_folder_is_quiet_windows() {
+        let out = task::powershell(&remove_folder_script("no-such-folder-fondation")).unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{out:?}");
     }
 
     #[test]

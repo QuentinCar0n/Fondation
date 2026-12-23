@@ -437,16 +437,6 @@ fn failure_detail(
     keep_end(&out, DETAIL_MAX_CHARS)
 }
 
-/// The option a CLI refused, read from its stderr tail (see [`rejected_option`]).
-pub(crate) fn refused_option(stderr_tail: &str) -> Option<String> {
-    let lines: Vec<&str> = stderr_tail
-        .lines()
-        .map(str::trim_end)
-        .filter(|l| !l.trim().is_empty())
-        .collect();
-    rejected_option(&lines)
-}
-
 /// The option a CLI refused ("unknown option '--x'", "option '--x <v>' argument 'y' is
 /// invalid"), as written on the command line.
 fn rejected_option(stderr_lines: &[&str]) -> Option<String> {

@@ -443,6 +443,33 @@ async fn delete_removes_folder_and_instance_and_never_touches_main() {
     assert_eq!(s.accounts().await.len(), 1);
 }
 
+/// The account goes, and the answer says that its sign-in was not ended.
+#[tokio::test]
+async fn delete_tells_when_the_cli_could_not_sign_out() {
+    // SAFETY: only the sign-out reads this variable; the other tests of this binary delete replay
+    // accounts and do not look at the warning.
+    unsafe {
+        std::env::set_var(
+            "FONDATION_PROVIDER_SIGN_OUT_COMMAND",
+            "fondation-no-such-cli",
+        )
+    };
+    let s = server(false).await;
+    let a = s.create(json!({"provider":"claude","label":"Work"})).await;
+    let id = a["id"].as_str().unwrap();
+    let (code, v) = s
+        .call(
+            reqwest::Method::DELETE,
+            &format!("/api/accounts/{id}"),
+            None,
+        )
+        .await;
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["deleted"], id);
+    let warning = v["warning"].as_str().unwrap();
+    assert!(warning.contains("could not be signed out"), "{warning}");
+}
+
 #[tokio::test]
 async fn main_cannot_be_deleted() {
     let s = server(true).await;
@@ -496,10 +523,28 @@ async fn login_command_quotes_the_folder() {
         )
         .await;
     assert_eq!(code, 200, "{v}");
-    assert_eq!(
-        v["command"],
-        format!("CLAUDE_CONFIG_DIR='{dir}' claude auth login")
-    );
+    let command = v["command"].as_str().unwrap().to_string();
+    if cfg!(windows) {
+        // PowerShell; the CLI is named `claude.cmd` where npm installed it.
+        let start = format!("$env:CLAUDE_CONFIG_DIR='{dir}'; claude");
+        assert!(command.starts_with(&start), "{command}");
+        assert!(command.ends_with(" auth login"), "{command}");
+        // It runs as written: the variable reaches the next command.
+        let probe = command.replace(
+            command.split_once("; ").unwrap().1,
+            "$env:CLAUDE_CONFIG_DIR",
+        );
+        let out = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command", &probe])
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), dir);
+    } else {
+        assert_eq!(
+            command,
+            format!("CLAUDE_CONFIG_DIR='{dir}' claude auth login")
+        );
+    }
     let (code, v) = s
         .call(
             reqwest::Method::POST,
@@ -508,7 +553,8 @@ async fn login_command_quotes_the_folder() {
         )
         .await;
     assert_eq!(code, 200, "{v}");
-    assert_eq!(v["command"], "claude auth login");
+    let command = v["command"].as_str().unwrap();
+    assert_eq!(command.replace(".cmd", ""), "claude auth login");
 }
 
 #[tokio::test]

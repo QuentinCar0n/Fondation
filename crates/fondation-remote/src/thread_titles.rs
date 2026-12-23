@@ -25,6 +25,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use fondation_protocol::{CommandEnvelope, OrchestrationCommand, ProviderInstanceConfig};
+use fondation_providers::agent_process::{agent_command, spawn_agent};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
@@ -379,15 +380,17 @@ pub fn spawn_runner() -> Runner {
                 .as_ref()
                 .and_then(|f| f.parent().map(PathBuf::from))
                 .unwrap_or_else(std::env::temp_dir);
-            let mut child = tokio::process::Command::new(&cmd.program)
+            // Windows: with its process tree, killed at the time limit.
+            let mut command = agent_command(std::path::Path::new(&cmd.program));
+            command
                 .args(&cmd.args)
                 .envs(cmd.env.iter().cloned())
                 .current_dir(&cwd)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
-                .kill_on_drop(true)
-                .spawn()
+                .kill_on_drop(true);
+            let (mut child, tree) = spawn_agent(&mut command)
                 .map_err(|e| format!("{} could not start: {e}", cmd.program))?;
             if let Some(mut stdin) = child.stdin.take() {
                 let _ = stdin.write_all(cmd.stdin.as_bytes()).await;
@@ -403,6 +406,7 @@ pub fn spawn_runner() -> Runner {
                     )
                 })?
                 .map_err(|e| e.to_string())?;
+            tree.finish(out.status.success());
             let stdout = String::from_utf8_lossy(&out.stdout).to_string();
             if let Some(text) = cmd
                 .output_file
@@ -584,6 +588,35 @@ pub fn apply_regenerated(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The CLI of an npm install is found and started as a turn starts it (`claude.cmd` on
+    /// Windows, where a bare start looks for `claude.exe` only).
+    #[tokio::test]
+    async fn the_runner_starts_an_npm_installed_cli() {
+        use fondation_providers::agent_process::test_support::{Launcher, install_script_fake_as};
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("claude");
+        std::fs::write(
+            &bin,
+            "#!/usr/bin/env python3\nimport json, sys\nprint(json.dumps({'result': sys.stdin.read().strip() + ' ' + repr(sys.argv[1:])}))\n",
+        )
+        .unwrap();
+        install_script_fake_as(&bin, Launcher::NpmShim);
+        let out = spawn_runner()(GenCommand {
+            program: bin.display().to_string(),
+            args: vec!["--tools".into(), String::new()],
+            env: vec![],
+            stdin: "Titre".into(),
+            output_file: None,
+            driver: Driver::Claude,
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            answer_text(Driver::Claude, &out).unwrap(),
+            "Titre ['--tools', '']"
+        );
+    }
 
     fn cfg(id: &str, kind: &str, args: &[&str], enabled: bool) -> ProviderInstanceConfig {
         ProviderInstanceConfig {

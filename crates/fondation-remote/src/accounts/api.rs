@@ -642,26 +642,19 @@ fn has_working_thread(rt: &FondationRuntime, instance_id: &str) -> Result<bool, 
     }))
 }
 
-async fn run_logout(provider: &str, args: &[String]) {
+/// Signs the account out with its CLI. The error says why the sign-in may still be valid.
+async fn run_logout(provider: &str, args: &[String]) -> Result<(), String> {
     let override_cmd = std::env::var("FONDATION_PROVIDER_SIGN_OUT_COMMAND").ok();
     let Some(crate::provider_sign_out::SignOutCommand::Run { program, args, env }) =
         crate::provider_sign_out::sign_out_command(provider, None, args, override_cmd.as_deref())
     else {
-        return;
+        return Ok(());
     };
-    let mut cmd = tokio::process::Command::new(&program);
-    cmd.args(&args)
-        .envs(env)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true);
-    let outcome = tokio::time::timeout(std::time::Duration::from_secs(30), cmd.status()).await;
-    if !matches!(outcome, Ok(Ok(s)) if s.success()) {
-        tracing::warn!(provider, "account_logout_failed");
-    }
+    crate::provider_sign_out::run_sign_out(&program, &args, env).await
 }
 
+/// `DELETE /api/accounts/{id}`: `{ "deleted": id }`. The account goes even when its CLI could not
+/// sign out (it may be uninstalled); `"warning"` then says the sign-in was not ended.
 async fn api_delete(
     State(rt): State<Arc<FondationRuntime>>,
     Path(id): Path<String>,
@@ -679,10 +672,17 @@ async fn api_delete(
             "Stop the running threads of this account first.",
         ));
     }
+    let mut answer = json!({ "deleted": id });
     if current.kind == AccountKind::Managed {
         let paths = paths(&rt);
         let dir = PathBuf::from(&current.config_dir);
-        run_logout(&current.provider, &instance_args(&current.provider, &dir)).await;
+        let args = instance_args(&current.provider, &dir);
+        if let Err(e) = run_logout(&current.provider, &args).await {
+            tracing::warn!(account_id = %id, error = %e, "account_logout_failed");
+            answer["warning"] = json!(format!(
+                "The account was removed here, but it could not be signed out: {e}. Its sign-in may still be valid: end it from the provider's website."
+            ));
+        }
         rt.providers.remove(&current.instance_id);
         rt.store
             .delete_provider_config(&current.instance_id)
@@ -698,24 +698,61 @@ async fn api_delete(
             .map_err(internal)?;
     }
     tracing::info!(account_id = %id, "account_deleted");
-    Ok(Json(json!({ "deleted": id })))
+    Ok(Json(answer))
 }
 
+#[cfg(any(not(windows), test))]
 /// `'value'` for a shell, with `'` written as `'\''`.
 pub(crate) fn shell_quote(v: &str) -> String {
     format!("'{}'", v.replace('\'', "'\\''"))
 }
 
-/// The command that signs an account in, run in a terminal on the Mac.
+/// `'value'` for PowerShell, which reads the typographic quotes as `'` too: each one is doubled.
+#[cfg(any(windows, test))]
+pub(crate) fn powershell_quote(v: &str) -> String {
+    let mut out = String::from("'");
+    for c in v.chars() {
+        out.push(c);
+        if matches!(c, '\'' | '\u{2018}'..='\u{201B}') {
+            out.push(c);
+        }
+    }
+    out.push('\'');
+    out
+}
+
+/// The CLI's name as typed in PowerShell. npm also installs `<name>.ps1`, which PowerShell takes
+/// first and which the default execution policy refuses: its `.cmd` is named then.
+#[cfg(windows)]
+fn cli_name(name: &str) -> String {
+    match fondation_providers::resolve_binary(name) {
+        Some(p) if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd")) => {
+            format!("{name}.cmd")
+        }
+        _ => name.to_string(),
+    }
+}
+
+/// The command that signs an account in, run in a terminal of this machine: a POSIX shell, or
+/// PowerShell on Windows.
 pub(crate) fn login_command(view: &AccountView) -> Option<String> {
-    let (env, cli) = match view.provider.as_str() {
-        "claude" => ("CLAUDE_CONFIG_DIR", "claude auth login"),
-        "codex" => ("CODEX_HOME", "codex login"),
+    let (env, name, args) = match view.provider.as_str() {
+        "claude" => ("CLAUDE_CONFIG_DIR", "claude", "auth login"),
+        "codex" => ("CODEX_HOME", "codex", "login"),
         _ => return None,
     };
+    #[cfg(windows)]
+    let name = cli_name(name);
+    let cli = format!("{name} {args}");
     if view.kind == AccountKind::Main {
-        return Some(cli.to_string());
+        return Some(cli);
     }
+    #[cfg(windows)]
+    return Some(format!(
+        "$env:{env}={}; {cli}",
+        powershell_quote(&view.config_dir)
+    ));
+    #[cfg(not(windows))]
     Some(format!("{env}={} {cli}", shell_quote(&view.config_dir)))
 }
 
@@ -762,5 +799,10 @@ mod tests {
     fn quoting_survives_spaces_and_quotes() {
         assert_eq!(shell_quote("/a b/c"), "'/a b/c'");
         assert_eq!(shell_quote("it's"), "'it'\\''s'");
+        assert_eq!(powershell_quote(r"C:\a b"), r"'C:\a b'");
+        assert_eq!(
+            powershell_quote("it's l\u{2019}un"),
+            "'it''s l\u{2019}\u{2019}un'"
+        );
     }
 }

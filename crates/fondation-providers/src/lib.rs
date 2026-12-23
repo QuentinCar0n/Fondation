@@ -1,3 +1,4 @@
+pub mod acp_items;
 pub mod acp_models;
 pub mod acp_permissions;
 pub mod claude_hooks;

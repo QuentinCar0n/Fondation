@@ -472,32 +472,27 @@ impl ProviderAdapter for AcpStdioAdapter {
             })
             .await;
 
-        let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
-        let mut acc = String::new();
+        let mut timeline = acp_items::AcpTimeline::new(
+            &req.thread_id,
+            &req.run_id,
+            &req.cwd.display().to_string(),
+            req.session_mcp
+                .servers
+                .iter()
+                .map(|s| s.name.clone())
+                .collect(),
+        );
         let ending = match child.stdout.take() {
             Some(stdout) => {
-                self.acp_session(&mut req, &stdin, stdout, &msg_id, &mut acc, &tx)
+                self.acp_session(&mut req, &stdin, stdout, &mut timeline, &tx)
                     .await
             }
             None => AcpEnding::Exited,
         };
 
-        // One exit path for every ending: text closed, process stopped, pid and cards cleared.
-        if !acc.is_empty() {
-            let _ = tx
-                .send(ProviderEvent::ItemUpserted(TurnItem {
-                    id: msg_id,
-                    thread_id: req.thread_id.clone(),
-                    run_id: req.run_id.clone(),
-                    ordinal: 0,
-                    created_at_ms: now_ms(),
-                    updated_at_ms: now_ms(),
-                    kind: TurnItemKind::AssistantMessage {
-                        text: acc,
-                        streaming: false,
-                    },
-                }))
-                .await;
+        // One exit path for every ending: rows closed, process stopped, pid and cards cleared.
+        for event in timeline.finish(now_ms()) {
+            let _ = tx.send(event).await;
         }
         let status = stop_child_gracefully(&mut child, &stdin).await;
         let stderr_tail = bounded_stderr_tail(stderr_task).await;
@@ -700,15 +695,14 @@ pub(crate) async fn acp_write(stdin: &claude_permissions::SharedStdin, msg: &Val
 
 impl AcpStdioAdapter {
     /// The JSON-RPC exchange of one ACP turn: initialize, session load or new, model and mode,
-    /// prompt. Streams the answer into `acc` (row `msg_id`) and says how it ended; the caller
-    /// stops the process and sends the turn's end.
+    /// prompt. Its updates become rows (`timeline`); says how it ended, and the caller closes the
+    /// rows, stops the process and sends the turn's end.
     async fn acp_session(
         &self,
         req: &mut TurnRequest,
         stdin: &claude_permissions::SharedStdin,
         stdout: tokio::process::ChildStdout,
-        msg_id: &str,
-        acc: &mut String,
+        timeline: &mut acp_items::AcpTimeline,
         tx: &mpsc::Sender<ProviderEvent>,
     ) -> AcpEnding {
         let init = json!({
@@ -730,10 +724,8 @@ impl AcpStdioAdapter {
         let mut line_buf = Vec::new();
         let mut skipped = 0usize;
         let mut skipped_shown = 0usize;
-        // A tool call or plan came after the last message chunk (see `acp_models::append_answer_chunk`).
-        let mut text_break = false;
         let mut acp_session: Option<String> = None;
-        // An `opencode/retry` notice is shown until the first answer text arrives.
+        // An `opencode/retry` notice is shown until the agent works again.
         let mut retrying = false;
         // Requests sent between `session/new` and the prompt, one at a time: the model
         // (`session/set_config_option` or `session/set_model`, id 5) then the OpenCode agent
@@ -952,43 +944,20 @@ impl AcpStdioAdapter {
                     );
                 }
                 return AcpEnding::Completed;
-            } else if method == Some("session/update")
-                && let Some(chunk) = v
-                    .pointer("/params/update/content/text")
-                    .and_then(Value::as_str)
-            {
-                if retrying {
-                    retrying = false;
-                    let _ = tx
-                        .send(ProviderEvent::ExtensionStatus {
-                            thread_id: req.thread_id.clone(),
-                            key: acp_models::RETRY_STATUS_KEY.into(),
-                            text: String::new(),
-                        })
-                        .await;
-                }
-                acp_models::append_answer_chunk(acc, chunk, std::mem::take(&mut text_break));
-                let _ = tx
-                    .send(ProviderEvent::ItemUpserted(TurnItem {
-                        id: msg_id.to_string(),
-                        thread_id: req.thread_id.clone(),
-                        run_id: req.run_id.clone(),
-                        ordinal: 0,
-                        created_at_ms: now_ms(),
-                        updated_at_ms: now_ms(),
-                        kind: TurnItemKind::AssistantMessage {
-                            text: acc.clone(),
-                            streaming: true,
-                        },
-                    }))
-                    .await;
             } else if method == Some("session/update") {
-                // Title, usage, config, commands, tool calls: the agent is alive even when it is
-                // slow to answer (OpenCode reconnecting an MCP server, retrying its model).
-                // A tool call or plan between two message chunks: the next text is a new paragraph.
-                text_break |= !acc.is_empty() && acp_models::ends_text_segment(&v);
-                if let Some(text) = acp_models::retry_status(&v, &label) {
-                    retrying = true;
+                let retry = acp_models::retry_status(&v, &label);
+                let rows = v
+                    .pointer("/params/update")
+                    .map(|u| timeline.observe(u, now_ms()))
+                    .unwrap_or_default();
+                // A retry notice stays until the agent writes, thinks or uses a tool again.
+                let status = match retry {
+                    Some(text) => Some(text),
+                    None if retrying && !rows.is_empty() => Some(String::new()),
+                    None => None,
+                };
+                if let Some(text) = status {
+                    retrying = !text.is_empty();
                     let _ = tx
                         .send(ProviderEvent::ExtensionStatus {
                             thread_id: req.thread_id.clone(),
@@ -997,12 +966,19 @@ impl AcpStdioAdapter {
                         })
                         .await;
                 }
-                let _ = tx
-                    .send(ProviderEvent::AgentActivity {
-                        thread_id: req.thread_id.clone(),
-                        run_id: req.run_id.clone(),
-                    })
-                    .await;
+                if rows.is_empty() {
+                    // Title, usage, config, commands, a kind nobody knows yet: the agent is alive
+                    // even when it is slow to answer (OpenCode reconnecting an MCP server).
+                    let _ = tx
+                        .send(ProviderEvent::AgentActivity {
+                            thread_id: req.thread_id.clone(),
+                            run_id: req.run_id.clone(),
+                        })
+                        .await;
+                }
+                for event in rows {
+                    let _ = tx.send(event).await;
+                }
             }
         }
         AcpEnding::Exited

@@ -100,7 +100,7 @@ fn line_count(text: &str) -> u32 {
 
 /// Lines added and removed by replacing `old` with `new`: lines shared at the start and the end
 /// are left out.
-fn replace_counts(old: &str, new: &str) -> (u32, u32) {
+pub(crate) fn replace_counts(old: &str, new: &str) -> (u32, u32) {
     let a: Vec<&str> = old.lines().collect();
     let b: Vec<&str> = new.lines().collect();
     let prefix = a.iter().zip(&b).take_while(|(x, y)| x == y).count();

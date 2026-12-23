@@ -17,6 +17,8 @@ pub(super) const APPS: &[Entry] = &[
     e("APP-008", "pref.confirmUnpin", Kind::Bool, Bool(false), Preferences, Device, Desktop, ""),
     e("APP-009", "pref.confirmArchive", Kind::Bool, Bool(true), Preferences, Device, Desktop, ""),
     e("APP-010", "pref.confirmDelete", Kind::Bool, Bool(true), Preferences, Device, Desktop, ""),
+    e("APP-215", "pref.general.confirmQuit", Kind::Choice(&["direct", "hold", "double-click"]), Text("hold"), Preferences, Device, Desktop,
+        "Quit shortcut"),
     e("APP-011", "pref.language", Kind::Open(&["system", "en", "fr"]), Text("system"), Preferences, Device, Desktop, ""),
     e("APP-012", "pref.appearance.contrast", Kind::Double, Double(100.0), Preferences, Device, Desktop, "50...150 (%)"),
     e("APP-013", "pref.appearance.chatWidth", Kind::Open(&["compact", "comfortable", "wide", "full"]), Text("comfortable"), Preferences, Device, Desktop, ""),

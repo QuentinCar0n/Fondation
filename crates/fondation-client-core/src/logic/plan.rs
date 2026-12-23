@@ -12,7 +12,7 @@ use crate::request::{QueryItem, RequestMethod};
 /// The default time of the Apple store.
 pub(crate) const DEFAULT_MS: u64 = 15_000;
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CallPlan {
     pub method: RequestMethod,
     pub path: String,
@@ -20,6 +20,19 @@ pub struct CallPlan {
     /// A JSON document.
     pub body: Option<String>,
     pub timeout_ms: u64,
+}
+
+/// The body may hold a key or a token: it never goes to a log.
+impl std::fmt::Debug for CallPlan {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CallPlan")
+            .field("method", &self.method)
+            .field("path", &self.path)
+            .field("query", &self.query)
+            .field("body_bytes", &self.body.as_ref().map(String::len))
+            .field("timeout_ms", &self.timeout_ms)
+            .finish()
+    }
 }
 
 impl CallPlan {

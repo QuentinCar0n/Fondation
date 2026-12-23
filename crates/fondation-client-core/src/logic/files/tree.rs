@@ -74,7 +74,7 @@ impl FileTree {
         Arc::default()
     }
 
-    /// The answer of `ProjectFileCall::List` for `path`, "" when there is none.
+    /// The answer of `ProjectFileCall::ReadFolder` for `path`, "" when there is none.
     pub fn loaded(&self, path: String, json: String) {
         self.lock().children.insert(path, entries(&json));
     }
@@ -262,7 +262,7 @@ pub fn project_absolute_path(root: Option<String>, path: String) -> Option<Strin
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum ProjectFileCall {
-    List {
+    ReadFolder {
         path: String,
     },
     Read {
@@ -287,7 +287,7 @@ pub enum ProjectFileCall {
 pub fn project_file_plan(project_id: String, call: ProjectFileCall) -> CallPlan {
     let route = |what: &str| format!("/api/projects/{project_id}/{what}");
     match call {
-        ProjectFileCall::List { path } => CallPlan::get(route("files")).query("path", path),
+        ProjectFileCall::ReadFolder { path } => CallPlan::get(route("files")).query("path", path),
         ProjectFileCall::Read { path } => CallPlan::get(route("file")).query("path", path),
         ProjectFileCall::ReadRaw { path } => CallPlan::get(route("file/raw")).query("path", path),
         ProjectFileCall::Save { path, content } => {

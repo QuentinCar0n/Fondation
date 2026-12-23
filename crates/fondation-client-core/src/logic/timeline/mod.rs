@@ -33,6 +33,7 @@ pub use filter::{
 pub use folds::*;
 pub use handoff::*;
 pub use item::TimelineAsset;
+pub(crate) use item::{Item, Thread, Type};
 pub use machines::*;
 pub use message::*;
 pub use minimap::*;

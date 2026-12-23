@@ -7,11 +7,16 @@
 
 pub mod account;
 pub mod approvals;
+pub mod bots;
 pub mod browser;
 pub mod calls;
 pub mod charts;
 pub mod citations;
+#[allow(dead_code)] // The next areas use the rest.
+pub mod clock;
 pub mod composer;
+#[allow(dead_code)] // The next areas use the rest.
+pub(crate) mod dates;
 pub mod desktop;
 pub mod devices;
 pub mod diff;

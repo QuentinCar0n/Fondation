@@ -395,6 +395,11 @@ impl TimelineModel {
 }
 
 impl TimelineModel {
+    /// The thread and its loaded items, for the rules of other areas.
+    pub(crate) fn loaded(&self) -> (Thread, Vec<Arc<Item>>) {
+        self.with(|s| (s.thread.clone(), s.window.items.clone()))
+    }
+
     fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
         f(&mut self.state.lock().unwrap_or_else(PoisonError::into_inner))
     }

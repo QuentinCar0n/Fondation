@@ -55,7 +55,7 @@ pub enum RegistryError {
     BundledRemovable(String),
     #[error("managed policy decides whether {0} is on")]
     Policy(String),
-    #[error("{0} can only be turned on from the Mac")]
+    #[error("{0} can only be turned on from the {word}", word = fondation_platform::host_word!())]
     MacOnly(String),
     #[error("store: {0}")]
     Store(String),

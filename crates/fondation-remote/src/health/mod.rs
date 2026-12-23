@@ -884,7 +884,10 @@ async fn api_sync(State(rt): State<Arc<FondationRuntime>>, Json(body): Json<Sync
     let store = store_of(&rt);
     match store.sync(body, now_ms(), today()) {
         Ok(n) => Json(json!({ "accepted": n, "lastSyncMs": store.last_sync().0 })).into_response(),
-        Err(SyncError::Off) => bad(StatusCode::CONFLICT, "Health is off on this Mac"),
+        Err(SyncError::Off) => bad(
+            StatusCode::CONFLICT,
+            concat!("Health is off on this ", fondation_platform::host_word!()),
+        ),
         Err(SyncError::Invalid(errors)) => (
             StatusCode::UNPROCESSABLE_ENTITY,
             Json(json!({ "error": "invalid days", "errors": errors })),
@@ -934,7 +937,10 @@ fn summary_response(store: &HealthStore, q: &RangeQuery) -> Response {
         Ok(v) => Json(v).into_response(),
         Err(SummaryRefusal::Off) => {
             tracing::warn!(reason = "off", "health_summary_refused");
-            bad(StatusCode::FORBIDDEN, "Health is off on this Mac")
+            bad(
+                StatusCode::FORBIDDEN,
+                concat!("Health is off on this ", fondation_platform::host_word!()),
+            )
         }
         Err(SummaryRefusal::NotAllowed(id)) => {
             tracing::warn!(reason = "not_allowed", category = %id, "health_summary_refused");
@@ -957,7 +963,10 @@ async fn api_context(
 ) -> Response {
     let store = store_of(&rt);
     if !store.enabled() {
-        return bad(StatusCode::CONFLICT, "Health is off on this Mac");
+        return bad(
+            StatusCode::CONFLICT,
+            concat!("Health is off on this ", fondation_platform::host_word!()),
+        );
     }
     let range = q.range.clone().unwrap_or_else(|| "30d".into());
     let p = match period(&range, q.from.as_deref(), q.to.as_deref(), today()) {

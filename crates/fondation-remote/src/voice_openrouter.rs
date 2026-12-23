@@ -100,7 +100,12 @@ async fn api_start(headers: HeaderMap) -> Result<Json<Value>, (StatusCode, Strin
         .filter(|h| h.starts_with("127.0.0.1") || h.starts_with("localhost"))
         .ok_or((
             StatusCode::FORBIDDEN,
-            "Sign in from the Mac that runs this environment.".into(),
+            concat!(
+                "Sign in from the ",
+                fondation_platform::host_word!(),
+                " that runs this environment."
+            )
+            .into(),
         ))?;
     let state = uuid::Uuid::new_v4().simple().to_string();
     let verifier = new_verifier();

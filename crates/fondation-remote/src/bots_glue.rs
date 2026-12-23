@@ -58,8 +58,11 @@ pub const BOT_PROJECT_PREFIX: &str = "prj_bot_";
 /// is intercepted like any other.
 const BOT_TURN_KEY_PREFIX: &str = "bot_turn_";
 /// Refusal of such a request (401, like the guard's own token refusal).
-pub const LOCAL_TOKEN_REFUSED: &str =
-    "This bot action needs the Fondation API token (Authorization: Bearer), even on this Mac.";
+pub const LOCAL_TOKEN_REFUSED: &str = concat!(
+    "This bot action needs the Fondation API token (Authorization: Bearer), even on this ",
+    fondation_platform::host_word!(),
+    "."
+);
 /// Refusal of a bot write on a connection without `orchestration:operate` (403).
 pub const OPERATE_REFUSED: &str = "This connection cannot change bots.";
 const DAEMON_GONE: &str = "daemon_unavailable";
@@ -809,12 +812,24 @@ pub const CLIENT_BOTS_KV_KEYS: [&str; 3] = [
     fondation_bots::store::KV_JOURNAL_RETENTION_DAYS,
 ];
 /// Refusal of a bots setting change through `/api/kv` without the API token (401).
-pub const SETTING_TOKEN_REFUSED: &str = "Changing bots settings needs the Fondation API token (Authorization: Bearer), even on this Mac.";
+pub const SETTING_TOKEN_REFUSED: &str = concat!(
+    "Changing bots settings needs the Fondation API token (Authorization: Bearer), even on this ",
+    fondation_platform::host_word!(),
+    "."
+);
 /// Refusal of a price change without the API token while it is required (401).
-pub const PRICE_TOKEN_REFUSED: &str = "Changing model prices needs the Fondation API token (Authorization: Bearer), even on this Mac.";
+pub const PRICE_TOKEN_REFUSED: &str = concat!(
+    "Changing model prices needs the Fondation API token (Authorization: Bearer), even on this ",
+    fondation_platform::host_word!(),
+    "."
+);
 
 /// Refusal of a settings import or undo without the API token while it is required (401).
-pub const IMPORT_TOKEN_REFUSED: &str = "Importing or undoing imported settings needs the Fondation API token (Authorization: Bearer), even on this Mac.";
+pub const IMPORT_TOKEN_REFUSED: &str = concat!(
+    "Importing or undoing imported settings needs the Fondation API token (Authorization: Bearer), even on this ",
+    fondation_platform::host_word!(),
+    "."
+);
 /// Keys only the settings import writes (`settings_import`: its backup, last run and the client
 /// preferences it publishes). The undo replays the backup, so no request may plant one (B-I1).
 pub const IMPORT_KV_PREFIX: &str = "import.source.";
@@ -829,7 +844,11 @@ pub const DEVICE_CONNECTORS_KV_PREFIX: &str = "device_connectors.";
 /// Refusal of an `/api/kv` write or delete of a device connectors key (403).
 pub const DEVICE_CONNECTORS_KV_WRITE_REFUSED: &str = "Device connectors data is managed by the Fondation daemon and cannot be written through /api/kv; use the /api/device-connectors routes.";
 /// Refusal of an `/api/kv` read of a device connectors key without the API token (401).
-pub const DEVICE_CONNECTORS_KV_READ_REFUSED: &str = "Reading device connectors data needs the Fondation API token (Authorization: Bearer), even on this Mac.";
+pub const DEVICE_CONNECTORS_KV_READ_REFUSED: &str = concat!(
+    "Reading device connectors data needs the Fondation API token (Authorization: Bearer), even on this ",
+    fondation_platform::host_word!(),
+    "."
+);
 
 /// `/api/kv` refuses writes and deletes on these keys, with this text (403):
 /// - every `bots.` key but the bots settings ([`CLIENT_BOTS_KV_KEYS`]). Only the daemon writes

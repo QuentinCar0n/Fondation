@@ -1200,7 +1200,7 @@ impl Hub {
             Ok(a) => a,
             Err(RoundtripError::Unreachable) | Err(RoundtripError::Dropped) => {
                 self.record(self.entry(t, None, thread, "unreachable", None));
-                return Err("No Fondation app is open to approve this secret. Ask the user to open Fondation on the Mac or the iPhone.".into());
+                return Err(concat!("No Fondation app is open to approve this secret. Ask the user to open Fondation on the ", fondation_platform::host_word!(), " or the iPhone.").into());
             }
             Err(RoundtripError::TimedOut) => {
                 self.record(self.entry(t, None, thread, "error", None));
@@ -1211,10 +1211,10 @@ impl Hub {
             self.record(self.entry(t, None, thread, "denied", None));
             return Err("The user denied this secret. Do not ask again in this turn; say what is blocked and continue.".into());
         }
-        let value = self
-            .vault
-            .get(&name)?
-            .ok_or_else(|| format!("The secret {name} is missing from the Keychain."))?;
+        let value = self.vault.get(&name)?.ok_or_else(|| {
+            let place = if cfg!(windows) { "vault" } else { "Keychain" };
+            format!("The secret {name} is missing from the {place}.")
+        })?;
         {
             let mut idx = self.vault_index.lock();
             if let Some(e) = idx.iter_mut().find(|e| e.name == name) {
@@ -1250,7 +1250,7 @@ impl Hub {
             Ok(a) => a,
             Err(RoundtripError::Unreachable) | Err(RoundtripError::Dropped) => {
                 self.record(self.entry(t, None, thread, "unreachable", None));
-                return Err("No Fondation app is open to approve this secret. Ask the user to open Fondation on the Mac or the iPhone.".into());
+                return Err(concat!("No Fondation app is open to approve this secret. Ask the user to open Fondation on the ", fondation_platform::host_word!(), " or the iPhone.").into());
             }
             Err(RoundtripError::TimedOut) => {
                 self.record(self.entry(t, None, thread, "error", None));
@@ -1438,7 +1438,7 @@ impl Hub {
             return Err("The 1Password CLI is already installed.".into());
         }
         if ps::find_brew().is_none() {
-            return Err("Homebrew is not installed. Install the 1Password CLI from https://developer.1password.com/docs/cli/get-started/".into());
+            return Err(ps::NO_BREW_TEXT.into());
         }
         {
             let mut i = self.installing_op.lock();

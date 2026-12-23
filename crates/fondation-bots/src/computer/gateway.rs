@@ -471,7 +471,7 @@ async fn approve_native(
         bot_name: bot.name.clone(),
         thread_id: turn.thread_id.clone(),
         request_id: request_id.clone(),
-        title: format!("{tool} on this Mac"),
+        title: format!("{tool} on this {}", fondation_platform::host_word!()),
         detail: native_detail(tool, &target),
         preview_path: None,
         preview_target: None,
@@ -2247,7 +2247,14 @@ mod tests {
         };
         let call = ask(gate.clone(), nt.clone(), target.clone());
         let card = wait_card(&t, 1).await;
-        assert_eq!(card.title, "shell on this Mac");
+        assert_eq!(
+            card.title,
+            if cfg!(windows) {
+                "shell on this PC"
+            } else {
+                "shell on this Mac"
+            }
+        );
         assert_eq!(card.detail, "Run in /tmp: echo [redacted]");
         assert_eq!(card.thread_id, THREAD);
         assert_eq!(bot(&t).status, BotStatus::WaitingApproval);

@@ -207,7 +207,12 @@ pub fn refusal(method: &Method, path: &str, grant: &ClientGrant) -> Option<Respo
         ),
         Need::Never => (
             "this-machine",
-            "Pairing is managed on the Mac itself, not from a paired device.".to_string(),
+            concat!(
+                "Pairing is managed on the ",
+                fondation_platform::host_word!(),
+                " itself, not from a paired device."
+            )
+            .to_string(),
         ),
     };
     tracing::warn!(

@@ -410,9 +410,11 @@ fn status_for(rt: &FondationRuntime, s: Option<&Session>, thread: Option<&str>) 
         let visible = s.page.viewers() > 0;
         out["visible"] = json!(visible);
         if !visible {
-            out["notVisibleReason"] = json!(
-                "No device shows this tab. The user opens it from the thread's browser button on the Mac or iPhone."
-            );
+            out["notVisibleReason"] = json!(concat!(
+                "No device shows this tab. The user opens it from the thread's browser button on the ",
+                fondation_platform::host_word!(),
+                " or iPhone."
+            ));
         }
         out["tabId"] = json!(s.tab_id);
         for k in [

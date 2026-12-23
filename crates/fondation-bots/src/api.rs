@@ -1287,7 +1287,9 @@ mod tests {
         assert!(valid_bot_id(&id));
         assert_eq!(v["mode"], "auto");
         assert_eq!(v["status"], "idle");
-        assert_eq!(v["policy"]["allowedApps"][0], "com.apple.Safari");
+        // No app to drive on Windows.
+        let app = &v["policy"]["allowedApps"][0];
+        assert_eq!(app.as_str(), (!cfg!(windows)).then_some("com.apple.Safari"));
         assert!(v["persona"].as_str().unwrap().contains("assistant"));
         let created = t.host.created.lock().clone();
         assert_eq!(created.len(), 1);

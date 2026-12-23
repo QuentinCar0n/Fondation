@@ -13,7 +13,14 @@ pub(crate) fn check_link_caller() -> Result<(), (StatusCode, String)> {
         Some(RequestAuth::Tunnel | RequestAuth::Client(_)) => {
             return Err((
                 StatusCode::FORBIDDEN,
-                "Link this Mac from the Mac itself.".into(),
+                concat!(
+                    "Link this ",
+                    fondation_platform::host_word!(),
+                    " from the ",
+                    fondation_platform::host_word!(),
+                    " itself."
+                )
+                .into(),
             ));
         }
         Some(RequestAuth::NoToken) => {

@@ -209,3 +209,23 @@
 - [ ] **Step 2:** Lancer `scripts/windows/daemon-e2e.ps1` sur fondev-win : PASS.
 - [ ] **Step 3:** Mesurer l'effet de Defender (durée du test avec et sans exclusion du dossier de données) et l'écrire dans `docs/windows-daemon.md` avec les exclusions conseillées et la commande `fondationd service install`.
 - [ ] **Step 4:** Commit.
+
+## Departures (écarts au plan et au spec)
+
+Ce que la branche fait autrement que ce plan ou que le spec, et pourquoi.
+
+**Écarts au spec**
+
+- **Pas de module `ipc`** et **`cfg` au lieu d'une feature `macos-extras`** : voir « Écarts au spec » au début de ce plan.
+- **Le verrou du dossier de données n'est pas dans `fondation-platform`** : il reste dans `crates/fondationd/src/data_dir_lock.rs`, et utilise `File::try_lock` sous Windows. Sous Unix, le verrou POSIX ne change pas.
+- **Pas de dossier `cache`** : rien n'en a besoin. Les données et les journaux sont dans `%LOCALAPPDATA%\Fondation`. Les dossiers des bots, des modèles de dictée et des fils sans projet restent dans `%USERPROFILE%\.fondation`, comme sur Mac et Linux.
+
+**Décisions prises en route**
+
+- **Lanceur.** La tâche planifiée ne lance pas `fondationd.exe` mais `fondationd-launcher.exe`, un petit programme posé à côté : pas de fenêtre, les erreurs dans `fondationd.err.log`, une relance après un arrêt imprévu, et tout ce que le démon a lancé s'arrête avec lui. C'est le rôle de launchd sur Mac.
+- **Codes de sortie.** Le lanceur s'arrête sur 0, sur 75 (dossier de données déjà pris, après deux nouveaux essais) et sur 77 (d'autres comptes peuvent écrire dans le dossier de données). 76 demande une relance immédiate : un démon qui se relancerait lui-même mourrait avec le lanceur.
+- **Mise à jour.** Les deux programmes sont remplacés et remis comme un tout. Un programme manquant après une mise à jour interrompue est remis en place par l'autre.
+- **Zip.** `fondationd-x86_64-pc-windows-msvc.zip`, le nom du spec, et non `fondationd-x86_64-windows.zip`. Il contient les deux programmes, `LICENSE`, `NOTICE` et `README.md`. La clé du manifeste reste `x86_64-windows`.
+- **Runtime C statique** dans les programmes publiés : un Windows 10 neuf peut ne pas avoir `vcruntime140.dll`. `build-daemon.sh` le vérifie. Pas de signature Authenticode pour l'instant.
+- **Serveur MCP des bots.** `/mcp/computer/{thread_id}` reste servi sous Windows, sans ses outils de contrôle de l'ordinateur : les outils d'équipe passent par lui. Les autres fonctions du Mac répondent `501`, comme prévu.
+- **Tests.** Le test de bout en bout part du zip publié et passe par le lanceur, avec Claude Code installé en natif puis par npm. Il couvre aussi une carte d'approbation acceptée puis refusée, un tour arrêté et un démon tué. Il se lance à la main. En CI, le job Windows construit le zip et essaie Ctrl+C dans un terminal du démon lancé par le lanceur, et un job Linux passe tous les tests Rust. Un test qui ne trouve pas ce que les machines de CI ont (un navigateur, par exemple) y échoue au lieu d'être sauté.

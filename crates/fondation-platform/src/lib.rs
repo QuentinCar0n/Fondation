@@ -20,6 +20,8 @@ pub mod process;
 pub mod secret_file;
 pub mod service;
 pub mod shell;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 
 /// The machine this daemon runs on, in a text a user or a model reads: `Mac`, `PC` on Windows.
 /// A literal, so it goes in `concat!`.

@@ -41,6 +41,7 @@ futures-util.workspace = true
 libc = "0.2"
 
 [dev-dependencies]
+fondation-platform = { path = "../fondation-platform", features = ["test-support"] }
 tempfile.workspace = true
 tracing-subscriber.workspace = true
 tokio = { workspace = true, features = ["full", "test-util"] }

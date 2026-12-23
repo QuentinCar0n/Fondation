@@ -796,17 +796,13 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn a_real_npm_shim_starts_node_on_its_script_windows() {
-        // In CI node must be there: a skip there would pass without proving anything.
-        let skip = |why: String| {
-            assert!(std::env::var_os("CI").is_none(), "CI: {why}");
-            eprintln!("skipped: {why}");
-        };
+        use fondation_platform::test_support::{OnCi, skip};
         let Some(node) = crate::resolve_binary("node") else {
-            return skip("node is not on PATH".into());
+            return skip(OnCi::Has, "node is not on PATH");
         };
         let npm_cli = node.with_file_name(r"node_modules\npm\bin\npm-cli.js");
         if !npm_cli.is_file() {
-            return skip(format!("no npm next to {}", node.display()));
+            return skip(OnCi::Has, &format!("no npm next to {}", node.display()));
         }
         let tmp = tempfile::tempdir().unwrap();
         let pkg = tmp.path().join("probe package");

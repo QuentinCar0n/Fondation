@@ -122,6 +122,8 @@ pub fn folder_access(dir: &Path) -> io::Result<FolderAccess> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    use crate::test_support::{OnCi, skip};
 
     #[test]
     fn write_private_creates_owner_only() {
@@ -167,7 +169,7 @@ mod tests {
         std::os::unix::fs::symlink(&target, &link).unwrap();
         #[cfg(windows)]
         if std::os::windows::fs::symlink_file(&target, &link).is_err() {
-            eprintln!("symlink creation not permitted here, skipped");
+            skip(OnCi::Has, "this account may not make a symlink");
             return;
         }
         assert!(write_private(&link, b"x").is_err());
@@ -276,8 +278,7 @@ mod tests {
             .output()
             .unwrap();
         if !set.status.success() {
-            assert!(std::env::var_os("CI").is_none(), "CI: {set:?}");
-            eprintln!("skipped: this account may not give a file away");
+            skip(OnCi::Has, "this account may not give a file away");
             return;
         }
         assert!(foreign_owner(&f).unwrap().is_some());

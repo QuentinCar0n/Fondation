@@ -817,15 +817,12 @@ mod tests {
         assert!(file_url(Path::new("a.html")).is_err());
     }
 
-    /// The real browser of this host writes the screenshot and the PDF.
+    /// The real browser of this host writes the screenshot and the PDF. Each of the two ends its
+    /// browser when it takes too long (`run_limited`).
     #[cfg(windows)]
     #[tokio::test]
     async fn the_installed_browser_captures_and_prints_windows() {
-        let Some(chrome) = chrome_path() else {
-            panic!("no browser found: Windows has Edge");
-        };
-        if fondation_platform::service::check_account().is_err() && chrome.ends_with("msedge.exe") {
-            eprintln!("skipped: Edge does not start for a service account");
+        if fondation_browser::test_support::browser_or_skip().is_none() {
             return;
         }
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

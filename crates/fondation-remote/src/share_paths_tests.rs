@@ -68,8 +68,10 @@ fn link_to_share(at: &Path) -> bool {
     let made = std::os::windows::fs::symlink_dir(SHARE, at);
     if let Err(e) = &made {
         // Developer Mode or an administrator is needed; the CI account is one.
-        assert!(std::env::var_os("CI").is_none(), "CI: {e}");
-        eprintln!("skipped: this account may not make a symlink");
+        fondation_platform::test_support::skip(
+            fondation_platform::test_support::OnCi::Has,
+            &format!("this account may not make a symlink: {e}"),
+        );
     }
     made.is_ok()
 }

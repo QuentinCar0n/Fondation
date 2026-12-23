@@ -583,6 +583,8 @@ mod tests {
     use crate::engine_native::paths::resolve;
     use crate::model::{BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotWorkspace};
     use crate::policy::{RefuseReason, effective_mode};
+    #[cfg(any(windows, target_os = "macos"))]
+    use fondation_platform::test_support::{OnCi, skip};
     use std::fs;
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
@@ -1006,7 +1008,7 @@ mod tests {
         let (Some(fondation), Some(ssh_short), Some(wide_short)) =
             (short(&f.home.join(".fondation")), short(&ssh), short(&wide))
         else {
-            crate::engine_native::paths::tests::skip("no 8.3 names on this volume");
+            skip(OnCi::Has, "no 8.3 names on this volume");
             return;
         };
         for p in [
@@ -1223,7 +1225,7 @@ mod tests {
         };
         let key = via(&ssh.join("id_ed25519"));
         if !key.exists() {
-            eprintln!("skipped: the temp dir is not on the data volume");
+            skip(OnCi::Has, "the temp dir is not on the data volume");
             return;
         }
         assert_eq!(
@@ -1245,6 +1247,7 @@ mod tests {
         let real = fs::canonicalize(ssh.join("id")).unwrap();
         let via = Path::new("/System/Volumes/Data").join(real.strip_prefix("/").unwrap());
         if !via.exists() {
+            skip(OnCi::Has, "the temp dir is not on the data volume");
             return;
         }
         let b = bot(BotMode::Auto, &[]);

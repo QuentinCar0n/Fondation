@@ -360,7 +360,7 @@ mod windows {
 
     async fn install(given: Options) -> i32 {
         // First: nothing of the data directory is touched for a service account.
-        if let Err(e) = service::check_account() {
+        if let Err(e) = service::check_this_account() {
             eprintln!("fondationd service install: {e}");
             return 1;
         }

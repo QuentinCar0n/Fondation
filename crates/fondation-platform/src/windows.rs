@@ -7,6 +7,8 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle};
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 
+use crate::service::Account;
+
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_SUCCESS, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
 };
@@ -102,15 +104,6 @@ fn current_user_sid() -> io::Result<Vec<u8>> {
         let n = GetLengthSid(sid) as usize;
         Ok(std::slice::from_raw_parts(sid as *const u8, n).to_vec())
     }
-}
-
-/// The account of the process token.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Account {
-    /// `DOMAIN\name` (`NameSamCompatible` form), as Task Scheduler takes it.
-    pub(crate) name: String,
-    /// SYSTEM, LocalService or NetworkService: no interactive logon of its own.
-    pub(crate) service: bool,
 }
 
 /// The account of this process's token: its SID (`current_user_sid`) looked up by name.
@@ -674,6 +667,7 @@ pub(crate) fn ace_count(path: &Path) -> io::Result<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{OnCi, skip};
 
     #[test]
     fn temp_file_is_private_before_any_byte_is_written() {
@@ -704,7 +698,7 @@ mod tests {
         fs::write(&target, b"x").unwrap();
         let link = tmp.path().join("link");
         if std::os::windows::fs::symlink_file(&target, &link).is_err() {
-            eprintln!("symlink creation not permitted here, skipped");
+            skip(OnCi::Has, "this account may not make a symlink");
             return;
         }
         assert!(restrict(&link).is_err());

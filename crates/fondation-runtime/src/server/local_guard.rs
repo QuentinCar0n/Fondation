@@ -1331,8 +1331,10 @@ mod tests {
             .output()
             .unwrap();
         if !out.status.success() {
-            assert!(std::env::var_os("CI").is_none(), "CI: {out:?}");
-            eprintln!("skipped: this account may not give a file away");
+            fondation_platform::test_support::skip(
+                fondation_platform::test_support::OnCi::Has,
+                "this account may not give a file away",
+            );
             return;
         }
         let e = ensure_token(dir.path()).unwrap_err().to_string();

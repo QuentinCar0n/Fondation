@@ -1,6 +1,7 @@
 //! Agent browser end to end: MCP `preview_*` against a local login page with a fake captcha,
 //! the intervention card, a multi-field secret card, the `/api/preview-stream` viewer (frames and
-//! input), and the agent/viewer control handoff. Skipped when the host has no Chromium.
+//! input), and the agent/viewer control handoff. Skipped when the host has no Chromium,
+//! except in CI, where that is a failure.
 
 mod app_auth;
 
@@ -8,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use fondation_auth::{AssetStore, HostIdentity};
+use fondation_browser::test_support::{browser_or_skip, within};
 use fondation_protocol::{CommandEnvelope, InteractionMode, OrchestrationCommand, RuntimeMode};
 use fondation_providers::{ProviderRegistry, ReplayAdapter};
 use fondation_remote::{FondationRuntime, build_router};
@@ -161,17 +163,19 @@ impl Drop for StopBrowsers {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn agent_browser_intervention_secret_stream_and_handoff() {
     let _stop = StopBrowsers;
-    if fondation_browser::find_browser().is_none() {
-        eprintln!("no Chromium on this host; skipping");
+    if browser_or_skip().is_none() {
         return;
     }
-    #[cfg(windows)]
-    if fondation_browser::find_browser().is_some_and(|b| b.kind == "edge")
-        && fondation_platform::service::check_account().is_err()
-    {
-        eprintln!("skipped: Edge does not start for a service account");
-        return;
-    }
+    let limit = Duration::from_secs(180);
+    within(
+        limit,
+        "the agent browser scenario",
+        agent_browser_scenario(),
+    )
+    .await;
+}
+
+async fn agent_browser_scenario() {
     let (host, _dir, _rt) = spawn_server().await;
     let pages = serve_fixtures().await;
 

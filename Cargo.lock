@@ -1349,6 +1349,7 @@ name = "fondation-browser"
 version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
+ "fondation-browser",
  "fondation-platform",
  "futures-util",
  "parking_lot 0.12.5",

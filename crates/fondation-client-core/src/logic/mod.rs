@@ -29,6 +29,7 @@ pub mod failures;
 pub(crate) mod fields;
 pub mod files;
 pub mod git;
+pub mod health;
 pub mod help;
 pub mod keybindings;
 pub mod markdown;

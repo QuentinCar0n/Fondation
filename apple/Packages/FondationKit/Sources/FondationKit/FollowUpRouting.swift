@@ -105,9 +105,11 @@ extension FondationStoreViewModel {
     /// Sends a message typed during a running turn; the daemon steers or queues it. `mode`:
     /// "auto" (follows the shared setting), "queue", "steer" or "opposite" (Cmd+Enter).
     /// Nil with `unsupported` true: an older daemon without the route, use the old path.
+    /// `clientMsgId`: the same one on every try of a message, so the daemon takes it once even when the
+    /// answer to a first try was lost. `status` 0: the daemon did not answer.
     public func sendFollowUp(threadId: String, text: String, attachments: [AssetRef] = [],
-                             mode: String = "auto") async -> (record: FollowUpRecord?, unsupported: Bool) {
-        let id = "fu_\(UUID().uuidString.prefix(12).lowercased())"
+                             mode: String = "auto", clientMsgId: String? = nil) async -> (record: FollowUpRecord?, unsupported: Bool, status: Int) {
+        let id = clientMsgId ?? "fu_\(UUID().uuidString.prefix(12).lowercased())"
         let body: [String: Any] = [
             "client_msg_id": id, "text": text, "mode": mode,
             "attachments": attachments.map {
@@ -117,16 +119,16 @@ extension FondationStoreViewModel {
         let (status, data) = await postJSONWithStatus("api/threads/\(threadId)/followup", body: body)
         if status == 404 || status == 405 {
             // 404 also means an unknown thread, but the old path then reports it the same way.
-            return (nil, true)
+            return (nil, true, status)
         }
         guard (200..<300).contains(status), let rec = try? JSONDecoder().decode(FollowUpRecord.self, from: data) else {
             sendTurnFailure = String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "Couldn't send the message"
-            return (nil, false)
+            return (nil, false, status)
         }
         sendTurnFailure = nil
         if !rec.startedTurn { FollowUpLabels.shared.upsert(rec, thread: threadId) }
         installFollowUpSwitcher()
-        return (rec, false)
+        return (rec, false, status)
     }
 
     /// Reads the thread's recent decisions for the labels (other devices' sends included).

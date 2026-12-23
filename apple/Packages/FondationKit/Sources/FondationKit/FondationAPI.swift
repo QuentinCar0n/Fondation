@@ -1180,9 +1180,10 @@ public final class FondationStoreViewModel {
         // #11: the daemon picks Queue or Steer (shared setting, fixed rules); an older daemon
         // without the route keeps the paths below.
         if targetThread?.runState.isWorking == true, !switchesProvider {
-            let sent = await sendFollowUp(threadId: tid, text: text, attachments: attachments)
+            let sent = await sendFollowUp(threadId: tid, text: text, attachments: attachments, clientMsgId: idempotencyKey)
             if !sent.unsupported {
-                lastSendTurnStatus = sent.record == nil ? 409 : 200
+                // No answer or a host error is not a refusal: the outbox keeps the message and tries again.
+                lastSendTurnStatus = sent.record != nil ? 200 : OutboxSendOutcome.of(status: sent.status) == .retryLater ? sent.status : 409
                 if tid == sideChatThreadId { await loadSideChat(tid) } else { await loadThread(tid, includeDiff: false, select: false) }
                 return
             }

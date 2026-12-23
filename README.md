@@ -68,8 +68,10 @@ Expand-Archive .\fondationd-x86_64-pc-windows-msvc.zip "$env:LOCALAPPDATA\Fondat
 cd "$env:LOCALAPPDATA\Fondation\bin"
 .\fondationd.exe service install    # start it now and each time you sign in (--share for other devices)
 .\fondationd.exe service status     # is it running, and on which data folder
-.\fondationd.exe pair               # a link to pair an app with it
+.\fondationd.exe pair               # a link to pair an app on this PC with it
 ```
+
+For a phone or another computer, install it with `--share`, then run `.\fondationd.exe pair --host <address of this PC>` (its address on your network, as `ipconfig` shows it, or its Tailscale address). Windows Firewall must let the daemon answer: allow `fondationd` when Windows asks, or have an administrator add an inbound rule for its port (7433).
 
 Keep `fondationd.exe` and `fondationd-launcher.exe` in the same folder. The conversations are in `%LOCALAPPDATA%\Fondation\data`, and the logs, `fondationd.log` and `fondationd.err.log`, in `%LOCALAPPDATA%\Fondation\logs`. Restart, update, rollback, your own data folder and what Windows does not have: [Fondation on Windows](https://github.com/QuentinCar0n/Fondation/blob/main/docs/windows-daemon.md).
 

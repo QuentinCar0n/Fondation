@@ -64,3 +64,21 @@ async fn project_add_and_list_reach_the_running_daemon() {
     assert_eq!(code, 1);
     assert!(!err.contains("panicked"), "{err}");
 }
+
+/// Without `--host` nor a Tailscale address, the link names this computer: another device needs
+/// another command, which is said beside the link.
+#[test]
+fn pair_says_when_its_link_is_for_this_computer_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let (code, out, err) = cli(dir.path(), &["pair"]);
+    assert_eq!(code, 0, "stdout {out} stderr {err}");
+    assert_eq!(
+        err.contains("this computer only") && err.contains("pair --host"),
+        out.contains("127.0.0.1"),
+        "stdout {out} stderr {err}"
+    );
+    let (code, out, err) = cli(dir.path(), &["pair", "--host", "192.168.1.5"]);
+    assert_eq!(code, 0, "stderr {err}");
+    assert!(out.contains("192.168.1.5"), "{out}");
+    assert!(!err.contains("this computer only"), "{err}");
+}

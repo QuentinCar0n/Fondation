@@ -43,6 +43,22 @@ options it had: a port, a data folder or `--share` you do not give again is kept
 the daemon listen on every network interface instead of this PC only, so other devices of your
 network (or your Tailscale network) can reach it; they still need to be paired, or to send the API
 token of the data folder. `--no-share` turns it off again.
+
+`pair` prints the link that pairs an app with the daemon. Plain `.\fondationd.exe pair` is for an app
+on this PC. For a phone or another computer, with a daemon installed with `--share`, name the address
+that device reaches the PC at (`ipconfig` shows it; a Tailscale address works too):
+
+```powershell
+.\fondationd.exe pair --host <address of this PC>
+```
+
+Windows Firewall must let the daemon answer: allow `fondationd` when Windows asks, or add an inbound
+rule for its port from an administrator PowerShell:
+
+```powershell
+New-NetFirewallRule -DisplayName "Fondation" -Direction Inbound -Protocol TCP -LocalPort 7433 -Action Allow
+```
+
 `service status` says whether the task is installed and running, which data folder it uses and
 whether that folder is missing, and how the last run ended when it did not end well.
 `service uninstall` stops the daemon and removes the task; the data and the programs stay, delete

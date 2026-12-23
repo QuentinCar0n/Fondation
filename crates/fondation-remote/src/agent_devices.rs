@@ -121,7 +121,7 @@ fn find_node_unix() -> Option<PathBuf> {
             return Some(c);
         }
     }
-    let out = Command::new("/bin/zsh")
+    let out = Command::new(fondation_platform::shell::posix_shell().program)
         .args(["-lc", "command -v node"])
         .output()
         .ok()?;

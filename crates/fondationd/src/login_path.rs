@@ -84,7 +84,7 @@ fn login_shell_path() -> Option<String> {
     let shell = std::env::var("SHELL")
         .ok()
         .filter(|s| Path::new(s).is_absolute())
-        .unwrap_or_else(|| "/bin/zsh".into());
+        .unwrap_or_else(|| fondation_platform::shell::posix_shell().program.into());
     let mut child = Command::new(&shell)
         .args(["-ilc", &format!("printf '{MARK}%s{MARK}' \"$PATH\"")])
         .stdin(Stdio::null())

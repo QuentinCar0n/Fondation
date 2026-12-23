@@ -12,12 +12,10 @@ vte.workspace = true
 parking_lot.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
+fondation-platform = { path = "../fondation-platform" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-[target.'cfg(windows)'.dependencies]
-fondation-platform = { path = "../fondation-platform" }
 
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Threading"] }

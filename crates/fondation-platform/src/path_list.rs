@@ -8,7 +8,8 @@ const SEP: &str = ";";
 #[cfg(not(windows))]
 const SEP: &str = ":";
 
-/// Splits a PATH-style value into its entries (empty entries are kept).
+/// Splits a PATH-style value into its entries (Windows keeps an empty entry as an
+/// empty path: the callers leave it out).
 pub fn split(s: &OsStr) -> Vec<PathBuf> {
     std::env::split_paths(s).collect()
 }

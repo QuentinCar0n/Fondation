@@ -38,7 +38,7 @@ pub fn old_name(exe_file: &str, n: u32) -> String {
 }
 
 /// True when `name` is one of the [`old_name`]s of `exe_file`.
-pub fn is_old_copy(name: &str, exe_file: &str) -> bool {
+pub(crate) fn is_old_copy(name: &str, exe_file: &str) -> bool {
     let Some(rest) = name
         .strip_prefix(stem(exe_file))
         .and_then(|r| r.strip_prefix(".old"))
@@ -53,7 +53,7 @@ pub fn is_old_copy(name: &str, exe_file: &str) -> bool {
 }
 
 /// The program kept for `fondationd update --rollback`: `<exe>.previous`.
-pub fn previous_name(exe_file: &str) -> String {
+pub(crate) fn previous_name(exe_file: &str) -> String {
     format!("{exe_file}.previous")
 }
 
@@ -438,7 +438,7 @@ mod tests {
         assert!(UpdateLock::try_acquire(dir.path()).unwrap().is_some());
     }
 
-    /// Round 3, item 4: access denied on an existing lock file (here a read-only one) is
+    /// Access denied on an existing lock file (here a read-only one) is
     /// tried again, then reported as it is, never as another update holding the lock.
     #[cfg(windows)]
     #[test]

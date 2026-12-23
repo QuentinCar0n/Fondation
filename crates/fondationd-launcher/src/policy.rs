@@ -1,7 +1,5 @@
 //! When the launcher starts the daemon again (pure, unit-tested).
 
-use std::ffi::OsString;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use fondation_platform::daemon::{
@@ -75,21 +73,6 @@ impl Backoff {
     }
 }
 
-/// The `--data-dir` among the daemon's arguments (`--data-dir X` or `--data-dir=X`).
-pub fn data_dir_arg(args: &[OsString]) -> Option<PathBuf> {
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        let s = a.to_string_lossy();
-        if s == "--data-dir" {
-            return it.next().map(PathBuf::from);
-        }
-        if let Some(v) = s.strip_prefix("--data-dir=") {
-            return Some(PathBuf::from(v));
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,26 +139,5 @@ mod tests {
         );
         assert_eq!(b.next(Some(1), HEALTHY_RUN), Next::Restart(FIRST_DELAY));
         assert_eq!(b.next(Some(1), S), Next::Restart(2 * FIRST_DELAY));
-    }
-
-    #[test]
-    fn data_dir_is_read_from_the_arguments() {
-        let args = |v: &[&str]| v.iter().map(OsString::from).collect::<Vec<_>>();
-        assert_eq!(
-            data_dir_arg(&args(&[
-                "up",
-                "--data-dir",
-                r"C:\Jean Dupont\d",
-                "--port",
-                "1"
-            ])),
-            Some(PathBuf::from(r"C:\Jean Dupont\d"))
-        );
-        assert_eq!(
-            data_dir_arg(&args(&["--data-dir=D:\\x", "up"])),
-            Some(PathBuf::from(r"D:\x"))
-        );
-        assert_eq!(data_dir_arg(&args(&["up", "--port", "7433"])), None);
-        assert_eq!(data_dir_arg(&args(&["up", "--data-dir"])), None);
     }
 }

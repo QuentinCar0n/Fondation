@@ -1,6 +1,8 @@
 //! What `fondationd`, its Windows launcher (`fondationd-launcher`) and the logon task agree on:
 //! exit codes, the supervision flag and file names.
 
+use std::ffi::{OsStr, OsString};
+
 /// `fondationd up` on a data directory another daemon holds: one line on stderr, then this code.
 /// The launcher does not restart it.
 pub const EXIT_DATA_DIR_LOCKED: i32 = 75;
@@ -33,14 +35,15 @@ pub const ERR_LOG: &str = "fondationd.err.log";
 pub const LAUNCHER_EXE: &str = "fondationd-launcher.exe";
 
 /// The value of option `name` in a command line, as `--name value` or `--name=value`.
-pub fn option_value<S: AsRef<std::ffi::OsStr>>(args: &[S], name: &str) -> Option<String> {
-    let mut it = args.iter().map(|a| a.as_ref().to_string_lossy());
+pub fn option_value<S: AsRef<OsStr>>(args: &[S], name: &str) -> Option<OsString> {
+    let mut it = args.iter().map(|a| a.as_ref());
     while let Some(a) = it.next() {
         if a == name {
-            return it.next().map(|v| v.into_owned());
+            return it.next().map(OsStr::to_os_string);
         }
+        let a = a.to_string_lossy();
         if let Some(v) = a.strip_prefix(name).and_then(|r| r.strip_prefix('=')) {
-            return Some(v.to_string());
+            return Some(v.into());
         }
     }
     None
@@ -63,7 +66,7 @@ pub fn data_dir_locked(data_dir: &std::path::Path) -> bool {
 static SUPERVISED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 /// True when this process runs under the launcher: `FONDATION_SUPERVISED=1` when the flag was
-/// first read (by [`take_supervised_env`] at the start of `main`).
+/// first read (by [`take_supervised_env_for_up`] at the start of `main`).
 pub fn supervised() -> bool {
     *SUPERVISED.get_or_init(|| std::env::var(SUPERVISED_ENV).is_ok_and(|v| v == "1"))
 }
@@ -71,7 +74,7 @@ pub fn supervised() -> bool {
 /// Reads the supervision flag once and removes it from the environment, so the terminals and
 /// agents the daemon starts do not inherit it. Call at the very start of `main`, before any
 /// thread exists. Returns [`supervised`].
-pub fn take_supervised_env() -> bool {
+pub(crate) fn take_supervised_env() -> bool {
     let supervised = supervised();
     if std::env::var_os(SUPERVISED_ENV).is_some() {
         // SAFETY: called before any other thread exists (see above).
@@ -102,14 +105,13 @@ mod tests {
     #[test]
     fn options_are_read_in_both_forms() {
         let args = ["up", "--data-dir", r"C:\Zoé d", "--port=7500", "--share"];
-        assert_eq!(
-            option_value(&args, "--data-dir").as_deref(),
-            Some(r"C:\Zoé d")
-        );
-        assert_eq!(option_value(&args, "--port").as_deref(), Some("7500"));
-        assert_eq!(option_value(&args, "--po"), None);
-        assert_eq!(option_value(&args, "--share"), None);
+        let value = |name: &str| option_value(&args, name);
+        assert_eq!(value("--data-dir"), Some(r"C:\Zoé d".into()));
+        assert_eq!(value("--port"), Some("7500".into()));
+        assert_eq!(value("--po"), None);
+        assert_eq!(value("--share"), None);
         assert_eq!(option_value(&["up"], "--port"), None);
+        assert_eq!(option_value(&["up", "--port"], "--port"), None);
     }
 
     /// The probe sees an exclusive lock on an empty file, and takes none.

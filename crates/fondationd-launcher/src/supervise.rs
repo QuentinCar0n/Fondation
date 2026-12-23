@@ -12,7 +12,7 @@ use fondation_platform::daemon::{
 };
 use fondation_platform::exe_swap::{self, Repair};
 
-use crate::policy::{Backoff, Next, data_dir_arg};
+use crate::policy::{Backoff, Next};
 
 /// `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`: the daemon's rotation may rename
 /// the error log while the launcher holds it.
@@ -73,7 +73,9 @@ pub fn run() -> i32 {
 
 /// The data directory the daemon gets: its `--data-dir`, else the default one.
 fn data_dir_of(args: &[OsString]) -> Option<PathBuf> {
-    data_dir_arg(args).or_else(|| fondation_platform::paths::default_data_dir().ok())
+    fondation_platform::daemon::option_value(args, "--data-dir")
+        .map(PathBuf::from)
+        .or_else(|| fondation_platform::paths::default_data_dir().ok())
 }
 
 /// A data directory that does not exist (yet, or any more) is created private here, before its

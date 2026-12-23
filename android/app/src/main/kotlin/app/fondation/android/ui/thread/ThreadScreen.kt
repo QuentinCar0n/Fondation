@@ -1,51 +1,45 @@
 package app.fondation.android.ui.thread
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import app.fondation.android.AppGraph
 import app.fondation.android.R
 import app.fondation.android.data.LocalSettings
 import app.fondation.android.data.SettingKeys
-import app.fondation.android.data.UiError
 import app.fondation.android.data.rememberSetting
-import app.fondation.android.data.userText
-import app.fondation.android.ui.components.FondationPage
 import app.fondation.android.ui.components.FullScreenCover
+import app.fondation.android.ui.components.LocalToasts
+import app.fondation.android.ui.message.markdown.LocalMarkdownOptions
+import app.fondation.android.ui.message.markdown.LocalMessageHost
 import app.fondation.android.ui.registry.LocalAreas
 import app.fondation.android.ui.registry.PanelSurface
-import app.fondation.android.ui.registry.ThreadSlot
 import app.fondation.android.ui.shell.LocalTablet
 import app.fondation.android.ui.shell.Navigator
 import app.fondation.android.ui.shell.PaneDivider
@@ -53,10 +47,13 @@ import app.fondation.android.ui.shell.RenderGuard
 import app.fondation.android.ui.shell.Route
 import app.fondation.android.ui.shell.ThreadCommand
 import app.fondation.android.ui.theme.Dimens
-import app.fondation.android.ui.theme.Fondation
-import app.fondation.android.ui.theme.Type
-import kotlinx.coroutines.flow.filter
+import app.fondation.android.ui.theme.LocalMotion
+import app.fondation.android.ui.theme.rememberHaptics
+import app.fondation.android.ui.thread.feed.feedSettings
+import app.fondation.android.ui.thread.list.rememberFeedScroll
+import kotlinx.coroutines.launch
 import uniffi.fondation_client_core.ConnectionState
+import uniffi.fondation_client_core.TimelineAsset
 
 /**
  * A thread: its header, the timeline drawn by the registered rows, the composer with its slots,
@@ -66,27 +63,56 @@ import uniffi.fondation_client_core.ConnectionState
 @Composable
 fun ThreadScreen(viewModel: ThreadViewModel, navigator: Navigator, graph: AppGraph, onBack: (() -> Unit)?, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val feed by viewModel.feed.state.collectAsStateWithLifecycle()
+    val catalog by viewModel.catalog.collectAsStateWithLifecycle()
+    val connection by viewModel.connection.collectAsStateWithLifecycle()
+    val reading by graph.reader.state.collectAsStateWithLifecycle()
     val panel = rememberSaveable(saver = WorkPanelState.Saver) { WorkPanelState() }
     val tablet = LocalTablet.current
-    val current by rememberUpdatedState(state)
-    val scope = remember(viewModel, navigator, graph, panel, tablet) {
+    val settings = LocalSettings.current
+    val motion = LocalMotion.current
+    val context = LocalContext.current
+    val uri = LocalUriHandler.current
+    val coroutines = rememberCoroutineScope()
+    val scroll = rememberFeedScroll()
+    val focus = remember { FocusRequester() }
+    var quoteOpen by rememberSaveable { mutableStateOf(false) }
+
+    val actions = remember(viewModel, navigator, graph, settings, panel, tablet) { ScreenActions(viewModel, navigator, graph, settings, panel, tablet) }
+    // Before the first row is drawn too.
+    remember(actions) { actions.state = state; actions.feed = feed; actions.catalog = catalog; actions.online = connection == ConnectionState.ONLINE; actions.reading = reading }
+    SideEffect { actions.state = state; actions.feed = feed; actions.catalog = catalog; actions.online = connection == ConnectionState.ONLINE; actions.reading = reading }
+    val host = remember(actions, context, uri) { ThreadMessageHost(actions, viewModel, navigator, graph, context, coroutines, uri) }
+
+    val scope = remember(actions, scroll, motion) {
         object : ThreadScope {
             override val threadId = viewModel.threadId
-            override val state get() = current
+            override val state get() = actions.state
             override val navigator = navigator
             override val graph = graph
+            override val actions = actions
             override val panel = panel
-            override val actions = object : TimelineActions {
-                override val threadId = viewModel.threadId
-                override val answering get() = current.answering
-                override fun approve(requestId: String, approve: Boolean) = viewModel.approve(requestId, approve)
-                override fun answer(requestId: String, text: String) = viewModel.answer(requestId, text)
-                override fun open(route: Route) = navigator.open(route)
-                override fun openThread(threadId: String) = if (tablet) panel.read(threadId) else navigator.openThread(threadId)
-                override fun insert(text: String) = viewModel.insert(text)
+            override val feed = viewModel.feed
+            override val commands = viewModel.commands
+            override val catalog get() = actions.catalog
+            override val stopWatch = viewModel.stopWatch
+            override val dialogs = MenuDialogs()
+            override val awayFromEnd get() = scroll.far
+            override fun scrollToEnd() { coroutines.launch { scroll.scrollToEnd(animated = !motion.reduced) } }
+            override fun jumpTo(itemId: String) {
+                coroutines.launch { if (!jump(viewModel, scroll, itemId, animated = !motion.reduced)) commands.show(ThreadAlert(UiText.of(R.string.quote_not_located), UiText.of(R.string.message_not_in_thread))) }
             }
+            override fun setRuntimeMode(mode: String) = viewModel.setRuntimeMode(mode)
+            override fun setQuote(quote: QuoteDraft?) = viewModel.setQuote(quote)
+            override fun removeAttachment(asset: TimelineAsset) = viewModel.removeAttachment(asset)
+            override fun openQuoteSheet() { quoteOpen = true }
+            override fun reload() = viewModel.retryLoad()
+            override fun dismissError() = viewModel.dismissError()
         }
     }
+
+    ThreadEvents(viewModel, scope, navigator, onBack, focus)
+    TurnEndHaptics(state.thread?.status, state.thread?.runId)
     LaunchedEffect(navigator.shell, scope) {
         navigator.shell.threadCommands.collect {
             when (it) {
@@ -99,11 +125,43 @@ fun ThreadScreen(viewModel: ThreadViewModel, navigator: Navigator, graph: AppGra
     val shellState by navigator.shell.state.collectAsStateWithLifecycle()
     LaunchedEffect(shellState.insert) { navigator.shell.takeInsert(viewModel.threadId, null)?.let { viewModel.insert(it.text) } }
 
-    if (tablet) {
-        DockedPanel(scope, modifier) { ThreadColumn(viewModel, state, scope, onBack) }
-    } else {
-        ThreadColumn(viewModel, state, scope, onBack, modifier)
-        if (panel.isOpen) FullScreenCover(panel::close) { WorkPanel(scope, docked = false) }
+    val options = remember(catalog) { settings.feedSettings(catalog).markdown }
+    CompositionLocalProvider(LocalMessageHost provides host, LocalMarkdownOptions provides options) {
+        val column: @Composable (Modifier) -> Unit = { ThreadColumn(viewModel, state, feed, scope, actions, scroll, focus, onBack, it) }
+        if (tablet) {
+            DockedPanel(scope, modifier) { column(Modifier) }
+        } else {
+            column(modifier)
+            if (panel.isOpen) FullScreenCover(panel::close) { WorkPanel(scope, docked = false) }
+        }
+        ThreadDialogs(scope, actions, quoteOpen) { quoteOpen = false }
+    }
+}
+
+/** What the view model asks of the screen, once: toasts, haptics, moves. */
+@Composable
+private fun ThreadEvents(vm: ThreadViewModel, scope: ThreadScope, navigator: Navigator, onBack: (() -> Unit)?, focus: FocusRequester) {
+    val toasts = LocalToasts.current
+    val haptics = rememberHaptics()
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(vm, scope) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            vm.commands.events.collect { e ->
+                when (e) {
+                    is ThreadEvent.Done -> toasts.success(e.text.text(context))
+                    is ThreadEvent.Replace -> navigator.replace(Route.Thread(e.threadId))
+                    is ThreadEvent.Feel -> haptics.play(e.moment)
+                    ThreadEvent.ScrollToEnd -> scope.scrollToEnd()
+                    is ThreadEvent.JumpTo -> scope.jumpTo(e.itemId)
+                    // The sheet follows the state.
+                    ThreadEvent.ChooseQuote -> Unit
+                    ThreadEvent.FocusComposer -> runCatching { focus.requestFocus() }
+                    ThreadEvent.Close -> onBack?.invoke() ?: navigator.back()
+                    ThreadEvent.NotFound -> navigator.shell.threadNotFound(vm.threadId)
+                }
+            }
+        }
     }
 }
 
@@ -157,83 +215,4 @@ private fun TerminalDrawer(scope: ThreadScope) {
         }
     }
     LocalAreas.current.panel(PanelSurface.Terminal)?.invoke(drawer)
-}
-
-@Composable
-private fun ThreadColumn(viewModel: ThreadViewModel, state: ThreadState, scope: ThreadScope, onBack: (() -> Unit)?, modifier: Modifier = Modifier) {
-    val listState = rememberLazyListState()
-    val connection by viewModel.connection.collectAsStateWithLifecycle()
-    // Follow the end of the list until the user scrolls away from it. Decided when a scroll settles,
-    // not when content grows (growth alone makes canScrollForward true).
-    var following by remember { mutableStateOf(true) }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }.filter { !it }.collect { following = !listState.canScrollForward }
-    }
-    val tail = state.items.lastOrNull()
-    LaunchedEffect(state.items.size, tail?.text?.length) {
-        if (following && state.items.isNotEmpty()) {
-            // A huge offset is clamped: this lands on the very end of the last item, even a tall one.
-            listState.scrollToItem(state.items.size - 1, scrollOffset = Int.MAX_VALUE)
-        }
-    }
-    val direction = LocalLayoutDirection.current
-    FondationPage(
-        modifier,
-        title = {
-            ThreadTitle(
-                state.title, project = state.project, machine = state.machine, working = state.running,
-                connected = connection == ConnectionState.ONLINE, loading = state.titleLoading,
-            )
-        },
-        onBack = onBack,
-        actions = { scope.ThreadHeaderActions() },
-        bottom = {
-            Column(Modifier.fillMaxWidth().background(Fondation.colors.screen)) {
-                Slot(scope, ThreadSlot.AboveComposer)
-                state.error?.let {
-                    Text(threadErrorText(it), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = Type.scaled(13), color = Fondation.colors.danger)
-                }
-                Composer(
-                    state.draft, state.sending, state.running, viewModel::onDraft, viewModel::send, viewModel::stop,
-                    top = { Slot(scope, ThreadSlot.ComposerTop) },
-                    leading = { SlotRow(scope, ThreadSlot.ComposerLeading) },
-                    trailing = { SlotRow(scope, ThreadSlot.ComposerTrailing) },
-                )
-            }
-        },
-    ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize(), listState,
-            PaddingValues(
-                start = 16.dp + padding.calculateStartPadding(direction), end = 16.dp + padding.calculateEndPadding(direction),
-                top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 12.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(Dimens.timelineGap),
-        ) {
-            items(state.items, key = { it.id }) { item -> TimelineRow(item, scope.actions) }
-            item(key = "slot:end") { Slot(scope, ThreadSlot.TimelineEnd) }
-        }
-        Column(Modifier.fillMaxWidth().padding(top = padding.calculateTopPadding()), horizontalAlignment = Alignment.CenterHorizontally) {
-            Slot(scope, ThreadSlot.UnderHeader)
-        }
-    }
-}
-
-@Composable
-private fun Slot(scope: ThreadScope, slot: ThreadSlot) = LocalAreas.current.slot(slot).forEach { it.content(scope) }
-
-@Composable
-private fun SlotRow(scope: ThreadScope, slot: ThreadSlot) {
-    val specs = LocalAreas.current.slot(slot)
-    if (specs.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) { specs.forEach { it.content(scope) } }
-}
-
-private fun threadErrorText(e: UiError): String = when (e) {
-    UiError.Busy -> BUSY_MESSAGE
-    UiError.Network -> "Could not reach your computer. Try again."
-    UiError.Unauthorized, UiError.Revoked -> "This device is no longer allowed. Pair it again."
-    UiError.ThreadClosed -> "This thread is closed."
-    is UiError.Server -> "The server answered an error (${e.code}). ${e.detail}"
-    is UiError.Other -> e.userText()
-    else -> "Something went wrong. Try again."
 }

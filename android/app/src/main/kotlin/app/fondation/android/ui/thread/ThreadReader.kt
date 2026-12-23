@@ -36,11 +36,11 @@ import app.fondation.android.data.FondationRepository
 import app.fondation.android.ui.components.LinkButton
 import app.fondation.android.ui.components.RoundBarButton
 import app.fondation.android.ui.components.Spinner
+import app.fondation.android.ui.message.markdown.MarkdownText
 import app.fondation.android.ui.symbols.Sym
 import app.fondation.android.ui.theme.Fondation
 import app.fondation.android.ui.theme.FontDesign
 import app.fondation.android.ui.theme.Type
-import com.mikepenz.markdown.m3.Markdown
 import uniffi.fondation_client_core.TimelineItemView
 import uniffi.fondation_client_core.TimelineKind
 
@@ -91,7 +91,7 @@ private fun ReaderRow(item: TimelineItemView) {
         TimelineKind.User -> Box(Modifier.fillMaxWidth().padding(start = 40.dp), Alignment.CenterEnd) {
             Text(item.text, Modifier.background(c.chip, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp), style = Type.scaled(15), color = c.fg)
         }
-        TimelineKind.Assistant -> Markdown(item.text)
+        TimelineKind.Assistant -> MarkdownText(item.text)
         else -> Text(item.text, style = Type.scaled(12, design = FontDesign.Monospaced), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

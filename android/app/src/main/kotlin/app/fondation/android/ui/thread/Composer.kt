@@ -47,6 +47,8 @@ fun Composer(
     modifier: Modifier = Modifier,
     placeholder: String = stringResource(R.string.message),
     canSend: Boolean = true,
+    /** Files go with the message: it may have no text. */
+    hasFiles: Boolean = false,
     focus: FocusRequester? = null,
     top: @Composable () -> Unit = {},
     leading: @Composable () -> Unit = {},
@@ -78,7 +80,7 @@ fun Composer(
             trailing()
             if (running) SendButton(Sym.Stop, stringResource(R.string.stop), c.dangerSoft, c.danger) { haptics.play(HapticMoment.Stop); onStop() }
             else {
-                val ready = canSend && draft.isNotBlank() && !sending
+                val ready = canSend && (draft.isNotBlank() || hasFiles) && !sending
                 SendButton(
                     Sym.Send, stringResource(R.string.send), if (ready || sending) c.panel.sendFill else c.control,
                     if (ready || sending) c.panel.sendGlyph else c.muted, enabled = ready, busy = sending,

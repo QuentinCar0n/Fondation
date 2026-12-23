@@ -10,8 +10,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import uniffi.fondation_client_core.TimelineItemView
-import uniffi.fondation_client_core.TimelineKind
+import uniffi.fondation_client_core.TimelineCard
+import uniffi.fondation_client_core.TimelineRequestKind
 
 class AreaRegistryTest {
     private fun routes(type: KClass<out Route> = Route::class): List<KClass<out Route>> =
@@ -49,13 +49,16 @@ class AreaRegistryTest {
     }
 
     @Test fun theFirstRowInOrderDrawsTheItem() {
-        val special = Area("special") { timelineRow("mine", order = 10, matches = { it.text.startsWith("!") }) { _, _ -> } }
+        val special = Area("special") { timelineRow("mine", order = 10, matches = { it is TimelineCard.FileChange && it.path == "!" }) { _, _ -> } }
         val areas = AreaRegistry(allAreas + special)
-        fun row(kind: TimelineKind, text: String) = areas.row(TimelineItemView("1", 1u, kind, text, streaming = false, cached = false))?.id
-        assertEquals("mine", row(TimelineKind.Tool, "! x"))
-        assertEquals("tool", row(TimelineKind.Tool, "x"))
-        assertEquals("approval", row(TimelineKind.Approval("r", true), "x"))
-        assertEquals("plain", row(TimelineKind.Other, "x"))
+        fun file(path: String) = TimelineCard.FileChange(path, 1u, 0u)
+        assertEquals("mine", areas.row(file("!"))?.id)
+        assertEquals("file", areas.row(file("a.kt"))?.id)
+        assertEquals("nothing", areas.row(TimelineCard.Empty)?.id)
+        fun request(kind: TimelineRequestKind) = areas.row(TimelineCard.Request(kind, "r"))?.id
+        assertEquals("approval", request(TimelineRequestKind.APPROVAL))
+        assertEquals("secret", request(TimelineRequestKind.SECRET))
+        assertEquals("request", request(TimelineRequestKind.FEEDBACK))
     }
 
     @Test fun sheetsKnowTheyAreSheets() {

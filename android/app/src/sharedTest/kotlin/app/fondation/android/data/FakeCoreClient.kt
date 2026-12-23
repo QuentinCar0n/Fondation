@@ -4,8 +4,15 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import uniffi.fondation_client_core.*
 
-/** Pure JVM fake: never touches the native library. */
-class FakeCoreClient : CoreClient {
+/** The machine of the tests. Only the models of the timeline are those of the core. */
+class FakeCoreClient private constructor(
+    /** The threads with real items, and the files of the machine. */
+    val threadCalls: FakeThreadCalls,
+) : CoreClient, ThreadCalls by threadCalls {
+    constructor() : this(FakeThreadCalls())
+
+    init { threadCalls.owner = this }
+
     /** Set by the test while it delivers an event on the "core" thread. */
     val inCallback = ThreadLocal.withInitial { false }
     val violations = CopyOnWriteArrayList<String>()

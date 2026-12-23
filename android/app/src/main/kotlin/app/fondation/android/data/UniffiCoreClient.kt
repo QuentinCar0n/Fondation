@@ -3,7 +3,7 @@ package app.fondation.android.data
 import uniffi.fondation_client_core.*
 
 /** [CoreClient] that delegates to the native [FondationClient]. */
-class UniffiCoreClient(private val client: FondationClient) : CoreClient {
+class UniffiCoreClient(private val client: FondationClient) : CoreClient, ThreadCalls by UniffiThreadCalls(client) {
     override fun connectionState() = client.connectionState()
     override suspend fun attach(baseUrl: String, apiToken: String?) = client.attach(baseUrl, apiToken)
     override suspend fun refreshShell() = client.refreshShell()

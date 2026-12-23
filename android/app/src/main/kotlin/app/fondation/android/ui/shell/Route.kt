@@ -43,7 +43,6 @@ sealed interface Route : NavKey {
     @Serializable data class BranchPicker(val projectId: String) : FullSheet
     @Serializable data object EnvironmentPicker : Route
     @Serializable data class Repositories(val projectId: String) : FullSheet
-    @Serializable data class WorktreeSetup(val threadId: String) : MediumSheet
 
     // Connect, environments, help
     /** [link]: a pairing link that opened the app, shown in the field and never paired by itself. */
@@ -78,12 +77,6 @@ sealed interface Route : NavKey {
 
     // Messages, attachments, composer
     @Serializable data class McpApp(val environmentId: String, val threadId: String, val itemId: String) : Route
-    @Serializable data class ImageViewer(val threadId: String, val url: String) : Cover
-    @Serializable data class DiagramViewer(val threadId: String, val itemId: String, val block: Int) : FullSheet
-    @Serializable data class HtmlViewer(val threadId: String, val itemId: String, val block: Int) : Cover
-    @Serializable data class VideoPlayer(val threadId: String, val url: String) : Cover
-    @Serializable data class Quote(val threadId: String, val itemId: String) : MediumSheet
-    @Serializable data class QuoteSource(val threadId: String, val itemId: String) : MediumSheet
     /** Model, effort and mode of a thread, or of the new chat when null. */
     @Serializable data class ThreadSettings(val threadId: String? = null) : FullSheet
     @Serializable data class AttachmentTray(val threadId: String? = null) : MediumSheet

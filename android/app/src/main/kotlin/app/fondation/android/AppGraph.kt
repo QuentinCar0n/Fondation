@@ -10,9 +10,12 @@ import app.fondation.android.data.FondationRepository
 import app.fondation.android.data.KeystoreSecureStore
 import app.fondation.android.data.MachineSync
 import app.fondation.android.data.SettingsStore
+import app.fondation.android.data.MediaLoader
+import app.fondation.android.data.ReadAloud
 import app.fondation.android.data.UniffiCoreClient
 import app.fondation.android.push.PushRegistrar
 import app.fondation.android.ui.shell.AppShortcuts
+import app.fondation.android.ui.thread.list.ScrollMemory
 import app.fondation.android.ui.shell.MachineGate
 import app.fondation.android.ui.shell.ShareInbox
 import com.google.firebase.messaging.FirebaseMessaging
@@ -69,6 +72,19 @@ class AppGraph(
 
     /** Routes of the daemon the typed client does not have. */
     val daemon: DaemonApi = CoreDaemonApi(repository)
+
+    /** Pictures and files of the messages, with their copies on the phone. */
+    val media by lazy { MediaLoader(repository, File(appContext.cacheDir, "$folder-media")) }
+
+    /** The voice that reads replies aloud. */
+    val reader by lazy { ReadAloud(appContext) }
+
+    private var places: ScrollMemory? = null
+
+    /** Where the reader was in each thread. The first call of a run looks at how the last one ended. */
+    @Synchronized
+    fun scrollMemory(settings: SettingsStore): ScrollMemory =
+        places ?: ScrollMemory(settings, scope).also { places = it; if (ScrollMemory.wasInterrupted(appContext)) it.afterInterruption() }
 
     val gate = MachineGate(repository, scope)
 

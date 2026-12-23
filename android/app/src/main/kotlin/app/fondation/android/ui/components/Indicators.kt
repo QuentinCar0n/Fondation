@@ -105,13 +105,15 @@ fun WorkingIndicator(
     seed: String = "",
     style: String? = null,
     size: Number = 14,
+    /** In place of "Working", for the Fondation style: "Running a command". */
+    word: String? = null,
 ) {
     val theme = rememberSetting { themeSettings(state) }
     val resolved = resolvedWorkingIndicator(style ?: theme.workingIndicator, theme.theme, providerInstanceId)
     val reduced = LocalMotion.current.reduced
     val t = rememberClock(!reduced)
     val elapsed = rememberElapsed(startedAtMs)?.let(::elapsedTimer)
-    val working = stringResource(R.string.status_working)
+    val working = word ?: stringResource(R.string.status_working)
     Row(
         modifier.clearAndSetSemantics { contentDescription = working; elapsed?.let { stateDescription = it } },
         verticalAlignment = Alignment.CenterVertically,
@@ -121,7 +123,7 @@ fun WorkingIndicator(
             "codex" -> CodexRow(t, elapsed, size.toFloat(), !reduced)
             "conductor" -> ConductorRow(t, elapsed, size.toFloat(), !reduced)
             "minimal" -> MinimalRow(t, elapsed, size.toFloat(), !reduced)
-            else -> FondationRow(t, elapsed, size.toFloat(), !reduced)
+            else -> FondationRow(working, t, elapsed, size.toFloat(), !reduced)
         }
     }
 }
@@ -204,11 +206,11 @@ private fun MinimalRow(t: Double, elapsed: String?, size: Float, animated: Boole
 }
 
 @Composable
-private fun FondationRow(t: Double, elapsed: String?, size: Float, animated: Boolean) {
+private fun FondationRow(word: String, t: Double, elapsed: String?, size: Float, animated: Boolean) {
     val c = Fondation.colors
     Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(16.dp), Alignment.Center) { MarkAt(t, size + 4, c.fg, animated) }
-        ShimmerText(stringResource(R.string.status_working), t, c.muted, c.fg, Type.scaled(size - 0.5f, FontWeight.Medium), 2.4, 0.2f, animated)
+        ShimmerText(word, t, c.muted, c.fg, Type.scaled(size - 0.5f, FontWeight.Medium), 2.4, 0.2f, animated)
         elapsed?.let { Text(it, style = Type.scaled(size - 1.5f).tabular(), color = c.tertiary) }
     }
 }

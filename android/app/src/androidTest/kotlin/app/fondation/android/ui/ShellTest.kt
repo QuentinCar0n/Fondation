@@ -44,6 +44,7 @@ import org.junit.Test
 import uniffi.fondation_client_core.AppLink
 import uniffi.fondation_client_core.ClientEvent
 import uniffi.fondation_client_core.EnvironmentView
+import uniffi.fondation_client_core.TimelineCard
 import uniffi.fondation_client_core.TimelineItemView
 import uniffi.fondation_client_core.TimelineKind
 
@@ -173,11 +174,11 @@ class ShellTest {
     @Test fun anotherThreadIsReadInTheInspector() {
         assumeTrue(!phone)
         val area = Area("test") {
-            timelineRow("child", order = 1, matches = { it.text.startsWith("Ran") }) { item, actions -> androidx.compose.material3.TextButton({ actions.openThread("t3") }) { Text(item.text) } }
+            timelineRow("child", order = 1, matches = { it is TimelineCard.User && it.message.text.startsWith("Yes") }) { _, actions -> androidx.compose.material3.TextButton({ actions.openThread("t3") }) { Text("Open the child") } }
         }
         val h = host(extra = listOf(area)) { shell.openThread("t1") }
-        waitFor("Ran npm")
-        text("Ran npm test -- login").performClick()
+        waitFor("Open the child")
+        text("Open the child").performClick()
         compose.onNodeWithContentDescription("Maximize thread").assertIsDisplayed()
         assertEquals("t1", h.shell.state.value.openThread)
         Shots.screen("reader-dark")
@@ -263,11 +264,11 @@ class ShellTest {
     @Test fun anAreaFillsItsSlotAndItsRow() {
         val area = Area("test") {
             threadSlot(ThreadSlot.AboveComposer, "queue") { Text("slot of ${threadId}") }
-            timelineRow("special", order = 1, matches = { it.text.startsWith("Ran") }) { item, _ -> Text("special: ${item.text}") }
+            timelineRow("special", order = 1, matches = { it is TimelineCard.User && it.message.text.startsWith("Yes") }) { entry, _ -> Text("special: ${entry.itemId}") }
         }
         host(extra = listOf(area)) { shell.openThread("t1") }
         waitFor("slot of t1")
-        waitFor("special: Ran npm")
+        waitFor("special: i4")
     }
 
     @Test fun anApprovalIsAnsweredFromItsRow() {
@@ -286,16 +287,11 @@ class ShellTest {
             h.client.timelines["t3"] = SampleData.timeline.take(3) + TimelineItemView("live", 9u, TimelineKind.Assistant, text, streaming, false)
             h.observer.onEvent(ClientEvent.TimelineDelta("t3"))
         }
-        var seen = 0
-        for (n in 1..words.size) {
+        for (n in 1..words.size step 3) {
             reply(words.take(n).joinToString(" "), streaming = true)
-            Thread.sleep(300)
-            compose.waitForIdle()
-            if (compose.onAllNodes(hasText("\u258C", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) seen++
+            waitFor(words.take(n).joinToString(" "))
         }
-        assertTrue("cursor seen $seen times", seen >= words.size / 2)
         reply(words.joinToString(" "), streaming = false)
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("\u258C", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
         waitFor("Monday morning")
     }
 

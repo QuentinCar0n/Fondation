@@ -3,7 +3,7 @@ package app.fondation.android.data
 import uniffi.fondation_client_core.*
 
 /** The part of [FondationClient] the app uses, so that JVM tests can fake the core. */
-interface CoreClient {
+interface CoreClient : ThreadCalls {
     fun connectionState(): ConnectionState
     suspend fun attach(baseUrl: String, apiToken: String?)
     suspend fun refreshShell()

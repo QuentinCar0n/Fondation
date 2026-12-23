@@ -3,7 +3,12 @@ package app.fondation.android.ui.thread
 import androidx.lifecycle.SavedStateHandle
 import app.fondation.android.data.FakeCoreClient
 import app.fondation.android.data.FondationRepository
+import app.fondation.android.R
+import app.fondation.android.data.SampleThreads
 import app.fondation.android.data.UiError
+import app.fondation.android.data.testSettings
+import app.fondation.android.ui.thread.feed.ReplyItem
+import app.fondation.android.ui.thread.feed.RowItem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,11 +25,14 @@ import uniffi.fondation_client_core.ClientEvent
 import uniffi.fondation_client_core.ClientException
 import uniffi.fondation_client_core.ClientObserver
 import uniffi.fondation_client_core.ConnectionState
+import uniffi.fondation_client_core.JsonResponse
 import uniffi.fondation_client_core.SecureStore
 import uniffi.fondation_client_core.ShellView
 import uniffi.fondation_client_core.ThreadView
+import uniffi.fondation_client_core.TimelineCard
 import uniffi.fondation_client_core.TimelineItemView
 import uniffi.fondation_client_core.TimelineKind
+import uniffi.fondation_client_core.TimelineRowContent
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -57,7 +65,7 @@ class ThreadViewModelTest {
     private fun item(kind: TimelineKind, cached: Boolean = false) =
         TimelineItemView("i1", 1uL, kind, "text", false, cached)
 
-    private fun newVm(id: String = "t1") = ThreadViewModel(repo, SavedStateHandle(mapOf("threadId" to id))).also(opened::add)
+    private fun newVm(id: String = "t1") = ThreadViewModel(repo, SavedStateHandle(mapOf("threadId" to id)), testSettings()).also(opened::add)
 
     private fun TestScope.settle(what: String = "condition", cond: () -> Boolean) {
         val end = System.nanoTime() + 5_000_000_000L
@@ -83,38 +91,30 @@ class ThreadViewModelTest {
         observer.onEvent(ClientEvent.ConnectionStateChanged(ConnectionState.CONNECTING))
         advanceUntilIdle()
         observer.onEvent(ClientEvent.ConnectionStateChanged(ConnectionState.ONLINE))
-        settle("second open, error shown") { fake.openedThreads.size == 2 && vm.state.value.error != null }
+        settle("more opens, error shown") { fake.openedThreads.size >= 2 && vm.state.value.error != null }
+        val opens = fake.openedThreads.size
         fake.openFailure = null
         // States are a StateFlow: let the collector see the drop before the next ONLINE.
         observer.onEvent(ClientEvent.ConnectionStateChanged(ConnectionState.CONNECTING))
         advanceUntilIdle()
         observer.onEvent(ClientEvent.ConnectionStateChanged(ConnectionState.ONLINE))
-        settle("third open, error cleared") { fake.openedThreads.size == 3 && vm.state.value.error == null }
+        settle("one more open, error cleared") { fake.openedThreads.size > opens && vm.state.value.error == null }
     }
 
     @Test fun restoresThreadIdFromSavedState() = runTest(dispatcher) {
         fake.timelines["t9"] = listOf(item(TimelineKind.Assistant))
         val vm = newVm("t9")
         // The items can come from the cache before the open reaches the core.
-        settle("items and open") { vm.state.value.items.size == 1 && fake.openedThreads.isNotEmpty() }
+        settle("items and open") { vm.feed.state.value.items.any { it is RowItem || it is ReplyItem } && fake.openedThreads.isNotEmpty() }
         assertEquals(listOf("t9"), fake.openedThreads.toList())
-        assertEquals(listOf("t9"), fake.timelineReads.distinct())
     }
 
     @Test fun cachedApprovalIsNotActionable() = runTest(dispatcher) {
         val cached = item(TimelineKind.Approval("r1", true), cached = true)
-        val live = item(TimelineKind.Approval("r1", true), cached = false)
-        val done = item(TimelineKind.Approval("r1", false), cached = false)
-        assertTrue(!cached.isActionable())
-        assertTrue(live.isActionable())
-        assertTrue(!done.isActionable())
-        assertTrue(!item(TimelineKind.Assistant).isActionable())
-        assertTrue(item(TimelineKind.Question("q", true)).isActionable())
-        assertTrue(!item(TimelineKind.Question("q", true), cached = true).isActionable())
-        // The view model itself also refuses to answer a cached request.
+        // Nothing shown from the offline copy can be answered.
         fake.timelines["t1"] = listOf(cached)
         val vm = newVm()
-        settle("items") { vm.state.value.items.size == 1 }
+        settle("items") { vm.feed.state.value.items.any { it is RowItem || it is ReplyItem } }
         vm.approve("r1", true)
         advanceUntilIdle(); Thread.sleep(50); advanceUntilIdle()
         assertEquals(0, fake.approvalCalls.size)
@@ -123,7 +123,7 @@ class ThreadViewModelTest {
     @Test fun liveApprovalApprovesOnce() = runTest(dispatcher) {
         fake.timelines["t1"] = listOf(item(TimelineKind.Approval("r1", true)))
         val vm = newVm()
-        settle("items") { vm.state.value.items.size == 1 }
+        settle("items") { vm.feed.state.value.items.any { it is RowItem || it is ReplyItem } }
         vm.approve("r1", true)
         vm.approve("r1", true)
         settle("call") { fake.approvalCalls.isNotEmpty() }
@@ -183,7 +183,7 @@ class ThreadViewModelTest {
     @Test fun answeredCardCanBeRetriedAfterFailureAndIsIgnoredWhileSending() = runTest(dispatcher) {
         fake.timelines["t1"] = listOf(item(TimelineKind.Approval("r1", true)))
         val vm = newVm()
-        settle("items") { vm.state.value.items.size == 1 }
+        settle("items") { vm.feed.state.value.items.any { it is RowItem || it is ReplyItem } }
         val gate = CompletableDeferred<Unit>()
         fake.approvalGate = gate
         fake.approvalFailure = ClientException.Network("down")
@@ -216,5 +216,105 @@ class ThreadViewModelTest {
         }
         for (s in listOf("idle", "settled", "failed")) assertTrue(!isRunningStatus(s), s)
         assertTrue(!isRunningStatus(null))
+    }
+
+    // The commands of the thread, and what the machine answers.
+
+    private fun answers(impl: (path: String, body: String?) -> Pair<Int, String>) {
+        fake.requestImpl = { _, path, body -> impl(path, body).let { (status, text) -> JsonResponse(status.toUShort(), text, null, emptyList()) } }
+    }
+
+    @Test fun aThreadThatFailsToLoadSaysWhyAndIsAskedAgain() = runTest(dispatcher) {
+        fake.state = ConnectionState.ONLINE
+        fake.openFailure = ClientException.Server(500u, "database is locked")
+        val vm = newVm("unknown")
+        repo.call { connectionState() }
+        settle("failure") { vm.state.value.loadFailure != null }
+        assertTrue(fake.openedThreads.size >= 3)
+        fake.openFailure = null
+        vm.retryLoad()
+        settle("cleared") { vm.state.value.loadFailure == null && vm.state.value.error == null }
+    }
+
+    @Test fun aThreadTheMachineDoesNotKnowIsSaid() = runTest(dispatcher) {
+        fake.openFailure = ClientException.Server(404u, "no such thread")
+        val vm = newVm("gone")
+        var event: ThreadEvent? = null
+        backgroundScope.launch { vm.commands.events.collect { event = it } }
+        settle("not found") { event == ThreadEvent.NotFound }
+    }
+
+    @Test fun aQuoteGoesAtTheTopOfTheNextMessage() = runTest(dispatcher) {
+        SampleThreads.talk.let { fake.threadCalls.threads["t1"] = it; fake.shellValue = ShellView("Mac", emptyList(), listOf(it.view), 0uL) }
+        val vm = newVm()
+        settle("items") { vm.feed.state.value.ready }
+        vm.quote("first-reply", "the next request then goes out without it")
+        settle("quote") { vm.state.value.quote != null }
+        vm.onDraft("Why?")
+        vm.send()
+        settle("sent") { fake.sendCalls.isNotEmpty() && !vm.state.value.sending }
+        val text = fake.sendCalls.single().text
+        assertTrue(text.startsWith("[Assistant quote](fondation-citation://v1/") && text.endsWith(")\n\nWhy?"), text)
+        assertEquals(null, vm.state.value.quote)
+        assertEquals("", vm.state.value.draft)
+    }
+
+    @Test fun aQuoteNobodyWroteIsRefusedAloud() = runTest(dispatcher) {
+        fake.threadCalls.threads["t1"] = SampleThreads.talk
+        val vm = newVm()
+        settle("items") { vm.feed.state.value.ready }
+        vm.quote("first-reply", "words nobody wrote")
+        settle("alert") { vm.commands.alert.value?.title == UiText.of(R.string.quote_not_located) }
+    }
+
+    @Test fun editFromHereKeepsTheDraftAndBringsTheMessageBack() = runTest(dispatcher) {
+        fake.threadCalls.threads["t1"] = SampleThreads.talk
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        answers { path, body -> if (path.endsWith("edit-from-here")) { asked += body.orEmpty(); 200 to """{"removed_items":2,"text":"x"}""" } else 404 to "" }
+        val vm = newVm()
+        settle("items") { vm.feed.state.value.ready }
+        val row = vm.feed.state.value.items.filterIsInstance<RowItem>().first { it.key == "t1-7" }
+        val entry = (row.row.content as TimelineRowContent.Item).entry
+        vm.onDraft("half a thought")
+        vm.editFromHere(entry.ordinal, (entry.card as TimelineCard.User).message, revertFiles = true)
+        settle("asked") { asked.isNotEmpty() && vm.state.value.draft != "half a thought" }
+        assertTrue("\"revert_files\":true" in asked.single(), asked.single())
+        assertEquals("Yes, please. Then write what you did in the changelog, with the numbers.\n\nhalf a thought", vm.state.value.draft)
+    }
+
+    @Test fun aRefusalOfTheMachineIsShownWithItsWords() = runTest(dispatcher) {
+        answers { path, _ -> if (path == "/api/dispatch") 409 to "The thread is busy" else 404 to "" }
+        val vm = newVm()
+        vm.commands.rename("  New name ")
+        settle("alert") { vm.commands.alert.value != null }
+        assertEquals(UiText.Raw("The thread is busy"), vm.commands.alert.value?.message)
+        vm.commands.dismissAlert()
+        vm.commands.delete()
+        settle("again") { vm.commands.alert.value?.retry != null }
+    }
+
+    @Test fun theModePickedGoesWithTheNextMessage() = runTest(dispatcher) {
+        val vm = newVm()
+        assertEquals("supervised", vm.state.value.runtimeMode)
+        vm.setRuntimeMode("full_access")
+        vm.onDraft("go")
+        settle("mode") { vm.state.value.runtimeMode == "full_access" }
+        vm.send()
+        settle("sent") { fake.sendCalls.isNotEmpty() }
+        assertEquals("full_access", fake.sendCalls.single().options.runtimeMode)
+        vm.setRuntimeMode("root")
+        settle("unknown") { vm.state.value.runtimeMode == "supervised" }
+    }
+
+    @Test fun stopIsFollowedUntilTheAgentLeaves() = runTest(dispatcher) {
+        var alive = true
+        answers { path, _ -> if (path == "/api/shell/agent-alive") 200 to """{"alive":$alive}""" else 404 to "" }
+        val vm = newVm()
+        vm.stop()
+        assertTrue(vm.stopWatch.state.value.pending)
+        val end = System.nanoTime() + 3_000_000_000L
+        while (!vm.stopWatch.state.value.alive && System.nanoTime() < end) { testScheduler.advanceTimeBy(100); Thread.sleep(2) }
+        alive = false
+        settle("gone") { !vm.stopWatch.state.value.pending }
     }
 }

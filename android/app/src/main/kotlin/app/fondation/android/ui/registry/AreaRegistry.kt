@@ -11,7 +11,8 @@ import app.fondation.android.ui.thread.ThreadMenuEntry
 import app.fondation.android.ui.thread.ThreadScope
 import app.fondation.android.ui.thread.TimelineActions
 import kotlin.reflect.KClass
-import uniffi.fondation_client_core.TimelineItemView
+import uniffi.fondation_client_core.TimelineCard
+import uniffi.fondation_client_core.TimelineEntry
 
 /** What a screen receives: where it can go, and the dependencies for its view model. */
 class ScreenScope(val navigator: Navigator, val graph: AppGraph)
@@ -20,9 +21,20 @@ class ScreenScope(val navigator: Navigator, val graph: AppGraph)
 enum class ThreadSlot {
     /** Under the header, over the timeline (connection chip, conflict banner). */
     UnderHeader,
-    /** After the last row of the timeline (working row, outbox). */
+    /** First row of the timeline, above the messages (pull request badge, missing folder card). */
+    TimelineTop,
+    /** After the working row (guest share bar). */
+    TimelineGuest,
+    /** After the "Settled" line (background work line). */
+    TimelineBackground,
+    /** The very end of the timeline. */
     TimelineEnd,
-    /** Between the timeline and the composer (approval, queued messages, limit card, goal). */
+    /**
+     * Between the timeline and the composer, from the top by order: 100 notices, 200 usage limit,
+     * 300 state of the thread, 400 a sub-agent that asks, 500 approvals, 600 goal, 700 queue, 800
+     * queued message being edited, 900 messages that wait, 1000 side chats, 1100 handoff, 1200
+     * connection, 1300 error, 1400 reading aloud, 1500 preview and model.
+     */
     AboveComposer,
     /** First line in the composer box (attachment chips, quoted text). */
     ComposerTop,
@@ -80,9 +92,11 @@ data class SettingsPageSpec(
     val content: @Composable ScreenScope.() -> Unit,
 )
 
-class RowSpec(val id: String, val order: Int, val matches: (TimelineItemView) -> Boolean, val content: @Composable (TimelineItemView, TimelineActions) -> Unit)
+class RowSpec(val id: String, val order: Int, val matches: (TimelineCard) -> Boolean, val content: @Composable (TimelineEntry, TimelineActions) -> Unit)
 class SlotSpec(val id: String, val order: Int, val content: @Composable ThreadScope.() -> Unit)
 class MenuSpec(val id: String, val order: Int, val entries: @Composable ThreadScope.() -> List<ThreadMenuEntry>)
+/** What stands in place of the composer while [applies]: a sub-agent, an archived thread, a room. */
+class ComposerBarSpec(val id: String, val order: Int, val applies: (ThreadScope) -> Boolean, val content: @Composable ThreadScope.() -> Unit)
 class OverlaySpec(val id: String, val order: Int, val content: @Composable ScreenScope.() -> Unit)
 
 /** One area of the app and what it adds. Each area package holds one, in `<Area>Area.kt`. */
@@ -109,13 +123,30 @@ class AreaBuilder internal constructor(private val area: String, private val reg
         registry.menus.getOrPut(section) { mutableMapOf() }.add(id, MenuSpec(id, order, entries), "menu $section")
 
     /**
-     * A type of row of the timeline. The first match in ascending [order] draws the item; the plain
-     * row of the timeline area comes last, at 1000.
+     * A type of row of the timeline: an item of the core with its texts ready ([TimelineCard]). The
+     * first match in ascending [order] draws it, alone in the list or inside an open "Worked for"
+     * fold. The rows of the thread area are at 500: an area that takes one over registers below.
      */
     fun timelineRow(
-        id: String, order: Int = 100, matches: (TimelineItemView) -> Boolean,
-        content: @Composable (TimelineItemView, TimelineActions) -> Unit,
+        id: String, order: Int = 100, matches: (TimelineCard) -> Boolean,
+        content: @Composable (TimelineEntry, TimelineActions) -> Unit,
     ) = registry.rows.add(id, RowSpec(id, order, matches, content), "timeline row")
+
+    /**
+     * Takes the place of the composer while [applies], the lowest [order] first: 100 sub-agent, 200
+     * moved thread, 300 room of a team, 400 archived, 500 the question that is answered in its card.
+     */
+    fun composerBar(id: String, order: Int, applies: (ThreadScope) -> Boolean, content: @Composable ThreadScope.() -> Unit) =
+        registry.composerBars.add(id, ComposerBarSpec(id, order, applies, content), "composer bar")
+
+    /** Consecutive sub-agents of a turn, one block in the list. Without it each one has its own card. */
+    fun timelineAgents(id: String, content: @Composable (List<TimelineEntry>, TimelineActions) -> Unit) = registry.agents.add("agents", content, "group $id")
+
+    /** At the end of the line of a "Worked for" fold whose turn started agents ("3 agents"). */
+    fun timelineFoldChip(id: String, content: @Composable (runId: String, TimelineActions) -> Unit) = registry.foldChips.add("chip", content, "fold chip $id")
+
+    /** A line after an item, placed with `ThreadFeed.setMarks(mapOf(ordinal to id))` ("thread moved"). */
+    fun timelineMark(id: String, content: @Composable ThreadScope.() -> Unit) = registry.marks.add(id, content, "timeline mark")
 
     fun settingsPage(spec: SettingsPageSpec) = registry.pages.add(spec.id, spec, "settings page")
 
@@ -135,6 +166,10 @@ class AreaRegistry(areas: List<Area>) {
     internal val slots = mutableMapOf<ThreadSlot, MutableMap<String, SlotSpec>>()
     internal val menus = mutableMapOf<ThreadMenuSection, MutableMap<String, MenuSpec>>()
     internal val rows = mutableMapOf<String, RowSpec>()
+    internal val composerBars = mutableMapOf<String, ComposerBarSpec>()
+    internal val agents = mutableMapOf<String, @Composable (List<TimelineEntry>, TimelineActions) -> Unit>()
+    internal val foldChips = mutableMapOf<String, @Composable (String, TimelineActions) -> Unit>()
+    internal val marks = mutableMapOf<String, @Composable ThreadScope.() -> Unit>()
     internal val pages = mutableMapOf<String, SettingsPageSpec>()
     internal val panels = mutableMapOf<PanelSurface, @Composable PanelScope.() -> Unit>()
     internal val overlays = mutableMapOf<String, OverlaySpec>()
@@ -147,7 +182,11 @@ class AreaRegistry(areas: List<Area>) {
     val shownOverlays: List<OverlaySpec> = overlays.values.sortedBy { it.order }
 
     fun screen(route: Route): (@Composable ScreenScope.(Route) -> Unit)? = screens[route::class]
-    fun row(item: TimelineItemView): RowSpec? = orderedRows.firstOrNull { it.matches(item) }
+    fun row(card: TimelineCard): RowSpec? = orderedRows.firstOrNull { it.matches(card) }
+    fun composerBar(scope: ThreadScope): ComposerBarSpec? = composerBars.values.filter { it.applies(scope) }.minByOrNull { it.order }
+    fun agentsGroup() = agents.values.firstOrNull()
+    fun foldChip() = foldChips.values.firstOrNull()
+    fun mark(id: String) = marks[id]
     fun slot(slot: ThreadSlot): List<SlotSpec> = orderedSlots[slot].orEmpty()
     fun menu(section: ThreadMenuSection): List<MenuSpec> = orderedMenus[section].orEmpty()
     fun settingsPage(id: String): SettingsPageSpec? = pages[id]

@@ -126,29 +126,50 @@ private fun ThreadScope.entries(areas: AreaRegistry, section: ThreadMenuSection)
 fun MenuButton(symbol: Sym, label: String, sections: List<List<ThreadMenuEntry>>, modifier: Modifier = Modifier, titles: Map<Int, String> = emptyMap()) {
     val c = Fondation.colors
     var open by remember { mutableStateOf(false) }
+    // The choices of an entry take the place of the menu until one is picked.
+    var page by remember { mutableStateOf<ThreadMenuEntry?>(null) }
+    val close = { open = false; page = null }
     Box(modifier) {
         RoundBarButton(symbol, label, { open = true })
-        DropdownMenu(open, { open = false }, containerColor = c.popover) {
+        page?.let { parent ->
+            DropdownMenu(open, close, containerColor = c.popover) {
+                Text(parent.label, Modifier.padding(horizontal = 12.dp, vertical = 6.dp).semantics { heading() }, style = Type.scaled(12, FontWeight.Medium), color = c.muted)
+                parent.choices.forEach { MenuItem(it) { close(); it.run() } }
+            }
+        }
+        DropdownMenu(open && page == null, close, containerColor = c.popover) {
             var first = true
             sections.forEachIndexed { i, entries ->
                 if (entries.isEmpty()) return@forEachIndexed
                 if (!first) HorizontalDivider(color = c.border)
                 first = false
                 titles[i]?.let { Text(it, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = Type.scaled(12, FontWeight.Medium), color = c.muted) }
-                entries.forEach { e ->
-                    val ink = if (e.destructive) c.danger else c.fg
-                    DropdownMenuItem(
-                        text = {
-                            Column {
-                                Text(e.label, style = Type.scaled(16), color = ink)
-                                e.detail?.let { Text(it, style = Type.scaled(12), color = c.muted) }
-                            }
-                        },
-                        leadingIcon = e.symbol?.let { { Symbol(it, 16, tint = ink) } },
-                        enabled = e.enabled, onClick = { open = false; e.run() },
-                    )
-                }
+                entries.forEach { e -> MenuItem(e) { if (e.choices.isEmpty()) { close(); e.run() } else page = e } }
             }
         }
     }
+}
+
+@Composable
+private fun MenuItem(e: ThreadMenuEntry, onClick: () -> Unit) {
+    val c = Fondation.colors
+    val ink = (if (e.destructive) c.danger else c.fg).copy(alpha = if (e.enabled) 1f else 0.45f)
+    val on = stringResource(R.string.on)
+    val off = stringResource(R.string.off)
+    DropdownMenuItem(
+        text = {
+            Column {
+                Text(e.label, style = Type.scaled(16), color = ink)
+                e.detail?.let { Text(it, style = Type.scaled(12), color = c.muted) }
+            }
+        },
+        leadingIcon = e.symbol?.let { { Symbol(it, 16, tint = ink) } },
+        trailingIcon = when {
+            e.choices.isNotEmpty() -> ({ Symbol(Sym.Forward, 12, tint = c.chevron) })
+            e.checked == true -> ({ Symbol(Sym.Check, 14, tint = c.primary) })
+            else -> null
+        },
+        modifier = Modifier.semantics { e.checked?.let { stateDescription = if (it) on else off } },
+        enabled = e.enabled, onClick = onClick,
+    )
 }

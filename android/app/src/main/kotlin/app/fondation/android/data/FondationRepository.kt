@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -64,6 +65,9 @@ class FondationRepository(
 
     @Volatile private var startJob: Job? = null
 
+    /** One counter per thread on screen, grown at each change of the thread. */
+    private val changes = ConcurrentHashMap<String, MutableStateFlow<Long>>()
+
     private val timelines = ConcurrentHashMap<String, MutableStateFlow<List<TimelineItemView>>>()
 
     private val clientLock = Mutex()
@@ -88,6 +92,7 @@ class FondationRepository(
                 ClientEvent.ShellChanged -> shellTrigger.trySend(Unit)
                 is ClientEvent.TimelineDelta -> {
                     timelineTriggers[event.threadId]?.trySend(Unit)
+                    changed(event.threadId)
                 }
                 is ClientEvent.ApprovalRequested -> _approvals.trySend(event.threadId to event.requestId)
                 is ClientEvent.NoticePosted -> notice(event.message)
@@ -160,13 +165,18 @@ class FondationRepository(
         return flow.asStateFlow()
     }
 
+    /** Grows at each change of [threadId]: its items, its state, its first page. */
+    fun changes(threadId: String): StateFlow<Long> = changes.computeIfAbsent(threadId) { MutableStateFlow(0) }.asStateFlow()
+
+    private fun changed(threadId: String) { changes[threadId]?.update { it + 1 } }
+
     /**
-     * Opens [threadId] in the core, then reads its timeline: the core announces no delta for
-     * the first page of a thread it just opened, so without this read an idle thread stays empty.
+     * Opens [threadId] in the core. The core announces no delta for the first page of a thread, nor
+     * for its offline copy, shown when the machine cannot be reached: the change is told here.
      */
-    suspend fun openThread(threadId: String): Result<Unit> = call { openThread(threadId) }.onSuccess {
-        timeline(threadId)
+    suspend fun openThread(threadId: String): Result<Unit> = call { openThread(threadId) }.also {
         timelineTriggers[threadId]?.trySend(Unit)
+        changed(threadId)
     }
 
     /** Runs [block] on the client off the main thread; core errors become [UiException]. */

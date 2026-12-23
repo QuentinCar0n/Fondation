@@ -6,6 +6,8 @@
 //! Only severe pressure counts: macOS memory pressure level warning or critical, less than
 //! 5 GB free on the data volume, a load average above twice the CPU count.
 //! `GET /api/shell/agent-alive?thread_id=` tells whether a stopped turn's process still runs.
+//! Windows: only the free space of the data folder's volume is measured; `unmeasured` names the
+//! kinds that are not (`["memory", "cpu"]`), so their absence from `kinds` says nothing.
 //! `FONDATION_HOST_PRESSURE=memory,disk,cpu` forces kinds (captures and tests on a healthy machine).
 
 use std::process::Command;
@@ -36,6 +38,9 @@ pub struct HostPressure {
     pub heaviest_agents: Vec<HostPressureAgent>,
     /// `memory` when memory or disk is short, else `cpu`.
     pub ranked_by: &'static str,
+    /// Kinds this system gives no measure of.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unmeasured: Vec<&'static str>,
 }
 
 /// Agents ranked by what is short: memory first, else CPU (cores) for CPU or I/O pressure.
@@ -48,6 +53,7 @@ pub fn ranking(kinds: &[&str]) -> &'static str {
 }
 
 /// `ps -o rss=,%cpu=` line: resident kilobytes and CPU percent, to bytes and cores.
+#[cfg(any(not(windows), test))]
 pub fn parse_ps_usage(out: &str) -> (u64, Option<f64>) {
     let mut it = out.split_whitespace();
     let rss = it.next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0) * 1024;
@@ -74,6 +80,7 @@ pub fn forced_kinds(value: &str) -> Vec<&'static str> {
 }
 
 /// `df -k` free kilobytes (4th column of the second line) to bytes.
+#[cfg(any(not(windows), test))]
 pub fn parse_df_free(out: &str) -> Option<u64> {
     let line = out.lines().nth(1)?;
     line.split_whitespace()
@@ -85,6 +92,12 @@ pub fn parse_df_free(out: &str) -> Option<u64> {
 
 fn measured_kinds(disk_free: Option<u64>) -> Vec<&'static str> {
     let mut kinds = Vec::new();
+    if cfg!(windows) {
+        if disk_free.is_some_and(|b| b < DISK_LOW_BYTES) {
+            kinds.push("disk");
+        }
+        return kinds;
+    }
     // 1 normal, 2 warning, 4 critical.
     if let Some(level) = run("sysctl", &["-n", "kern.memorystatus_vm_pressure_level"])
         .and_then(|s| s.parse::<u32>().ok())
@@ -110,9 +123,46 @@ fn measured_kinds(disk_free: Option<u64>) -> Vec<&'static str> {
     kinds
 }
 
-async fn api_host_pressure(State(rt): State<Arc<FondationRuntime>>) -> Json<HostPressure> {
+/// Free space of the volume that holds the daemon's data (Windows) or the home folder.
+#[cfg(windows)]
+fn disk_free(rt: &FondationRuntime) -> Option<u64> {
+    fondation_platform::proc_list::disk_free_bytes(rt.store.data_dir()).ok()
+}
+
+#[cfg(not(windows))]
+fn disk_free(_rt: &FondationRuntime) -> Option<u64> {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
-    let disk_free = run("df", &["-k", &home]).and_then(|o| parse_df_free(&o));
+    run("df", &["-k", &home]).and_then(|o| parse_df_free(&o))
+}
+
+/// The kinds [`measured_kinds`] cannot tell here.
+fn unmeasured(disk_free: Option<u64>) -> Vec<&'static str> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    let mut kinds = vec!["memory", "cpu"];
+    if disk_free.is_none() {
+        kinds.push("disk");
+    }
+    kinds
+}
+
+/// Memory and processor use of an agent. Windows: `None` when it cannot be read.
+fn agent_usage(pid: u32) -> Option<(u64, Option<f64>)> {
+    #[cfg(windows)]
+    {
+        crate::windows_processes::usage_of(pid).map(|(memory, cores)| (memory, Some(cores)))
+    }
+    #[cfg(not(windows))]
+    Some(
+        run("ps", &["-o", "rss=,%cpu=", "-p", &pid.to_string()])
+            .map(|s| parse_ps_usage(&s))
+            .unwrap_or((0, None)),
+    )
+}
+
+async fn api_host_pressure(State(rt): State<Arc<FondationRuntime>>) -> Json<HostPressure> {
+    let disk_free = disk_free(&rt);
     let kinds = match std::env::var("FONDATION_HOST_PRESSURE") {
         Ok(v) if !v.is_empty() && v != "0" => {
             let k = forced_kinds(&v);
@@ -143,10 +193,9 @@ async fn api_host_pressure(State(rt): State<Arc<FondationRuntime>>) -> Json<Host
                 let Some(proc_pid) = adapter.running_pid(id) else {
                     continue;
                 };
-                let (memory_bytes, cpu_cores) =
-                    run("ps", &["-o", "rss=,%cpu=", "-p", &proc_pid.to_string()])
-                        .map(|s| parse_ps_usage(&s))
-                        .unwrap_or((0, None));
+                let Some((memory_bytes, cpu_cores)) = agent_usage(proc_pid) else {
+                    continue;
+                };
                 agents.push(HostPressureAgent {
                     thread_id: Some(id.clone()),
                     agent: adapter.label().to_string(),
@@ -172,6 +221,7 @@ async fn api_host_pressure(State(rt): State<Arc<FondationRuntime>>) -> Json<Host
         disk_free_bytes: disk_free,
         heaviest_agents: agents,
         ranked_by,
+        unmeasured: unmeasured(disk_free),
     })
 }
 
@@ -210,6 +260,17 @@ mod tests {
     fn forced_kinds_keep_their_order_and_skip_unknown() {
         assert_eq!(forced_kinds("disk,memory,bogus"), vec!["memory", "disk"]);
         assert!(forced_kinds("1").is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_full_disk_is_told_and_what_is_not_measured_too_windows() {
+        assert_eq!(measured_kinds(Some(DISK_LOW_BYTES - 1)), ["disk"]);
+        assert!(measured_kinds(Some(DISK_LOW_BYTES)).is_empty());
+        assert_eq!(unmeasured(Some(1)), ["memory", "cpu"]);
+        assert_eq!(unmeasured(None), ["memory", "cpu", "disk"]);
+        assert!(agent_usage(std::process::id()).unwrap().0 > 1 << 20);
+        assert!(agent_usage(4_000_000_000).is_none());
     }
 
     #[test]

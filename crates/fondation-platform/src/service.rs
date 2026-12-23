@@ -548,6 +548,11 @@ fn remove_folder_script(folder: &str) -> String {
 pub fn foreign_task(owner: &str, what: &str) -> io::Error {
     let way_out = if crate::windows::is_deleted_account(owner) {
         "That account is no longer on this PC: run `fondationd service uninstall` in an administrator terminal first".to_string()
+    } else if owner.starts_with("S-1-") {
+        // Gone, or of a domain that does not answer now: Windows says the same of both.
+        format!(
+            "That account cannot be found now. If it is gone for good, an administrator can remove its task: `schtasks /Delete /TN \"{TASK_NAME}\" /F`"
+        )
     } else {
         format!("Run `fondationd service uninstall` in the session of {owner} first")
     };
@@ -904,7 +909,7 @@ mod task {
             return Ok(false);
         }
         // An administrator sees the task of every account, and leaves the one of another user
-        // alone. The one of an account that is gone has nobody else to remove it.
+        // alone. The one of a local account that is gone has nobody else to remove it.
         if let Some(owner) = before.other_account(&crate::windows::current_account()?)
             && !before
                 .owner_sid()
@@ -1239,12 +1244,25 @@ mod tests {
         ));
     }
 
-    /// Only a SID that Windows answers for with "no such account" is a deleted one.
+    /// Only a SID of this PC that names nobody is a deleted account: one of a domain may be out of
+    /// reach for now.
     #[cfg(windows)]
     #[test]
     fn a_sid_without_a_name_is_a_deleted_account_windows() {
-        use crate::windows::{current_account, is_deleted_account};
-        assert!(is_deleted_account("S-1-5-21-1-2-3-1001"));
+        use crate::windows::{current_account, is_deleted_account, local_accounts_sid};
+        let pc = local_accounts_sid().unwrap();
+        assert!(pc.starts_with("S-1-5-21-"), "{pc}");
+        assert!(is_deleted_account(&format!("{pc}-4294967000")));
+        // The built-in administrator of this PC.
+        assert!(!is_deleted_account(&format!("{pc}-500")));
+        for elsewhere in ["S-1-5-21-1-2-3-1001", "S-1-12-1-1-2-3-4"] {
+            assert!(!is_deleted_account(elsewhere), "{elsewhere}");
+            let e = foreign_task(elsewhere, "removed").to_string();
+            assert!(
+                e.contains("cannot be found now") && e.contains("schtasks /Delete"),
+                "{e}"
+            );
+        }
         assert!(!is_deleted_account(&current_account().unwrap().sid));
         for not_a_sid in ["S-1-5-32-544", "Zoé", "S-1-x"] {
             assert!(!is_deleted_account(not_a_sid), "{not_a_sid}");

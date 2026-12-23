@@ -67,8 +67,9 @@ them by hand if you want them gone.
 The task of another account of the PC is never replaced nor removed. An administrator sees it: both
 commands name that account and stop. Windows may hide it from a standard account: `service uninstall`
 then says that nothing is installed, and `service install`, refused by Windows, that another account
-may have the task. When the account is no longer on the PC, an administrator can remove its task with
-`service uninstall`.
+may have the task. When it was a local account that is no longer on the PC, an administrator can remove
+its task with `service uninstall`. Windows cannot tell a deleted account of a domain from one it cannot
+reach now: that task stays, and the message gives the command that removes it.
 
 A task changed by hand can have options that `service install` does not write (`--host`, a data folder
 without its full path): it names them and stops, instead of dropping them.

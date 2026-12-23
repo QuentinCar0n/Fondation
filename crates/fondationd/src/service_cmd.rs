@@ -712,11 +712,11 @@ mod tests {
             .unwrap_err();
         assert!(e.contains("belongs to another account (Zoé)"), "{e}");
         assert!(e.contains("in the session of Zoé"), "{e}");
-        // Nobody can open the session of an account that is gone.
+        // Nobody can open the session of an account that has no name.
         let e = Options::default()
             .over(&task(&["up"], Some("S-1-5-21-1-2-3-1001")))
             .unwrap_err();
-        assert!(e.contains("administrator terminal"), "{e}");
+        assert!(e.contains("an administrator can remove its task"), "{e}");
         let e = Options::default()
             .over(&task(&["up", "--host", "10.0.0.2"], None))
             .unwrap_err();

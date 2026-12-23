@@ -157,13 +157,46 @@ fn account_name(sid: &[u8]) -> io::Result<String> {
     }
 }
 
-/// Whether `sid` is the text of a SID that names no account any more. Not known (a domain that
-/// does not answer): no.
+/// Whether `sid` is the text of a SID that names no account any more. Only this PC answers for its
+/// own accounts: Windows says the same of a domain or Entra account that it cannot reach now.
 pub(crate) fn is_deleted_account(sid: &str) -> bool {
     use windows_sys::Win32::Foundation::ERROR_NONE_MAPPED;
+    let of_this_pc = local_accounts_sid()
+        .and_then(|pc| sid.strip_prefix(&pc)?.strip_prefix('-'))
+        .is_some_and(|rid| !rid.contains('-'));
+    if !of_this_pc {
+        return false;
+    }
     sid_from_text(sid)
         .and_then(|sid| account_name(&sid).err())
         .is_some_and(|e| e.raw_os_error() == Some(ERROR_NONE_MAPPED as i32))
+}
+
+/// `S-1-5-21-a-b-c`, what the SID of every local account of this PC starts with.
+pub(crate) fn local_accounts_sid() -> Option<String> {
+    use windows_sys::Win32::Security::{LookupAccountNameW, SID_NAME_USE, SidTypeDomain};
+    let pc: Vec<u16> = std::env::var("COMPUTERNAME")
+        .ok()?
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    // SECURITY_MAX_SID_SIZE is 68 bytes; a domain name takes 256 characters at most.
+    let (mut sid, mut domain) = (vec![0u8; 68], vec![0u16; 256]);
+    let (mut n, mut d) = (sid.len() as u32, domain.len() as u32);
+    let mut kind: SID_NAME_USE = 0;
+    // SAFETY: `pc` ends with a NUL; the buffers hold `n` bytes and `d` characters.
+    let ok = unsafe {
+        LookupAccountNameW(
+            std::ptr::null(),
+            pc.as_ptr(),
+            sid.as_mut_ptr() as *mut c_void,
+            &mut n,
+            domain.as_mut_ptr(),
+            &mut d,
+            &mut kind,
+        )
+    };
+    (ok != 0 && kind == SidTypeDomain).then(|| sid_text(&sid))
 }
 
 /// The bytes of a SID written `S-1-...`.

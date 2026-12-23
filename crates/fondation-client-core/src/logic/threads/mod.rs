@@ -2,6 +2,8 @@
 //! screen reader says of a thread.
 
 pub mod bulk;
+pub mod chat_actions;
+pub mod chat_list;
 pub mod copy;
 pub mod grouping;
 pub mod lists;

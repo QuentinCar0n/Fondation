@@ -259,4 +259,10 @@ pub(super) const APPS: &[Entry] = &[
     e("APP-240", "fondation.mobile.modelPicker", Kind::Open(&["full", "minimal"]), Text("full"), Preferences, Device, Mobile, "Settings > Chat > Model picker"),
     e("APP-241", "fondation.mobile.modelChipLabel", Kind::Open(&["full", "compact", "icon"]), Text(""), Preferences, Device, Mobile, "Label of the model in the composer; empty: full on a tablet, compact on a phone"),
     e("APP-242", "fondation.mobile.modelSelects", Kind::Text, Text(""), Preferences, Device, Mobile, "JSON of the options chosen for the models, option id to choice id"),
+    e("APP-250", "fondation.mobile.environments", Kind::Json, Json("[]"), Preferences, Device, Mobile, "Saved computers: id, label, url, pinned"),
+    e("APP-252", "fondation.mobile.connectDevicesSeen", Kind::Json, Absent, Preferences, Device, Mobile, "Devices of the account already announced; absent until the first look"),
+    e("APP-253", "fondation.mobile.connectOnboarding.optOut.*", Kind::Bool, Bool(false), Preferences, Account, Mobile, "Set up Fondation Connect is not shown again for this account"),
+    e("APP-254", "fondation.mobile.threadSwipeFull", Kind::Choice(&["settle", "pin", "copy-thread", "mark-unread", "snooze"]), Text("settle"), Preferences, Device, Mobile, "Full swipe on a chat"),
+    e("APP-255", "fondation.mobile.threadSwipeSecondary", Kind::Choice(&["settle", "pin", "copy-thread", "mark-unread", "snooze"]), Text("snooze"), Preferences, Device, Mobile, "Second swipe button of a chat"),
+    e("APP-256", "fondation.mobile.threadSearchHistory", Kind::Json, Json("[]"), Preferences, Device, Mobile, "Last 10 searches of the chats list, newest first"),
 ];

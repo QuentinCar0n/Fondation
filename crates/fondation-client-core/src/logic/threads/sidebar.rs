@@ -4,6 +4,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use fondation_protocol::ThreadSummary;
+use serde::Deserialize;
+
 use crate::ffi_types::{ProjectView, ThreadView};
 use crate::logic::composer::send::is_run_working;
 use crate::logic::ordering::{
@@ -320,6 +323,38 @@ pub fn remember_sidebar_search(saved: String, query: String) -> String {
     serde_json::json!(list).to_string()
 }
 
+/// The threads of `/api/shell/archived` (a list) or `/api/threads/archived` (under `threads`),
+/// without those this build cannot read.
+#[uniffi::export]
+pub fn thread_list(body: String) -> Vec<ThreadView> {
+    let mut answer: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+    if answer.is_object() {
+        answer = answer["threads"].take();
+    }
+    let serde_json::Value::Array(list) = answer else {
+        return Vec::new();
+    };
+    list.into_iter()
+        .filter_map(|t| serde_json::from_value::<ThreadSummary>(t).ok())
+        .map(|t| ThreadView::from(&t))
+        .collect()
+}
+
+/// A message found by `/api/search`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, uniffi::Record)]
+pub struct MessageHit {
+    pub thread_id: String,
+    pub thread_title: String,
+    pub snippet: String,
+    /// `user` or `agent`.
+    pub source: Option<String>,
+}
+
+#[uniffi::export]
+pub fn message_hits(body: String) -> Vec<MessageHit> {
+    serde_json::from_str(&body).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -452,6 +487,17 @@ mod tests {
         assert_eq!(moved("c", "a"), "c,a,b");
         assert_eq!(moved("x", "a"), "kept");
         assert_eq!(moved("a", "a"), "kept");
+    }
+
+    #[test]
+    fn lists_of_the_daemon() {
+        let hits = message_hits(
+            r#"[{"thread_id":"t","thread_title":"T","ordinal":1,"snippet":"s","score_millis":3}]"#
+                .into(),
+        );
+        assert_eq!((hits[0].snippet.as_str(), &hits[0].source), ("s", &None));
+        assert!(thread_list("[{\"id\":1}]".into()).is_empty());
+        assert!(thread_list("{\"thread_ids\":[]}".into()).is_empty());
     }
 
     #[test]

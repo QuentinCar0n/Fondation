@@ -4,6 +4,7 @@ mod actions;
 mod activity;
 mod changed_files;
 mod clone;
+pub mod clone_names;
 mod conflicts;
 mod forge;
 mod notice;

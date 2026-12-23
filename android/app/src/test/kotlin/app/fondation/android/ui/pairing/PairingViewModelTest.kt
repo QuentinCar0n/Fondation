@@ -9,11 +9,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
+import app.fondation.android.support.endViewModels
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import uniffi.fondation_client_core.ClientException
@@ -48,7 +47,7 @@ class PairingViewModelTest {
         vm = PairingViewModel(repo, url, deviceName = "Pixel Test")
     }
 
-    @AfterTest fun tearDown() { Dispatchers.resetMain(); scope.cancel() }
+    @AfterTest fun tearDown() = endViewModels(dispatcher, scope, listOf(vm))
 
     /** Advances virtual time, and waits for real IO work of the repository, until [cond] holds. */
     private fun TestScope.settle(cond: () -> Boolean) {

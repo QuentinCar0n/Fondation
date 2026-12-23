@@ -7,12 +7,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
+import app.fondation.android.support.endViewModels
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import uniffi.fondation_client_core.ConnectionState
@@ -48,7 +47,7 @@ class MachineViewModelTest {
         vm = MachineViewModel(repo)
     }
 
-    @AfterTest fun tearDown() { Dispatchers.resetMain(); scope.cancel() }
+    @AfterTest fun tearDown() = endViewModels(dispatcher, scope, listOf(vm))
 
     private fun TestScope.settle(cond: () -> Boolean) {
         val end = System.nanoTime() + 5_000_000_000L

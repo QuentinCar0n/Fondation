@@ -9,12 +9,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
+import app.fondation.android.support.endViewModels
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import uniffi.fondation_client_core.ClientEvent
@@ -49,7 +48,8 @@ class ThreadViewModelTest {
     private val dispatcher = StandardTestDispatcher()
 
     @BeforeTest fun setUp() { Dispatchers.setMain(dispatcher) }
-    @AfterTest fun tearDown() { Dispatchers.resetMain(); scope.cancel() }
+    private val opened = mutableListOf<ThreadViewModel>()
+    @AfterTest fun tearDown() = endViewModels(dispatcher, scope, opened)
 
     private fun shell(status: String) =
         ShellView("Mac", emptyList(), listOf(ThreadView("t1", "p1", "Title", status, 0L)), 0uL)
@@ -57,7 +57,7 @@ class ThreadViewModelTest {
     private fun item(kind: TimelineKind, cached: Boolean = false) =
         TimelineItemView("i1", 1uL, kind, "text", false, cached)
 
-    private fun newVm(id: String = "t1") = ThreadViewModel(repo, SavedStateHandle(mapOf("threadId" to id)))
+    private fun newVm(id: String = "t1") = ThreadViewModel(repo, SavedStateHandle(mapOf("threadId" to id))).also(opened::add)
 
     private fun TestScope.settle(what: String = "condition", cond: () -> Boolean) {
         val end = System.nanoTime() + 5_000_000_000L

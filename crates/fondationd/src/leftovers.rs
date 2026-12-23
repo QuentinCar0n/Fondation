@@ -7,7 +7,8 @@
 
 use std::path::{Path, PathBuf};
 
-use fondation_platform::{daemon::LAUNCHER_EXE, exe_swap};
+use fondation_platform::daemon::LAUNCHER_EXE;
+use fondation_platform::exe_swap::{self, Repair};
 
 fn exe_dir() -> Option<PathBuf> {
     std::env::current_exe()
@@ -15,34 +16,9 @@ fn exe_dir() -> Option<PathBuf> {
         .and_then(|e| e.parent().map(Path::to_path_buf))
 }
 
-/// What [`restore_launcher_in`] did.
-#[derive(Debug)]
-enum Repair {
-    /// Put back from this copy.
-    Restored(PathBuf),
-    /// Present, or nothing to put back.
-    Nothing,
-    /// An update holds the folder: it may be between its two renames, so nothing is touched.
-    UpdateRunning,
-    Failed(std::io::Error),
-}
-
-/// The repair, holding the folder's update lock (the one an update holds).
+/// The repair of the launcher, holding the folder's update lock.
 fn restore_launcher_in(dir: &Path) -> Repair {
-    // The usual case: there, so no lock and nothing written.
-    if dir.join(LAUNCHER_EXE).is_file() {
-        return Repair::Nothing;
-    }
-    let _lock = match exe_swap::UpdateLock::try_acquire(dir) {
-        Ok(Some(lock)) => lock,
-        Ok(None) => return Repair::UpdateRunning,
-        Err(e) => return Repair::Failed(e),
-    };
-    match exe_swap::restore_missing(dir, LAUNCHER_EXE) {
-        Ok(Some(from)) => Repair::Restored(from),
-        Ok(None) => Repair::Nothing,
-        Err(e) => Repair::Failed(e),
-    }
+    exe_swap::repair_missing(dir, LAUNCHER_EXE)
 }
 
 /// Puts back a missing `fondationd-launcher.exe` next to this program, with one line on
@@ -52,10 +28,12 @@ pub fn restore_launcher() {
         return;
     };
     match restore_launcher_in(&dir) {
-        Repair::Restored(from) => eprintln!(
-            "fondationd: {LAUNCHER_EXE} was missing after an interrupted update; restored it from {}",
-            fondation_update::shown(&from)
-        ),
+        Repair::Restored(from) => {
+            eprintln!(
+                "fondationd: {}",
+                exe_swap::restored_text(LAUNCHER_EXE, &from)
+            )
+        }
         Repair::Nothing => {}
         Repair::UpdateRunning => eprintln!(
             "fondationd: an update is running in {}; {LAUNCHER_EXE} is left to it",

@@ -236,8 +236,8 @@ pub fn cleanup_previous_settling(exe_dir: &Path, settle: &dyn Fn(&Path)) -> Vec<
 }
 
 /// When `exe_file` is missing from `dir` (a stop between the two renames of an update), puts
-/// back the newest of its old copies (moved back) and `<exe>.previous` (copied: it keeps its
-/// role for the rollback). `Ok(None)` when the program is there or nothing can replace it;
+/// back the newest of its old copies (moved back) and `<exe>.previous` (copied, whole or not at
+/// all: it keeps its role for the rollback). `Ok(None)` when the program is there or nothing can replace it;
 /// `Ok(Some(source))` once it is back.
 pub fn restore_missing(dir: &Path, exe_file: &str) -> std::io::Result<Option<PathBuf>> {
     let exe = dir.join(exe_file);
@@ -265,9 +265,65 @@ pub fn restore_missing(dir: &Path, exe_file: &str) -> std::io::Result<Option<Pat
     if is_old {
         rename_retry(&source, &exe)?;
     } else {
-        std::fs::copy(&source, &exe)?;
+        // Under another name until it is complete: half a program at `exe` would count as there
+        // and never be repaired. An interrupted copy is one of the files the next cleanup removes.
+        let tmp = dir.join(update_tmp_name(exe_file));
+        let copied = (|| {
+            std::fs::copy(&source, &tmp)?;
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&tmp)?
+                .sync_all()?;
+            rename_retry(&tmp, &exe)
+        })();
+        if copied.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        copied?;
     }
     Ok(Some(source))
+}
+
+/// What [`repair_missing`] did.
+#[derive(Debug)]
+pub enum Repair {
+    /// Put back from this copy.
+    Restored(PathBuf),
+    /// Present, or nothing to put back.
+    Nothing,
+    /// An update holds the folder: it may be between its two renames, so nothing is touched.
+    UpdateRunning,
+    Failed(std::io::Error),
+}
+
+/// [`restore_missing`], holding the folder's update lock (the one an update holds).
+pub fn repair_missing(dir: &Path, exe_file: &str) -> Repair {
+    // The usual case: there, so no lock and nothing written.
+    if dir.join(exe_file).is_file() {
+        return Repair::Nothing;
+    }
+    let _lock = match UpdateLock::try_acquire(dir) {
+        Ok(Some(lock)) => lock,
+        Ok(None) => return Repair::UpdateRunning,
+        Err(e) => return Repair::Failed(e),
+    };
+    match restore_missing(dir, exe_file) {
+        Ok(Some(from)) => Repair::Restored(from),
+        Ok(None) => Repair::Nothing,
+        Err(e) => Repair::Failed(e),
+    }
+}
+
+/// The log line of a [`Repair::Restored`]: what was missing, and which version is back.
+pub fn restored_text(exe_file: &str, from: &Path) -> String {
+    let shown = crate::paths::shown(from);
+    if from.file_name() == Some(previous_name(exe_file).as_ref()) {
+        format!(
+            "{exe_file} was missing (removed, or an antivirus took it); put back the version before the last update, from {shown}"
+        )
+    } else {
+        format!("{exe_file} was missing after an interrupted update; restored it from {shown}")
+    }
 }
 
 #[cfg(test)]
@@ -491,5 +547,29 @@ mod tests {
             b"previous"
         );
         assert!(d.join("fondationd.exe.previous").exists());
+        // Copied under another name first, which is gone.
+        assert!(!d.join("fondationd.update-tmp.exe").exists());
+        let text = restored_text(DAEMON_EXE, &src.unwrap());
+        assert!(
+            text.contains("the version before the last update"),
+            "{text}"
+        );
+        let text = restored_text(DAEMON_EXE, &d.join("fondationd.old.1.exe"));
+        assert!(text.contains("interrupted update"), "{text}");
+    }
+
+    /// A copy that fails half way leaves no program that looks complete (here: its name is taken
+    /// by a folder, so the copy cannot even start).
+    #[test]
+    fn a_failed_copy_leaves_no_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        std::fs::write(d.join("fondationd.exe.previous"), b"previous").unwrap();
+        std::fs::create_dir(d.join("fondationd.update-tmp.exe")).unwrap();
+        assert!(restore_missing(d, DAEMON_EXE).is_err());
+        assert!(!d.join(DAEMON_EXE).exists());
+        std::fs::remove_dir(d.join("fondationd.update-tmp.exe")).unwrap();
+        assert!(matches!(repair_missing(d, DAEMON_EXE), Repair::Restored(_)));
+        assert_eq!(std::fs::read(d.join(DAEMON_EXE)).unwrap(), b"previous");
     }
 }

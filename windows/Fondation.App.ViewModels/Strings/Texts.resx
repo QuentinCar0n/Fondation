@@ -820,9 +820,6 @@ New thread in current project: Shift+click</value></data>
   <data name="Mcp_Why" xml:space="preserve"><value>The agent needs this sign-in to use the server. You'll finish it in your browser.</value></data>
   <data name="Mcp_DontAsk" xml:space="preserve"><value>Don't ask again</value></data>
   <data name="Mcp_TurnOff" xml:space="preserve"><value>Turn off {server}</value></data>
-  <data name="Mcp_SignedIn" xml:space="preserve"><value>Signed in to {server}</value></data>
-  <data name="Mcp_IsOff" xml:space="preserve"><value>{server} is turned off</value></data>
-  <data name="Mcp_Needs" xml:space="preserve"><value>{server} needs a sign-in in Fondation</value></data>
   <data name="Mcp_Approve" xml:space="preserve"><value>Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.</value></data>
   <data name="Mcp_Starting" xml:space="preserve"><value>Starting the sign-in…</value></data>
   <data name="Mcp_OpenPage" xml:space="preserve"><value>Open sign-in page</value></data>
@@ -830,24 +827,10 @@ New thread in current project: Shift+click</value></data>
   <data name="Mcp_Address" xml:space="preserve"><value>Address of the page your browser opened</value></data>
   <data name="Mcp_Finish" xml:space="preserve"><value>Finish sign-in</value></data>
   <data name="Mcp_TryAgain" xml:space="preserve"><value>Try again</value></data>
-  <data name="Mcp_NotReached" xml:space="preserve"><value>Couldn't reach this environment.</value></data>
-  <data name="Mcp_NoWay" xml:space="preserve"><value>Couldn't find how to sign in to {server}.</value></data>
-  <data name="Mcp_Wrong" xml:space="preserve"><value>Something went wrong. Try again.</value></data>
   <data name="Mcp_App" xml:space="preserve"><value>{server} app</value></data>
-  <data name="Mcp_AppOld" xml:space="preserve"><value>The {server} app needs a newer Fondation server on this environment. Update the server to use it.</value></data>
-  <data name="Mcp_AppLeft" xml:space="preserve"><value>The {server} app left its page and was stopped</value></data>
-  <data name="Mcp_AppFailed" xml:space="preserve"><value>Unable to load the {server} app</value></data>
-  <data name="Mcp_AppClosed" xml:space="preserve"><value>The {server} app was closed</value></data>
   <data name="Mcp_ShowApp" xml:space="preserve"><value>Show app</value></data>
   <data name="Mcp_AppFull" xml:space="preserve"><value>{server} app is open in full screen</value></data>
-  <data name="Mcp_AllowTool" xml:space="preserve"><value>Allow {server} to run {tool}?</value></data>
-  <data name="Mcp_AllowMessage" xml:space="preserve"><value>Send this message from {server}?</value></data>
-  <data name="Mcp_AllowLink" xml:space="preserve"><value>Open a link from {server}?</value></data>
-  <data name="Mcp_AllowFile" xml:space="preserve"><value>Save a file from {server}?</value></data>
   <data name="Mcp_DontAllow" xml:space="preserve"><value>Don't allow</value></data>
-  <data name="Mcp_Allow" xml:space="preserve"><value>Allow</value></data>
-  <data name="Mcp_Open" xml:space="preserve"><value>Open</value></data>
-  <data name="Mcp_Save" xml:space="preserve"><value>Save</value></data>
   <data name="Machine_Handoff" xml:space="preserve"><value>Move this thread to another machine?</value></data>
   <data name="Machine_HandoffDetail" xml:space="preserve"><value>It moves with its conversation and its code, uncommitted changes included. This copy becomes read-only.</value></data>
   <data name="Machine_ContinueOn" xml:space="preserve"><value>Machine to continue on</value></data>
@@ -1122,12 +1105,6 @@ New thread in current project: Shift+click</value></data>
   <data name="Message_Health" xml:space="preserve"><value>Health summary</value></data>
   <data name="Message_OpenFailed" xml:space="preserve"><value>Could not open attachment</value></data>
   <data name="Message_OpenFailedDetail" xml:space="preserve"><value>The attachment is unavailable.</value></data>
-  <data name="Thread_MenuPin" xml:space="preserve"><value>Pin or Unpin</value></data>
-  <data name="Thread_MenuRename" xml:space="preserve"><value>Rename…</value></data>
-  <data name="Thread_MenuRegenerate" xml:space="preserve"><value>Regenerate Title</value></data>
-  <data name="Thread_MenuCopy" xml:space="preserve"><value>Copy Thread Reference</value></data>
-  <data name="Thread_MenuSettle" xml:space="preserve"><value>Settle</value></data>
-  <data name="Thread_MenuArchive" xml:space="preserve"><value>Archive</value></data>
   <data name="Plan_Title" xml:space="preserve"><value>Plan</value></data>
   <data name="Plan_Carried" xml:space="preserve"><value>Plan from before your last message</value></data>
 

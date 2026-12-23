@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Fondation.App.Commands;
 using Fondation.App.Core;
 using Fondation.App.Settings;
 using Fondation.App.Shell;
@@ -62,7 +61,6 @@ public sealed class ConversationModel
         Mcp = new McpSignIn(app.Core, app.Prefs);
         Find = new FindViewModel(app.Shell.Thread);
         Providers = new ProviderWatch(app);
-        ThreadMenu = SimpleMenu;
         app.Commands.Handle("chat.find", Find.Show, () => app.Shell.HasThread && app.Shell.Page is null);
         app.Commands.Handle(RenameCommand, () => RenameAsked?.Invoke(), () => app.Shell.HasThread && app.Shell.Page is null);
         Agents = new AgentsViewModel(app);
@@ -85,9 +83,6 @@ public sealed class ConversationModel
 
     /// <summary>The title takes a field, to rename the thread.</summary>
     public event Action? RenameAsked;
-
-    /// <summary>The menu of a thread, by its id: the chats area gives the whole one (threadSMItems).</summary>
-    public Func<string, IReadOnlyList<MenuEntry>> ThreadMenu { get; set; }
 
     /// <summary>The details card stands over the right of the timeline: the column makes room. The panel area sets it.</summary>
     public bool DetailsShown { get; set { field = value; Changed?.Invoke(); } }
@@ -302,13 +297,6 @@ public sealed class ConversationModel
         if (!answer.Ok) Fail(Texts.Machine_AnswerFailed, answer);
         return answer.Ok;
     }
-
-    private static IReadOnlyList<MenuEntry> SimpleMenu(string id) =>
-    [
-        new(Texts.Menu_FindInChat, "chat.find"), MenuEntry.Separator, new(Texts.Thread_MenuPin, "thread.pin"), new(Texts.Thread_MenuRename, RenameCommand),
-        new(Texts.Thread_MenuRegenerate, "thread.regenerateTitle"), MenuEntry.Separator, new(Texts.Thread_MenuCopy, "thread.copyReference"), MenuEntry.Separator,
-        new(Texts.Thread_MenuSettle, "thread.settle"), new(Texts.Thread_MenuArchive, "thread.archive"),
-    ];
 
     /// <summary>The git area opens a pull request in its page and says true.</summary>
     public Func<string, bool>? PullRequestAsked { get; set; }

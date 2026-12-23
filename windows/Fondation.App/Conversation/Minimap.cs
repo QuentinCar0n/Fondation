@@ -155,7 +155,7 @@ internal sealed partial class Minimap : GroupView
         }
         var e = entries[(int)layout.shown[at]];
         var ink = e.kind switch { MinimapKind.Attention => "Claude", MinimapKind.Error => "Removed", MinimapKind.User => "Fg", _ => "FgMuted" };
-        card.Child = Kit.Line(6, ("Auto", e.driverKind is { Length: > 0 } driver ? ProviderMark.Of(driver, 13).With(m => { m.Opacity = 0.9; m.VerticalAlignment = VerticalAlignment.Top; }).Pad(0, 4, 0, 0) : null),
+        card.Child = Kit.Line(6, ("Auto", e.driverKind is { Length: > 0 } driver ? DriverMark.Of(driver, 13).With(m => { m.Opacity = 0.9; m.VerticalAlignment = VerticalAlignment.Top; }).Pad(0, 4, 0, 0) : null),
             ("*", Kit.Text(e.preview.Length > 0 ? e.preview : Texts.Minimap_Untitled, 15, ink, wrap: true).With(t => { t.MaxLines = 2; t.TextTrimming = TextTrimming.CharacterEllipsis; })));
         card.Measure(new Windows.Foundation.Size(340, 200));
         var y = marks.TransformToVisual((UIElement)Content).TransformPoint(new(0, (at + 0.5) * layout.pitch)).Y - card.DesiredSize.Height / 2;

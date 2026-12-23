@@ -251,17 +251,16 @@ internal sealed partial class McpSignInCard : UserControl
     {
         var (model, server) = (services.Conversation.Mcp, card.server);
         string With(string text) => text.Fill(("server", server));
-        var state = model.StateOf(server);
-        if (state != McpCardState.Asks)
+        var notice = model.Of(server, card.summary);
+        if (notice.state != McpNoticeState.Asks)
         {
-            Content = Kit.Row(8, Kit.Icon(AppIcon.Server, 12, "TextMuted"), Kit.Text(With(state switch { McpCardState.SignedIn => Texts.Mcp_SignedIn, McpCardState.TurnedOff => Texts.Mcp_IsOff, _ => Texts.Mcp_Needs }), 13, "TextMuted"),
-                state == McpCardState.SignedIn ? Kit.Icon(AppIcon.Check, 12, "DoneGreen") : null).Pad(0, 3, 0, 3);
+            Content = Kit.Row(8, Kit.Icon(AppIcon.Server, 12, "TextMuted"), Kit.Text(notice.line, 13, "TextMuted"), notice.state == McpNoticeState.SignedIn ? Kit.Icon(AppIcon.Check, 12, "DoneGreen") : null).Pad(0, 3, 0, 3);
             return;
         }
         var tile = Kit.Box(Kit.Icon(AppIcon.Server, 16), "WarmCard", "SurfaceBorder").With(b => (b.Width, b.Height) = (36, 36));
         var signIn = SoftButton.Action(Texts.Mcp_SignIn, () => _ = McpSignInDialog.ShowAsync(XamlRoot, services, server), height: 24).Named(With(Texts.Mcp_SignInTo));
         signIn.IsEnabled = !readOnly;
-        var head = Kit.Line(12, ("Auto", tile), ("*", Kit.Column(1, Kit.Text(With(Texts.Mcp_SignInTo), 13, "Text", FontWeights.Medium), card.summary is { Length: > 0 } s ? Kit.Text(s, 11, "TextMuted") : null)
+        var head = Kit.Line(12, ("Auto", tile), ("*", Kit.Column(1, Kit.Text(notice.title, 13, "Text", FontWeights.Medium), card.summary is { Length: > 0 } s ? Kit.Text(s, 11, "TextMuted") : null)
             .With(p => p.VerticalAlignment = VerticalAlignment.Center)), ("Auto", signIn));
         Content = Kit.Box(Kit.Column(12, head, Cards.Words(Texts.Mcp_Why, 13), readOnly ? null : Kit.Row(12, Rows.Link(Texts.Mcp_DontAsk, () => model.Mute(server)), Rows.Link(With(Texts.Mcp_TurnOff), () => _ = model.TurnOffAsync(server)))),
             "WarmCard", "SurfaceBorder", 12, new Thickness(16));
@@ -274,51 +273,54 @@ internal static class McpSignInDialog
     public static async Task ShowAsync(XamlRoot root, AppServices services, string server)
     {
         var model = services.Conversation.Mcp;
-        Uri? page = null;
+        var sheet = new McpSignInSheet(server);
         var state = new ContentPresenter { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         var problem = Cards.Words("", 13, "Removed").Shown(false);
         var box = Fields.Text("", "", double.NaN, label: Texts.Mcp_Address);
         var dialog = new ContentDialog
         {
             XamlRoot = root, Title = Texts.Mcp_SignInTo.Fill(("server", server)), RequestedTheme = ((FrameworkElement)root.Content).ActualTheme, CloseButtonText = Texts.Common_Cancel, DefaultButton = ContentDialogButton.Primary,
-            Content = Kit.Column(14, Cards.Words(Texts.Mcp_Approve, 13), state, problem).With(c => c.Width = 460), PrimaryButtonText = Texts.Mcp_Finish, IsPrimaryButtonEnabled = false,
+            Content = Kit.Column(14, Cards.Words(Texts.Mcp_Approve, 13), state, problem).With(c => c.Width = 460),
         };
-        void Say(string words) { problem.Text = words; problem.Shown(words.Length > 0); }
-        box.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = page is not null && box.Text.Trim().Length > 0;
-        async Task StartAsync()
+        string? page = null;
+        void Draw()
         {
-            Say("");
-            dialog.IsPrimaryButtonEnabled = false;
-            state.Content = Kit.Text(Texts.Mcp_Starting, 13, "TextMuted");
-            (page, var why) = await model.StartAsync(server);
-            if (page is null)
+            var v = sheet.View();
+            problem.Text = v.error ?? "";
+            problem.Shown(v.error is not null);
+            dialog.PrimaryButtonText = v.tryAgain ? Texts.Mcp_TryAgain : Texts.Mcp_Finish;
+            dialog.IsPrimaryButtonEnabled = v.tryAgain || (v.phase == McpSheetPhase.Ready && box.Text.Trim().Length > 0);
+            box.IsEnabled = v.phase != McpSheetPhase.Finishing;
+            if (v.phase == McpSheetPhase.Starting) state.Content = Kit.Text(Texts.Mcp_Starting, 13, "TextMuted");
+            else if (v.pageUrl is not { } url) state.Content = null;
+            else if (url != page)
             {
-                state.Content = null;
-                Say(why);
-                (dialog.PrimaryButtonText, dialog.IsPrimaryButtonEnabled) = (Texts.Mcp_TryAgain, true);
-                return;
+                page = url;
+                state.Content = Kit.Column(10, Kit.Row(8, SoftButton.Action(Texts.Mcp_OpenPage, () => services.OpenLink(url), icon: AppIcon.Globe), Markdown.CopyButton.Of(() => url, Texts.Mcp_CopyLink, services, 28)),
+                    Kit.Text(Texts.Mcp_Address, 13, "Text"), box);
             }
-            dialog.PrimaryButtonText = Texts.Mcp_Finish;
-            var url = page.AbsoluteUri;
-            state.Content = Kit.Column(10, Kit.Row(8, SoftButton.Action(Texts.Mcp_OpenPage, () => services.OpenLink(url), icon: AppIcon.Globe), Markdown.CopyButton.Of(() => url, Texts.Mcp_CopyLink, services, 28)),
-                Kit.Text(Texts.Mcp_Address, 13, "Text"), box);
         }
+        async Task RunAsync(Task work)
+        {
+            Draw();
+            await work;
+            Draw();
+        }
+        box.TextChanged += (_, _) => Draw();
         dialog.PrimaryButtonClick += async (_, e) =>
         {
             var wait = e.GetDeferral();
             e.Cancel = true;
-            if (page is null) await StartAsync();
+            if (sheet.View().tryAgain) await RunAsync(model.StartAsync(sheet));
             else
             {
-                (box.IsEnabled, dialog.IsPrimaryButtonEnabled) = (false, false);
-                var why = await model.FinishAsync(server, box.Text);
-                (box.IsEnabled, dialog.IsPrimaryButtonEnabled) = (true, true);
-                Say(why);
-                e.Cancel = why.Length > 0;
+                var finish = model.FinishAsync(sheet, server, box.Text);
+                await RunAsync(finish);
+                e.Cancel = !finish.Result;
             }
             wait.Complete();
         };
-        dialog.Opened += (_, _) => _ = StartAsync();
+        dialog.Opened += (_, _) => _ = RunAsync(model.StartAsync(sheet));
         try { await dialog.ShowAsync(); }
         catch (System.Runtime.InteropServices.COMException) { }
     }

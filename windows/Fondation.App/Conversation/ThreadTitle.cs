@@ -1,3 +1,4 @@
+using Fondation.App.ChatViews;
 using Fondation.App.Controls;
 using Fondation.App.Navigation;
 using Fondation.App.Platform;
@@ -7,7 +8,6 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Windows.System;
 
@@ -139,9 +139,8 @@ internal sealed partial class ThreadTitle : UserControl, ITitleBarContent
     {
         clicked = false;
         if (shell.ThreadId is not { } id) return;
-        var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
-        MenuBuilder.Add(services, menu.Items, services.Conversation.ThreadMenu(id));
-        menu.ShowAt(titleButton);
+        // A settled thread is not in the list of the sidebar: it has no menu there either.
+        if (services.Chats?.Menus.OfThread(id) is { Count: > 0 } items) ChatMenuFlyout.Show(titleButton, items);
     }
 
     private void Rename()

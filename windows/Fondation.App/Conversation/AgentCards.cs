@@ -116,7 +116,7 @@ internal static class LinkedRows
     {
         var label = Kit.Text(e.label, 13, "Text", FontWeights.Medium);
         if (e.color is { } color) label.Foreground = Tokens.Fixed(color & 0xFFFFFF);
-        return Kit.Row(4, ProviderMark.Of(e.driverKind, 13).With(m => m.Opacity = e.showsBadge ? 0.6 : 1), label, e.showsAccount ? Kit.Text(e.accountName, 13, "TextMuted") : null)
+        return Kit.Row(4, DriverMark.Of(e.driverKind, 13).With(m => m.Opacity = e.showsBadge ? 0.6 : 1), label, e.showsAccount ? Kit.Text(e.accountName, 13, "TextMuted") : null)
             .With(r => r.Opacity = 0.7).Tip($"{e.accountName} · {e.label}");
     }
 
@@ -197,15 +197,10 @@ internal static class LinkedRows
     }
 }
 
-/// <summary>The logo of a provider by the kind of its driver.</summary>
-internal static class ProviderMark
+/// <summary>The logo of a provider by the kind of its driver, where there is no account to ask.</summary>
+internal static class DriverMark
 {
-    public static FrameworkElement Of(string driver, double size) => driver switch
-    {
-        "claude" => new VectorIcon(Vectors.Claude, size, Tokens.Brush("Claude")),
-        "codex" or "openai" or "chatgpt" => new VectorIcon(Vectors.OpenAi, size),
-        "github" or "copilot" => new VectorIcon(Vectors.GitHub, size),
-        "replay" => Kit.Icon(AppIcon.Flask, size),
-        _ => Kit.Icon(AppIcon.Sparkle, size),
-    };
+    private static readonly ProviderBrands Brands = new();
+
+    public static FrameworkElement Of(string driver, double size) => Composer.ProviderMark.Logo(Brands.Resolve([driver]), driver, size);
 }

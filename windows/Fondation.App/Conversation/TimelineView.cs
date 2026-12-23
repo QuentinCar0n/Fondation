@@ -148,7 +148,7 @@ internal sealed partial class TimelineView : UserControl
     /// <summary>The size of the text, the font of the code, the clock: every row is made again.</summary>
     private void Restyle(string key)
     {
-        if (key != Clock.Key && key != "fondation.ui.mode" && (!key.StartsWith("pref.appearance.", StringComparison.Ordinal) || key == ColumnWidths.Key)) return;
+        if (key != Clock.Key && !MarkdownView.Settings.Contains(key)) return;
         services.Post(() =>
         {
             list.ItemsSource = null;

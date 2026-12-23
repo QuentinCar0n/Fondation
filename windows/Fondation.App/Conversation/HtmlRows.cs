@@ -107,13 +107,13 @@ internal sealed partial class HtmlBlock : UserControl
         ("Auto", Kit.Rule()), ("*", view)).With(g => { (g.MinWidth, g.MinHeight) = (600, 400); g.Background = Tokens.Brush("Popover"); });
 }
 
-/// <summary>The page of an MCP server (McpAppFrame): it asks, the user answers, the app does.</summary>
-internal sealed partial class McpAppFrame : UserControl, IMcpHost
+/// <summary>The page of an MCP server (McpAppFrame): it asks, the user answers, the app does. The rules are the core's.</summary>
+internal sealed partial class McpAppFrame : UserControl
 {
     public const string FullScreen = "mcpApp";
     private readonly RowContext context;
     private readonly string server, html;
-    private readonly McpBridge bridge;
+    private readonly McpAppHost host;
     private readonly Border card = new() { CornerRadius = new CornerRadius(8), BorderBrush = Tokens.Brush("SurfaceBorder"), BorderThickness = new Thickness(1) };
     private WebView2? view;
 
@@ -122,25 +122,26 @@ internal sealed partial class McpAppFrame : UserControl, IMcpHost
         context = c;
         IsTabStop = false;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        (server, html) = ((TimelineCard.McpApp)c.Item.Card!).server is { Length: > 0 } s ? (s, ((TimelineCard.McpApp)c.Item.Card!).html) : ("MCP", ((TimelineCard.McpApp)c.Item.Card!).html);
-        bridge = new McpBridge(this);
+        var app = (TimelineCard.McpApp)c.Item.Card!;
+        (server, html) = (app.server.Length > 0 ? app.server : "MCP", app.html);
+        host = new McpAppHost(server);
         Open();
     }
 
     private void Open()
     {
-        if (html.Trim().Length == 0) { Say(Texts.Mcp_AppOld); return; }
-        view = ClosedWebView.Of(html, context.Services, McpBridge.Shim, bridge.TakeAsync, () => Say(Texts.Mcp_AppLeft), () => Say(Texts.Mcp_AppFailed));
+        if (html.Trim().Length == 0) { Say(McpAppProblem.NoPage); return; }
+        view = ClosedWebView.Of(html, context.Services, Rust.McpAppScript("window.chrome.webview.postMessage.bind(window.chrome.webview)"), TakeAsync, () => Say(McpAppProblem.LeftItsPage), () => Say(McpAppProblem.NotLoaded));
         card.Height = 320;
         card.Child = view;
         Content = card.Named(Texts.Mcp_App.Fill(("server", server)));
     }
 
-    private void Say(string words)
+    private void Say(McpAppProblem problem)
     {
         End();
-        Content = Kit.Box(Kit.Text(words.Fill(("server", server)), 13, "TextMuted", wrap: true).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextAlignment = TextAlignment.Center; }), border: "SurfaceBorder", radius: 8, padding: new Thickness(16))
-            .With(b => b.MinHeight = 120);
+        Content = Kit.Box(Kit.Text(Rust.McpAppProblemText(server, problem), 13, "TextMuted", wrap: true).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextAlignment = TextAlignment.Center; }),
+            border: "SurfaceBorder", radius: 8, padding: new Thickness(16)).With(b => b.MinHeight = 120);
     }
 
     private void End()
@@ -150,34 +151,39 @@ internal sealed partial class McpAppFrame : UserControl, IMcpHost
         view = null;
     }
 
-    private Task<bool> Ask(string title, string detail, string yes, string no) => Dialogs.AskAsync(XamlRoot, title, detail, yes, cancel: no);
-
-    public Task<bool> AllowToolAsync(string tool, string arguments) => Ask(Texts.Mcp_AllowTool.Fill(("server", server), ("tool", tool)), arguments, Texts.Mcp_Allow, Texts.Mcp_DontAllow);
-    public Task<bool> AllowMessageAsync(string text) => Ask(Texts.Mcp_AllowMessage.Fill(("server", server)), text, Texts.Mcp_Allow, Texts.Mcp_DontAllow);
-    public Task<bool> AllowLinkAsync(string url) => Ask(Texts.Mcp_AllowLink.Fill(("server", server)), url, Texts.Mcp_Open, Texts.Common_Cancel);
-    public Task<bool> AllowFilesAsync(string names) => Ask(Texts.Mcp_AllowFile.Fill(("server", server)), names, Texts.Mcp_Save, Texts.Common_Cancel);
-    public void SendMessage(string text) => _ = context.Services.Conversation.SendAsync(context.ThreadId, text);
-    public void OpenLink(string url) => context.Services.OpenLink(url);
-
-    public async Task SaveAsync(IReadOnlyList<McpDownload> files)
+    /// <summary>A message of the page; what comes back runs in it.</summary>
+    private async Task<string?> TakeAsync(string message)
     {
-        foreach (var f in files) await WindowsFiles.SaveAsync(context.Services, f.Name, f.Data!);
+        switch (host.Message(message))
+        {
+            case McpAppStep.Reply r: return r.script;
+            case McpAppStep.Resize s: card.Height = s.height; return null;
+            case McpAppStep.Close: Close(); return null;
+            case McpAppStep.Display d: ShowFullScreen(d.mode == McpAppDisplay.FullScreen); return d.script;
+            case McpAppStep.Ask { question: var q }:
+                var yes = await Dialogs.AskAsync(XamlRoot, q.title, q.detail, q.action, cancel: Texts.Mcp_DontAllow);
+                if (host.Answer(q.id, yes) is not { } answer) return null;
+                if (answer.message is { } text) _ = context.Services.Conversation.SendAsync(context.ThreadId, text);
+                if (answer.openUrl is { } url) context.Services.OpenLink(url);
+                foreach (var f in answer.files) await WindowsFiles.SaveAsync(context.Services, f.name, f.bytes);
+                return answer.script;
+            default: return null;
+        }
     }
 
-    public void SetHeight(double height) => card.Height = height;
-
     /// <summary>The same view goes to the sheet and comes back: the page keeps what it shows.</summary>
-    public void SetFullScreen(bool on)
+    private void ShowFullScreen(bool on)
     {
         var overlays = context.Services.Shell.Overlays;
         if (!on) { overlays.Close(FullScreen); return; }
+        if (view is null || overlays.IsOpen(FullScreen)) return;
         card.Child = null;
         Content = Kit.Text(Texts.Mcp_AppFull.Fill(("server", server)), 11, "TextMuted");
         void Back(string id)
         {
             if (id != FullScreen || overlays.IsOpen(FullScreen)) return;
             overlays.Changed -= Back;
-            bridge.Inline();
+            host.SetDisplay(McpAppDisplay.Inline);
             // The sheet lets the view go first.
             DispatcherQueue.TryEnqueue(() =>
             {
@@ -187,14 +193,14 @@ internal sealed partial class McpAppFrame : UserControl, IMcpHost
                 Content = card;
             });
         }
-        overlays.Show(FullScreen, HtmlBlock.Frame(server, FontWeights.Normal, AppIcon.Close, () => overlays.Close(FullScreen), view!));
+        overlays.Show(FullScreen, HtmlBlock.Frame(server, FontWeights.Normal, AppIcon.Close, () => overlays.Close(FullScreen), view));
         overlays.Changed += Back;
     }
 
-    public void Close()
+    private void Close()
     {
-        if (bridge.FullScreen) { context.Services.Shell.Overlays.Close(FullScreen); return; }
+        if (context.Services.Shell.Overlays.IsOpen(FullScreen)) { context.Services.Shell.Overlays.Close(FullScreen); return; }
         End();
-        Content = Kit.Row(8, Kit.Text(Texts.Mcp_AppClosed.Fill(("server", server)), 11, "TextMuted"), Rows.Link(Texts.Mcp_ShowApp, Open, "Link", 11));
+        Content = Kit.Row(8, Kit.Text(Rust.McpAppProblemText(server, McpAppProblem.Closed), 11, "TextMuted"), Rows.Link(Texts.Mcp_ShowApp, Open, "Link", 11));
     }
 }

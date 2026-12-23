@@ -38,7 +38,7 @@ internal sealed partial class ProviderBanner : UserControl
     private static Border Card(ProviderState p, StackPanel words, string close, Action shut) => new Border
     {
         Width = 340, Padding = new Thickness(14), CornerRadius = new CornerRadius(14), Background = Glass.Brush(), BorderBrush = Tokens.Brush("Fg", 0.1), BorderThickness = new Thickness(1),
-        Child = Kit.Line(12, ("Auto", ProviderMark.Of(p.Driver, 22).With(m => m.VerticalAlignment = VerticalAlignment.Top)), ("*", words),
+        Child = Kit.Line(12, ("Auto", DriverMark.Of(p.Driver, 22).With(m => m.VerticalAlignment = VerticalAlignment.Top)), ("*", words),
             ("Auto", SoftButton.OfIcon(AppIcon.Close, Texts.Provider_Dismiss, shut, 20, 11).Named(close).With(b => b.VerticalAlignment = VerticalAlignment.Top))),
     }.With(b => Motion.Shadow(b, 32)).Id("fd.provider.banner");
 

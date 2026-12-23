@@ -15,7 +15,6 @@ public sealed class AppServices : AppModel
     public AppServices(ICoreClient core, AppSession session, SettingsStore settings, Prefs prefs, IPlatform platform, Action<Action> post, Action<string> log)
         : base(core, session, settings, prefs, AppPaths.Keybindings, platform, post, log)
     {
-        Post = post;
         Providers = new ProviderBook(core, post);
         Theme = new ThemeService(prefs, Daemon, post);
         Registry = new AppRegistry(this);
@@ -25,8 +24,6 @@ public sealed class AppServices : AppModel
 
     public ThemeService Theme { get; }
 
-    /// <summary>Runs on the UI thread, later.</summary>
-    public Action<Action> Post { get; }
 
     /// <summary>The accounts and their models: menus, logos, pickers.</summary>
     public ProviderBook Providers { get; }

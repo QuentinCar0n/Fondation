@@ -166,9 +166,6 @@ public sealed class AppDriver : IDisposable
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern int GetSystemMetrics(int what);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern void mouse_event(uint flags, int x, int y, uint data, nint extra);
 
     /// <summary>A shortcut, pressed for real: <c>Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_K)</c>.</summary>

@@ -32,6 +32,10 @@ internal interface IMarkdownBlock
 /// </summary>
 internal sealed partial class MarkdownView : GroupView
 {
+    /// <summary>The settings a text is drawn with: its rows are made again when one changes.</summary>
+    public static readonly HashSet<string> Settings =
+        ["pref.appearance.uiFontSize", "pref.appearance.monoFontFamily", "pref.appearance.codeFontSize", "pref.appearance.renderMath", "pref.appearance.wordWrap"];
+
     /// <summary>Longer texts are read off the UI thread.</summary>
     private const int Big = 20_000;
     private const int Kept = 400;

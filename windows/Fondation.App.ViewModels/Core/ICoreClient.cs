@@ -64,7 +64,6 @@ public sealed record TimelineEntry(string Id, ulong Ordinal, TimelineRole Role, 
     internal TimelineCard? Card { get; init; }
 
     public long CreatedAtMs { get; init; }
-    public long UpdatedAtMs { get; init; }
 }
 
 public abstract record CoreEvent

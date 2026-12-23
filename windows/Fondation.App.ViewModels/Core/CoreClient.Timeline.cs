@@ -30,7 +30,7 @@ public sealed partial class CoreClient
     async Task<(int, byte[], string)> ITimelineSource.BytesAsync(string path, Action<ulong, ulong?>? progress, CancellationToken stop)
     {
         var (route, query) = Parts(path);
-        using var transfer = new Transfer(progress is null ? null : new Progress(progress));
+        using var transfer = new Transfer(progress is null ? null : new Received(progress));
         using var cancel = stop.Register(transfer.Cancel);
         var folder = Path.Combine(Path.GetTempPath(), "fondation-media");
         string? file = null;
@@ -51,7 +51,7 @@ public sealed partial class CoreClient
         }
     }
 
-    private sealed class Progress(Action<ulong, ulong?> tell) : TransferObserver
+    private sealed class Received(Action<ulong, ulong?> tell) : TransferObserver
     {
         public void OnProgress(TransferPhase phase, ulong done, ulong? total) => tell(done, total);
     }

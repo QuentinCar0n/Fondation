@@ -389,6 +389,7 @@ mod tests {
             model_options: None,
             env: Vec::new(),
             lost_session_replay: None,
+            memory_context: None,
         }
     }
 

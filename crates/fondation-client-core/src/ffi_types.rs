@@ -158,11 +158,24 @@ pub(crate) fn describe(kind: &TurnItemKind) -> Described {
             role,
             status,
             subagent_id,
+            title,
             ..
-        } => other(format!(
-            "Subagent {} ({status})",
-            if role.is_empty() { subagent_id } else { role }
-        )),
+        } => {
+            // The child's title when the daemon gives one, as the card of the Apple apps.
+            let title = title.as_deref().filter(|t| !t.is_empty());
+            let role = if role.is_empty() { subagent_id } else { role };
+            other(format!("Subagent {} ({status})", title.unwrap_or(role)))
+        }
+        K::SubagentReport {
+            title,
+            outcome,
+            summary,
+            ..
+        } => other(if summary.is_empty() {
+            format!("{title} ({outcome})")
+        } else {
+            format!("{title} ({outcome}): {summary}")
+        }),
         K::ApprovalRequest {
             request_id,
             title,
@@ -315,6 +328,7 @@ mod tests {
             last_seq: 0,
             pending_approvals: 0,
             pending_request_kind: None,
+            mode: Default::default(),
             diff_added: 0,
             diff_removed: 0,
             updated_at_ms: 1234,

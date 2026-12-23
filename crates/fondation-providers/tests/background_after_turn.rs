@@ -74,6 +74,7 @@ fn request(dir: &Path) -> TurnRequest {
         model_options: None,
         env: vec![],
         lost_session_replay: None,
+        memory_context: None,
     }
 }
 

@@ -23,13 +23,15 @@ sqlite-vec = "=0.1.6"
 # daemon refuses unsigned libraries). The model itself is downloaded on first use.
 # ort-sys ships no prebuilt ONNX Runtime for Intel Macs (x86_64-apple-darwin), so there the
 # daemon is built without local embeddings and memory recall is keyword only.
-[target.'cfg(not(all(target_os = "macos", target_arch = "x86_64")))'.dependencies]
+# Windows too: the prebuilt library there needs the DLL C++ runtime and DirectML.dll, and the
+# release is linked with the static C runtime and ships no DLL (scripts/release/build-daemon.sh).
+[target.'cfg(not(any(windows, all(target_os = "macos", target_arch = "x86_64"))))'.dependencies]
 fastembed = { version = "8", default-features = false, features = ["ort-download-binaries-rustls-tls", "fancy-regex"], optional = true }
 
 [features]
 default = ["embeddings"]
 # Local embeddings (multilingual-e5-small). Without it recall is keyword only. Ignored on Intel
-# Macs, which have no prebuilt ONNX Runtime (see the target-specific dependency above).
+# Macs and on Windows (see the target-specific dependency above).
 embeddings = ["dep:fastembed"]
 
 [dev-dependencies]

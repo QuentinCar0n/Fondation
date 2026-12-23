@@ -309,7 +309,8 @@ pub fn run(
     apply: bool,
     origins: &[String],
 ) -> Result<ImportReport, String> {
-    run_in(rt, apply, origins, &dirs::home_dir().unwrap_or_default())
+    let home = fondation_platform::paths::home_dir().unwrap_or_default();
+    run_in(rt, apply, origins, &home)
 }
 
 pub fn run_in(

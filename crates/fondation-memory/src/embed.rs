@@ -84,15 +84,19 @@ pub enum EmbedPhase {
     Failed {
         error: String,
     },
-    /// Built without local embeddings (no `embeddings` feature, or an Intel Mac).
+    /// Built without local embeddings (no `embeddings` feature, an Intel Mac, or Windows).
     Unavailable,
 }
 
-/// This build embeds texts locally. False without the `embeddings` feature and on Intel Macs,
-/// where ort-sys has no prebuilt ONNX Runtime: recall is keyword only there.
+/// This build embeds texts locally. False without the `embeddings` feature, on Intel Macs,
+/// where ort-sys has no prebuilt ONNX Runtime, and on Windows, where the prebuilt one does not
+/// link with the static C runtime of the release: recall is keyword only there.
 pub const EMBEDDINGS_BUILT: bool = cfg!(all(
     feature = "embeddings",
-    not(all(target_os = "macos", target_arch = "x86_64"))
+    not(any(
+        windows,
+        all(target_os = "macos", target_arch = "x86_64")
+    ))
 ));
 
 pub struct Embedder {
@@ -100,7 +104,7 @@ pub struct Embedder {
     phase: Mutex<EmbedPhase>,
     #[cfg(all(
         feature = "embeddings",
-        not(all(target_os = "macos", target_arch = "x86_64"))
+        not(any(windows, all(target_os = "macos", target_arch = "x86_64")))
     ))]
     model: Mutex<Option<fastembed::TextEmbedding>>,
 }
@@ -149,7 +153,7 @@ impl Embedder {
             phase: Mutex::new(phase),
             #[cfg(all(
                 feature = "embeddings",
-                not(all(target_os = "macos", target_arch = "x86_64"))
+                not(any(windows, all(target_os = "macos", target_arch = "x86_64")))
             ))]
             model: Mutex::new(None),
         }
@@ -188,7 +192,7 @@ impl Embedder {
 
     #[cfg(all(
         feature = "embeddings",
-        not(all(target_os = "macos", target_arch = "x86_64"))
+        not(any(windows, all(target_os = "macos", target_arch = "x86_64")))
     ))]
     fn run(&self, input: Vec<String>) -> Option<Vec<Vec<f32>>> {
         if !self.available() || input.is_empty() {
@@ -220,7 +224,7 @@ impl Embedder {
 
     #[cfg(not(all(
         feature = "embeddings",
-        not(all(target_os = "macos", target_arch = "x86_64"))
+        not(any(windows, all(target_os = "macos", target_arch = "x86_64")))
     )))]
     fn run(&self, _input: Vec<String>) -> Option<Vec<Vec<f32>>> {
         None
@@ -228,7 +232,7 @@ impl Embedder {
 
     #[cfg(all(
         feature = "embeddings",
-        not(all(target_os = "macos", target_arch = "x86_64"))
+        not(any(windows, all(target_os = "macos", target_arch = "x86_64")))
     ))]
     fn load(&self) -> Result<fastembed::TextEmbedding, String> {
         use fastembed::{

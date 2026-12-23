@@ -92,11 +92,7 @@ fn fake(dir: &Path, answer: &str) -> PathBuf {
     let p = dir.join("claude");
     std::fs::write(&p, FAKE).unwrap();
     std::fs::write(dir.join("answer.json"), answer).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    fondation_providers::agent_process::test_support::install_script_fake(&p);
     p
 }
 

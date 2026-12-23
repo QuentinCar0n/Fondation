@@ -52,6 +52,7 @@ async fn turn(dir: &Path, launcher: Launcher, notes: Vec<String>) -> (String, St
         model_options: None,
         env: vec![],
         lost_session_replay: None,
+        memory_context: None,
     };
     tokio::time::timeout(Duration::from_secs(30), adapter.run_turn(req, tx))
         .await

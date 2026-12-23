@@ -16,10 +16,9 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
 
+use crate::claude_session;
 use crate::model_catalog::{self, ClaudeLiveCatalog};
-use crate::{claude_session, exe};
 
 /// How long a live Claude model list is kept before a status call reads it again.
 pub const LIVE_CATALOG_TTL: Duration = Duration::from_secs(600);
@@ -182,7 +181,7 @@ pub async fn probe_claude_models(
     config_dir: Option<&Path>,
     timeout: Duration,
 ) -> Option<ClaudeLiveCatalog> {
-    let mut cmd = Command::new(exe(binary));
+    let mut cmd = crate::agent_process::agent_command(binary);
     for var in claude_session::INHERITED_ENV_REMOVED {
         cmd.env_remove(var);
     }
@@ -205,7 +204,8 @@ pub async fn probe_claude_models(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    let mut child = cmd.spawn().ok()?;
+    // Windows: in a process tree, killed whole when the probe returns or times out.
+    let (mut child, _tree) = crate::agent_process::spawn_agent(&mut cmd).ok()?;
     let mut stdin = child.stdin.take()?;
     let stdout = child.stdout.take()?;
     let read = async move {

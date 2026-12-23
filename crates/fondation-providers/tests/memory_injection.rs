@@ -90,8 +90,7 @@ fn prompt_text_puts_memory_first_then_handoff_then_message() {
 async fn echo(dir: &Path, session_id: Option<&str>) -> String {
     let p = dir.join("echo-agent");
     std::fs::write(&p, ECHO_AGENT).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fondation_providers::agent_process::test_support::install_script_fake(&p);
     let a = Arc::new(AcpStdioAdapter::new(
         "echo-acp",
         "Echo",

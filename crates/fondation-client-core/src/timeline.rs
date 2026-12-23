@@ -1262,8 +1262,22 @@ mod tests {
             role: "reviewer".into(),
             child_thread_id: None,
             status: "running".into(),
+            title: None,
+            started_at_ms: None,
+            ended_at_ms: None,
+            pending_request_kind: None,
         };
         assert_eq!(describe(&sub).text, "Subagent reviewer (running)");
+        let report = TurnItemKind::SubagentReport {
+            child_thread_id: "c1".into(),
+            title: "Check the tests".into(),
+            outcome: "completed".into(),
+            summary: "All pass.".into(),
+        };
+        assert_eq!(
+            describe(&report).text,
+            "Check the tests (completed): All pass."
+        );
         let q = TurnItemKind::UserInputRequest {
             request_id: "q1".into(),
             prompt: "Which one?".into(),

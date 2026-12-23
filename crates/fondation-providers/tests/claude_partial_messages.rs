@@ -180,6 +180,7 @@ fn request(dir: &Path, scenario: &str) -> TurnRequest {
         model_options: None,
         env: vec![("SCENARIO".into(), scenario.into())],
         lost_session_replay: None,
+        memory_context: None,
     }
 }
 

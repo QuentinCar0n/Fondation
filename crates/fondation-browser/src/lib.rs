@@ -23,7 +23,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::BufReader;
 use tokio::process::{Child, Command};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
@@ -514,7 +514,7 @@ impl Browser {
             .map_err(|e| format!("could not start {}: {e}", exe.path.display()))?;
         stop_browsers_on_exit_signals();
         let stderr = process.child.stderr.take().ok_or("no stderr")?;
-        let mut lines = BufReader::new(stderr).lines();
+        let mut lines = fondation_platform::lines::LossyLines::new(BufReader::new(stderr));
         let ws_url = tokio::time::timeout(Duration::from_secs(20), async {
             while let Ok(Some(line)) = lines.next_line().await {
                 if let Some(rest) = line.split("DevTools listening on ").nth(1) {

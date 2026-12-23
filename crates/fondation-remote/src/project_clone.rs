@@ -177,11 +177,11 @@ fn run_clone(pid: &str, run: u64, url: &str, target: &Path) {
         let Some(c) = job.child.as_mut() else { return };
         match c.try_wait() {
             Ok(Some(st)) => {
-                let mut stderr = String::new();
-                if let Some(mut e) = c.stderr.take() {
-                    use std::io::Read;
-                    let _ = e.read_to_string(&mut stderr);
-                }
+                let stderr = c
+                    .stderr
+                    .take()
+                    .map(fondation_platform::lines::read_text)
+                    .unwrap_or_default();
                 job.child = None;
                 if !job.cancelled {
                     job.status = if st.success() {

@@ -160,11 +160,7 @@ pub fn run(
     drop(command);
     let (mut child, tree) = spawned.map_err(|e| e.to_string())?;
     let reader = std::thread::spawn(move || {
-        use std::io::BufRead;
-        std::io::BufReader::new(out)
-            .lines()
-            .map_while(Result::ok)
-            .collect::<Vec<_>>()
+        fondation_platform::lines::lossy(std::io::BufReader::new(out)).collect::<Vec<_>>()
     });
     let start = Instant::now();
     let status = loop {
@@ -353,6 +349,30 @@ mod tests {
         let d = std::env::temp_dir().join(format!("wtlayout_{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&d).unwrap();
         assert!(declared(&d).is_empty());
+    }
+
+    /// A byte that is not UTF-8 (a Windows tool in the ANSI code page) does not cut the output.
+    #[test]
+    fn a_line_that_is_not_utf8_does_not_end_the_log() {
+        let root = project("{}");
+        let env = LayoutEnv {
+            project_root: &root,
+            worktree_root: &root,
+            branch: "x",
+            base: None,
+            repositories: &[],
+        };
+        std::fs::write(root.join("ansi.txt"), b"un\r\nd\xE9j\xE0\r\ntrois\r\n").unwrap();
+        let script = if cfg!(windows) {
+            "cmd /c type ansi.txt\ncmd /c \"echo fin\""
+        } else {
+            "cat ansi.txt; echo fin"
+        };
+        let mut lines = vec![];
+        run(script, &env, Duration::from_secs(60), |l| lines.push(l)).unwrap();
+        for want in ["un", "trois", "fin"] {
+            assert!(lines.iter().any(|l| l == want), "{want}: {lines:?}");
+        }
     }
 
     /// PowerShell on Windows: the variables are `$env:`, stderr lands in the log, UTF-8 output,

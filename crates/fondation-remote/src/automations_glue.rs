@@ -622,11 +622,11 @@ fn run_limited(mut cmd: Command, limit: Duration) -> Result<(), String> {
         match child.try_wait() {
             Ok(Some(s)) if s.success() => return Ok(()),
             Ok(Some(s)) => {
-                let mut err = String::new();
-                if let Some(mut e) = child.stderr.take() {
-                    use std::io::Read;
-                    let _ = e.read_to_string(&mut err);
-                }
+                let err = child
+                    .stderr
+                    .take()
+                    .map(fondation_platform::lines::read_text)
+                    .unwrap_or_default();
                 return Err(format!("exit {s}: {}", err.trim()));
             }
             Ok(None) if started.elapsed() > limit => {

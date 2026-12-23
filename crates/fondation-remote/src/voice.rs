@@ -24,9 +24,10 @@ use axum::extract::{DefaultBodyLimit, Path as AxPath, Query};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use fondation_platform::lines::LossyLines;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::Mutex;
 
@@ -74,7 +75,7 @@ pub fn vault_name(provider: &str) -> String {
 struct Running {
     child: Child,
     stdin: ChildStdin,
-    stdout: tokio::io::Lines<BufReader<ChildStdout>>,
+    stdout: LossyLines<BufReader<ChildStdout>>,
     last_used: Instant,
 }
 
@@ -115,7 +116,7 @@ async fn spawn_helper() -> Result<Running, String> {
         .spawn()
         .map_err(|e| e.to_string())?;
     let stdin = child.stdin.take().ok_or("no stdin")?;
-    let stdout = BufReader::new(child.stdout.take().ok_or("no stdout")?).lines();
+    let stdout = LossyLines::new(BufReader::new(child.stdout.take().ok_or("no stdout")?));
     // Idle reaper: frees the model's memory when nobody dictates.
     static REAPER: OnceLock<()> = OnceLock::new();
     REAPER.get_or_init(|| {

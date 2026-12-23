@@ -284,11 +284,11 @@ fn run_bounded(cmd: &mut std::process::Command, limit: Duration) -> Result<(), S
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(()),
             Ok(Some(status)) => {
-                let mut msg = String::new();
-                if let Some(mut err) = child.stderr.take() {
-                    use std::io::Read;
-                    let _ = err.read_to_string(&mut msg);
-                }
+                let msg = child
+                    .stderr
+                    .take()
+                    .map(fondation_platform::lines::read_text)
+                    .unwrap_or_default();
                 return Err(format!("{status}: {}", msg.trim()));
             }
             Ok(None) if t0.elapsed() < limit => std::thread::sleep(Duration::from_millis(100)),

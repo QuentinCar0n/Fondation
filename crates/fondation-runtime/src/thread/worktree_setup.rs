@@ -6,7 +6,7 @@
 //! (404 when the thread never had a tracked setup). Snapshots live in memory only.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader};
+use std::io::BufReader;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -203,7 +203,7 @@ pub fn run_setup_script(tracker: &SetupTracker, cwd: &Path, script: &str) -> boo
             return false;
         }
     };
-    for line in BufReader::new(out).lines().map_while(Result::ok) {
+    for line in fondation_platform::lines::lossy(BufReader::new(out)) {
         tracker.push_tail("setup-script", line);
     }
     child.wait().map(|s| s.success()).unwrap_or(false)

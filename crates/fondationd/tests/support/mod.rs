@@ -50,10 +50,26 @@ impl Daemon {
     /// its own listener has answered with its own identity, so whatever else answers on that port
     /// is never taken for it.
     pub async fn start(data: &Path, who: Started, command: impl Fn(u16) -> Command) -> Self {
+        Self::start_on(free_port, data, who, command).await
+    }
+
+    /// [`Daemon::start`] on the ports that `next_port` gives.
+    pub async fn start_on(
+        mut next_port: impl FnMut() -> u16,
+        data: &Path,
+        who: Started,
+        command: impl Fn(u16) -> Command,
+    ) -> Self {
+        // The launcher starts a daemon that could not listen again, on the same port.
+        let port_taken = || {
+            std::fs::read_to_string(data.join("logs").join("fondationd.err.log"))
+                .map_or(0, |log| log.matches("cannot serve on").count())
+        };
         let mut tries = 0;
         'port: loop {
             tries += 1;
-            let port = free_port();
+            let port = next_port();
+            let refused_before = port_taken();
             let mut process = Kill(command(port).spawn().expect("start the daemon"));
             let start = Instant::now();
             loop {
@@ -68,6 +84,9 @@ impl Daemon {
                         continue 'port;
                     }
                     panic!("the daemon exited before it answered: {status}");
+                }
+                if who == Started::Launcher && tries < 3 && port_taken() > refused_before {
+                    continue 'port;
                 }
                 assert!(start.elapsed() < START_LIMIT, "the daemon never answered");
                 tokio::time::sleep(Duration::from_millis(50)).await;

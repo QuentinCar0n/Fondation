@@ -160,19 +160,30 @@ mod tests {
         assert_eq!(p.journal_dir("bot_1"), PathBuf::from("/r/bot_1/journal"));
     }
     /// M15: the bot folders are private, even when an older version made them 0755.
-    #[cfg(unix)]
     #[test]
     fn bot_folders_are_private() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let p = BotPaths::new(dir.path().join("bots"));
         std::fs::create_dir_all(p.work("bot_1")).unwrap();
-        std::fs::set_permissions(p.bot_dir("bot_1"), std::fs::Permissions::from_mode(0o755))
-            .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let loose = std::fs::Permissions::from_mode(0o755);
+            std::fs::set_permissions(p.bot_dir("bot_1"), loose).unwrap();
+        }
         p.ensure("bot_1").unwrap();
         for d in [p.bot_dir("bot_1"), p.work("bot_1"), p.journal_dir("bot_1")] {
-            let mode = std::fs::metadata(&d).unwrap().permissions().mode() & 0o777;
-            assert_eq!(mode, 0o700, "{}", d.display());
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::metadata(&d).unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode, 0o700, "{}", d.display());
+            }
+            #[cfg(windows)]
+            assert!(
+                fondation_platform::secret_file::is_private(&d).unwrap(),
+                "{d:?}"
+            );
         }
     }
     #[test]

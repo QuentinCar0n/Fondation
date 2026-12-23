@@ -102,6 +102,8 @@ fn sync_merges_by_date_and_persists() {
             .mode();
         assert_eq!(mode & 0o777, 0o600);
     }
+    #[cfg(windows)]
+    assert!(fondation_platform::secret_file::is_private(&dir.path().join("health.json")).unwrap());
 }
 
 #[test]

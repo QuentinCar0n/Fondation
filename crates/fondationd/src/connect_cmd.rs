@@ -36,11 +36,16 @@ pub struct Args {
     pub action: Action,
 }
 
-/// Data directories a local daemon may use: `--data-dir`, fondationd's default, the app's.
+/// Data directories the daemon meant may use: `--data-dir` alone when it is given, else
+/// fondationd's default and the app's.
 fn candidate_dirs(explicit: Option<&Path>) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = explicit.map(Path::to_path_buf).into_iter().collect();
+    if let Some(dir) = explicit {
+        return vec![dir.to_path_buf()];
+    }
     #[cfg(windows)]
-    dirs.extend(fondation_platform::paths::default_data_dir().ok());
+    let dirs = Vec::from_iter(fondation_platform::paths::default_data_dir().ok());
+    #[cfg(not(windows))]
+    let mut dirs = Vec::new();
     #[cfg(not(windows))]
     if let Some(home) = dirs::home_dir() {
         dirs.push(home.join(".fondation/userdata"));
@@ -55,23 +60,21 @@ fn read_token(dir: &Path) -> Option<String> {
     (!t.is_empty()).then(|| t.to_string())
 }
 
-/// API token of the daemon on `port`: the data directory whose `daemon.json` names that port,
-/// else `--data-dir`, when what listens there is the daemon of that directory.
-async fn token_for_port(port: u16, dirs: &[PathBuf], explicit: Option<&Path>) -> Option<String> {
-    let named = dirs
+/// API token of the daemon on `port`: the data directory whose `daemon.json` names that port
+/// (`--data-dir` too: the identity of its daemon is no secret, another program can repeat it),
+/// when what listens there is the daemon of that directory.
+async fn token_for_port(port: u16, dirs: &[PathBuf]) -> Option<String> {
+    let dir = dirs
         .iter()
-        .map(PathBuf::as_path)
-        .find(|d| crate::cli_daemon::sidecar_port(d) == Some(port));
-    for dir in named.into_iter().chain(explicit) {
-        if crate::cli_daemon::is_daemon_of(dir, port).await {
-            return read_token(dir);
-        }
-    }
-    None
+        .find(|d| crate::cli_daemon::sidecar_port(d) == Some(port))?;
+    crate::cli_daemon::is_daemon_of(dir, port)
+        .await
+        .then(|| read_token(dir))?
 }
 
 /// The daemon to talk to and a client with its token: `--port`, else `FONDATION_PORT`, else
-/// the ports named by the data directories' `daemon.json`, then 7433 (CLI daemon) and 50338.
+/// the ports named by the data directories' `daemon.json`, then, without `--data-dir`, 7433 (CLI
+/// daemon) and 50338.
 async fn find_daemon(
     port: Option<u16>,
     data_dir: Option<&Path>,
@@ -88,18 +91,26 @@ async fn find_daemon(
                 .iter()
                 .filter_map(|d| crate::cli_daemon::sidecar_port(d))
                 .collect();
-            for p in [7433, 50338] {
-                if !ports.contains(&p) {
-                    ports.push(p);
+            if data_dir.is_none() {
+                for p in [7433, 50338] {
+                    if !ports.contains(&p) {
+                        ports.push(p);
+                    }
                 }
             }
             ports
         }
     };
+    if let (Some(dir), true) = (data_dir, candidates.is_empty()) {
+        return Err(format!(
+            "No Fondation daemon runs on {} (it has no daemon.json with a port). Start it with `fondationd --data-dir <folder> up`, or leave --data-dir out.",
+            fondation_platform::paths::shown(dir)
+        ));
+    }
     let mut refused = None;
     for p in &candidates {
         let base = format!("http://127.0.0.1:{p}");
-        let token = token_for_port(*p, &dirs, data_dir).await;
+        let token = token_for_port(*p, &dirs).await;
         let Some(http) = crate::cli_daemon::client(token.as_deref(), Duration::from_secs(20))
         else {
             continue;
@@ -441,11 +452,51 @@ mod tests {
     fn the_default_data_folder_is_a_candidate() {
         let default = fondation_platform::paths::default_data_dir().unwrap();
         assert!(candidate_dirs(None).contains(&default));
-        let dirs = candidate_dirs(Some(Path::new("x")));
-        assert_eq!(dirs[0], Path::new("x"));
-        assert!(dirs.contains(&default));
+        assert_eq!(candidate_dirs(Some(Path::new("x"))), [Path::new("x")]);
         // Windows: no folder of another system is looked at.
         assert!(cfg!(not(windows)) || candidate_dirs(None).len() == 1);
+    }
+
+    /// The identity of a daemon is no secret: a program that repeats the one of `--data-dir` gets
+    /// its token only on the port that folder's `daemon.json` names.
+    #[tokio::test]
+    async fn the_token_of_an_explicit_folder_goes_to_its_own_port_only() {
+        use crate::data_dir_lock::SIDECAR_FILE;
+        use std::io::{Read, Write};
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let id = fondation_auth::HostIdentity::load_or_create(&dir.join("identity.json"))
+            .unwrap()
+            .environment_id;
+        let token = fondation_remote::local_guard::ensure_token(dir).unwrap();
+        let lock = std::fs::File::create(dir.join(fondation_platform::daemon::LOCK_FILE)).unwrap();
+        lock.try_lock().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for mut s in listener.incoming().flatten() {
+                let _ = s.read(&mut [0u8; 4096]);
+                let body = format!(r#"{{"environment_id":"{id}"}}"#);
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        let dirs = candidate_dirs(Some(dir));
+        let named = |port: u16| {
+            let text = format!(r#"{{"pid": 1, "port": {port}}}"#);
+            std::fs::write(dir.join(SIDECAR_FILE), text).unwrap();
+        };
+        assert_eq!(token_for_port(port, &dirs).await, None, "no daemon.json");
+        std::fs::write(dir.join(SIDECAR_FILE), r#"{"pid": 1}"#).unwrap();
+        assert_eq!(token_for_port(port, &dirs).await, None, "no port in it");
+        named(port ^ 1);
+        assert_eq!(token_for_port(port, &dirs).await, None, "another port");
+        named(port);
+        assert_eq!(token_for_port(port, &dirs).await, Some(token));
+        drop(lock);
     }
 
     #[test]

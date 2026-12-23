@@ -7,6 +7,7 @@
 
 pub mod account;
 pub mod approvals;
+pub mod automations;
 pub mod bots;
 pub mod browser;
 pub mod calls;
@@ -29,6 +30,7 @@ pub mod files;
 pub mod git;
 pub mod keybindings;
 pub mod markdown;
+pub mod memory;
 pub mod models;
 pub mod network;
 pub mod notices;

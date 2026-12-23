@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"fondation-ultra/services/account/internal/certs"
@@ -359,14 +360,20 @@ func (a relayAuth) AuthDevice(ctx context.Context, token string, nonce, sig []by
 	}
 	var status string
 	var pub []byte
-	var revoked *time.Time
-	err = a.s.db.QueryRow(ctx, `SELECT d.status, d.sign_pub, s.revoked_at FROM sessions s JOIN devices d ON d.id = s.device_id WHERE s.id = $1 AND s.account_id = $2`,
-		c.SessionID, c.Subject).Scan(&status, &pub, &revoked)
+	var revoked, used *time.Time
+	var family uuid.UUID
+	err = a.s.db.QueryRow(ctx, `SELECT d.status, d.sign_pub, s.revoked_at, s.used_at, s.family_id FROM sessions s JOIN devices d ON d.id = s.device_id WHERE s.id = $1 AND s.account_id = $2`,
+		c.SessionID, c.Subject).Scan(&status, &pub, &revoked, &used, &family)
 	if err != nil || status != "approved" || revoked != nil {
 		return relay.Principal{}, errRelayAuth
 	}
 	if certs.Verify(pub, certs.ProofOfPossession("relay-device", c.DeviceID, nonce), sig) != nil {
 		return relay.Principal{}, errRelayAuth
+	}
+	if used == nil {
+		if held, err := a.s.claimSession(ctx, c, family, ""); err != nil || !held {
+			return relay.Principal{}, errRelayAuth
+		}
 	}
 	var hostStatus string
 	if err := a.s.db.QueryRow(ctx, `SELECT status FROM hosts WHERE id = $1 AND account_id = $2`, hostID, c.Subject).Scan(&hostStatus); err != nil || hostStatus != "approved" {

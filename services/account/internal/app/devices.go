@@ -133,7 +133,7 @@ func (s *Server) completeSignIn(ctx context.Context, r *http.Request, id identit
 	if err != nil {
 		return Session{}, err
 	}
-	sess, err := s.newSession(ctx, tx, r, accountID, dev.ID, status, uuid.Nil)
+	sess, err := s.newSession(ctx, tx, r, accountID, dev.ID, status, uuid.Nil, uuid.Nil)
 	if err != nil {
 		return Session{}, err
 	}

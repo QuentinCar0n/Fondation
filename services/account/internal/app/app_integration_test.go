@@ -249,10 +249,13 @@ func TestMagicLinkRootDeviceApprovalRefreshRevoke(t *testing.T) {
 		t.Fatalf("chain: %v", err)
 	}
 
-	// Refresh rotation, then reuse of the old token revokes the family.
+	// Refresh rotation, then reuse of the old token once the new one is in use revokes the family.
 	st, r1 := e.do("POST", "/v1/auth/refresh", "", map[string]string{"refresh_token": s2["refresh_token"].(string)})
 	if st != 200 {
 		t.Fatalf("refresh: %d", st)
+	}
+	if st, _ := e.do("GET", "/v1/account", bearer(r1), nil); st != 200 {
+		t.Fatalf("refreshed session: %d", st)
 	}
 	if st, _ := e.do("POST", "/v1/auth/refresh", "", map[string]string{"refresh_token": s2["refresh_token"].(string)}); st != 401 {
 		t.Fatalf("reuse accepted: %d", st)

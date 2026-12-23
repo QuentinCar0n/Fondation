@@ -10,7 +10,7 @@ URL publique : `https://fondation-account.bluesky-d9367e29.westus3.azurecontaine
 |---|---|---|
 | Identité managée | `fondacct-id` | Lecture Key Vault, pull ACR |
 | Key Vault | `fondacct-kv-6sjx2f` | `database-url`, `token-signing-key`, `acs-connection-string`, `github-client-secret` (vaut `not-configured`), `mail-test-key` |
-| Container Registry Basic | `fondacctacr6sjx2fyb` | Image `fondation-account:<version>` (en ligne : `0.1.8`, révision 0000008 du 2026-12-19) |
+| Container Registry Basic | `fondacctacr6sjx2fyb` | Image `fondation-account:<version>` (en ligne : `0.1.9`, révision 0000009 du 2026-12-22) |
 | Stockage | `fondacctst6sjx2fyb`, conteneur `updates` | Manifeste signé de mise à jour de fondationd et artefacts (lecture publique, clé partagée désactivée) |
 | Communication Services Email | `fondacct-email`, `fondacct-acs-6sjx2f` | Liens magiques (`DoNotReply@<id>.azurecomm.net`) |
 | Log Analytics | `fondacct-logs` | Logs JSON, plafond 0,1 Gio par jour |
@@ -46,6 +46,8 @@ Push vers le mobile (0.1.6) : migration `0005_push.sql` (additive : colonne `dev
 Nom de l'appareil (0.1.7) : route `POST /v1/devices/name` (l'appareil appelant corrige son propre nom, sans migration). Déployé sans repasser par le Bicep, comme 0.1.5.
 
 Rapports de plantage (0.1.8) : route publique `POST /diagnostics` (lots de 25 rapports au plus, 4 Mio, limite par IP en mémoire), migration `0006_diagnostics.sql` (table `diagnostic_reports`, sans compte, appareil ni IP, purgée après 30 jours). Aucune variable ni aucun secret en plus. Déployable sans repasser par le Bicep, comme 0.1.5. Lecture : `scripts/diagnostics/fetch-recent`, voir `docs/release/crash-reports.md`.
+
+Réponse de renouvellement perdue (0.1.9) : migration `0007_refresh_retry.sql` (additive : colonnes `sessions.parent_id`, `used_at`, `superseded_at`). Une app suspendue avant de lire la réponse garde l'ancien jeton : il est échangé à nouveau tant que la session qu'il a donnée n'a servi aucune requête (log `refresh_token_reissued`). Toute autre réutilisation révoque la famille (`refresh_token_reused`). Déployé sans repasser par le Bicep, comme 0.1.5. Retour possible à 0.1.8 : cette version ignore les colonnes en plus.
 
 Les migrations s'appliquent au démarrage de l'app (`migrations_applied` dans le log `service_starting`). Sonde de vie et de disponibilité : `GET /healthz` (ping de la base).
 

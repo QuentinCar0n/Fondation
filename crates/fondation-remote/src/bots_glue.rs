@@ -392,12 +392,13 @@ impl BotHost for RuntimeBotHost {
                 return TurnPoll::Running;
             }
         };
+        // A row whose text was taken back (a dropped attempt) is no report.
         let report = || {
             page.items.iter().rev().find_map(|i| match &i.kind {
                 TurnItemKind::AssistantMessage {
                     text,
                     streaming: false,
-                } if i.run_id == run_id => Some(text.clone()),
+                } if i.run_id == run_id && !text.trim().is_empty() => Some(text.clone()),
                 _ => None,
             })
         };

@@ -228,6 +228,7 @@ impl ProcessTree {
     /// `InvalidInput`.
     pub fn adopt(pid: u32) -> io::Result<ProcessTree> {
         check_pid(pid)?;
+        // SAFETY: takes and returns plain numbers.
         let pgid = unsafe { libc::getpgid(pid as i32) };
         if pgid < 0 {
             return Err(io::Error::last_os_error());
@@ -254,6 +255,7 @@ impl ProcessTree {
 
     /// True while any process of the group still exists (zombies count until reaped).
     pub fn is_alive(&self) -> bool {
+        // SAFETY: plain numbers; signal 0 only asks whether the group exists.
         unsafe { libc::kill(-self.pgid, 0) == 0 }
     }
 
@@ -263,6 +265,7 @@ impl ProcessTree {
     }
 
     fn signal(&self, sig: i32) -> io::Result<()> {
+        // SAFETY: plain numbers; `check_pid` kept 0 and 1 out, so the group is the child's.
         if unsafe { libc::kill(-self.pgid, sig) } == 0 {
             return Ok(());
         }
@@ -299,6 +302,7 @@ pub fn signal_pid(pid: u32, graceful: bool) -> io::Result<()> {
         } else {
             libc::SIGKILL
         };
+        // SAFETY: plain numbers, `pid` checked above.
         if unsafe { libc::kill(pid as i32, sig) } == 0 {
             Ok(())
         } else {
@@ -402,6 +406,8 @@ mod win {
     /// # Safety
     /// `process` must be a valid handle with `PROCESS_SET_QUOTA | PROCESS_TERMINATE` access.
     unsafe fn kill_on_close_job(process: HANDLE) -> io::Result<HANDLE> {
+        // SAFETY: `process` is valid (the caller's promise); the job is checked before use and
+        // closed on failure; `info` is ours, given with its size.
         unsafe {
             let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
             if job.is_null() {
@@ -426,6 +432,7 @@ mod win {
 
     /// Put an already running process in a new kill-on-close job (no resume).
     pub fn adopt(pid: u32) -> io::Result<ProcessTree> {
+        // SAFETY: the handle is checked, has the two rights the job needs, and is closed.
         unsafe {
             let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
             if process.is_null() {
@@ -444,6 +451,8 @@ mod win {
     /// is terminated.
     pub fn attach(pid: u32, process: RawHandle) -> io::Result<ProcessTree> {
         let process = process as HANDLE;
+        // SAFETY: the handle of a child the caller holds, with every right; the job is ours, and
+        // on failure closed once.
         unsafe {
             let job = match kill_on_close_job(process) {
                 Ok(job) => job,
@@ -452,8 +461,10 @@ mod win {
                     return Err(e);
                 }
             };
-            if NtResumeProcess(process) < 0 {
-                let e = io::Error::other("NtResumeProcess failed");
+            let status = NtResumeProcess(process);
+            if status < 0 {
+                let e =
+                    io::Error::other(format!("NtResumeProcess failed (NTSTATUS {status:#010x})"));
                 TerminateJobObject(job, 1);
                 CloseHandle(job);
                 return Err(e);
@@ -467,10 +478,12 @@ mod win {
 
     pub fn has_console() -> bool {
         let mut pids = [0u32; 1];
+        // SAFETY: the buffer holds the one entry announced.
         unsafe { GetConsoleProcessList(pids.as_mut_ptr(), 1) != 0 }
     }
 
     pub fn ctrl_break(pid: u32) -> io::Result<()> {
+        // SAFETY: takes plain numbers.
         if unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, pid) } == 0 {
             Err(last())
         } else {
@@ -480,6 +493,7 @@ mod win {
 
     /// Clears JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE on `job`.
     pub fn keep_on_close(job: usize) -> io::Result<()> {
+        // SAFETY: the job of a live `ProcessTree`; `info` is ours, given with its size.
         unsafe {
             let info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = zeroed();
             let ok = SetInformationJobObject(
@@ -493,6 +507,7 @@ mod win {
     }
 
     pub fn terminate_job(job: usize) -> io::Result<()> {
+        // SAFETY: the job of a live `ProcessTree`, open until it is dropped.
         if unsafe { TerminateJobObject(job as HANDLE, 1) } == 0 {
             Err(last())
         } else {
@@ -501,6 +516,7 @@ mod win {
     }
 
     pub fn active_processes(job: usize) -> Option<u32> {
+        // SAFETY: the job of a live `ProcessTree`; `info` is ours, given with its size.
         unsafe {
             let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = zeroed();
             let ok = QueryInformationJobObject(
@@ -515,6 +531,7 @@ mod win {
     }
 
     pub fn close(job: usize) {
+        // SAFETY: called once, by the drop of the `ProcessTree` that owns the handle.
         unsafe {
             CloseHandle(job as HANDLE);
         }
@@ -650,6 +667,7 @@ mod win {
     }
 
     pub fn kill_pid(pid: u32) -> io::Result<()> {
+        // SAFETY: the handle is checked, has the right to end the process, and is closed.
         unsafe {
             let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
             if h.is_null() {
@@ -677,6 +695,7 @@ mod tests {
 
     fn pid_alive(pid: u32) -> bool {
         #[cfg(windows)]
+        // SAFETY: the handle is checked and closed; the exit code is ours.
         unsafe {
             use windows_sys::Win32::Foundation::CloseHandle;
             use windows_sys::Win32::System::Threading::{

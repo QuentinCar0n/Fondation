@@ -46,6 +46,8 @@ async fn a_native_turn_runs_when_the_daemon_starts_in_its_data_folder() {
             .env_remove("HOME")
             .env("USERPROFILE", &profile)
             .env("FONDATION_BOTS_NATIVE_BASE_URL", &vendor.base_url)
+            // The bot's client goes to the fake vendor on loopback, whatever proxy this account has.
+            .env("NO_PROXY", "127.0.0.1")
             .env("FONDATION_DIRECT_DISABLED", "1")
             .env("FONDATION_MODEL_MANIFEST_REFRESH", "0")
             .env("RUST_LOG", "info")

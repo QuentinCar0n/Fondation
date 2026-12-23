@@ -407,7 +407,7 @@ fn lock_data_dir_or_exit(data_dir: &Path) -> Arc<data_dir_lock::DataDirLock> {
         }
         Err(why) => {
             eprintln!("fondationd: {why}");
-            std::process::exit(fondation_platform::daemon::EXIT_DATA_DIR_NOT_PRIVATE);
+            std::process::exit(why.exit_code());
         }
     }
     match data_dir_lock::DataDirLock::acquire(data_dir) {

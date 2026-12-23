@@ -48,10 +48,18 @@ whether that folder is missing, and how the last run ended when it did not end w
 `service uninstall` stops the daemon and removes the task; the data and the programs stay, delete
 them by hand if you want them gone.
 
-The task of another account of the PC is never replaced nor removed: both commands name that
-account and stop.
+The task of another account of the PC is never replaced nor removed. An administrator sees it: both
+commands name that account and stop. Windows may hide it from a standard account: `service uninstall`
+then says that nothing is installed, and `service install`, refused by Windows, that another account
+may have the task. When the account is no longer on the PC, an administrator can remove its task with
+`service uninstall`.
 
-The launcher makes the data folder again (empty) when it is gone, and starts the daemon in it. It
+A task changed by hand can have options that `service install` does not write (`--host`, a data folder
+without its full path): it names them and stops, instead of dropping them.
+
+The launcher makes the data folder again (empty) when it is gone, and starts the daemon in it. When it
+cannot, because the drive is not connected for example, it says so in
+`%LOCALAPPDATA%\Fondation\logs\fondationd.err.log` and tries again until the drive is there. It
 starts the daemon again when it stops on its own: after 1 s, then up to 60 s between tries if it
 keeps failing. When the task ends (or you sign out) the daemon and
 everything it started stop with it.
@@ -65,7 +73,11 @@ below `C:\` or on another drive can usually be read and changed by every account
   that makes it yours alone. A daemon that finds its folder like that at its start, after an update
   for example, ends (exit code 77) and is not started again: `service status` says so, and
   `fondationd.err.log` has the command;
-- when it belongs to another account, it is refused the same way: use another folder;
+- when it belongs to another account, it is refused the same way: use another folder, or, if the data in
+  it is yours (from an account you no longer have), run the two commands it prints (`takeown`, then
+  `icacls`) as an administrator;
+- on a drive formatted in FAT or exFAT, which keeps no permissions, it is refused too: use an NTFS
+  drive;
 - when they can only read it, `service install` prints a warning, and each start writes it to the
   log.
 

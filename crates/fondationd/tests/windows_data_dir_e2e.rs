@@ -102,6 +102,145 @@ fn up_refuses_a_data_dir_others_can_write_to() {
     assert_eq!(std::fs::read_dir(&data).unwrap().count(), 1);
 }
 
+/// A drive letter that names nothing, then the folder `on`, until this is dropped.
+struct Drive {
+    letter: String,
+    on: std::path::PathBuf,
+}
+
+impl Drive {
+    fn free(on: &Path) -> Self {
+        let letter = (b'G'..=b'Z')
+            .rev()
+            .map(|l| format!("{}:", char::from(l)))
+            .find(|l| !Path::new(&format!("{l}\\")).exists())
+            .expect("a free drive letter");
+        Self {
+            letter,
+            on: on.to_path_buf(),
+        }
+    }
+
+    fn connect(&self) {
+        let out = Command::new("subst")
+            .arg(&self.letter)
+            .arg(&self.on)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", text(&out));
+    }
+}
+
+impl Drop for Drive {
+    fn drop(&mut self) {
+        let _ = Command::new("subst").args([&self.letter, "/D"]).output();
+    }
+}
+
+/// A data folder on a drive that is not connected: `up` ends with 1, which the launcher tries
+/// again, and says why in the default log. The daemon starts once the drive is there.
+#[tokio::test]
+async fn a_data_dir_on_a_missing_drive_is_waited_for() {
+    let tmp = tempfile::tempdir().unwrap();
+    let real = tmp.path().join("real");
+    std::fs::create_dir(&real).unwrap();
+    let drive = std::sync::Arc::new(Drive::free(&real));
+    let data = std::path::PathBuf::from(format!("{}\\Fondation", drive.letter));
+    let out = fondationd(tmp.path())
+        .arg("--data-dir")
+        .arg(&data)
+        .args(["up", "--port", "0"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    assert!(
+        text(&out).contains("cannot create data directory"),
+        "{}",
+        text(&out)
+    );
+
+    let log = tmp
+        .path()
+        .join(r"AppData\Local\Fondation\logs\fondationd.err.log");
+    let daemon = Daemon::start(&data, Started::Launcher, |port| {
+        let cmd = launcher_up(tmp.path(), &data, port);
+        if !real.join("Fondation").exists() {
+            let (log, drive) = (log.clone(), std::sync::Arc::clone(&drive));
+            std::thread::spawn(move || {
+                let t0 = Instant::now();
+                let said = || std::fs::read_to_string(&log).unwrap_or_default();
+                while !said().contains("exited (0x1); starting it again") {
+                    assert!(t0.elapsed() < Duration::from_secs(30), "{}", said());
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                drive.connect();
+            });
+        }
+        cmd
+    })
+    .await;
+    assert!(is_private(&data).unwrap());
+    let said = std::fs::read_to_string(&log).unwrap();
+    assert!(
+        said.contains(&format!("cannot create data directory {}", data.display())),
+        "{said}"
+    );
+    drop(daemon);
+    wait_released(&data);
+}
+
+/// The port the test took is not free any more when the daemon wants it: the helper of the tests
+/// takes another one, also when the launcher starts the daemon again and again.
+#[tokio::test]
+async fn a_taken_port_is_changed_under_the_launcher_too() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let first = taken.local_addr().unwrap().port();
+    let mut ports = vec![support::free_port(), first];
+    let next = move || ports.pop().unwrap();
+    let up = |port| launcher_up(tmp.path(), &data, port);
+    let daemon = Daemon::start_on(next, &data, Started::Launcher, up).await;
+    assert_ne!(daemon.port, first);
+    drop(daemon);
+    wait_released(&data);
+}
+
+/// The real launcher with the daemon of this build, as the logon task runs it.
+fn launcher_up(profile: &Path, data: &Path, port: u16) -> Command {
+    let launcher = Path::new(env!("CARGO_BIN_EXE_fondationd"))
+        .with_file_name(fondation_platform::daemon::LAUNCHER_EXE);
+    assert!(
+        launcher.is_file(),
+        "{} is missing: run `cargo build -p fondationd-launcher` first",
+        launcher.display()
+    );
+    let mut cmd = Command::new(launcher);
+    for (k, v) in fondationd(profile).get_envs() {
+        match v {
+            Some(v) => cmd.env(k, v),
+            None => cmd.env_remove(k),
+        };
+    }
+    cmd.args(["up", "--data-dir"])
+        .arg(data)
+        .args(["--port", &port.to_string()])
+        .env_remove("FONDATION_SUPERVISED")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    cmd
+}
+
+/// Waits until the daemon of a launcher that was stopped is gone too.
+fn wait_released(data: &Path) {
+    let t0 = Instant::now();
+    while fondation_platform::daemon::data_dir_locked(data) {
+        assert!(t0.elapsed() < Duration::from_secs(30), "still running");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// `connect status` with no option finds the daemon of the default folder, on whatever port it
 /// is, and is let in with its token.
 #[tokio::test]

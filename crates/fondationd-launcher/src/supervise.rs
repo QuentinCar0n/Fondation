@@ -18,6 +18,9 @@ use crate::policy::{Backoff, Next};
 /// the error log while the launcher holds it.
 const SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
 
+/// The size past which the launcher starts the default error log again.
+const DEFAULT_LOG_MAX: u64 = 1024 * 1024;
+
 /// How often a repair looks again while an update holds the programs folder.
 const UPDATE_POLL: Duration = Duration::from_millis(250);
 
@@ -103,11 +106,26 @@ fn open_err_log(path: &Path) -> std::io::Result<std::fs::File> {
         .open(path)
 }
 
-/// One line of the launcher in the error log (best effort).
+/// One line of the launcher in the error log (best effort), or in the one of the default folder
+/// when the folder of the data is not there (a drive that is not connected).
 fn note(err_log: Option<&Path>, msg: &str) {
-    if let Some(mut f) = err_log.and_then(|p| open_err_log(p).ok()) {
+    if let Some(mut f) = err_log
+        .and_then(|p| open_err_log(p).ok())
+        .or_else(open_default_log)
+    {
         let _ = writeln!(f, "fondationd-launcher: {msg}");
     }
+}
+
+/// `%LOCALAPPDATA%\Fondation\logs\fondationd.err.log`, moved to `.1` past [`DEFAULT_LOG_MAX`]:
+/// no daemon rotates it while none can start.
+fn open_default_log() -> Option<std::fs::File> {
+    let default = fondation_platform::paths::default_data_dir().ok()?;
+    let log = fondation_platform::paths::logs_dir(&default).join(ERR_LOG);
+    if std::fs::metadata(&log).is_ok_and(|m| m.len() > DEFAULT_LOG_MAX) {
+        let _ = std::fs::rename(&log, log.with_extension("log.1"));
+    }
+    open_err_log(&log).ok()
 }
 
 /// A `fondationd.exe` missing after a stop between the two renames of an update comes back

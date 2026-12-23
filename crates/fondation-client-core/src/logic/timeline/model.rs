@@ -50,6 +50,9 @@ pub struct TimelineRow {
     /// Stable: the key of the row in the list.
     pub id: String,
     pub first_ordinal: u64,
+    pub last_ordinal: u64,
+    /// Of its first item: the day of the row.
+    pub created_at_ms: i64,
     /// Turns are missing before this row: "Load skipped turns" stands above it.
     pub gap: Option<TimelineGap>,
     pub content: TimelineRowContent,
@@ -835,11 +838,13 @@ impl Rows<'_> {
     }
 
     fn row(&self, block: &Block) -> TimelineRow {
-        let first = &block.items()[0];
+        let (first, last) = (&block.items()[0], block.items().last());
         let entries = |items: &[Arc<Item>]| items.iter().map(|i| self.entry(i)).collect();
         TimelineRow {
             id: block.id(),
             first_ordinal: first.ordinal,
+            last_ordinal: last.map_or(first.ordinal, |i| i.ordinal),
+            created_at_ms: first.created_at_ms,
             gap: self.cx.gaps.get(first.id.as_str()).copied(),
             content: match block {
                 Block::Item(i) => TimelineRowContent::Item {

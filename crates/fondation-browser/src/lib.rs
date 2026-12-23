@@ -10,6 +10,7 @@
 //! - [`page::Page`] is one tab: navigation, input, snapshots, dialogs, file chooser, downloads,
 //!   screencast frames and recordings.
 
+pub mod login;
 pub mod page;
 pub mod scripts;
 

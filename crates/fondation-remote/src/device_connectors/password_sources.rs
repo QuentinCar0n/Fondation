@@ -12,6 +12,8 @@
 //!   1Password). Agents get `onepassword_list` (names only) and `onepassword_get` (per-use
 //!   approval in Fondation, value delivered like a vault secret, never in the transcript).
 //!
+//! `request_secret` looks in both through `secret_sources`.
+//!
 //! Nothing read from either manager is stored or logged: probes keep counts only.
 
 use std::path::{Path, PathBuf};
@@ -19,6 +21,7 @@ use std::process::Stdio;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use fondation_runtime::secrets::{ItemKind, SavedItem, SourceFailure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -50,6 +53,9 @@ pub struct Probe {
     pub items: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vaults: Option<u64>,
+    /// Vaults the user has, when the manager says so. `vaults` counts those Fondation sees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vaults_total: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
@@ -61,6 +67,7 @@ impl Probe {
             status: status.into(),
             items: None,
             vaults: None,
+            vaults_total: None,
             message,
         }
     }
@@ -204,39 +211,104 @@ fn short(text: &str) -> String {
     line.chars().take(200).collect()
 }
 
-/// Number of entries of an OnePass tool result (`{"untrusted_vault_data": [...]}`).
-fn onepass_count(result: &Value) -> Option<u64> {
-    let text = result.pointer("/content/0/text")?.as_str()?;
-    let v: Value = serde_json::from_str(text).ok()?;
-    let data = v.get("untrusted_vault_data").unwrap_or(&v);
-    match data {
-        Value::Array(a) => Some(a.len() as u64),
-        Value::Object(o) => o
-            .values()
-            .find_map(|x| x.as_array().map(|a| a.len() as u64)),
+/// The JSON of an OnePass tool result (`{"untrusted_vault_data": [...]}`).
+fn onepass_json(result: &Value) -> Option<Value> {
+    serde_json::from_str(result.pointer("/content/0/text")?.as_str()?).ok()
+}
+
+/// Entries of an OnePass tool result.
+fn onepass_entries(v: &Value) -> Option<&Vec<Value>> {
+    match v.get("untrusted_vault_data").unwrap_or(v) {
+        Value::Array(a) => Some(a),
+        Value::Object(o) => o.values().find_map(Value::as_array),
         _ => None,
+    }
+}
+
+/// An item of OnePass's `list_items`. Its fields are not documented: a site, a kind or a vault
+/// name is used when it is there, and an item without a site is only ever proposed.
+pub fn onepass_item(v: &Value) -> Option<SavedItem> {
+    let text = |keys: &[&str]| {
+        keys.iter()
+            .find_map(|k| v.get(k).and_then(Value::as_str))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+    };
+    let title = text(&["title", "name"])?;
+    let sites = ["url", "website", "domain", "urls", "websites", "domains"]
+        .iter()
+        .filter_map(|k| v.get(k))
+        .flat_map(|x| match x {
+            Value::Array(a) => a.iter().collect(),
+            one => vec![one],
+        })
+        .filter_map(|x| x.as_str().or_else(|| x["href"].as_str()))
+        .map(String::from)
+        .collect();
+    let kind = match text(&["type", "kind", "category"])
+        .unwrap_or_default()
+        .to_lowercase()
+        .replace([' ', '-'], "_")
+        .as_str()
+    {
+        "login" => ItemKind::Login,
+        "password" => ItemKind::Password,
+        "api_credential" | "api_key" | "token" => ItemKind::Token,
+        _ => ItemKind::Other,
+    };
+    Some(SavedItem {
+        id: text(&["id", "item_id"]).unwrap_or_else(|| title.clone()),
+        title,
+        vault: text(&["vault", "vault_name"])
+            .or_else(|| v.pointer("/vault/name")?.as_str().map(String::from)),
+        account: text(&["username"]),
+        sites,
+        kind,
+    })
+}
+
+/// What OnePass lets Fondation see. The items stay in memory for the request that looks.
+pub struct OnePassView {
+    pub probe: Probe,
+    pub items: Vec<Value>,
+}
+
+impl From<Probe> for OnePassView {
+    fn from(probe: Probe) -> Self {
+        Self {
+            probe,
+            items: vec![],
+        }
     }
 }
 
 /// Connects to OnePass the way an agent does and counts vaults and items (metadata only).
 /// The first run makes OnePass ask the user to pair Fondation.
 pub async fn probe_onepass(launch: &OnePassLaunch) -> Probe {
+    look_in_onepass(launch).await.probe
+}
+
+/// The same, with the names of the items.
+pub async fn look_in_onepass(launch: &OnePassLaunch) -> OnePassView {
     if !launch.installed() {
         return Probe::new(
             "not_installed",
             Some("OnePass is not installed in /Applications.".into()),
-        );
+        )
+        .into();
     }
     match tokio::time::timeout(PROBE_TIMEOUT, onepass_session(launch)).await {
         Ok(p) => p,
         Err(_) => Probe::new(
             "approve",
             Some("No answer from OnePass. Look for the pairing prompt in OnePass on this Mac, approve Fondation, then press Test again.".into()),
-        ),
+        )
+        .into(),
     }
 }
 
-async fn onepass_session(launch: &OnePassLaunch) -> Probe {
+async fn onepass_session(launch: &OnePassLaunch) -> OnePassView {
     let mut child = match Command::new(&launch.command)
         .args(&launch.args)
         .stdin(Stdio::piped())
@@ -246,12 +318,14 @@ async fn onepass_session(launch: &OnePassLaunch) -> Probe {
         .spawn()
     {
         Ok(c) => c,
-        Err(e) => return Probe::new("error", Some(format!("Could not start onepass-mcp: {e}"))),
+        Err(e) => {
+            return Probe::new("error", Some(format!("Could not start onepass-mcp: {e}"))).into();
+        }
     };
     let (Some(mut stdin), Some(stdout), Some(stderr)) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take())
     else {
-        return Probe::new("error", Some("onepass-mcp has no pipes.".into()));
+        return Probe::new("error", Some("onepass-mcp has no pipes.".into())).into();
     };
     let mut lines = BufReader::new(stdout).lines();
     let mut errs = BufReader::new(stderr).lines();
@@ -263,11 +337,8 @@ async fn onepass_session(launch: &OnePassLaunch) -> Probe {
             "clientInfo": { "name": "fondation", "version": env!("CARGO_PKG_VERSION") }
         }
     });
-    if !send_line(&mut stdin, &init).await {
-        return relay_gone(&mut errs).await;
-    }
-    if answer(&mut lines, 1).await.is_none() {
-        return relay_gone(&mut errs).await;
+    if !send_line(&mut stdin, &init).await || answer(&mut lines, 1).await.is_none() {
+        return relay_gone(&mut errs).await.into();
     }
     send_line(
         &mut stdin,
@@ -275,13 +346,13 @@ async fn onepass_session(launch: &OnePassLaunch) -> Probe {
     )
     .await;
     let call = |id: u64, name: &str| json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": name, "arguments": {} } });
-    let mut probe = Probe::new("connected", None);
+    let mut seen = OnePassView::from(Probe::new("connected", None));
     for (id, tool) in [(2u64, "list_vaults"), (3, "list_items")] {
         if !send_line(&mut stdin, &call(id, tool)).await {
-            return relay_gone(&mut errs).await;
+            return relay_gone(&mut errs).await.into();
         }
         let Some(resp) = answer(&mut lines, id).await else {
-            return relay_gone(&mut errs).await;
+            return relay_gone(&mut errs).await.into();
         };
         let result = resp.get("result").cloned().unwrap_or(Value::Null);
         if let Some(err) = resp.get("error") {
@@ -289,24 +360,29 @@ async fn onepass_session(launch: &OnePassLaunch) -> Probe {
                 .get("message")
                 .and_then(Value::as_str)
                 .unwrap_or("error");
-            return Probe::new(classify_onepass_error(text), Some(short(text)));
+            return Probe::new(classify_onepass_error(text), Some(short(text))).into();
         }
         if result.get("isError").and_then(Value::as_bool) == Some(true) {
             let text = result
                 .pointer("/content/0/text")
                 .and_then(Value::as_str)
                 .unwrap_or("error");
-            return Probe::new(classify_onepass_error(text), Some(short(text)));
+            return Probe::new(classify_onepass_error(text), Some(short(text))).into();
         }
-        let n = onepass_count(&result);
+        let data = onepass_json(&result).unwrap_or(Value::Null);
+        let entries = onepass_entries(&data);
+        let n = entries.map(|a| a.len() as u64);
         if tool == "list_vaults" {
-            probe.vaults = n;
+            seen.probe.vaults = n;
+            // Only OnePass knows how many vaults it did not expose.
+            seen.probe.vaults_total = data.get("total_vaults").and_then(Value::as_u64);
         } else {
-            probe.items = n;
+            seen.probe.items = n;
+            seen.items = entries.cloned().unwrap_or_default();
         }
     }
     drop(child);
-    probe
+    seen
 }
 
 async fn send_line(stdin: &mut tokio::process::ChildStdin, v: &Value) -> bool {
@@ -476,7 +552,7 @@ pub async fn onepassword_test(op: Option<&Path>) -> Probe {
     p
 }
 
-fn signin_status(err: &str) -> &'static str {
+pub fn signin_status(err: &str) -> &'static str {
     let e = err.to_lowercase();
     if e.contains("integration") || e.contains("no accounts configured") {
         "integration_off"
@@ -489,6 +565,50 @@ fn signin_status(err: &str) -> &'static str {
     } else {
         "error"
     }
+}
+
+/// Every item 1Password lets `op` see, without its fields.
+pub async fn onepassword_items(op: &Path) -> Result<Vec<SavedItem>, SourceFailure> {
+    let list = op_json(op, &["item", "list", "--format", "json"]).await?;
+    let text = |i: &Value, at: &str| i.pointer(at).and_then(Value::as_str).map(String::from);
+    Ok(list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|i| {
+            Some(SavedItem {
+                id: text(i, "/id")?,
+                title: text(i, "/title")?,
+                vault: text(i, "/vault/name"),
+                account: text(i, "/additional_information").filter(|_| i["category"] == "LOGIN"),
+                sites: i["urls"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|u| u["href"].as_str().map(String::from))
+                    .collect(),
+                kind: match i["category"].as_str().unwrap_or("") {
+                    "LOGIN" => ItemKind::Login,
+                    "PASSWORD" => ItemKind::Password,
+                    "API_CREDENTIAL" => ItemKind::Token,
+                    _ => ItemKind::Other,
+                },
+            })
+        })
+        .collect())
+}
+
+/// One item, to find its fields. Only after the user approved its use.
+pub async fn onepassword_item(op: &Path, id: &str) -> Result<Value, SourceFailure> {
+    op_json(op, &["item", "get", id, "--format", "json"]).await
+}
+
+async fn op_json(op: &Path, args: &[&str]) -> Result<Value, SourceFailure> {
+    let out = run_op(op, args, OP_TIMEOUT)
+        .await
+        .map_err(|e| SourceFailure::new(signin_status(&e), e))?;
+    serde_json::from_slice(&out)
+        .map_err(|_| SourceFailure::new("error", "Unreadable answer from op."))
 }
 
 /// `onepassword_list`: item names (title, vault, category), never fields or values.
@@ -700,7 +820,10 @@ mod tests {
     #[test]
     fn counts_untrusted_vault_data() {
         let r = json!({ "content": [{ "type": "text", "text": "{\"notice\":\"n\",\"untrusted_vault_data\":[{},{},{}]}" }] });
-        assert_eq!(onepass_count(&r), Some(3));
+        assert_eq!(
+            onepass_entries(&onepass_json(&r).unwrap()).unwrap().len(),
+            3
+        );
     }
 
     #[test]

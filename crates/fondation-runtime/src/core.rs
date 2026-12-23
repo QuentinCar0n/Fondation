@@ -25,6 +25,7 @@ use tokio::sync::broadcast;
 
 use crate::command_ring;
 use crate::dispatch::DispatchExecutor;
+use crate::secrets::SecretBroker;
 use crate::sys::{current_rss_kb, detect_tailscale_ip_passive, now_ms};
 use crate::thread::worktree_gates::WorktreeGates;
 use crate::{ExtensionApprovals, ExtensionRegistry, StoreHost};
@@ -193,6 +194,8 @@ pub struct CoreRuntime {
     pub shutdown: tokio_util::sync::CancellationToken,
     /// Hosted extensions: enabled state, routes, `/api/extensions`.
     pub extensions: Arc<ExtensionRegistry>,
+    /// Secrets saved in password managers: found, approved by the user, delivered.
+    pub secrets: Arc<SecretBroker>,
     /// Serializes decision and commit of every command (dispatch.rs).
     pub dispatch_lock: Mutex<()>,
     /// The assembly's part of a dispatch: effects, titles, settle (dispatch.rs).
@@ -224,12 +227,13 @@ impl CoreRuntime {
         let (events_tx, _) = broadcast::channel(1024);
         // Extension approvals and notices go out live on the event bus.
         let approvals = Arc::new(ExtensionApprovals::new(Some(events_tx.clone())));
+        let secrets = Arc::new(SecretBroker::new(Some(Arc::clone(&store))));
         let extensions = Arc::new(ExtensionRegistry::new(
             Arc::clone(&store),
-            Arc::new(StoreHost::with_approvals(
-                Arc::clone(&store),
-                Arc::clone(&approvals),
-            )),
+            Arc::new(
+                StoreHost::with_approvals(Arc::clone(&store), Arc::clone(&approvals))
+                    .with_secrets(Arc::clone(&secrets)),
+            ),
         ));
         extensions.set_approvals(approvals);
         Self {
@@ -250,6 +254,7 @@ impl CoreRuntime {
             locations: Mutex::new(None),
             shutdown: tokio_util::sync::CancellationToken::new(),
             extensions,
+            secrets,
             dispatch_lock: Mutex::new(()),
             dispatch_executor: OnceLock::new(),
             worktree_gates: WorktreeGates::default(),

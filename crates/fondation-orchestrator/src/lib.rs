@@ -1477,15 +1477,7 @@ fn decide_inner(
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
             let mut d = Decision::new(Some(thread_id.clone()));
 
-            let (approved, feedback) = match &decision {
-                ApprovalDecision::ApproveOnce => (true, None),
-                // Adapters that can remember a tool for the session read this marker.
-                ApprovalDecision::ApproveSession => (
-                    true,
-                    Some(fondation_protocol::APPROVE_SESSION_TEXT.to_string()),
-                ),
-                ApprovalDecision::Deny { feedback } => (false, feedback.clone()),
-            };
+            let (approved, feedback) = decision.resolution();
 
             let mut req_item = open_request(state, &thread_id, &request_id)?.clone();
             let TurnItemKind::ApprovalRequest {

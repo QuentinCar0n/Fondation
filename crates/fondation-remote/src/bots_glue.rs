@@ -109,7 +109,7 @@ pub fn bot_of_task(task_id: &str) -> Option<&str> {
 }
 
 /// The bot named by a `link_origin`: a thread its turn launched, or one a task it made runs in.
-fn bot_of_origin(origin: &str) -> Option<&str> {
+pub(crate) fn bot_of_origin(origin: &str) -> Option<&str> {
     origin
         .strip_prefix(BOT_SPAWN_ORIGIN)
         .or_else(|| origin.strip_prefix("schedule:").and_then(bot_of_task))

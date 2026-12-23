@@ -683,6 +683,10 @@ fn pending_request(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, St
             item.thread_id
         ));
     }
+    // A saved secret is the user's to give, never a parent agent's.
+    if req_id.starts_with(fondation_protocol::SECRET_APPROVAL_PREFIX) {
+        return Err("a request to use a saved secret is answered by the user, not an agent".into());
+    }
     let command = match &item.kind {
         TurnItemKind::ApprovalRequest { .. } => {
             let d = str_arg(args, &["decision"]).ok_or_else(|| {

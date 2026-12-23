@@ -376,3 +376,41 @@ fn jpeg_size(b: &[u8]) -> Option<(u32, u32)> {
     }
     None
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_saved_login_is_typed_into_the_sign_in_form_only() {
+    let browser = browser_or_skip!();
+    let port = serve_fixtures().await;
+    let page = browser.new_page("", 900, 700).await.unwrap();
+    let open = |name: &str| format!("http://127.0.0.1:{port}/{name}");
+    let wait = Duration::from_secs(10);
+    page.navigate(&open("signin.html"), "load", wait)
+        .await
+        .unwrap();
+    let form = page.login_form().await.unwrap().expect("a sign-in form");
+    assert!(form.username);
+    assert_eq!(form.origin, format!("http://127.0.0.1:{port}"));
+    page.fill_login(&form, Some("quill@example.test"), "fake-pass-9")
+        .await
+        .unwrap();
+    let filled = page
+        .evaluate(
+            "[document.forms[0].search.value, document.forms[0].user.value, document.forms[0].pass.value]",
+            false,
+        )
+        .await
+        .unwrap();
+    assert_eq!(filled, json!(["", "quill@example.test", "fake-pass-9"]));
+
+    // Another origin than the one the form was found on: nothing is typed.
+    let mut moved = form.clone();
+    moved.origin = "http://127.0.0.1:1".into();
+    assert!(page.fill_login(&moved, None, "other").await.is_err());
+
+    page.navigate(&open("signup.html"), "load", wait)
+        .await
+        .unwrap();
+    assert_eq!(page.login_form().await.unwrap(), None);
+    assert!(page.fill_login(&form, None, "fake-pass-9").await.is_err());
+    browser.kill();
+}

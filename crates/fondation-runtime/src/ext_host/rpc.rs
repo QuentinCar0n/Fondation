@@ -2,7 +2,8 @@
 //!
 //! The host sends requests (`initialize`, `ui.render`, `action.invoke`, `event`, `state`,
 //! `shutdown`) and answers the extension's own requests (`kv.get`, `kv.put`, `timeline.emit`,
-//! `approval.request`) through its [`HostHandle`], so kv keys stay under `ext/{id}/`.
+//! `approval.request`, `secret.request`) through its [`HostHandle`], so kv keys stay under
+//! `ext/{id}/`. `secret.request` waits for the user: it is answered later, from its own task.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -44,6 +45,20 @@ impl RpcClient {
                     tracing::debug!(extension = host.ext_id(), "extension_rpc_bad_line");
                     continue;
                 };
+                if msg["method"] == "secret.request" {
+                    let Some(id) = msg.get("id").cloned() else {
+                        continue;
+                    };
+                    let asked = host.request_secret(msg["params"].clone());
+                    let writer = reader.clone();
+                    tokio::spawn(async move {
+                        let reply = reply(id, asked.await);
+                        if let Some(c) = writer.upgrade() {
+                            let _ = c.write(&reply).await;
+                        }
+                    });
+                    continue;
+                }
                 if msg.get("method").is_some() {
                     let reply = answer(&host, &msg);
                     if let (Some(reply), Some(c)) = (reply, reader.upgrade()) {
@@ -118,10 +133,14 @@ fn answer(host: &HostHandle, msg: &Value) -> Option<Value> {
             .map(Value::String),
         other => Err(format!("unknown host method {other}")),
     };
-    Some(match out {
+    Some(reply(id, out))
+}
+
+fn reply(id: Value, out: Result<Value, String>) -> Value {
+    match out {
         Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
         Err(message) => {
             json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": message}})
         }
-    })
+    }
 }

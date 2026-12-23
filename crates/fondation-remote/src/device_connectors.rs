@@ -19,7 +19,9 @@
 //!   ("Allow once / Always for this thread / Deny"); every vault secret asks for each use;
 //! - nothing read from a device is stored or logged: the access log keeps counts only;
 //! - a vault secret never appears in a tool result: the agent gets an owner-only file (to
-//!   `export` in its shell) or a one-use `secretRef` (for `preview_act`).
+//!   `export` in its shell) or a one-use `secretRef` (for `preview_act`);
+//! - `request_secret` looks in the vault and the password managers before it shows an entry
+//!   field (`secret_sources`, `fondation_runtime::secrets`).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -42,6 +44,7 @@ use tokio::sync::{Notify, oneshot};
 use crate::{FondationRuntime, now_ms};
 
 pub mod password_sources;
+mod secret_sources;
 use password_sources as ps;
 
 /// Name of the MCP server as agents see it (`mcp__fondation-device__calendar_events`).
@@ -1335,67 +1338,6 @@ impl Hub {
         p
     }
 
-    /// Sources of the Passwords connector, for the apps: toggles, statuses and counts only.
-    pub async fn password_sources(&self) -> Value {
-        let vault_items = self.visible_vault_list().len();
-        let op = self.op_status(false).await;
-        let launch = ps::onepass_launch();
-        let src = self.sources.lock().clone();
-        let onepass_status = if !launch.installed() {
-            "not_installed".to_string()
-        } else {
-            src.onepass
-                .probe
-                .as_ref()
-                .map(|p| p.status.clone())
-                .unwrap_or_else(|| "unchecked".into())
-        };
-        let onepass_probe = src.onepass.probe.clone().unwrap_or_default();
-        // 1Password counts come from the last Test, while the CLI status still allows it.
-        let opw_probe = src
-            .onepassword
-            .probe
-            .clone()
-            .filter(|_| op.status == "connected");
-        json!({
-            "sources": [
-                {
-                    "id": ps::VAULT,
-                    "title": "Fondation vault",
-                    "enabled": self.vault_enabled(),
-                    "status": if vault_items == 0 { "setup" } else { "connected" },
-                    "status_label": if vault_items == 0 { "Set up" } else { "Connected" },
-                    "items": vault_items,
-                },
-                {
-                    "id": ps::ONEPASS,
-                    "title": "OnePass",
-                    "enabled": src.onepass.enabled,
-                    "status": onepass_status,
-                    "status_label": ps::status_label(&onepass_status),
-                    "items": onepass_probe.items.filter(|_| onepass_status == "connected"),
-                    "vaults": onepass_probe.vaults.filter(|_| onepass_status == "connected"),
-                    "message": if launch.installed() { onepass_probe.message.clone() } else { Some("OnePass is not installed in /Applications.".into()) },
-                    "checked_ms": src.onepass.probe.as_ref().map(|p| p.at_ms),
-                    "server": ps::ONEPASS_SERVER_NAME,
-                },
-                {
-                    "id": ps::ONEPASSWORD,
-                    "title": "1Password",
-                    "enabled": src.onepassword.enabled,
-                    "status": op.status,
-                    "status_label": ps::status_label(&op.status),
-                    "items": opw_probe.as_ref().and_then(|p| p.items),
-                    "vaults": opw_probe.as_ref().and_then(|p| p.vaults),
-                    "message": op.message,
-                    "checked_ms": src.onepassword.probe.as_ref().map(|p| p.at_ms),
-                    "cli_installed": ps::find_op().is_some(),
-                    "brew_installed": ps::find_brew().is_some(),
-                },
-            ]
-        })
-    }
-
     /// "Test" of a source: OnePass connects like an agent (pairing prompt the first time),
     /// 1Password counts vaults and items (unlock prompt in 1Password). Counts only.
     pub async fn test_source(&self, id: &str) -> Result<ps::Probe, String> {
@@ -1781,6 +1723,7 @@ struct DcState {
 
 pub fn device_connectors_router(rt: Arc<FondationRuntime>) -> Router {
     let hub = install(Arc::clone(&rt.store));
+    secret_sources::wire(&rt, &hub);
     Router::new()
         .route("/mcp/device", post(mcp_device).get(mcp_device_get))
         .route("/api/device-connectors", get(api_overview))
@@ -1812,6 +1755,15 @@ pub fn device_connectors_router(rt: Arc<FondationRuntime>) -> Router {
         .route(
             "/api/device-connectors/vault/{name}",
             delete(api_vault_delete),
+        )
+        .route(
+            "/api/device-connectors/secret-approvals",
+            get(secret_sources::api_secret_approvals)
+                .delete(secret_sources::api_revoke_secret_approvals),
+        )
+        .route(
+            "/api/device-connectors/secret-approvals/{id}",
+            delete(secret_sources::api_revoke_secret_approval),
         )
         .route("/api/device-connectors/password-sources", get(api_sources))
         .route(
@@ -2057,6 +2009,9 @@ struct EnabledBody {
 
 async fn api_vault_enabled(State(st): State<DcState>, Json(b): Json<EnabledBody>) -> Json<Value> {
     st.hub.set_vault_enabled(b.enabled);
+    if !b.enabled {
+        st.rt.secrets.forget_source(ps::VAULT);
+    }
     Json(json!({ "enabled": st.hub.vault_enabled(), "secrets": st.hub.visible_vault_list() }))
 }
 
@@ -2065,6 +2020,7 @@ async fn api_vault_delete(State(st): State<DcState>, Path(name): Path<String>) -
         tracing::info!("vault_telegram_secret_refused");
         return bad(StatusCode::FORBIDDEN, TELEGRAM_SECRET_REFUSED);
     }
+    st.rt.secrets.forget_item(ps::VAULT, &name);
     match st.hub.vault_delete(&name) {
         Ok(_) => Json(
             json!({ "enabled": st.hub.vault_enabled(), "secrets": st.hub.visible_vault_list() }),
@@ -2088,6 +2044,7 @@ async fn api_source_enabled(
     }
     if !b.enabled {
         st.hub.revoke_grants(Some(KIND_PASSWORDS));
+        st.rt.secrets.forget_source(&id);
     }
     Json(st.hub.password_sources().await).into_response()
 }
@@ -2099,6 +2056,7 @@ async fn api_source_test(State(st): State<DcState>, Path(id): Path<String>) -> R
             "status_label": ps::status_label(&p.status),
             "items": p.items,
             "vaults": p.vaults,
+            "vaults_total": p.vaults_total,
             "message": p.message,
         }))
         .into_response(),

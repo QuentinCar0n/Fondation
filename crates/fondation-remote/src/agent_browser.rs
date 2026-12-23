@@ -37,7 +37,7 @@ pub fn project_key(project_id: &str) -> String {
 }
 
 /// Session note when the setting is on.
-pub const ON_NOTE: &str = "Fondation integrated browser: the `fondation-browser` MCP tools (preview_open, preview_navigate, preview_snapshot, preview_act, ...) drive the browser panel of the Fondation app. The user watches that page live on the Mac and iPhone. When the user asks to open or use a web page or the integrated browser, call preview_open with the URL, then preview_snapshot to read it.";
+pub const ON_NOTE: &str = "Fondation integrated browser: the `fondation-browser` MCP tools (preview_open, preview_navigate, preview_snapshot, preview_act, ...) drive the browser panel of the Fondation app. The user watches that page live on the Mac and iPhone. When the user asks to open or use a web page or the integrated browser, call preview_open with the URL, then preview_snapshot to read it. On a sign-in page, read `login` in preview_status first: Fondation asks the user to approve a saved login and types it itself. Never ask the user for a password in chat.";
 
 /// Session note, and tool error, when the setting is off.
 pub const OFF_MESSAGE: &str = "Agent browser access is off for this project in Fondation (Settings > Agent browser access), so this session has no browser tools. If the user asks you to open or use the integrated browser, tell them to turn on Agent browser access, then send the request again.";
@@ -390,7 +390,7 @@ fn schema_for(name: &str) -> Value {
             "locator": { "type": "string", "description": "aria-ref=<ref>, text=..., or a CSS selector." },
             "x": { "type": "number" }, "y": { "type": "number" },
             "text": { "type": "string" }, "clear": { "type": "boolean" },
-            "secretRef": { "type": "string", "description": "Type a secret from request_secret instead of text." },
+            "secretRef": { "type": "string", "description": "Type a secret from request_secret instead of text. A saved secret only works on the site it was approved for." },
             "button": { "type": "string", "enum": ["left", "middle", "right"] },
             "clickCount": { "type": "integer", "minimum": 1, "maximum": 3 },
             "values": { "type": "array", "items": { "type": "string" } },

@@ -80,6 +80,7 @@ pub mod presence;
 pub(crate) mod preview_browser;
 pub(crate) mod preview_control;
 pub(crate) mod preview_host;
+pub(crate) mod preview_login;
 pub(crate) mod preview_stream;
 pub(crate) mod project_clone;
 pub(crate) mod project_icon;
@@ -1160,6 +1161,15 @@ impl FondationRuntime {
                 // An Apple Mail send card goes back to the waiting `mail_send` call.
                 if request_id.starts_with(apple_mail::REQUEST_PREFIX) {
                     apple_mail::resolve(&request_id, approved);
+                    return;
+                }
+                // The use of a saved secret goes back to the request that waits for it.
+                if fondation_runtime::secrets::resolve_card(
+                    &request_id,
+                    approved,
+                    text.as_deref(),
+                    &answers,
+                ) {
                     return;
                 }
                 // A bot card is answered to the waiting `fondation-computer` call, never to the

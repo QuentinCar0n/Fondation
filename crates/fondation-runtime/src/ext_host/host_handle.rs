@@ -3,9 +3,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fondation_ext_api::{HostServices, Slots};
+use fondation_ext_api::{HostFuture, HostServices, Slots};
 
 use super::approvals::ExtensionApprovals;
+use crate::secrets::{ExtensionSecrets, SecretBroker};
 use fondation_store::FondationStore;
 use serde_json::Value;
 
@@ -22,6 +23,7 @@ pub struct StoreHost {
     store: Arc<FondationStore>,
     slots: Slots,
     approvals: Arc<ExtensionApprovals>,
+    secrets: Option<Arc<ExtensionSecrets>>,
 }
 
 impl StoreHost {
@@ -34,7 +36,17 @@ impl StoreHost {
             store,
             slots: Slots::default(),
             approvals,
+            secrets: None,
         }
+    }
+
+    /// Lets extensions ask for saved secrets (`HostHandle::request_secret`).
+    pub fn with_secrets(mut self, broker: Arc<SecretBroker>) -> Self {
+        self.secrets = Some(Arc::new(ExtensionSecrets::new(
+            broker,
+            Arc::clone(&self.approvals),
+        )));
+        self
     }
 }
 
@@ -59,6 +71,16 @@ impl HostServices for StoreHost {
 
     fn request_approval(&self, ext_id: &str, title: &str, detail: &str) -> Result<String, String> {
         Ok(self.approvals.request(ext_id, title, detail))
+    }
+
+    fn request_secret(&self, ext_id: &str, ask: Value) -> HostFuture {
+        let (secrets, ext_id) = (self.secrets.clone(), ext_id.to_string());
+        Box::pin(async move {
+            match secrets {
+                Some(s) => s.request(&ext_id, &ask).await,
+                None => Err("secrets are not supported by this host".into()),
+            }
+        })
     }
 
     fn notify(&self, ext_id: &str, source: &str, message: &str) {

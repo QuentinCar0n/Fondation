@@ -1,0 +1,277 @@
+# Approve the use of a saved secret instead of typing it (#2) (2026-12-23)
+
+Owner request: when a secret exists in a password manager, an agent, a bot, an automation or
+the driven browser never shows a "type your password" field. Fondation asks to use the saved
+item, the user approves (once, for the session, always), and the value goes to the page or to
+the process. It never goes through the model or the logs.
+
+The daemon side is written. This page is the contract for the apps: sections 2 to 6 are what
+the daemon sends and accepts, section 7 names the Swift files to change.
+
+## 1. The rule
+
+One function decides: `SecretBroker::resolve` (`crates/fondation-runtime/src/secrets/`, held as
+`rt.secrets`). Its callers:
+
+| Caller | Who asks |
+| --- | --- |
+| `request_secret` | agents, bots, automations, scheduled tasks |
+| `preview_login` | the browser that Fondation drives |
+| `HostHandle::request_secret`, JSON-RPC `secret.request` | extensions |
+
+1. Every source that is on lists its items: Fondation vault, OnePass, 1Password.
+2. An item matches a page only when a site of the item has the same registrable domain as the
+   page (public suffix list), or the same host for an IP address or `localhost`. A page with a
+   secret in its form is HTTPS or loopback.
+3. One certain match: approval card. A doubt (several items, or an item without a site): a
+   question that asks which item. Fondation never guesses.
+4. No match in any source: the entry card `secret_request`, as before.
+5. A source that is on but locked or broken: a clear state, no entry card, because the secret
+   may be saved there.
+6. A refusal holds for the turn. The same item is not proposed again under another card.
+
+Approvals:
+
+| Answer | Bound to | Kept |
+| --- | --- | --- |
+| Once | this request | not kept |
+| Session | chat, requester, item, destination, kinds of fields | in memory, until the daemon restarts |
+| Always | requester, item, destination, kinds of fields | KV `secret_approvals.always`, until revoked |
+
+The destination is `page:<registrable domain>` or `process`. The requester is `bot:<id>`,
+`automation:<id>`, `schedule:<id>`, `extension:<id>`, `project:<id>`, or `thread:<id>` for a
+chat without a project. Turning a source off removes its approvals.
+
+## 2. Approval card in a chat
+
+It is the existing `approval_request` timeline item. What tells it apart is the prefix of its
+`request_id`: `secapr_`.
+
+```json
+{
+  "type": "approval_request",
+  "request_id": "secapr_5f0c...",
+  "title": "OnePass: Fondation would like to use \"Supabase (Soma)\" for app.supabase.com",
+  "command": "Values: username, password\nVault: Private\nAsked by: an agent in Soma\nReason it gave: Open the dashboard",
+  "subagent_name": "an agent in Soma",
+  "decision": null
+}
+```
+
+Card texts, in English, written by the daemon:
+
+- Title: `<Source>: Fondation would like to use "<item>" for <destination>`. The destination is
+  the host of the page, `a command`, or `a page in the browser`.
+- Detail, one line each, in this order. A line without a value is left out.
+  - `Values: username, password` (also `API token`, or the label of the field)
+  - `Vault: <name>`
+  - `Site: <host>` (only for a command)
+  - `Asked by: <requester>`
+  - `Reason it gave: <text>` (written by the agent: show it as a quote, never as Fondation's word)
+
+`command` here is text, not a shell command: no monospaced font and no copy button.
+
+Buttons for a `secapr_` card:
+
+| Label | Decision on the wire |
+| --- | --- |
+| Allow once | `"approve_once"` |
+| Allow for this session | `"approve_session"` |
+| Always allow | `"approve_always"` |
+| Don't allow | `{"deny":{"feedback":null}}` |
+
+- Show only the answers in `choices` of the card (section 4). A page that the agent did not name
+  gives `["once", "deny"]`.
+- `approve_always` exists only for `secapr_` cards. Any other card reads it as once.
+- An unanswered card closes itself with `{"deny":{"feedback":"timeout"}}`.
+- Only the user answers this card. A parent agent cannot answer it for its sub-agent.
+- An app that does not know `approve_always` keeps working: today's decoder reads an unknown
+  string as `approve_once`. After an "Always allow" it shows "Approved".
+
+## 3. "Which item" card in a chat
+
+It is the existing `user_input_request` item, with a `secapr_` id, one question, and
+`dismissible: true`.
+
+```json
+{
+  "id": "item",
+  "header": "Password manager",
+  "question": "Which item should Fondation use for app.supabase.com?\n\nAsked by: an agent in Soma",
+  "options": [
+    { "label": "Supabase (Soma)", "description": "OnePass, vault Private", "value": "0" },
+    { "label": "Supabase (Test)", "description": "Fondation vault", "value": "1" },
+    { "label": "None of these", "description": "Type the value instead", "value": "none" }
+  ],
+  "multi_select": false,
+  "allow_custom_answer": false,
+  "required": true
+}
+```
+
+- The answer is `{"item": "<value>"}`. Send `value`, not `label`: two items can share a title.
+- `allow_custom_answer` is `false`. The card must not show a free text field, because a password
+  typed there would stay in the chat.
+- Picking an item allows one use of it. `none` opens the entry card. Dismiss is a refusal.
+- At most 12 items.
+
+## 4. Pending cards and "always" approvals
+
+`GET /api/device-connectors/secret-approvals`
+
+```json
+{
+  "pending": [{
+    "request_id": "secapr_5f0c...",
+    "kind": "approve",
+    "session": "<thread id, or extension:<id>>",
+    "requester": { "key": "project:p1", "title": "an agent in Soma" },
+    "title": "...", "detail": "...",
+    "source": "onepass", "source_title": "OnePass",
+    "item": "Supabase (Soma)", "vault": "Private",
+    "site": "app.supabase.com",
+    "destination": "page",
+    "fields": ["username", "password"],
+    "choices": ["once", "session", "always", "deny"],
+    "items": [],
+    "created_ms": 1766500000000
+  }],
+  "always": [{
+    "id": "sag_...",
+    "requester": "project:p1", "requester_title": "an agent in Soma",
+    "source": "onepass", "source_title": "OnePass",
+    "item_id": "...", "item": "Supabase (Soma)",
+    "destination": "page:supabase.com", "destination_title": "app.supabase.com",
+    "fields": ["password", "username"],
+    "created_ms": 1766500000000
+  }]
+}
+```
+
+- `kind` is `approve` or `choose`. On `choose`, `items` holds
+  `{title, source, source_title, vault, account}` and `choices` is empty.
+- `vault`, `site`, `source`, `source_title`, `item` and `account` can be `null`.
+- `destination` of a pending card is `page` or `process`.
+- `DELETE /api/device-connectors/secret-approvals/{id}`: 204, or 404 when the id is unknown.
+- `DELETE /api/device-connectors/secret-approvals`: `{"revoked": 3}`.
+
+Texts for the settings list "Always allowed", on the Passwords page. Row: `<item>`, then
+`<requester_title>, <destination_title>`. Button: `Remove`. Button for all: `Remove all`. Hide
+the list when it is empty.
+
+## 5. Vault counts of a source
+
+`GET /api/device-connectors/password-sources` keeps its fields. Each source gains:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `vaults_visible` | number or null | vaults that Fondation can see |
+| `vaults_total` | number or null | vaults the user has; null when the manager does not say |
+| `vaults_missing` | number or null | total minus visible; null when the total is null |
+| `vaults_label` | string or null | the text to show |
+
+Texts of `vaults_label`: `1 of 5 vaults exposed`, `All vaults exposed (1)`,
+`2 vaults exposed, total unknown`. The test route of a source also returns `vaults_total`.
+
+Show `vaults_label` as it is. Never compute a total in the app. When `vaults_missing` is above
+zero, the row links to the manager's own sharing page.
+
+| Source | Visible | Total |
+| --- | --- | --- |
+| Fondation vault | known | known |
+| OnePass | known | unknown, unless `list_vaults` returns `total_vaults` |
+| 1Password | known | unknown |
+
+## 6. What a requester gets
+
+An agent reads these states. The apps do not have to show them, but a transcript can.
+
+`request_secret` accepts `item` (title or id) next to its earlier arguments. `status`:
+
+| Status | Other fields | Meaning |
+| --- | --- | --- |
+| `approved` | `source`, `item`, `secretRef(s)` or `file(s)`, `missing`, `missing_status` | from a manager |
+| `saved` | as before | the user typed it |
+| `declined` | `note` | refused: not asked again in this turn |
+| `timed_out`, `cancelled` | `note` | no answer |
+| `source_unavailable` | `source`, `state`, `message` | locked, or another problem |
+| `use_manager` | `source`, `server`, `item` | the manager delivers the value itself (OnePass) |
+| `site_mismatch` | `item` | the named item is for another site |
+| `insecure_page` | `note` | the page is not HTTPS |
+| `choose_item` | `items` | extensions only: ask again with `item` |
+| `not_found` | `note` | extensions only: they never open the entry card |
+
+`state` of `source_unavailable` uses the source states the apps know: `locked`, `approve`,
+`integration_off`, `setup`, `error`, and so on. A manager that is not installed counts as
+absent, not as unavailable: the search goes on without it.
+
+A reference from a manager is used once, on a secure page of its site. A file from a manager is
+readable by the user only and is deleted after 10 minutes.
+
+In the driven browser, `preview_status` and the other tab tools return
+`login: {state, note}`. `state` is `asking`, `filled`, `declined`, `timed_out`, `form_changed`,
+`use_manager`, `source_unavailable` or `by_hand`. The "Password needed" card shows only for
+`by_hand`.
+
+An extension card uses the notice of the extension approvals.
+`POST /api/extensions/{id}/approvals/{request_id}` accepts `{"approved": true}` as before, or
+`{"decision": "approve_session"}`.
+
+## 7. Swift files to change
+
+Paths are under `apple/`. File names were read on 2026-12-23.
+
+| File | Change |
+| --- | --- |
+| `TimelineInteractiveRows.swift` | `ApprovalDecisionValue`: add `approveAlways` (`approve_always`), decode and encode |
+| `ApprovalCard.swift` | `secapr_` cards: four answers, detail as text, limited by `choices` |
+| `ApprovalVerbs.swift` (`FondationWidgetCore`) | labels and past forms of the four answers |
+| `BotApprovalText.swift`, `BotPage.swift`, `MobileBotApprovalItem.swift` | same card on the bot pages |
+| `FondationAPI.swift` | the three `secret-approvals` routes; `decision` on extension approvals |
+| `MobileApprovalOutbox.swift` | keep `approve_always` when the answer waits for the network |
+| `MobileSettingsNotifications.swift` | the notification offers once and deny only: always is a choice for the full card |
+| `DeviceConnectors.swift` | `PasswordSourceInfo`: the four vault fields |
+| `MacConnectors.swift`, `MobileConnectors.swift` | `vaults_label` on the row of a source |
+| `SettingsW3Secrets.swift` | the "Always allowed" list |
+
+The question card needs no change if it already respects `allow_custom_answer: false` and sends
+`value`. Check both on the Mac and on the iPhone.
+
+## 8. What OnePass does not offer
+
+OnePass is reached through its MCP server. Nothing below is worked around.
+
+- **Item fields.** The answer of `list_items` is not documented. Fondation reads a site and a
+  kind when they are there. Without a site, an item is never a certain match, so the user is
+  asked which item.
+- **Total of vaults.** `list_vaults` gives the exposed vaults only. The issue's "1 of 5" needs a
+  `total_vaults` number from OnePass.
+- **Delivery.** No tool types into the browser that Fondation drives, and no tool hands a value
+  to Fondation without showing it to the caller. So the agent uses the OnePass MCP tools
+  (`use_manager`) and OnePass shows its own approval. Fondation never calls `reveal_secret`.
+  This means no Fondation card, no "always" and no automatic sign-in for an OnePass item today.
+- **Extensions.** An extension has no OnePass tools, so `use_manager` is a dead end for it.
+- **Scope.** The exposed vaults are chosen at pairing. Fondation cannot ask for one more vault.
+
+A tool such as `fill_secret(item, field, destination)` that writes to a file or a socket named by
+Fondation, after the approval of OnePass, would close the second and third gaps.
+
+## 9. Limits
+
+- 1Password: `op` does not say how many vaults it hides.
+- Passwords of the Apple Passwords app are not readable by another app. "Keychain" here is the
+  Fondation vault, which lives in the login Keychain.
+- The device tools `secret_get` and `onepassword_get` keep their own card (once, deny). A refusal
+  given here does not cover them.
+- A sign-in in two pages (email first, password next) fills only the page with the password.
+- Fondation hides a typed secret in the results of the browser tools. An agent that drives the
+  page can still encode it in a script, or see it in a screenshot of a text field. An agent that
+  gets a file can read this file.
+
+## 10. Open questions
+
+1. A source that is on and locked blocks the entry card. The way out is to unlock it or to turn
+   it off. Is a "Type it instead" button wanted on that state?
+2. "Always" from a plain chat covers every agent of the project. Should it be the chat only?
+3. "Always" for a command is bound to "a command", not to one program. Should it be offered at
+   all for commands?

@@ -1,0 +1,9 @@
+<!doctype html>
+<title>Sign in</title>
+<form onsubmit="event.preventDefault(); document.getElementById('out').textContent = 'Signed in as ' + this.user.value + ' / ' + this.pass.value.length">
+  <input name="search" placeholder="Search">
+  <input name="user" autocomplete="username" placeholder="Email">
+  <input name="pass" type="password" autocomplete="current-password" placeholder="Password">
+  <button id="go">Sign in</button>
+</form>
+<p id="out"></p>

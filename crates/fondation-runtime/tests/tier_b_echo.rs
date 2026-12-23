@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Once};
 use std::time::Duration;
 
-use fondation_ext_api::{HostServices, Manifest, Slots};
+use fondation_ext_api::{HostFuture, HostServices, Manifest, Slots};
 use fondation_runtime::{
     CallError, ExtensionApprovals, ExtensionRegistry, ProcessExtension, StoreHost,
 };
@@ -66,6 +66,14 @@ impl HostServices for TestHost {
         let mut a = self.approvals.lock();
         a.push((ext_id.into(), title.into(), detail.into()));
         Ok(format!("req_{}", a.len()))
+    }
+    fn request_secret(&self, ext_id: &str, ask: Value) -> HostFuture {
+        let answer = json!({ "status": "approved", "for": ext_id, "label": ask["label"], "file": "/tmp/fake" });
+        Box::pin(async move {
+            // The user takes a moment; the extension keeps talking to the host meanwhile.
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            Ok(answer)
+        })
     }
     fn notify(&self, ext_id: &str, source: &str, _message: &str) {
         self.notices.lock().push((ext_id.into(), source.into()));
@@ -213,6 +221,19 @@ async fn approval_request_creates_card() {
     let a = b.host.approvals.lock();
     assert_eq!(a[0].0, ID);
     assert_eq!(a[0].1, "Echo wants to ping");
+}
+
+#[tokio::test]
+async fn a_secret_request_is_answered_once_the_user_decided() {
+    let b = bench("", &[], Duration::from_secs(5));
+    let out = b
+        .ext
+        .call("action.invoke", json!({"action_id": "secret"}))
+        .await
+        .unwrap();
+    assert_eq!(out["status"], "approved");
+    assert_eq!(out["for"], ID);
+    assert_eq!(out["label"], "Echo token");
 }
 
 #[tokio::test]

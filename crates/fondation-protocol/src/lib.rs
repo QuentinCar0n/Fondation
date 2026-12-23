@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 mod accounts;
+mod approvals;
 mod coordinator;
 mod device_approval;
 pub mod ext_ui;
@@ -9,6 +10,7 @@ mod lenient;
 mod settings_patch;
 mod wire;
 pub use accounts::*;
+pub use approvals::*;
 pub use coordinator::{ThreadMode, subagent_status};
 pub use device_approval::DeviceApproval;
 pub use follow_up::FollowUpSetting;
@@ -1487,19 +1489,6 @@ pub struct TodoEntry {
     pub title: String,
     pub status: String,
 }
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ApprovalDecision {
-    ApproveOnce,
-    ApproveSession,
-    Deny { feedback: Option<String> },
-}
-
-/// `text` of the `ResolveProviderRequest` effect for [`ApprovalDecision::ApproveSession`]
-/// (`approved` is true for both approvals): adapters that can remember a tool for the session
-/// (Claude Code `updatedPermissions`) read it, the others ignore it.
-pub const APPROVE_SESSION_TEXT: &str = "approve_session";
 
 /// [wave19] `PROVIDER_SEND_TURN_MAX_ATTACHMENTS`: most files one answer (or turn) may carry.
 pub const USER_INPUT_MAX_ATTACHMENTS: usize = 100;

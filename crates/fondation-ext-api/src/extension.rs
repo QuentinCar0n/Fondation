@@ -4,13 +4,18 @@
 //! [`HostHandle`] scoped to its id: kv keys under `ext/{id}/`, its own data folder, and the
 //! shared services of [`Slots`].
 
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::{Hooks, Manifest, Slots};
+
+/// A host answer that waits for the user.
+pub type HostFuture = Pin<Box<dyn Future<Output = Result<Value, String>> + Send>>;
 
 /// What the daemon offers every extension. Implemented once by the runtime.
 pub trait HostServices: Send + Sync {
@@ -33,6 +38,10 @@ pub trait HostServices: Send + Sync {
         _detail: &str,
     ) -> Result<String, String> {
         Err("approvals are not supported by this host".into())
+    }
+    /// Asks to use a secret saved in a password manager (tier B `secret.request`).
+    fn request_secret(&self, _ext_id: &str, _ask: Value) -> HostFuture {
+        Box::pin(async { Err("secrets are not supported by this host".into()) })
     }
     /// Shows an app notice about an extension (`source`: `extension_tripped`...).
     fn notify(&self, _ext_id: &str, _source: &str, _message: &str) {}
@@ -102,6 +111,18 @@ impl HostHandle {
 
     pub fn request_approval(&self, title: &str, detail: &str) -> Result<String, String> {
         self.host.request_approval(&self.ext_id, title, detail)
+    }
+
+    /// Asks to use a secret saved in a password manager. The user approves the use (once, for
+    /// this session or always); the extension gets the path of an owner-only file, never the
+    /// value in an answer. `ask`: `label`, `reason`, and optionally `url`, `item`, `fields`
+    /// (`name`, `label`, `secret`) and `timeoutMs`.
+    ///
+    /// `status` of the answer: `approved` (with `file`, or `files` by field name), `declined`,
+    /// `timed_out`, `not_found`, `source_unavailable`, `use_manager`, `choose_item` or
+    /// `site_mismatch`.
+    pub fn request_secret(&self, ask: Value) -> HostFuture {
+        self.host.request_secret(&self.ext_id, ask)
     }
 
     pub fn notify(&self, source: &str, message: &str) {

@@ -113,7 +113,7 @@ async fn api_child_requests(
 
 #[derive(Deserialize)]
 struct Decision {
-    /// "accept" | "acceptForSession" | "decline".
+    /// "accept" | "acceptForSession" | "acceptAlways" (secret cards) | "decline".
     decision: String,
 }
 
@@ -130,6 +130,7 @@ async fn api_respond(
     let decision = match body.decision.as_str() {
         "accept" => ApprovalDecision::ApproveOnce,
         "acceptForSession" => ApprovalDecision::ApproveSession,
+        "acceptAlways" => ApprovalDecision::ApproveAlways,
         "decline" => ApprovalDecision::Deny { feedback: None },
         _ => {
             return Err((

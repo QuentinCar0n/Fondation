@@ -168,7 +168,7 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     ToolSpec {
         toolkit: "orchestrator",
         name: "request_secret",
-        description: "Ask the user for secrets in a private card (label, reason, url, fields, delivery secretRef|file, timeoutMs). Waits for the answer; returns a one-use secretRef, a file, or files, never the value.",
+        description: "Get a secret you need (label, reason, url, item, fields, delivery secretRef|file, timeoutMs). Fondation looks in the user's password managers first and asks the user to approve the use; only a secret nobody saved is typed in a private card. Give url for a site's login, and item (title) when you know the saved item. Waits for the answer; returns a one-use secretRef, a file, or files, never the value. Other statuses say what to do in note: declined, timed_out, source_unavailable, use_manager, site_mismatch.",
         eager: false,
     },
     ToolSpec {

@@ -88,8 +88,9 @@ pub async fn as_calling_thread<F: std::future::Future>(thread_id: String, f: F) 
     CALLING_THREAD.scope(thread_id, f).await
 }
 
-/// Binds the caller fields of an MCP call to the calling thread (`sender_thread_id`, and the
-/// parent of a delegated task), whatever the agent wrote. Unchanged outside an agent call.
+/// Binds the caller fields of an MCP call to the calling thread (`sender_thread_id`, the parent
+/// of a delegated task, the chat a secret or a new browser tab is asked for), whatever the agent
+/// wrote. Unchanged outside an agent call.
 pub fn bind_caller(tool: &str, mut args: Value) -> Value {
     let Some(thread) = calling_thread() else {
         return args;
@@ -102,6 +103,10 @@ pub fn bind_caller(tool: &str, mut args: Value) -> Value {
         obj.insert("sender_thread_id".into(), Value::String(thread.clone()));
         if tool == "delegate_task" {
             obj.insert("parent_thread_id".into(), Value::String(thread));
+        } else if matches!(tool, "request_secret" | "preview_open") {
+            // The approvals of saved secrets belong to that chat's project, bot or automation.
+            obj.remove("threadId");
+            obj.insert("thread_id".into(), Value::String(thread));
         }
     }
     args
@@ -230,6 +235,18 @@ mod tests {
         assert_eq!(bound["sender_thread_id"], "thr_me");
         assert!(bound.get("senderThreadId").is_none());
         assert_eq!(bound["decision"], "accept");
+        // The chat whose approvals of saved secrets apply.
+        for tool in ["request_secret", "preview_open"] {
+            let asked = as_calling_thread("thr_me".into(), async {
+                bind_caller(
+                    tool,
+                    json!({ "thread_id": "thr_other", "threadId": "thr_x" }),
+                )
+            })
+            .await;
+            assert_eq!(asked["thread_id"], "thr_me", "{tool}");
+            assert!(asked.get("threadId").is_none());
+        }
         let d = as_calling_thread("thr_me".into(), async {
             bind_caller(
                 "delegate_task",

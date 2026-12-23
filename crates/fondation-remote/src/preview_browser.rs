@@ -6,7 +6,8 @@
 //! `/api/preview-stream` viewer instead of loading the URL themselves.
 //!
 //! EXTRA Fondation: when the page asks for a person (captcha, password, 2FA code, JS dialog),
-//! a `browser_intervention` card lands in the thread's timeline on every connected device.
+//! a `browser_intervention` card lands in the thread's timeline on every connected device. A
+//! password that a manager has is approved and typed instead (`preview_login`).
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -20,8 +21,8 @@ use fondation_protocol::{
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
-use crate::preview_control;
 use crate::{FondationRuntime, now_ms};
+use crate::{preview_control, preview_login};
 
 pub struct Session {
     pub page: Arc<Page>,
@@ -176,6 +177,7 @@ pub async fn close_tab(rt: &FondationRuntime, tab_id: &str) {
     let s = registry().lock().tabs.remove(tab_id);
     rt.preview_tabs.lock().retain(|t| t.tab_id != tab_id);
     preview_control::forget(tab_id);
+    preview_login::forget(tab_id);
     pending_cards()
         .lock()
         .retain(|_, v| v["tab_id"].as_str() != Some(tab_id));
@@ -341,31 +343,42 @@ fn spawn_watcher(rt: Arc<FondationRuntime>, s: Arc<Session>) {
         };
         let mut page_reasons: Vec<String> = vec![];
         let mut dialog_open = false;
+        let mut logins = preview_login::Logins::new(Arc::clone(&rt), Arc::clone(&s));
         loop {
-            let n = match rx.recv().await {
-                Ok(n) => n,
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(_) => break,
+            let n = tokio::select! {
+                n = rx.recv() => match n {
+                    Ok(n) => Some(n),
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(_) => break,
+                },
+                _ = logins.settled() => None,
             };
             let (url, title) = {
                 let st = s.page.state.lock();
                 (st.url.clone(), st.title.clone())
             };
             match n {
-                Notice::Intervention(i) => {
+                None => {}
+                Some(Notice::Intervention(i)) => {
                     page_reasons = i.reasons;
+                    if page_reasons.iter().any(|r| r == "password") {
+                        logins.page_asks(&url);
+                    }
                 }
-                Notice::Dialog(d) => {
+                Some(Notice::Dialog(d)) => {
                     dialog_open = d.is_some();
                 }
-                Notice::Navigated { .. } | Notice::Viewport { .. } => {
+                Some(Notice::Navigated { .. } | Notice::Viewport { .. }) => {
                     upsert_tab_info(&rt, &s);
                     continue;
                 }
-                Notice::Closed => break,
-                _ => continue,
+                Some(Notice::Closed) => break,
+                Some(_) => continue,
             }
             let mut reasons = page_reasons.clone();
+            if !logins.by_hand(&url) {
+                reasons.retain(|r| r != "password");
+            }
             if dialog_open {
                 reasons.push("dialog".into());
             }
@@ -488,6 +501,10 @@ pub async fn call_tool(
     tool: &str,
     args: &Value,
 ) -> Result<Value, String> {
+    preview_login::clean(run_tool(rt, tool, args).await)
+}
+
+async fn run_tool(rt: &Arc<FondationRuntime>, tool: &str, args: &Value) -> Result<Value, String> {
     match tool {
         "preview_status" | "fondation_preview_list" => {
             let thread = thread_of(rt, args).ok();
@@ -576,17 +593,22 @@ pub async fn call_tool(
                 .get("action")
                 .and_then(Value::as_str)
                 .ok_or("Provide action.")?;
-            let secret = match args.get("secretRef").and_then(Value::as_str) {
-                Some(r) if action == "type" => {
-                    Some(crate::secret_requests::consume_ref(r).map_err(|code| {
-                        crate::secret_requests::failure_message(code).to_string()
-                    })?)
-                }
-                Some(_) => return Err("secretRef only works with action \"type\".".into()),
-                None => None,
-            };
+            let secret =
+                match args.get("secretRef").and_then(Value::as_str) {
+                    Some(r) if action == "type" => {
+                        let url = preview_login::page_address(&s.page).await?;
+                        Some(crate::secret_requests::consume_ref(r, Some(&url)).map_err(
+                            |code| crate::secret_requests::failure_message(code).to_string(),
+                        )?)
+                    }
+                    Some(_) => return Err("secretRef only works with action \"type\".".into()),
+                    None => None,
+                };
             if action == "upload" {
                 s.page.set_upload_roots(upload_roots(rt, &s.thread_id));
+            }
+            if let Some(v) = &secret {
+                preview_login::note_typed(&s.tab_id, v);
             }
             let mut r = s.page.act(action, args, secret.as_deref()).await?;
             r["tabId"] = json!(s.tab_id);

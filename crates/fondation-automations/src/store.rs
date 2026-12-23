@@ -660,6 +660,18 @@ impl AutomationStore {
         })?)
     }
 
+    /// The automation whose run works in this chat.
+    pub fn automation_of_thread(&self, thread_id: &str) -> AutomationsResult<Option<String>> {
+        Ok(self.store.with_automation_tables(|tx| {
+            tx.query_row(
+                "SELECT automation_id FROM automation_run_items WHERE thread_id = ?1 LIMIT 1",
+                params![thread_id],
+                |r| r.get(0),
+            )
+            .optional()
+        })?)
+    }
+
     pub fn run_items(&self, run_id: &str) -> AutomationsResult<Vec<RunItem>> {
         Ok(self.store.with_automation_tables(|tx| {
             let mut st = tx.prepare(&format!(

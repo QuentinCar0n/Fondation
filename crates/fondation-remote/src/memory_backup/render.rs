@@ -272,6 +272,7 @@ fn tool_line(kind: &TurnItemKind, opts: &RenderOptions) -> Option<String> {
             let d = match decision {
                 Some(ApprovalDecision::ApproveOnce) => "approved once",
                 Some(ApprovalDecision::ApproveSession) => "approved for the session",
+                Some(ApprovalDecision::ApproveAlways) => "always approved",
                 Some(ApprovalDecision::Deny { .. }) => "denied",
                 None => "pending",
             };

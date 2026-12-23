@@ -11,6 +11,7 @@ pub mod charts;
 pub mod citations;
 pub mod composer;
 pub mod diff;
+pub mod drivers;
 pub mod error;
 pub mod failures;
 pub mod keybindings;

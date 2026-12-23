@@ -379,6 +379,26 @@ impl CoreRuntime {
         self.with_locations(|idx| idx.projects.get(project_id).map(PathBuf::from))
     }
 
+    /// The folders the user added, as written: every project root and thread worktree. What a
+    /// request names is opened on a share only inside one of them
+    /// (`fondation_platform::drive_path::check`).
+    pub fn known_folders(&self) -> Vec<PathBuf> {
+        self.with_locations(|idx| {
+            let worktrees = idx
+                .threads
+                .values()
+                .filter_map(|t| t.worktree_path.as_ref());
+            Some(
+                idx.projects
+                    .values()
+                    .chain(worktrees)
+                    .map(PathBuf::from)
+                    .collect(),
+            )
+        })
+        .unwrap_or_default()
+    }
+
     /// Provider instance currently bound to a thread.
     pub fn thread_provider(&self, thread_id: &str) -> Option<String> {
         self.with_locations(|idx| {

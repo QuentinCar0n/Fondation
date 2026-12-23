@@ -139,6 +139,15 @@ impl Default for GitService {
     }
 }
 
+/// Size of a listed file. Windows: of a link itself, never of its target, which may be on a share.
+fn listed_size(path: &Path) -> u64 {
+    #[cfg(windows)]
+    let meta = fs::symlink_metadata(path);
+    #[cfg(not(windows))]
+    let meta = fs::metadata(path);
+    meta.map(|m| m.len()).unwrap_or(0)
+}
+
 /// Parcours disque de secours (hors dépôt git) pour `search_files`.
 fn walk_files(root: &Path, dir: &Path, out: &mut Vec<String>, cap: usize) {
     let Ok(rd) = fs::read_dir(dir) else { return };
@@ -154,7 +163,12 @@ fn walk_files(root: &Path, dir: &Path, out: &mut Vec<String>, cap: usize) {
             continue;
         }
         let path = entry.path();
-        if path.is_dir() {
+        // Windows: a link is not followed, it may lead to a share (macOS and Linux follow it).
+        #[cfg(windows)]
+        let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+        #[cfg(not(windows))]
+        let is_dir = path.is_dir();
+        if is_dir {
             walk_files(root, &path, out, cap);
         } else if let Ok(rel) = path.strip_prefix(root) {
             out.push(rel.to_string_lossy().replace('\\', "/"));
@@ -1091,8 +1105,7 @@ impl GitService {
             .into_iter()
             .take(limit)
             .map(|(_, _, p)| {
-                let full = root.join(&p);
-                let size_bytes = fs::metadata(&full).map(|m| m.len()).unwrap_or(0);
+                let size_bytes = listed_size(&root.join(&p));
                 FileEntry {
                     name: p.rsplit('/').next().unwrap_or(&p).to_string(),
                     path: p,
@@ -1115,7 +1128,7 @@ impl GitService {
             .into_iter()
             .take(limit)
             .map(|p| {
-                let size_bytes = fs::metadata(root.join(p)).map(|m| m.len()).unwrap_or(0);
+                let size_bytes = listed_size(&root.join(p));
                 FileEntry {
                     name: p.rsplit('/').next().unwrap_or(p).to_string(),
                     path: p.clone(),

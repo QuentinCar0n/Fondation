@@ -4,6 +4,8 @@ mod activity_discover;
 pub(crate) mod agent_browser;
 #[cfg(all(test, windows))]
 mod home_prefix_tests;
+#[cfg(all(test, windows))]
+mod share_paths_tests;
 // Simulators: routes on Unix only (`mac_only_routes`); Windows keeps the code for its callers.
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod agent_devices;
@@ -18,6 +20,7 @@ pub mod bots_glue;
 mod bots_journal_sweep;
 pub mod bots_native;
 pub mod bots_team_host;
+pub(crate) mod browse;
 pub(crate) mod checkpoint_revert;
 pub(crate) mod child_approvals;
 pub(crate) mod clone_to_machine;
@@ -2846,6 +2849,23 @@ struct OpenTerminalReq {
     rows: Option<u16>,
 }
 
+/// The folder a terminal is asked to start in. Windows: a share or a device outside the
+/// projects is refused before it is opened.
+fn terminal_folder<'a>(
+    rt: &FondationRuntime,
+    cwd: &'a str,
+) -> Result<&'a str, (StatusCode, String)> {
+    if cfg!(windows) {
+        let mut known = rt.known_folders();
+        known.extend(fondation_platform::paths::home_dir());
+        std::path::absolute(cwd)
+            .map_err(|e| e.to_string())
+            .and_then(|p| fondation_platform::drive_path::check(&p, &known))
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("folder {cwd}: {e}")))?;
+    }
+    Ok(cwd)
+}
+
 async fn api_open_terminal(
     State(rt): State<Arc<FondationRuntime>>,
     Json(req): Json<OpenTerminalReq>,
@@ -2854,7 +2874,12 @@ async fn api_open_terminal(
     let (cols, rows) = (req.cols.unwrap_or(100), req.rows.unwrap_or(28));
     terminal_size_ok(cols, rows)?;
     rt.pty
-        .open(req.terminal_id.clone(), &cwd, cols, rows)
+        .open(
+            req.terminal_id.clone(),
+            terminal_folder(&rt, &cwd)?,
+            cols,
+            rows,
+        )
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
     rt.pty
         .snapshot(&req.terminal_id)
@@ -3581,14 +3606,22 @@ async fn handle_ws(
                         rows,
                     } => {
                         // Sizes past the bounds are clamped by the PTY layer.
-                        let resp = match rt.pty.open(terminal_id.clone(), &cwd, cols, rows) {
+                        let opened =
+                            terminal_folder(&rt, &cwd)
+                                .map_err(|(_, e)| e)
+                                .and_then(|cwd| {
+                                    rt.pty
+                                        .open(terminal_id.clone(), cwd, cols, rows)
+                                        .map_err(|e| e.to_string())
+                                });
+                        let resp = match opened {
                             Ok(()) => match rt.pty.snapshot(&terminal_id) {
                                 Ok(snapshot) => FramePayload::TerminalSnapshotData { snapshot },
                                 Err(_) => FramePayload::Pong { nonce: 0 },
                             },
                             Err(e) => FramePayload::Error {
                                 code: "pty".into(),
-                                message: e.to_string(),
+                                message: e,
                             },
                         };
                         let _ = out_tx.send(WireFrame {

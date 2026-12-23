@@ -157,7 +157,8 @@ pub fn remote_forms(url: &str) -> (Option<String>, Option<String>) {
     (None, None)
 }
 
-/// Chemin relatif sûr sous `root` : refuse absolu, `..` et préfixes.
+/// Chemin relatif sûr sous `root` : refuse absolu, `..` et préfixes, et sous Windows un lien
+/// vers un partage réseau (jamais ouvert).
 pub fn confined(root: &Path, rel: &str) -> Option<PathBuf> {
     let p = Path::new(rel);
     if rel.is_empty() || p.is_absolute() {
@@ -166,7 +167,18 @@ pub fn confined(root: &Path, rel: &str) -> Option<PathBuf> {
     if p.components().any(|c| !matches!(c, Component::Normal(_))) {
         return None;
     }
-    Some(root.join(p))
+    let p = root.join(p);
+    fondation_platform::drive_path::check(&p, &[root.to_path_buf()]).ok()?;
+    Some(p)
+}
+
+/// Sous Windows, celles du lien lui-même : sa cible peut être sur un partage.
+fn listed_metadata(p: &Path) -> std::io::Result<std::fs::Metadata> {
+    if cfg!(windows) {
+        std::fs::symlink_metadata(p)
+    } else {
+        std::fs::metadata(p)
+    }
 }
 
 /// Fichiers ignorés par git (hors `.git`), filtrés par `query` (sans casse), triés par chemin.
@@ -183,9 +195,7 @@ pub fn ignored_files(root: &Path, query: &str) -> (Vec<IgnoredFile>, usize) {
         .filter(|l| q.is_empty() || l.to_lowercase().contains(&q))
         .map(|l| IgnoredFile {
             path: l.to_string(),
-            size: std::fs::metadata(root.join(l))
-                .map(|m| m.len())
-                .unwrap_or(0),
+            size: listed_metadata(&root.join(l)).map(|m| m.len()).unwrap_or(0),
         })
         .collect();
     all.sort_by(|a, b| a.path.cmp(&b.path));
@@ -335,12 +345,12 @@ mod tests {
 
     #[test]
     fn confined_rejects_escapes() {
-        let root = Path::new("/tmp/x");
+        let root = &std::env::temp_dir().join("x");
         assert!(confined(root, "../etc/passwd").is_none());
         assert!(confined(root, "/etc/passwd").is_none());
         assert!(confined(root, "a/./b").is_some());
         assert!(confined(root, "a/../../b").is_none());
-        assert_eq!(confined(root, ".env"), Some(PathBuf::from("/tmp/x/.env")));
+        assert_eq!(confined(root, ".env"), Some(root.join(".env")));
     }
 
     #[test]

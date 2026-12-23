@@ -248,14 +248,17 @@ async fn api_catalog(
 
 pub fn scan_catalog(home: &Path, project_root: Option<&Path>) -> ComposerCatalog {
     let mut cat = ComposerCatalog::default();
+    let mut known = vec![home.to_path_buf()];
+    known.extend(project_root.map(Path::to_path_buf));
     let mut roots = vec![(home.join(".claude"), "personal")];
     if let Some(r) = project_root {
         roots.push((r.join(".claude"), "project"));
     }
     for (base, scope) in roots {
-        cat.skills.extend(scan_skills(&base.join("skills"), scope));
+        cat.skills
+            .extend(scan_skills(&base.join("skills"), scope, &known));
         cat.commands
-            .extend(scan_commands(&base.join("commands"), scope));
+            .extend(scan_commands(&base.join("commands"), scope, &known));
     }
     // Plugins activés : listés comme skills personnels nommés `plugin:skill`.
     for (plugin, dir) in enabled_plugin_dirs(home) {
@@ -264,12 +267,12 @@ pub fn scan_catalog(home: &Path, project_root: Option<&Path>) -> ComposerCatalog
             e
         };
         cat.skills.extend(
-            scan_skills(&dir.join("skills"), "personal")
+            scan_skills(&dir.join("skills"), "personal", &known)
                 .into_iter()
                 .map(prefix),
         );
         cat.commands.extend(
-            scan_commands(&dir.join("commands"), "personal")
+            scan_commands(&dir.join("commands"), "personal", &known)
                 .into_iter()
                 .map(prefix),
         );
@@ -318,14 +321,25 @@ fn enabled_plugin_dirs(home: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
+/// Sous Windows, faux si un lien mène `p` hors des lecteurs (partage réseau) : il n'est pas ouvert.
+fn reachable(p: &Path, known: &[PathBuf]) -> bool {
+    fondation_platform::drive_path::check(p, known).is_ok()
+}
+
 /// Un skill = dossier contenant `SKILL.md` (nom et description lus dans le frontmatter).
-fn scan_skills(dir: &Path, scope: &str) -> Vec<CatalogEntry> {
+fn scan_skills(dir: &Path, scope: &str, known: &[PathBuf]) -> Vec<CatalogEntry> {
+    if !reachable(dir, known) {
+        return vec![];
+    }
     let Ok(rd) = std::fs::read_dir(dir) else {
         return vec![];
     };
     let mut out = Vec::new();
     for e in rd.flatten() {
         let md = e.path().join("SKILL.md");
+        if !reachable(&md, known) {
+            continue;
+        }
         let Ok(text) = std::fs::read_to_string(&md) else {
             continue;
         };
@@ -342,8 +356,11 @@ fn scan_skills(dir: &Path, scope: &str) -> Vec<CatalogEntry> {
 }
 
 /// Une commande = fichier `.md` ; les sous-dossiers donnent un nom `dossier:fichier`.
-fn scan_commands(dir: &Path, scope: &str) -> Vec<CatalogEntry> {
+fn scan_commands(dir: &Path, scope: &str, known: &[PathBuf]) -> Vec<CatalogEntry> {
     let mut out = Vec::new();
+    if !reachable(dir, known) {
+        return out;
+    }
     let mut stack = vec![(dir.to_path_buf(), String::new())];
     while let Some((d, prefix)) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&d) else {
@@ -352,6 +369,9 @@ fn scan_commands(dir: &Path, scope: &str) -> Vec<CatalogEntry> {
         for e in rd.flatten() {
             let p = e.path();
             let name = e.file_name().to_string_lossy().to_string();
+            if !reachable(&p, known) {
+                continue;
+            }
             if p.is_dir() {
                 if prefix.matches(':').count() < 3 {
                     stack.push((p, format!("{prefix}{name}:")));

@@ -102,15 +102,10 @@ fn argument_aliases_and_limits() {
         UserInputAnswer::Choices(vec!["a".into(), "b".into()])
     );
     assert!(parse_answers(Some(&json!({ "q1": 3 }))).is_err());
-    assert_eq!(
-        repo_dir_name("git@github.com:me/app.git").as_deref(),
-        Some("app")
-    );
-    assert_eq!(
-        repo_dir_name("https://x.dev/me/tool/").as_deref(),
-        Some("tool")
-    );
-    assert_eq!(repo_dir_name(""), None);
+    let name = fondation_git::sources::repo_name_from_url;
+    assert_eq!(name("git@github.com:me/app.git").as_deref(), Some("app"));
+    assert_eq!(name("https://x.dev/me/tool/").as_deref(), Some("tool"));
+    assert_eq!(name(""), None);
 }
 
 #[test]

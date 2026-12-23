@@ -42,8 +42,9 @@ fn home_dir() -> PathBuf {
     fondation_platform::paths::home_dir_or("/")
 }
 
-/// Resolves `~`, rejects relative paths, hidden components and missing folders.
-pub fn validate_folder(raw: &str, home: &Path) -> Result<PathBuf, ApiError> {
+/// Resolves `~`, rejects relative paths, hidden components and missing folders. Windows: a
+/// share or a device outside `known` (the folders of the projects) is refused unopened.
+pub fn validate_folder(raw: &str, home: &Path, known: &[PathBuf]) -> Result<PathBuf, ApiError> {
     let raw = raw.trim();
     let p = if raw == "~" {
         home.to_path_buf()
@@ -55,6 +56,14 @@ pub fn validate_folder(raw: &str, home: &Path) -> Result<PathBuf, ApiError> {
     if !p.is_absolute() {
         return Err((StatusCode::BAD_REQUEST, "Choose an absolute folder.".into()));
     }
+    let mut known = known.to_vec();
+    known.push(home.to_path_buf());
+    fondation_platform::drive_path::check(&p, &known).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("This folder cannot be used: {raw} ({e})"),
+        )
+    })?;
     let canon = p.canonicalize().map_err(|_| {
         (
             StatusCode::BAD_REQUEST,
@@ -94,7 +103,7 @@ pub fn change_folder(
     body: &WorkspaceFolderBody,
     home: &Path,
 ) -> Result<WorkspaceFolderResult, ApiError> {
-    let folder = validate_folder(&body.path, home)?;
+    let folder = validate_folder(&body.path, home, &rt.known_folders())?;
     let state = rt
         .store
         .load_orchestrator_state()
@@ -241,22 +250,22 @@ mod tests {
         std::fs::create_dir_all(home.join(".secret/inner")).unwrap();
         std::fs::write(home.join("file.txt"), "x").unwrap();
         assert_eq!(
-            validate_folder("~/code/app", &home).unwrap(),
+            validate_folder("~/code/app", &home, &[]).unwrap(),
             home.join("code/app")
         );
-        assert_eq!(validate_folder("~", &home).unwrap(), home);
+        assert_eq!(validate_folder("~", &home, &[]).unwrap(), home);
         assert_eq!(
-            validate_folder("code/app", &home).unwrap_err().0,
+            validate_folder("code/app", &home, &[]).unwrap_err().0,
             StatusCode::BAD_REQUEST
         );
-        assert!(validate_folder("~/nope", &home).is_err());
-        assert!(validate_folder("~/file.txt", &home).is_err());
+        assert!(validate_folder("~/nope", &home, &[]).is_err());
+        assert!(validate_folder("~/file.txt", &home, &[]).is_err());
         assert!(
-            validate_folder("~/.secret/inner", &home).is_err(),
+            validate_folder("~/.secret/inner", &home, &[]).is_err(),
             "hidden component"
         );
         assert!(
-            validate_folder("~/code/app/../../.secret", &home).is_err(),
+            validate_folder("~/code/app/../../.secret", &home, &[]).is_err(),
             "dot-dot resolved first"
         );
     }

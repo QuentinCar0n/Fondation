@@ -127,7 +127,7 @@ where
 /// folder only serves as working directory, so a machine without projects still works.
 fn resolve_root(rt: &FondationRuntime, args: &Value, has_repo: bool) -> Result<PathBuf, String> {
     if let Some(p) = args.get("root_path").and_then(Value::as_str) {
-        return Ok(PathBuf::from(p));
+        return crate::mcp_bridge::given_root(rt, p);
     }
     let st = rt
         .store

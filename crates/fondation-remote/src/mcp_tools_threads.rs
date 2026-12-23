@@ -935,16 +935,32 @@ fn project_update(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, Str
 
 // ── fondation_project_clone ──
 
-/// Folder name of a repository URL: last path segment without `.git`.
-fn repo_dir_name(url: &str) -> Option<String> {
-    let last = url
-        .trim()
-        .trim_end_matches('/')
-        .rsplit(['/', ':'])
-        .next()?
-        .trim_end_matches(".git")
-        .to_string();
-    (!last.is_empty() && last != "." && last != "..").then_some(last)
+/// The folders a path from an agent may be on a share in: the projects, the worktrees, the home.
+fn known_and_home(rt: &FondationRuntime) -> Vec<PathBuf> {
+    let mut known = rt.known_folders();
+    known.extend(fondation_platform::paths::home_dir());
+    known
+}
+
+/// Windows: what git opens itself for `url`, a folder or `file://host/share` (which git reads as
+/// `//host/share`). `None` for a remote reached through its own protocol.
+fn local_source(url: &str) -> Option<PathBuf> {
+    let url = url.trim();
+    let path = match url.get(..7) {
+        Some(s) if s.eq_ignore_ascii_case("file://") => {
+            let rest = &url[7..];
+            // `file:///C:/x` is a drive path, `file://host/x` a share.
+            let drive = rest.trim_start_matches(['/', '\\']);
+            if drive.as_bytes().get(1) == Some(&b':') {
+                drive.to_string()
+            } else {
+                format!("//{drive}")
+            }
+        }
+        _ => url.to_string(),
+    };
+    let path = PathBuf::from(path);
+    (path.is_absolute() || path.has_root()).then_some(path)
 }
 
 async fn project_clone(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, String> {
@@ -952,7 +968,8 @@ async fn project_clone(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value
         .ok_or_else(|| "missing url".to_string())?;
     let name = match str_arg(args, &["name", "folder_name"]) {
         Some(n) => n.to_string(),
-        None => repo_dir_name(url).ok_or_else(|| format!("cannot name a folder for {url}"))?,
+        None => fondation_git::sources::repo_name_from_url(url)
+            .ok_or_else(|| format!("cannot name a folder for {url}"))?,
     };
     // Same default place as a cloned handoff project (`thread_handoff::clone_project`).
     let parent = match str_arg(args, &["parent", "directory", "destination", "parent_dir"]) {
@@ -966,6 +983,17 @@ async fn project_clone(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value
             "parent must be an absolute folder: {}",
             parent.display()
         ));
+    }
+    // An agent chose both: neither may lead git to a share outside the projects. The user adds
+    // such a project himself, from the app.
+    let known = known_and_home(rt);
+    fondation_platform::drive_path::check(&parent, &known)
+        .map_err(|e| format!("parent {}: {e}", parent.display()))?;
+    if cfg!(windows)
+        && let Some(source) = local_source(url)
+    {
+        fondation_platform::drive_path::check(&source, &known)
+            .map_err(|e| format!("url {url}: {e}"))?;
     }
     let req: crate::project_clone::BackgroundCloneReq = serde_json::from_value(json!({
         "url": url,
@@ -1094,7 +1122,11 @@ fn find_session_file(home: &Path, session_id: &str) -> Option<PathBuf> {
 }
 
 /// Messages to import: `messages`, else the file at `path`, else the session `session_id`.
-fn import_messages(args: &Value, home: &Path) -> Result<(Vec<(String, String)>, String), String> {
+fn import_messages(
+    args: &Value,
+    home: &Path,
+    known: &[PathBuf],
+) -> Result<(Vec<(String, String)>, String), String> {
     if let Some(list) = args.get("messages").and_then(Value::as_array) {
         let msgs: Vec<_> = list.iter().filter_map(session_message).collect();
         return Ok((msgs, "messages".into()));
@@ -1115,6 +1147,12 @@ fn import_messages(args: &Value, home: &Path) -> Result<(Vec<(String, String)>, 
             path.display()
         ));
     }
+    if cfg!(windows) {
+        std::path::absolute(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|p| fondation_platform::drive_path::check(&p, known))
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    }
     let content = std::fs::read_to_string(&path)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     Ok((parse_session(&content), path.display().to_string()))
@@ -1122,7 +1160,7 @@ fn import_messages(args: &Value, home: &Path) -> Result<(Vec<(String, String)>, 
 
 fn thread_import(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, String> {
     let home = fondation_platform::paths::home_dir_or("/");
-    let (mut messages, source) = import_messages(args, &home)?;
+    let (mut messages, source) = import_messages(args, &home, &known_and_home(rt))?;
     if messages.is_empty() {
         return Err(format!("no user or assistant message found in {source}"));
     }

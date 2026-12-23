@@ -271,18 +271,23 @@ pub(crate) async fn api_clone_background(
     State(rt): State<Arc<FondationRuntime>>,
     Json(req): Json<BackgroundCloneReq>,
 ) -> Result<Json<crate::activity::AddedProject>, ApiError> {
-    let name = req.name.trim();
-    if name.is_empty() || name.contains('/') || name == "." || name == ".." {
-        return Err((
+    let name = fondation_git::sources::validate_folder_name(&req.name).map_err(|_| {
+        (
             StatusCode::BAD_REQUEST,
-            format!("invalid folder name: {name}"),
-        ));
-    }
+            format!("invalid folder name: {}", req.name.trim()),
+        )
+    })?;
     let url = req.url.trim();
     if url.is_empty() {
         return Err((StatusCode::BAD_REQUEST, "missing repository URL".into()));
     }
     let target = PathBuf::from(req.parent.trim()).join(name);
+    if target.is_absolute() && !fondation_platform::drive_path::is_folder_place(&target) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("not a folder: {}", req.parent.trim()),
+        ));
+    }
     if target.exists()
         && std::fs::read_dir(&target)
             .map(|mut d| d.next().is_some())

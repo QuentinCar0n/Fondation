@@ -137,12 +137,18 @@ pub fn find_project_icon(root: &Path) -> Option<DetectedIcon> {
     find_logo_file(root)
 }
 
+/// Windows: false when a link on the way to `p` leaves the drives (a share): this route takes no
+/// token, and following the link would make Windows sign in there. Always true elsewhere.
+fn reachable(root: &Path, p: &Path) -> bool {
+    fondation_platform::drive_path::check(p, &[root.to_path_buf()]).is_ok()
+}
+
 fn find_fixed(root: &Path) -> Option<DetectedIcon> {
     FIXED_CANDIDATES
         .iter()
         .map(|rel| root.join(rel))
         .find_map(|p| {
-            (usable_file(&p) && !is_tiny_png(&p)).then(|| DetectedIcon {
+            (reachable(root, &p) && usable_file(&p) && !is_tiny_png(&p)).then(|| DetectedIcon {
                 width: png_width(&p),
                 path: p,
             })
@@ -159,10 +165,14 @@ fn subproject_roots(root: &Path) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = SUBPROJECT_DIRS
         .iter()
         .map(|d| root.join(d))
-        .filter(|p| p.is_dir())
+        .filter(|p| reachable(root, p) && p.is_dir())
         .collect();
     for parent in SUBPROJECT_PARENTS {
-        let Ok(rd) = std::fs::read_dir(root.join(parent)) else {
+        let parent = root.join(parent);
+        if !reachable(root, &parent) {
+            continue;
+        }
+        let Ok(rd) = std::fs::read_dir(parent) else {
             continue;
         };
         let mut kids: Vec<PathBuf> = rd
@@ -281,7 +291,11 @@ fn largest_png_in(dir: &Path) -> Option<DetectedIcon> {
 /// A file named `logo*` or `icon*` (png, svg, ico) at the top of the usual asset folders.
 fn find_logo_file(root: &Path) -> Option<DetectedIcon> {
     for dir in LOGO_DIRS {
-        let Ok(rd) = std::fs::read_dir(root.join(dir)) else {
+        let dir = root.join(dir);
+        if !reachable(root, &dir) {
+            continue;
+        }
+        let Ok(rd) = std::fs::read_dir(dir) else {
             continue;
         };
         let mut found: Vec<(u8, PathBuf)> = rd

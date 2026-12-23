@@ -28,4 +28,5 @@ pub(crate) mod swift;
 pub(crate) mod swift_text;
 pub mod text;
 pub mod threads;
+pub mod timeline;
 pub mod usage;

@@ -572,3 +572,34 @@ fn describe_has_text_for_every_row_kind() {
         }
     );
 }
+
+fn wire_item(id: &str, ordinal: u64) -> Value {
+    serde_json::json!({"id": id, "thread_id": "t1", "run_id": "r1", "ordinal": ordinal, "created_at_ms": 0,
+        "updated_at_ms": 1, "kind": {"type": "user_message", "text": "x", "attachments": [], "is_steer": false}})
+}
+fn wire_thread() -> Value {
+    serde_json::json!({"id":"t1","project_id":"p","title":"T","provider_instance_id":"claude-default",
+        "runtime_mode":"full_access","interaction_mode":"default","run_state":{"kind":"idle"},
+        "last_seq":1,"pending_approvals":0,"diff_added":0,"diff_removed":0,"updated_at_ms":0})
+}
+
+#[test]
+fn a_page_skips_the_items_it_cannot_read_instead_of_failing() {
+    let mut bad = wire_item("bad", 2);
+    bad["kind"] = serde_json::json!({"type": 42});
+    let page = serde_json::json!({"thread": wire_thread(), "items": [wire_item("a", 1), bad, "not an item", null, wire_item("c", 3)],
+        "has_earlier": true, "gap_before_ordinal": null, "total_items": 9});
+    let p = Page::from(serde_json::from_str::<WirePage>(&page.to_string()).unwrap());
+    let ids: Vec<&str> = p.items.iter().map(|i| i.item.id.as_str()).collect();
+    assert_eq!(
+        (ids, p.has_earlier, p.total_items),
+        (vec!["a", "c"], true, 9)
+    );
+    // An older machine: no list, no count.
+    let p = Page::from(
+        serde_json::from_str::<WirePage>(&serde_json::json!({"thread": wire_thread()}).to_string())
+            .unwrap(),
+    );
+    assert_eq!((p.items.len(), p.has_earlier, p.total_items), (0, false, 0));
+    assert!(serde_json::from_str::<WirePage>(r#"{"items": []}"#).is_err());
+}

@@ -616,33 +616,37 @@ pub(crate) struct Page {
     pub total_items: u64,
 }
 
-/// `TimelinePage` with its items left as JSON text.
+/// `GET /api/threads/{id}`, with its items left as JSON text. An older machine may leave the last
+/// three out.
 #[derive(Deserialize)]
 struct WirePage {
     thread: ThreadSummary,
-    items: Vec<Box<RawValue>>,
-    has_earlier: bool,
-    #[serde(default)]
-    total_items: u64,
+    items: Option<Vec<Box<RawValue>>>,
+    has_earlier: Option<bool>,
+    total_items: Option<u64>,
 }
 
 impl From<WirePage> for Page {
-    /// An item that cannot be read is skipped alone, as the Apple apps do.
+    /// An item of a newer kind or another shape is skipped and logged. Failing the whole page
+    /// blanked the thread, and made the app fetch it again forever.
     fn from(p: WirePage) -> Self {
+        let read = |raw: Box<RawValue>| {
+            let item = serde_json::from_str(raw.get())
+                .inspect_err(|e: &serde_json::Error| {
+                    tracing::warn!(kind = ?e.classify(), "skipped a timeline item that does not decode")
+                })
+                .ok()?;
+            Some(Received {
+                item,
+                raw: raw.get().into(),
+            })
+        };
+        let items: Vec<Received> = p.items.into_iter().flatten().filter_map(read).collect();
         Self {
             thread: Some(ThreadView::from(&p.thread)),
-            items: p
-                .items
-                .into_iter()
-                .filter_map(|raw| {
-                    Some(Received {
-                        item: serde_json::from_str(raw.get()).ok()?,
-                        raw: raw.get().into(),
-                    })
-                })
-                .collect(),
-            has_earlier: p.has_earlier,
-            total_items: p.total_items,
+            has_earlier: p.has_earlier.unwrap_or(false),
+            total_items: p.total_items.unwrap_or(items.len() as u64),
+            items,
         }
     }
 }

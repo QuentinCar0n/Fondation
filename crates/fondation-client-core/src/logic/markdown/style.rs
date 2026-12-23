@@ -18,7 +18,7 @@ pub struct MarkdownTextStyle {
 }
 
 /// Style for the stored Font, Monospace font, Code font size (8 to 20) and Render math. An unknown
-/// font is the system one. The Mac always uses the defaults.
+/// font is the system one. The Mac reads its own settings (`text/fonts.rs`).
 #[uniffi::export]
 pub fn markdown_text_style(
     font: String,

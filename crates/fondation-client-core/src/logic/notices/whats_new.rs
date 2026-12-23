@@ -106,7 +106,11 @@ pub fn release_edition(notes_json: String, app_version: String) -> Option<Releas
         .editions
         .into_iter()
         .filter(|e| compare_versions(&e.version, &app_version).is_le())
-        .max_by(|a, b| compare_versions(&a.version, &b.version))
+        // The first of two equal versions.
+        .reduce(|a, b| match compare_versions(&a.version, &b.version) {
+            Ordering::Less => b,
+            _ => a,
+        })
 }
 
 /// The parts of the sheet for one app: New, Improved, Fixed, without the empty ones.

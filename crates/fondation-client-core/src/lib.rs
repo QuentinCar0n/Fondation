@@ -8,6 +8,7 @@ mod connect;
 mod error;
 mod ffi_types;
 mod logging;
+pub mod logic;
 mod observer_queue;
 mod pairing;
 mod platform;

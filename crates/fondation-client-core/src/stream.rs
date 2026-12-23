@@ -18,7 +18,7 @@ use tokio_tungstenite::tungstenite::Message;
 use crate::backoff::{Backoff, random_unit};
 use crate::client::{ClientEvent, ConnectionState, FondationClient, lock};
 use crate::error::ClientError;
-use crate::timeline::Append;
+use crate::timeline::{Append, Received, received};
 
 /// Protocol versions this client understands (`PROTOCOL_VERSION` is 2).
 const SUPPORTED: std::ops::RangeInclusive<u64> = 1..=2;
@@ -157,7 +157,8 @@ fn is_final(client: &FondationClient) -> bool {
 }
 
 /// What a frame asks the client to do.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
+#[cfg_attr(test, derive(PartialEq))]
 enum Effect {
     /// `protocol_version` outside the supported range.
     Incompatible(u64),
@@ -167,7 +168,7 @@ enum Effect {
     ReloadShell,
     Notice(String),
     /// A whole timeline item (new or updated).
-    Item(Box<fondation_protocol::TurnItem>),
+    Item(Box<Received>),
     /// Text appended to a streaming reply.
     Append(Append),
     /// Items from this ordinal on were removed.
@@ -204,12 +205,7 @@ fn classify(frame: &Value) -> Effect {
                     }
                 }
                 Some("turn_item_upserted") => {
-                    match serde_json::from_value::<fondation_protocol::DomainEvent>(event.clone()) {
-                        Ok(fondation_protocol::DomainEvent::TurnItemUpserted(item)) => {
-                            Effect::Item(Box::new(item))
-                        }
-                        _ => Effect::Ignore,
-                    }
+                    received(event).map_or(Effect::Ignore, |item| Effect::Item(Box::new(item)))
                 }
                 Some("thread_truncated") => {
                     match (event["thread_id"].as_str(), event["from_ordinal"].as_u64()) {
@@ -393,7 +389,7 @@ where
                                 client.refetch_open_threads(epoch);
                             }
                             Effect::Item(item) => {
-                                pending.clear(&item.id);
+                                pending.clear(&item.item.id);
                                 client.on_item(&item, epoch);
                             }
                             Effect::Append(append) => {
@@ -415,7 +411,13 @@ where
                                 reloader.mark();
                                 client.on_thread_deleted(&thread_id, epoch);
                             }
-                            Effect::ReloadShell => reloader.mark(),
+                            Effect::ReloadShell => {
+                                reloader.mark();
+                                let event = &frame["payload"]["event"];
+                                if event["type"] == "thread_upserted" {
+                                    client.on_thread_upserted(event, epoch);
+                                }
+                            }
                             Effect::Notice(message) => {
                                 client.emit_live(ClientEvent::NoticePosted { message }, epoch)
                             }
@@ -513,7 +515,9 @@ mod tests {
             "run_id":"r1","ordinal":4,"created_at_ms":1,"updated_at_ms":9,
             "kind":{"type":"assistant_message","text":"Hi","streaming":true}}),
         );
-        assert!(matches!(classify(&upsert), Effect::Item(i) if i.id == "i1" && i.ordinal == 4));
+        assert!(
+            matches!(classify(&upsert), Effect::Item(i) if i.item.id == "i1" && i.item.ordinal == 4)
+        );
     }
 
     #[test]

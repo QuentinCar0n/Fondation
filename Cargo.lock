@@ -1648,6 +1648,7 @@ dependencies = [
  "ed25519-dalek",
  "fondation-auth",
  "fondation-client-core",
+ "fondation-orchestrator",
  "fondation-platform",
  "fondation-protocol",
  "fondation-providers",

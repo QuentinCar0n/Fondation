@@ -95,6 +95,8 @@ pub struct FondationClient {
     pub(crate) attach_gen: std::sync::atomic::AtomicU64,
     pub(crate) timelines: Mutex<crate::timeline::Timelines>,
     pub(crate) event_filter: Mutex<crate::events::EventFilter>,
+    pub(crate) windows: Mutex<crate::paging::Windows>,
+    pub(crate) visits: crate::visits::Visits,
     pub(crate) pending_pairing: Mutex<Option<crate::pairing::PendingPairing>>,
     pub(crate) account: Arc<crate::connect::account::AccountAuth>,
     /// Bumped (under the `transport` lock) by `account_sign_out`: a Connect attach that started
@@ -167,6 +169,7 @@ impl FondationClient {
         crate::logging::register(&logger);
         let secure_store_for_account = Arc::clone(&secure_store);
         tracing::info!("client created");
+        let visits = crate::visits::Visits::open(&data_dir);
         let cache = Cache::open(std::path::Path::new(&data_dir)).map(Arc::new);
         // The shell of the paired environment, shown before any connection.
         // The environment first; before the first successful refresh after pairing only the
@@ -217,6 +220,8 @@ impl FondationClient {
             attach_gen: std::sync::atomic::AtomicU64::new(0),
             timelines: Mutex::new(Default::default()),
             event_filter: Mutex::new(Default::default()),
+            windows: Mutex::new(Default::default()),
+            visits,
             pending_pairing: Mutex::new(None),
             account: crate::connect::account::AccountAuth::new(secure_store_for_account),
             account_epoch: std::sync::atomic::AtomicU64::new(0),
@@ -266,7 +271,8 @@ impl FondationClient {
         let snapshot: fondation_protocol::ShellSnapshot = self
             .authed(async move { transport.get_json("/api/shell").await })
             .await?;
-        let view = ShellView::from(&snapshot);
+        let mut view = ShellView::from(&snapshot);
+        self.load_other_threads(&used, &mut view).await;
         let at = crate::cache::now_ms();
         // Held while the shell is stored: `attach` swaps the transport under the same lock.
         let current = lock(&self.transport);
@@ -295,7 +301,10 @@ impl FondationClient {
     }
 
     pub fn shell(&self) -> Option<ShellView> {
-        lock(&self.shell).view.clone()
+        let mut view = lock(&self.shell).view.clone()?;
+        let env = self.visit_env();
+        self.visits.apply(&env, view.active_threads.iter_mut());
+        Some(view)
     }
 
     /// When the shown shell was last confirmed by a daemon (Unix ms): the time of the last
@@ -596,6 +605,7 @@ impl FondationClient {
         if let Some(env) = &env {
             store.remove(token_key(env));
             self.forget_cached(env, false);
+            self.visits.forget(env);
         }
         if let Some(endpoint) = &endpoint {
             // Before the first refresh after pairing, the shell sits under the URL.
@@ -604,6 +614,30 @@ impl FondationClient {
         store.remove(CURRENT_ENV_KEY.into());
         store.remove(CURRENT_ENDPOINT_KEY.into());
         tracing::warn!("device revoked");
+    }
+
+    /// Under which name the read state of the threads is kept: the environment of the shell shown,
+    /// the same whatever way leads to it.
+    pub(crate) fn visit_env(&self) -> String {
+        let env = lock(&self.shell)
+            .view
+            .as_ref()
+            .and_then(|v| Some(v.environment.as_ref()?.environment_id.clone()));
+        env.or_else(|| lock(&self.cache_key).clone())
+            .unwrap_or_default()
+    }
+
+    /// The last known activity of a thread, from the shell or from the thread when it is open.
+    pub(crate) fn known_seq(&self, thread_id: &str) -> Option<u64> {
+        let listed = lock(&self.shell).view.as_ref().and_then(|v| {
+            let t = v.active_threads.iter().find(|t| t.id == thread_id)?;
+            Some(t.last_seq)
+        });
+        let open = lock(&self.timelines)
+            .threads
+            .get(thread_id)
+            .and_then(|t| Some(t.summary.as_ref()?.last_seq));
+        listed.max(open)
     }
 
     /// Forgets what is cached under `key` (or every key starting with it, when `prefix`): the

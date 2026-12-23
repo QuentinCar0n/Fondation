@@ -24,12 +24,17 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fondation_protocol::{TurnItem, TurnItemKind};
+use fondation_protocol::{ThreadSummary, TurnItem, TurnItemKind};
+use serde::Deserialize;
+use serde_json::Value;
+use serde_json::value::RawValue;
 use tokio::time::Instant;
 
 use crate::client::{ClientEvent, FondationClient, lock};
 use crate::error::ClientError;
-use crate::ffi_types::{Described, TimelineItemView, TimelineKind, describe};
+use crate::ffi_types::{Described, ThreadView, TimelineItemView, TimelineKind, describe};
+use crate::item_details::{self, ItemDetails};
+use crate::paging::Window;
 
 /// Timelines kept in memory.
 const MAX_OPEN: usize = 32;
@@ -40,6 +45,9 @@ const MAX_ANNOUNCED: usize = 4096;
 const REFETCH_MIN_INTERVAL: Duration = Duration::from_millis(500);
 /// Page fetches in a row (no frame applied in between) before waiting for the next snapshot.
 const REFETCH_STREAK: u32 = 3;
+
+/// Items of a thread kept for the offline page (`ThreadPageCache.maxItems`).
+const CACHED_ITEMS: usize = 120;
 
 /// `updated_at_ms` of an item shown from the cache: older than any real version, and dropped by
 /// the first page merged.
@@ -69,15 +77,102 @@ pub(crate) struct Update {
     pub resync: Option<String>,
 }
 
-struct Entry {
-    ordinal: u64,
+/// An item as it came: read, and its JSON when it came as JSON.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Received {
+    pub item: TurnItem,
+    pub raw: Arc<str>,
+}
+
+/// What a timeline takes in: an item with its JSON, or a typed item alone (tests).
+pub(crate) trait Incoming {
+    fn item(&self) -> &TurnItem;
+    fn raw(&self) -> Arc<str>;
+}
+
+impl Incoming for Received {
+    fn item(&self) -> &TurnItem {
+        &self.item
+    }
+    fn raw(&self) -> Arc<str> {
+        Arc::clone(&self.raw)
+    }
+}
+
+impl Incoming for TurnItem {
+    fn item(&self) -> &TurnItem {
+        self
+    }
+    fn raw(&self) -> Arc<str> {
+        serde_json::to_string(self).unwrap_or_default().into()
+    }
+}
+
+pub(crate) struct Entry {
+    pub ordinal: u64,
     updated_at_ms: i64,
+    created_at_ms: i64,
+    run_id: String,
     shown: Described,
+    pub item_type: String,
+    pub details: Arc<ItemDetails>,
+    /// The item as it came. The text streamed since is in `shown`.
+    raw: Option<Arc<str>>,
+}
+
+impl Entry {
+    fn new(incoming: &impl Incoming) -> Self {
+        let item = incoming.item();
+        let raw = incoming.raw();
+        let kind = serde_json::from_str::<Value>(&raw)
+            .map(|mut v| v["kind"].take())
+            .unwrap_or_default();
+        Self {
+            ordinal: item.ordinal,
+            updated_at_ms: item.updated_at_ms,
+            created_at_ms: item.created_at_ms,
+            run_id: item.run_id.clone(),
+            shown: describe(&item.kind),
+            item_type: item_details::type_name(&kind),
+            details: Arc::new(ItemDetails::from_kind(kind)),
+            raw: Some(raw),
+        }
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self.ordinal == other.ordinal
+            && self.shown == other.shown
+            && self.item_type == other.item_type
+            && self.details == other.details
+    }
+
+    fn view(&self, id: &str) -> TimelineItemView {
+        let cached = self.updated_at_ms == SEEDED;
+        TimelineItemView {
+            id: id.to_string(),
+            ordinal: self.ordinal,
+            kind: self.shown.kind.clone(),
+            text: self.shown.text.clone(),
+            streaming: self.shown.streaming,
+            cached,
+            item_type: self.item_type.clone(),
+            run_id: self.run_id.clone(),
+            created_at_ms: self.created_at_ms,
+            updated_at_ms: if cached { 0 } else { self.updated_at_ms },
+            details: Some(self.details.as_ref().clone()),
+        }
+    }
 }
 
 #[derive(Default)]
-struct Thread {
-    items: HashMap<String, Entry>,
+pub(crate) struct Thread {
+    pub items: HashMap<String, Entry>,
+    /// The thread itself, from its page or a `thread_upserted`.
+    pub summary: Option<ThreadView>,
+    pub has_earlier: bool,
+    pub total_items: u64,
+    /// Items with a hole before them (see `paging.rs`).
+    pub gaps: HashSet<String>,
     touched: u64,
     refetching: bool,
     dirty: bool,
@@ -119,7 +214,7 @@ impl Announced {
 
 #[derive(Default)]
 pub(crate) struct Timelines {
-    threads: HashMap<String, Thread>,
+    pub threads: HashMap<String, Thread>,
     announced: Announced,
     clock: u64,
     /// Counts truncations of any thread and never resets (not on `clear`, not on re-track), so
@@ -144,11 +239,12 @@ impl Thread {
     /// the streaming flag, the text or the ordinal differing.
     fn put(
         &mut self,
-        item: &TurnItem,
+        incoming: &impl Incoming,
         announce: bool,
         announced: &mut Announced,
         out: &mut Update,
     ) {
+        let item = incoming.item();
         if self
             .items
             .get(&item.id)
@@ -156,15 +252,9 @@ impl Thread {
         {
             return;
         }
-        let entry = Entry {
-            ordinal: item.ordinal,
-            updated_at_ms: item.updated_at_ms,
-            shown: describe(&item.kind),
-        };
-        let same = self
-            .items
-            .get(&item.id)
-            .is_some_and(|e| e.ordinal == entry.ordinal && e.shown == entry.shown);
+        let entry = Entry::new(incoming);
+        self.total_items = self.total_items.max(item.ordinal);
+        let same = self.items.get(&item.id).is_some_and(|e| e.same(&entry));
         self.items.insert(item.id.clone(), entry);
         if !same {
             out.changed = true;
@@ -194,11 +284,17 @@ impl Timelines {
             return false;
         }
         for i in items {
+            t.total_items = t.total_items.max(i.ordinal);
             t.items.insert(
                 i.id,
                 Entry {
                     ordinal: i.ordinal,
                     updated_at_ms: SEEDED,
+                    created_at_ms: i.created_at_ms,
+                    run_id: i.run_id,
+                    item_type: i.item_type,
+                    details: Arc::new(i.details.unwrap_or_default()),
+                    raw: None,
                     // No spinner from a snapshot taken at some earlier time.
                     shown: Described {
                         kind: i.kind,
@@ -208,6 +304,8 @@ impl Timelines {
                 },
             );
         }
+        // Ordinals start at 1: a page that starts later has older items.
+        t.has_earlier = t.items.values().all(|e| e.ordinal > 1);
         true
     }
 
@@ -288,31 +386,42 @@ impl Timelines {
         let Some(t) = self.threads.get(thread_id) else {
             return Vec::new();
         };
-        let mut items: Vec<_> = t
-            .items
-            .iter()
-            .map(|(id, e)| TimelineItemView {
-                id: id.clone(),
-                ordinal: e.ordinal,
-                kind: e.shown.kind.clone(),
-                text: e.shown.text.clone(),
-                streaming: e.shown.streaming,
-                cached: e.updated_at_ms == SEEDED,
-            })
-            .collect();
+        let mut items: Vec<_> = t.items.iter().map(|(id, e)| e.view(id)).collect();
         items.sort_by(|a, b| (a.ordinal, &a.id).cmp(&(b.ordinal, &b.id)));
         items
     }
 
+    pub fn item_view(&self, thread_id: &str, item_id: &str) -> Option<TimelineItemView> {
+        let entry = self.threads.get(thread_id)?.items.get(item_id)?;
+        Some(entry.view(item_id))
+    }
+
+    /// The JSON of an item, with the text streamed since it came.
+    pub fn item_json(&self, thread_id: &str, item_id: &str) -> Option<String> {
+        let entry = self.threads.get(thread_id)?.items.get(item_id)?;
+        let raw = entry.raw.as_ref()?;
+        if entry.shown.kind != TimelineKind::Assistant {
+            return Some(raw.to_string());
+        }
+        let mut v: Value = serde_json::from_str(raw).ok()?;
+        if v["kind"]["text"] == entry.shown.text.as_str() {
+            return Some(raw.to_string());
+        }
+        v["kind"]["text"] = entry.shown.text.clone().into();
+        v["updated_at_ms"] = entry.updated_at_ms.into();
+        Some(v.to_string())
+    }
+
     /// A whole `turn_item_upserted`. The item is dropped when the thread is not open, but a
     /// pending approval in it is still announced.
-    pub fn apply_item(&mut self, item: &TurnItem) -> Update {
+    pub fn apply_item(&mut self, incoming: &impl Incoming) -> Update {
+        let item = incoming.item();
         let mut out = Update::default();
         self.touch(&item.thread_id);
         match self.threads.get_mut(&item.thread_id) {
             Some(t) => {
                 t.streak = 0;
-                t.put(item, true, &mut self.announced, &mut out);
+                t.put(incoming, true, &mut self.announced, &mut out);
             }
             None => {
                 if let Some(request_id) = pending_approval(&item.kind)
@@ -366,7 +475,11 @@ impl Timelines {
         if let Some(t) = self.threads.get_mut(thread_id) {
             let before = t.items.len();
             t.items.retain(|_, e| e.ordinal < from_ordinal);
-            out.changed = t.items.len() != before;
+            let removed = before - t.items.len();
+            out.changed = removed > 0;
+            t.total_items = t.total_items.saturating_sub(removed as u64);
+            let items = &t.items;
+            t.gaps.retain(|id| items.contains_key(id));
             // A page in flight may predate this truncation: it must be fetched once more.
             self.truncation_gen += 1;
             t.last_truncation = self.truncation_gen;
@@ -384,9 +497,22 @@ impl Timelines {
     pub fn merge_page(
         &mut self,
         thread_id: &str,
-        items: &[TurnItem],
+        items: &[impl Incoming],
         has_earlier: bool,
         announce: bool,
+    ) -> Update {
+        self.merge_items(thread_id, items, has_earlier, announce, Window::Newest)
+    }
+
+    /// `merge_page` for any window: a window of older items also has a last ordinal beyond which
+    /// it says nothing.
+    pub fn merge_items(
+        &mut self,
+        thread_id: &str,
+        items: &[impl Incoming],
+        has_earlier: bool,
+        announce: bool,
+        window: Window,
     ) -> Update {
         let mut out = Update::default();
         let Some(t) = self.threads.get_mut(thread_id) else {
@@ -398,20 +524,34 @@ impl Timelines {
         for item in items {
             t.put(item, announce, &mut self.announced, &mut out);
         }
-        if let (Some(min), Some(max)) = (
-            items.iter().map(|i| i.ordinal).min(),
-            items.iter().map(|i| i.ordinal).max(),
-        ) {
-            let low = if has_earlier { min } else { 0 };
-            let listed: HashSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
+        let first = items.iter().map(Incoming::item).min_by_key(|i| i.ordinal);
+        let last = items.iter().map(|i| i.item().ordinal).max();
+        if let (Some(first), Some(max)) = (first, last) {
+            let low = if has_earlier { first.ordinal } else { 0 };
+            let listed: HashSet<&str> = items.iter().map(|i| i.item().id.as_str()).collect();
             let before = t.items.len();
             t.items
                 .retain(|id, e| listed.contains(id.as_str()) || e.ordinal < low || e.ordinal > max);
             if t.items.len() != before {
                 out.changed = true;
             }
+            let state = (t.has_earlier, t.gaps.clone());
+            t.note_window((first.ordinal, &first.id), max, window, has_earlier);
+            out.changed |= state != (t.has_earlier, t.gaps.clone());
+        } else if let Window::Before(_) = window {
+            // Nothing older than where the window was asked.
+            t.has_earlier = false;
         }
         out
+    }
+
+    /// The thread and the size of its timeline, from the newest page.
+    pub fn note_page(&mut self, thread_id: &str, page: &Page) {
+        if let Some(t) = self.threads.get_mut(thread_id) {
+            t.summary = page.thread.clone().or(t.summary.take());
+            let held = t.items.values().map(|e| e.ordinal).max().unwrap_or(0);
+            t.total_items = page.total_items.max(held);
+        }
     }
 
     /// Whether a refetch of `thread_id` may start now. When one is running, it is flagged to run
@@ -467,8 +607,55 @@ impl Timelines {
     }
 }
 
-/// A fetched page: its items and whether older ones exist.
-pub(crate) type Page = (Vec<TurnItem>, bool);
+/// A fetched page, newest or earlier.
+#[derive(Default)]
+pub(crate) struct Page {
+    pub thread: Option<ThreadView>,
+    pub items: Vec<Received>,
+    pub has_earlier: bool,
+    pub total_items: u64,
+}
+
+/// `TimelinePage` with its items left as JSON text.
+#[derive(Deserialize)]
+struct WirePage {
+    thread: ThreadSummary,
+    items: Vec<Box<RawValue>>,
+    has_earlier: bool,
+    #[serde(default)]
+    total_items: u64,
+}
+
+impl From<WirePage> for Page {
+    /// An item that cannot be read is skipped alone, as the Apple apps do.
+    fn from(p: WirePage) -> Self {
+        Self {
+            thread: Some(ThreadView::from(&p.thread)),
+            items: p
+                .items
+                .into_iter()
+                .filter_map(|raw| {
+                    Some(Received {
+                        item: serde_json::from_str(raw.get()).ok()?,
+                        raw: raw.get().into(),
+                    })
+                })
+                .collect(),
+            has_earlier: p.has_earlier,
+            total_items: p.total_items,
+        }
+    }
+}
+
+/// The item of a `turn_item_upserted` event, which is the item with a `type`.
+pub(crate) fn received(event: &Value) -> Option<Received> {
+    let mut v = event.clone();
+    v.as_object_mut()?.remove("type");
+    Some(Received {
+        raw: v.to_string().into(),
+        item: serde_json::from_value(v).ok()?,
+    })
+}
 
 /// Runs the page fetches of one thread (`begin_refetch` was granted): spaced, capped, and one
 /// more run when asked again meanwhile. A failed fetch ends the run; the next unusable frame
@@ -496,8 +683,9 @@ pub(crate) async fn refetch_loop<F, Fut>(
         let mut timelines = lock(timelines);
         timelines.fetch_done(thread_id, Instant::now());
         match page {
-            Ok((items, has_earlier)) => {
-                let update = timelines.merge_page(thread_id, &items, has_earlier, true);
+            Ok(page) => {
+                let update = timelines.merge_page(thread_id, &page.items, page.has_earlier, true);
+                timelines.note_page(thread_id, &page);
                 let done = timelines.end_refetch(thread_id);
                 drop(timelines);
                 publish(update);
@@ -521,6 +709,14 @@ fn valid_thread_id(id: &str) -> bool {
         && id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+}
+
+/// The route of a thread's pages.
+pub(crate) fn page_path(thread_id: &str) -> Result<String, ClientError> {
+    if !valid_thread_id(thread_id) {
+        return Err(ClientError::bad_argument("invalid thread id"));
+    }
+    Ok(format!("/api/threads/{thread_id}"))
 }
 
 #[uniffi::export]
@@ -548,11 +744,12 @@ impl FondationClient {
             }
         }
         match self.fetch_page(&thread_id).await {
-            Ok((items, has_earlier)) => {
+            Ok(page) => {
                 let stale = {
                     let mut timelines = lock(&self.timelines);
                     // Opening a thread already kept catches up on what was missed: announce it.
-                    timelines.merge_page(&thread_id, &items, has_earlier, !new);
+                    timelines.merge_page(&thread_id, &page.items, page.has_earlier, !new);
+                    timelines.note_page(&thread_id, &page);
                     // Evicted or dropped meanwhile (a racing `attach`): not open, say so.
                     if !timelines.is_open(&thread_id) {
                         return Err(ClientError::ThreadClosed);
@@ -588,21 +785,15 @@ impl FondationClient {
     /// GET of the newest page. Refused when `attach` swapped the transport meanwhile: the answer
     /// belongs to another daemon or credential and must not be merged.
     async fn fetch_page(&self, thread_id: &str) -> Result<Page, ClientError> {
-        if !valid_thread_id(thread_id) {
-            return Err(ClientError::Server {
-                code: 400,
-                detail: "invalid thread id".into(),
-            });
-        }
-        let transport = lock(&self.transport)
-            .clone()
-            .ok_or_else(|| ClientError::InvalidState {
-                detail: "not attached".into(),
-            })?;
-        let path = format!("/api/threads/{thread_id}");
+        self.fetch_page_at(&page_path(thread_id)?).await
+    }
+
+    /// GET of a page of a thread (`page_path`, with the query of an older window).
+    pub(crate) async fn fetch_page_at(&self, path: &str) -> Result<Page, ClientError> {
+        let transport = self.attached()?;
+        let path = path.to_string();
         let t = Arc::clone(&transport);
-        let page: fondation_protocol::TimelinePage =
-            self.authed(async move { t.get_json(&path).await }).await?;
+        let page: WirePage = self.authed(async move { t.get_json(&path).await }).await?;
         let same = lock(&self.transport)
             .as_ref()
             .is_some_and(|now| Arc::ptr_eq(now, &transport));
@@ -611,13 +802,13 @@ impl FondationClient {
                 detail: "attached again while the thread loaded".into(),
             });
         }
-        Ok((page.items, page.has_earlier))
+        Ok(page.into())
     }
 
     /// Stream task side: a whole item arrived.
-    pub(crate) fn on_item(&self, item: &TurnItem, epoch: u64) {
-        let update = lock(&self.timelines).apply_item(item);
-        self.publish(&item.thread_id, update, epoch);
+    pub(crate) fn on_item(&self, received: &Received, epoch: u64) {
+        let update = lock(&self.timelines).apply_item(received);
+        self.publish(&received.item.thread_id, update, epoch);
     }
 
     /// Stream task side: an append arrived. Returns the item to ask a whole snapshot of, when the
@@ -629,7 +820,7 @@ impl FondationClient {
         resync
     }
 
-    /// Saves the page of an open thread (an unopened one has none to save: its row goes).
+    /// Saves the newest items of an open thread (an unopened one has none to save: its row goes).
     fn cache_thread(&self, thread_id: &str, ctx: &crate::client::CacheCtx) {
         let Some(cache) = self.cache.as_ref() else {
             return;
@@ -641,7 +832,10 @@ impl FondationClient {
                 .then(|| timelines.view(thread_id))
         };
         match items {
-            Some(items) => self.cache_put_page(ctx, thread_id, items),
+            Some(mut items) => {
+                items.drain(..items.len().saturating_sub(CACHED_ITEMS));
+                self.cache_put_page(ctx, thread_id, items);
+            }
             None => cache.delete_page(thread_id),
         }
     }
@@ -729,574 +923,5 @@ impl FondationClient {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use fondation_protocol::ApprovalDecision;
-    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-
-    fn item(id: &str, ordinal: u64, at: i64, kind: TurnItemKind) -> TurnItem {
-        TurnItem {
-            id: id.into(),
-            thread_id: "t1".into(),
-            run_id: "r1".into(),
-            ordinal,
-            created_at_ms: 1,
-            updated_at_ms: at,
-            kind,
-        }
-    }
-
-    fn reply(id: &str, ordinal: u64, at: i64, text: &str) -> TurnItem {
-        item(
-            id,
-            ordinal,
-            at,
-            TurnItemKind::AssistantMessage {
-                text: text.into(),
-                streaming: true,
-            },
-        )
-    }
-
-    fn approval(id: &str, request_id: &str, decision: Option<ApprovalDecision>) -> TurnItem {
-        item(
-            id,
-            5,
-            1,
-            TurnItemKind::ApprovalRequest {
-                request_id: request_id.into(),
-                title: "Run".into(),
-                command: None,
-                hook_digest: None,
-                subagent_name: None,
-                decision,
-                preview_path: None,
-                preview_target: None,
-            },
-        )
-    }
-
-    fn append(item_id: &str, at: i64, offset: u64, text: &str) -> Append {
-        Append {
-            thread_id: "t1".into(),
-            item_id: item_id.into(),
-            updated_at_ms: at,
-            offset,
-            len: offset + text.len() as u64,
-            text: text.into(),
-        }
-    }
-
-    fn texts(t: &Timelines) -> Vec<String> {
-        t.view("t1").into_iter().map(|i| i.text).collect()
-    }
-
-    fn cached_view(id: &str, ordinal: u64, text: &str) -> TimelineItemView {
-        TimelineItemView {
-            id: id.into(),
-            ordinal,
-            kind: TimelineKind::Assistant,
-            text: text.into(),
-            streaming: true,
-            cached: false,
-        }
-    }
-
-    #[test]
-    fn a_seeded_page_is_marked_cached_and_dropped_by_the_first_merge() {
-        let mut t = Timelines::default();
-        t.track("t1");
-        assert!(t.seed(
-            "t1",
-            vec![cached_view("old1", 0, "x"), cached_view("old2", 1, "y")]
-        ));
-        let shown = t.view("t1");
-        assert_eq!(shown.len(), 2);
-        assert!(shown.iter().all(|i| i.cached && !i.streaming));
-
-        let update = t.merge_page("t1", &[reply("new", 0, 10, "fresh")], true, false);
-        assert!(update.changed);
-        let shown = t.view("t1");
-        assert_eq!(shown.len(), 1, "seeded items do not survive the page");
-        assert_eq!(shown[0].id, "new");
-        assert!(!shown[0].cached);
-    }
-
-    #[test]
-    fn a_live_item_replaces_its_seeded_version() {
-        let mut t = Timelines::default();
-        t.track("t1");
-        t.seed("t1", vec![cached_view("a", 0, "old")]);
-        t.apply_item(&reply("a", 0, 5, "live"));
-        let shown = t.view("t1");
-        assert_eq!(shown[0].text, "live");
-        assert!(!shown[0].cached);
-    }
-
-    #[test]
-    fn seeding_needs_an_open_empty_thread() {
-        let mut t = Timelines::default();
-        assert!(!t.seed("t1", vec![cached_view("a", 0, "x")]), "not open");
-        t.track("t1");
-        t.apply_item(&reply("b", 0, 5, "live"));
-        assert!(!t.seed("t1", vec![cached_view("a", 1, "x")]), "not empty");
-        assert_eq!(texts(&t), vec!["live".to_string()]);
-    }
-
-    #[test]
-    fn frames_for_unopened_threads_are_dropped() {
-        let mut t = Timelines::default();
-        assert_eq!(t.apply_item(&reply("a", 1, 1, "x")), Update::default());
-        assert_eq!(t.apply_append(&append("a", 2, 1, "y")), Update::default());
-        assert!(t.view("t1").is_empty());
-    }
-
-    #[test]
-    fn appends_extend_and_are_idempotent() {
-        let mut t = Timelines::default();
-        t.track("t1");
-        t.apply_item(&reply("a", 1, 1, "Hel"));
-        assert!(t.apply_append(&append("a", 2, 3, "lo")).changed);
-        assert_eq!(texts(&t), ["Hello"]);
-        // A duplicate adds nothing.
-        assert_eq!(t.apply_append(&append("a", 2, 3, "lo")), Update::default());
-        assert_eq!(texts(&t), ["Hello"]);
-    }
-
-    #[test]
-    fn gap_or_unknown_item_asks_for_a_reload() {
-        let mut t = Timelines::default();
-        t.track("t1");
-        assert!(
-            t.apply_append(&append("a", 1, 3, "lo")).refetch,
-            "unknown item"
-        );
-        t.apply_item(&reply("a", 1, 1, "He"));
-        assert!(t.apply_append(&append("a", 2, 5, "x")).refetch, "gap");
-        assert_eq!(texts(&t), ["He"]);
-    }
-
-    #[test]
-    fn items_come_out_in_ordinal_order_whatever_the_arrival_order() {
-        let mut t = Timelines::default();
-        t.track("t1");
-        t.apply_item(&reply("c", 30, 1, "third"));
-        t.apply_item(&reply("a", 10, 1, "first"));
-        t.merge_page("t1", &[reply("b", 20, 1, "second")], true, false);
-        assert_eq!(texts(&t), ["first", "second", "third"]);
-    }
-
-    #[test]
-    fn a_stale_page_does_not_undo_newer_text() {
-        let mut t = Timelines::default();
-        t.track("t1");
-        t.apply_item(&reply("a", 1, 1, "He"));
-        t.apply_append(&append("a", 5, 2, "llo"));
-        let u = t.merge_page("t1", &[reply("a", 1, 1, "He")], true, true);
-        assert!(!u.changed);
-        assert_eq!(texts(&t), ["Hello"]);
-        let u = t.merge_page("t1", &[reply("a", 1, 9, "Hello world")], true, true);
-        assert!(u.changed);
-        assert_eq!(texts(&t), ["Hello world"]);
-    }
-
-    #[test]
-    fn an_approval_is_announced_once() {
-        let mut t = Timelines::default();
-        t.track("t1");
-        let u = t.apply_item(&approval("i1", "r1", None));
-        assert_eq!(u.approvals, ["r1"]);
-        // The same request again (an update, then a page reload): no second announcement.
-        assert!(
-            t.apply_item(&approval("i1", "r1", None))
-                .approvals
-                .is_empty()
-        );
-        assert!(
-            t.merge_page("t1", &[approval("i1", "r1", None)], true, true)
-                .approvals
-                .is_empty()
-        );
-        // A decided request is not announced.
-        let decided = Some(ApprovalDecision::ApproveOnce);
-        assert!(
-            t.apply_item(&approval("i2", "r2", decided))
-                .approvals
-                .is_empty()
-        );
-    }
-
-    #[test]
-    fn an_approval_in_a_thread_that_is_not_open_is_announced_once() {
-        let mut t = Timelines::default();
-        // Not tracked: nothing is kept, the approval is still announced.
-        let u = t.apply_item(&approval("i1", "r1", None));
-        assert_eq!(u.approvals, ["r1"]);
-        assert!(!u.changed);
-        assert!(!t.is_open("t1"));
-        assert!(
-            t.apply_item(&approval("i1", "r1", None))
-                .approvals
-                .is_empty()
-        );
-        // Opening the thread afterwards does not announce it again, nor does a page reload.
-        t.track("t1");
-        assert!(
-            t.merge_page("t1", &[approval("i1", "r1", None)], true, true)
-                .approvals
-                .is_empty()
-        );
-        // A decided request is not announced, tracked or not.
-        let decided = Some(ApprovalDecision::ApproveOnce);
-        assert!(
-            t.apply_item(&approval("i9", "r9", decided))
-                .approvals
-                .is_empty()
-        );
-    }
-
-    #[test]
-    fn announced_requests_are_remembered_up_to_a_bound() {
-        let mut a = Announced::default();
-        assert!(a.insert("first"));
-        assert!(!a.insert("first"));
-        for n in 0..MAX_ANNOUNCED {
-            a.insert(&format!("r{n}"));
-        }
-        assert!(a.seen.len() <= MAX_ANNOUNCED);
-        // The oldest was forgotten, the newest is kept.
-        assert!(a.insert("first"));
-        assert!(!a.insert(&format!("r{}", MAX_ANNOUNCED - 1)));
-    }
-
-    #[test]
-    fn opening_a_thread_remembers_pending_approvals_without_announcing() {
-        let mut t = Timelines::default();
-        t.track("t1");
-        let u = t.merge_page("t1", &[approval("i1", "r1", None)], true, false);
-        assert!(u.approvals.is_empty());
-        assert!(
-            t.apply_item(&approval("i1", "r1", None))
-                .approvals
-                .is_empty()
-        );
-    }
-
-    #[test]
-    fn only_the_most_recent_threads_are_kept() {
-        let mut t = Timelines::default();
-        for n in 0..=MAX_OPEN {
-            t.track(&format!("t{n}"));
-        }
-        assert_eq!(t.open_ids().len(), MAX_OPEN);
-        assert!(!t.open_ids().contains(&"t0".to_string()));
-    }
-
-    #[test]
-    fn refetch_runs_are_coalesced() {
-        let mut t = Timelines::default();
-        t.track("t1");
-        assert!(t.begin_refetch("t1"));
-        assert!(!t.begin_refetch("t1"));
-        assert!(!t.begin_refetch("t1"));
-        assert!(!t.end_refetch("t1"), "asked again meanwhile: one more run");
-        assert!(t.end_refetch("t1"));
-        assert!(t.begin_refetch("t1"));
-    }
-
-    #[test]
-    fn invalid_thread_ids_are_refused() {
-        assert!(valid_thread_id("thr_0198-a.b"));
-        assert!(!valid_thread_id(""));
-        assert!(!valid_thread_id("a/../b"));
-        assert!(!valid_thread_id("a?x=1"));
-    }
-
-    fn decided(id: &str, request_id: &str) -> TurnItem {
-        let mut i = approval(id, request_id, Some(ApprovalDecision::ApproveOnce));
-        i.updated_at_ms = 2;
-        i
-    }
-
-    #[test]
-    fn a_decision_and_the_end_of_streaming_are_changes() {
-        let mut t = Timelines::default();
-        t.track("t1");
-        t.apply_item(&approval("i1", "r1", None));
-        assert!(matches!(
-            t.view("t1")[0].kind,
-            TimelineKind::Approval { pending: true, .. }
-        ));
-        let u = t.apply_item(&decided("i1", "r1"));
-        assert!(u.changed && u.approvals.is_empty());
-        assert!(matches!(
-            t.view("t1")[0].kind,
-            TimelineKind::Approval { pending: false, .. }
-        ));
-        // Same text, streaming off.
-        t.apply_item(&reply("a", 9, 1, "done"));
-        assert!(t.view("t1").iter().any(|i| i.id == "a" && i.streaming));
-        let mut fin = reply("a", 9, 2, "done");
-        fin.kind = TurnItemKind::AssistantMessage {
-            text: "done".into(),
-            streaming: false,
-        };
-        assert!(t.apply_item(&fin).changed);
-        assert!(t.view("t1").iter().any(|i| i.id == "a" && !i.streaming));
-    }
-
-    #[test]
-    fn truncate_during_a_page_fetch_runs_one_more_fetch() {
-        let mut t = Timelines::default();
-        t.track("thr");
-        assert!(t.begin_refetch("thr"));
-        t.apply_truncate("thr", 3);
-        assert!(!t.end_refetch("thr"), "a second run is due");
-        assert!(t.end_refetch("thr"));
-        // Without a fetch in flight nothing is owed.
-        t.apply_truncate("thr", 1);
-        assert!(t.begin_refetch("thr"));
-        assert!(t.end_refetch("thr"));
-    }
-
-    #[test]
-    fn truncation_marks_never_repeat_across_a_re_track() {
-        let mut t = Timelines::default();
-        assert_eq!(t.truncation_mark("thr"), None);
-        t.track("thr");
-        let opened = t.truncation_mark("thr").unwrap();
-        t.track("thr"); // already open: unchanged
-        assert_eq!(t.truncation_mark("thr"), Some(opened));
-        t.apply_truncate("thr", 0);
-        let first = t.truncation_mark("thr").unwrap();
-        assert!(first > opened);
-        // Dropped and opened again (no truncation in between): still a new mark.
-        t.remove_thread("thr");
-        t.track("thr");
-        let again = t.truncation_mark("thr").unwrap();
-        assert!(again > first);
-        t.apply_truncate("thr", 0);
-        assert!(t.truncation_mark("thr").unwrap() > again);
-        // Other threads do not matter to this one's mark being different from before.
-        t.apply_truncate("other", 0);
-        assert!(t.truncation_mark("other").is_none());
-    }
-
-    #[test]
-    fn a_page_for_a_thread_no_longer_open_is_not_kept() {
-        let mut t = Timelines::default();
-        t.track("thr");
-        t.remove_thread("thr");
-        let up = t.merge_page("thr", &[reply("a", 1, 1, "x")], false, true);
-        assert_eq!(up, Update::default());
-        assert!(!t.is_open("thr"));
-        assert!(t.view("thr").is_empty());
-    }
-
-    #[test]
-    fn truncate_drops_items_from_the_ordinal() {
-        let mut t = Timelines::default();
-        t.track("t1");
-        for (n, o) in [("a", 1), ("b", 2), ("c", 3)] {
-            t.apply_item(&reply(n, o, 1, n));
-        }
-        let u = t.apply_truncate("t1", 2);
-        assert!(u.changed);
-        assert_eq!(texts(&t), ["a"]);
-        assert!(!t.apply_truncate("t1", 2).changed);
-        assert!(!t.apply_truncate("other", 0).changed);
-        assert!(t.remove_thread("t1"));
-        assert!(!t.remove_thread("t1"));
-    }
-
-    #[test]
-    fn a_page_drops_items_it_no_longer_lists_inside_its_range() {
-        let mut t = Timelines::default();
-        t.track("t1");
-        for (n, o) in [("a", 1), ("b", 2), ("c", 3), ("d", 4)] {
-            t.apply_item(&reply(n, o, 1, n));
-        }
-        // Page of 2..=3 with earlier items: "c" is gone, "a" (below) and "d" (above) stay.
-        let page = [reply("b", 2, 1, "b"), reply("e", 3, 1, "e")];
-        let u = t.merge_page("t1", &page, true, true);
-        assert!(u.changed);
-        assert_eq!(texts(&t), ["a", "b", "e", "d"]);
-        // Without earlier items the range starts at 0: "a" goes too.
-        t.merge_page("t1", &page, false, true);
-        assert_eq!(texts(&t), ["b", "e", "d"]);
-        // An empty page proves nothing.
-        assert!(!t.merge_page("t1", &[], false, true).changed);
-    }
-
-    #[test]
-    fn use_keeps_a_thread_from_being_evicted() {
-        let mut t = Timelines::default();
-        t.track("hot");
-        for n in 0..MAX_OPEN - 1 {
-            t.track(&format!("t{n}"));
-        }
-        t.apply_item(&{
-            let mut i = reply("a", 1, 1, "x");
-            i.thread_id = "hot".into();
-            i
-        });
-        t.track("newcomer");
-        assert!(t.open_ids().contains(&"hot".to_string()));
-        assert!(!t.open_ids().contains(&"t0".to_string()));
-    }
-
-    /// Fetches that keep being asked for: spaced by 500 ms, three in a row at most.
-    #[tokio::test(start_paused = true)]
-    async fn refetches_are_spaced_and_capped() {
-        let timelines = Mutex::new(Timelines::default());
-        lock(&timelines).track("t1");
-        let calls = Arc::new(AtomicUsize::new(0));
-        let started = Instant::now();
-        let stamps = Mutex::new(Vec::new());
-        assert!(lock(&timelines).begin_refetch("t1"));
-        let fetch = || {
-            calls.fetch_add(1, SeqCst);
-            lock(&stamps).push(started.elapsed());
-            // Asked again while this one runs.
-            lock(&timelines).begin_refetch("t1");
-            async { Ok::<Page, ClientError>((vec![], false)) }
-        };
-        refetch_loop(&timelines, "t1", fetch, |_| {}).await;
-        assert_eq!(calls.load(SeqCst), REFETCH_STREAK as usize);
-        let stamps = lock(&stamps).clone();
-        for w in stamps.windows(2) {
-            assert!(w[1] - w[0] >= REFETCH_MIN_INTERVAL, "{stamps:?}");
-        }
-        // The cap holds until something applies, then fetches work again.
-        assert!(lock(&timelines).begin_refetch("t1"));
-        let before = calls.load(SeqCst);
-        refetch_loop(
-            &timelines,
-            "t1",
-            || {
-                calls.fetch_add(1, SeqCst);
-                async { Ok::<Page, ClientError>((vec![], false)) }
-            },
-            |_| {},
-        )
-        .await;
-        assert_eq!(calls.load(SeqCst), before, "capped: no fetch");
-        lock(&timelines).apply_item(&reply("a", 1, 1, "x"));
-        assert!(lock(&timelines).begin_refetch("t1"));
-        refetch_loop(
-            &timelines,
-            "t1",
-            || {
-                calls.fetch_add(1, SeqCst);
-                async { Ok::<Page, ClientError>((vec![], false)) }
-            },
-            |_| {},
-        )
-        .await;
-        assert_eq!(calls.load(SeqCst), before + 1);
-    }
-
-    /// The foreign `Logger` runs inside `tracing` events: none may fire under the timelines lock.
-    #[tokio::test(start_paused = true)]
-    async fn a_failed_reload_logs_after_the_timelines_lock_is_released() {
-        use tracing_subscriber::layer::SubscriberExt;
-        struct Probe {
-            timelines: Arc<Mutex<Timelines>>,
-            held: Arc<AtomicUsize>,
-            seen: Arc<AtomicUsize>,
-        }
-        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Probe {
-            fn on_event(
-                &self,
-                _: &tracing::Event<'_>,
-                _: tracing_subscriber::layer::Context<'_, S>,
-            ) {
-                self.seen.fetch_add(1, SeqCst);
-                if self.timelines.try_lock().is_err() {
-                    self.held.fetch_add(1, SeqCst);
-                }
-            }
-        }
-        let timelines = Arc::new(Mutex::new(Timelines::default()));
-        let (held, seen) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-        let probe = Probe {
-            timelines: Arc::clone(&timelines),
-            held: Arc::clone(&held),
-            seen: Arc::clone(&seen),
-        };
-        let _default = tracing::subscriber::set_default(tracing_subscriber::registry().with(probe));
-        lock(&timelines).track("t1");
-        assert!(lock(&timelines).begin_refetch("t1"));
-        refetch_loop(
-            &timelines,
-            "t1",
-            || async {
-                Err::<Page, ClientError>(ClientError::Network {
-                    detail: "down".into(),
-                })
-            },
-            |_| {},
-        )
-        .await;
-        assert!(seen.load(SeqCst) >= 1, "the failure is logged");
-        assert_eq!(held.load(SeqCst), 0, "logged while the lock was held");
-    }
-
-    #[test]
-    fn describe_has_text_for_every_row_kind() {
-        let todo = TurnItemKind::TodoList {
-            items: vec![
-                fondation_protocol::TodoEntry {
-                    title: "a".into(),
-                    status: "completed".into(),
-                },
-                fondation_protocol::TodoEntry {
-                    title: "b".into(),
-                    status: "pending".into(),
-                },
-            ],
-        };
-        assert_eq!(describe(&todo).text, "Todo list: 1/2 done");
-        let sub = TurnItemKind::Subagent {
-            subagent_id: "s1".into(),
-            role: "reviewer".into(),
-            child_thread_id: None,
-            status: "running".into(),
-            title: None,
-            started_at_ms: None,
-            ended_at_ms: None,
-            pending_request_kind: None,
-        };
-        assert_eq!(describe(&sub).text, "Subagent reviewer (running)");
-        let report = TurnItemKind::SubagentReport {
-            child_thread_id: "c1".into(),
-            title: "Check the tests".into(),
-            outcome: "completed".into(),
-            summary: "All pass.".into(),
-        };
-        assert_eq!(
-            describe(&report).text,
-            "Check the tests (completed): All pass."
-        );
-        let q = TurnItemKind::UserInputRequest {
-            request_id: "q1".into(),
-            prompt: "Which one?".into(),
-            options: vec![],
-            answer: None,
-            answer_attachments: vec![],
-            multi_select: false,
-            questions: vec![],
-            answers: Default::default(),
-            dismissible: false,
-        };
-        let d = describe(&q);
-        assert_eq!(d.text, "Which one?");
-        assert_eq!(
-            d.kind,
-            TimelineKind::Question {
-                request_id: "q1".into(),
-                pending: true
-            }
-        );
-    }
-}
+#[path = "timeline_tests.rs"]
+mod tests;

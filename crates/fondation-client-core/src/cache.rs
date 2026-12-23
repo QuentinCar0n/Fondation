@@ -43,7 +43,7 @@ struct CachedPage {
 enum Op {
     Shell {
         env: String,
-        shell: ShellView,
+        shell: Box<ShellView>,
         saved_at_ms: i64,
     },
     Page {
@@ -348,7 +348,7 @@ impl Cache {
     pub fn put_shell(&self, env: &str, shell: ShellView, saved_at_ms: i64) {
         self.send(Op::Shell {
             env: env.to_string(),
-            shell,
+            shell: Box::new(shell),
             saved_at_ms,
         });
     }
@@ -526,6 +526,7 @@ mod tests {
             projects: vec![],
             active_threads: vec![],
             settled_count: 0,
+            ..Default::default()
         }
     }
 
@@ -537,6 +538,11 @@ mod tests {
             text: "t".into(),
             streaming: false,
             cached: false,
+            item_type: "user_message".into(),
+            run_id: "r".into(),
+            created_at_ms: 1,
+            updated_at_ms: 1,
+            details: None,
         }
     }
 
@@ -605,7 +611,7 @@ mod tests {
     fn a_delete_cancels_earlier_queued_writes_but_not_later_ones() {
         let put_shell = |env: &str, at: i64| Op::Shell {
             env: env.into(),
-            shell: shell(env),
+            shell: Box::new(shell(env)),
             saved_at_ms: at,
         };
         let put_page = |env: &str, thread: &str| Op::Page {

@@ -52,6 +52,7 @@ socket2 = { version = "0.6", features = ["all"] }
 fondation-client-core = { path = ".", features = ["test-hooks"] }
 fondation-remote = { path = "../fondation-remote", features = ["test-support"] }
 fondation-store = { path = "../fondation-store" }
+fondation-orchestrator = { path = "../fondation-orchestrator" }
 fondation-providers = { path = "../fondation-providers" }
 axum.workspace = true
 tempfile.workspace = true

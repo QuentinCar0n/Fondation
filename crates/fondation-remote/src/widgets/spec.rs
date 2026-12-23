@@ -446,4 +446,14 @@ pub fn validate(w: &Widget) -> Vec<String> {
 }
 
 /// The format, as the agent reads it (`widget_spec`).
+#[cfg(not(windows))]
 pub const SPEC_TEXT: &str = include_str!("spec.md");
+/// Windows: the same, with what a command runs in there.
+#[cfg(windows)]
+pub const SPEC_TEXT: &str = concat!(
+    include_str!("spec.md"),
+    "\n## Commands on this server\n\n",
+    "This server runs Windows: the command of a source or an action runs in PowerShell, not in `sh`. ",
+    "Variables are `$env:NAME`. A non-zero `$LASTEXITCODE` is the exit code even when cmdlets ran after it, ",
+    "else a failed last statement gives 1, else 0.\n"
+);

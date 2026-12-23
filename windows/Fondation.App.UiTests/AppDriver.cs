@@ -131,6 +131,17 @@ public sealed class AppDriver : IDisposable
         mouse_event(up, 0, 0, 0, 0);
     }
 
+    /// <summary>A real move of the mouse: WinUI knows what is under the pointer after it.</summary>
+    public static void MoveMouse(System.Drawing.Point to)
+    {
+        const uint move = 1, absolute = 0x8000;
+        mouse_event(move | absolute, (int)Math.Ceiling(to.X * 65536.0 / GetSystemMetrics(0)), (int)Math.Ceiling(to.Y * 65536.0 / GetSystemMetrics(1)), 0, 0);
+        Thread.Sleep(20);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern void mouse_event(uint flags, int x, int y, uint data, nint extra);
 

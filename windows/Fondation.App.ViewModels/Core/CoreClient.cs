@@ -22,11 +22,11 @@ public sealed class CoreClient : ICoreClient
     public ShellInfo? Shell => client.Shell() is { } s
         ? new ShellInfo(
             s.environmentName,
-            s.projects.ConvertAll(p => new ProjectInfo(p.id, p.name, p.rootPath)),
+            s.projects.ConvertAll(p => new ProjectInfo(p.id, p.name, p.rootPath) { Full = p }),
             s.activeThreads.ConvertAll(t => new ThreadInfo(t.id, t.projectId, t.title, t.status, t.updatedAtMs) { Full = t }),
             s.settledCount)
         {
-            Machine = s.environment is { } e ? new MachineInfo(e.environmentId, e.name, e.daemonVersion, (ushort)e.protocolVersion, (ushort)e.minProtocolVersion) : null,
+            Machine = s.environment is { } e ? new MachineInfo(e.environmentId, e.name, e.daemonVersion, (ushort)e.protocolVersion, (ushort)e.minProtocolVersion) { Memory = e.idleRssKb > 0 ? Rust.IdleMemoryText(e.idleRssKb) : "" } : null,
         }
         : null;
 
@@ -72,6 +72,36 @@ public sealed class CoreClient : ICoreClient
 
     public Task OpenThreadAsync(string threadId) => client.OpenThread(threadId);
 
+    public void MarkVisited(string threadId) => client.MarkThreadVisited(threadId);
+
+    public void MarkUnread(string threadId) => client.MarkThreadUnread(threadId);
+
+    public async Task<CoreAnswer> UploadAsync(string path, string file, string mime, Action<double> progress, CancellationToken stop = default)
+    {
+        var cut = path.IndexOf('?');
+        List<QueryItem> query = cut < 0 ? [] : [.. path[(cut + 1)..].Split('&').Select(p => p.Split('=', 2)).Select(p => new QueryItem(p[0], Uri.UnescapeDataString(p[1])))];
+        using var transfer = new Transfer(new Progress(progress));
+        await using var cancel = stop.Register(transfer.Cancel);
+        try
+        {
+            var answer = await client.RequestBytes(RequestMethod.Post, cut < 0 ? path : path[..cut], query, new RequestBody.File(mime, file), new BytesOptions(anyStatus: true), transfer).ConfigureAwait(false);
+            return new CoreAnswer(answer.status, answer.data is { } data ? System.Text.Encoding.UTF8.GetString(data) : "");
+        }
+        catch (ClientException) { return CoreAnswer.None; }
+    }
+
+    Task<TurnSendResult> ICoreClient.SendTurnAsync(OutgoingTurn turn, TargetThread? target) => client.SendTurn(turn, target);
+
+    Task<NewThreadResult?> ICoreClient.CreateThreadAsync(NewThread thread) => client.CreateThreadWith(thread);
+
+    private sealed class Progress(Action<double> tell) : TransferObserver
+    {
+        public void OnProgress(TransferPhase phase, ulong done, ulong? total)
+        {
+            if (phase == TransferPhase.Sending && total is > 0 and var all) tell((double)done / all);
+        }
+    }
+
     public IReadOnlyList<TimelineEntry> Timeline(string threadId) =>
         client.Timeline(threadId).ConvertAll(i => Map(i));
 
@@ -83,7 +113,7 @@ public sealed class CoreClient : ICoreClient
 
     private static TimelineEntry Map(TimelineItemView i)
     {
-        var entry = new TimelineEntry(i.id, i.ordinal, Map(i.kind), i.text, i.streaming) { RunId = i.runId, Details = i.details };
+        var entry = new TimelineEntry(i.id, i.ordinal, Map(i.kind), i.text, i.streaming) { UpdatedAtMs = i.updatedAtMs, RunId = i.runId, Details = i.details };
         return i.itemType.Length == 0 ? entry : entry with { Type = i.itemType };
     }
 

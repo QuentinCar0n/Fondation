@@ -32,6 +32,9 @@ public sealed class ReaderSupport
     /// <summary>To say now, the most urgent last.</summary>
     public event Action<string>? Said;
 
+    /// <summary>What an area just did: "Archived 2 threads".</summary>
+    public void Say(string words) => Said?.Invoke(words);
+
     /// <summary>Also call when the timeline of the open thread changed.</summary>
     public void Look()
     {

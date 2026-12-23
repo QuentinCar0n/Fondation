@@ -30,7 +30,7 @@ public sealed partial class ShellViewModel : ObservableObject
         this.core = core;
         this.session = session;
         Prefs = prefs;
-        Sidebar = new SidebarViewModel(settings, prefs, id => Open(id), () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        Sidebar = new SidebarViewModel(prefs, id => Open(id), () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         Thread = new ThreadPageViewModel(core, log);
         ShowShell();
         UpdateLink();
@@ -217,6 +217,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private void ShowShell()
     {
+        Sidebar.Online = core.Connection == CoreConnection.Online;
         Sidebar.Show(core.Shell);
         UpdateCurrent();
         OnPropertyChanged(nameof(MachineName));

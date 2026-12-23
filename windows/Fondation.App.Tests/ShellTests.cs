@@ -32,7 +32,7 @@ public sealed class ShellTests : IDisposable
     private static ShellInfo Shell(params ThreadInfo[] threads) =>
         new("PC", [new("p1", "web", @"C:\web"), new("p2", "api", @"C:\api"), new(ProjectInfo.NoProjectId, "No project", "")], threads, 4);
 
-    private SidebarViewModel Sidebar(List<string>? opened = null) => new(settings, prefs, id => opened?.Add(id), () => Now);
+    private SidebarViewModel Sidebar(List<string>? opened = null) => new(prefs, id => opened?.Add(id), () => Now);
 
     [Fact]
     public void The_flat_list_has_a_card_per_thread_in_the_order_of_the_daemon()
@@ -54,6 +54,7 @@ public sealed class ShellTests : IDisposable
     public void Folders_hold_the_threads_of_each_project()
     {
         prefs.Set(SidebarViewModel.FoldersKey, true);
+        prefs.Set("pref.projectOrder", "updated_at");
         var s = Sidebar();
         s.Show(Shell(T("1"), T("2"), T("3"), T("4", age: 60_000), T("n", null), T("z", "p2", age: -5)));
         string[] Keys() => [.. s.Rows.Select(r => r.Key)];
@@ -67,7 +68,7 @@ public sealed class ShellTests : IDisposable
         s.Rows.OfType<FolderRow>().Single(f => f.Id == "p1").ToggleCommand.Execute(null);
         Assert.Equal("folder:p1", Keys()[^1]);
         // Kept for the next start.
-        Assert.Equal(["p1"], new SettingsStore(temp.File("app/settings.json"), _ => { }).Current.CollapsedFolders);
+        Assert.Equal("p1", prefs.Text(SidebarViewModel.CollapsedKey));
     }
 
     [Fact]
@@ -77,9 +78,9 @@ public sealed class ShellTests : IDisposable
         s.Show(Shell(T("a"), T("b"), T("c")));
         var b = (ThreadRow)s.Rows[1];
         s.Select("b");
-        s.Show(Shell(T("b", status: "running"), T("a"), T("d")));
+        s.Show(Shell(T("b", status: "failed", age: -5), T("a"), T("d")));
         Assert.Same(b, s.Rows[0]);
-        Assert.Equal((true, ThreadStatus.Working, "Working"), (b.IsSelected, b.Status, b.StatusText));
+        Assert.Equal((true, ThreadStatus.Failed, "Failed"), (b.IsSelected, b.Status, b.StatusText));
         Assert.Equal(["b", "a", "d"], s.Rows.Cast<ThreadRow>().Select(r => r.Id));
     }
 

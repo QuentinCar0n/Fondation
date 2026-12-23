@@ -24,7 +24,7 @@ public enum AppIcon
     Server, Map, Tag, Bookmark, Filter, Sort, Files, File, Image, Diff,
     Terminal, Browser, SideChat, Subagents, SurfaceDetails, Attach, Send, Speaker, Archive, Settle,
     Snooze, Rename, Text, Layers, CheckList, Calendar, PlugConnected, Wrench, Flask, Memory,
-    Eyedropper,
+    Eyedropper, Unread, Sunrise, StashPrompt, Reply, Quote, Comment, Play, ArrowEnter,
 }
 
 /// <summary>A Fluent System Icon by role: <c>&lt;controls:RoleIcon Role="Search" FontSize="16" /&gt;</c>.</summary>
@@ -153,6 +153,14 @@ public sealed partial class RoleIcon : FluentIcons.WinUI.SymbolIcon
         AppIcon.Flask => Symbol.Beaker,
         AppIcon.Memory => Symbol.BrainCircuit,
         AppIcon.Eyedropper => Symbol.Eyedropper,
+        AppIcon.Unread => Symbol.MailUnread,
+        AppIcon.Sunrise => Symbol.WeatherSunnyLow,
+        AppIcon.StashPrompt => Symbol.Bookmark,
+        AppIcon.Reply => Symbol.ArrowReply,
+        AppIcon.Quote => Symbol.TextQuote,
+        AppIcon.Comment => Symbol.Comment,
+        AppIcon.Play => Symbol.Play,
+        AppIcon.ArrowEnter => Symbol.ArrowEnterLeft,
         _ => Symbol.Circle,
     };
 

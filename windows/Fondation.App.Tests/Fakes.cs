@@ -157,6 +157,38 @@ internal sealed class FakeCore : ICoreClient
         Event?.Invoke(new CoreEvent.TimelineChanged(thread));
     }
 
+    public List<string> Visited { get; } = [];
+    public List<string> Unread { get; } = [];
+    public void MarkVisited(string threadId) => Visited.Add(threadId);
+    public void MarkUnread(string threadId) => Unread.Add(threadId);
+
+    /// <summary>Files sent: the route, the file, its type.</summary>
+    public List<(string Path, string File, string Mime)> Sent { get; } = [];
+
+    public Task<CoreAnswer> UploadAsync(string path, string file, string mime, Action<double> progress, CancellationToken stop = default)
+    {
+        Sent.Add((path, file, mime));
+        progress(0.5);
+        return RequestAsync("POST", path.Split('?')[0], null, stop);
+    }
+
+    public List<uniffi.fondation_client_core.OutgoingTurn> Turns { get; } = [];
+    public List<uniffi.fondation_client_core.NewThread> Made { get; } = [];
+    public string? TurnFailure { get; set; }
+    public string? MakeFailure { get; set; }
+
+    Task<uniffi.fondation_client_core.TurnSendResult> ICoreClient.SendTurnAsync(uniffi.fondation_client_core.OutgoingTurn turn, uniffi.fondation_client_core.TargetThread? target)
+    {
+        Turns.Add(turn);
+        return Task.FromResult(new uniffi.fondation_client_core.TurnSendResult(TurnFailure is null ? (ushort)200 : (ushort)409, TurnFailure, null));
+    }
+
+    Task<uniffi.fondation_client_core.NewThreadResult?> ICoreClient.CreateThreadAsync(uniffi.fondation_client_core.NewThread thread)
+    {
+        Made.Add(thread);
+        return Task.FromResult<uniffi.fondation_client_core.NewThreadResult?>(new("thr_new" + Made.Count, "k", MakeFailure is null ? (ushort)200 : (ushort)409, MakeFailure));
+    }
+
     public Uri? BaseUrl { get; set; } = new("http://127.0.0.1:7480");
 
     /// <summary>The routes this daemon answers, by "GET /api/x"; the others give 404.</summary>

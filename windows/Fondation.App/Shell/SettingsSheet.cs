@@ -154,30 +154,3 @@ public sealed partial class SheetPlaceholder : UserControl
         this.Named(title);
     }
 }
-
-/// <summary>
-/// Add project by a folder, until the area Chats builds the dialog of the Mac: a path to type, or the folder
-/// dialog of Windows.
-/// </summary>
-public sealed partial class AddFolderView : UserControl
-{
-    public AddFolderView(AppServices services)
-    {
-        IsTabStop = false;
-        void Close() => services.Shell.Overlays.Close(OverlayIds.AddProject);
-        var box = Fields.Text("", @"C:\", double.NaN, mono: true, height: 32, label: Texts.Palette_AddProject).Id("fd.addProject.path");
-        async void Add()
-        {
-            var path = box.Text.Trim().Trim('"');
-            if (!System.IO.Directory.Exists(path)) { box.Focus(FocusState.Programmatic); return; }
-            if (await services.Threads.CreateProjectAsync(new System.IO.DirectoryInfo(path).Name, path)) Close();
-        }
-        box.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) { Add(); e.Handled = true; } };
-        var browse = SoftButton.Action(Texts.Project_Browse, height: 32, icon: AppIcon.Folder);
-        browse.Click += async (_, _) => { if (await services.PickFolderAsync() is { } path) box.Text = path; };
-        Content = Kit.Box(Kit.Column(14, Kit.Text(Texts.Palette_AddProject, 15, "Fg", FontWeights.SemiBold).Heading(1), Kit.Line(7, ("*", box), ("Auto", browse)),
-            Kit.Row(8, SoftButton.Action(Texts.Setting_Cancel, Close), SoftButton.Action(Texts.Palette_AddProject, Add, prominent: true).Id("fd.addProject.add")).With(r => r.HorizontalAlignment = HorizontalAlignment.Right)),
-            "Palette", "PaletteBorder", 16, new Thickness(20)).With(b => { b.Width = 520; Motion.Shadow(b, 48); });
-        Loaded += (_, _) => box.Focus(FocusState.Programmatic);
-    }
-}

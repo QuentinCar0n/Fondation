@@ -13,7 +13,6 @@ public sealed record AppSettings
 {
     public const double MinSidebar = 200, MaxSidebar = 420, UsualSidebar = 255;
 
-    public string[] CollapsedFolders { get; init; } = [];
     public WindowPlace? Window { get; init; }
     public int? DaemonPort { get; init; }
 
@@ -64,8 +63,7 @@ public sealed class SettingsStore
     {
         try
         {
-            var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(file)) ?? new AppSettings();
-            return s with { CollapsedFolders = s.CollapsedFolders ?? [] };
+            return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(file)) ?? new AppSettings();
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return new AppSettings(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)

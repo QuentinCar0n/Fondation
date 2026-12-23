@@ -15,6 +15,8 @@ public sealed class AppServices : AppModel
     public AppServices(ICoreClient core, AppSession session, SettingsStore settings, Prefs prefs, IPlatform platform, Action<Action> post, Action<string> log)
         : base(core, session, settings, prefs, AppPaths.Keybindings, platform, post, log)
     {
+        Post = post;
+        Providers = new ProviderBook(core, post);
         Theme = new ThemeService(prefs, Daemon, post);
         Registry = new AppRegistry(this);
         Controls.Glass.Opacity = prefs.Number("pref.appearance.glassOpacity", 80);
@@ -22,6 +24,18 @@ public sealed class AppServices : AppModel
     }
 
     public ThemeService Theme { get; }
+
+    /// <summary>Runs on the UI thread, later.</summary>
+    public Action<Action> Post { get; }
+
+    /// <summary>The accounts and their models: menus, logos, pickers.</summary>
+    public ProviderBook Providers { get; }
+
+    /// <summary>The threads of the sidebar with what can be done to them; the area Chats makes it.</summary>
+    public ChatViews.ListContext? Chats { get; set; }
+
+    /// <summary>Files dropped on a thread of the sidebar; the area Composer takes them.</summary>
+    public Action<string, IReadOnlyList<Windows.Storage.IStorageItem>>? ThreadFiles { get; set; }
     public AppRegistry Registry { get; }
 
     /// <summary>Lines of an area in the menu of the tray icon: the bots.</summary>
@@ -35,6 +49,9 @@ public sealed class AppServices : AppModel
 
     /// <summary>The handle of the main window, for the dialogs of Windows.</summary>
     internal Func<nint> MainWindowHandle { get; set; } = () => 0;
+
+    /// <summary>Where the main window shows its dialogs.</summary>
+    internal Func<Microsoft.UI.Xaml.XamlRoot?> MainRoot { get; set; } = () => null;
 
     /// <summary>The folder dialog of Windows; null when it is cancelled.</summary>
     public async Task<string?> PickFolderAsync()

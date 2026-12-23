@@ -41,6 +41,7 @@ public partial class App : Application
 
         window = new MainWindow(services);
         services.MainWindowHandle = () => WinRT.Interop.WindowNative.GetWindowHandle(window);
+        services.MainRoot = () => window.Content.XamlRoot;
         // Later: the window must not go while it handles the key that ends it.
         platform.QuitNow = () => ui.TryEnqueue(window.Quit);
         platform.FocusPane = window.FocusPane;

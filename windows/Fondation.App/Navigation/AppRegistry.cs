@@ -59,6 +59,8 @@ public enum Slot
 {
     /// <summary>Beside the wordmark: the bell.</summary>
     SidebarTitle,
+    /// <summary>Under the title: the search, the projects, New chat.</summary>
+    SidebarSearch,
     /// <summary>Under the search field: Health.</summary>
     SidebarNavigation,
     /// <summary>In the list that scrolls: bots, automations; the threads are at order 100.</summary>
@@ -69,6 +71,9 @@ public enum Slot
     SidebarFooter,
     /// <summary>The foot, at the right: the account and its limits.</summary>
     AccountBar,
+
+    /// <summary>Over the whole column, never in the way of the pointer: what a dropped folder does.</summary>
+    SidebarOverlay,
 
     /// <summary>In place of the title of the thread; without any, the shell writes project and title.</summary>
     ThreadTitle,

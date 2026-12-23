@@ -7,6 +7,9 @@ public enum CoreConnection { Offline, Connecting, Online, Revoked, Incompatible,
 
 public sealed record ProjectInfo(string Id, string Name, string RootPath)
 {
+    /// <summary>All that the core knows of the project: its usual provider, branch, script.</summary>
+    internal ProjectView Full { get => field ?? new ProjectView(Id, Name, RootPath); init; }
+
     /// <summary>The built-in project of the threads without a project.</summary>
     public const string NoProjectId = "prj_no_project";
 
@@ -21,7 +24,11 @@ public sealed record ThreadInfo(string Id, string? ProjectId, string Title, stri
 }
 
 /// <summary>Who answers, and which protocol it speaks.</summary>
-public sealed record MachineInfo(string Id, string Name, string Version, ushort Protocol, ushort MinProtocol);
+public sealed record MachineInfo(string Id, string Name, string Version, ushort Protocol, ushort MinProtocol)
+{
+    /// <summary>What the daemon uses at rest: "24.1 MB", or "".</summary>
+    public string Memory { get; init; } = "";
+}
 
 public sealed record ShellInfo(
     string EnvironmentName, IReadOnlyList<ProjectInfo> Projects, IReadOnlyList<ThreadInfo> Threads, ulong SettledCount)
@@ -44,6 +51,8 @@ public sealed record TimelineEntry(string Id, ulong Ordinal, TimelineRole Role, 
         TimelineRole.Question => "user_input_request",
         _ => "other",
     };
+
+    public long UpdatedAtMs { get; init; }
 
     /// <summary>The run it belongs to, or "".</summary>
     public string RunId { get; init; } = "";
@@ -88,6 +97,11 @@ public interface ICoreClient : IDisposable
 
     Task OpenThreadAsync(string threadId);
 
+    /// <summary>The thread is on screen: its mark "unread" goes.</summary>
+    void MarkVisited(string threadId);
+
+    void MarkUnread(string threadId);
+
     /// <summary>The daemon the client is attached to, or null.</summary>
     Uri? BaseUrl { get; }
 
@@ -98,4 +112,16 @@ public interface ICoreClient : IDisposable
     Task<CoreAnswer> RequestAsync(string method, string path, string? json = null, CancellationToken stop = default);
 
     IReadOnlyList<TimelineEntry> Timeline(string threadId);
+
+    /// <summary>
+    /// Sends a file of this PC as the body of a POST; <paramref name="progress"/> gets the part sent, 0 to 1, on
+    /// any thread. Never throws: no answer is status 0.
+    /// </summary>
+    Task<CoreAnswer> UploadAsync(string path, string file, string mime, Action<double> progress, CancellationToken stop = default);
+
+    /// <summary>Sends a message as the composer does: started, steered or queued. Tried again on a lost answer.</summary>
+    internal Task<TurnSendResult> SendTurnAsync(OutgoingTurn turn, TargetThread? target);
+
+    /// <summary>Makes a thread; null: the app is closing.</summary>
+    internal Task<NewThreadResult?> CreateThreadAsync(NewThread thread);
 }

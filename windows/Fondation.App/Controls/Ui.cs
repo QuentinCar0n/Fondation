@@ -13,26 +13,3 @@ public static class Ui
     public static AppIcon MoreIcon(bool expanded) => expanded ? AppIcon.ShowLess : AppIcon.ShowMore;
     public static string FolderName(string name, bool collapsed) => $"{name}, {(collapsed ? "collapsed" : "expanded")}";
 }
-
-/// <summary>The template of each kind of sidebar row.</summary>
-public sealed partial class SidebarTemplates : DataTemplateSelector
-{
-    public DataTemplate? Card { get; set; }
-    public DataTemplate? Slim { get; set; }
-    public DataTemplate? Folder { get; set; }
-    public DataTemplate? Section { get; set; }
-    public DataTemplate? More { get; set; }
-    public DataTemplate? Message { get; set; }
-
-    protected override DataTemplate? SelectTemplateCore(object item) => item switch
-    {
-        ThreadRow { IsCard: true } => Card,
-        ThreadRow => Slim,
-        FolderRow => Folder,
-        SectionRow => Section,
-        MoreRow => More,
-        _ => Message,
-    };
-
-    protected override DataTemplate? SelectTemplateCore(object item, DependencyObject container) => SelectTemplateCore(item);
-}

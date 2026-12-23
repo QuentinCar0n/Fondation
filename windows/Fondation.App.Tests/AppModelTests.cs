@@ -226,7 +226,8 @@ public sealed partial class KeyMapTests
         var windows = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, ".."));
         var missing = new[] { "Fondation.App", "Fondation.App.ViewModels" }
             .SelectMany(p => Directory.EnumerateFiles(Path.Combine(windows, p), "*.cs", SearchOption.AllDirectories)).Where(f => !f.Contains(@"\obj\") && !f.Contains(@"\bin\"))
-            .SelectMany(f => SettingKey().Matches(File.ReadAllText(f)).Select(m => m.Groups[1].Value)).Distinct().Where(k => Rust.SettingSpec(k) is null);
+            .SelectMany(f => SettingKey().Matches(File.ReadAllText(f)).Select(m => m.Groups[1].Value)).Distinct()
+            .Where(k => Rust.SettingSpec(k.EndsWith('.') ? k + "x" : k) is null); // a key that ends with a point takes an id
         Assert.Empty(missing);
     }
 

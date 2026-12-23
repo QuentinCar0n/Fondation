@@ -17,6 +17,10 @@ public static class ThreadStatuses
         _ => ThreadStatus.Age,
     };
 
+    /// <summary>A thread that waits for an approval needs the user, whatever its run does.</summary>
+    internal static ThreadStatus Of(uniffi.fondation_client_core.ThreadView t, long nowMs) =>
+        t.pendingApprovals > 0 ? ThreadStatus.NeedsYou : Of(t.status, t.updatedAtMs, nowMs);
+
     public static bool IsWorking(string status) => status is "starting" or "running" or "compacting" or "awaiting_checkpoint";
 
     public static string Word(ThreadStatus status) => status switch

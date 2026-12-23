@@ -389,10 +389,374 @@
   <data name="Daemon_Folder" xml:space="preserve"><value>Data folder</value></data>
 
   <!-- area: chats -->
+  <data name="Chats_NoProjects" xml:space="preserve"><value>No projects</value></data>
+  <data name="Chats_Connecting" xml:space="preserve"><value>Connecting to fondationd…</value></data>
+  <data name="Chats_NoMatches" xml:space="preserve"><value>No matching threads</value></data>
+  <data name="Chats_InMessages" xml:space="preserve"><value>In messages</value></data>
+  <data name="Chats_NoProjectsYet" xml:space="preserve"><value>No projects yet</value></data>
+  <data name="Chats_AddProject" xml:space="preserve"><value>Add project</value></data>
+  <data name="Chats_NoThreadsYet" xml:space="preserve"><value>No threads yet</value></data>
+  <data name="Chats_NoActiveIn" xml:space="preserve"><value>No active threads in {name}</value></data>
+  <data name="Chats_NoThreadsIn" xml:space="preserve"><value>No threads in {name} yet</value></data>
+  <data name="Chats_ShowAllProjects" xml:space="preserve"><value>Show all projects</value></data>
+  <data name="Chats_NoProject" xml:space="preserve"><value>No project</value></data>
+  <data name="Chats_Pinned" xml:space="preserve"><value>Pinned</value></data>
+  <data name="Chats_Active" xml:space="preserve"><value>Active</value></data>
+  <data name="Chats_Chats" xml:space="preserve"><value>Chats</value></data>
+  <data name="Chats_Projects" xml:space="preserve"><value>Projects</value></data>
+  <data name="Chats_ShowMore" xml:space="preserve"><value>Show {count} more</value></data>
+  <data name="Chats_ShowLess" xml:space="preserve"><value>Show less</value></data>
+  <data name="Chats_Working" xml:space="preserve"><value>Working</value></data>
+  <data name="Chats_Snoozed" xml:space="preserve"><value>Snoozed</value></data>
+  <data name="Chats_Settled" xml:space="preserve"><value>Settled</value></data>
+  <data name="Chats_NoSettled" xml:space="preserve"><value>No settled threads</value></data>
+  <data name="Chats_Loading" xml:space="preserve"><value>Loading</value></data>
+  <data name="Chats_CouldNotLoadOlder" xml:space="preserve"><value>Could not load older threads. Retry</value></data>
+  <data name="Chats_ArchiveSettled" xml:space="preserve"><value>Archive settled</value></data>
+  <data name="Chats_ShowArchived" xml:space="preserve"><value>Show archived threads</value></data>
+  <data name="Chats_ArchivedChats" xml:space="preserve"><value>Archived chats</value></data>
+  <data name="Chats_ArchivedCount" xml:space="preserve"><value>{title}, {count} threads</value></data>
+  <data name="Chats_ThisMachine" xml:space="preserve"><value>This machine</value></data>
+  <data name="Chats_LowMemory" xml:space="preserve"><value>Using {memory} while this machine is low on memory. Stopping it helps the rest.</value></data>
+  <data name="Chats_Memory" xml:space="preserve"><value>memory</value></data>
+  <data name="Chats_Regenerating" xml:space="preserve"><value>Regenerating…</value></data>
+  <data name="Chats_ErrorOccurred" xml:space="preserve"><value>An error occurred.</value></data>
+  <data name="Chats_Threads" xml:space="preserve"><value>Threads</value></data>
+  <data name="Row_Unread" xml:space="preserve"><value>Unread</value></data>
+  <data name="Row_TitlePlaceholder" xml:space="preserve"><value>Thread title</value></data>
+  <data name="Row_Woke" xml:space="preserve"><value>Woke</value></data>
+  <data name="Row_DismissWoke" xml:space="preserve"><value>Dismiss Woke notification</value></data>
+  <data name="Row_Unpin" xml:space="preserve"><value>Unpin thread</value></data>
+  <data name="Row_Snooze" xml:space="preserve"><value>Snooze thread</value></data>
+  <data name="Row_Settle" xml:space="preserve"><value>Settle thread</value></data>
+  <data name="Row_Unsettle" xml:space="preserve"><value>Un-settle thread</value></data>
+  <data name="Row_Archive" xml:space="preserve"><value>Archive thread</value></data>
+  <data name="Row_Pinned" xml:space="preserve"><value>Pinned</value></data>
+  <data name="Row_WakeNow" xml:space="preserve"><value>Wake thread now</value></data>
+  <data name="Row_UnsentDraft" xml:space="preserve"><value>Unsent draft</value></data>
+  <data name="Row_Subagents" xml:space="preserve"><value>Running subagents</value></data>
+  <data name="Row_Preview" xml:space="preserve"><value>Thread preview: {title}</value></data>
+  <data name="Row_Updated" xml:space="preserve"><value>Updated {age}</value></data>
+  <data name="Group_Actions" xml:space="preserve"><value>Group actions for {name}</value></data>
+  <data name="Group_Failed" xml:space="preserve"><value>Couldn't change the group</value></data>
+  <data name="Folder_NewChat" xml:space="preserve"><value>New chat in {project}</value></data>
+  <data name="Folder_Expand" xml:space="preserve"><value>Expand {project}</value></data>
+  <data name="Folder_Collapse" xml:space="preserve"><value>Collapse {project}</value></data>
+  <data name="Folder_Collapsed" xml:space="preserve"><value>Collapsed</value></data>
+  <data name="Folder_Expanded" xml:space="preserve"><value>Expanded</value></data>
+  <data name="Folder_Reorder" xml:space="preserve"><value>Drag to reorder projects</value></data>
+  <data name="Folder_NewWithout" xml:space="preserve"><value>New chat without a project</value></data>
+  <data name="Folder_Chats" xml:space="preserve"><value>Chats, {count}</value></data>
+  <data name="Folders_NewChat" xml:space="preserve"><value>New chat</value></data>
+  <data name="Folders_CopyPath" xml:space="preserve"><value>Copy path</value></data>
+  <data name="Folders_Pin" xml:space="preserve"><value>Pin project</value></data>
+  <data name="Folders_Unpin" xml:space="preserve"><value>Unpin project</value></data>
+  <data name="Folders_Settings" xml:space="preserve"><value>Project settings</value></data>
+  <data name="Search_Recent" xml:space="preserve"><value>Recent searches</value></data>
+  <data name="Search_ClearHistory" xml:space="preserve"><value>Clear search history</value></data>
+  <data name="Search_Clear" xml:space="preserve"><value>Clear thread search</value></data>
+  <data name="NewChat_Simple" xml:space="preserve"><value>New chat ({key})</value></data>
+  <data name="NewChat_Advanced" xml:space="preserve"><value>New thread ({key})</value></data>
+  <data name="NewChat_InProject" xml:space="preserve"><value>New thread ({key})
+New thread in current project: Shift+click</value></data>
+  <data name="Projects_Title" xml:space="preserve"><value>Projects</value></data>
+  <data name="Projects_Search" xml:space="preserve"><value>Search projects...</value></data>
+  <data name="Projects_SearchLabel" xml:space="preserve"><value>Search projects</value></data>
+  <data name="Projects_Add" xml:space="preserve"><value>Add project</value></data>
+  <data name="Projects_All" xml:space="preserve"><value>All projects</value></data>
+  <data name="Projects_None" xml:space="preserve"><value>No project</value></data>
+  <data name="Projects_NoMatch" xml:space="preserve"><value>No matching projects.</value></data>
+  <data name="Projects_Settings" xml:space="preserve"><value>Project settings for {title}</value></data>
+  <data name="Projects_Pin" xml:space="preserve"><value>Pin {title}</value></data>
+  <data name="Projects_Unpin" xml:space="preserve"><value>Unpin {title}</value></data>
+  <data name="Undo_One" xml:space="preserve"><value>{action},</value></data>
+  <data name="Undo_Several" xml:space="preserve"><value>{action} {count},</value></data>
+  <data name="Undo_OneThread" xml:space="preserve"><value>1 thread</value></data>
+  <data name="Undo_Threads" xml:space="preserve"><value>{count} threads</value></data>
+  <data name="Undo_Spoken" xml:space="preserve"><value>{action} {threads}</value></data>
+  <data name="Undo_Announce" xml:space="preserve"><value>{done}, {key} to undo</value></data>
+  <data name="Undo_Button" xml:space="preserve"><value>{key} to undo</value></data>
+  <data name="Undo_Undo" xml:space="preserve"><value>Undo</value></data>
+  <data name="Undo_Settled" xml:space="preserve"><value>Settled</value></data>
+  <data name="Undo_Snoozed" xml:space="preserve"><value>Snoozed</value></data>
+  <data name="Undo_Unpinned" xml:space="preserve"><value>Unpinned</value></data>
+  <data name="Undo_Archived" xml:space="preserve"><value>Archived</value></data>
+  <data name="Undo_UndidSettle" xml:space="preserve"><value>Undid settle of {threads}</value></data>
+  <data name="Undo_UndidSnooze" xml:space="preserve"><value>Undid snooze of {threads}</value></data>
+  <data name="Undo_UndidUnpin" xml:space="preserve"><value>Undid unpin of {threads}</value></data>
+  <data name="Undo_UndidArchive" xml:space="preserve"><value>Undid archive of {threads}</value></data>
+  <data name="Pin_Failed" xml:space="preserve"><value>Failed to pin thread</value></data>
+  <data name="Unpin_Failed" xml:space="preserve"><value>Failed to unpin thread</value></data>
+  <data name="Unpin_One" xml:space="preserve"><value>Unpin thread {title}?</value></data>
+  <data name="Unpin_ThisThread" xml:space="preserve"><value>"this thread"</value></data>
+  <data name="Unpin_OneDetail" xml:space="preserve"><value>This will move the thread out of your pinned section.</value></data>
+  <data name="Unpin_Several" xml:space="preserve"><value>Unpin {count} threads?</value></data>
+  <data name="Unpin_SeveralDetail" xml:space="preserve"><value>This will move the threads out of your pinned section.</value></data>
+  <data name="Unpin_Confirm" xml:space="preserve"><value>Unpin</value></data>
+  <data name="Settle_Failed" xml:space="preserve"><value>Could not settle the thread</value></data>
+  <data name="Settle_AutoFailed" xml:space="preserve"><value>Couldn't change auto-settle</value></data>
+  <data name="Unsettle_Failed" xml:space="preserve"><value>Failed to un-settle thread</value></data>
+  <data name="Wake_Failed" xml:space="preserve"><value>Failed to wake thread</value></data>
+  <data name="Archive_FailedOne" xml:space="preserve"><value>Could not archive thread</value></data>
+  <data name="Archive_FailedAll" xml:space="preserve"><value>Could not archive threads</value></data>
+  <data name="Archive_FailedPartOne" xml:space="preserve"><value>Could not archive {count} thread</value></data>
+  <data name="Archive_FailedPart" xml:space="preserve"><value>Could not archive {count} threads</value></data>
+  <data name="Archive_ClickAgain" xml:space="preserve"><value>Click again to archive</value></data>
+  <data name="Delete_Bot" xml:space="preserve"><value>This conversation belongs to a bot</value></data>
+  <data name="Delete_BotDetail" xml:space="preserve"><value>Delete the bot in its Settings tab to remove it.</value></data>
+  <data name="Delete_One" xml:space="preserve"><value>Delete thread "{title}"?</value></data>
+  <data name="Delete_OneDetail" xml:space="preserve"><value>This permanently clears conversation history for this thread.</value></data>
+  <data name="Delete_Several" xml:space="preserve"><value>Delete {count} threads?</value></data>
+  <data name="Delete_SeveralDetail" xml:space="preserve"><value>This permanently clears conversation history for these threads.</value></data>
+  <data name="Delete_Confirm" xml:space="preserve"><value>Delete</value></data>
+  <data name="Delete_Failed" xml:space="preserve"><value>Couldn't delete the thread</value></data>
+  <data name="Rename_Failed" xml:space="preserve"><value>Couldn't rename the thread</value></data>
+  <data name="Title_Kept" xml:space="preserve"><value>Title kept</value></data>
+  <data name="Title_KeptDetail" xml:space="preserve"><value>The current title already fits this thread.</value></data>
+  <data name="Title_Failed" xml:space="preserve"><value>Failed to regenerate {failed} of {total} thread titles</value></data>
+  <data name="Coordinator_Failed" xml:space="preserve"><value>Couldn't change coordinator mode</value></data>
+  <data name="Order_Failed" xml:space="preserve"><value>Couldn't change the order</value></data>
+  <data name="Backup_Failed" xml:space="preserve"><value>Couldn't change the backup</value></data>
+  <data name="MoveThread_Done" xml:space="preserve"><value>Moved to {project}</value></data>
+  <data name="MoveThread_Failed" xml:space="preserve"><value>Could not move thread</value></data>
+  <data name="MoveThread_Title" xml:space="preserve"><value>Move thread to project</value></data>
+  <data name="MoveThread_Detail" xml:space="preserve"><value>"{title}" keeps its history and runs in the new project's folder.</value></data>
+  <data name="MoveThread_NoOther" xml:space="preserve"><value>No other projects.</value></data>
+  <data name="MoveThread_ChooseFolder" xml:space="preserve"><value>Choose folder</value></data>
+  <data name="MoveThread_Without" xml:space="preserve"><value>Continue without project</value></data>
+  <data name="MoveThread_CheckAgain" xml:space="preserve"><value>Check again</value></data>
+  <data name="MoveThread_Confirm" xml:space="preserve"><value>Move thread</value></data>
+  <data name="TurnInto_Done" xml:space="preserve"><value>Turned into project</value></data>
+  <data name="TurnInto_Failed" xml:space="preserve"><value>Could not turn thread into project</value></data>
+  <data name="Copy_NoPath" xml:space="preserve"><value>Path unavailable</value></data>
+  <data name="Copy_NoPathDetail" xml:space="preserve"><value>This thread does not have a workspace path to copy.</value></data>
+  <data name="Copy_Path" xml:space="preserve"><value>path</value></data>
+  <data name="Copy_Branch" xml:space="preserve"><value>branch</value></data>
+  <data name="Copy_Thread" xml:space="preserve"><value>thread</value></data>
+  <data name="Copy_ThreadId" xml:space="preserve"><value>thread ID</value></data>
+  <data name="Copy_Done" xml:space="preserve"><value>Copied {what}</value></data>
+  <data name="Copies_Title" xml:space="preserve"><value>Copy</value></data>
+  <data name="Copies_Link" xml:space="preserve"><value>Link</value></data>
+  <data name="Copies_Path" xml:space="preserve"><value>Path</value></data>
+  <data name="Copies_Branch" xml:space="preserve"><value>Branch</value></data>
+  <data name="Copies_Transcript" xml:space="preserve"><value>Transcript</value></data>
+  <data name="Copies_Id" xml:space="preserve"><value>Chat ID</value></data>
+  <data name="Snooze_Indefinitely" xml:space="preserve"><value>Indefinitely</value></data>
+  <data name="Snooze_TomorrowAt" xml:space="preserve"><value>Tomorrow {time}</value></data>
+  <data name="Snooze_Custom" xml:space="preserve"><value>Custom…</value></data>
+  <data name="Snooze_Title" xml:space="preserve"><value>Custom snooze</value></data>
+  <data name="Snooze_Detail" xml:space="preserve"><value>Choose when snoozed threads return to your inbox.</value></data>
+  <data name="Snooze_Kind" xml:space="preserve"><value>Schedule type</value></data>
+  <data name="Snooze_DateAndTime" xml:space="preserve"><value>Date and time</value></data>
+  <data name="Snooze_Duration" xml:space="preserve"><value>Duration</value></data>
+  <data name="Snooze_Date" xml:space="preserve"><value>Date</value></data>
+  <data name="Snooze_ChooseDate" xml:space="preserve"><value>Choose snooze date</value></data>
+  <data name="Snooze_Time" xml:space="preserve"><value>Time</value></data>
+  <data name="Snooze_For" xml:space="preserve"><value>Snooze for</value></data>
+  <data name="Snooze_Less" xml:space="preserve"><value>Decrease duration</value></data>
+  <data name="Snooze_More" xml:space="preserve"><value>Increase duration</value></data>
+  <data name="Snooze_Unit" xml:space="preserve"><value>Unit</value></data>
+  <data name="Snooze_Minutes" xml:space="preserve"><value>Minutes</value></data>
+  <data name="Snooze_Hours" xml:space="preserve"><value>Hours</value></data>
+  <data name="Snooze_Days" xml:space="preserve"><value>Days</value></data>
+  <data name="Snooze_Edit" xml:space="preserve"><value>Edit snooze options</value></data>
+  <data name="Snooze_Confirm" xml:space="preserve"><value>Snooze</value></data>
+  <data name="Snooze_BadDate" xml:space="preserve"><value>Choose a valid date and time in the future.</value></data>
+  <data name="Snooze_BadDuration" xml:space="preserve"><value>Enter a positive duration.</value></data>
+  <data name="ThreadMenu_Find" xml:space="preserve"><value>Find in Chat</value></data>
+  <data name="ThreadMenu_Pin" xml:space="preserve"><value>Pin</value></data>
+  <data name="ThreadMenu_Unpin" xml:space="preserve"><value>Unpin</value></data>
+  <data name="ThreadMenu_MarkUnread" xml:space="preserve"><value>Mark as Unread</value></data>
+  <data name="ThreadMenu_Wake" xml:space="preserve"><value>Wake</value></data>
+  <data name="ThreadMenu_Snooze" xml:space="preserve"><value>Snooze</value></data>
+  <data name="ThreadMenu_Settle" xml:space="preserve"><value>Settle</value></data>
+  <data name="ThreadMenu_Unsettle" xml:space="preserve"><value>Un-settle</value></data>
+  <data name="ThreadMenu_Rename" xml:space="preserve"><value>Rename…</value></data>
+  <data name="ThreadMenu_Regenerate" xml:space="preserve"><value>Regenerate Title</value></data>
+  <data name="ThreadMenu_Move" xml:space="preserve"><value>Move to Project…</value></data>
+  <data name="ThreadMenu_Organize" xml:space="preserve"><value>Organize</value></data>
+  <data name="ThreadMenu_Continue" xml:space="preserve"><value>Continue on Another Machine…</value></data>
+  <data name="ThreadMenu_Guest" xml:space="preserve"><value>Share with Guest…</value></data>
+  <data name="ThreadMenu_TurnInto" xml:space="preserve"><value>Turn into Project</value></data>
+  <data name="ThreadMenu_NewOnBranch" xml:space="preserve"><value>New Chat on {branch}</value></data>
+  <data name="ThreadMenu_Advanced" xml:space="preserve"><value>Advanced</value></data>
+  <data name="ThreadMenu_Archive" xml:space="preserve"><value>Archive</value></data>
+  <data name="ThreadMenu_DeleteAsk" xml:space="preserve"><value>Delete…</value></data>
+  <data name="ThreadMenu_Delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="ThreadMenu_AutoSettle" xml:space="preserve"><value>Auto-settle</value></data>
+  <data name="ThreadMenu_FollowSettings" xml:space="preserve"><value>Follow Settings</value></data>
+  <data name="ThreadMenu_Never" xml:space="preserve"><value>Never</value></data>
+  <data name="ThreadMenu_IncludeBackup" xml:space="preserve"><value>Include in Backup</value></data>
+  <data name="ThreadMenu_ExcludeBackup" xml:space="preserve"><value>Exclude from Backup</value></data>
+  <data name="ThreadMenu_ShowAll" xml:space="preserve"><value>Show All Projects</value></data>
+  <data name="ThreadMenu_FilterBy" xml:space="preserve"><value>Filter by {project}</value></data>
+  <data name="ThreadMenu_ProjectSettings" xml:space="preserve"><value>Project Settings</value></data>
+  <data name="Bulk_Pin" xml:space="preserve"><value>Pin ({count})</value></data>
+  <data name="Bulk_Unpin" xml:space="preserve"><value>Unpin ({count})</value></data>
+  <data name="Bulk_Snooze" xml:space="preserve"><value>Snooze ({count})</value></data>
+  <data name="Bulk_Settle" xml:space="preserve"><value>Settle ({count})</value></data>
+  <data name="Bulk_Unread" xml:space="preserve"><value>Mark as Unread ({count})</value></data>
+  <data name="Bulk_Regenerate" xml:space="preserve"><value>Regenerate Titles ({count})</value></data>
+  <data name="Bulk_AddToGroup" xml:space="preserve"><value>Add to Group</value></data>
+  <data name="Bulk_Delete" xml:space="preserve"><value>Delete ({count})…</value></data>
+  <data name="Groups_NewThread" xml:space="preserve"><value>New thread in group</value></data>
+  <data name="Groups_Pin" xml:space="preserve"><value>Pin group</value></data>
+  <data name="Groups_Unpin" xml:space="preserve"><value>Unpin group</value></data>
+  <data name="Groups_Settle" xml:space="preserve"><value>Settle group</value></data>
+  <data name="Groups_Wake" xml:space="preserve"><value>Wake group</value></data>
+  <data name="Groups_Snooze" xml:space="preserve"><value>Snooze group</value></data>
+  <data name="Groups_Rename" xml:space="preserve"><value>Rename group</value></data>
+  <data name="Groups_Ungroup" xml:space="preserve"><value>Ungroup threads</value></data>
+  <data name="Groups_MoveTo" xml:space="preserve"><value>Move to group</value></data>
+  <data name="Groups_Remove" xml:space="preserve"><value>Remove from group</value></data>
+  <data name="Groups_AddTo" xml:space="preserve"><value>Add to group…</value></data>
+  <data name="Groups_Add" xml:space="preserve"><value>Add to group</value></data>
+  <data name="Groups_New" xml:space="preserve"><value>New group…</value></data>
+  <data name="Groups_NewTitle" xml:space="preserve"><value>New group</value></data>
+  <data name="Groups_Name" xml:space="preserve"><value>Group name</value></data>
+  <data name="Groups_Create" xml:space="preserve"><value>Create group</value></data>
+  <data name="Groups_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Draft_Discard" xml:space="preserve"><value>Discard draft</value></data>
+  <data name="Continue_Title" xml:space="preserve"><value>Move thread to another machine</value></data>
+  <data name="Continue_Detail" xml:space="preserve"><value>The conversation continues on the machine you pick.</value></data>
+  <data name="Continue_None" xml:space="preserve"><value>This machine has no linked machines.</value></data>
+  <data name="Continue_Link" xml:space="preserve"><value>Link one in Settings</value></data>
+  <data name="Continue_NoneDetail" xml:space="preserve"><value>Link another machine running Fondation, such as a VPS, so agents here can launch and drive threads there.</value></data>
+  <data name="Continue_Machine" xml:space="preserve"><value>Machine</value></data>
+  <data name="Continue_Choose" xml:space="preserve"><value>Choose a machine</value></data>
+  <data name="Continue_Waiting" xml:space="preserve"><value>Waiting for the machine to connect</value></data>
+  <data name="Continue_Unavailable" xml:space="preserve"><value>Environment unavailable</value></data>
+  <data name="Continue_AddAndMove" xml:space="preserve"><value>Add project and move</value></data>
+  <data name="Continue_Failed" xml:space="preserve"><value>{name} cannot receive threads from this machine yet.</value></data>
+  <data name="AddProject_New" xml:space="preserve"><value>New project</value></data>
+  <data name="AddProject_NewDetail" xml:space="preserve"><value>Start a new Git repository from a name</value></data>
+  <data name="AddProject_Local" xml:space="preserve"><value>Local folder</value></data>
+  <data name="AddProject_LocalDetail" xml:space="preserve"><value>Browse a folder on disk</value></data>
+  <data name="AddProject_Url" xml:space="preserve"><value>Git URL</value></data>
+  <data name="AddProject_UrlDetail" xml:space="preserve"><value>Clone from a remote URL</value></data>
+  <data name="AddProject_GitHub" xml:space="preserve"><value>GitHub repository</value></data>
+  <data name="AddProject_GitHubDetail" xml:space="preserve"><value>Clone GitHub owner/repo</value></data>
+  <data name="AddProject_Choose" xml:space="preserve"><value>Choose folder</value></data>
+  <data name="AddProject_Clone" xml:space="preserve"><value>Clone from GitHub</value></data>
+  <data name="AddProject_Destination" xml:space="preserve"><value>Destination folder</value></data>
+  <data name="AddProject_Search" xml:space="preserve"><value>Search...</value></data>
+  <data name="AddProject_EnterName" xml:space="preserve"><value>Enter project name</value></data>
+  <data name="AddProject_ChooseFolder" xml:space="preserve"><value>Choose a workspace folder</value></data>
+  <data name="AddProject_EnterPath" xml:space="preserve"><value>Enter path (e.g. ~\projects\my-app)</value></data>
+  <data name="AddProject_EnterUrl" xml:space="preserve"><value>Enter Git clone URL</value></data>
+  <data name="AddProject_SearchGitHub" xml:space="preserve"><value>Search your GitHub repositories</value></data>
+  <data name="AddProject_Create" xml:space="preserve"><value>Create</value></data>
+  <data name="AddProject_CloneIt" xml:space="preserve"><value>Clone</value></data>
+  <data name="AddProject_CreateAndClone" xml:space="preserve"><value>Create &amp; Clone</value></data>
+  <data name="AddProject_UseFolder" xml:space="preserve"><value>Use folder</value></data>
+  <data name="AddProject_Add" xml:space="preserve"><value>Add</value></data>
+  <data name="AddProject_CreateAndAdd" xml:space="preserve"><value>Create &amp; Add</value></data>
+  <data name="AddProject_Lookup" xml:space="preserve"><value>Lookup</value></data>
+  <data name="AddProject_Continue" xml:space="preserve"><value>Continue</value></data>
+  <data name="AddProject_FullPath" xml:space="preserve"><value>Enter a full path.</value></data>
+  <data name="AddProject_NotFound" xml:space="preserve"><value>Folder not found.</value></data>
+  <data name="AddProject_Back" xml:space="preserve"><value>Back</value></data>
+  <data name="AddProject_Sources" xml:space="preserve"><value>Sources</value></data>
+  <data name="AddProject_NoResults" xml:space="preserve"><value>No results</value></data>
+  <data name="AddProject_NameHint" xml:space="preserve"><value>Enter a project name and press Enter to continue.</value></data>
+  <data name="AddProject_UrlHint" xml:space="preserve"><value>Enter a Git clone URL and press Enter to continue.</value></data>
+  <data name="AddProject_FolderHint" xml:space="preserve"><value>Press Enter to create this folder and add it as a project.</value></data>
+  <data name="AddProject_RepoHint" xml:space="preserve"><value>Enter a repository path and press Enter to look it up.</value></data>
+  <data name="AddProject_Directories" xml:space="preserve"><value>Directories</value></data>
+  <data name="AddProject_Repositories" xml:space="preserve"><value>Repositories</value></data>
+  <data name="AddProject_Repository" xml:space="preserve"><value>Repository</value></data>
+  <data name="AddProject_WhereCreate" xml:space="preserve"><value>Select where to create</value></data>
+  <data name="AddProject_WhereClone" xml:space="preserve"><value>Select where to clone</value></data>
+  <data name="AddProject_Navigate" xml:space="preserve"><value>Navigate</value></data>
+  <data name="AddProject_Select" xml:space="preserve"><value>Select</value></data>
+  <data name="AddProject_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="AddProject_Explorer" xml:space="preserve"><value>Open in File Explorer</value></data>
+  <data name="AddProject_Chip" xml:space="preserve"><value>{action} (Enter)</value></data>
+  <data name="Clone_Busy" xml:space="preserve"><value>Cloning {name}</value></data>
+  <data name="Clone_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Clone_Done" xml:space="preserve"><value>Cloned {name}</value></data>
+  <data name="Clone_Open" xml:space="preserve"><value>Open project</value></data>
+  <data name="Clone_Cancelled" xml:space="preserve"><value>Cancelled cloning {name}</value></data>
+  <data name="Clone_Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="Clone_Remove" xml:space="preserve"><value>Remove project</value></data>
+  <data name="Clone_Failed" xml:space="preserve"><value>Failed to clone {name}</value></data>
+  <data name="Clone_FailedDetail" xml:space="preserve"><value>The clone failed.</value></data>
+  <data name="Drop_Folders" xml:space="preserve"><value>Drop folders to add projects</value></data>
+  <data name="Health_Offline" xml:space="preserve"><value>Offline</value></data>
+  <data name="Health_MemoryLow" xml:space="preserve"><value>Memory is low</value></data>
+  <data name="Health_MemoryTip" xml:space="preserve"><value>Host pressure warning</value></data>
+  <data name="Health_MemoryDetail" xml:space="preserve"><value>This machine is low on memory</value></data>
+  <data name="Health_ForceStop" xml:space="preserve"><value>Force stop {title}</value></data>
+  <data name="Health_Dismiss" xml:space="preserve"><value>Dismiss notice</value></data>
+  <data name="Health_UntilClear" xml:space="preserve"><value>Until it clears</value></data>
+  <data name="Health_OneHour" xml:space="preserve"><value>For 1 hour</value></data>
+  <data name="Health_Tomorrow" xml:space="preserve"><value>Until tomorrow</value></data>
+  <data name="Health_NeedsSetup" xml:space="preserve"><value>{label} needs setup</value></data>
+  <data name="Health_NeedSetup" xml:space="preserve"><value>{count} providers need setup</value></data>
+  <data name="Health_SetUp" xml:space="preserve"><value>Set up</value></data>
+  <data name="Health_DismissProviders" xml:space="preserve"><value>Dismiss until provider status changes</value></data>
+  <data name="Health_CheckFailed" xml:space="preserve"><value>Update check failed</value></data>
+  <data name="Health_CheckFailedTip" xml:space="preserve"><value>Could not read the installed fondationd version</value></data>
+  <data name="Health_Close" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="Health_Ready" xml:space="preserve"><value>Update ready</value></data>
+  <data name="Health_Restart" xml:space="preserve"><value>Restart</value></data>
+  <data name="Health_Available" xml:space="preserve"><value>Update available</value></data>
+  <data name="Health_AvailableDetail" xml:space="preserve"><value>fondationd {disk} is installed; the running server is {running}.</value></data>
+  <data name="Health_Later" xml:space="preserve"><value>Later</value></data>
+  <data name="Health_Update" xml:space="preserve"><value>Update…</value></data>
+  <data name="Health_Connected" xml:space="preserve"><value>Connected. Click to check for updates ({version}, {memory})</value></data>
+  <data name="Health_Checking" xml:space="preserve"><value>Checking for updates…</value></data>
+  <data name="Health_CheckLabel" xml:space="preserve"><value>Check for updates</value></data>
+  <data name="Health_CheckingLabel" xml:space="preserve"><value>Checking for updates</value></data>
+  <data name="UpdateAll_Title" xml:space="preserve"><value>Update everything</value></data>
+  <data name="UpdateAll_App" xml:space="preserve"><value>This app</value></data>
+  <data name="UpdateAll_Server" xml:space="preserve"><value>Server</value></data>
+  <data name="UpdateAll_Last" xml:space="preserve"><value>restarts last</value></data>
+  <data name="UpdateAll_Machine" xml:space="preserve"><value>Machine</value></data>
+  <data name="UpdateAll_NotInstalled" xml:space="preserve"><value>Not installed</value></data>
+  <data name="UpdateAll_Resume" xml:space="preserve"><value>{count} can resume after the restart.</value></data>
+  <data name="UpdateAll_Countdown" xml:space="preserve"><value>Restart in {seconds}s</value></data>
+  <data name="UpdateAll_Restarting" xml:space="preserve"><value>Restarting…</value></data>
+  <data name="UpdateAll_NotBack" xml:space="preserve"><value>Not back after {minutes} minutes</value></data>
+  <data name="UpdateAll_Copy" xml:space="preserve"><value>Copy relaunch command</value></data>
+  <data name="UpdateAll_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="UpdateAll_Confirm" xml:space="preserve"><value>Update</value></data>
+  <data name="Empty_Title" xml:space="preserve"><value>What should we work on?</value></data>
+  <data name="Empty_Detail" xml:space="preserve"><value>Add a project, or start without one.</value></data>
+  <data name="Empty_Without" xml:space="preserve"><value>Start without a project</value></data>
+  <data name="Unavailable_Title" xml:space="preserve"><value>Thread unavailable</value></data>
+  <data name="Unavailable_Detail" xml:space="preserve"><value>This thread is on an environment this app is not connected to.</value></data>
+  <data name="Unavailable_Open" xml:space="preserve"><value>Open Environments</value></data>
+  <data name="Badge_From" xml:space="preserve"><value>From {origin}</value></data>
+  <data name="Badge_FromDetail" xml:space="preserve"><value>Started by an agent on {origin} through a linked environment.</value></data>
+  <data name="Account_RunsOn" xml:space="preserve"><value>This thread runs on {label}</value></data>
+  <data name="Account_Label" xml:space="preserve"><value>Account: {label}</value></data>
 
   <!-- area: markdown -->
 
   <!-- area: composer -->
+  <data name="Attach_Failed" xml:space="preserve"><value>Attachment '{name}' failed to upload.</value></data>
+  <data name="Model_Choose" xml:space="preserve"><value>Choose model</value></data>
+  <data name="Model_Fast" xml:space="preserve"><value>Fast</value></data>
+  <data name="Composer_Continue" xml:space="preserve"><value>Continue</value></data>
+  <data name="Composer_Ask" xml:space="preserve"><value>Ask anything. @ files, $ skills, / commands</value></data>
+  <data name="Composer_AskSimple" xml:space="preserve"><value>Ask anything. @ files, / commands</value></data>
+  <data name="Composer_AnswerAbove" xml:space="preserve"><value>Answer above, or type to redirect</value></data>
+  <data name="Composer_TypeAnswer" xml:space="preserve"><value>Type your answer</value></data>
+  <data name="Composer_PlanMode" xml:space="preserve"><value>Plan mode</value></data>
+  <data name="Composer_BuildMode" xml:space="preserve"><value>Build mode</value></data>
+  <data name="Composer_CannotAdd" xml:space="preserve"><value>Unable to add to chat</value></data>
+  <data name="Composer_CannotAddDetail" xml:space="preserve"><value>The chat isn't ready to accept input right now.</value></data>
+  <data name="Composer_NoSideOfSide" xml:space="preserve"><value>Side chats cannot start side chats.</value></data>
+  <data name="Composer_CompactFailed" xml:space="preserve"><value>Couldn't compact the chat</value></data>
+  <data name="Composer_ForkFailed" xml:space="preserve"><value>Couldn't fork the chat</value></data>
+  <data name="Composer_NotStarted" xml:space="preserve"><value>Couldn't start the chat</value></data>
+  <data name="Composer_NotSent" xml:space="preserve"><value>Couldn't send the message</value></data>
+  <data name="Composer_NotQueued" xml:space="preserve"><value>Couldn't queue the message. It is back in the composer.</value></data>
+  <data name="Composer_ProviderGone" xml:space="preserve"><value>Provider for {name} is unavailable.</value></data>
+  <data name="Paste_Large" xml:space="preserve"><value>Large paste attached as {name}</value></data>
+  <data name="Paste_LargeDetail" xml:space="preserve"><value>{size} · Use Ctrl+Shift+V to keep a large paste inline.</value></data>
+  <data name="Archived_Failed" xml:space="preserve"><value>The thread could not be unarchived. Try again.</value></data>
 
   <!-- area: thread -->
   <data name="Thread_Messages" xml:space="preserve"><value>Messages</value></data>

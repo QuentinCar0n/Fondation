@@ -82,6 +82,12 @@ impl DiffDocument {
     }
 }
 
+impl DiffDocument {
+    pub(crate) fn file(&self, path: &str) -> Option<&DiffFile> {
+        self.files.iter().find(|f| f.path == path)
+    }
+}
+
 fn cell(line: &DiffLine, key: String) -> DiffCell {
     DiffCell {
         kind: match line.kind {

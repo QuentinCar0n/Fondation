@@ -16,6 +16,7 @@ pub mod failures;
 pub mod keybindings;
 pub mod markdown;
 pub mod models;
+pub mod notices;
 pub mod ordering;
 pub mod outbox;
 pub(crate) mod percent;

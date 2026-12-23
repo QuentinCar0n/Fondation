@@ -47,7 +47,7 @@ impl ApprovalScope {
         self != ApprovalScope::Decline
     }
 
-    fn outcome(self) -> &'static str {
+    pub(crate) fn outcome(self) -> &'static str {
         match self {
             ApprovalScope::Once => "Allowed",
             ApprovalScope::Session => "Allowed for this session",

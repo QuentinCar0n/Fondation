@@ -9,10 +9,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
 import app.fondation.android.AppGraph
-import app.fondation.android.data.DaemonApi
 import app.fondation.android.data.FakeCoreClient
 import app.fondation.android.data.MemoryStore
-import app.fondation.android.data.NoDaemonApi
 import app.fondation.android.data.SampleData
 import app.fondation.android.data.SettingsStore
 import app.fondation.android.ui.allAreas
@@ -26,6 +24,7 @@ import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import uniffi.fondation_client_core.ClientObserver
 
 typealias Rule = AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>
 
@@ -36,12 +35,14 @@ typealias Rule = AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>,
 class ShellHost(
     val client: FakeCoreClient = SampleData.client(),
     paired: Boolean = true,
-    daemon: DaemonApi = NoDaemonApi,
     private val extra: List<Area> = emptyList(),
 ) {
+    /** The core's side of the app: send it an event to play the machine. */
+    lateinit var observer: ClientObserver
+        private set
     val graph = AppGraph(
         InstrumentationRegistry.getInstrumentation().targetContext, "test-${UUID.randomUUID()}",
-        if (paired) MemoryStore("current_endpoint" to "http://studio") else MemoryStore(), { client }, daemon,
+        if (paired) MemoryStore("current_endpoint" to "http://studio") else MemoryStore(), { observer = it; client },
     )
     val settings: SettingsStore = runBlocking { graph.settings.await() }
     val viewModel by lazy { ShellViewModel(graph.repository, settings, graph.share, SavedStateHandle()) }

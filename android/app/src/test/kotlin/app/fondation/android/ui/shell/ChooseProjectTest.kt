@@ -1,5 +1,6 @@
 package app.fondation.android.ui.shell
 
+import androidx.lifecycle.viewModelScope
 import app.fondation.android.data.DaemonAnswer
 import app.fondation.android.data.DaemonApi
 import app.fondation.android.data.FakeCoreClient
@@ -13,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
@@ -39,7 +41,8 @@ class ChooseProjectTest {
     }
 
     @BeforeTest fun main() = Dispatchers.setMain(Dispatchers.Unconfined)
-    @AfterTest fun noMain() = Dispatchers.resetMain()
+    private val opened = mutableListOf<ChooseProjectViewModel>()
+    @AfterTest fun noMain() { opened.forEach { it.viewModelScope.cancel() }; Dispatchers.resetMain() }
 
     private fun project(id: String, name: String) = ProjectView(id, name, "/src/$name")
 
@@ -47,7 +50,7 @@ class ChooseProjectTest {
         val fake = FakeCoreClient().apply { shellValue = shell; state = if (online) ConnectionState.ONLINE else ConnectionState.OFFLINE }
         val repo = FondationRepository({ fake }, CoroutineScope(SupervisorJob() + Dispatchers.Default), NoStore)
         runBlocking { repo.call { } }
-        return ChooseProjectViewModel(repo, api)
+        return ChooseProjectViewModel(repo, api).also { opened += it }
     }
 
     private fun ChooseProjectViewModel.await(test: (ChooseProjectState) -> Boolean) = runBlocking { withTimeout(5_000) { state.first(test) } }

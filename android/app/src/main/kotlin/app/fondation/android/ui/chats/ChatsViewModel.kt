@@ -36,7 +36,7 @@ class ChatsViewModel(private val repo: FondationRepository) : ViewModel() {
     private val refreshing = MutableStateFlow(false)
 
     val state: StateFlow<ChatsState> = combine(repo.shell, refreshing) { shell, busy ->
-        val byProject = shell?.activeThreads.orEmpty().groupBy { it.projectId }
+        val byProject = shell?.activeThreads.orEmpty().filter { !it.isSideChat }.groupBy { it.projectId }
         val groups = shell?.projects.orEmpty().mapNotNull { p ->
             byProject[p.id]?.let { ProjectGroup(p, it.sortedByDescending { t -> t.updatedAtMs }) }
         }

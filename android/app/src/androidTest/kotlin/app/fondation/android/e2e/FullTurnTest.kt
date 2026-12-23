@@ -90,20 +90,23 @@ class FullTurnTest {
 
     /**
      * Run after [pairSendAndSeeLiveThenFinalReply] in a new process, same install (the script
-     * force-stops the app first): the app attaches again by itself, comes online and lists the
-     * thread, without pairing again.
+     * force-stops the app first): the app attaches again by itself, reopens the thread it was on
+     * and lists it, without pairing again.
      */
     @Test
     fun relaunchReattachesWithoutPairing() {
-        compose.waitFor("home", PAIRING_TIMEOUT_MS) { hasContentDescription("Message") and hasSetTextAction() }
+        // The script killed the app on the thread: the thread comes back, whatever "Open on launch" says.
+        compose.waitFor("last thread", PAIRING_TIMEOUT_MS) { hasContentDescription("Message") and hasSetTextAction() }
         assertTrue(
             "pairing screen shown after relaunch",
             compose.onAllNodes(hasText("Or paste the pairing link")).fetchSemanticsNodes().isEmpty(),
         )
+        compose.waitFor("thread timeline from the machine", REPLY_TIMEOUT_MS) { hasText(APPROVED_NOTE) }
+        // And the machine lists it.
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitFor("new chat screen") { hasContentDescription("Chats") and hasClickAction() }
         compose.onNodeWithContentDescription("Chats").performClick()
         compose.waitFor("thread list") { hasText(PROMPT) }
-        compose.onNodeWithText(PROMPT).performClick()
-        compose.waitFor("thread timeline from the machine", REPLY_TIMEOUT_MS) { hasText(APPROVED_NOTE) }
     }
 
     /**

@@ -177,6 +177,10 @@ private fun Colors() {
             Text(hue.name, style = Type.scaled(12), color = c.muted)
         }
     }
+    Label("Palette previews")
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        accentPalettes().take(3).forEach { a -> app.fondation.android.ui.components.PalettePreview(a, Modifier.weight(1f)) }
+    }
     Label("Accents, light and dark")
     Flow {
         accentPalettes().forEach { a ->

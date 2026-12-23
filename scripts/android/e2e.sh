@@ -96,7 +96,7 @@ env -i \
   RUST_LOG=info \
   FONDATION_ENABLE_REPLAY=1 FONDATION_REPLAY_ONLY=1 \
   FONDATION_REPLAY_FIXTURES="$work/replay-fixtures.json" \
-  FONDATION_REPLAY_STREAM_CHARS=4 FONDATION_REPLAY_STREAM_DELAY_MS=300 \
+  FONDATION_REPLAY_STREAM_CHARS=4 FONDATION_REPLAY_STREAM_DELAY_MS=900 \
   target/debug/fondationd --data-dir "$data" up --port "$PORT" >"$work/daemon.log" 2>&1 &
 daemon_pid=$!
 base="http://127.0.0.1:$PORT"

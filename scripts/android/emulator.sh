@@ -57,6 +57,8 @@ start)
   for s in window_animation_scale transition_animation_scale animator_duration_scale; do
     "$ADB" -s "$SERIAL" shell settings put global "$s" 0
   done
+  # On a busy machine a system app may stop answering: its dialog would cover the app under test.
+  "$ADB" -s "$SERIAL" shell settings put global hide_error_dialogs 1
   "$ADB" -s "$SERIAL" shell input keyevent 82 >/dev/null 2>&1 || true
   echo "emulator ready ($SERIAL)"
   ;;

@@ -44,6 +44,7 @@ data class PaletteContext(
     val advanced: Boolean,
     val groupsByProject: Boolean,
     val openThreadId: String?,
+    /** The machine can triage and the app has the run to start: a row that does nothing is not shown. */
     val canTriage: Boolean = false,
 )
 
@@ -58,8 +59,8 @@ private fun terms(words: String) = words.split(", ")
 fun paletteItems(c: PaletteContext): List<PaletteItem> {
     val machine = c.shell?.environmentName.orEmpty()
     // A project a bot works in is not one of the user: the shell of the core does not list it.
-    val projects = c.shell?.projects.orEmpty().filter { it.id != app.fondation.android.ui.components.NO_PROJECT_ID }
-    val threads = c.shell?.activeThreads.orEmpty()
+    val projects = c.shell?.projects.orEmpty().filter { !it.isNoProject }
+    val threads = c.shell?.activeThreads.orEmpty().filter { !it.isSideChat }
     val open = threads.firstOrNull { it.id == c.openThreadId }
     fun command(id: String, title: String, symbol: Sym, words: String, action: PaletteAction, detail: String? = null) =
         PaletteItem(id, PaletteKind.Command, title, action, detail, symbol, terms = terms(words))
@@ -93,7 +94,7 @@ fun paletteItems(c: PaletteContext): List<PaletteItem> {
             add(onThread("review", "Review changes", Sym.Changes, "diff, git, pull request", PaletteThreadCommand.Review))
             add(onThread("copyThreadReference", "Copy PR link or thread", Sym.Link, "reference, clipboard", PaletteThreadCommand.CopyReference))
             add(onThread("shareWithGuest", "Share with guest", Sym.PersonAdd, "share, guest, invite, link, teammate", PaletteThreadCommand.ShareWithGuest))
-            if (!isRunningStatus(open.status)) {
+            if (open.linkOrigin != "subagent" && !isRunningStatus(open.status)) {
                 add(onThread("continueElsewhere", "Continue on another machine", Sym.ContinueElsewhere, "continue, move, hand off, handoff, machine, environment", PaletteThreadCommand.ContinueElsewhere))
             }
         }

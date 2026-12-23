@@ -30,8 +30,13 @@ class ShareInbox {
     private val _current = MutableStateFlow<IncomingShare?>(null)
     val current: StateFlow<IncomingShare?> = _current.asStateFlow()
     fun put(share: IncomingShare) { _current.value = share }
-    /** The share goes to the draft of a project, once. */
-    fun take(): IncomingShare? = _current.value.also { _current.value = null }
+    /**
+     * The share goes to the draft of a project, once. Its files stay in [files] for the
+     * attachments of that draft.
+     */
+    fun take(): IncomingShare? = _current.value.also { _current.value = null; files.value = it?.files.orEmpty() }
+
+    val files = MutableStateFlow<List<Uri>>(emptyList())
 }
 
 /** What an intent asks the app to do. */

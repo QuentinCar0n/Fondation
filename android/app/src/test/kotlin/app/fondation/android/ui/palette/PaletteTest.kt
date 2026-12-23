@@ -1,10 +1,12 @@
 package app.fondation.android.ui.palette
 
+import androidx.lifecycle.viewModelScope
 import app.fondation.android.data.DaemonAnswer
 import app.fondation.android.data.DaemonApi
 import app.fondation.android.data.FakeCoreClient
 import app.fondation.android.data.FondationRepository
-import app.fondation.android.data.NoDaemonApi
+import app.fondation.android.data.UiError
+import app.fondation.android.data.UiException
 import app.fondation.android.data.SettingKeys
 import app.fondation.android.data.testSettings
 import kotlin.test.AfterTest
@@ -17,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
@@ -38,7 +41,10 @@ class PaletteTest {
     private fun titles(c: PaletteContext) = paletteItems(c).map { it.title }
 
     @BeforeTest fun main() = Dispatchers.setMain(Dispatchers.Unconfined)
-    @AfterTest fun noMain() = Dispatchers.resetMain()
+    private val opened = mutableListOf<PaletteViewModel>()
+
+    /** A search still waiting must not wake up in the next test. */
+    @AfterTest fun noMain() { opened.forEach { it.viewModelScope.cancel() }; Dispatchers.resetMain() }
 
     @Test fun theSimpleModeHasTheShortList() {
         assertEquals(
@@ -78,6 +84,12 @@ class PaletteTest {
         assertEquals(listOf("thread:t1" to null, "thread:t2" to "a build"), found.map { it.id to it.snippet })
     }
 
+    private object NoDaemonApi : DaemonApi {
+        private val offline = Result.failure<DaemonAnswer>(UiException(UiError.Network))
+        override suspend fun get(path: String, query: Map<String, String>) = offline
+        override suspend fun post(path: String, json: String) = offline
+    }
+
     private object NoStore : SecureStore {
         override fun get(key: String): String? = null
         override fun set(key: String, value: String) {}
@@ -87,7 +99,7 @@ class PaletteTest {
     private fun viewModel(api: DaemonApi): PaletteViewModel {
         val repo = FondationRepository({ FakeCoreClient().apply { shellValue = shell } }, CoroutineScope(SupervisorJob() + Dispatchers.Default), NoStore)
         runBlocking { repo.call { }; withTimeout(5_000) { repo.shell.first { it != null } } }
-        return PaletteViewModel(repo, testSettings(), api, null)
+        return PaletteViewModel(repo, testSettings(), api, null).also { opened += it }
     }
 
     @Test fun theSelectionTurnsAroundAndTypingResetsIt() = runBlocking {
@@ -129,7 +141,7 @@ class PaletteTest {
     @Test fun groupingIsFlippedInPlace() = runBlocking {
         val settings = testSettings()
         val repo = FondationRepository({ FakeCoreClient() }, CoroutineScope(SupervisorJob() + Dispatchers.Default), NoStore)
-        PaletteViewModel(repo, settings, NoDaemonApi, null).toggleGrouping()
+        PaletteViewModel(repo, settings, NoDaemonApi, null).also { opened += it }.toggleGrouping()
         assertFalse(settings.bool(SettingKeys.GROUP_BY_PROJECT))
     }
 }

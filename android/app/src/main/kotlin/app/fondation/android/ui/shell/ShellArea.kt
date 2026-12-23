@@ -16,9 +16,12 @@ val ShellArea = Area("shell") {
         val vm = areaViewModel { ChooseProjectViewModel(it.repository, it.daemon) }
         val share by graph.share.current.collectAsStateWithLifecycle()
         val shell = navigator.shell
+        val toasts = app.fondation.android.ui.components.LocalToasts.current
+        val filesNotTaken = stringResource(R.string.files_not_taken)
         ChooseProjectScreen(vm, navigator, onBack = if (LocalTablet.current) null else navigator::back, share = share?.subtitle) { projectId ->
-            // The attachments area takes the files; the text goes in the composer at once.
             val taken = graph.share.take()
+            // Said, not dropped in silence, until the attachments area takes `share.files`.
+            if (!taken?.files.isNullOrEmpty()) toasts.failure(filesNotTaken)
             shell.openDraft(projectId, taken?.text?.let { PendingInsert(null, projectId, it) })
         }
     }

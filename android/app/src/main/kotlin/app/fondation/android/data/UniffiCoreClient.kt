@@ -41,4 +41,6 @@ class UniffiCoreClient(private val client: FondationClient) : CoreClient {
     override fun accountDevicePending() = client.accountDevicePending()
     override fun accountApprovalCode() = client.accountApprovalCode()
     override suspend fun putKv(key: String, valueJson: String) = client.putKv(key, valueJson)
+    override suspend fun request(method: RequestMethod, path: String, query: List<QueryItem>, bodyJson: String?, options: RequestOptions) =
+        client.request(method, path, query, bodyJson, options)
 }

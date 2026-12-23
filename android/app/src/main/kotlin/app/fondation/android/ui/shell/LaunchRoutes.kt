@@ -79,7 +79,8 @@ class LaunchRoutes(
         val top = state.chats.lastOrNull()
         // A link already moved the user, or a new chat is on screen: stay.
         if (state.chats != before || top == null || top is Route.Draft || top is Route.Home) return false
-        val live = top is Route.Thread && isRunningStatus(shell?.activeThreads?.firstOrNull { it.id == top.threadId }?.status)
+        val thread = shell?.activeThreads?.firstOrNull { it.id == (top as? Route.Thread)?.threadId }
+        val live = thread != null && (isRunningStatus(thread.status) || thread.pendingApprovals > 0u || thread.queuedTurns > 0u)
         return returnResetsStack(settings.state, now() - since, live)
     }
 }

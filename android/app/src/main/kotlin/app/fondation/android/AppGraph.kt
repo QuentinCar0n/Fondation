@@ -4,10 +4,11 @@ import android.content.Context
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import app.fondation.android.data.CoreClient
+import app.fondation.android.data.CoreDaemonApi
 import app.fondation.android.data.DaemonApi
 import app.fondation.android.data.FondationRepository
 import app.fondation.android.data.KeystoreSecureStore
-import app.fondation.android.data.NoDaemonApi
+import app.fondation.android.data.MachineSync
 import app.fondation.android.data.SettingsStore
 import app.fondation.android.data.UniffiCoreClient
 import app.fondation.android.push.PushRegistrar
@@ -36,15 +37,13 @@ import uniffi.fondation_client_core.migrateMobilePrefs
 
 /**
  * Hand-wired dependencies, created once in [FondationApp.onCreate]. A test on a device gives its
- * own folder, store, core client and routes.
+ * own folder, store and core client.
  */
 class AppGraph(
     context: Context,
     private val folder: String = "fondation",
     val secureStore: SecureStore = KeystoreSecureStore(context.applicationContext),
     client: ((ClientObserver) -> CoreClient)? = null,
-    /** Routes of the daemon the typed client does not have. */
-    val daemon: DaemonApi = NoDaemonApi,
 ) {
     val appContext: Context = context.applicationContext
 
@@ -68,6 +67,9 @@ class AppGraph(
         log = { Log.w("fondation-core", it) },
     )
 
+    /** Routes of the daemon the typed client does not have. */
+    val daemon: DaemonApi = CoreDaemonApi(repository)
+
     val gate = MachineGate(repository, scope)
 
     /** What the user shared with the app and has not put in a chat yet. */
@@ -89,6 +91,7 @@ class AppGraph(
     }
 
     init {
+        scope.launch { MachineSync(repository, daemon, settings.await()).run() }
         if (BuildConfig.PUSH_ENABLED) {
             scope.launch {
                 repository.connection.collect {

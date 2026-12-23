@@ -2,12 +2,15 @@ package app.fondation.android.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -15,11 +18,15 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.withKeyDown
 import androidx.test.espresso.Espresso
+import app.fondation.android.data.SampleData
 import app.fondation.android.data.SettingKeys
 import app.fondation.android.support.ShellHost
 import app.fondation.android.support.Shots
@@ -35,6 +42,10 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import uniffi.fondation_client_core.AppLink
+import uniffi.fondation_client_core.ClientEvent
+import uniffi.fondation_client_core.EnvironmentView
+import uniffi.fondation_client_core.TimelineItemView
+import uniffi.fondation_client_core.TimelineKind
 
 /** The shell on the device the emulator plays: a phone, or a tablet with its columns. */
 class ShellTest {
@@ -159,6 +170,22 @@ class ShellTest {
         compose.onNodeWithContentDescription("Open files").assertIsDisplayed()
     }
 
+    @Test fun anotherThreadIsReadInTheInspector() {
+        assumeTrue(!phone)
+        val area = Area("test") {
+            timelineRow("child", order = 1, matches = { it.text.startsWith("Ran") }) { item, actions -> androidx.compose.material3.TextButton({ actions.openThread("t3") }) { Text(item.text) } }
+        }
+        val h = host(extra = listOf(area)) { shell.openThread("t1") }
+        waitFor("Ran npm")
+        text("Ran npm test -- login").performClick()
+        compose.onNodeWithContentDescription("Maximize thread").assertIsDisplayed()
+        assertEquals("t1", h.shell.state.value.openThread)
+        Shots.screen("reader-dark")
+        compose.onNodeWithContentDescription("Maximize thread").performClick()
+        compose.onNodeWithContentDescription("Close thread").performClick()
+        compose.onNodeWithContentDescription("Maximize thread").assertIsDisplayed()
+    }
+
     @Test fun settingsHasTwoColumnsAndItsSidebarHides() {
         assumeTrue(!phone)
         val h = host()
@@ -190,6 +217,30 @@ class ShellTest {
         text("Ctrl+1").performClick()
         compose.waitUntil(5_000) { h.shell.state.value.tab == Tab.Usage }
         assertFalse(h.shell.state.value.palette)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun theKeyboardOpensDrivesAndClosesThePalette() {
+        val h = host()
+        fun keys(k: List<Key>, ctrl: Boolean = false) = compose.onAllNodes(isFocused()).onFirst().performKeyInput {
+            if (ctrl) withKeyDown(Key.CtrlLeft) { k.forEach { pressKey(it) } } else k.forEach { pressKey(it) }
+        }
+        keys(listOf(Key.K), ctrl = true)
+        compose.waitUntil(5_000) { h.shell.state.value.palette }
+        keys(listOf(Key.Escape))
+        compose.waitUntil(5_000) { !h.shell.state.value.palette }
+        compose.runOnIdle { h.shell.setPalette(true) }
+        waitFor("Ctrl+1")
+        // Up from the first row goes to the last one, the oldest thread.
+        keys(listOf(Key.DirectionUp, Key.Enter))
+        compose.waitUntil(5_000) { h.shell.state.value.openThread == "t4" }
+    }
+
+    @Test fun aMachineTooOldSaysWhatToUpdate() {
+        val old = EnvironmentView("e", "Studio", "studio", "macos", "arm64", true, 0u, 0u, "0.1.0", 0u, emptyList(), null, emptyList(), emptyList())
+        ShellHost(SampleData.client().apply { shellValue = SampleData.shell.copy(environment = old) }).show(compose)
+        text("Update Fondation on Studio").assertIsDisplayed()
+        Shots.screen("too-old-dark")
     }
 
     @Test fun anUnknownRouteLeadsHome() {
@@ -227,6 +278,27 @@ class ShellTest {
         assertEquals(Triple("t1", "r1", true), h.client.approvalCalls.single())
     }
 
+    @Test fun aReplyIsReadWhileItIsWritten() {
+        val h = host { shell.openThread("t3") }
+        waitFor("one time in five")
+        val words = "The build waits for the weekly cache to be made again on Monday morning".split(" ")
+        fun reply(text: String, streaming: Boolean) {
+            h.client.timelines["t3"] = SampleData.timeline.take(3) + TimelineItemView("live", 9u, TimelineKind.Assistant, text, streaming, false)
+            h.observer.onEvent(ClientEvent.TimelineDelta("t3"))
+        }
+        var seen = 0
+        for (n in 1..words.size) {
+            reply(words.take(n).joinToString(" "), streaming = true)
+            Thread.sleep(300)
+            compose.waitForIdle()
+            if (compose.onAllNodes(hasText("\u258C", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) seen++
+        }
+        assertTrue("cursor seen $seen times", seen >= words.size / 2)
+        reply(words.joinToString(" "), streaming = false)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("\u258C", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        waitFor("Monday morning")
+    }
+
     @Test fun aToastShowsOverASheet() {
         val h = host { shell.openInSheet(Route.GitOverview("t1")) }
         compose.runOnIdle { h.viewModel.toasts.failure("Couldn't push", "The branch moved.") }
@@ -260,6 +332,7 @@ class ShellTest {
         shot("thread") { h.shell.openThread("t1") }
         shot("palette") { h.shell.setPalette(true) }
         shot("choose-project") { h.shell.setPalette(false); h.shell.openFromOutside(Route.ChooseProject) }
+        shot("moved") { h.shell.openFromOutside(Route.AddProjectMoved("t1")) }
         shot("not-found") { h.shell.openFromOutside(Route.NotFound("x")) }
         shot("pull-requests") { h.shell.select(Tab.PullRequests) }
         shot("settings") { h.shell.openSettings() }

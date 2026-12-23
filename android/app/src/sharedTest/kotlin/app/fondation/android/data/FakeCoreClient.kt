@@ -120,4 +120,11 @@ class FakeCoreClient : CoreClient {
         guard("putKv"); kvWrites.add(key to valueJson)
         kvFailure?.let { throw it }
     }
+    /** Routes asked through the generic call, as "GET /path?a=b", and what they answer. */
+    val requests = CopyOnWriteArrayList<String>()
+    @Volatile var requestImpl: (method: RequestMethod, path: String, body: String?) -> JsonResponse = { _, _, _ -> JsonResponse(404u, null, null, emptyList()) }
+    override suspend fun request(method: RequestMethod, path: String, query: List<QueryItem>, bodyJson: String?, options: RequestOptions): JsonResponse {
+        requests.add("$method $path" + if (query.isEmpty()) "" else query.joinToString("&", "?") { "${it.name}=${it.value}" })
+        return requestImpl(method, path, bodyJson)
+    }
 }

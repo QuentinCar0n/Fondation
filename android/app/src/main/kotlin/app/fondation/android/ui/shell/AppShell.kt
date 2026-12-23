@@ -124,7 +124,7 @@ fun runPalette(action: PaletteAction, shell: ShellModel, copyReference: (threadI
         PaletteAction.Usage -> shell.select(Tab.Usage)
         is PaletteAction.Settings -> shell.openSettings(action.page)
         is PaletteAction.OpenThread -> shell.openThread(action.threadId)
-        PaletteAction.Triage, PaletteAction.GroupByProject -> Unit // Triage: the chats area starts the run; grouping is a setting.
+        PaletteAction.Triage, PaletteAction.GroupByProject -> Unit // Triage is not listed until the chats area starts it; grouping is a setting.
         is PaletteAction.Thread -> {
             val id = shell.state.value.openThread ?: return
             when (action.command) {

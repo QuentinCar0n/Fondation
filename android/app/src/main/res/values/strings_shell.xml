@@ -125,13 +125,18 @@
     <string name="untitled_thread">Untitled thread</string>
     <string name="thread_reference">%1$s (%2$s)</string>
 
-    <string name="prompt_from_link">This prompt came from a link. Read it before you send.</string>
+    <string name="the_mac">the Mac</string>
+    <string name="update_machine">Update Fondation on %1$s</string>
+    <string name="update_machine_detail">%1$s runs Fondation %2$s, too old for this app. Update Fondation on %1$s, then reconnect.</string>
+    <string name="update_app">Update this app</string>
+    <string name="update_app_detail">%1$s runs Fondation %2$s, which no longer works with this version of the app. Update this app, then reconnect.</string>
     <string name="missing_repository">You don\'t have %1$s</string>
     <string name="use_without_project">Use without project</string>
     <string name="clone">Clone</string>
     <string name="shortcut_new_task">New task</string>
     <string name="setting_not_saved">The setting could not be saved on this phone</string>
     <string name="approval_waits">A thread needs your approval</string>
+    <string name="files_not_taken">Files cannot be attached on this phone yet</string>
     <string name="open">Open</string>
     <string name="notification_other_computer">This notification is from another computer.</string>
 </resources>

@@ -31,6 +31,8 @@ import app.fondation.android.ui.registry.LocalAreas
 import app.fondation.android.ui.theme.Fondation
 import kotlinx.coroutines.flow.first
 import uniffi.fondation_client_core.AppLink
+import uniffi.fondation_client_core.DaemonFit
+import uniffi.fondation_client_core.daemonFit
 
 /** Pairing first, then the shell; and between them what comes from outside the app. */
 @Composable
@@ -51,7 +53,7 @@ fun AppRoot(viewModel: ShellViewModel, graph: AppGraph, settings: SettingsStore,
     Notices(viewModel, graph, settings)
     when (val g = gate) {
         Gate.Loading -> Box(Modifier.fillMaxSize().background(Fondation.colors.screen))
-        Gate.Open -> AppShell(shell, graph, areas, viewModel.toasts)
+        Gate.Open -> CompositionLocalProvider(LocalIncompatibility provides incompatibility(graph)) { AppShell(shell, graph, areas, viewModel.toasts) }
         is Gate.Pairing, Gate.Welcome -> CompositionLocalProvider(LocalAreas provides areas, LocalGraph provides graph, LocalShell provides shell, LocalToasts provides viewModel.toasts) {
             val navigator = remember(shell) { StackNavigator(shell, StackId.Chats) }
             Box(Modifier.fillMaxSize()) {
@@ -72,10 +74,21 @@ fun AppRoot(viewModel: ShellViewModel, graph: AppGraph, settings: SettingsStore,
     }
 }
 
-private const val PROMPT_NOTICE = "This prompt came from a link. Read it before you send."
+/** Says which side to update while the machine and the app cannot work together. */
+@Composable
+private fun incompatibility(graph: AppGraph): Incompatibility? {
+    val shell by graph.repository.shell.collectAsStateWithLifecycle()
+    val machine = shell?.environment ?: return null
+    val name = machine.name.ifBlank { stringResource(R.string.the_mac) }
+    return when (daemonFit(machine.protocolVersion.toUShort(), machine.minProtocolVersion.toUShort())) {
+        DaemonFit.DAEMON_TOO_OLD -> Incompatibility(stringResource(R.string.update_machine, name), stringResource(R.string.update_machine_detail, name, machine.daemonVersion))
+        DaemonFit.APP_TOO_OLD -> Incompatibility(stringResource(R.string.update_app), stringResource(R.string.update_app_detail, name, machine.daemonVersion))
+        DaemonFit.FITS, DaemonFit.DIFFERS -> null
+    }
+}
 
-private fun openPrompt(link: AppLink.Prompt, projectId: String?, viewModel: ShellViewModel) =
-    viewModel.shell.openDraft(projectId, PendingInsert(null, projectId, link.prompt, PROMPT_NOTICE))
+private fun openPrompt(link: AppLink.Prompt, projectId: String?, viewModel: ShellViewModel, notice: String = PromptLinks.NOTICE) =
+    viewModel.shell.openDraft(projectId, PendingInsert(null, projectId, link.prompt, notice))
 
 /** Links in the order of the iPhone app: shortcuts and widgets, prompts, shares. Nothing is ever sent. */
 private suspend fun handle(request: AppRequest, graph: AppGraph, viewModel: ShellViewModel, onMissingRepository: (AppLink.Prompt) -> Unit) {
@@ -100,7 +113,12 @@ private suspend fun handle(request: AppRequest, graph: AppGraph, viewModel: Shel
             is AppLink.Thread -> shell.openFromOutside(Route.Thread(link.threadId))
             is AppLink.Widgets -> shell.openFromOutside(Route.Widgets(link.page))
             AppLink.Dictation -> shell.openFromOutside(Route.SavedDictations)
-            is AppLink.Prompt -> if (link.repository == null) openPrompt(link, null, viewModel) else onMissingRepository(link)
+            is AppLink.Prompt -> {
+                val links = PromptLinks(graph.daemon)
+                val project = link.repository?.let { links.project(it, graph.repository.shell.value?.projects.orEmpty()) }
+                if (link.repository != null && project == null) onMissingRepository(link)
+                else openPrompt(link, project, viewModel, links.notice(link, project))
+            }
             AppLink.SignIn -> Unit // Only the end of a sign-in this app started counts, and none starts with a link yet.
             is AppLink.Share, AppLink.Pair -> Unit // Handled before.
         }

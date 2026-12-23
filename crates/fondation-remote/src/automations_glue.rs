@@ -607,14 +607,16 @@ impl GithubWriter for GhWriter {
 
 struct LocalEvidence;
 
-/// Runs `cmd`, killed after `limit`.
+/// Runs `cmd`, killed after `limit` (on Windows with every process it started, in any case).
 fn run_limited(mut cmd: Command, limit: Duration) -> Result<(), String> {
-    let mut child = cmd
-        .stdin(Stdio::null())
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    let (mut child, _tree) =
+        fondation_platform::process::spawn_tree_std(&mut cmd).map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     let started = Instant::now();
     loop {
         match child.try_wait() {
@@ -658,6 +660,13 @@ pub fn pdf_helper_path() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
+/// The browser of the previews.
+#[cfg(windows)]
+fn chrome_path() -> Option<PathBuf> {
+    fondation_browser::find_browser().map(|b| b.path)
+}
+
+#[cfg(not(windows))]
 fn chrome_path() -> Option<PathBuf> {
     [
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -668,6 +677,44 @@ fn chrome_path() -> Option<PathBuf> {
     .into_iter()
     .map(PathBuf::from)
     .find(|p| p.is_file())
+}
+
+/// Runs headless `chrome` with `args`. Windows: with a profile of its own, removed afterwards. With
+/// the user's profile, a browser that is already open would take the request and nothing is
+/// written.
+fn run_chrome(chrome: &Path, args: &[&str], limit: Duration) -> Result<(), String> {
+    let mut cmd = Command::new(chrome);
+    cmd.arg("--headless=new");
+    #[cfg(windows)]
+    let profile = {
+        let dir = tempfile::Builder::new()
+            .prefix("fondation-browser-")
+            .tempdir()
+            .map_err(|e| e.to_string())?;
+        cmd.args(["--no-first-run", "--no-default-browser-check"])
+            .arg(format!("--user-data-dir={}", dir.path().display()));
+        dir
+    };
+    cmd.args(args);
+    let done = run_limited(cmd, limit);
+    #[cfg(windows)]
+    fondation_browser::remove_folders(
+        &[profile.path().to_path_buf()],
+        Instant::now() + Duration::from_secs(5),
+    );
+    done
+}
+
+/// The `file://` address of `path`: `file:///C:/a%20b.html` on Windows.
+fn file_url(path: &Path) -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        reqwest::Url::from_file_path(path)
+            .map(String::from)
+            .map_err(|()| format!("not a full path: {}", path.display()))
+    }
+    #[cfg(not(windows))]
+    Ok(format!("file://{}", path.display()))
 }
 
 const PDF_SWIFT_SOURCE: &str =
@@ -682,15 +729,17 @@ impl Evidence for LocalEvidence {
             return Err("only local preview URLs are captured".into());
         }
         let chrome = chrome_path().ok_or("no Chrome-based browser for a headless capture")?;
-        let mut cmd = Command::new(chrome);
-        cmd.args([
-            "--headless=new",
-            "--hide-scrollbars",
-            "--window-size=1280,800",
-            &format!("--screenshot={}", out.display()),
-            url,
-        ]);
-        run_limited(cmd, Duration::from_secs(60))?;
+        let screenshot = format!("--screenshot={}", out.display());
+        run_chrome(
+            &chrome,
+            &[
+                "--hide-scrollbars",
+                "--window-size=1280,800",
+                &screenshot,
+                url,
+            ],
+            Duration::from_secs(60),
+        )?;
         out.is_file()
             .then_some(())
             .ok_or_else(|| "the browser wrote no screenshot".into())
@@ -708,14 +757,15 @@ impl Evidence for LocalEvidence {
             }
         }
         if let Some(chrome) = chrome_path() {
-            let mut cmd = Command::new(chrome);
-            cmd.args([
-                "--headless=new",
-                "--no-pdf-header-footer",
-                &format!("--print-to-pdf={}", pdf.display()),
-                &format!("file://{}", html.display()),
-            ]);
-            match run_limited(cmd, Duration::from_secs(90)) {
+            let print = format!("--print-to-pdf={}", pdf.display());
+            let done = file_url(html).and_then(|url| {
+                run_chrome(
+                    &chrome,
+                    &["--no-pdf-header-footer", &print, &url],
+                    Duration::from_secs(90),
+                )
+            });
+            match done {
                 Ok(()) if pdf.is_file() => return Ok("headless chrome".into()),
                 Ok(()) => errors.push("chrome wrote nothing".to_string()),
                 Err(e) => errors.push(format!("chrome: {e}")),
@@ -758,6 +808,58 @@ impl Hooks for DaemonHooks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_path_has_its_file_address() {
+        let url = file_url(Path::new(r"C:\Users\Zoé B\a#1.html")).unwrap();
+        assert_eq!(url, "file:///C:/Users/Zo%C3%A9%20B/a%231.html");
+        assert!(file_url(Path::new("a.html")).is_err());
+    }
+
+    /// The real browser of this host writes the screenshot and the PDF.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn the_installed_browser_captures_and_prints_windows() {
+        let Some(chrome) = chrome_path() else {
+            panic!("no browser found: Windows has Edge");
+        };
+        if fondation_platform::service::check_account().is_err() && chrome.ends_with("msedge.exe") {
+            eprintln!("skipped: Edge does not start for a service account");
+            return;
+        }
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!(
+            "http://127.0.0.1:{}/",
+            listener.local_addr().unwrap().port()
+        );
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            for mut s in listener.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut b = [0u8; 4096];
+                    if s.read(&mut b).unwrap_or(0) > 0 {
+                        let _ = s.write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+                        );
+                    }
+                });
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("rapport é #1");
+        std::fs::create_dir_all(&folder).unwrap();
+        let png = folder.join("page.png");
+        LocalEvidence.capture_url(&url, &png).unwrap();
+        assert!(std::fs::read(&png).unwrap().starts_with(b"\x89PNG"));
+        let (html, pdf) = (folder.join("r.html"), folder.join("r.pdf"));
+        std::fs::write(&html, "<h1>Rapport</h1>").unwrap();
+        assert_eq!(
+            LocalEvidence.render_pdf(&html, &pdf).unwrap(),
+            "headless chrome"
+        );
+        assert!(std::fs::read(&pdf).unwrap().starts_with(b"%PDF"));
+    }
 
     #[test]
     fn repo_slugs_from_remote_urls() {

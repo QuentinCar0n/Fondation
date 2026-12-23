@@ -13,7 +13,7 @@
 pub mod page;
 pub mod scripts;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -48,20 +48,83 @@ impl BrowserExecutable {
 /// Command shown when no browser is installed.
 pub const INSTALL_COMMAND: &str = "npx playwright install chromium-headless-shell";
 
-/// Candidates, most preferred first. `home` is the user's home folder.
-pub fn browser_candidates(
-    os: &str,
-    home: Option<&Path>,
-    playwright_cache: Option<&Path>,
-) -> Vec<BrowserExecutable> {
+/// Where this host keeps browsers and Playwright's downloads.
+#[derive(Debug, Clone, Default)]
+pub struct HostFolders {
+    /// The user's home folder.
+    pub home: Option<PathBuf>,
+    /// `PLAYWRIGHT_BROWSERS_PATH`, instead of Playwright's usual folder.
+    pub playwright_cache: Option<PathBuf>,
+    /// Windows: the user's Local application folder.
+    pub local_app_data: Vec<PathBuf>,
+    /// Windows: `Program Files`, 64-bit then 32-bit.
+    pub program_files: Vec<PathBuf>,
+}
+
+impl HostFolders {
+    pub fn from_host() -> Self {
+        let var = |name: &str| {
+            std::env::var_os(name)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        };
+        #[cfg(windows)]
+        let home = fondation_platform::paths::home_dir();
+        #[cfg(not(windows))]
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        #[cfg(windows)]
+        let (local_app_data, program_files) = (
+            fondation_platform::paths::local_app_folders(home.as_deref().unwrap_or(Path::new(""))),
+            ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"]
+                .into_iter()
+                .filter_map(var)
+                .collect(),
+        );
+        #[cfg(not(windows))]
+        let (local_app_data, program_files) = (Vec::new(), Vec::new());
+        Self {
+            home,
+            playwright_cache: var("PLAYWRIGHT_BROWSERS_PATH").filter(|v| v.as_os_str() != "0"),
+            local_app_data,
+            program_files,
+        }
+    }
+
+    /// The folders Playwright downloads to on `os`.
+    pub fn playwright_caches(&self, os: &str) -> Vec<PathBuf> {
+        if let Some(c) = &self.playwright_cache {
+            return vec![c.clone()];
+        }
+        match os {
+            "windows" => self
+                .local_app_data
+                .iter()
+                .map(|d| d.join("ms-playwright"))
+                .collect(),
+            "macos" => self
+                .home
+                .iter()
+                .map(|h| h.join("Library/Caches/ms-playwright"))
+                .collect(),
+            _ => self
+                .home
+                .iter()
+                .map(|h| h.join(".cache/ms-playwright"))
+                .collect(),
+        }
+    }
+}
+
+/// Candidates on `os`, most preferred first.
+pub fn browser_candidates(os: &str, folders: &HostFolders) -> Vec<BrowserExecutable> {
     let mut out = Vec::new();
-    let cache = playwright_cache.map(Path::to_path_buf).or_else(|| {
-        home.map(|h| match os {
-            "macos" => h.join("Library/Caches/ms-playwright"),
-            _ => h.join(".cache/ms-playwright"),
-        })
-    });
-    if let Some(cache) = cache {
+    let home = folders.home.as_deref();
+    let shell = if os == "windows" {
+        "chrome-headless-shell.exe"
+    } else {
+        "chrome-headless-shell"
+    };
+    for cache in folders.playwright_caches(os) {
         let mut revs: Vec<(u64, PathBuf)> = std::fs::read_dir(&cache)
             .into_iter()
             .flatten()
@@ -78,7 +141,7 @@ pub fn browser_candidates(
         revs.sort_by_key(|r| std::cmp::Reverse(r.0));
         for (_, dir) in revs {
             for plat in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-                let exe = plat.path().join("chrome-headless-shell");
+                let exe = plat.path().join(shell);
                 out.push(BrowserExecutable {
                     path: exe,
                     kind: "playwright-headless-shell",
@@ -133,6 +196,26 @@ pub fn browser_candidates(
                 });
             }
         }
+        // Every Windows 10 and 11 has Edge.
+        "windows" => {
+            for (rel, kind) in [
+                (r"Google\Chrome\Application\chrome.exe", "chrome"),
+                (r"Chromium\Application\chrome.exe", "chromium"),
+                (r"Microsoft\Edge\Application\msedge.exe", "edge"),
+                (
+                    r"BraveSoftware\Brave-Browser\Application\brave.exe",
+                    "brave",
+                ),
+            ] {
+                // For all users, then for this one.
+                for dir in folders.program_files.iter().chain(&folders.local_app_data) {
+                    out.push(BrowserExecutable {
+                        path: dir.join(rel),
+                        kind,
+                    });
+                }
+            }
+        }
         _ => {}
     }
     out
@@ -149,11 +232,7 @@ pub fn find_browser() -> Option<BrowserExecutable> {
             kind: "override",
         });
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let cache = std::env::var_os("PLAYWRIGHT_BROWSERS_PATH")
-        .filter(|v| !v.is_empty() && v != "0")
-        .map(PathBuf::from);
-    browser_candidates(std::env::consts::OS, home.as_deref(), cache.as_deref())
+    browser_candidates(std::env::consts::OS, &HostFolders::from_host())
         .into_iter()
         .find(|c| c.path.is_file())
 }
@@ -300,9 +379,90 @@ pub struct Browser {
     pub cdp: Arc<Cdp>,
     pub executable: BrowserExecutable,
     pub download_dir: PathBuf,
-    child: Mutex<Option<Child>>,
-    _profile: tempfile::TempDir,
-    _downloads: tempfile::TempDir,
+    pub profile_dir: PathBuf,
+    process: Mutex<Process>,
+}
+
+/// The browser process and its two folders. Dropping it, also when a launch fails, stops the
+/// process, takes its pid off the list of live browsers and removes the folders.
+struct Process {
+    pid: Option<u32>,
+    child: Child,
+    /// Windows: the browser with its renderer, GPU and network processes.
+    #[cfg(windows)]
+    tree: Option<fondation_platform::process::ProcessTree>,
+    /// The profile and the downloads.
+    folders: Vec<tempfile::TempDir>,
+}
+
+impl Process {
+    fn spawn(cmd: &mut Command, folders: Vec<tempfile::TempDir>) -> std::io::Result<Self> {
+        #[cfg(windows)]
+        let (child, tree) = fondation_platform::process::spawn_tree(cmd)?;
+        #[cfg(not(windows))]
+        let child = cmd.spawn()?;
+        let pid = child.id();
+        if let Some(pid) = pid {
+            let paths = folders.iter().map(|d| d.path().to_path_buf()).collect();
+            live_browsers().lock().insert(pid, paths);
+        }
+        Ok(Self {
+            pid,
+            child,
+            #[cfg(windows)]
+            tree: Some(tree),
+            folders,
+        })
+    }
+
+    fn stop(&mut self) {
+        if let Some(pid) = self.pid.take() {
+            live_browsers().lock().remove(&pid);
+            #[cfg(windows)]
+            if let Some(tree) = &self.tree {
+                let _ = tree.kill();
+            }
+            let _ = self.child.start_kill();
+        }
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        self.stop();
+        // Windows keeps a file that is still open: the folders go once every process has ended.
+        #[cfg(windows)]
+        {
+            let tree = self.tree.take();
+            let folders = std::mem::take(&mut self.folders);
+            std::thread::spawn(move || {
+                let until = std::time::Instant::now() + Duration::from_secs(15);
+                while tree.as_ref().is_some_and(|t| t.is_alive())
+                    && std::time::Instant::now() < until
+                {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                let paths: Vec<PathBuf> = folders.iter().map(|d| d.path().to_path_buf()).collect();
+                remove_folders(&paths, until);
+            });
+        }
+        #[cfg(not(windows))]
+        self.folders.clear();
+    }
+}
+
+/// Removes the folders of a browser that has ended, trying again until `until`: a process that
+/// ends lets go of its files a moment later.
+#[cfg(windows)]
+pub fn remove_folders(folders: &[PathBuf], until: std::time::Instant) {
+    for dir in folders {
+        while dir.exists() && std::fs::remove_dir_all(dir).is_err() {
+            if std::time::Instant::now() >= until {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
 }
 
 impl Browser {
@@ -348,14 +508,12 @@ impl Browser {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        let mut child = cmd
-            .spawn()
+        let download_dir = downloads.path().to_path_buf();
+        let profile_dir = profile.path().to_path_buf();
+        let mut process = Process::spawn(&mut cmd, vec![profile, downloads])
             .map_err(|e| format!("could not start {}: {e}", exe.path.display()))?;
-        if let Some(pid) = child.id() {
-            live_browsers().lock().insert(pid);
-        }
         stop_browsers_on_exit_signals();
-        let stderr = child.stderr.take().ok_or("no stderr")?;
+        let stderr = process.child.stderr.take().ok_or("no stderr")?;
         let mut lines = BufReader::new(stderr).lines();
         let ws_url = tokio::time::timeout(Duration::from_secs(20), async {
             while let Ok(Some(line)) = lines.next_line().await {
@@ -379,7 +537,6 @@ impl Browser {
                 json!({ "discover": true }),
             )
             .await;
-        let download_dir = downloads.path().to_path_buf();
         let _ = cdp
             .call(
                 None,
@@ -391,9 +548,8 @@ impl Browser {
             cdp,
             executable: exe.clone(),
             download_dir,
-            child: Mutex::new(Some(child)),
-            _profile: profile,
-            _downloads: downloads,
+            profile_dir,
+            process: Mutex::new(process),
         }))
     }
 
@@ -434,19 +590,14 @@ impl Browser {
     }
 
     pub fn kill(&self) {
-        if let Some(mut c) = self.child.lock().take() {
-            if let Some(pid) = c.id() {
-                live_browsers().lock().remove(&pid);
-            }
-            let _ = c.start_kill();
-        }
+        self.process.lock().stop();
     }
 }
 
-/// Pids of the browsers this process started and has not stopped yet.
-fn live_browsers() -> &'static Mutex<HashSet<u32>> {
-    static LIVE: OnceLock<Mutex<HashSet<u32>>> = OnceLock::new();
-    LIVE.get_or_init(|| Mutex::new(HashSet::new()))
+/// Pids of the browsers this process started and has not stopped yet, with their folders.
+fn live_browsers() -> &'static Mutex<HashMap<u32, Vec<PathBuf>>> {
+    static LIVE: OnceLock<Mutex<HashMap<u32, Vec<PathBuf>>>> = OnceLock::new();
+    LIVE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 /// Set by a host process that handles SIGTERM and SIGINT itself (`fondationd up` runs its clean
@@ -462,10 +613,12 @@ pub fn host_handles_exit_signals() {
     HOST_HANDLES_EXIT_SIGNALS.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// Stops every browser this process started (SIGKILL). Safe to call more than once.
+/// Stops every browser this process started (SIGKILL). Safe to call more than once. On Windows
+/// it also removes their folders, within 2 seconds: the process that calls it is about to end.
 pub fn stop_all_browsers() {
-    let pids: Vec<u32> = live_browsers().lock().drain().collect();
-    for pid in pids {
+    let live: Vec<(u32, Vec<PathBuf>)> = live_browsers().lock().drain().collect();
+    for (pid, _) in &live {
+        let pid = *pid;
         #[cfg(windows)]
         let _ = fondation_platform::process::signal_pid(pid, false);
         #[cfg(not(windows))]
@@ -473,6 +626,13 @@ pub fn stop_all_browsers() {
             .arg("-9")
             .arg(pid.to_string())
             .status();
+    }
+    #[cfg(windows)]
+    {
+        let until = std::time::Instant::now() + Duration::from_secs(2);
+        for (_, folders) in &live {
+            remove_folders(folders, until);
+        }
     }
 }
 
@@ -547,6 +707,7 @@ impl Drop for Browser {
 
 /// `ffmpeg` for recordings: PATH, Homebrew, then Playwright's copy.
 pub fn find_ffmpeg() -> Option<PathBuf> {
+    #[cfg(not(windows))]
     for p in [
         "/opt/homebrew/bin/ffmpeg",
         "/usr/local/bin/ffmpeg",
@@ -556,23 +717,19 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
             return Some(PathBuf::from(p));
         }
     }
-    if let Some(paths) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&paths) {
-            let p = dir.join("ffmpeg");
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-    }
-    let home = std::env::var_os("HOME").map(PathBuf::from)?;
-    let cache = if cfg!(target_os = "macos") {
-        home.join("Library/Caches/ms-playwright")
-    } else {
-        home.join(".cache/ms-playwright")
-    };
-    std::fs::read_dir(cache)
-        .ok()?
-        .flatten()
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(format!("ffmpeg{}", std::env::consts::EXE_SUFFIX)))
+        .find(|p| p.is_file())
+        .or_else(|| playwright_ffmpeg(std::env::consts::OS, &HostFolders::from_host()))
+}
+
+/// Playwright's `ffmpeg-<rev>/ffmpeg-<platform>`.
+fn playwright_ffmpeg(os: &str, folders: &HostFolders) -> Option<PathBuf> {
+    folders
+        .playwright_caches(os)
+        .into_iter()
+        .flat_map(|cache| std::fs::read_dir(cache).into_iter().flatten().flatten())
         .filter(|e| e.file_name().to_string_lossy().starts_with("ffmpeg-"))
         .flat_map(|e| std::fs::read_dir(e.path()).into_iter().flatten().flatten())
         .map(|e| e.path())
@@ -583,9 +740,19 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
         })
 }
 
+/// What to run once on the host when [`find_ffmpeg`] finds none.
+pub const FFMPEG_COMMAND: &str = if cfg!(windows) {
+    "winget install ffmpeg"
+} else {
+    "brew install ffmpeg"
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The list of live browsers is one for the whole process.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
     #[test]
     fn playwright_shell_is_preferred_and_newest_first() {
@@ -598,25 +765,97 @@ mod tests {
             std::fs::create_dir_all(&d).unwrap();
             std::fs::write(d.join("chrome-headless-shell"), b"").unwrap();
         }
-        let c = browser_candidates("macos", Some(home.path()), None);
+        let folders = HostFolders {
+            home: Some(home.path().into()),
+            ..Default::default()
+        };
+        let c = browser_candidates("macos", &folders);
         assert_eq!(c[0].kind, "playwright-headless-shell");
         assert!(c[0].path.to_string_lossy().contains("1255"));
         assert!(c.iter().any(|x| x.kind == "chrome"));
         assert!(!c[0].needs_headless_flag());
     }
 
+    /// Playwright's folder and program names on Windows, and the browsers installed for all users
+    /// or for one.
+    #[test]
+    fn windows_browsers_and_ffmpeg_are_found_in_their_folders() {
+        let root = tempfile::tempdir().unwrap();
+        let folders = HostFolders {
+            home: Some(root.path().join("home")),
+            playwright_cache: None,
+            local_app_data: vec![root.path().join("local")],
+            program_files: vec![root.path().join("pf"), root.path().join("pf86")],
+        };
+        let found = || {
+            browser_candidates("windows", &folders)
+                .into_iter()
+                .find(|c| c.path.is_file())
+        };
+        assert_eq!(found(), None);
+        assert_eq!(playwright_ffmpeg("windows", &folders), None);
+        let edge = browser_candidates("windows", &folders)
+            .into_iter()
+            .find(|c| c.kind == "edge" && c.path.starts_with(root.path().join("pf86")))
+            .unwrap();
+        std::fs::create_dir_all(edge.path.parent().unwrap()).unwrap();
+        std::fs::write(&edge.path, b"").unwrap();
+        assert_eq!(found(), Some(edge));
+        let cache = root.path().join("local").join("ms-playwright");
+        let shell = cache
+            .join("chromium_headless_shell-1255")
+            .join("chrome-headless-shell-win64")
+            .join("chrome-headless-shell.exe");
+        std::fs::create_dir_all(shell.parent().unwrap()).unwrap();
+        std::fs::write(&shell, b"").unwrap();
+        assert_eq!(found().unwrap().path, shell, "Playwright's is preferred");
+        let ffmpeg = cache.join("ffmpeg-1011").join("ffmpeg-win64.exe");
+        std::fs::create_dir_all(ffmpeg.parent().unwrap()).unwrap();
+        std::fs::write(&ffmpeg, b"").unwrap();
+        assert_eq!(playwright_ffmpeg("windows", &folders), Some(ffmpeg));
+    }
+
+    /// A launch that fails leaves neither the process on the list of live browsers (its pid may
+    /// go to another program) nor its folders.
+    #[test]
+    fn a_failed_launch_leaves_nothing() {
+        let _one = ONE_AT_A_TIME.lock();
+        let path = if cfg!(windows) {
+            PathBuf::from(r"C:\Windows\System32\whoami.exe")
+        } else {
+            PathBuf::from("/bin/ls")
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let err = rt
+            .block_on(Browser::launch(&BrowserExecutable {
+                path,
+                kind: "override",
+            }))
+            .err()
+            .expect("not a browser");
+        assert_eq!(err, "browser exited before it was ready");
+        let live = live_browsers().lock().clone();
+        assert!(live.is_empty(), "{live:?}");
+    }
+
     /// Windows has no `/bin/kill`: a registered browser is ended through the platform.
     #[cfg(windows)]
     #[test]
     fn stop_all_browsers_kills_on_windows() {
+        let _one = ONE_AT_A_TIME.lock();
         let mut child = std::process::Command::new("ping.exe")
             .args(["-n", "60", "127.0.0.1"])
             .stdout(Stdio::null())
             .spawn()
             .unwrap();
-        live_browsers().lock().insert(child.id());
+        let folder = tempfile::tempdir().unwrap().keep();
+        std::fs::write(folder.join("Cookies"), b"x").unwrap();
+        live_browsers()
+            .lock()
+            .insert(child.id(), vec![folder.clone()]);
         stop_all_browsers();
         assert!(!child.wait().unwrap().success());
-        assert!(!live_browsers().lock().contains(&child.id()));
+        assert!(!live_browsers().lock().contains_key(&child.id()));
+        assert!(!folder.exists());
     }
 }

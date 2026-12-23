@@ -1601,7 +1601,12 @@ impl Page {
             std::fs::write(&p, png).map_err(|e| e.to_string())?;
             frames.push((p, Instant::now()));
         }
-        let ffmpeg = crate::find_ffmpeg().ok_or("Recording needs ffmpeg on the host. Run this once on the host, then try again: brew install ffmpeg")?;
+        let ffmpeg = crate::find_ffmpeg().ok_or_else(|| {
+            format!(
+                "Recording needs ffmpeg on the host. Run this once on the host, then try again: {}",
+                crate::FFMPEG_COMMAND
+            )
+        })?;
         let mut list = String::new();
         for (i, (path, at)) in frames.iter().enumerate() {
             let next = frames

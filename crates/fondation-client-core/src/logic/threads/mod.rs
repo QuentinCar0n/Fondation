@@ -6,6 +6,7 @@ pub mod copy;
 pub mod grouping;
 pub mod lists;
 pub mod load;
+pub mod open;
 pub mod screen_reader;
 pub mod sidebar;
 pub mod snooze;

@@ -4,7 +4,7 @@
 //! Windows signs in to a server as soon as a path names it (`\\host\share`, also through a link
 //! on a drive), so the question is asked on the text, before the disk is touched, and again at
 //! each link of the way. [`real_path`] accepts drives only; [`check`] also lets through what is
-//! in a folder the user added himself, a project on a share for instance.
+//! in a folder the user added, a project on a share for instance.
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -70,7 +70,7 @@ pub fn check(path: &Path, roots: &[PathBuf]) -> Result<(), String> {
 }
 
 /// Whether the text of `path` names a folder of a drive or of a share (not a device, a volume, or
-/// a drive without its root), for a folder the user adds himself. macOS and Linux: always.
+/// a drive without its root), for a folder the user adds. macOS and Linux: always.
 pub fn is_folder_place(path: &Path) -> bool {
     #[cfg(windows)]
     {

@@ -985,7 +985,7 @@ async fn project_clone(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value
         ));
     }
     // An agent chose both: neither may lead git to a share outside the projects. The user adds
-    // such a project himself, from the app.
+    // such a project from the app.
     let known = known_and_home(rt);
     fondation_platform::drive_path::check(&parent, &known)
         .map_err(|e| format!("parent {}: {e}", parent.display()))?;

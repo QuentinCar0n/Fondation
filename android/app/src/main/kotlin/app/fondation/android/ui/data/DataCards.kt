@@ -20,6 +20,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -29,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import app.fondation.android.R
 import app.fondation.android.ui.components.LinkButton
@@ -170,6 +173,17 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, subtitle: String
     }
 }
 
+/** One line that does not fit its width is drawn smaller, down to 0.7 (`minimumScaleFactor`). */
+private fun Modifier.shrinkToFit(): Modifier = layout { measurable, constraints ->
+    val line = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+    val scale = if (constraints.hasBoundedWidth && line.width > constraints.maxWidth) maxOf(0.7f, constraints.maxWidth / line.width.toFloat()) else 1f
+    val width = (line.width * scale).toInt().coerceIn(constraints.minWidth, constraints.maxWidth)
+    val height = (line.height * scale).toInt()
+    layout(width, height) {
+        line.placeWithLayer(0, 0) { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, 0f) }
+    }
+}
+
 /** A value and its units. The number counts up once when it appears. */
 @Composable
 fun CountingValue(
@@ -184,7 +198,7 @@ fun CountingValue(
     val shown = remember { Animatable(if (motion.reduced) 1f else 0f) }
     LaunchedEffect(Unit) { shown.animateTo(1f, motion.count()) }
     val spoken = chartSpokenValue(format(value))
-    Row(modifier.clearAndSetSemantics { contentDescription = spoken }, Arrangement.spacedBy(3.dp)) {
+    Row(modifier.clearAndSetSemantics { contentDescription = spoken }.shrinkToFit(), Arrangement.spacedBy(3.dp)) {
         val parts = format(if (shown.value == 1f) value else value * shown.value)
         parts.forEachIndexed { i, part ->
             Text(part.number, Modifier.alignByBaseline(), style = number, color = d.primary, maxLines = 1, softWrap = false)

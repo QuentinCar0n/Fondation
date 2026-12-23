@@ -1,0 +1,285 @@
+package app.fondation.android.ui
+
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeLeft
+import androidx.test.espresso.Espresso
+import app.fondation.android.data.SettingKeys
+import app.fondation.android.support.ShellHost
+import app.fondation.android.support.Shots
+import app.fondation.android.ui.registry.Area
+import app.fondation.android.ui.registry.ThreadSlot
+import app.fondation.android.ui.shell.PendingInsert
+import app.fondation.android.ui.shell.Route
+import app.fondation.android.ui.shell.Tab
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import uniffi.fondation_client_core.AppLink
+
+/** The shell on the device the emulator plays: a phone, or a tablet with its columns. */
+class ShellTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val phone get() = Shots.device == "phone"
+    private fun host(dark: Boolean? = null, extra: List<Area> = emptyList(), before: ShellHost.() -> Unit = {}) =
+        ShellHost(extra = extra).apply { before(); show(compose, dark) }
+
+    private fun text(s: String): SemanticsNodeInteraction = compose.onNodeWithText(s)
+    private fun waitFor(s: String) = compose.waitUntil(5_000) { compose.onAllNodes(hasText(s, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+
+    // Phone
+
+    @Test fun thePhoneStartsOnTheNewChatAndSlidesToTheList() {
+        assumeTrue(phone)
+        val h = host()
+        compose.onNode(hasSetTextAction()).assertIsDisplayed()
+        compose.onRoot().performTouchInput { swipeRight() }
+        compose.waitUntil(5_000) { h.shell.state.value.listOpen }
+        text("Fix the flaky login test").assertIsDisplayed()
+        text("PR / Issues").assertIsDisplayed()
+        Espresso.pressBack()
+        compose.waitUntil(5_000) { !h.shell.state.value.listOpen }
+        compose.onNodeWithContentDescription("Chats").performClick()
+        compose.waitUntil(5_000) { h.shell.state.value.listOpen }
+        compose.onRoot().performTouchInput { swipeLeft() }
+        compose.waitUntil(5_000) { !h.shell.state.value.listOpen }
+    }
+
+    @Test fun aThreadOpensOverTheListAndBackReturnsToIt() {
+        assumeTrue(phone)
+        val h = host { shell.setListOpen(true) }
+        text("Fix the flaky login test").performClick()
+        waitFor("one time in five")
+        compose.onNodeWithContentDescription("Thread actions").assertIsDisplayed()
+        Espresso.pressBack()
+        compose.waitForIdle()
+        assertTrue(h.shell.state.value.listOpen)
+        text("Summary of the scheduler chapter").assertIsDisplayed()
+    }
+
+    @Test fun theTabsKeepTheirStackAndBackGoesToChats() {
+        assumeTrue(phone)
+        val h = host { shell.setListOpen(true) }
+        text("PR / Issues").performClick()
+        compose.onAllNodesWithText("Pull requests").onFirst().assertIsDisplayed()
+        text("Issues").performClick()
+        compose.waitForIdle()
+        assertEquals("issues", h.settings.text(SettingKeys.REVIEW_SECTION))
+        Espresso.pressBack()
+        compose.waitForIdle()
+        assertEquals(Tab.Chats, h.shell.state.value.tab)
+    }
+
+    @Test fun settingsIsASheetWithPagesOnAPhone() {
+        assumeTrue(phone)
+        val h = host { shell.openSettings() }
+        text("Search settings").assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasContentDescription("Search settings")).performTextInput("arch")
+        text("Archived chats").performClick()
+        text("This screen is not built yet.").assertIsDisplayed()
+        Espresso.pressBack()
+        compose.waitForIdle()
+        assertTrue(h.shell.state.value.settingsOpen)
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitForIdle()
+        assertFalse(h.shell.state.value.settingsOpen)
+    }
+
+    @Test fun hiddenSectionsLeaveTheTabBar() {
+        assumeTrue(phone)
+        host { settings.set(SettingKeys.HIDDEN_TABS, "Chats,PRs,Issues,Usage") }
+        text("All sections are hidden").assertIsDisplayed()
+        text("Edit navigation tabs").performClick()
+        compose.onAllNodesWithText("Navigation tabs").onFirst().assertIsDisplayed()
+    }
+
+    @Test fun theWorkPanelCoversThePhone() {
+        assumeTrue(phone)
+        host { shell.openThread("t1") }
+        waitFor("one time in five")
+        compose.onNodeWithContentDescription("Thread actions").performClick()
+        text("Files").performClick()
+        compose.onNodeWithContentDescription("Close panel").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Add panel surface").performClick()
+        text("Preview").performClick()
+        compose.waitForIdle()
+        text("This screen is not built yet.").assertIsDisplayed()
+        Espresso.pressBack()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Thread actions").assertIsDisplayed()
+    }
+
+    // Tablet
+
+    @Test fun theTabletShowsTheListBesideTheDetail() {
+        assumeTrue(!phone)
+        val h = host()
+        text("Fix the flaky login test").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).assertIsDisplayed()
+        text("Fix the flaky login test").performClick()
+        waitFor("one time in five")
+        compose.onAllNodesWithText("Fix the flaky login test").onFirst().assertIsSelected()
+        assertEquals(Route.Thread("t1"), h.shell.state.value.selection)
+        Espresso.pressBack()
+        compose.waitForIdle()
+        assertEquals(null, h.shell.state.value.selection)
+    }
+
+    @Test fun theInspectorDocksAtTheRight() {
+        assumeTrue(!phone)
+        host { shell.openThread("t1") }
+        waitFor("one time in five")
+        compose.onNodeWithContentDescription("Open files").performClick()
+        compose.onNodeWithContentDescription("Close inspector").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Resize detail pane").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Maximize panel").performClick()
+        compose.onNodeWithContentDescription("Restore panel").performClick()
+        waitFor("one time in five")
+        compose.onNodeWithContentDescription("Close inspector").performClick()
+        compose.onNodeWithContentDescription("Open files").assertIsDisplayed()
+    }
+
+    @Test fun settingsHasTwoColumnsAndItsSidebarHides() {
+        assumeTrue(!phone)
+        val h = host()
+        text("Settings").performClick()
+        text("Select a setting").assertIsDisplayed()
+        text("General").performClick()
+        text("This screen is not built yet.").assertIsDisplayed()
+        compose.onNodeWithContentDescription(if (h.settings.bool(SettingKeys.SIDEBAR_VISIBLE) && wide()) "Maximize content" else "Hide sidebar").performClick()
+        compose.waitForIdle()
+        assertFalse(h.settings.bool(SettingKeys.SIDEBAR_VISIBLE))
+        compose.onNodeWithContentDescription("Show sidebar").performClick()
+    }
+
+    private fun wide() = compose.activity.resources.configuration.screenWidthDp - 81 >= 1100
+
+    // Both
+
+    @Test fun sheetsCloseWithBack() {
+        val h = host { shell.openInSheet(Route.GitOverview("t1")) }
+        text("Git").assertIsDisplayed()
+        Espresso.pressBack()
+        compose.waitUntil(5_000) { h.shell.state.value.sheets.isEmpty() }
+    }
+
+    @Test fun thePaletteFindsRunsAndCloses() {
+        val h = host { shell.setPalette(true) }
+        compose.onNodeWithContentDescription("Search commands, projects, and threads").performTextInput("usage")
+        text("Ctrl+1").assertIsDisplayed()
+        text("Ctrl+1").performClick()
+        compose.waitUntil(5_000) { h.shell.state.value.tab == Tab.Usage }
+        assertFalse(h.shell.state.value.palette)
+    }
+
+    @Test fun anUnknownRouteLeadsHome() {
+        val h = host { shell.openFromOutside(Route.NotFound("fondation://x")) }
+        text("Route not found").assertIsDisplayed()
+        text("Return home").performClick()
+        compose.waitForIdle()
+        assertTrue(h.shell.state.value.chats.isEmpty())
+    }
+
+    @Test fun aPromptFromALinkWaitsInTheComposer() {
+        val h = host()
+        val link = AppLink.Prompt("Explain the scheduler", null, null)
+        compose.runOnIdle { h.shell.openDraft(null, PendingInsert(null, null, link.prompt, "This prompt came from a link. Read it before you send.")) }
+        waitFor("Explain the scheduler")
+        waitFor("This prompt came from a link")
+        assertTrue(h.client.createCalls.isEmpty())
+    }
+
+    @Test fun anAreaFillsItsSlotAndItsRow() {
+        val area = Area("test") {
+            threadSlot(ThreadSlot.AboveComposer, "queue") { Text("slot of ${threadId}") }
+            timelineRow("special", order = 1, matches = { it.text.startsWith("Ran") }) { item, _ -> Text("special: ${item.text}") }
+        }
+        host(extra = listOf(area)) { shell.openThread("t1") }
+        waitFor("slot of t1")
+        waitFor("special: Ran npm")
+    }
+
+    @Test fun anApprovalIsAnsweredFromItsRow() {
+        val h = host { shell.openThread("t1") }
+        waitFor("--repeat 50")
+        text("Allow").performClick()
+        compose.waitUntil(5_000) { h.client.approvalCalls.isNotEmpty() }
+        assertEquals(Triple("t1", "r1", true), h.client.approvalCalls.single())
+    }
+
+    @Test fun aToastShowsOverASheet() {
+        val h = host { shell.openInSheet(Route.GitOverview("t1")) }
+        compose.runOnIdle { h.viewModel.toasts.failure("Couldn't push", "The branch moved.") }
+        waitFor("Couldn't push")
+        compose.onNodeWithContentDescription("Dismiss").performClick()
+        compose.waitForIdle()
+        assertEquals(null, h.viewModel.toasts.current)
+    }
+
+    @Test fun aFirstLaunchAsksToPair() {
+        ShellHost(paired = false).show(compose)
+        text("Pair with your computer").assertIsDisplayed()
+    }
+
+    // Pictures
+
+    @Test fun picturesDark() = pictures(true)
+    @Test fun picturesLight() = pictures(false)
+
+    private fun pictures(dark: Boolean) {
+        val look = if (dark) "dark" else "light"
+        val h = host { settings.set(SettingKeys.COLOR_SCHEME, look) }
+        fun shot(name: String, move: () -> Unit) {
+            compose.runOnIdle(move)
+            compose.waitForIdle()
+            Thread.sleep(400)
+            Shots.screen("$name-$look")
+        }
+        shot("home") {}
+        shot("chats") { h.shell.setListOpen(true) }
+        shot("thread") { h.shell.openThread("t1") }
+        shot("palette") { h.shell.setPalette(true) }
+        shot("choose-project") { h.shell.setPalette(false); h.shell.openFromOutside(Route.ChooseProject) }
+        shot("not-found") { h.shell.openFromOutside(Route.NotFound("x")) }
+        shot("pull-requests") { h.shell.select(Tab.PullRequests) }
+        shot("settings") { h.shell.openSettings() }
+        shot("settings-page") { h.shell.open(Route.SettingsPage("Environments"), app.fondation.android.ui.shell.StackId.Settings) }
+        shot("sheet") { h.shell.closeSettings(); h.shell.openInSheet(Route.GuestShare("t1")) }
+        shot("toast") { h.shell.closeSheet(); h.shell.openThread("t3"); h.viewModel.toasts.failure("Couldn't push", "The branch moved on the server.", null) }
+        shot("no-sections") { h.shell.compose(); h.settings.set(SettingKeys.HIDDEN_TABS, "Chats,PRs,Issues,Usage") }
+    }
+
+    @Test fun pictureOfTheInspector() {
+        assumeTrue(!phone)
+        for (dark in listOf(true)) {
+            host(dark) { shell.openThread("t1") }
+            waitFor("one time in five")
+            compose.onNodeWithContentDescription("Open files").performClick()
+            compose.waitForIdle()
+            Shots.screen("inspector-dark")
+            compose.onNodeWithContentDescription("Toggle thread details panel").performClick()
+            compose.waitForIdle()
+            Shots.screen("inspector-details-dark")
+        }
+    }
+}

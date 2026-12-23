@@ -41,6 +41,7 @@ fun SettingsHomeFrame(navigator: Navigator, onClose: (() -> Unit)?) {
             // Centered on the page: as much room at the right as the close button takes at the left.
             Box(Modifier.fillMaxWidth().padding(end = if (tablet) 0.dp else 52.dp), Alignment.Center) { PageTitle(stringResource(R.string.settings)) }
         },
+        underHeader = { if (tablet) Box(Modifier.padding(horizontal = 12.dp)) { SearchField(query, { query = it }, placeholder, minHeight = 44) } },
         bottom = if (tablet) null else ({
             Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to page.copy(alpha = 0f), 0.12f to page)).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)) {
                 SearchField(query, { query = it }, placeholder, minHeight = 50)
@@ -48,10 +49,7 @@ fun SettingsHomeFrame(navigator: Navigator, onClose: (() -> Unit)?) {
         }),
     ) { padding ->
         CompositionLocalProvider(LocalPageSearch provides PageSearch(query, padding)) {
-            Box(Modifier.fillMaxSize()) {
-                RouteContent(Route.Settings, navigator)
-                if (tablet) Box(Modifier.padding(top = padding.calculateTopPadding(), start = 12.dp, end = 12.dp)) { SearchField(query, { query = it }, placeholder, minHeight = 44) }
-            }
+            Box(Modifier.fillMaxSize()) { RouteContent(Route.Settings, navigator) }
         }
     }
 }

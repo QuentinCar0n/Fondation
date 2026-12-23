@@ -81,7 +81,8 @@ fun HomeScreen(viewModel: HomeViewModel, navigator: Navigator, modifier: Modifie
             navigator.shell.homeFocused()
         }
     }
-    LaunchedEffect(shellState.insert) {
+    // Only the draft it was opened for: the root is still on screen while the draft slides in.
+    if (!root) LaunchedEffect(shellState.insert) {
         navigator.shell.takeInsert(null, projectId)?.let { viewModel.insert(it) }
     }
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0

@@ -1,0 +1,135 @@
+# Fondation for Android
+
+Kotlin, Compose, Material 3 controls with the Fondation tokens. The rules (themes, ordering, links, launch, figures) are in the Rust core, `crates/fondation-client-core`, and reach Kotlin through the generated bindings of `:core-bindings`. Never write a second version of a rule here.
+
+## Build and test
+
+```sh
+scripts/client-core/build-android.sh           # bindings, Android libraries, host library
+cd android
+./gradlew :app:testDebugUnitTest               # JVM tests, with the real core
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+../scripts/android/shots.sh ~/shots            # tests on the emulator, phone then tablet, and their pictures
+../scripts/android/e2e.sh                      # pairing, a turn and an approval against a real fondationd
+adb shell am start -n app.fondation.android/.gallery.GalleryActivity   # every shared component
+```
+
+`shots.sh <folder> <class or class#method>` runs your own tests. It takes `~/sdd/emulator.lock`: one agent at a time.
+
+## Where things are
+
+| Folder | What |
+|---|---|
+| `data/` | the core client, the repository, the settings of the phone (`SettingsStore`) |
+| `ui/theme/` | tokens: `Fondation.colors`, `Fondation.data`, `Type`, `DataType`, `Radii`, `Shapes`, `Dimens`, `LocalMotion`, haptics |
+| `ui/symbols/` | `Sym`, generated from `tools/symbols.tsv` |
+| `ui/components/` | buttons, chips, rows, sheets, banners, toasts, states, brand, indicators |
+| `ui/data/` | cards and charts of the data pages |
+| `ui/shell/` | routes, navigation state, phone and tablet frames, links, launch |
+| `ui/registry/` | what an area can add to the app |
+| `ui/<area>/` | one package per area, each with its `<Area>Area.kt` |
+
+An area writes in its own package and in its own `res/values/strings_<area>.xml`. It does not edit `ui/shell`, `ui/registry` or `Areas.kt`: everything it needs is registered from its `<Area>Area.kt`.
+
+## Add a screen
+
+Every screen of the parity lists already has its route in `ui/shell/Route.kt` and a placeholder in its area. Replace the placeholder:
+
+```kotlin
+val TerminalArea = Area("terminal") {
+    screen<Route.Terminal> { route ->
+        val vm = areaViewModel { graph -> TerminalViewModel(graph.repository, route.threadId) }
+        TerminalScreen(vm, navigator)
+    }
+}
+```
+
+- `navigator` moves the user from this screen: `open(route)`, `back()`, `replace(route)`, `openThread(id)`. A route that is a sheet or a cover (`Route.presentation`) opens as one, from anywhere, and its pages stack inside it. In a list with a detail, use `openDetail(route)`: it fills the detail column of a tablet and pushes on a phone.
+- `navigator.shell` is the `ShellModel`, for what concerns the whole app: `compose()`, `openSettings("Appearance")`, `showPullRequest(...)`, `startThread(project, thread, text)`.
+- A page is a `FondationPage`: header, fade under it, insets, keyboard, and an optional `bottom` that floats over the end. Give its padding to the content of the scroll view.
+- `LocalTablet.current` is true on tablets and unfolded foldables. `LocalSelectedDetail.current` is the page open beside a list.
+- The lists of the PR / Issues tab and the Settings home read `LocalPageSearch.current` (query and padding).
+- Routes hold ids, never content: they are saved when the system ends the app.
+
+## Add a row to the timeline
+
+The first row that matches, in ascending order, draws the item. The plain row is at 1000.
+
+```kotlin
+timelineRow("plan", order = 50, matches = { it.kind == TimelineKind.Tool && it.text.startsWith("Plan") }) { item, actions ->
+    PlanCard(item, onOpenAgent = { actions.openThread(it) })
+}
+```
+
+`TimelineActions` holds the callbacks: `approve`, `answer`, `answering`, `open(route)`, `openThread` (in the inspector on a tablet), `insert` (text in the composer).
+
+## Fill a slot of the thread screen
+
+```kotlin
+threadSlot(ThreadSlot.AboveComposer, "queue", order = 20) {
+    // this: ThreadScope: threadId, state, navigator, graph, actions, panel
+    QueuedMessages(threadId, onOpen = { navigator.open(Route.QueuedMessages(threadId)) })
+}
+```
+
+Slots: `UnderHeader`, `TimelineEnd`, `AboveComposer`, `ComposerTop`, `ComposerLeading`, `ComposerTrailing`. A sheet of the thread is a route (`Route.Goal`, `Route.AttachmentTray`...), opened with `navigator.open`.
+
+The "..." menu of the thread takes entries by section (`Top`, `Panels`, `Git`, `Bottom`). On a tablet the `Git` section is the Git button.
+
+```kotlin
+threadMenu(ThreadMenuSection.Bottom, "archive", order = 20) {
+    listOf(ThreadMenuEntry(stringResource(R.string.archive), Sym.Archive) { archive(threadId) })
+}
+```
+
+## Add a settings page
+
+```kotlin
+settingsPage(
+    SettingsPageSpec("Notifications", R.string.title_notifications, Sym.Notifications, SettingsGroup.App, order = 10) {
+        NotificationSettings(areaViewModel { NotificationSettingsViewModel(it.repository) }, navigator)
+    },
+)
+```
+
+The id is the name the links, the palette and the search of the core use. Without a group the page has no row in the Settings home: open it with `navigator.open(Route.SettingsPage("Voice"))`. Rows: `RowGroup`, `ListRow`, `ToggleRow`, `ChoiceRow`. Values: `rememberSetting { bool(KEY) }` follows a value, `LocalSettings.current.set(KEY, value)` saves it, and a key the core does not know is refused.
+
+## Add a surface to the work panel
+
+```kotlin
+panel(PanelSurface.Files) {
+    // this: PanelScope: thread, close()
+    Header(actions = listOf(PanelAction("search", Sym.Search, "Search files") { searching = true }), subtitle = project)
+    FilesScreen(thread.threadId)
+}
+```
+
+The panel draws its own header: hand it your actions rather than drawing a second row. It is a column at the right on a tablet and covers a phone. `thread.panel.open(PanelSurface.Files)` opens it from anywhere in the thread.
+
+## Draw over the whole app
+
+```kotlin
+overlay("dictation", order = 10) { DictationPill(graph) }
+```
+
+Overlays are under the sheets. Toasts are above everything: `LocalToasts.current.success("Saved")`, `.info`, `.failure(title, message, ToastAction("Try again") { })`. `rememberCopy()` copies and says so.
+
+## Symbols
+
+Add a line to `tools/symbols.tsv` (role, Material Symbol, filled, SF Symbol of the Apple app) and run `tools/symbols.py`. Screens name a role, `Sym.Archive`, never a drawing.
+
+## Tests
+
+- JVM: the view model with `FakeCoreClient` (`src/sharedTest`) and `testSettings()`, the real settings of the core in a folder of their own.
+- Device: `ShellHost(extra = listOf(area)) { ... }.show(compose)` runs the real shell over the fake core with `SampleData`. `Shots.screen("name-dark")` takes a picture; the name gets `phone-` or `tablet-` in front.
+- `AreaRegistryTest` checks that every route has a screen and that nothing is registered twice.
+
+## Decisions
+
+- **Navigation state is ours.** `ShellState` is one serializable value for the phone and the tablet, so folding a device or resizing its window keeps the thread, the stacks and the sheets. Navigation 3 draws the stacks (predictive back, one view model store and saved state per page).
+- **Tablet** means a window of 600 dp by 480 dp or more, not a device: a phone on its side keeps the phone layout, a narrow split window of a tablet gets it.
+- **Dark by default**, whatever the system says, as on the iPhone.
+- **Glass** is a tonal surface with a hairline (`Modifier.glass`). Android blurs what is behind a window, not what is behind a view, so there is no blur inside the app.
+- **Rounded** design: Android has no rounded system family. The setting exists in the core, and the text stays in the system font. "Menlo" is the monospace of the system.
+- **Accent buttons** have a white label in both appearances, as in the Apple code, even where the ink reads better. `readable = true` picks the readable one, as the Apple approval buttons do.
+- **A pairing link** opens the pairing screen with its field filled. It never pairs by itself: any app or page can open such a link.

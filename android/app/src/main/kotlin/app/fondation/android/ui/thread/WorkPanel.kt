@@ -139,6 +139,7 @@ private fun DockedHeader(thread: ThreadScope, host: PanelHeaderHost) {
     val p = Fondation.colors.panel
     val panel = thread.panel
     var details by remember { mutableStateOf(false) }
+    val below = with(LocalDensity.current) { androidx.compose.ui.unit.IntOffset(0, 48.dp.roundToPx()) }
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 8.dp, end = 13.dp), Arrangement.spacedBy(0.dp), Alignment.CenterVertically) {
         Row(
             Modifier.background(p.pill, Shapes.chip).heightIn(min = 24.dp).padding(horizontal = 6.dp).semantics(mergeDescendants = true) { selected = true },
@@ -153,7 +154,7 @@ private fun DockedHeader(thread: ThreadScope, host: PanelHeaderHost) {
         SymbolButton(if (panel.maximized) Sym.Restore else Sym.Maximize, stringResource(if (panel.maximized) R.string.restore_panel else R.string.maximize_panel), { panel.maximized = !panel.maximized }, active = panel.maximized)
         Box {
             SymbolButton(Sym.PanelList, stringResource(R.string.toggle_thread_details), { details = !details }, active = details)
-            if (details) Popup(Alignment.TopEnd, onDismissRequest = { details = false }, properties = PopupProperties(focusable = true)) { ThreadDetails(thread) { details = false } }
+            if (details) Popup(Alignment.TopEnd, below, onDismissRequest = { details = false }, properties = PopupProperties(focusable = true)) { ThreadDetails(thread) { details = false } }
         }
         SymbolButton(Sym.PanelBottom, stringResource(R.string.toggle_terminal_drawer), panel::toggleTerminalDrawer, active = panel.terminalDrawer)
         SymbolButton(Sym.PanelRight, stringResource(R.string.close_inspector), panel::close, active = true)

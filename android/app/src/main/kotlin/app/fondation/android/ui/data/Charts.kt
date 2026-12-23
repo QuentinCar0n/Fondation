@@ -164,7 +164,9 @@ fun TrendChart(
                 val label = measure.measure(compactNumber(v), axis)
                 drawText(label, d.secondary, Offset(plot.right + 6.dp.toPx(), y(v) - label.size.height / 2f))
             }
-            val step = ceil(trend.points.size / 5.0).toInt().coerceAtLeast(1)
+            // About five dates, fewer when a large text size makes them touch.
+            val widest = trend.points.maxOf { measure.measure(dateText(it.dateMs), axis).size.width } + 8.dp.toPx()
+            val step = maxOf(ceil(trend.points.size / 5.0).toInt(), ceil(widest / slot).toInt(), 1)
             for (i in trend.points.indices step step) {
                 val label = measure.measure(dateText(trend.points[i].dateMs), axis)
                 drawText(label, d.secondary, Offset((x(i) - label.size.width / 2f).coerceIn(0f, (plot.right - label.size.width).coerceAtLeast(0f)), plot.bottom + 4.dp.toPx()))

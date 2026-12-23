@@ -3,6 +3,7 @@ package app.fondation.android
 import android.content.Context
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
+import app.fondation.android.data.CoreClient
 import app.fondation.android.data.DaemonApi
 import app.fondation.android.data.FondationRepository
 import app.fondation.android.data.KeystoreSecureStore
@@ -24,20 +25,31 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import uniffi.fondation_client_core.ClientObserver
 import uniffi.fondation_client_core.ConnectionState
 import uniffi.fondation_client_core.DeviceState
 import uniffi.fondation_client_core.FondationClient
 import uniffi.fondation_client_core.LogLevel
 import uniffi.fondation_client_core.Logger
+import uniffi.fondation_client_core.SecureStore
 import uniffi.fondation_client_core.migrateMobilePrefs
 
-/** Hand-wired dependencies, created once in [FondationApp.onCreate]. */
-class AppGraph(context: Context) {
+/**
+ * Hand-wired dependencies, created once in [FondationApp.onCreate]. A test on a device gives its
+ * own folder, store, core client and routes.
+ */
+class AppGraph(
+    context: Context,
+    private val folder: String = "fondation",
+    val secureStore: SecureStore = KeystoreSecureStore(context.applicationContext),
+    client: ((ClientObserver) -> CoreClient)? = null,
+    /** Routes of the daemon the typed client does not have. */
+    val daemon: DaemonApi = NoDaemonApi,
+) {
     val appContext: Context = context.applicationContext
-    val secureStore: KeystoreSecureStore = KeystoreSecureStore(appContext)
 
     private val scope = CoroutineScope(SupervisorJob())
-    private val dataDir by lazy { File(appContext.filesDir, "fondation").apply { mkdirs() } }
+    private val dataDir by lazy { File(appContext.filesDir, folder).apply { mkdirs() } }
 
     /**
      * Settings of this phone. Opened off the main thread at launch (native library and a small
@@ -50,14 +62,11 @@ class AppGraph(context: Context) {
     }
 
     val repository: FondationRepository = FondationRepository(
-        clientFactory = { observer -> UniffiCoreClient(FondationClient(dataDir.absolutePath, secureStore, observer, AndroidLogger)) },
+        clientFactory = client ?: { observer -> UniffiCoreClient(FondationClient(dataDir.absolutePath, secureStore, observer, AndroidLogger)) },
         scope = scope,
         secureStore = secureStore,
         log = { Log.w("fondation-core", it) },
     )
-
-    /** Routes of the daemon the typed client does not have. */
-    val daemon: DaemonApi = NoDaemonApi
 
     val gate = MachineGate(repository, scope)
 

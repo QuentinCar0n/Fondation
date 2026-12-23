@@ -36,8 +36,10 @@ start)
     echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n "$AVD" -k "$IMAGE" -d pixel_6 --force
   fi
   "$ADB" start-server >/dev/null
+  # ANGLE over SwiftShader: with swiftshader_indirect the emulator itself stops while the keyboard
+  # closes over some screens.
   nohup "$EMULATOR" -avd "$AVD" -port "$PORT" -no-window -no-audio -no-snapshot -no-boot-anim \
-    -accel on -gpu swiftshader_indirect -wipe-data >"$LOG" 2>&1 &
+    -accel on -gpu "${FONDATION_EMULATOR_GPU:-swangle_indirect}" -wipe-data >"$LOG" 2>&1 &
   echo $! >"$PIDFILE"
   deadline=$((SECONDS + BOOT_TIMEOUT_S))
   until [ "$("$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; do

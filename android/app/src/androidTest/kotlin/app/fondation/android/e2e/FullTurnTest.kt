@@ -3,11 +3,13 @@ package app.fondation.android.e2e
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
@@ -63,10 +65,10 @@ class FullTurnTest {
         compose.onNodeWithText("Pair").performClick()
 
         // Home: the test daemon has one project, selected by default.
-        compose.waitFor("home", PAIRING_TIMEOUT_MS) { hasText("What should we work on?") }
+        compose.waitFor("home", PAIRING_TIMEOUT_MS) { hasContentDescription("Message") and hasSetTextAction() }
         compose.waitFor("project chip") { hasText(PROJECT_NAME) }
-        compose.onNode(hasText("Message") and hasSetTextAction()).performTextInput(PROMPT)
-        compose.onNodeWithText("Send").performClick()
+        compose.onNode(hasContentDescription("Message") and hasSetTextAction()).performTextInput(PROMPT)
+        compose.onNodeWithContentDescription("Send").performClick()
 
         // Thread: the reply streams in (the cursor only follows a streaming message), then settles.
         compose.waitFor("own message in the thread") { hasText(PROMPT) }
@@ -93,13 +95,12 @@ class FullTurnTest {
      */
     @Test
     fun relaunchReattachesWithoutPairing() {
-        compose.waitFor("home", PAIRING_TIMEOUT_MS) { hasText("What should we work on?") }
-        compose.waitFor("online after relaunch", PAIRING_TIMEOUT_MS) { hasText("Connected") }
+        compose.waitFor("home", PAIRING_TIMEOUT_MS) { hasContentDescription("Message") and hasSetTextAction() }
         assertTrue(
             "pairing screen shown after relaunch",
             compose.onAllNodes(hasText("Or paste the pairing link")).fetchSemanticsNodes().isEmpty(),
         )
-        compose.onNodeWithText("F").performClick()
+        compose.onNodeWithContentDescription("Chats").performClick()
         compose.waitFor("thread list") { hasText(PROMPT) }
         compose.onNodeWithText(PROMPT).performClick()
         compose.waitFor("thread timeline from the machine", REPLY_TIMEOUT_MS) { hasText(APPROVED_NOTE) }
@@ -113,8 +114,8 @@ class FullTurnTest {
         val end = System.currentTimeMillis() + REPLY_TIMEOUT_MS
         while (true) {
             try {
-                compose.waitFor("send button") { hasText("Send") and hasClickAction() and isEnabled() }
-                compose.onNode(hasText("Send") and hasClickAction()).performClick()
+                compose.waitFor("send button") { hasContentDescription("Send") and hasClickAction() and isEnabled() }
+                compose.onNode(hasContentDescription("Send") and hasClickAction()).performClick()
                 compose.waitFor("message accepted", 5_000L, accepted)
                 return
             } catch (e: AssertionError) {

@@ -54,7 +54,8 @@ val LocalHeaderExtras = staticCompositionLocalOf<@Composable RowScope.() -> Unit
  * title and the round buttons and fades into the page color. Pass the given padding to the content
  * of the scroll view, so its first row starts under the header and its last one above the system
  * bar and the keyboard. [bottom] floats over the end of the page (a search field, a composer) and
- * its height is part of the padding.
+ * its height is part of the padding. [underHeader] is drawn over the fade, right under the title:
+ * the content leaves room for it.
  */
 @Composable
 fun FondationPage(
@@ -63,6 +64,7 @@ fun FondationPage(
     onBack: (() -> Unit)? = null,
     leading: @Composable RowScope.() -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
+    underHeader: @Composable () -> Unit = {},
     bottom: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable BoxScope.(PaddingValues) -> Unit,
 ) {
@@ -95,6 +97,7 @@ fun FondationPage(
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { title?.invoke(this) }
                 actions()
             }
+            Box(Modifier.fillMaxWidth().padding(top = top + HeaderHeight)) { underHeader() }
         }.map { it.measure(loose) }
         layout(constraints.maxWidth, constraints.maxHeight) {
             body.forEach { it.place(0, 0) }
@@ -117,7 +120,8 @@ fun HeaderFade(barBottom: Dp, modifier: Modifier = Modifier) {
                 end * 0.55f to page.copy(alpha = 0.94f),
                 end to page.copy(alpha = 0.78f),
                 end + (1 - end) * 0.5f to page.copy(alpha = 0.3f),
-                1f to page.copy(alpha = 0f),
+                // Clear a little before the edge: the last row of pixels must not draw a line.
+                0.97f to page.copy(alpha = 0f),
             ),
         ),
     )

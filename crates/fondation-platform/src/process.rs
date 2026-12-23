@@ -562,39 +562,13 @@ mod win {
     }
 
     pub fn ancestors() -> io::Result<Vec<super::Ancestor>> {
-        use std::collections::HashMap;
-        use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
-        use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
-            TH32CS_SNAPPROCESS,
-        };
-        use windows_sys::Win32::System::Threading::GetCurrentProcessId;
         // pid -> (parent pid, exe name)
-        let mut table: HashMap<u32, (u32, String)> = HashMap::new();
-        // SAFETY: the snapshot handle is checked and closed; the entry is ours, sized.
-        let me = unsafe {
-            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-            if snap == INVALID_HANDLE_VALUE {
-                return Err(last());
-            }
-            let mut e: PROCESSENTRY32W = zeroed();
-            e.dwSize = size_of::<PROCESSENTRY32W>() as u32;
-            let mut ok = Process32FirstW(snap, &mut e);
-            while ok != 0 {
-                let name = &e.szExeFile;
-                let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
-                table.insert(
-                    e.th32ProcessID,
-                    (
-                        e.th32ParentProcessID,
-                        String::from_utf16_lossy(&name[..len]),
-                    ),
-                );
-                ok = Process32NextW(snap, &mut e);
-            }
-            CloseHandle(snap);
-            GetCurrentProcessId()
-        };
+        let table: std::collections::HashMap<u32, (u32, String)> =
+            crate::proc_list::win::snapshot()?
+                .into_iter()
+                .map(|(pid, ppid, exe)| (pid, (ppid, exe)))
+                .collect();
+        let me = std::process::id();
         let mut out = Vec::new();
         let mut pid = me;
         let Some(mut child_start) = creation_time(pid) else {

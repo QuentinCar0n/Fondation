@@ -1894,7 +1894,6 @@ mod tests {
 
         /// Faux `gh` : journalise chaque appel (une ligne d'arguments) et répond `headRefOid`.
         fn fake_gh(dir: &Path, head: &str) -> (std::path::PathBuf, std::path::PathBuf) {
-            use std::os::unix::fs::PermissionsExt;
             let log = dir.join("calls.log");
             let gh = dir.join("gh");
             std::fs::write(
@@ -1905,7 +1904,7 @@ mod tests {
                 ),
             )
             .unwrap();
-            std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+            fondation_platform::test_support::make_script_startable(&gh);
             (gh, log)
         }
 
@@ -1920,7 +1919,6 @@ mod tests {
         /// `gh` factice : la PR a une fusion automatique armée, le compte n'a que la lecture.
         #[test]
         fn pr_detail_reads_auto_merge_and_viewer_permission() {
-            use std::os::unix::fs::PermissionsExt;
             let d = tempfile::tempdir().unwrap();
             let gh = d.path().join("gh");
             std::fs::write(
@@ -1928,7 +1926,7 @@ mod tests {
                 "#!/bin/sh\ncase \"$1 $2\" in\n  'pr view') echo '{\"number\":9,\"title\":\"t\",\"state\":\"OPEN\",\"autoMergeRequest\":{\"mergeMethod\":\"SQUASH\"}}' ;;\n  'repo view') echo '{\"viewerPermission\":\"READ\"}' ;;\nesac\n",
             )
             .unwrap();
-            std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+            fondation_platform::test_support::make_script_startable(&gh);
             let p = fetch_pr_detail(&gh, d.path(), 9).unwrap();
             assert_eq!(p.auto_merge_method.as_deref(), Some("SQUASH"));
             assert_eq!(p.viewer_permission.as_deref(), Some("READ"));
@@ -2010,7 +2008,6 @@ mod tests {
         /// ligne), sert 75 fichiers par pages de 30, refuse le diff complet (HTTP 406) et fait
         /// échouer la page 2 tant que le fichier drapeau `failpage2` existe.
         fn fake_forge(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
-            use std::os::unix::fs::PermissionsExt;
             let log = dir.join("calls.log");
             let gh = dir.join("gh");
             let script = r#"#!/usr/bin/env python3
@@ -2032,7 +2029,7 @@ if a[:3] == ["api", "-X", "POST"]:
 sys.exit(1)
 "#;
             std::fs::write(&gh, script).unwrap();
-            std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+            fondation_platform::test_support::make_script_startable(&gh);
             (gh, log)
         }
 

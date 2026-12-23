@@ -157,7 +157,7 @@ async fn process_client_drops_a_child_that_answers_out_of_turn() {
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("stray-helper");
     std::fs::write(&bin, STRAY_HELPER).unwrap();
-    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fondation_platform::test_support::make_script_startable(&bin);
     let c = ProcessHelperClient::spawn_with_env(
         &bin,
         vec![(

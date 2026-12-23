@@ -1,9 +1,7 @@
 //! Tests only (feature `test-support`, turned on by the dev-dependencies): fake agent CLIs
 //! written in Python (`#!/usr/bin/env python3`), made startable as agent binaries.
 
-use std::path::Path;
-#[cfg(windows)]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// How a Windows fake is started; Unix always runs the script through its shebang.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,19 +16,21 @@ pub enum Launcher {
 }
 
 /// [`install_script_fake_as`] with [`Launcher::Wrapper`].
-pub fn install_script_fake(path: &Path) {
-    install_script_fake_as(path, Launcher::Wrapper);
+pub fn install_script_fake(path: &Path) -> PathBuf {
+    install_script_fake_as(path, Launcher::Wrapper)
 }
 
-/// Makes the Python fake CLI at `path` startable as an agent binary. Unix: mode 0755. Windows:
+/// Makes the Python fake CLI at `path` startable as an agent binary. Unix: mode 0755, once
+/// nothing holds it open for writing. Windows:
 /// a `<path>.cmd` of the given form; the agent lookup takes the `.cmd` when given `path`, as it
-/// takes npm's `claude.cmd` for `claude`.
-pub fn install_script_fake_as(path: &Path, launcher: Launcher) {
+/// takes npm's `claude.cmd` for `claude`. Returns the file to start, for a caller without that
+/// lookup.
+pub fn install_script_fake_as(path: &Path, launcher: Launcher) -> PathBuf {
     #[cfg(unix)]
     {
         let _ = launcher;
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fondation_platform::test_support::make_script_startable(path);
+        path.to_path_buf()
     }
     #[cfg(windows)]
     {
@@ -56,7 +56,9 @@ pub fn install_script_fake_as(path: &Path, launcher: Launcher) {
                 npm_shim_text(&format!("{name}.js"))
             }
         };
-        std::fs::write(PathBuf::from(cmd), body).unwrap();
+        let cmd = PathBuf::from(cmd);
+        std::fs::write(&cmd, body).unwrap();
+        cmd
     }
 }
 

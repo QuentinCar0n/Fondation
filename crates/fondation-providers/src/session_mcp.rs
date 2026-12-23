@@ -81,6 +81,13 @@ pub fn claude_args(session: &SessionMcp) -> Vec<String> {
             session.notes.join("\n\n")
         ));
     }
+    args.extend(claude_server_args(session));
+    args
+}
+
+/// [`claude_args`] without the notes.
+pub(crate) fn claude_server_args(session: &SessionMcp) -> Vec<String> {
+    let mut args = Vec::new();
     let servers = &session.servers;
     if servers.is_empty() {
         return args;

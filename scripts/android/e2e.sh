@@ -155,7 +155,7 @@ run_test() {
   local method=$1 out=$2
   shift 2
   printf 'am instrument -w -r %s -e class %s#%s %s\nexit\n' "$*" "$TEST_CLASS" "$method" "$RUNNER" |
-    "$ADB" -s "$SERIAL" shell >"$out" 2>&1 || true
+    timeout 600 "$ADB" -s "$SERIAL" shell >"$out" 2>&1 || true # a test that hangs must not keep the emulator
   # Status codes: 0 test passed, -1 error, -2 failure, -3 ignored, -4 assumption failed.
   if grep -q 'INSTRUMENTATION_STATUS_CODE: 0' "$out" &&
     ! grep -Eq 'INSTRUMENTATION_STATUS_CODE: -[1-4]' "$out" &&
@@ -168,6 +168,9 @@ run_test() {
   return 1
 }
 
+# The first minute after a boot is busy with the system's own work: a test started in it can wait
+# for ever for an idle screen.
+sleep 45
 status=0
 fresh_install
 approve_loop >"$work/approver.log" 2>&1 &

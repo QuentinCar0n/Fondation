@@ -255,10 +255,15 @@ fn quote_arg(arg: &str) -> String {
     out
 }
 
-/// The Task Scheduler definition run at `user_id`'s logon: `command` (the launcher) with the
-/// daemon's arguments, from the launcher's own folder.
+/// What comes before the user's SID in the task's description.
 #[cfg(any(windows, test))]
-pub fn task_xml(spec: &ServiceSpec, user_id: &str, command: &std::path::Path) -> String {
+const ACCOUNT_MARK: &str = "Account: ";
+
+/// The Task Scheduler definition run at `user_id`'s logon: `command` (the launcher) with the
+/// daemon's arguments, from the launcher's own folder. `sid`: the SID of that user, kept in the
+/// description, since Task Scheduler gives the account back by a name that may lack its domain.
+#[cfg(any(windows, test))]
+pub fn task_xml(spec: &ServiceSpec, user_id: &str, sid: &str, command: &std::path::Path) -> String {
     let user = xml_text(user_id);
     let exe = command.to_string_lossy();
     let command = xml_text(&format!("\"{}\"", exe.trim_matches('"')));
@@ -277,7 +282,7 @@ pub fn task_xml(spec: &ServiceSpec, user_id: &str, command: &std::path::Path) ->
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Fondation daemon (fondationd), started at logon.</Description>
+    <Description>Fondation daemon (fondationd), started at logon. {ACCOUNT_MARK}{sid}</Description>
     <URI>\{TASK_NAME}</URI>
   </RegistrationInfo>
   <Triggers>
@@ -340,24 +345,45 @@ struct TaskQuery {
     /// The account it runs as, by name (often without its domain) and by SID when it has one.
     user: Option<String>,
     sid: Option<String>,
+    /// The SID `install` wrote in the description.
+    described: Option<String>,
     last_result: Option<u32>,
 }
 
 #[cfg(any(windows, test))]
 impl TaskQuery {
-    /// The account the task belongs to when it is not the one of SID `me`. A task that names no
-    /// account (nothing this program writes) belongs to nobody.
-    fn other_account(&self, me: &str) -> Option<String> {
-        if self.sid.as_deref() == Some(me) || self.user.as_deref() == Some(me) {
+    /// The SID of the account it belongs to: the one `install` wrote, else the one its name
+    /// translates to.
+    fn owner_sid(&self) -> Option<&str> {
+        let by_name = self.user.as_deref().filter(|u| u.starts_with("S-1-"));
+        self.described
+            .as_deref()
+            .or(self.sid.as_deref())
+            .or(by_name)
+    }
+
+    /// The account the task belongs to when it is not `me`. Its SID decides. Without one (a name
+    /// that does not translate, as an Entra ID or domain account's may not), the names are
+    /// compared without their domain. A task that names no account (nothing this program writes)
+    /// belongs to nobody.
+    fn other_account(&self, me: &Account) -> Option<String> {
+        let bare = |name: &str| name.rsplit('\\').next().unwrap_or(name).to_lowercase();
+        let mine = match (self.owner_sid(), &self.user) {
+            (Some(sid), _) => sid == me.sid,
+            (None, Some(user)) => bare(user) == bare(&me.name),
+            (None, None) => true,
+        };
+        if mine {
             return None;
         }
-        self.user.clone().or_else(|| self.sid.clone())
+        let sid = self.owner_sid().map(str::to_string);
+        self.user.clone().or(sid)
     }
 }
 
 /// `stdout` of the state query (`query_script`) read as a status: `not-found`, or
 /// `state=<State>` (`Ready`, `Running`, `Disabled`, ...) then `args=<arguments>`,
-/// `exe=<program>`, `user=<account>`, `sid=<SID>` and `result=<last result>`. A failed run or any other text is an error, never "not installed" nor
+/// `exe=<program>`, `user=<account>`, `sid=<SID>`, `result=<last result>` and `desc=<description>`. A failed run or any other text is an error, never "not installed" nor
 /// "not running".
 #[cfg(any(windows, test))]
 fn parse_task_query(success: bool, stdout: &str, stderr: &str) -> io::Result<TaskQuery> {
@@ -370,6 +396,7 @@ fn parse_task_query(success: bool, stdout: &str, stderr: &str) -> io::Result<Tas
                 execute: None,
                 user: None,
                 sid: None,
+                described: None,
                 last_result: None,
             });
         }
@@ -390,6 +417,9 @@ fn parse_task_query(success: bool, stdout: &str, stderr: &str) -> io::Result<Tas
                 execute: field("exe="),
                 user: field("user="),
                 sid: field("sid="),
+                described: field("desc=")
+                    .and_then(|d| Some(d.split_once(ACCOUNT_MARK)?.1.trim().to_string()))
+                    .filter(|sid| sid.starts_with("S-1-")),
                 last_result: field("result=").and_then(|r| r.parse().ok()),
             });
         }
@@ -422,7 +452,7 @@ fn query_script(cmdlet: &str, name: &str) -> String {
         "try {{ $t = {cmdlet} -TaskPath '\\{folder}\\' -TaskName '{name}' -ErrorAction Stop; 'state=' + $t.State; 'args=' + $t.Actions[0].Arguments; 'exe=' + $t.Actions[0].Execute; \
          $u = [string]$t.Principal.UserId; 'user=' + $u; \
          try {{ if ($u -like 'S-1-*') {{ 'sid=' + $u }} elseif ($u) {{ 'sid=' + (New-Object Security.Principal.NTAccount $u).Translate([Security.Principal.SecurityIdentifier]).Value }} }} catch {{ }}; \
-         try {{ 'result=' + (Get-ScheduledTaskInfo -InputObject $t -ErrorAction Stop).LastTaskResult }} catch {{ }} }} \
+         try {{ 'result=' + (Get-ScheduledTaskInfo -InputObject $t -ErrorAction Stop).LastTaskResult }} catch {{ }}; 'desc=' + $t.Description }} \
          catch {{ if ([string]$_.FullyQualifiedErrorId -like 'CmdletizationQuery_NotFound*') {{ 'not-found' }} \
          else {{ [Console]::Error.WriteLine([string]$_.FullyQualifiedErrorId + ': ' + $_.Exception.Message); exit 3 }} }}"
     ))
@@ -512,6 +542,52 @@ fn remove_folder_script(folder: &str) -> String {
     )
 }
 
+/// An administrator sees and can change the task of every account: the one of another user
+/// (`owner`) is left alone.
+#[cfg(windows)]
+pub fn foreign_task(owner: &str, what: &str) -> io::Error {
+    let way_out = if crate::windows::is_deleted_account(owner) {
+        "That account is no longer on this PC: run `fondationd service uninstall` in an administrator terminal first".to_string()
+    } else {
+        format!("Run `fondationd service uninstall` in the session of {owner} first")
+    };
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        format!(
+            "scheduled task {TASK_NAME} belongs to another account ({owner}) and is not {what}: one account of this PC can have it. {way_out}"
+        ),
+    )
+}
+
+/// Whether what `schtasks` printed says "access denied": the system's own sentence, in the
+/// language of this Windows. Only its ASCII letters are compared: `schtasks` prints in the OEM
+/// code page, which is read lossily.
+#[cfg(windows)]
+fn is_access_denied(printed: &str) -> bool {
+    const ERROR_ACCESS_DENIED: i32 = 5;
+    let letters = |s: &str| -> String { s.chars().filter(char::is_ascii_alphabetic).collect() };
+    let sentence = io::Error::from_raw_os_error(ERROR_ACCESS_DENIED).to_string();
+    let sentence = letters(sentence.split(" (os error").next().unwrap_or_default());
+    !sentence.is_empty() && letters(printed).contains(&sentence)
+}
+
+/// The launcher of the daemon `exe`, or an error that says it is missing.
+#[cfg(windows)]
+pub fn existing_launcher(exe: &std::path::Path) -> io::Result<PathBuf> {
+    let launcher = launcher_for(exe);
+    if launcher.is_file() {
+        return Ok(launcher);
+    }
+    Err(io::Error::new(
+        io::ErrorKind::NotFound,
+        format!(
+            "{} is missing: the logon task runs it, and it must sit next to {}",
+            launcher.display(),
+            exe.display()
+        ),
+    ))
+}
+
 /// The launcher the task runs: `fondationd-launcher.exe` next to the daemon binary.
 #[cfg(windows)]
 fn launcher_for(exe: &std::path::Path) -> PathBuf {
@@ -524,6 +600,8 @@ fn launcher_for(exe: &std::path::Path) -> PathBuf {
 pub(crate) struct Account {
     /// `DOMAIN\name` (`NameSamCompatible` form), as Task Scheduler takes it.
     pub(crate) name: String,
+    /// `S-1-5-...`.
+    pub(crate) sid: String,
     /// SYSTEM, LocalService or NetworkService: no interactive logon of its own.
     pub(crate) service: bool,
 }
@@ -555,8 +633,8 @@ fn check_account(account: &Account) -> io::Result<()> {
 mod task {
     use super::{
         Account, InstalledTask, ServiceSpec, ServiceStatus, TASK_NAME, TaskQuery, check_account,
-        data_dir_of, launcher_for, parse_task_query, query_script, remove_folder_script, retried,
-        split_args, task_xml,
+        data_dir_of, existing_launcher, foreign_task, is_access_denied, parse_task_query,
+        query_script, remove_folder_script, retried, split_args, task_xml,
     };
     use crate::daemon::data_dir_locked;
     use std::io;
@@ -754,24 +832,16 @@ mod task {
     /// `account`: the one of this process.
     pub(super) fn install(spec: &ServiceSpec, account: &Account) -> io::Result<()> {
         check_account(account)?;
-        let launcher = launcher_for(&spec.exe);
-        if !launcher.is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!(
-                    "{} is missing: the logon task runs it, and it must sit next to {}",
-                    launcher.display(),
-                    spec.exe.display()
-                ),
-            ));
-        }
+        let launcher = existing_launcher(&spec.exe)?;
         let before = query()?;
-        refuse_foreign(&before, "replaced")?;
+        if let Some(owner) = before.other_account(account) {
+            return Err(foreign_task(&owner, "replaced"));
+        }
         // A folder that is already there keeps its permissions.
         if !spec.data_dir.exists() {
             crate::secret_file::ensure_private_dir(&spec.data_dir)?;
         }
-        let file = TaskFile::write(&task_xml(spec, &account.name, &launcher))?;
+        let file = TaskFile::write(&task_xml(spec, &account.name, &account.sid, &launcher))?;
         // Registered first: when this fails, the old definition and its daemon keep running.
         let created = schtasks(&[
             "/Create",
@@ -783,7 +853,17 @@ mod task {
         ])?;
         drop(file);
         if !created.status.success() {
-            return Err(failed("/Create", &created));
+            let e = failed("/Create", &created);
+            return Err(if is_access_denied(&e.to_string()) {
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!(
+                        "{e}. Another account of this PC may have scheduled task {TASK_NAME}, which Windows does not show to this one: only one account can have it, and an administrator can remove it with `fondationd service uninstall`"
+                    ),
+                )
+            } else {
+                e
+            });
         }
         // A running instance keeps the old definition: stop it so /Run starts the new one.
         if before.status != ServiceStatus::NotInstalled {
@@ -805,20 +885,6 @@ mod task {
         run_and_check(&spec.data_dir)
     }
 
-    /// An administrator sees and can change the task of every account: the one of another user
-    /// is left alone.
-    fn refuse_foreign(task: &TaskQuery, what: &str) -> io::Result<()> {
-        let Some(owner) = task.other_account(&crate::windows::current_user_sid_text()?) else {
-            return Ok(());
-        };
-        Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            format!(
-                "scheduled task {TASK_NAME} belongs to another account ({owner}) and is not {what}: one account of this PC can have it. Run `fondationd service uninstall` in the session of {owner} first"
-            ),
-        ))
-    }
-
     pub(super) fn installed_task() -> io::Result<Option<InstalledTask>> {
         let q = query()?;
         let ServiceStatus::Installed { running } = q.status else {
@@ -828,7 +894,7 @@ mod task {
             running,
             args: q.arguments.as_deref().map(split_args).unwrap_or_default(),
             last_result: q.last_result,
-            other_account: q.other_account(&crate::windows::current_user_sid_text()?),
+            other_account: q.other_account(&crate::windows::current_account()?),
         }))
     }
 
@@ -837,7 +903,15 @@ mod task {
         if before.status == ServiceStatus::NotInstalled {
             return Ok(false);
         }
-        refuse_foreign(&before, "removed")?;
+        // An administrator sees the task of every account, and leaves the one of another user
+        // alone. The one of an account that is gone has nobody else to remove it.
+        if let Some(owner) = before.other_account(&crate::windows::current_account()?)
+            && !before
+                .owner_sid()
+                .is_some_and(crate::windows::is_deleted_account)
+        {
+            return Err(foreign_task(&owner, "removed"));
+        }
         let _ = schtasks(&["/End", "/TN", TASK_NAME]);
         let out = schtasks(&["/Delete", "/TN", TASK_NAME, "/F"])?;
         if !out.status.success() {
@@ -916,7 +990,7 @@ mod tests {
         let launcher = PathBuf::from(
             r"C:\Users\Jean Dupont\AppData\Local\Fondation\bin\fondationd-launcher.exe",
         );
-        let xml = task_xml(&s, r"FONDEV\Jean Dupont", &launcher);
+        let xml = task_xml(&s, r"FONDEV\Jean Dupont", "S-1-5-21-1-2-3-1001", &launcher);
         assert!(
             xml.contains(
                 r#"<Command>"C:\Users\Jean Dupont\AppData\Local\Fondation\bin\fondationd-launcher.exe"</Command>"#
@@ -961,6 +1035,7 @@ mod tests {
         let xml = task_xml(
             &s,
             r"PC\zoé",
+            "S-1-5-21-1-2-3-1001",
             std::path::Path::new(r"C:\f\fondationd-launcher.exe"),
         );
         let section = |tag: &str| {
@@ -1068,12 +1143,29 @@ mod tests {
     #[test]
     fn a_task_of_another_account_is_named() {
         let q = |text: &str| parse_task_query(true, &format!("state=Ready\n{text}"), "").unwrap();
-        let me = "S-1-5-21-1-2-3-1001";
+        let me = &account(r"AzureAD\Zoé", false);
         assert_eq!(
             q("user=Zoé\nsid=S-1-5-21-1-2-3-1001").other_account(me),
             None
         );
         assert_eq!(q("user=S-1-5-21-1-2-3-1001").other_account(me), None);
+        // The SID `install` wrote decides, whatever a local account of the same name says.
+        let described =
+            "desc=Fondation daemon (fondationd), started at logon. Account: S-1-5-21-1-2-3";
+        let same_name = "user=Zoé\nsid=S-1-5-21-7-7-7-1004";
+        assert!(q(same_name).other_account(me).is_some());
+        assert_eq!(
+            q(&format!("{same_name}\n{described}-1001")).other_account(me),
+            None
+        );
+        assert_eq!(
+            q(&format!("user=Zoé\n{described}-1002")).other_account(me),
+            Some("Zoé".into())
+        );
+        // The name does not translate: compared without its domain.
+        for user in ["Zoé", "zoé", r"AzureAD\Zoé", r"CONTOSO\Zoé"] {
+            assert_eq!(q(&format!("user={user}")).other_account(me), None, "{user}");
+        }
         assert_eq!(
             q("user=Zoé\nsid=S-1-5-21-1-2-3-1002").other_account(me),
             Some("Zoé".into())
@@ -1099,9 +1191,9 @@ mod tests {
             r"C:\d",
             &["up", "--data-dir", r"C:\Zoé d", "--port", "7500", "--share"],
         );
-        let account = crate::windows::current_account().unwrap().name;
+        let me = crate::windows::current_account().unwrap();
         let launcher = std::path::Path::new(r"C:\no such\fondationd-launcher.exe");
-        let xml = task_xml(&s, &account, launcher)
+        let xml = task_xml(&s, &me.name, &me.sid, launcher)
             .replace("<Enabled>true</Enabled>", "<Enabled>false</Enabled>");
         let had_one = task::query_with_name("Get-ScheduledTask", "fondationd")
             .unwrap()
@@ -1117,8 +1209,8 @@ mod tests {
             Some(s.args.clone()),
             "{q:?}"
         );
-        let me = crate::windows::current_user_sid_text().unwrap();
-        assert_eq!(q.sid.as_deref(), Some(me.as_str()), "{q:?}");
+        assert_eq!(q.sid.as_deref(), Some(me.sid.as_str()), "{q:?}");
+        assert_eq!(q.described.as_deref(), Some(me.sid.as_str()), "{q:?}");
         assert_eq!(q.other_account(&me), None);
         assert_eq!(q.last_result, Some(0x41303), "has not run yet");
         let out = task::powershell(&remove_folder_script("Fondation")).unwrap();
@@ -1129,6 +1221,34 @@ mod tests {
         .unwrap();
         let there = String::from_utf8_lossy(&there.stdout).trim().to_string();
         assert_eq!(there, format!("folders={}", u8::from(had_one)));
+    }
+
+    /// `schtasks` prints the system's sentence for "access denied", its accents lost.
+    #[cfg(windows)]
+    #[test]
+    fn access_denied_is_read_in_the_language_of_the_system_windows() {
+        let sentence = io::Error::from_raw_os_error(5).to_string();
+        let sentence = sentence.split(" (os error").next().unwrap();
+        let lossy: String = sentence
+            .chars()
+            .map(|c| if c.is_ascii() { c } else { '\u{FFFD}' })
+            .collect();
+        assert!(is_access_denied(&format!("ERROR: {lossy}\r\n")), "{lossy}");
+        assert!(!is_access_denied(
+            "ERROR: The task XML is missing a required element."
+        ));
+    }
+
+    /// Only a SID that Windows answers for with "no such account" is a deleted one.
+    #[cfg(windows)]
+    #[test]
+    fn a_sid_without_a_name_is_a_deleted_account_windows() {
+        use crate::windows::{current_account, is_deleted_account};
+        assert!(is_deleted_account("S-1-5-21-1-2-3-1001"));
+        assert!(!is_deleted_account(&current_account().unwrap().sid));
+        for not_a_sid in ["S-1-5-32-544", "Zoé", "S-1-x"] {
+            assert!(!is_deleted_account(not_a_sid), "{not_a_sid}");
+        }
     }
 
     /// A folder that does not exist, or that holds a task, is left alone; the script never fails.
@@ -1224,6 +1344,7 @@ mod tests {
     fn account(name: &str, service: bool) -> Account {
         Account {
             name: name.into(),
+            sid: "S-1-5-21-1-2-3-1001".into(),
             service,
         }
     }

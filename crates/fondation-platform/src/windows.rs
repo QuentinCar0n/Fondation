@@ -111,6 +111,7 @@ pub(crate) fn current_account() -> io::Result<Account> {
     let sid = current_user_sid()?;
     Ok(Account {
         name: account_name(&sid)?,
+        sid: sid_text(&sid),
         service: is_service_sid(&sid),
     })
 }
@@ -156,9 +157,25 @@ fn account_name(sid: &[u8]) -> io::Result<String> {
     }
 }
 
-/// The SID of this process's account as text.
-pub(crate) fn current_user_sid_text() -> io::Result<String> {
-    Ok(sid_text(&current_user_sid()?))
+/// Whether `sid` is the text of a SID that names no account any more. Not known (a domain that
+/// does not answer): no.
+pub(crate) fn is_deleted_account(sid: &str) -> bool {
+    use windows_sys::Win32::Foundation::ERROR_NONE_MAPPED;
+    sid_from_text(sid)
+        .and_then(|sid| account_name(&sid).err())
+        .is_some_and(|e| e.raw_os_error() == Some(ERROR_NONE_MAPPED as i32))
+}
+
+/// The bytes of a SID written `S-1-...`.
+fn sid_from_text(text: &str) -> Option<Vec<u8>> {
+    let mut parts = text.strip_prefix("S-1-")?.split('-');
+    let authority: u64 = parts.next()?.parse().ok()?;
+    let subs: Vec<u32> = parts.map(|p| p.parse().ok()).collect::<Option<_>>()?;
+    let count = u8::try_from(subs.len()).ok().filter(|n| *n <= 15)?;
+    let mut sid = vec![1, count];
+    sid.extend_from_slice(&authority.to_be_bytes()[2..]);
+    subs.iter().for_each(|s| sid.extend(s.to_le_bytes()));
+    Some(sid)
 }
 
 /// `S-1-5-...`, the form `icacls` takes after a `*`.

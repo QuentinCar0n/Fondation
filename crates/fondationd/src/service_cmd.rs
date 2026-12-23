@@ -59,6 +59,36 @@ impl Options {
         }
     }
 
+    /// What the installed task's arguments hold that `service install` would drop or change: an
+    /// option it does not know (`--host`), a value it cannot read, and, unless `data_dir_given`,
+    /// a relative data folder, which means another folder in a terminal than in the task.
+    fn not_kept(args: &[String], data_dir_given: bool) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut args = args.iter().skip(1).peekable();
+        while let Some(arg) = args.next() {
+            let (name, inline) = match arg.split_once('=') {
+                Some((name, value)) if name.starts_with("--") => (name, Some(value.to_string())),
+                _ => (arg.as_str(), None),
+            };
+            if name == "--share" && inline.is_none() {
+                continue;
+            }
+            let value = inline.or_else(|| args.next_if(|v| !v.starts_with("--")).cloned());
+            let kept = match (name, &value) {
+                ("--port", Some(port)) => port.parse::<u16>().is_ok(),
+                ("--data-dir", Some(dir)) => data_dir_given || Path::new(dir).is_absolute(),
+                _ => false,
+            };
+            if !kept {
+                out.push(match value {
+                    Some(value) => format!("{name} {value}"),
+                    None => name.to_string(),
+                });
+            }
+        }
+        out
+    }
+
     /// These options, those not given taken from the installed task's.
     fn or(self, installed: Self) -> Self {
         Self {
@@ -68,6 +98,11 @@ impl Options {
         }
     }
 }
+
+/// `ERROR_DIRECTORY` of Task Scheduler: the folder the task starts in is not there. An older
+/// build started it in the data folder.
+#[cfg(any(windows, test))]
+const FOLDER_MISSING: u32 = 0x8007_010B;
 
 /// What the last run of the task ended with, for `service status`; `None` when there is nothing
 /// to say (it runs, never ran, or ended well).
@@ -83,7 +118,9 @@ fn last_result_text(running: bool, code: Option<u32>) -> Option<String> {
         NOT_PRIVATE => "other accounts can write to the data folder (77)".into(),
         0x41306 => "it was stopped (0x41306)".into(),
         0x8007_0002 => "the launcher was not found (0x80070002)".into(),
-        0x8007_010B => "the folder it starts in does not exist (0x8007010b)".into(),
+        FOLDER_MISSING => {
+            "the folder it starts in does not exist (0x8007010b): run `fondationd service install` again".into()
+        }
         c => format!("{c:#x}"),
     })
 }
@@ -101,6 +138,31 @@ fn ended_with_the_task(
         a.exe.eq_ignore_ascii_case(LAUNCHER_EXE)
             || (Some(a.pid) == holder_pid && a.exe.eq_ignore_ascii_case(DAEMON_EXE))
     })
+}
+
+/// The line of `service status` for a data folder that is not there. `cannot_start`: the last run
+/// could not even start the launcher, which makes the folder.
+#[cfg(any(windows, test))]
+fn missing_folder_text(dir: &Path, cannot_start: bool) -> String {
+    let shown = fondation_platform::paths::shown(dir);
+    let missing = |d: &&Path| !d.exists();
+    if let Some(root) = dir.ancestors().last().filter(missing) {
+        return format!(
+            "Data folder: {shown} is missing, and so is {}: the daemon starts once it is there",
+            fondation_platform::paths::shown(root)
+        );
+    }
+    if cannot_start {
+        return format!(
+            "Data folder: {shown} is missing; run `fondationd service install` again to make it"
+        );
+    }
+    // The highest one that is missing, when it is not the folder itself.
+    let parent = dir.ancestors().skip(1).take_while(missing).last();
+    let parent = parent.map_or(String::new(), |p| {
+        format!(" ({} too)", fondation_platform::paths::shown(p))
+    });
+    format!("Data folder: {shown} is missing{parent}; it is made again, empty, at the next start")
 }
 
 /// Whether `FONDATION_DAEMON_PID` (`marker`, with `image` its executable while it runs, `None`
@@ -164,8 +226,8 @@ mod windows {
     use fondation_platform::service::{self, InstalledTask, ServiceSpec, ServiceStatus, TASK_NAME};
 
     use super::{
-        Options, Verdict, ended_with_the_task, last_result_text, marker_is_the_task, service_args,
-        verdict,
+        FOLDER_MISSING, Options, Verdict, ended_with_the_task, last_result_text,
+        marker_is_the_task, missing_folder_text, service_args, verdict,
     };
     use crate::cli_daemon;
     use crate::data_dir_lock::{SIDECAR_FILE, prepare_data_dir};
@@ -325,20 +387,44 @@ mod windows {
             return lines;
         }
         let options = Options::installed(&task.args);
-        if let Ok(dir) = data_dir_or_default(explicit.map(Path::to_path_buf).or(options.data_dir)) {
+        let dir = explicit.map(Path::to_path_buf).or(options.data_dir);
+        let relative = explicit.is_none() && dir.as_ref().is_some_and(|d| d.is_relative());
+        if !relative && let Ok(dir) = data_dir_or_default(dir) {
             lines.push(if dir.is_dir() {
                 format!("Data folder: {}", shown(&dir))
             } else {
-                format!(
-                    "Data folder: {} is missing; it is made again, empty, at the next start",
-                    shown(&dir)
-                )
+                missing_folder_text(&dir, task.last_result == Some(FOLDER_MISSING))
             });
+        }
+        let not_kept = Options::not_kept(&task.args, explicit.is_some());
+        if !not_kept.is_empty() {
+            lines.push(format!(
+                "It has options `service install` does not write: {}",
+                not_kept.join(", ")
+            ));
         }
         if let Some(why) = last_result_text(running, task.last_result) {
             lines.push(format!("Its last run ended: {why}"));
         }
         lines
+    }
+
+    impl Options {
+        /// These options over those of the installed `task`; the reason to print when
+        /// `service install` may not replace it, or would not keep what it has.
+        pub(super) fn over(self, task: &InstalledTask) -> Result<Self, String> {
+            if let Some(owner) = &task.other_account {
+                return Err(service::foreign_task(owner, "replaced").to_string());
+            }
+            let not_kept = Self::not_kept(&task.args, self.data_dir.is_some());
+            if !not_kept.is_empty() {
+                return Err(format!(
+                    "scheduled task {TASK_NAME} has options this command does not write and would drop: {}. Run `fondationd service uninstall` first, then `service install` with the options you want (--data-dir with a full path, --port, --share)",
+                    not_kept.join(", ")
+                ));
+            }
+            Ok(self.or(Self::installed(&task.args)))
+        }
     }
 
     /// The logon job for `exe`: the data directory made absolute once, for the arguments (when
@@ -366,10 +452,15 @@ mod windows {
         }
         // Running it again without an option restarts the daemon as it was.
         let options = match service::installed_task() {
-            Ok(Some(task)) if task.other_account.is_none() => {
-                given.or(Options::installed(&task.args))
-            }
-            Ok(_) => given,
+            // Before anything is made for a task that will not be registered.
+            Ok(Some(task)) => match given.over(&task) {
+                Ok(options) => options,
+                Err(why) => {
+                    eprintln!("fondationd service install: {why}");
+                    return 1;
+                }
+            },
+            Ok(None) => given,
             Err(e) => {
                 eprintln!("fondationd service install: {e}");
                 return 1;
@@ -379,8 +470,12 @@ mod windows {
         let share = options.share.unwrap_or(false);
         let explicit = options.data_dir.is_some();
         // The task runs the launcher: a launcher an interrupted update left missing comes
-        // back first, as at `fondationd up` (`service::install` refuses a missing one).
+        // back first, as at `fondationd up`; a missing one is refused.
         crate::leftovers::restore_launcher();
+        if let Err(e) = std::env::current_exe().and_then(|exe| service::existing_launcher(&exe)) {
+            eprintln!("fondationd service install: {e}");
+            return 1;
+        }
         let spec = match data_dir_or_default(options.data_dir)
             .and_then(|dir| install_spec(std::env::current_exe()?, &dir, explicit, port, share))
         {
@@ -487,7 +582,9 @@ mod windows {
         // Read before the task goes: it names the directory its daemon holds.
         let installed = || {
             let task = service::installed_task().ok().flatten()?;
-            Options::installed(&task.args).data_dir
+            let dir = Options::installed(&task.args).data_dir;
+            // A relative one is not a folder of this terminal's.
+            dir.filter(|d| d.is_absolute())
         };
         let data_dir = match data_dir_or_default(explicit.map(Path::to_path_buf).or_else(installed))
         {
@@ -579,6 +676,84 @@ mod tests {
         assert_eq!((plain.data_dir, plain.share), (None, Some(false)));
     }
 
+    /// A task made by hand: what `service install` would drop is named.
+    #[test]
+    fn options_install_would_drop_are_named() {
+        let not_kept = |line: &str, given: bool| {
+            let args: Vec<String> = line.split(' ').map(str::to_string).collect();
+            Options::not_kept(&args, given)
+        };
+        let abs = std::env::temp_dir().join("d");
+        let ours = service_args(7500, true, Some(&abs));
+        assert_eq!(Options::not_kept(&ours, false), Vec::<String>::new());
+        assert_eq!(
+            not_kept("up --host 192.168.1.5 --port=7433 --verbose --share", false),
+            ["--host 192.168.1.5", "--verbose"]
+        );
+        assert_eq!(not_kept("up --port many", false), ["--port many"]);
+        assert_eq!(not_kept("up --data-dir data", false), ["--data-dir data"]);
+        assert_eq!(not_kept("up --data-dir=data", true), Vec::<String>::new());
+    }
+
+    /// `install` stops before it makes a folder: the task of another account, options it would
+    /// drop.
+    #[cfg(windows)]
+    #[test]
+    fn install_refuses_the_task_it_cannot_replace_windows() {
+        let task =
+            |args: &[&str], other: Option<&str>| fondation_platform::service::InstalledTask {
+                running: false,
+                args: args.iter().map(|a| a.to_string()).collect(),
+                last_result: None,
+                other_account: other.map(str::to_string),
+            };
+        let e = Options::default()
+            .over(&task(&["up"], Some("Zoé")))
+            .unwrap_err();
+        assert!(e.contains("belongs to another account (Zoé)"), "{e}");
+        assert!(e.contains("in the session of Zoé"), "{e}");
+        // Nobody can open the session of an account that is gone.
+        let e = Options::default()
+            .over(&task(&["up"], Some("S-1-5-21-1-2-3-1001")))
+            .unwrap_err();
+        assert!(e.contains("administrator terminal"), "{e}");
+        let e = Options::default()
+            .over(&task(&["up", "--host", "10.0.0.2"], None))
+            .unwrap_err();
+        assert!(e.contains("--host 10.0.0.2"), "{e}");
+        let kept = Options::default().over(&task(&["up", "--port", "7500"], None));
+        assert_eq!(kept.unwrap().port, Some(7500));
+    }
+
+    #[test]
+    fn a_missing_data_folder_is_told_with_what_is_missing_above_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let gone = tmp.path().join("gone");
+        let text = missing_folder_text(&gone, false);
+        assert!(
+            text.contains("at the next start") && !text.contains("too"),
+            "{text}"
+        );
+        let text = missing_folder_text(&gone.join("a").join("data"), false);
+        assert!(
+            text.contains(&format!("({} too)", gone.display())),
+            "{text}"
+        );
+        let text = missing_folder_text(&gone, true);
+        assert!(text.contains("service install` again"), "{text}");
+        assert!(!text.contains("next start"), "{text}");
+        #[cfg(windows)]
+        {
+            let free = (b'G'..=b'Z')
+                .rev()
+                .map(|l| format!("{}:\\", char::from(l)))
+                .find(|l| !Path::new(l).exists())
+                .unwrap();
+            let text = missing_folder_text(&Path::new(&free).join("Fondation"), false);
+            assert!(text.contains(&format!("so is {free}:")), "{text}");
+        }
+    }
+
     #[test]
     fn the_last_result_of_the_task_is_told_in_words() {
         for quiet in [None, Some(0), Some(0x41301), Some(0x41303)] {
@@ -588,7 +763,7 @@ mod tests {
         for (code, words) in [
             (75, "another fondationd"),
             (77, "other accounts can write"),
-            (0x8007_010B, "folder it starts in"),
+            (0x8007_010B, "service install` again"),
             (0xC000_0005, "0xc0000005"),
         ] {
             let text = last_result_text(false, Some(code)).unwrap();
@@ -797,6 +972,7 @@ mod tests {
         let xml = fondation_platform::service::task_xml(
             &spec,
             r"PC\zoé",
+            "S-1-5-21-1-2-3-1001",
             Path::new(r"C:\f\fondationd-launcher.exe"),
         );
         let workdir = xml

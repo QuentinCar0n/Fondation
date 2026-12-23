@@ -267,7 +267,7 @@ jobs:
         run: scripts/client-core/windows-smoke.ps1
 
   windows-daemon:
-    name: fondationd on Windows (clippy, tests)
+    name: fondationd on Windows (clippy, tests, release zip)
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -301,6 +301,11 @@ jobs:
         run: cargo build --workspace --bins --locked
       - name: cargo test --workspace
         run: cargo test --locked --workspace --no-fail-fast
+      # As release.yml does at the tag: the static C runtime, both programs, the texts. Any crate
+      # can break it, so it is built each time, after the tests and even when one failed.
+      - name: Release zip (scripts/release/build-daemon.sh windows)
+        if: ${{ !cancelled() }}
+        run: scripts/release/build-daemon.sh windows dist
 
   apple:
     name: Apple apps (unsigned)

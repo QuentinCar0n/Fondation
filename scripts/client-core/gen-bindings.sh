@@ -4,7 +4,7 @@
 # Env: PROFILE=debug|release (default debug) selects the cdylib the bindings are read from.
 # Kotlin uses this crate's own uniffi-bindgen (uniffi =0.28.3). C# needs uniffi-bindgen-cs:
 #   cargo install uniffi-bindgen-cs --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag 'v0.9.2+v0.28.3' --locked
-# Needs python3 (reads the cargo target directory).
+# Needs python3 (reads the cargo target directory, splits the Kotlin library interface).
 set -euo pipefail
 
 if [ $# -ne 2 ]; then
@@ -50,6 +50,7 @@ case "$lang" in
     rm -rf "$out/uniffi"
     cargo run -q -p fondation-client-core ${flags[@]+"${flags[@]}"} --bin uniffi-bindgen -- \
       generate --library "$lib" --language kotlin --out-dir "$out"
+    python3 -I scripts/client-core/split-kotlin-lib.py "$out/uniffi/fondation_client_core/fondation_client_core.kt"
     ;;
   csharp)
     command -v uniffi-bindgen-cs >/dev/null || {

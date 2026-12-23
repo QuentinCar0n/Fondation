@@ -1,12 +1,10 @@
-//! Markdown of the replies (`Markdown*.swift`, `MathText.swift`), and the syntax colors of the file
-//! viewers.
+//! Markdown of the replies (`Markdown*.swift`, `MathText.swift`). The syntax colors of the file viewers
+//! are in `text/highlight.rs`; the code blocks of a reply have none.
 
 mod annotation;
 mod document;
-mod highlight;
 mod incremental;
 mod inline;
-mod keywords;
 mod large;
 mod links;
 mod math;
@@ -22,7 +20,6 @@ mod template;
 
 pub use annotation::*;
 pub use document::*;
-pub use highlight::*;
 pub use large::MarkdownLargePreview;
 pub use links::*;
 pub use media::*;

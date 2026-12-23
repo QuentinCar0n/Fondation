@@ -1,5 +1,4 @@
 use super::super::annotation::*;
-use super::super::highlight::*;
 use super::super::large::{file_size, preview};
 use super::super::mermaid::{self, MermaidDiagram, MermaidResult, MermaidShape, mermaid_diagram};
 use super::super::template::*;
@@ -167,64 +166,6 @@ fn flowchart_layout_ignores_cycles() {
         (146.0, 40.0, 66.0, 96.0)
     );
     assert_eq!((ahead.label_x, ahead.label_y), (106.0, 68.0));
-}
-
-fn colors(path: &str, text: &str) -> Vec<String> {
-    let lines = text
-        .split('\n')
-        .zip(syntax_highlight(path.into(), text.into()));
-    let line = |(line, spans): (&str, Vec<SyntaxSpan>)| {
-        let units: Vec<u16> = line.encode_utf16().collect();
-        let span = |s: &SyntaxSpan| {
-            let part = String::from_utf16_lossy(&units[s.start as usize..s.end as usize]);
-            let kind = format!("{:?}", s.kind);
-            format!("{}:{part}", &kind[..1])
-        };
-        spans.iter().map(span).collect::<Vec<_>>().join("|")
-    };
-    lines.map(line).collect()
-}
-
-#[test]
-fn highlights_line_by_line() {
-    assert_eq!(
-        colors(
-            "a.rs",
-            "let x: Vec<u8> = foo(0x1F, 'a, \"é\\\"\"); // end\n/* a\nlet b */ fn X\nx2 T"
-        ),
-        [
-            "K:let|T:Vec|N:0x1F|S:\"é\\\"\"|C:// end",
-            "C:/* a",
-            "C:let b */|K:fn",
-            "",
-        ]
-    );
-    assert_eq!(
-        colors("a.swift", "@State var a: Foo\n#if DEBUG"),
-        ["K:@State|K:var|T:Foo", "K:#if|T:DEBUG"]
-    );
-    assert_eq!(
-        colors("a.py", "def f(): # x\nTrue"),
-        ["K:def|C:# x", "K:True"]
-    );
-    assert_eq!(colors("Dockerfile", "FROM Rust \"a"), ["K:FROM|S:\"a"]);
-    assert_eq!(
-        colors("a.html", "<!-- a\nb --> 1.5"),
-        ["C:<!-- a", "C:b -->|N:1.5"]
-    );
-    assert_eq!(colors("a.txt", "let 1"), [""]);
-    assert!(syntax_is_known(".env.local".into()) && !syntax_is_known("LICENSE".into()));
-}
-
-#[test]
-fn a_quote_hides_a_comment_mark() {
-    assert_eq!(colors("a.js", "'/*' + x\nlet"), ["S:'/*'", "K:let"]);
-    assert_eq!(colors("a.js", "// /*\nlet"), ["C:// /*", "K:let"]);
-}
-
-#[test]
-fn numbers_swift_never_gets_past() {
-    assert_eq!(colors("a.rs", "½ 二 1"), ["N:1"]);
 }
 
 #[test]

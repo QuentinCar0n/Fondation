@@ -2,7 +2,8 @@
 //!
 //! The commands talk to the running daemon on its loopback API (`/api/cloud/*`, which the
 //! relay never exposes), with its API token (SEC1): the one in the data directory whose
-//! `daemon.json` names the port. `link` prints a code to type in Fondation on an approved Mac or
+//! `daemon.json` names the port, sent only once the daemon has shown that directory's identity
+//! (`cli_daemon::is_daemon_of`). `link` prints a code to type in Fondation on an approved Mac or
 //! iPhone (Settings > Fondation Connect > Link a machine), then waits for the approval.
 
 use std::path::{Path, PathBuf};
@@ -35,22 +36,12 @@ pub struct Args {
     pub action: Action,
 }
 
-/// A client that sends `token` (the API token of the daemon it talks to).
-fn client(token: Option<&str>) -> reqwest::Client {
-    let mut headers = reqwest::header::HeaderMap::new();
-    if let Some(v) = token.and_then(|t| format!("Bearer {t}").parse().ok()) {
-        headers.insert(reqwest::header::AUTHORIZATION, v);
-    }
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .default_headers(headers)
-        .build()
-        .expect("http client")
-}
-
 /// Data directories a local daemon may use: `--data-dir`, fondationd's default, the app's.
 fn candidate_dirs(explicit: Option<&Path>) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = explicit.map(Path::to_path_buf).into_iter().collect();
+    #[cfg(windows)]
+    dirs.extend(fondation_platform::paths::default_data_dir().ok());
+    #[cfg(not(windows))]
     if let Some(home) = dirs::home_dir() {
         dirs.push(home.join(".fondation/userdata"));
         dirs.push(home.join("Library/Application Support/Fondation"));
@@ -65,12 +56,18 @@ fn read_token(dir: &Path) -> Option<String> {
 }
 
 /// API token of the daemon on `port`: the data directory whose `daemon.json` names that port,
-/// else `--data-dir`.
-fn token_for_port(port: u16, dirs: &[PathBuf], explicit: Option<&Path>) -> Option<String> {
-    dirs.iter()
-        .find(|d| crate::cli_daemon::sidecar_port(d) == Some(port))
-        .and_then(|d| read_token(d))
-        .or_else(|| explicit.and_then(read_token))
+/// else `--data-dir`, when what listens there is the daemon of that directory.
+async fn token_for_port(port: u16, dirs: &[PathBuf], explicit: Option<&Path>) -> Option<String> {
+    let named = dirs
+        .iter()
+        .map(PathBuf::as_path)
+        .find(|d| crate::cli_daemon::sidecar_port(d) == Some(port));
+    for dir in named.into_iter().chain(explicit) {
+        if crate::cli_daemon::is_daemon_of(dir, port).await {
+            return read_token(dir);
+        }
+    }
+    None
 }
 
 /// The daemon to talk to and a client with its token: `--port`, else `FONDATION_PORT`, else
@@ -102,7 +99,11 @@ async fn find_daemon(
     let mut refused = None;
     for p in &candidates {
         let base = format!("http://127.0.0.1:{p}");
-        let http = client(token_for_port(*p, &dirs, data_dir).as_deref());
+        let token = token_for_port(*p, &dirs, data_dir).await;
+        let Some(http) = crate::cli_daemon::client(token.as_deref(), Duration::from_secs(20))
+        else {
+            continue;
+        };
         match http
             .get(format!("{base}/api/cloud/status"))
             .timeout(Duration::from_secs(3))
@@ -435,6 +436,17 @@ pub async fn run(args: Args) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_data_folder_is_a_candidate() {
+        let default = fondation_platform::paths::default_data_dir().unwrap();
+        assert!(candidate_dirs(None).contains(&default));
+        let dirs = candidate_dirs(Some(Path::new("x")));
+        assert_eq!(dirs[0], Path::new("x"));
+        assert!(dirs.contains(&default));
+        // Windows: no folder of another system is looked at.
+        assert!(cfg!(not(windows)) || candidate_dirs(None).len() == 1);
+    }
 
     #[test]
     fn diagnosis_names_the_next_step() {

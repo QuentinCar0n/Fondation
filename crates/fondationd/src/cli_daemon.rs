@@ -6,6 +6,9 @@
 //! the directory answers (its `daemon.json` sidecar names its port), these commands go through
 //! its HTTP API instead, with the daemon's API token (`<data_dir>/api-token`, SEC1); without a
 //! live daemon they keep opening the store directly.
+//!
+//! The token goes only to the daemon of that directory ([`is_daemon_of`]): a `daemon.json` left by
+//! a daemon that was killed names a port any program, of any account, may have taken since.
 
 use std::path::Path;
 use std::time::Duration;
@@ -22,16 +25,51 @@ pub fn sidecar_port(data_dir: &Path) -> Option<u16> {
     v.get("port")?.as_u64().and_then(|p| u16::try_from(p).ok())
 }
 
-/// A client that sends the API token of `data_dir`: local writes need it (SEC1).
-fn client(data_dir: &Path) -> Option<reqwest::Client> {
+/// `environment_id` of the identity kept in `data_dir`.
+fn environment_id(data_dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(data_dir.join("identity.json")).ok()?;
+    let v: Value = serde_json::from_str(&text).ok()?;
+    v.get("environment_id")?.as_str().map(str::to_string)
+}
+
+/// Whether what listens on loopback `port` is the daemon of `data_dir`, asked without any
+/// credential: it answers `/api/health` with the identity kept in the directory. Windows also
+/// wants the directory's lock held, which no other account can do in a private directory: an
+/// identity is no secret, a daemon tells it to everyone.
+pub async fn is_daemon_of(data_dir: &Path, port: u16) -> bool {
+    #[cfg(windows)]
+    if !fondation_platform::daemon::data_dir_locked(data_dir) {
+        return false;
+    }
+    let Some(want) = environment_id(data_dir) else {
+        return false;
+    };
+    let Some(http) = client(None, Duration::from_secs(3)) else {
+        return false;
+    };
+    let answer = async {
+        let r = http
+            .get(format!("http://127.0.0.1:{port}/api/health"))
+            .send()
+            .await
+            .ok()?;
+        r.error_for_status().ok()?.json::<Value>().await.ok()
+    };
+    answer
+        .await
+        .is_some_and(|v| v["environment_id"].as_str() == Some(want.as_str()))
+}
+
+/// A client for this machine's daemon that sends `token`, if any: local writes need it (SEC1).
+pub fn client(token: Option<&str>, timeout: Duration) -> Option<reqwest::Client> {
     let mut headers = reqwest::header::HeaderMap::new();
-    if let Ok(token) = fondation_remote::local_guard::ensure_token(data_dir)
+    if let Some(token) = token
         && let Ok(v) = format!("Bearer {token}").parse()
     {
         headers.insert(reqwest::header::AUTHORIZATION, v);
     }
     let builder = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
+        .timeout(timeout)
         .default_headers(headers);
     // Windows: the system proxy settings would send 127.0.0.1 through a proxy too.
     #[cfg(windows)]
@@ -42,15 +80,14 @@ fn client(data_dir: &Path) -> Option<reqwest::Client> {
 /// The live daemon that owns `data_dir`: its base URL when it answers on loopback.
 pub async fn live_daemon(data_dir: &Path) -> Option<Daemon> {
     let port = sidecar_port(data_dir)?;
-    let http = client(data_dir)?;
-    let base = format!("http://127.0.0.1:{port}");
-    let ok = http
-        .get(format!("{base}/api/health"))
-        .timeout(Duration::from_secs(3))
-        .send()
-        .await
-        .is_ok_and(|r| r.status().is_success());
-    ok.then_some(Daemon { http, base })
+    if !is_daemon_of(data_dir, port).await {
+        return None;
+    }
+    let token = fondation_remote::local_guard::ensure_token(data_dir).ok();
+    Some(Daemon {
+        http: client(token.as_deref(), Duration::from_secs(30))?,
+        base: format!("http://127.0.0.1:{port}"),
+    })
 }
 
 pub struct Daemon {
@@ -135,6 +172,65 @@ mod tests {
             search_path("quinn 0-RTT&x"),
             "/api/search?q=quinn%200-RTT%26x&limit=20"
         );
+    }
+
+    /// Whatever answers on the port of a stale `daemon.json` never sees the API token, and is not
+    /// taken for the daemon unless it is the one of the directory.
+    #[tokio::test]
+    async fn the_token_goes_only_to_the_daemon_of_the_directory() {
+        use std::io::{Read, Write};
+        let dir = tempfile::tempdir().unwrap();
+        let ours = fondation_auth::HostIdentity::load_or_create(&dir.path().join("identity.json"))
+            .unwrap()
+            .environment_id;
+        fondation_remote::local_guard::ensure_token(dir.path()).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let sidecar = format!(r#"{{"pid": 1, "port": {port}}}"#);
+        std::fs::write(dir.path().join(SIDECAR_FILE), sidecar).unwrap();
+        let answer = std::sync::Arc::new(std::sync::Mutex::new("env_other".to_string()));
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let (say, log) = (answer.clone(), seen.clone());
+        std::thread::spawn(move || {
+            for mut s in listener.incoming().flatten() {
+                let mut buf = [0u8; 4096];
+                let n = s.read(&mut buf).unwrap_or(0);
+                log.lock()
+                    .unwrap()
+                    .push_str(&String::from_utf8_lossy(&buf[..n]).to_lowercase());
+                let body = format!(r#"{{"environment_id":"{}"}}"#, say.lock().unwrap());
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        let asked = || seen.lock().unwrap().contains("/api/health");
+        let hold = || {
+            let f = std::fs::File::create(dir.path().join(fondation_platform::daemon::LOCK_FILE));
+            let f = f.unwrap();
+            f.try_lock().unwrap();
+            f
+        };
+        // Another daemon's identity.
+        let lock = hold();
+        assert!(live_daemon(dir.path()).await.is_none());
+        assert!(asked());
+        drop(lock);
+        // The right identity (anyone can read it from the real daemon) with nobody holding the
+        // directory: on Windows it is not even asked.
+        *answer.lock().unwrap() = ours;
+        seen.lock().unwrap().clear();
+        assert_eq!(live_daemon(dir.path()).await.is_some(), cfg!(not(windows)));
+        assert_eq!(asked(), cfg!(not(windows)));
+        // The daemon of the directory: asked without the token, then given it.
+        let lock = hold();
+        let d = live_daemon(dir.path()).await.expect("the daemon");
+        assert!(!seen.lock().unwrap().contains("authorization"));
+        d.get("/api/shell").await.unwrap();
+        assert!(seen.lock().unwrap().contains("authorization: bearer"));
+        drop(lock);
     }
 
     #[tokio::test]

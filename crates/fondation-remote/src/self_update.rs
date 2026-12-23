@@ -300,11 +300,6 @@ async fn run_update(target_version: String) -> Result<(), String> {
     .map_err(|_| "Could not download the update.".to_string())?;
     set_stage("installing", &target_version);
     verify_artifact(&bytes, &manifest.version, artifact, key)?;
-    // Off Windows nothing remembers the program this daemon started from. Read again after the
-    // download: Linux names a program replaced meanwhile `... (deleted)`, and the install then
-    // fails instead of putting this version over the one just installed.
-    #[cfg(not(windows))]
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let version = manifest.version.clone();
     let install = |exe: &Path, bytes: &[u8]| {
         fondation_update::install_release(
@@ -316,7 +311,7 @@ async fn run_update(target_version: String) -> Result<(), String> {
         )
     };
     finish_update(
-        &exe,
+        &std::env::current_exe,
         own_binary(),
         &bytes,
         &target_version,
@@ -332,18 +327,24 @@ type Installer<'a> =
     dyn Fn(&Path, &[u8]) -> Result<fondation_update::RollbackPoint, String> + Sync + 'a;
 
 /// Installs a verified artifact (`bytes`) with `install`, then restarts with `restart`. Under
-/// the update lock it first checks again that `exe` is still the program this daemon started
+/// the update lock it first checks again that the program is still the one this daemon started
 /// from (`started_from`): a `fondationd update` from the command line may have replaced it
 /// during the download. The end of [`run_update`], with its installer and restart passed in
 /// (tests).
+///
+/// `program` reads the path of this daemon's program, here and not before the download: off
+/// Windows nothing remembers the program it started from, but Linux names one replaced meanwhile
+/// `... (deleted)`, and the install then fails instead of putting this version over the one just
+/// installed.
 async fn finish_update(
-    exe: &Path,
+    program: &(dyn Fn() -> std::io::Result<PathBuf> + Sync),
     started_from: Option<&fondation_platform::fs_identity::FileId>,
     bytes: &[u8],
     target_version: &str,
     install: &Installer<'_>,
     restart: &(dyn Fn() + Sync),
 ) -> Result<(), String> {
+    let exe = &program().map_err(|e| e.to_string())?;
     {
         // One update at a time in this folder (Windows), from the first temporary file to the
         // schema record.
@@ -1010,16 +1011,32 @@ mod tests {
             Ok(fondation_update::RollbackPoint::Complete)
         };
         let restart = || restarted.store(true, Ordering::SeqCst);
-        finish_update(&exe, None, zip, "9.9.9", &install, &restart)
+        let program = || Ok(exe.clone());
+        finish_update(&program, None, zip, "9.9.9", &install, &restart)
             .await
             .unwrap();
         assert_eq!(*got.lock(), vec![(exe.clone(), zip.to_vec())]);
         assert!(restarted.load(Ordering::SeqCst));
 
+        // The path is the one read now, after the download: Linux names a program that was
+        // replaced meanwhile so.
+        let deleted = dir.path().join("fondationd (deleted)");
+        let err = finish_update(
+            &|| Ok(deleted.clone()),
+            None,
+            zip,
+            "9.9.9",
+            &|e, _| Err(format!("asked for {}", e.display())),
+            &restart,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err, format!("asked for {}", deleted.display()));
+
         let restarted = AtomicBool::new(false);
         let restart = || restarted.store(true, Ordering::SeqCst);
         let err = finish_update(
-            &exe,
+            &program,
             None,
             zip,
             "9.9.9",
@@ -1034,7 +1051,7 @@ mod tests {
         // Another update holds the folder (Windows): no install, no restart.
         if cfg!(windows) {
             let _held = fondation_update::lock_updates(&exe).unwrap();
-            let err = finish_update(&exe, None, zip, "9.9.9", &install, &restart)
+            let err = finish_update(&program, None, zip, "9.9.9", &install, &restart)
                 .await
                 .unwrap_err();
             assert!(err.contains("Another update"), "{err}");
@@ -1065,8 +1082,9 @@ mod tests {
             Ok(fondation_update::RollbackPoint::Complete)
         };
         let restart = || restarted.store(true, Ordering::SeqCst);
+        let program = || Ok(exe.clone());
         let err = finish_update(
-            &exe,
+            &program,
             Some(&started_from),
             b"zip",
             "9.9.9",
@@ -1083,7 +1101,7 @@ mod tests {
         assert!(!restarted.load(Ordering::SeqCst));
         // The file it started from is still there: the update goes on.
         let same = fondation_platform::fs_identity::file_id(&exe, true).unwrap();
-        finish_update(&exe, Some(&same), b"zip", "9.9.9", &install, &restart)
+        finish_update(&program, Some(&same), b"zip", "9.9.9", &install, &restart)
             .await
             .unwrap();
         assert!(installed.load(Ordering::SeqCst));

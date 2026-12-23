@@ -125,6 +125,20 @@ pub fn http() -> reqwest::Client {
         .unwrap()
 }
 
+/// Removes the folder of a test that ran programs from it: Windows keeps the file of a program
+/// until its process is gone, a moment after its locks. Fails when it stays.
+pub fn remove_dir(dir: tempfile::TempDir, limit: Duration) {
+    let dir = dir.keep();
+    let start = Instant::now();
+    while let Err(e) = std::fs::remove_dir_all(&dir) {
+        if !dir.exists() {
+            break;
+        }
+        assert!(start.elapsed() < limit, "{} stays: {e}", dir.display());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// Waits for `child` to end by itself; past `limit` it is killed and the test fails.
 pub fn wait_with_limit(child: Child, limit: Duration) -> Output {
     let pid = child.id();

@@ -10,6 +10,9 @@
 //! Windows has no Computer Helper: the tests that make a computer call are ignored there, and the
 //! others run without one, as the product does.
 
+#[path = "support/test_dir.rs"]
+mod test_dir;
+
 use std::future::Future;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -29,6 +32,7 @@ use fondation_providers::{ClaudeCliAdapter, ProviderRegistry};
 use fondation_remote::{FondationRuntime, bots_glue, build_router, schedule_options};
 use fondation_store::FondationStore;
 use serde_json::{Value, json};
+use test_dir::test_dir;
 use tokio::net::TcpListener;
 
 /// Provider instance of the fake `claude`.
@@ -423,7 +427,7 @@ async fn supervised_turn_up_to_card(dir: &Path, policy: Option<Value>) -> (Daemo
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(windows, ignore = "calls ax_press: no Computer Helper on Windows")]
 async fn full_turn_with_approved_card() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let (d, bot, request_id) = supervised_turn_up_to_card(dir.path(), None).await;
     wait_until("bot waiting for approval", || async {
         (d.status(&bot).await == "waiting_approval").then_some(())
@@ -494,7 +498,7 @@ async fn full_turn_with_approved_card() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(windows, ignore = "calls ax_press: no Computer Helper on Windows")]
 async fn refused_card_is_returned_to_model() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let (d, bot, request_id) = supervised_turn_up_to_card(dir.path(), None).await;
     d.dispatch(
         "deny_card",
@@ -535,7 +539,7 @@ async fn refused_card_is_returned_to_model() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(windows, ignore = "calls ax_press: no Computer Helper on Windows")]
 async fn card_timeout_refuses_action() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let policy = json!({ "approvalTimeoutSecs": 1 });
     let (d, bot, request_id) = supervised_turn_up_to_card(dir.path(), Some(policy)).await;
 
@@ -574,7 +578,7 @@ async fn card_timeout_refuses_action() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(windows, ignore = "calls click: no Computer Helper on Windows")]
 async fn auto_bot_runs_allowed_app_without_card() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let d = spawn_daemon(dir.path(), textedit_helper()).await;
     d.set_calls(json!([{ "name": "click", "arguments": { "x": 40, "y": 60 } }]));
     let bot = d
@@ -607,7 +611,7 @@ async fn auto_bot_runs_allowed_app_without_card() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(windows, ignore = "calls click: no Computer Helper on Windows")]
 async fn menu_bar_click_and_menu_item_press_card_in_auto() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let mut helper = textedit_helper();
     helper["menuBar"] = json!(true);
     helper["elements"]["m1"] = json!({ "app": "com.apple.TextEdit", "role": "AXMenuItem" });
@@ -661,7 +665,7 @@ async fn menu_bar_click_and_menu_item_press_card_in_auto() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(windows, ignore = "calls type: no Computer Helper on Windows")]
 async fn app_switch_during_an_action_answers_target_changed() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let mut helper = textedit_helper();
     helper["activeDuring"] = json!({ "type": "com.apple.Terminal" });
     let d = spawn_daemon(dir.path(), helper).await;
@@ -725,7 +729,7 @@ async fn app_switch_during_an_action_answers_target_changed() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(windows, ignore = "calls ax_press: no Computer Helper on Windows")]
 async fn card_answered_on_the_mac_is_not_a_takeover() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let witness = dir.path().join("user_event");
     let mut helper = textedit_helper();
     helper["userEventFile"] = json!(witness.display().to_string());
@@ -844,7 +848,7 @@ fn all_entries(d: &Daemon, bot: &Value) -> Vec<InboxEntry> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(windows, ignore = "calls type: no Computer Helper on Windows")]
 async fn global_stop_during_action() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let d = spawn_daemon(
         dir.path(),
         json!({ "frontmostApp": "com.apple.TextEdit", "delayMs": { "type": 2000 } }),
@@ -943,7 +947,7 @@ async fn global_stop_during_action() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(windows, ignore = "calls screenshot: no Computer Helper on Windows")]
 async fn never_capture_change_reaches_the_helper_before_the_next_turn() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let d = spawn_daemon(dir.path(), json!({ "frontmostApp": "com.apple.TextEdit" })).await;
     d.set_calls(json!([{ "name": "screenshot", "arguments": {} }]));
     let bot = d.create_bot("full_access", None).await;
@@ -980,7 +984,7 @@ async fn never_capture_change_reaches_the_helper_before_the_next_turn() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(windows, ignore = "calls screenshot: no Computer Helper on Windows")]
 async fn screen_locked_tools_report_locked() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let d = spawn_daemon(
         dir.path(),
         json!({ "locked": true, "frontmostApp": "com.apple.TextEdit" }),
@@ -1030,7 +1034,7 @@ async fn screen_locked_tools_report_locked() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(windows, ignore = "calls click: no Computer Helper on Windows")]
 async fn user_took_control_pauses_bot() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let d = spawn_daemon(
         dir.path(),
         json!({ "takeoverAfter": 1, "frontmostApp": "com.apple.TextEdit" }),
@@ -1143,7 +1147,7 @@ fn restart_phase_a_daemon() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn daemon_restart_mid_turn_relaunches_entry() {
-    let root = tempfile::tempdir().unwrap();
+    let root = test_dir();
     let state = root.path().join("state");
     // Daemon A: its own process, killed (SIGKILL) while the bot turn runs.
     let phase_a_log = std::fs::File::create(root.path().join("phase_a.log")).unwrap();
@@ -1213,7 +1217,7 @@ async fn daemon_restart_mid_turn_relaunches_entry() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(windows, ignore = "calls ax_tree: no Computer Helper on Windows")]
 async fn scheduled_task_targets_bot() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let d = spawn_daemon(dir.path(), json!({ "frontmostApp": "com.apple.TextEdit" })).await;
     d.set_calls(json!([{ "name": "ax_tree", "arguments": {} }]));
     let bot = d.create_bot("auto", None).await;
@@ -1283,7 +1287,7 @@ async fn scheduled_task_targets_bot() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn computer_server_refuses_ordinary_thread() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let d = spawn_daemon(dir.path(), json!({})).await;
     let bot = d.create_bot("supervised", None).await;
     d.dispatch(
@@ -1382,7 +1386,7 @@ async fn screen_holder(d: &Daemon) -> Value {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(windows, ignore = "calls screenshot: no Computer Helper on Windows")]
 async fn second_bot_waits_for_the_screen() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let d = spawn_daemon(dir.path(), textedit_helper()).await;
     d.set_calls(json!([{ "name": "screenshot", "arguments": {} }]));
     let a = d.create_named_bot("Ada", "auto", None).await;
@@ -1483,7 +1487,7 @@ async fn second_bot_waits_for_the_screen() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(windows, ignore = "calls click: no Computer Helper on Windows")]
 async fn webhook_turn_cards_an_auto_bot_action() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let d = spawn_daemon(dir.path(), textedit_helper()).await;
     d.set_calls(json!([{ "name": "click", "arguments": { "x": 40, "y": 60 } }]));
     let bot = d
@@ -1628,7 +1632,7 @@ fn argvs(d: &Daemon) -> Vec<Vec<String>> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(windows, ignore = "calls click: no Computer Helper on Windows")]
 async fn webhook_turn_of_full_access_bot_runs_supervised() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let d = spawn_daemon(dir.path(), textedit_helper()).await;
     d.set_calls(json!([{ "name": "click", "arguments": { "x": 40, "y": 60 } }]));
     let bot = d.create_bot("full_access", None).await;
@@ -1704,7 +1708,7 @@ async fn webhook_turn_of_full_access_bot_runs_supervised() {
 /// `/api/dispatch` cannot settle or archive a bot's home thread; deleting the bot archives it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn home_thread_is_archived_only_by_deleting_the_bot() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let d = spawn_daemon(dir.path(), json!({})).await;
     let bot = d.create_bot("supervised", None).await;
     let thread = home(&bot).to_string();
@@ -1763,7 +1767,7 @@ async fn home_thread_is_archived_only_by_deleting_the_bot() {
 async fn home_thread_cannot_be_deleted_or_moved() {
     const MOVED: &str = "A bot's home thread cannot be moved.";
     const DELETED: &str = "A bot's home thread cannot be deleted. Delete the bot instead.";
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let d = spawn_daemon(dir.path(), json!({})).await;
     let bot = d.create_bot("supervised", None).await;
     let thread = home(&bot).to_string();
@@ -1913,7 +1917,7 @@ async fn home_thread_cannot_be_deleted_or_moved() {
 /// moves into the project, and deleting the bot archives the whole project so it can go.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn deleting_the_bot_archives_its_project_and_frees_it() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let d = spawn_daemon(dir.path(), json!({})).await;
     let bot = d.create_bot("supervised", None).await;
     let thread = home(&bot).to_string();
@@ -2040,7 +2044,7 @@ async fn deleting_the_bot_archives_its_project_and_frees_it() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn bot_projects_are_reserved_for_their_bot() {
     const RESERVED: &str = "Bot projects are reserved for their bot.";
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let d = spawn_daemon(dir.path(), json!({})).await;
     // The internal path: the bot gets its project and its `bot:` home thread.
     let bot = d.create_bot("supervised", None).await;
@@ -2145,7 +2149,7 @@ async fn bot_projects_are_reserved_for_their_bot() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(windows, ignore = "calls app_list: no Computer Helper on Windows")]
 async fn helper_relaunched_mid_turn_gets_its_banner_and_takeover_back() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let exit = dir.path().join("helper_exit");
     let user_event = dir.path().join("user_event");
     let d = spawn_daemon(
@@ -2237,7 +2241,7 @@ fn rewind_reset(d: &Daemon, bot: &Value, run_id: &str) {
 /// with its report; nothing reaches the inbox meanwhile.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn usage_limit_in_a_bot_turn_resumes_after_the_reset() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let d = spawn_daemon(dir.path(), json!({})).await;
     std::fs::write(d.agent_dir.join("limit"), b"").unwrap();
     let bot = d.create_bot("supervised", None).await;
@@ -2291,7 +2295,7 @@ async fn usage_limit_in_a_bot_turn_resumes_after_the_reset() {
 /// (`interrupted`); the usage-limit ticker never resumes a home thread.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn global_stop_ends_a_quota_wait() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let d = spawn_daemon(dir.path(), json!({})).await;
     std::fs::write(d.agent_dir.join("limit"), b"").unwrap();
     let bot = d.create_bot("supervised", None).await;

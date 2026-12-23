@@ -138,4 +138,6 @@ async fn ctrl_c_reaches_a_terminal_of_the_daemon_the_launcher_started() {
         assert!(start.elapsed() < limit, "the daemon outlived the launcher");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    // About 95 MB of programs.
+    support::remove_dir(tmp, limit);
 }

@@ -13,11 +13,9 @@ pub mod browser;
 pub mod calls;
 pub mod charts;
 pub mod citations;
-#[allow(dead_code)] // The next areas use the rest.
 pub mod clock;
 pub mod composer;
 pub mod connectors;
-#[allow(dead_code)] // The next areas use the rest.
 pub(crate) mod dates;
 pub mod desktop;
 pub mod devices;
@@ -25,6 +23,7 @@ pub mod diagnostics;
 pub mod diff;
 pub mod drivers;
 pub mod error;
+pub mod extensions;
 pub mod failures;
 pub(crate) mod fields;
 pub mod files;
@@ -33,6 +32,7 @@ pub mod health;
 pub mod help;
 pub mod keybindings;
 pub mod markdown;
+pub mod mcp;
 pub mod memory;
 pub mod misc;
 pub mod models;

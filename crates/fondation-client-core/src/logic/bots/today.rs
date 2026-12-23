@@ -658,3 +658,44 @@ pub fn bot_loop_detail(follow_up: BotLoop, clock: LocalClock) -> String {
         _ => format!("{prefix} {}", clock.month_day(at)),
     }
 }
+
+/// The tile of a card or of a row of the day.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BotTile {
+    /// SF Symbol of the Apple apps.
+    pub symbol: String,
+    /// RGB; none: the amber of "Needs you" of the theme.
+    pub color: Option<u32>,
+}
+
+/// The pink of what a bot does on its own, the same in every theme.
+const PINK: u32 = 0xDB2777;
+const BLUE: u32 = 0x3B82F6;
+
+fn tile(symbol: &str, color: impl Into<Option<u32>>) -> BotTile {
+    BotTile {
+        symbol: symbol.into(),
+        color: color.into(),
+    }
+}
+
+#[uniffi::export]
+pub fn bot_needs_you_tile(item: BotNeedsYou) -> BotTile {
+    match item {
+        BotNeedsYou::Approval { .. } => tile("hand.raised.fill", None),
+        BotNeedsYou::Suggestion { .. } => tile("sparkle", PINK),
+        BotNeedsYou::FollowUp { .. } => tile("arrow.uturn.backward", BLUE),
+    }
+}
+
+#[uniffi::export]
+pub fn bot_done_tile(item: BotDoneItem) -> BotTile {
+    let evening =
+        item.source.as_deref() == Some("evening") || item.title.to_lowercase().contains("evening");
+    match item.kind.as_str() {
+        "briefing" if evening => tile("moon.stars.fill", 0xA855F7),
+        "briefing" => tile("sun.horizon.fill", 0x22C55E),
+        "proactive" => tile("sparkle", PINK),
+        _ => tile("checkmark.bubble.fill", BLUE),
+    }
+}

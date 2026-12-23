@@ -476,3 +476,41 @@ fn the_card_of_a_bot_says_its_day() {
     let ids: Vec<_> = rows.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(ids, ["a:done:0", "b:done:0"]);
 }
+
+#[test]
+fn the_tiles_of_the_day() {
+    let symbol = |kind: &str, title: &str| bot_done_tile(done("1", kind, 1, title)).symbol;
+    assert_eq!(symbol("briefing", "Evening briefing"), "moon.stars.fill");
+    assert_eq!(symbol("briefing", "Morning briefing"), "sun.horizon.fill");
+    assert_eq!(
+        (symbol("proactive", ""), symbol("turn", "")),
+        ("sparkle".into(), "checkmark.bubble.fill".into())
+    );
+    let feed = bot_today_feed(FEED.into()).unwrap();
+    let colors: Vec<_> = feed
+        .needs_you
+        .into_iter()
+        .map(|n| bot_needs_you_tile(n).color)
+        .collect();
+    assert_eq!(colors, [None, Some(0xDB2777), Some(0x3B82F6)]);
+}
+
+/// A figure, not a check: `cargo test --release -p fondation-client-core --lib day_speed --
+/// --ignored --nocapture`.
+#[test]
+#[ignore]
+fn day_speed() {
+    let times: Vec<i64> = (0..5_000).map(|i| i % 24).collect();
+    let input = input(Some(hours(&times)), BotStatus::Working);
+    let inputs = vec![input; 50];
+    let start = std::time::Instant::now();
+    for i in inputs {
+        assert_eq!(bot_day(i, clock(23, 0)).done_count, 5_000);
+    }
+    println!("bot_day, 5000 things done: {:?}", start.elapsed() / 50);
+    let node = json!({ "type": "stack", "children": [{ "type": "text", "text": "x" }, { "type": "gauge", "value": 1 }] });
+    let page = json!({ "type": "list", "items": vec![node; 2_000] }).to_string();
+    let start = std::time::Instant::now();
+    crate::logic::extensions::ui_node(page);
+    println!("ui_node, 6000 nodes: {:?}", start.elapsed());
+}

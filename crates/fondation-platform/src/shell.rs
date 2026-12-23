@@ -1,6 +1,5 @@
 //! The shell used to run scripts.
 
-use std::path::PathBuf;
 use std::process::Command;
 
 /// The PowerShell program Fondation runs on Windows. The user's script comes in the
@@ -33,13 +32,13 @@ if (-not $global:fondationOk -and -not ($Error.Count -and ([string]$Error[0].Ful
 exit 0";
 
 /// Windows: the variable [`script_command`] passes the script in. A caller that clears the
-/// command's environment must set it again (`cmd.env(SCRIPT_VAR, script_text(script))`); without it the
-/// command fails with exit 1 and says so, it never runs an empty script.
-pub const SCRIPT_VAR: &str = "FONDATION_SCRIPT";
+/// command's environment must set it again (the pair [`script_env`] gives); without it
+/// the command fails with exit 1 and says so, it never runs an empty script.
+pub(crate) const SCRIPT_VAR: &str = "FONDATION_SCRIPT";
 
 /// The value of [`SCRIPT_VAR`] for `script`: the script and a final new line (never empty, so
 /// Windows never drops the variable).
-pub fn script_text(script: &str) -> String {
+pub(crate) fn script_text(script: &str) -> String {
     format!("{script}\n")
 }
 
@@ -168,18 +167,6 @@ pub fn spawn_script_tokio(
     #[cfg(not(windows))]
     {
         Ok((cmd.spawn()?, ScriptTree {}))
-    }
-}
-
-/// The shell program itself (not its arguments): zsh or sh on Unix, `powershell.exe` on Windows.
-pub fn login_shell() -> PathBuf {
-    #[cfg(windows)]
-    {
-        PathBuf::from("powershell.exe")
-    }
-    #[cfg(not(windows))]
-    {
-        PathBuf::from(crate::unix::posix_shell())
     }
 }
 

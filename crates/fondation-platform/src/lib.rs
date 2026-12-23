@@ -1,6 +1,11 @@
-//! OS-specific code shared by the daemon crates: data paths, owner-only secret files, the
-//! script shell, the lines a program writes, PATH-style lists, process trees, the process list and file identity. Callers use
-//! these instead of their own Unix helpers.
+//! OS-specific code shared by the daemon crates. Callers use these instead of their own Unix
+//! helpers:
+//! - files: data paths, paths from outside (`drive_path`), owner-only secret files, file
+//!   identity, links and their copies (`fs_link`);
+//! - programs: the script shell, the lines a program writes, PATH-style lists, process trees, the
+//!   process list;
+//! - the daemon itself: what it agrees on with its launcher (`daemon`), the logon service
+//!   (`service`), the replacement of a running program (`exe_swap`).
 
 pub mod daemon;
 pub mod drive_path;

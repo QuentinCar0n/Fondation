@@ -115,7 +115,7 @@ pub fn home_dir() -> Option<PathBuf> {
 
 /// The home folder from the values of `HOME` and `%USERPROFILE%`. Unix: `HOME` alone, as set,
 /// exactly as the callers always read it. Windows: [`windows_home_from`].
-pub fn home_from(home: Option<&OsStr>, profile: Option<&OsStr>) -> Option<PathBuf> {
+pub(crate) fn home_from(home: Option<&OsStr>, profile: Option<&OsStr>) -> Option<PathBuf> {
     if cfg!(windows) {
         windows_home_from(home, profile)
     } else {
@@ -157,13 +157,13 @@ pub fn strip_home_prefix(raw: &str) -> Option<&str> {
     })
 }
 
-/// The same folder: equal paths (case and a trailing separator ignored), or the same folder
-/// once both resolve.
-#[cfg(windows)]
-fn same_dir(a: &Path, b: &Path) -> bool {
+/// The same folder by the Windows rule: equal paths (case, the kind of separator and a trailing
+/// one ignored), or the same folder once both resolve.
+pub fn same_dir(a: &Path, b: &Path) -> bool {
     let norm = |p: &Path| {
         p.to_string_lossy()
-            .trim_end_matches(['\\', '/'])
+            .replace('/', "\\")
+            .trim_end_matches('\\')
             .to_lowercase()
     };
     norm(a) == norm(b) || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
@@ -173,6 +173,14 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 mod tests {
     use super::*;
     use crate::secret_file;
+
+    /// Text only, so the same on every system: case also outside ASCII, either separator.
+    #[test]
+    fn the_same_folder_in_another_spelling() {
+        let same = |a: &str, b: &str| same_dir(Path::new(a), Path::new(b));
+        assert!(same(r"C:\Users\Zoé\bin", r"c:/users/ZOÉ/bin/"));
+        assert!(!same(r"C:\Users\Zoé\bin", r"C:\Users\Zoé\bin2"));
+    }
 
     /// The Windows rule, checked on every system: a missing, empty or Git Bash style `HOME`
     /// counts as missing, and the profile is used when it is a full Windows path.

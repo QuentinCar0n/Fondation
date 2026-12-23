@@ -54,7 +54,7 @@ impl Options {
         use fondation_platform::daemon::option_value;
         Self {
             data_dir: option_value(args, "--data-dir").map(PathBuf::from),
-            port: option_value(args, "--port").and_then(|p| p.parse().ok()),
+            port: option_value(args, "--port").and_then(|p| p.to_str()?.parse().ok()),
             share: Some(args.iter().any(|a| a == "--share")),
         }
     }
@@ -120,6 +120,7 @@ fn marker_is_the_task(
     if Some(pid) == holder_pid {
         return true;
     }
+    use fondation_platform::paths::same_dir;
     let is_daemon = image
         .file_name()
         .is_some_and(|n| n.eq_ignore_ascii_case(fondation_platform::daemon::DAEMON_EXE));
@@ -127,18 +128,6 @@ fn marker_is_the_task(
         && image
             .parent()
             .is_some_and(|dir| launcher_dirs.iter().any(|d| same_dir(dir, d)))
-}
-
-/// Two folders compared as Windows does: ASCII case and separators ignored.
-#[cfg(any(windows, test))]
-fn same_dir(a: &Path, b: &Path) -> bool {
-    let norm = |p: &Path| {
-        p.to_string_lossy()
-            .replace('/', "\\")
-            .trim_end_matches('\\')
-            .to_ascii_lowercase()
-    };
-    norm(a) == norm(b)
 }
 
 /// Whether the daemon that holds the data directory is the task's own one.

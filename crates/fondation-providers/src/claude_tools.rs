@@ -21,7 +21,7 @@ pub fn result_text(block: &Value) -> String {
     }
 }
 
-/// Exit code of a failed Bash call: Claude starts the result with `Exit code N`.
+/// Exit code of a failed Bash or PowerShell call: Claude starts the result with `Exit code N`.
 fn exit_code_in(text: &str) -> Option<i32> {
     let rest = text.trim_start().strip_prefix("Exit code")?;
     rest.split_whitespace().next()?.parse().ok()

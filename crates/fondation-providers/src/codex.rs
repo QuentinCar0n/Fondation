@@ -378,7 +378,7 @@ impl CodexAppServerAdapter {
                 &stderr_tail,
             ));
         }
-        tree.finish(exited.is_some() && failure.is_none());
+        tree.finish(failure.is_none());
         Ok(CodexRunEnd { failure, output })
     }
 }
@@ -683,8 +683,8 @@ impl ProviderAdapter for CodexAppServerAdapter {
                 "Codex did not finish compacting within 5 minutes".into(),
             )),
         };
-        let exited = stop_child_gracefully(&mut child, &stdin).await;
-        tree.finish(exited.is_some() && out.is_ok());
+        stop_child_gracefully(&mut child, &stdin).await;
+        tree.finish(out.is_ok());
         let tail = bounded_stderr_tail(stderr_task).await;
         out.map_err(|e| match e {
             ProviderError::Unavailable(m) if !tail.trim().is_empty() => ProviderError::Unavailable(

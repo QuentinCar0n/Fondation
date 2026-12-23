@@ -13,7 +13,8 @@
 //! repository. Each turn's process is the root of a process tree (a Job Object), as a process
 //! group is elsewhere: Stop interrupts it with Ctrl+Break or kills it. At the end of a turn
 //! ([`AgentTree::finish`]) a normal end releases the tree, so what the agent left running (a dev
-//! server) stays, as on macOS and Linux; a stop, an error or a timeout kills the whole tree.
+//! server) stays, as on macOS and Linux, also when the agent itself did not exit in time and was
+//! ended ([`kill_agent`]); a stop, an error or a timeout kills the whole tree.
 
 use std::path::Path;
 #[cfg(windows)]
@@ -90,6 +91,7 @@ pub fn spawn_agent(cmd: &mut Command) -> std::io::Result<(Child, AgentTree)> {
                 Entry {
                     tree,
                     stopped: false,
+                    through_cmd: is_batch(Path::new(cmd.as_std().get_program())),
                 },
             );
         }
@@ -106,7 +108,7 @@ pub fn spawn_agent(cmd: &mut Command) -> std::io::Result<(Child, AgentTree)> {
 pub struct AgentTree(#[cfg_attr(not(windows), allow(dead_code))] Option<u32>);
 
 impl AgentTree {
-    /// The turn is over. `normal` (the agent ended on its own and the turn did not fail)
+    /// The turn is over. `normal` (it was completed, whether or not the agent exited on its own)
     /// releases the tree: processes the agent left running stay, as on macOS and Linux. A
     /// stopped turn ([`stop`]), an error or a timeout (`normal: false`) kills the whole tree.
     pub fn finish(mut self, normal: bool) {
@@ -141,6 +143,8 @@ impl Drop for AgentTree {
 struct Entry {
     tree: fondation_platform::process::ProcessTree,
     stopped: bool,
+    /// Started through cmd.exe, whose child is the agent.
+    through_cmd: bool,
 }
 
 #[cfg(windows)]
@@ -170,6 +174,31 @@ pub async fn short_output(
         let _ = limit;
         cmd.output().await
     }
+}
+
+/// Kills an agent that did not exit after its turn, and only it: what it started runs on until
+/// [`AgentTree::finish`] decides. On Windows an agent started through cmd.exe is its child.
+pub(crate) async fn kill_agent(child: &mut Child) {
+    #[cfg(windows)]
+    if let Some(pid) = child.id()
+        && trees().lock().get(&pid).is_some_and(|e| e.through_cmd)
+    {
+        let agents: Vec<u32> = tokio::task::spawn_blocking(fondation_platform::proc_list::list)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| p.ppid == pid)
+            .map(|p| p.pid)
+            .collect();
+        for agent in agents {
+            if let Err(e) = fondation_platform::process::signal_pid(agent, false) {
+                tracing::warn!(pid = agent, error = %e, "agent_kill_failed");
+            }
+        }
+    }
+    let _ = child.kill().await;
 }
 
 /// Stops agent process `pid`: `graceful` asks it to end (SIGTERM; Ctrl+Break to its tree on

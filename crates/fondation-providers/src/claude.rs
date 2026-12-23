@@ -43,25 +43,24 @@ pub(crate) struct ClaudeLive {
 
 /// Drains the output of a CLI that gave its `result` but did not exit, and kills it after
 /// [`CLAUDE_EXIT_GRACE`]: never a process left behind, never a full pipe that blocks it. The
-/// process tree is held until then (Windows: closing it earlier would end the CLI at once).
+/// process tree is held until then (Windows: closing it earlier would end the CLI at once), and
+/// let go when the turn was `completed`, however late or badly the CLI ends.
 pub(crate) fn reap_after_result(
     mut child: tokio::process::Child,
     mut stdout: BufReader<tokio::process::ChildStdout>,
     tree: crate::agent_process::AgentTree,
+    completed: bool,
 ) {
     tokio::spawn(async move {
         let wait = async {
             let _ = tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await;
             child.wait().await
         };
-        match tokio::time::timeout(CLAUDE_EXIT_GRACE, wait).await {
-            Ok(status) => tree.finish(status.is_ok_and(|s| s.success())),
-            Err(_) => {
-                tracing::warn!("claude_exit_after_result_killed");
-                let _ = child.kill().await;
-                tree.finish(false);
-            }
+        if tokio::time::timeout(CLAUDE_EXIT_GRACE, wait).await.is_err() {
+            tracing::warn!("claude_exit_after_result_killed");
+            crate::agent_process::kill_agent(&mut child).await;
         }
+        tree.finish(completed);
     });
 }
 
@@ -517,17 +516,19 @@ impl ClaudeCliAdapter {
                                         }
                                         let tool_key = tool_id.clone();
                                         let item_kind = match tool_name {
-                                            "Bash" => TurnItemKind::CommandExecution {
-                                                command_id: tool_id,
-                                                command: input
-                                                    .get("command")
-                                                    .and_then(Value::as_str)
-                                                    .unwrap_or("")
-                                                    .to_string(),
-                                                cwd: Some(req.cwd.display().to_string()),
-                                                exit_code: None,
-                                                duration_ms: None,
-                                            },
+                                            "Bash" | "PowerShell" => {
+                                                TurnItemKind::CommandExecution {
+                                                    command_id: tool_id,
+                                                    command: input
+                                                        .get("command")
+                                                        .and_then(Value::as_str)
+                                                        .unwrap_or("")
+                                                        .to_string(),
+                                                    cwd: Some(req.cwd.display().to_string()),
+                                                    exit_code: None,
+                                                    duration_ms: None,
+                                                }
+                                            }
                                             "Edit" | "Write" | "MultiEdit" => {
                                                 let (added, removed) =
                                                     claude_tools::edit_line_counts(
@@ -743,7 +744,7 @@ impl ClaudeCliAdapter {
             Err(_) if got_result => {
                 tracing::info!(thread_id = %req.thread_id, "claude_exit_after_result_detached");
                 if let Some(tree) = tree.take() {
-                    reap_after_result(child, stdout, tree);
+                    reap_after_result(child, stdout, tree, finished_ok);
                 }
                 detached = true;
                 None
@@ -795,7 +796,7 @@ impl ClaudeCliAdapter {
         let exited_ok = status.is_some_and(|s| s.success());
         let success = finished_ok || (!got_result && exited_ok);
         if let Some(tree) = tree {
-            tree.finish(success && status.is_some());
+            tree.finish(success);
         }
         Ok(ClaudeRunOutcome {
             success,

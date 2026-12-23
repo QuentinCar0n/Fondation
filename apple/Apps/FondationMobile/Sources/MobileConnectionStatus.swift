@@ -5,12 +5,13 @@ import SwiftUI
 // floated over the thread, the landing and the lists:
 // - `MobileConnectionStatusBar`: a slim chip under the header, in the page's top safe area, so it
 //   never covers content. One status at a time: "Reconnecting to <Mac> 0:12", "<Mac> is offline",
-//   "No Mac connected", a short "Connected to <Mac>". In a thread whose turn was running it adds
+//   "No Mac connected", "Signed out", a short "Connected to <Mac>". In a thread whose turn was running it adds
 //   "Last seen working" (the line above the composer no longer says it). "Retry" is a small text
 //   action; a tap on the chip shows the cause and Computers.
 // - `MobileFailureState`: the one empty state for a page that cannot load (Bots, the chats list...):
 //   a soft symbol, a short title, one line of help and one quiet button, "Pair a Mac" when no Mac
-//   is paired, "Try again" when the paired Mac does not answer.
+//   is paired, "Sign in" when the account that reaches the Mac is signed out, "Try again" when the
+//   paired Mac does not answer.
 
 extension Notification.Name {
     /// Opens the welcome / pairing screen from anywhere (the root presents it).
@@ -23,6 +24,23 @@ enum MobilePairingState {
     static func unpaired(_ store: FondationStoreViewModel) -> Bool {
         MobileEnvironmentStore.shared.saved.isEmpty && !AccountStore.shared.isSignedIn && !store.isConnected
     }
+
+    /// The Mac in use is reached through Fondation Connect and this device is signed out: no tunnel
+    /// can open, so the Mac looks offline while it is not, and only signing in helps.
+    static func signedOut(_ store: FondationStoreViewModel) -> Bool {
+        let account = AccountStore.shared
+        return signedOut(url: store.baseURL, connected: store.isConnected, signedIn: account.isSignedIn,
+                         accountReadable: account.unavailable == nil,
+                         connectURLs: UserDefaults.standard.dictionary(forKey: "fondation.mobile.connectHosts") ?? [:])
+    }
+
+    /// `connectURLs`: the loopback addresses of the account's machines (`MobileAccountPresentation`).
+    nonisolated static func signedOut(url: URL, connected: Bool, signedIn: Bool, accountReadable: Bool,
+                                      connectURLs: [String: Any]) -> Bool {
+        !connected && !signedIn && accountReadable && connectURLs[url.absoluteString] != nil
+    }
+
+    static let signInHelp = "Sign in to Fondation Connect to reach your Mac."
 
     static func openWelcome() { NotificationCenter.default.post(name: .mobileShowWelcome, object: nil) }
 }
@@ -40,6 +58,7 @@ struct MobileConnectionStatusBar: View {
     private var presence = MobileConnectionPresence.shared
     @State private var retrying = false
     @State private var expanded = false
+    @State private var signingIn = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(store: FondationStoreViewModel, threadId: String? = nil) {
@@ -55,6 +74,7 @@ struct MobileConnectionStatusBar: View {
         var clock: Bool = false
         var retry: Bool = true
         var pair: Bool = false
+        var signIn: Bool = false
     }
 
     private var machine: String { store.presenceMachineName }
@@ -63,6 +83,9 @@ struct MobileConnectionStatusBar: View {
     private var shown: Shown? {
         if MobilePairingState.unpaired(store) && store.hasAttemptedConnection {
             return Shown(tone: .neutral, title: "No Mac connected", retry: false, pair: true)
+        }
+        if MobilePairingState.signedOut(store) && store.hasAttemptedConnection {
+            return Shown(tone: .neutral, title: "Signed out", retry: false, signIn: true)
         }
         switch presence.level {
         case .calm:
@@ -90,6 +113,7 @@ struct MobileConnectionStatusBar: View {
                     .padding(.bottom, 6)
                     .frame(maxWidth: .infinity)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                    .mobileSignInSheet($signingIn)
             }
         }
         .animation(reduceMotion ? nil : MobileMotion.spring, value: shown)
@@ -113,12 +137,12 @@ struct MobileConnectionStatusBar: View {
                 Circle().fill(color(s.tone)).frame(width: 6, height: 6)
                     .accessibilityHidden(true)
                 titleText(s)
-                if s.retry || s.pair { action(s) }
+                if hasAction(s) { action(s) }
             }
             if expanded && s.tone != .success {
                 Text(detailLine(s)).font(.scaled(12.5)).foregroundStyle(MStyle.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                if !s.pair {
+                if s.retry {
                     Button { MobileScreens.push(.environments) } label: {
                         Text("Computers").font(.scaled(12.5, weight: .semibold)).foregroundStyle(MStyle.primary)
                             .frame(minHeight: 28).contentShape(Rectangle())
@@ -128,7 +152,7 @@ struct MobileConnectionStatusBar: View {
             }
         }
         .padding(.leading, 12)
-        .padding(.trailing, s.retry || s.pair ? 4 : 12)
+        .padding(.trailing, hasAction(s) ? 4 : 12)
         .frame(minHeight: 30)
         .background(MStyle.fg.opacity(0.06), in: RoundedRectangle(cornerRadius: expanded ? 14 : 15, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
@@ -139,7 +163,7 @@ struct MobileConnectionStatusBar: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(spoken(s))
         .accessibilityHint(s.tone == .success ? "" : "Double tap for details")
-        .accessibilityAction(named: s.pair ? "Connect a Mac" : "Retry now") { s.pair ? MobilePairingState.openWelcome() : retry() }
+        .accessibilityAction(named: s.pair ? "Connect a Mac" : (s.signIn ? "Sign in" : "Retry now")) { act(s) }
         .accessibilityIdentifier("fd.connection.banner")
     }
 
@@ -159,11 +183,15 @@ struct MobileConnectionStatusBar: View {
         }
     }
 
+    private func hasAction(_ s: Shown) -> Bool { s.retry || s.pair || s.signIn }
+
+    private func act(_ s: Shown) {
+        if s.pair { MobilePairingState.openWelcome() } else if s.signIn { signingIn = true } else { retry() }
+    }
+
     private func action(_ s: Shown) -> some View {
-        Button {
-            if s.pair { MobilePairingState.openWelcome() } else { retry() }
-        } label: {
-            Text(s.pair ? "Connect" : (retrying ? "Retrying…" : "Retry"))
+        Button { act(s) } label: {
+            Text(s.pair ? "Connect" : (s.signIn ? "Sign in" : (retrying ? "Retrying…" : "Retry")))
                 .font(.scaled(13, weight: .semibold))
                 .foregroundStyle(MStyle.primary)
                 .padding(.horizontal, 10)
@@ -172,11 +200,12 @@ struct MobileConnectionStatusBar: View {
         }
         .buttonStyle(.plain)
         .disabled(retrying)
-        .accessibilityIdentifier(s.pair ? "fd.connection.pair" : "fd.connection.retry")
+        .accessibilityIdentifier(s.pair ? "fd.connection.pair" : (s.signIn ? "fd.connection.signin" : "fd.connection.retry"))
     }
 
     private func detailLine(_ s: Shown) -> String {
         if s.pair { return "Pair this iPhone with the code on your Mac, or sign in to Fondation Connect." }
+        if s.signIn { return MobilePairingState.signInHelp }
         return ConnectionPresence.cause(store.presenceTrouble, deviceOnline: presence.model.deviceOnline)
     }
 
@@ -210,18 +239,21 @@ struct MobileFailureState: View {
     let onRetry: () -> Void
     @State private var retrying = false
 
+    @State private var signingIn = false
+
     private var unpaired: Bool { MobilePairingState.unpaired(store) }
+    private var signedOut: Bool { !unpaired && MobilePairingState.signedOut(store) }
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: unpaired ? "laptopcomputer.and.iphone" : "wifi.slash")
+            Image(systemName: unpaired ? "laptopcomputer.and.iphone" : (signedOut ? "person.crop.circle" : "wifi.slash"))
                 .font(.scaled(26, weight: .light))
                 .foregroundStyle(MStyle.muted)
                 .frame(width: 56, height: 56)
                 .background(MStyle.fg.opacity(0.05), in: Circle())
                 .accessibilityHidden(true)
                 .padding(.bottom, 4)
-            Text(unpaired ? "Connect your Mac" : "Can't reach your Mac")
+            Text(unpaired ? "Connect your Mac" : (signedOut ? "Signed out" : "Can't reach your Mac"))
                 .font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
@@ -231,12 +263,13 @@ struct MobileFailureState: View {
                 .fixedSize(horizontal: false, vertical: true)
             Button {
                 if unpaired { MobilePairingState.openWelcome(); return }
+                if signedOut { signingIn = true; return }
                 Haptics.tap()
                 retrying = true
                 onRetry()
                 Task { try? await Task.sleep(for: .seconds(1.5)); retrying = false }
             } label: {
-                Text(unpaired ? "Pair a Mac" : (retrying ? "Trying…" : "Try again"))
+                Text(unpaired ? "Pair a Mac" : (signedOut ? "Sign in" : (retrying ? "Trying…" : "Try again")))
                     .font(.scaled(15, weight: .semibold))
                     .foregroundStyle(MStyle.fg)
                     .padding(.horizontal, 18)
@@ -247,7 +280,7 @@ struct MobileFailureState: View {
             .buttonStyle(.plain)
             .disabled(retrying)
             .padding(.top, 8)
-            .accessibilityIdentifier(unpaired ? "fd.failure.pair" : "fd.failure.retry")
+            .accessibilityIdentifier(unpaired ? "fd.failure.pair" : (signedOut ? "fd.failure.signin" : "fd.failure.retry"))
         }
         .padding(.horizontal, 32)
         .padding(.vertical, 40)
@@ -255,11 +288,31 @@ struct MobileFailureState: View {
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("fd.failure.state")
+        .mobileSignInSheet($signingIn)
     }
 
     private var help: String {
         if unpaired { return "Pair this iPhone with the code on your Mac, or sign in to Fondation Connect." }
+        if signedOut { return MobilePairingState.signInHelp }
         let base = "Check that your Mac is awake and Fondation is open."
         return context.map { "\($0) \(base)" } ?? base
+    }
+}
+
+private extension View {
+    /// Sign-in over the page, closed as soon as the account is there.
+    func mobileSignInSheet(_ shown: Binding<Bool>) -> some View {
+        sheet(isPresented: shown) {
+            NavigationStack {
+                MobileAccountSignIn()
+                    .navigationTitle("Sign in")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { shown.wrappedValue = false } }
+                    }
+            }
+            .accessibilityIdentifier("fd.account.signin")
+            .onChange(of: AccountStore.shared.isSignedIn) { _, on in if on { shown.wrappedValue = false } }
+        }
     }
 }

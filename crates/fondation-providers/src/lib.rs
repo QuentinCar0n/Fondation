@@ -613,6 +613,8 @@ mod claude;
 pub mod claude_models;
 #[cfg(windows)]
 mod claude_notes;
+#[cfg(windows)]
+pub use claude_notes::use_notes_folder;
 mod claude_partial;
 pub use claude::*;
 mod codex;

@@ -2,9 +2,13 @@
 //! takes at most 32,767 UTF-16 units for the whole line, cmd.exe 8,191, and the turn cannot start
 //! past that. Long notes go through a private file (`--append-system-prompt-file`, hidden in
 //! `--help`): every Claude Code that takes the options Fondation passes (2.1.89 and later) has it.
+//! So do all the notes of a CLI started through cmd.exe, which cannot be given a line break. No
+//! other argument of a turn holds one: the MCP servers and the settings are JSON on one line, and
+//! the prompt goes to stdin.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 /// Notes longer than this go through a file.
 const NOTES_ON_THE_LINE: usize = 8 * 1024;
@@ -16,13 +20,30 @@ const MAX_CMD_LINE: usize = 7_500;
 /// Said where the longest note was cut.
 const CUT_TEXT: &str = "\n[Cut here: too long to pass whole. Read the rest in the file itself, MEMORY.md for your memory.]";
 
+/// Where the notes files go: the daemon's folder ([`use_notes_folder`]), else the temp folder.
+static FOLDER: OnceLock<PathBuf> = OnceLock::new();
+
+/// Puts the notes files of this process in a private folder of `data_dir`, emptied first: a daemon
+/// that was killed left the ones of its last turns. The daemon calls it at its start.
+pub fn use_notes_folder(data_dir: &Path) -> std::io::Result<()> {
+    let dir = data_dir.join("session-notes");
+    match std::fs::remove_dir_all(&dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    fondation_platform::secret_file::ensure_private_dir(&dir)?;
+    let _ = FOLDER.set(dir);
+    Ok(())
+}
+
 /// The file holding the notes of one turn, removed when dropped (the CLI reads it as it starts).
 pub(crate) struct NotesFile(PathBuf);
 
 impl NotesFile {
     fn create(text: &str) -> std::io::Result<Self> {
         let name = format!("fondation-notes-{}.md", uuid::Uuid::now_v7().simple());
-        let path = std::env::temp_dir().join(name);
+        let folder = FOLDER.get().cloned().unwrap_or_else(std::env::temp_dir);
+        let path = folder.join(name);
         fondation_platform::secret_file::create_private(&path, text.as_bytes())?;
         Ok(Self(path))
     }
@@ -82,11 +103,8 @@ pub(crate) fn args(
         return (None, None);
     }
     let program = cmd.get_program();
-    let max = if crate::agent_process::is_batch(std::path::Path::new(program)) {
-        MAX_CMD_LINE
-    } else {
-        MAX_LINE
-    };
+    let batch = crate::agent_process::is_batch(Path::new(program));
+    let max = if batch { MAX_CMD_LINE } else { MAX_LINE };
     const OPTION: &str = "--append-system-prompt";
     let rest = std::iter::once(program)
         .chain(cmd.get_args())
@@ -96,7 +114,7 @@ pub(crate) fn args(
         + OPTION.len()
         + 1;
     let text = notes.join("\n\n");
-    if fits(&text, rest, max) {
+    if !batch && fits(&text, rest, max) {
         return (Some(format!("{OPTION}={text}")), None);
     }
     match NotesFile::create(&text) {
@@ -107,7 +125,11 @@ pub(crate) fn args(
         Err(e) => {
             tracing::warn!(error = %e, "claude_notes_file_failed");
             let room = max.saturating_sub(rest).min(NOTES_ON_THE_LINE);
-            (Some(format!("{OPTION}={}", cut(notes, room))), None)
+            let mut text = cut(notes, room);
+            if batch {
+                text = text.replace(['\r', '\n'], " ");
+            }
+            (Some(format!("{OPTION}={text}")), None)
         }
     }
 }
@@ -123,6 +145,24 @@ mod tests {
         assert!(!fits(&"x".repeat(NOTES_ON_THE_LINE + 1), 0, MAX_LINE));
         assert_eq!(arg_units("a \"é\\"), 5 + 2 + 3);
         assert_eq!(arg_units("🙂"), 2 + 3);
+    }
+
+    /// The files of a daemon that was killed are gone at the next start, and the new ones are
+    /// private to the user.
+    #[test]
+    fn the_notes_folder_is_private_and_starts_empty() {
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path().join("session-notes");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("fondation-notes-old.md"), "old").unwrap();
+        use_notes_folder(data.path()).unwrap();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        let file = NotesFile::create("Tu es Zoé.").unwrap();
+        assert_eq!(file.0.parent(), Some(dir.as_path()));
+        assert!(fondation_platform::secret_file::is_private(&dir).unwrap());
+        assert!(fondation_platform::secret_file::is_private(&file.0).unwrap());
+        drop(file);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
     }
 
     /// The longest note is cut, the ones after it stay whole and in place.

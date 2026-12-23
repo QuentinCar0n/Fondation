@@ -88,12 +88,17 @@ async fn forty_kilobytes_of_notes_reach_the_cli() {
     }
 }
 
-/// Short notes stay on the command line, as before.
+/// Short notes stay on the command line, as before, but for cmd.exe: it cannot be given a line
+/// break, which two notes always have.
 #[tokio::test]
-async fn short_notes_are_an_argument() {
-    let dir = tempfile::tempdir().unwrap();
-    let notes = vec!["Tu es Zoé.".to_string(), "Deux\nlignes.".to_string()];
-    let (got, source) = turn(dir.path(), Launcher::NpmShim, notes.clone()).await;
-    assert_eq!(got, notes.join("\n\n"));
-    assert_eq!(source, "");
+async fn short_notes_are_an_argument_except_through_cmd() {
+    let notes = vec!["Tu es Zoé, 100 %.".to_string(), "Deux\nlignes.".to_string()];
+    for launcher in [Launcher::NpmShim, Launcher::PlainCmd] {
+        let dir = tempfile::tempdir().unwrap();
+        let (got, source) = turn(dir.path(), launcher, notes.clone()).await;
+        assert_eq!(got, notes.join("\n\n"), "{launcher:?}");
+        let through_cmd = cfg!(windows) && launcher == Launcher::PlainCmd;
+        assert_eq!(!source.is_empty(), through_cmd, "{launcher:?}");
+        assert!(source.is_empty() || !Path::new(&source).exists());
+    }
 }

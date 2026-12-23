@@ -737,6 +737,52 @@ mod tests {
     }
 }
 
+/// `stop_self` in a daemon that is pid 1, as in a container: `kill` helpers refuse that pid, and the
+/// kernel drops a signal pid 1 has no handler for.
+#[cfg(all(test, target_os = "linux"))]
+mod pid_1_tests {
+    use fondation_platform::test_support::{OnCi, skip};
+    use std::process::Command;
+
+    const UNSHARE: [&str; 3] = ["--pid", "--fork", "--map-root-user"];
+    const CHILD: &str = "FONDATION_TEST_PID_1";
+
+    #[tokio::test]
+    #[ignore = "child process of a_daemon_that_is_pid_1_stops_itself"]
+    async fn pid_1_child() {
+        if std::env::var_os(CHILD).is_none() {
+            return;
+        }
+        assert_eq!(std::process::id(), 1);
+        let kind = tokio::signal::unix::SignalKind::terminate();
+        let mut term = tokio::signal::unix::signal(kind).unwrap();
+        super::stop_self();
+        tokio::time::timeout(std::time::Duration::from_secs(5), term.recv())
+            .await
+            .expect("SIGTERM");
+        println!("pid 1 was stopped");
+    }
+
+    #[test]
+    fn a_daemon_that_is_pid_1_stops_itself() {
+        let can = Command::new("unshare").args(UNSHARE).arg("true").output();
+        if !can.is_ok_and(|o| o.status.success()) {
+            // Ubuntu 24.04 keeps user namespaces from a program without a profile.
+            return skip(OnCi::MayLack, "unshare cannot make a pid namespace here");
+        }
+        let out = Command::new("unshare")
+            .args(UNSHARE)
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", "host_app::pid_1_tests::pid_1_child"])
+            .args(["--ignored", "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains("pid 1 was stopped"), "{out:?}");
+    }
+}
+
 #[cfg(all(test, windows))]
 mod windows_tests {
     /// A restart asked before `fondationd` waits is not lost, and it is a restart.

@@ -63,8 +63,8 @@ fn main() {
         std::process::abort();
     }
     #[cfg(windows)]
-    let _agent = (step == "children").then(|| {
-        fondation_platform::process::spawn_apart(|flags| {
+    let _children = (step == "children").then(|| {
+        let editor = fondation_platform::process::spawn_apart(|flags| {
             use std::os::windows::process::CommandExt;
             std::process::Command::new(std::env::current_exe()?)
                 .env("FAKE_CHILD", "editor")
@@ -72,7 +72,7 @@ fn main() {
                 .spawn()
         })
         .expect("start the editor");
-        start("agent")
+        (editor, start("agent"))
     });
     if step == "sleep" || step == "children" {
         std::thread::sleep(std::time::Duration::from_secs(120));

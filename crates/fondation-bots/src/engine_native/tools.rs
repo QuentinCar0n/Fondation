@@ -86,15 +86,30 @@ pub const INVALID_JSON_KEY: &str = "__invalid_json";
 
 /// The shell a command runs in, for the tool's description and its `command`.
 #[cfg(not(windows))]
-const SHELL_RUN: [&str; 2] = [
-    "Run a command with /bin/zsh -c.",
-    "Command line run with /bin/zsh -c.",
-];
+fn shell_run() -> [String; 2] {
+    shell_run_with(fondation_platform::shell::posix_shell().program)
+}
 #[cfg(windows)]
-const SHELL_RUN: [&str; 2] = [
-    "Run a command in Windows PowerShell 5.1. Write PowerShell 5.1: `;` between commands (`&&` and `||` do not exist there), `$env:NAME` for an environment variable, `$null` instead of `/dev/null`.",
-    "Script run in Windows PowerShell 5.1.",
-];
+fn shell_run() -> [String; 2] {
+    [
+        "Run a command in Windows PowerShell 5.1. Write PowerShell 5.1: `;` between commands (`&&` and `||` do not exist there), `$env:NAME` for an environment variable, `$null` instead of `/dev/null`.".into(),
+        "Script run in Windows PowerShell 5.1.".into(),
+    ]
+}
+
+/// The two texts for the shell `program`; sh has less than the others, which a model must know.
+#[cfg(any(unix, test))]
+fn shell_run_with(program: &str) -> [String; 2] {
+    let syntax = if program.ends_with("/sh") {
+        " Write POSIX sh: no `[[ ]]`, no arrays, no `{1..9}`, no `pipefail`."
+    } else {
+        ""
+    };
+    [
+        format!("Run a command with {program} -c.{syntax}"),
+        format!("Command line run with {program} -c."),
+    ]
+}
 /// Windows: how the exit code comes back.
 #[cfg(not(windows))]
 const SHELL_EXIT: &str = "";
@@ -110,12 +125,14 @@ const WRITE_FILE_DESC: &str = "Write a UTF-8 text file, replacing its content (c
 pub fn local_tool_specs() -> Vec<ToolSpec> {
     let string = |d: &str| json!({ "type": "string", "description": d });
     static SHELL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        let mut text = format!("{} {SHELL_DESC}", SHELL_RUN[0]);
+        let [run, _] = shell_run();
+        let mut text = format!("{run} {SHELL_DESC}");
         if !SHELL_EXIT.is_empty() {
             text = format!("{text} {SHELL_EXIT}");
         }
         text
     });
+    let [_, command_line] = shell_run();
     vec![
         ToolSpec {
             name: "shell",
@@ -123,7 +140,7 @@ pub fn local_tool_specs() -> Vec<ToolSpec> {
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "command": string(SHELL_RUN[1]),
+                    "command": string(&command_line),
                     "cwd": string("Folder to run in."),
                     "timeout_secs": {
                         "type": "integer",
@@ -627,12 +644,30 @@ mod tests {
             let catalog = catalog_for(vendor);
             let shell = catalog.custom.iter().find(|s| s.name == "shell").unwrap();
             let text = format!("{} {}", shell.description, shell.input_schema);
-            assert_eq!(text.contains("zsh"), !cfg!(windows), "{text}");
+            #[cfg(unix)]
+            {
+                let program = fondation_platform::shell::posix_shell().program;
+                assert_eq!(text.matches(program).count(), 2, "{program}: {text}");
+            }
+            #[cfg(windows)]
+            assert!(!text.contains("/bin/"), "{text}");
             for word in ["PowerShell 5.1", "$env:NAME", "`;`", "$LASTEXITCODE"] {
                 assert_eq!(text.contains(word), cfg!(windows), "{word}: {text}");
             }
             assert!(text.contains("Returns the exit code"));
         }
+    }
+
+    /// zsh keeps its text; bash and sh are named, sh with what it does not have.
+    #[test]
+    fn the_shell_text_names_the_given_shell() {
+        let text = |program: &str| shell_run_with(program).join(" ");
+        assert_eq!(
+            text("/bin/zsh"),
+            "Run a command with /bin/zsh -c. Command line run with /bin/zsh -c."
+        );
+        assert!(!text("/bin/bash").contains("zsh") && !text("/bin/bash").contains("POSIX"));
+        assert!(text("/bin/sh").contains("/bin/sh -c. Write POSIX sh"));
     }
 
     /// Result of a member call skipped because an earlier one of the batch failed.

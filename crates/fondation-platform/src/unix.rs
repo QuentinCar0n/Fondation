@@ -3,14 +3,6 @@ use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
-pub(crate) fn posix_shell() -> &'static str {
-    if Path::new("/bin/zsh").exists() {
-        "/bin/zsh"
-    } else {
-        "/bin/sh"
-    }
-}
-
 fn refuse_symlink(path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
         Ok(m) if m.file_type().is_symlink() => Err(io::Error::new(

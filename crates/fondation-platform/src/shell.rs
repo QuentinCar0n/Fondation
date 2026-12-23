@@ -52,8 +52,68 @@ pub const WINDOWS_EXIT_RULE: &str = "On Windows the script runs in PowerShell: a
 $LASTEXITCODE (the last native command, or a .ps1 that called exit) is the exit code, even \
 when cmdlets ran after it; else a failed last statement gives 1; else 0.";
 
-/// A command running `script` through the platform shell: `/bin/zsh -c` if present else
-/// `/bin/sh -c` on Unix; `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass
+/// A shell of macOS or Linux.
+#[cfg(any(unix, test))]
+#[derive(Debug, PartialEq, Eq)]
+pub struct PosixShell {
+    pub program: &'static str,
+    /// Options that keep the user's startup files out of a `-c` command.
+    no_startup_files: &'static [&'static str],
+}
+
+/// The shells Fondation takes, in this order. macOS always has zsh; most Linux systems have it
+/// only when the user installed it. `sh -c` reads no startup file.
+#[cfg(any(unix, test))]
+const POSIX_SHELLS: [PosixShell; 3] = [
+    PosixShell {
+        program: "/bin/zsh",
+        no_startup_files: &["-f"],
+    },
+    PosixShell {
+        program: "/bin/bash",
+        no_startup_files: &["--noprofile", "--norc"],
+    },
+    PosixShell {
+        program: "/bin/sh",
+        no_startup_files: &[],
+    },
+];
+
+#[cfg(any(unix, test))]
+fn first_shell(exists: impl Fn(&str) -> bool) -> &'static PosixShell {
+    let [_, _, sh] = &POSIX_SHELLS;
+    POSIX_SHELLS
+        .iter()
+        .find(|s| exists(s.program))
+        .unwrap_or(sh)
+}
+
+/// The shell of this system: `/bin/zsh`, else `/bin/bash`, else `/bin/sh`. Looked up once, so what
+/// a model is told and what runs stay the same shell.
+#[cfg(unix)]
+pub fn posix_shell() -> &'static PosixShell {
+    static SHELL: std::sync::OnceLock<&PosixShell> = std::sync::OnceLock::new();
+    SHELL.get_or_init(|| first_shell(|p| std::path::Path::new(p).exists()))
+}
+
+#[cfg(any(unix, test))]
+impl PosixShell {
+    /// `script` in this shell, no startup file of the user read: `zsh -f -c`,
+    /// `bash --noprofile --norc -c` or `sh -c`, without the two variables that name such a file
+    /// (`BASH_ENV`, which bash reads for a script, and `ENV`). A caller that sets the environment
+    /// again must leave them out.
+    pub fn clean_command(&self, script: &str) -> Command {
+        let mut c = Command::new(self.program);
+        c.args(self.no_startup_files)
+            .args(["-c", script])
+            .env_remove("BASH_ENV")
+            .env_remove("ENV");
+        c
+    }
+}
+
+/// A command running `script` through the platform shell: `-c` of [`posix_shell`] on Unix;
+/// `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass
 /// -Command` on Windows, output in UTF-8 and the exit code as [`WINDOWS_EXIT_RULE`] says.
 pub fn script_command(script: &str) -> Command {
     #[cfg(windows)]
@@ -72,7 +132,7 @@ pub fn script_command(script: &str) -> Command {
     }
     #[cfg(not(windows))]
     {
-        let mut c = Command::new(crate::unix::posix_shell());
+        let mut c = Command::new(posix_shell().program);
         c.args(["-c", script]);
         c
     }
@@ -197,6 +257,58 @@ mod tests {
         assert_eq!(child.wait().unwrap().code(), Some(4));
         let lines: Vec<&str> = text.lines().map(str::trim).collect();
         assert_eq!(lines, ["out", "err"], "{text:?}");
+    }
+
+    /// zsh, else bash, else sh, each with its own way to read no startup file.
+    #[test]
+    fn the_shell_is_the_first_there_is() {
+        let run = |there: &[&str]| {
+            let cmd = first_shell(|p| there.contains(&p)).clean_command("x y");
+            for (_, value) in cmd.get_envs() {
+                assert_eq!(value, None, "BASH_ENV and ENV are taken away");
+            }
+            assert_eq!(cmd.get_envs().count(), 2);
+            let mut line = vec![cmd.get_program().to_str().unwrap().to_string()];
+            line.extend(cmd.get_args().map(|a| a.to_str().unwrap().to_string()));
+            line.join(" ")
+        };
+        let all = ["/bin/sh", "/bin/bash", "/bin/zsh"];
+        assert_eq!(run(&all), "/bin/zsh -f -c x y");
+        assert_eq!(run(&all[..2]), "/bin/bash --noprofile --norc -c x y");
+        assert_eq!(run(&all[..1]), "/bin/sh -c x y");
+        assert_eq!(run(&[]), "/bin/sh -c x y");
+    }
+
+    /// Every shell this machine has, with startup files in the home: none is read.
+    #[cfg(unix)]
+    #[test]
+    fn no_shell_reads_a_startup_file() {
+        let home = tempfile::tempdir().unwrap();
+        for name in [
+            ".zshenv",
+            ".zprofile",
+            ".zshrc",
+            ".zlogin",
+            ".bashrc",
+            ".bash_profile",
+            ".profile",
+        ] {
+            std::fs::write(home.path().join(name), "echo LEAK; export LEAK=1\n").unwrap();
+        }
+        let there = POSIX_SHELLS
+            .iter()
+            .filter(|s| std::path::Path::new(s.program).exists());
+        for shell in there {
+            let out = shell
+                .clean_command("env; echo end")
+                .env("HOME", home.path())
+                .env_remove("ZDOTDIR")
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success() && text.ends_with("end\n"), "{text}");
+            assert!(!text.contains("LEAK"), "{}: {text}", shell.program);
+        }
     }
 
     /// A native command's exit code comes back, not just 1; quotes, percent signs, backslashes

@@ -1,6 +1,7 @@
 //! The native engine's local tools: `shell`, `read_file`, `write_file` (plan decision 4).
 //!
-//! - `shell`: `/bin/zsh -f -c <command>` (Windows: `powershell.exe -NoProfile -NonInteractive
+//! - `shell`: `-c <command>` of zsh, else bash, else sh, as the system has it
+//!   (`fondation_platform::shell::posix_shell`; Windows: `powershell.exe -NoProfile -NonInteractive
 //!   -Command <command>`), stdin `/dev/null`, its own process tree
 //!   (`fondation_platform::process`: a process group, a Job Object on Windows), stdout and stderr
 //!   merged on one pipe in arrival order. The environment is an allow list (no API key, no
@@ -10,9 +11,9 @@
 //!   cancel (a Stop, the turn's time limit) or the end of the call: SIGTERM to the group,
 //!   SIGKILL 1.5 s later if a member is left, so no background child outlives its call (Windows:
 //!   the tree is usually terminated at once, see `ProcessTree::interrupt`). A
-//!   child that leaves the group (`setsid`) is not followed. `-f` keeps zsh from
-//!   reading any startup file (`~/.zshenv` included), so nothing the user exports there reaches
-//!   the shell; `PATH` comes from the daemon, or a default with Homebrew's folders (Windows: the
+//!   child that leaves the group (`setsid`) is not followed. No startup
+//!   file is read (`~/.zshenv`, `~/.bashrc` or the file `BASH_ENV` names), so nothing the user
+//!   exports there reaches the shell; `PATH` comes from the daemon, or a default with Homebrew's folders (Windows: the
 //!   system and PowerShell folders).
 //! - `read_file` and `write_file` take the path the policy judged (`paths::resolve`, so free of
 //!   links) and open it by walking from `/` one component at a time with `openat(O_NOFOLLOW)`:
@@ -256,12 +257,12 @@ async fn run_shell_with_env(
     })
 }
 
-/// `/bin/zsh -f -c <command>`.
+/// The command in the shell of this system, without any startup file.
 #[cfg(unix)]
 fn shell_command(command: &str) -> tokio::process::Command {
-    let mut cmd = tokio::process::Command::new("/bin/zsh");
-    cmd.arg("-f").arg("-c").arg(command);
-    cmd
+    fondation_platform::shell::posix_shell()
+        .clean_command(command)
+        .into()
 }
 
 /// `powershell.exe -NoProfile -NonInteractive -Command <command>`.
@@ -921,7 +922,7 @@ mod tests {
         (dir, real)
     }
 
-    /// A minimal environment for test shells: no user `~/.zshenv` (HOME is a temp dir).
+    /// A minimal environment for test shells: no startup file of the user (HOME is a temp dir).
     fn test_env(home: &Path, extra: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
         let mut env = vec![
             (
@@ -1296,7 +1297,7 @@ mod tests {
         // One ASCII byte then 20000 three-byte characters (60001 bytes). The tail starts 27233
         // bytes in, on the second byte of a `€`: two bytes are skipped.
         let r = sh(
-            "printf a; for i in {1..20000}; do printf '\\342\\202\\254'; done",
+            "printf a; i=0; while [ $i -lt 20000 ]; do printf '\\342\\202\\254'; i=$((i+1)); done",
             &dir,
             SHELL_DEFAULT_TIMEOUT,
         )
@@ -1436,14 +1437,29 @@ mod tests {
     #[tokio::test]
     async fn shell_reads_no_startup_file() {
         let (_d, dir) = canon_dir();
-        fs::write(
-            dir.join(".zshenv"),
-            format!("export LEAKED_FROM_ZSHENV={KEY}\n"),
+        let leak = format!("export LEAKED_FROM_A_FILE={KEY}\n");
+        for name in [".zshenv", ".zshrc", ".bashrc", ".bash_profile", ".profile"] {
+            fs::write(dir.join(name), &leak).unwrap();
+        }
+        // The two variables that name one: bash reads BASH_ENV for a command too.
+        let named = dir.join("named.sh");
+        fs::write(&named, &leak).unwrap();
+        let named = named.to_str().unwrap();
+        let r = run_shell_with_env(
+            "env",
+            &dir,
+            SHELL_DEFAULT_TIMEOUT,
+            &CancellationToken::new(),
+            &Redactor::default(),
+            &mut |_| {},
+            test_env(&dir, &[("BASH_ENV", named), ("ENV", named)]),
         )
+        .await
         .unwrap();
-        fs::write(dir.join(".zshrc"), "export LEAKED_FROM_ZSHRC=1\n").unwrap();
-        let r = sh("env", &dir, SHELL_DEFAULT_TIMEOUT).await;
+        assert_eq!(r.exit_code, Some(0), "{r:?}");
+        assert!(r.output.contains("HOME="), "{}", r.output);
         assert!(!r.output.contains("LEAKED_FROM"), "{}", r.output);
+        assert!(!r.output.contains("named.sh"), "{}", r.output);
     }
 
     #[test]

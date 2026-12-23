@@ -33,9 +33,12 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use fondation_platform::lines::LossyLines;
+use fondation_providers::agent_process::{agent_command, short_output, spawn_agent};
+use fondation_providers::resolve_binary;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
 use crate::FondationRuntime;
@@ -759,25 +762,9 @@ pub fn codex_rate_limits(
     (windows, plan, credits)
 }
 
-/// Executable by name: `PATH`, then the usual install folders (the app's helper gets a short PATH).
-fn find_binary(home: &Path, name: &str) -> Option<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).collect())
-        .unwrap_or_default();
-    dirs.extend([
-        home.join(".local/bin"),
-        PathBuf::from("/opt/homebrew/bin"),
-        PathBuf::from("/usr/local/bin"),
-        home.join(".npm-global/bin"),
-        home.join(".bun/bin"),
-    ]);
-    dirs.into_iter().map(|d| d.join(name)).find(|p| p.is_file())
-}
-
 struct CodexRpc {
-    child: tokio::process::Child,
     stdin: tokio::process::ChildStdin,
-    lines: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+    lines: LossyLines<BufReader<tokio::process::ChildStdout>>,
     next_id: i64,
 }
 
@@ -826,7 +813,7 @@ async fn codex_session(
     binary: &Path,
     codex_home: Option<&Path>,
 ) -> Result<(Value, Option<Value>), String> {
-    let mut cmd = Command::new(binary);
+    let mut cmd = agent_command(binary);
     cmd.arg("app-server")
         .current_dir(std::env::temp_dir())
         .stdin(std::process::Stdio::piped())
@@ -836,8 +823,8 @@ async fn codex_session(
     if let Some(h) = codex_home {
         cmd.env("CODEX_HOME", h);
     }
-    let mut child = cmd
-        .spawn()
+    // The process, with what it started, ends when this function returns or is dropped.
+    let (mut child, _tree) = spawn_agent(&mut cmd)
         .map_err(|_| "Codex could not be started to read usage.".to_string())?;
     let stdin = child
         .stdin
@@ -848,9 +835,8 @@ async fn codex_session(
         .take()
         .ok_or("Codex could not be started to read usage.")?;
     let mut rpc = CodexRpc {
-        child,
         stdin,
-        lines: BufReader::new(stdout).lines(),
+        lines: LossyLines::new(BufReader::new(stdout)),
         next_id: 0,
     };
     rpc.request(
@@ -877,7 +863,7 @@ async fn codex_session(
     } else {
         None
     };
-    let _ = rpc.child.start_kill();
+    let _ = child.start_kill();
     Ok((account, limits))
 }
 
@@ -1030,12 +1016,15 @@ async fn probe_antigravity(binary: &Path, home: &Path) -> LimitAccount {
         reset_credits: None,
         error: None,
     };
-    let mut cmd = Command::new(binary);
+    let mut cmd = agent_command(binary);
     cmd.args(["usage", "--json"])
         .current_dir(std::env::temp_dir())
         .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
-    match tokio::time::timeout(Duration::from_secs(30), cmd.output()).await {
+    let limit = Duration::from_secs(30);
+    match tokio::time::timeout(limit, short_output(&mut cmd, limit)).await {
         Err(_) | Ok(Err(_)) => acc.error = Some(AGY_FAILED.into()),
         Ok(Ok(out)) if out.status.success() => {
             match antigravity_usage_windows(&String::from_utf8_lossy(&out.stdout)) {
@@ -1149,7 +1138,7 @@ pub async fn read_limits(
         }
     }));
 
-    let codex_bin = find_binary(home, "codex");
+    let codex_bin = resolve_binary("codex");
     let codex_targets = match codex_bin {
         Some(_) => codex_targets(configs, read_codex_profiles(home)),
         None => Vec::new(),
@@ -1159,7 +1148,7 @@ pub async fn read_limits(
         async move { probe_codex(bin.as_deref().unwrap_or(Path::new("codex")), k, l, h).await }
     }));
 
-    let agy_bin = find_binary(home, "agy");
+    let agy_bin = resolve_binary("agy");
     let agy_fut = async {
         match &agy_bin {
             Some(b) => Some(probe_antigravity(b, home).await),
@@ -1551,6 +1540,33 @@ async fn api_limits(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Codex installed by npm (`codex.cmd` on Windows) answers, also after a line that is not
+    /// UTF-8.
+    #[tokio::test]
+    async fn an_npm_installed_codex_reports_its_limits() {
+        use fondation_providers::agent_process::test_support::{Launcher, install_script_fake_as};
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("codex");
+        std::fs::write(
+            &bin,
+            r#"#!/usr/bin/env python3
+import json, sys
+assert sys.argv[1:] == ["app-server"]
+sys.stdout.buffer.write(b"d\xe9marrage\n"); sys.stdout.flush()
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" in m:
+        r = {"account": {"type": "chatgpt"}} if m["method"] == "account/read" else {"ok": m["method"]}
+        print(json.dumps({"id": m["id"], "result": r})); sys.stdout.flush()
+"#,
+        )
+        .unwrap();
+        install_script_fake_as(&bin, Launcher::NpmShim);
+        let bin = resolve_binary(&bin.display().to_string()).expect("found");
+        let (_, limits) = codex_session(&bin, None).await.unwrap();
+        assert_eq!(limits.unwrap()["ok"], "account/rateLimits/read");
+    }
 
     #[cfg(windows)]
     #[test]

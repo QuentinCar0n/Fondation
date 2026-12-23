@@ -126,6 +126,9 @@ fn find_node_unix() -> Option<PathBuf> {
 }
 
 fn which(bin: &str) -> Option<PathBuf> {
+    if cfg!(windows) {
+        return fondation_providers::resolve_binary(bin);
+    }
     std::env::var_os("PATH").and_then(|paths| {
         std::env::split_paths(&paths)
             .map(|d| d.join(bin))
@@ -220,14 +223,7 @@ pub fn install(data_dir: &Path) -> Result<Toolchain, String> {
     let staging = parent.join(format!(".staging-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
-    let mut path_env = node
-        .parent()
-        .map(|d| d.as_os_str().to_owned())
-        .unwrap_or_default();
-    if let Some(p) = std::env::var_os("PATH") {
-        path_env.push(if cfg!(windows) { ";" } else { ":" });
-        path_env.push(p);
-    }
+    let path_env = fondation_platform::path_list::path_with(node.parent().unwrap_or(Path::new("")));
     let out = Command::new(&npm)
         .args(["install", "--prefix"])
         .arg(&staging)
@@ -277,10 +273,18 @@ pub fn find_adb() -> Option<PathBuf> {
         .iter()
         .filter_map(|k| std::env::var_os(k).map(PathBuf::from))
         .collect();
+    #[cfg(windows)]
+    roots.extend(
+        fondation_platform::paths::local_app_folders(&home())
+            .into_iter()
+            .map(|d| d.join("Android").join("Sdk")),
+    );
+    #[cfg(not(windows))]
     roots.push(home().join("Library/Android/sdk"));
+    let adb = format!("adb{}", std::env::consts::EXE_SUFFIX);
     roots
         .into_iter()
-        .map(|r| r.join("platform-tools/adb"))
+        .map(|r| r.join("platform-tools").join(&adb))
         .find(|p| is_exec(p))
 }
 

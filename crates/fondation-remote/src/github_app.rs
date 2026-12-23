@@ -1088,23 +1088,11 @@ pub fn fallback_credential() -> Credential {
             return Credential::Personal(v.trim().to_string());
         }
     }
-    if gh_path().is_some() {
+    if crate::activity::find_binary("gh").is_some() {
         Credential::GhCli
     } else {
         Credential::None
     }
-}
-
-fn gh_path() -> Option<PathBuf> {
-    let path = std::env::var("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .chain(
-            ["/opt/homebrew/bin", "/usr/local/bin"]
-                .iter()
-                .map(PathBuf::from),
-        )
-        .map(|d| d.join("gh"))
-        .find(|p| p.is_file())
 }
 
 fn fallback_status() -> Value {

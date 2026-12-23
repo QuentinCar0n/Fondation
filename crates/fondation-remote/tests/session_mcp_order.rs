@@ -83,10 +83,7 @@ fn hermetic_devices(dir: &Path) {
     let simctl = dir.join("fake-simctl");
     std::fs::write(&simctl, "#!/bin/sh\necho '{\"devices\":{}}'\n").unwrap();
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&simctl, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    fondation_platform::test_support::make_script_startable(&simctl);
     let home = dir.join("home");
     std::fs::create_dir_all(&home).unwrap();
     // SAFETY: the only test of this binary, before the runtime or any reader thread starts.

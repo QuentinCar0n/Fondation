@@ -55,10 +55,7 @@ fn hermetic_devices(dir: &Path) {
     let simctl = dir.join("fake-simctl");
     std::fs::write(&simctl, FAKE_SIMCTL).unwrap();
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&simctl, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    fondation_platform::test_support::make_script_startable(&simctl);
     let path = std::env::var_os("PATH").unwrap_or_default();
     let path =
         std::env::join_paths(std::env::split_paths(&path).filter(|p| !p.join("adb").exists()))
@@ -80,10 +77,7 @@ async fn spawn(dir: &Path) -> Arc<FondationRuntime> {
     let bin = dir.join("fake-claude");
     std::fs::write(&bin, FAKE_CLAUDE).unwrap();
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    fondation_platform::test_support::make_script_startable(&bin);
     let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
     let store = Arc::new(FondationStore::open(dir).unwrap());
     let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());

@@ -456,10 +456,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let good = dir.path().join("good");
         write_executable(&good, b"#!/bin/sh\necho 'fondationd 0.2.0 (abc1234)'\n").unwrap();
+        fondation_platform::test_support::make_script_startable(&good);
         assert!(version_health_check(&good, "0.2.0").is_ok());
         assert!(version_health_check(&good, "0.3.0").is_err());
         let bad = dir.path().join("bad");
         write_executable(&bad, b"#!/bin/sh\nexit 3\n").unwrap();
+        fondation_platform::test_support::make_script_startable(&bad);
         assert!(version_health_check(&bad, "0.2.0").is_err());
     }
 }

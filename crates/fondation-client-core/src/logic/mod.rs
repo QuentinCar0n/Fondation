@@ -22,6 +22,7 @@ pub mod outbox;
 pub(crate) mod percent;
 pub mod search;
 pub mod settings;
+pub mod shell;
 pub mod state;
 pub(crate) mod swift;
 pub(crate) mod swift_text;

@@ -2,6 +2,7 @@
 
 pub mod desk;
 pub mod follow_up;
+pub mod phone;
 pub mod queue;
 pub mod send;
 pub mod side_chat;

@@ -2,6 +2,7 @@
 //! the plain wire types stay with the calls that read them.
 
 pub mod brand;
+pub mod phone;
 pub mod picker;
 pub mod recents;
 pub mod references;

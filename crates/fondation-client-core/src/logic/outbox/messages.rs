@@ -47,6 +47,8 @@ struct Entry {
     fast_mode: Option<bool>,
     agent: Option<String>,
     selects: Option<HashMap<String, String>>,
+    #[serde(default)]
+    follow_up: Option<String>,
     /// The machine of the thread: another one never gets the message. Absent: any.
     machine: Option<String>,
     /// Order of two messages of the same millisecond.
@@ -85,6 +87,7 @@ impl Entry {
             },
             run_id: self.run_id.clone(),
             idempotency_key: self.idempotency_key.clone(),
+            follow_up: self.follow_up.clone(),
         }
     }
 }
@@ -220,6 +223,7 @@ impl ThreadOutbox {
             fast_mode: turn.options.fast_mode,
             agent: turn.options.agent,
             selects: turn.options.selects,
+            follow_up: turn.follow_up,
             machine: Some(machine.into()),
             seq,
         }

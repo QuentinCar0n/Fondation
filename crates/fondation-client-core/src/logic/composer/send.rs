@@ -27,6 +27,9 @@ pub struct OutgoingTurn {
     /// Made when `None`.
     pub run_id: Option<String>,
     pub idempotency_key: Option<String>,
+    /// During a turn: `queue` or `steer`, chosen for this message. `None`: the machine decides.
+    #[uniffi(default = None)]
+    pub follow_up: Option<String>,
 }
 
 /// The thread the message goes to, as the app knows it.
@@ -93,7 +96,7 @@ async fn send_follow_up(calls: &dyn DaemonCalls, turn: &OutgoingTurn) -> Option<
         // The first 12 characters of a UUID, its dash included, as in Swift.
         "client_msg_id": format!("fu_{}", &id[..12]),
         "text": turn.text,
-        "mode": "auto",
+        "mode": turn.follow_up.as_deref().unwrap_or("auto"),
         "attachments": turn.attachments,
     });
     let path = format!("/api/threads/{}/followup", turn.thread_id);
@@ -323,6 +326,20 @@ mod tests {
             (r.status, r.follow_up.unwrap().mode.as_str()),
             (200, "queue")
         );
+        // "Steer now" for this message only.
+        for (choice, mode) in [(None, "auto"), (Some("steer".to_string()), "steer")] {
+            let calls = Script::new([(
+                FOLLOW,
+                200,
+                r#"{"client_msg_id":"fu_1","mode":"steer"}"#.to_string(),
+            )]);
+            let t = OutgoingTurn {
+                follow_up: choice,
+                ..turn("Hi")
+            };
+            send_turn(&calls, t, working()).await;
+            assert_eq!(commands(&calls)[0]["mode"], mode);
+        }
         let calls = Script::new([(FOLLOW, 0, String::new())]);
         let r = send_turn(&calls, turn("Hi"), working()).await;
         assert_eq!(

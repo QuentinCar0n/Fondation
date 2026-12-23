@@ -41,13 +41,13 @@ struct HealthOptInView: View {
                 RingValue(label: "Heart", value: 0.64, goal: 1, hue: .red),
                 RingValue(label: "Sleep", value: 0.74, goal: 1, hue: .purple),
             ], diameter: mac ? 112 : 88) {
-                Image(systemName: "heart.fill").font(.system(size: mac ? 22 : 17, weight: .semibold))
+                Image(systemName: "heart.fill").glyphFont(mac ? 22 : 17, weight: .semibold)
                     .foregroundStyle(DataHue.red.ink(scheme))
             }
             .accessibilityHidden(true)
             if mac {
                 Text("Health")
-                    .font(.system(size: 28, weight: .bold))
+                    .textFont(28, weight: .bold)
                     .foregroundStyle(DataSurface.primary(scheme))
                     .padding(.top, 4)
             }
@@ -282,7 +282,7 @@ private struct HealthCategoryTile: View {
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 20))
+                    .glyphFont(20)
                     .foregroundStyle(on ? DataHue.accent.mark(scheme) : DataSurface.tertiary(scheme))
                     .contentTransition(.symbolEffect(.replace))
             }

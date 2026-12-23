@@ -118,16 +118,16 @@ struct MobileThreadGroupHeader: View {
             Button(action: onToggle) {
                 HStack(spacing: 8) {
                     Image(systemName: "chevron.down")
-                        .font(.scaled(12, weight: .semibold))
+                        .glyphFont(12, weight: .semibold)
                         .foregroundStyle(MStyle.muted)
                         .rotationEffect(.degrees(collapsed ? -90 : 0))
                         .frame(width: 20, alignment: .leading)
                     Text(name)
-                        .font(.scaled(14, weight: .medium))
+                        .textFont(14, weight: .medium)
                         .foregroundStyle(active ? MStyle.fg : MStyle.fg.opacity(0.45))
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("\(count)").font(.scaled(12).monospacedDigit()).foregroundStyle(MStyle.muted)
+                    Text("\(count)").textFont(12).monospacedDigit().foregroundStyle(MStyle.muted)
                         .frame(minWidth: 12)
                 }
                 .padding(.trailing, 4)
@@ -140,7 +140,7 @@ struct MobileThreadGroupHeader: View {
             .accessibilityValue(collapsed ? "collapsed" : "expanded")
             .contextMenu { menu }
             Menu { menu } label: {
-                Image(systemName: "ellipsis").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Image(systemName: "ellipsis").glyphFont(14).foregroundStyle(MStyle.muted)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Group actions for \(name)")

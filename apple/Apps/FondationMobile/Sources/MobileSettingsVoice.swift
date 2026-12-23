@@ -218,7 +218,7 @@ struct MobileSettingsVoiceModels: View {
                     empty(needle.isEmpty ? "No transcription models" : "No models match", needle.isEmpty ? "\(host) has no models to list." : "Try another name or language.")
                 } else {
                     if !voice.canManage {
-                        Text("This connection can’t change settings on \(host).").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                        Text("This connection can’t change settings on \(host).").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, MSMetrics.hig.textInset)
                     }
                     MSSection {
@@ -238,7 +238,7 @@ struct MobileSettingsVoiceModels: View {
                         .accessibilityLabel("Clear model search")
                 }
             }
-            .padding(.horizontal, 16).frame(height: 48).mobileGlassCapsule()
+            .padding(.horizontal, 16).frame(minHeight: 48).mobileGlassCapsule()
             .padding(.horizontal, 20).padding(.bottom, 8)
         }
         .msPageChrome("Transcription models")
@@ -248,8 +248,8 @@ struct MobileSettingsVoiceModels: View {
 
     private func empty(_ title: String, _ detail: String, action: String? = nil) -> some View {
         VStack(spacing: 8) {
-            Text(title).font(.scaled(17, weight: .semibold))
-            Text(detail).font(MSType.footnote).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+            Text(title).textFont(17, weight: .semibold)
+            Text(detail).textFont(MSType.footnote).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
             if let action { MSTextButton(label: action) { Task { await voice.load(store) } } }
         }
         .frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 40)
@@ -355,7 +355,7 @@ struct MobileSettingsCloudVoiceProvider: View {
                     MSSeparator()
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("API key").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
+                    Text("API key").textFont(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
                     SecureField(hasKey ? "Saved key · enter a new one to replace" : "\(label) API key", text: $key)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityLabel("\(label) API key")
@@ -387,7 +387,7 @@ struct MobileSettingsCloudVoiceProvider: View {
                         ForEach(showAll ? shown : Array(shown.prefix(6)), id: \.self) { m in
                             Button { model = m } label: {
                                 HStack {
-                                    Text(m).font(.scaled(16)).foregroundStyle(MStyle.fg)
+                                    Text(m).textFont(16).foregroundStyle(MStyle.fg)
                                     Spacer()
                                     if model == m { Image(systemName: "checkmark").foregroundStyle(MStyle.primary) }
                                 }
@@ -525,7 +525,7 @@ struct MobileSettingsReadAloudSection: View {
                 }
                 if cloud && keySaved == false {
                     Text("\(host) has no \(company) API key. Add one under Speech API key.")
-                        .font(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
+                        .textFont(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
                         .accessibilityAddTraits(.isStaticText)
                 }
             }
@@ -566,7 +566,7 @@ struct MobileSettingsReadAloudSection: View {
                             Button("Remove shared API key") { confirmRemove = true }
                                 .buttonStyle(.bordered).controlSize(.small)
                         }
-                        if !error.isEmpty { Text(error).font(MSType.footnote).foregroundStyle(MStyle.danger).accessibilityAddTraits(.isStaticText) }
+                        if !error.isEmpty { Text(error).textFont(MSType.footnote).foregroundStyle(MStyle.danger).accessibilityAddTraits(.isStaticText) }
                     }
                     .padding(MSMetrics.innerPad)
                 }
@@ -663,7 +663,7 @@ struct MobileSettingsVoicePicker: View {
                 Image(systemName: "magnifyingglass").foregroundStyle(MStyle.muted)
                 TextField("Search voices", text: $query).accessibilityLabel("Search voices")
             }
-            .padding(.horizontal, 16).frame(height: 48).mobileGlassCapsule()
+            .padding(.horizontal, 16).frame(minHeight: 48).mobileGlassCapsule()
             .padding(.horizontal, 20).padding(.bottom, 8)
         }
         .msPageChrome("Read-aloud voice")

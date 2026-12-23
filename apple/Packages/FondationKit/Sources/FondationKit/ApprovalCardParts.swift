@@ -8,20 +8,20 @@ import FondationWidgetCore
 /// Sizes that differ between the Mac (fixed, compact) and iOS (Dynamic Type roles).
 enum ApprovalMetrics {
     #if os(macOS)
-    static let headline = Font.system(size: 13, weight: .semibold)
-    static let subtitle = Font.system(size: 12)
-    static let mono = Font.system(size: 12, design: .monospaced)
-    static let small = Font.system(size: 11.5)
-    static let symbol = Font.system(size: 12, weight: .medium)
+    static let headline = TextFont(13, weight: .semibold)
+    static let subtitle = TextFont(12)
+    static let mono = TextFont(12, design: .monospaced)
+    static let small = TextFont(11.5)
+    static let symbol = TextFont(12, weight: .medium)
     static let tile: CGFloat = 24
     static let padding: CGFloat = 12
     static let radius: CGFloat = 12
     #else
-    static let headline = Font.subheadline.weight(.semibold)
-    static let subtitle = Font.footnote
-    static let mono = Font.system(.footnote, design: .monospaced)
-    static let small = Font.footnote
-    static let symbol = Font.system(.footnote, weight: .medium)
+    static let headline = TextFont.native(.subheadline.weight(.semibold))
+    static let subtitle = TextFont.native(.footnote)
+    static let mono = TextFont.native(.system(.footnote, design: .monospaced))
+    static let small = TextFont.native(.footnote)
+    static let symbol = TextFont.native(.system(.footnote, weight: .medium))
     static let tile: CGFloat = 28
     static let padding: CGFloat = 16
     static let radius: CGFloat = 20
@@ -45,7 +45,7 @@ struct ApprovalCardHeader: View {
                     BotAvatar(bot: bot, size: ApprovalMetrics.tile)
                 } else {
                     Image(systemName: systemImage)
-                        .font(ApprovalMetrics.symbol)
+                        .textFont(ApprovalMetrics.symbol)
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(width: ApprovalMetrics.tile, height: ApprovalMetrics.tile)
                         .background(Color.primary.opacity(scheme == .dark ? 0.08 : 0.05),
@@ -56,18 +56,18 @@ struct ApprovalCardHeader: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(headline)
-                        .font(ApprovalMetrics.headline)
+                        .textFont(ApprovalMetrics.headline)
                         .foregroundStyle(FStyle.fg(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let source {
-                        Text(source).font(ApprovalMetrics.small).foregroundStyle(FStyle.fgMuted(scheme))
+                        Text(source).textFont(ApprovalMetrics.small).foregroundStyle(FStyle.fgMuted(scheme))
                             .lineLimit(1).truncationMode(.tail)
                     }
                 }
                 if let subtitle {
                     Text(subtitle)
-                        .font(ApprovalMetrics.subtitle)
+                        .textFont(ApprovalMetrics.subtitle)
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .lineLimit(6)
                         .textSelection(.enabled)
@@ -91,7 +91,7 @@ struct ApprovalRiskLine: View {
         } icon: {
             Image(systemName: risk.systemImage).imageScale(.small)
         }
-        .font(ApprovalMetrics.small.weight(.medium))
+        .textFont(ApprovalMetrics.small).fontWeight(.medium)
         .foregroundStyle(FTone.needsYou.color)
         .accessibilityLabel("Warning: \(risk.label)")
     }
@@ -123,7 +123,7 @@ struct ApprovalCommandBox: View {
                 scrolling(cut.head, fromEnd: false)
                 if cut.hidden > 0 {
                     Text(ApprovalTextCut.notice(hidden: cut.hidden))
-                        .font(ApprovalMetrics.small).foregroundStyle(FTone.needsYou.color)
+                        .textFont(ApprovalMetrics.small).foregroundStyle(FTone.needsYou.color)
                     scrolling(cut.tail, fromEnd: true)
                 }
             }
@@ -132,7 +132,7 @@ struct ApprovalCommandBox: View {
                     withAnimation(.easeOut(duration: 0.18)) { expanded.toggle() }
                 }
                 .buttonStyle(.plain)
-                .font(ApprovalMetrics.small.weight(.medium))
+                .textFont(ApprovalMetrics.small).fontWeight(.medium)
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 #if os(iOS)
                 // 44 pt target around a quiet line.
@@ -154,7 +154,7 @@ struct ApprovalCommandBox: View {
 
     private func line(_ s: String) -> some View {
         Text(s)
-            .font(ApprovalMetrics.mono)
+            .textFont(ApprovalMetrics.mono)
             // The iOS root sets `.fontDesign` (Settings > Font), which wins over the text-style
             // font's own design: say monospaced here too.
             .fontDesign(.monospaced)

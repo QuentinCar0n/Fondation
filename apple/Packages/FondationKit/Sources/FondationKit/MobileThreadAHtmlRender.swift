@@ -26,7 +26,7 @@ struct MobileHtmlRenderBlock: View {
                         // The symbol is decoration: hidden, so the button's own label is the only one read.
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                             .accessibilityHidden(true)
-                            .font(.system(size: 12, weight: .medium))
+                            .glyphFont(12, weight: .medium)
                             .foregroundStyle(MThread.secondaryFg(scheme))
                             .frame(width: 28, height: 28)
                             .background(MThread.cardAlt(scheme).opacity(0.8), in: Circle())
@@ -45,7 +45,7 @@ struct MobileHtmlRenderBlock: View {
                         attempt += 1
                     } label: {
                         Text("Page unavailable")
-                            .font(.system(size: 14))
+                            .textFont(14)
                             .foregroundStyle(MThread.secondaryFg(scheme))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .contentShape(Rectangle())
@@ -65,10 +65,10 @@ struct MobileHtmlRenderBlock: View {
         .fullScreenCover(isPresented: $fullScreen) {
             VStack(spacing: 0) {
                 HStack {
-                    Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                    Text(title).textFont(15, weight: .semibold).lineLimit(1)
                     Spacer()
                     Button { fullScreen = false } label: {
-                        Image(systemName: "arrow.down.right.and.arrow.up.left").font(.system(size: 14, weight: .medium))
+                        Image(systemName: "arrow.down.right.and.arrow.up.left").glyphFont(14, weight: .medium)
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

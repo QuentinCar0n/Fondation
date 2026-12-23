@@ -177,8 +177,8 @@ struct SchedField<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text(label).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                if !hint.isEmpty { Text(hint).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)) }
+                Text(label).settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
+                if !hint.isEmpty { Text(hint).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)) }
             }
             content()
         }
@@ -236,9 +236,9 @@ struct ScheduledTaskEditorSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(task == nil ? "New task" : "Edit task").font(.system(size: 16, weight: .semibold))
+                Text(task == nil ? "New task" : "Edit task").textFont(16, weight: .semibold)
                 Text("Run a prompt automatically on an interval, at a fixed time, once at a set date, or when a webhook is called.")
-                    .font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
+                    .settingsFont(13).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
             }
             .padding(20)
             Divider().opacity(0.5)
@@ -266,10 +266,10 @@ struct ScheduledTaskEditorSheet: View {
     @ViewBuilder private var form: some View {
         VStack(alignment: .leading, spacing: 18) {
             if !store.isConnected {
-                Text("Reconnect this environment before saving.").font(SFont.ui(13)).foregroundStyle(.red)
+                Text("Reconnect this environment before saving.").settingsFont(13).foregroundStyle(.red)
             }
             if taskMissing {
-                Text("This scheduled task no longer exists.").font(SFont.ui(13)).foregroundStyle(.red)
+                Text("This scheduled task no longer exists.").settingsFont(13).foregroundStyle(.red)
             }
             SchedField(label: "Name") {
                 STextField(placeholder: "e.g. Check for Sentry issues", text: $title, width: nil).accessibilityLabel("Name")
@@ -316,7 +316,7 @@ struct ScheduledTaskEditorSheet: View {
             }
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Enabled").font(SFont.ui(13, .medium))
+                    Text("Enabled").settingsFont(13, .medium)
                     SMuted("Disabled tasks stay saved but do not run.")
                 }
                 Spacer()
@@ -392,13 +392,13 @@ struct ScheduledTaskEditorSheet: View {
                     VStack(alignment: .leading, spacing: 6) {
                         STextField(placeholder: "Search all chats...", text: $threadQuery, width: 280).accessibilityLabel("Search chats")
                         if matches.isEmpty {
-                            Text("No chats found.").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme)).padding(6)
+                            Text("No chats found.").settingsFont(13).foregroundStyle(SettingsColors.muted(scheme)).padding(6)
                         }
                         ScrollView {
                             VStack(alignment: .leading, spacing: 0) {
                                 ForEach(matches) { t in
                                     Button { o.threadId = t.id; threadOpen = false; threadQuery = "" } label: {
-                                        Text(t.title.isEmpty ? "Untitled chat" : t.title).font(SFont.ui(13)).lineLimit(1)
+                                        Text(t.title.isEmpty ? "Untitled chat" : t.title).settingsFont(13).lineLimit(1)
                                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 5)
                                             .contentShape(Rectangle())
                                     }
@@ -425,7 +425,7 @@ struct ScheduledTaskEditorSheet: View {
                 SMuted("This task uses a legacy interval below one minute. Saving updates it to at least one minute.")
             }
             HStack {
-                Text("Schedule").font(SFont.ui(13, .medium))
+                Text("Schedule").settingsFont(13, .medium)
                 Spacer()
                 Picker("Schedule type", selection: Binding(get: { o.mode }, set: { setMode($0) })) {
                     Text("At a time").tag("fixed_time")
@@ -443,22 +443,22 @@ struct ScheduledTaskEditorSheet: View {
                 webhook
             case "once":
                 HStack(spacing: 8) {
-                    Text("Run on").font(SFont.ui(13))
+                    Text("Run on").settingsFont(13)
                     DatePicker("Run on", selection: $runAt).labelsHidden().datePickerStyle(.field)
                 }
             case "fixed_time":
                 HStack(spacing: 8) {
-                    Text("Run at").font(SFont.ui(13))
+                    Text("Run at").settingsFont(13)
                     STimeField(minutes: $timeMinutes)
-                    Text(TimeZone.current.abbreviation() ?? "").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
-                    Text("on").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(TimeZone.current.abbreviation() ?? "").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("on").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     HStack(spacing: 2) {
                         ForEach(MacSchedule.weekdayOrder, id: \.self) { d in
                             let on = o.weekdays.contains(d)
                             Button {
                                 if on { if o.weekdays.count > 1 { o.weekdays.removeAll { $0 == d } } } else { o.weekdays.append(d) }
                             } label: {
-                                Text(MacSchedule.weekdayShort[d]).font(SFont.ui(12, .medium))
+                                Text(MacSchedule.weekdayShort[d]).settingsFont(12, .medium)
                                     .frame(width: 28, height: 26)
                                     .background(on ? SettingsColors.strong(scheme).opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6))
                                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(SettingsColors.fieldBorder(scheme)))
@@ -473,9 +473,9 @@ struct ScheduledTaskEditorSheet: View {
                 }
             default:
                 HStack(spacing: 8) {
-                    Text("Run every").font(SFont.ui(13))
+                    Text("Run every").settingsFont(13)
                     STextField(placeholder: "60", text: $intervalMinutes, width: 80).accessibilityLabel("Run every")
-                    Text((Double(intervalMinutes) ?? 0) == 1 ? "minute" : "minutes").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text((Double(intervalMinutes) ?? 0) == 1 ? "minute" : "minutes").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 }
             }
         }
@@ -494,7 +494,7 @@ struct ScheduledTaskEditorSheet: View {
             // WebhookEndpointField.
             if let t = live, task != nil {
                 HStack(spacing: 6) {
-                    Text(MacSchedule.webhookURL(store, t)).font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                    Text(MacSchedule.webhookURL(store, t)).textFont(12, design: .monospaced).lineLimit(1).truncationMode(.middle)
                         .textSelection(.enabled).padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).sField()
                         .accessibilityLabel("Webhook URL")
                     SButton(copied ? "Copied" : "Copy") {
@@ -507,7 +507,7 @@ struct ScheduledTaskEditorSheet: View {
                 }
                 if let r = relayHook {
                     HStack(spacing: 6) {
-                        Text(r.url).font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                        Text(r.url).textFont(12, design: .monospaced).lineLimit(1).truncationMode(.middle)
                             .textSelection(.enabled).padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).sField()
                             .accessibilityLabel("Fondation Connect webhook URL")
                         SButton(relayCopied ? "Copied" : "Copy") {
@@ -544,7 +544,7 @@ struct ScheduledTaskEditorSheet: View {
             SMuted("Coalescing runs the latest payload once when the window from the first delivery closes. Empty keys run normally.")
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Require signature").font(SFont.ui(13, .medium))
+                    Text("Require signature").settingsFont(13, .medium)
                     SMuted("Reject requests without a valid HMAC-SHA256 signature of the body.")
                 }
                 Spacer()
@@ -564,7 +564,7 @@ struct ScheduledTaskEditorSheet: View {
                 }
                 SchedField(label: "Secret") {
                     SecureField(o.signature != nil ? "Unchanged" : "Shared secret", text: $sigSecret)
-                        .textFieldStyle(.plain).font(SFont.ui(14)).padding(.horizontal, 11).frame(height: 28).sField()
+                        .textFieldStyle(.plain).settingsFont(14).padding(.horizontal, 11).frame(height: 28).sField()
                         .accessibilityLabel("Secret")
                 }
             }
@@ -582,7 +582,7 @@ struct ScheduledTaskEditorSheet: View {
         }
         if let secret = generatedSecret {
             HStack(spacing: 6) {
-                Text(secret).font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                Text(secret).textFont(12, design: .monospaced).lineLimit(1).truncationMode(.middle)
                     .textSelection(.enabled).padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).sField()
                     .accessibilityLabel("Webhook signing secret")
                 SButton("Copy") {
@@ -613,7 +613,7 @@ struct ScheduledTaskEditorSheet: View {
     private var filters: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Filters").font(SFont.ui(13, .medium))
+                Text("Filters").settingsFont(13, .medium)
                 Spacer()
                 if o.filters.count < 8 { SSmallButton("Add filter", icon: "plus") { o.filters.append(.init()) } }
             }
@@ -810,14 +810,14 @@ struct WebhookDeliveriesSheet: View {
             HStack {
                 if selected != nil { SButton("Back") { selected = nil; detail = nil } }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Deliveries · \(task.title)").font(.system(size: 16, weight: .semibold))
+                    Text("Deliveries · \(task.title)").textFont(16, weight: .semibold)
                     SMuted("Recent requests to this task's webhook URL.")
                 }
                 Spacer()
                 SButton("Refresh") { Task { await reload() } }
                 SButton("Close") { onClose() }
             }
-            if let error { Text(error).font(SFont.ui(13)).foregroundStyle(.red) }
+            if let error { Text(error).settingsFont(13).foregroundStyle(.red) }
             ScrollView { content.frame(maxWidth: .infinity, alignment: .leading) }
         }
         .padding(20)
@@ -832,11 +832,11 @@ struct WebhookDeliveriesSheet: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {
                         badge(d.outcome, pending: d.pendingWindow == true)
-                        Text("\(d.method) · \(when(d.receivedAt))").font(SFont.ui(13))
-                        if d.signatureVerified { Text("Signature verified").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme)) }
+                        Text("\(d.method) · \(when(d.receivedAt))").settingsFont(13)
+                        if d.signatureVerified { Text("Signature verified").settingsFont(13).foregroundStyle(SettingsColors.muted(scheme)) }
                     }
                     // « filtered » et « coalesced » expliquent l'issue, ce ne sont pas des erreurs.
-                    if let e = d.error { Text(e).font(SFont.ui(13)).foregroundStyle(["filtered", "coalesced"].contains(d.outcome) ? SettingsColors.muted(scheme) : .red) }
+                    if let e = d.error { Text(e).settingsFont(13).foregroundStyle(["filtered", "coalesced"].contains(d.outcome) ? SettingsColors.muted(scheme) : .red) }
                     block(d.pendingWindow == true ? "Scheduled run" : "Prompt sent to the agent",
                           d.renderedPrompt ?? (d.pendingWindow == true ? "Run scheduled when the window closes; no run started yet." : "No run was started for this request."))
                     if !d.missingFields.isEmpty { SMuted("Empty placeholders: \(d.missingFields.joined(separator: ", "))") }
@@ -856,9 +856,9 @@ struct WebhookDeliveriesSheet: View {
                         Button { selected = d.id } label: {
                             HStack(spacing: 8) {
                                 badge(d.outcome, pending: d.pendingWindow == true)
-                                Text(d.method).font(SFont.ui(13))
-                                Text(when(d.receivedAt)).font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
-                                if let e = d.error { Text(e).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1) }
+                                Text(d.method).settingsFont(13)
+                                Text(when(d.receivedAt)).settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
+                                if let e = d.error { Text(e).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1) }
                                 Spacer()
                             }
                             .padding(.vertical, 7).contentShape(Rectangle())
@@ -876,7 +876,7 @@ struct WebhookDeliveriesSheet: View {
     private func badge(_ outcome: String, pending: Bool) -> some View {
         let bad = ["dispatch_failed", "rejected_signature", "rate_limited"].contains(outcome)
         let good = outcome == "accepted"
-        return Text(Self.label(outcome, pending: pending)).font(SFont.ui(11.5, .medium))
+        return Text(Self.label(outcome, pending: pending)).settingsFont(11.5, .medium)
             .padding(.horizontal, 7).padding(.vertical, 2)
             .foregroundStyle(bad ? Color.red : good ? Color.green : SettingsColors.strong(scheme))
             .background((bad ? Color.red : good ? Color.green : SettingsColors.muted(scheme)).opacity(0.12), in: Capsule())
@@ -884,8 +884,8 @@ struct WebhookDeliveriesSheet: View {
 
     private func block(_ title: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
-            Text(text).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+            Text(title).settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
+            Text(text).textFont(12, design: .monospaced).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(10).sField()
         }
     }

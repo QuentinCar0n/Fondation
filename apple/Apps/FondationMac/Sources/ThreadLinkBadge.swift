@@ -22,7 +22,7 @@ struct ThreadLinkBadge: View {
 
     private var badge: some View {
         Text("From \(origin)")
-            .font(.system(size: 11, weight: .medium))
+            .textFont(11, weight: .medium)
             .foregroundStyle(FondationPalette.workingBlue)
             .lineLimit(1)
             .padding(.horizontal, 6)

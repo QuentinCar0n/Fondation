@@ -32,7 +32,7 @@ struct ToolsSettingsPage: View {
         }) {
             if projectScoped {
                 Text("MCP servers apply to the whole environment. Select All projects to change them.")
-                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.vertical, 8)
             }
@@ -47,7 +47,7 @@ struct ToolsSettingsPage: View {
             ForEach(McpRowGroup.allCases, id: \.self) { g in
                 let rows = store.mcpServers.filter { McpRowGroup.of($0, store.mcpSignIns[$0.name]) == g }
                 if !rows.isEmpty && groupsShown > 1 {
-                    Text(g.title).font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(g.title).settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 2)
                         .accessibilityLabel(g.title)
@@ -122,7 +122,7 @@ struct ToolsSettingsPage: View {
                 if let status {
                     HStack(spacing: 6) {
                         Circle().fill(status.color).frame(width: 8, height: 8)
-                        Text(status.label).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text(status.label).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     }
                     .help(status.detail)
                     .accessibilityElement(children: .combine)
@@ -187,7 +187,7 @@ struct ToolsSettingsPage: View {
                 Text("From").frame(width: 168, alignment: .leading)
                 Color.clear.frame(width: 46)
             }
-            .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+            .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             .padding(.horizontal, 16)
             .frame(height: 32)
             ForEach(visibleFound) { f in
@@ -196,13 +196,13 @@ struct ToolsSettingsPage: View {
                 HStack(spacing: 16) {
                     HStack(spacing: 8) {
                         LucideIcon(name: f.url != nil ? "globe" : "terminal", size: 14).foregroundStyle(SettingsColors.muted(scheme))
-                        Text(f.name).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+                        Text(f.name).settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
                     }
                     .frame(width: 184, alignment: .leading)
-                    Text(f.address).font(.system(size: 12, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(f.address).textFont(12, design: .monospaced).foregroundStyle(SettingsColors.muted(scheme))
                         .lineLimit(1).truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(f.agents.joined(separator: ", ")).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(f.agents.joined(separator: ", ")).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                         .lineLimit(1)
                         .frame(width: 168, alignment: .leading)
                     SSmallButton(added ? "Added" : "Add") { editor = McpEditorDraft(found: f) }
@@ -487,12 +487,12 @@ struct McpServerEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(draft.title).font(SFont.ui(16, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-                Text(draft.subtitle).font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+                Text(draft.title).settingsFont(16, .semibold).foregroundStyle(SettingsColors.strong(scheme))
+                Text(draft.subtitle).settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
                 if !draft.dropped.isEmpty {
                     let settings = draft.dropped.joined(separator: ", ")
                     Text("Fondation doesn't keep these settings: \(settings).")
-                        .font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF59E0B))
+                        .settingsFont(12).foregroundStyle(FStyle.hex(0xF59E0B))
                 }
             }
             field("Name", error: nameError) { STextField(placeholder: "github", text: $draft.name, width: nil, mono: true) }
@@ -507,7 +507,7 @@ struct McpServerEditor: View {
                 field("Command", error: showProblems && draft.command.trimmingCharacters(in: .whitespaces).isEmpty ? "Enter the command that starts the server." : nil) { STextField(placeholder: "npx", text: $draft.command, width: nil, mono: true) }
                 field("Arguments, one per line") {
                     TextEditor(text: $draft.args)
-                        .font(.system(size: 12, design: .monospaced))
+                        .textFont(12, design: .monospaced)
                         .scrollContentBackground(.hidden)
                         .padding(6)
                         .frame(height: 72)
@@ -556,7 +556,7 @@ struct McpServerEditor: View {
         let http = draft.kind == "http"
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(http ? "Headers" : "Environment variables").font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                Text(http ? "Headers" : "Environment variables").settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
                 Spacer()
                 SButton(http ? "Add header" : "Add variable", systemImage: "plus") { draft.variables.append(McpVariable()) }
             }
@@ -564,7 +564,7 @@ struct McpServerEditor: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
                         TextField(http ? "Authorization" : "API_KEY", text: $v.name)
-                            .textFieldStyle(.plain).font(.system(size: 12, design: .monospaced))
+                            .textFieldStyle(.plain).textFont(12, design: .monospaced)
                             .padding(.horizontal, 8).frame(width: 150, height: 26).sField()
                             .accessibilityLabel(http ? "Header name" : "Variable name")
                         Group {
@@ -574,24 +574,24 @@ struct McpServerEditor: View {
                                 TextField(v.keepsSaved ? "Saved. Type to replace it." : "Value", text: $v.value)
                             }
                         }
-                        .textFieldStyle(.plain).font(.system(size: 12, design: .monospaced))
+                        .textFieldStyle(.plain).textFont(12, design: .monospaced)
                         .padding(.horizontal, 8).frame(height: 26).frame(maxWidth: .infinity).sField()
                         .accessibilityLabel(http ? "Value of header \(v.name)" : "Value of \(v.name)")
                         Toggle("Secret", isOn: $v.sensitive).toggleStyle(.checkbox)
-                            .font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
+                            .settingsFont(13).foregroundStyle(SettingsColors.strong(scheme))
                         Button { draft.variables.removeAll { $0.id == v.id } } label: {
-                            Image(systemName: "xmark").font(.system(size: 11, weight: .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                            Image(systemName: "xmark").glyphFont(11, weight: .medium).foregroundStyle(SettingsColors.muted(scheme))
                                 .frame(width: 24, height: 24).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(http ? "Remove header" : "Remove variable")
                     }
-                    if showProblems, let p = problem(v) { Text(p).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)) }
+                    if showProblems, let p = problem(v) { Text(p).settingsFont(12).foregroundStyle(FStyle.hex(0xF87171)) }
                 }
             }
             if !draft.variables.isEmpty {
-                (Text("Write ") + Text("${NAME}").font(.system(size: 12, design: .monospaced)) + Text(" to read a value from the environment's variables instead of saving it here."))
-                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                (Text("Write ") + Text("${NAME}").monospaced() + Text(" to read a value from the environment's variables instead of saving it here."))
+                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             }
         }
     }
@@ -605,14 +605,14 @@ struct McpServerEditor: View {
     @ViewBuilder private var registrationSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Client registration").font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                Text("Client registration").settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
                 Spacer()
                 SPicker(value: $draft.registration, options: [("automatic", "Automatic"), ("manual", "Manual")], width: 140, label: "Client registration")
             }
             Text(draft.registration == "manual"
                  ? "Use a client you registered with the server, for servers such as Google's that don't let Fondation register one."
                  : "Fondation registers a client itself when the server signs in with OAuth and allows it.")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             if draft.registration == "manual" {
                 field("Client ID", error: showProblems ? clientIdError : nil) {
@@ -621,7 +621,7 @@ struct McpServerEditor: View {
                 }
                 field("Client secret") {
                     SecureField(draft.clientSecretSaved ? "Saved. Type to replace it." : "Only if the client has one", text: $draft.clientSecret)
-                        .textFieldStyle(.plain).font(.system(size: 12, design: .monospaced))
+                        .textFieldStyle(.plain).textFont(12, design: .monospaced)
                         .padding(.horizontal, 8).frame(height: 28).sField()
                         .accessibilityLabel("Client secret")
                 }
@@ -639,9 +639,9 @@ struct McpServerEditor: View {
 
     private func field<V: View>(_ label: String, error: String? = nil, @ViewBuilder content: () -> V) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+            Text(label).settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
             content()
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)) }
+            if let error { Text(error).settingsFont(12).foregroundStyle(FStyle.hex(0xF87171)) }
         }
     }
 }

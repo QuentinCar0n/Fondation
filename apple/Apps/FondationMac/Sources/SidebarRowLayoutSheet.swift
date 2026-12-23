@@ -24,11 +24,11 @@ struct SidebarRowLayoutSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Sidebar chat rows").font(.system(size: 16, weight: .semibold))
-                Text("Choose what each chat row shows, and where.").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Sidebar chat rows").textFont(16, weight: .semibold)
+                Text("Choose what each chat row shows, and where.").settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
             }
             HStack {
-                Text("Preview").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Preview").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
                 Spacer()
                 Picker("Preview", selection: $multiEnv) {
                     Text("One environment").tag(false)
@@ -39,13 +39,13 @@ struct SidebarRowLayoutSheet: View {
             }
             preview
             HStack {
-                Text("Layout · drag items to move them").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Layout · drag items to move them").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
                 Spacer()
                 spacerSource
             }
             ForEach(SidebarRowLayout.lines, id: \.self) { lineRow($0) }
             Text("A chat’s status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
+                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
             rowHeight
             HStack {
                 SButton("Reset") { layout = .standard }
@@ -71,7 +71,7 @@ struct SidebarRowLayoutSheet: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Preview")
             HStack(spacing: 8) {
-                Text("Preview width").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Preview width").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 Slider(value: $previewWidth, in: 208...560).frame(width: 200).accessibilityLabel("Preview width")
             }
         }
@@ -85,13 +85,13 @@ struct SidebarRowLayoutSheet: View {
         let content = SidebarCardContent(
             projectIcon: AnyView(ProjectBadge(name: s.project, size: 14)),
             projectName: s.project,
-            title: { wrap in AnyView(Text(s.title).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(wrap ? 2 : 1)) },
+            title: { wrap in AnyView(Text(s.title).textFont(13, weight: .medium).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(wrap ? 2 : 1)) },
             // Like the sidebar: the machine shows only with several machines.
             environment: multiEnv ? "Studio Mac" : nil,
             branch: s.branch, terminals: 0, pullRequest: s.pr, issues: s.issues,
             agent: AnyView(AgentLogo(id: "claude", label: "Claude", size: 12)),
             subagents: s.subagents,
-            time: AnyView(Text(s.status).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))))
+            time: AnyView(Text(s.status).textFont(12).foregroundStyle(FStyle.textMuted(scheme))))
         return SidebarCardLines(layout: layout, content: content)
             .padding(.horizontal, 10).padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -111,10 +111,10 @@ struct SidebarRowLayoutSheet: View {
 
     private func lineRow(_ line: String) -> some View {
         HStack(alignment: .center, spacing: 8) {
-            Text(SidebarRowLayout.lineNames[line] ?? line).font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 56, alignment: .leading)
+            Text(SidebarRowLayout.lineNames[line] ?? line).settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 56, alignment: .leading)
             ForgeFlowLayout(spacing: 6) {
                 if line == "hidden" && layout.hidden.isEmpty {
-                    Text("Drop an item here to hide it.").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("Drop an item here to hide it.").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                 }
                 ForEach(keys(line), id: \.key) { item in chip(item.key, token: item.token, line: line) }
             }
@@ -141,7 +141,7 @@ struct SidebarRowLayoutSheet: View {
                 Button("Add to \(SidebarRowLayout.lineNames[l] ?? l)") { layout.move("spacer-new", to: l) }
             }
         } label: {
-            HStack(spacing: 4) { Image(systemName: "plus").font(.system(size: 10)); Text("Spacer").font(SFont.ui(12, .medium)) }
+            HStack(spacing: 4) { Image(systemName: "plus").glyphFont(10); Text("Spacer").settingsFont(12, .medium) }
                 .foregroundStyle(SettingsColors.muted(scheme))
                 .padding(.horizontal, 6).frame(height: 22).contentShape(Rectangle())
         }
@@ -175,15 +175,15 @@ struct SidebarRowLayoutSheet: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(name).font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                if let form { Text(SidebarRowLayout.formLabel(form)).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme)) }
+                Text(name).settingsFont(12, .medium).foregroundStyle(SettingsColors.strong(scheme))
+                if let form { Text(SidebarRowLayout.formLabel(form)).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme)) }
             }
             .padding(.horizontal, 8).frame(height: 22)
             .background(SettingsColors.kbd(scheme), in: RoundedRectangle(cornerRadius: 6))
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .draggable(key) {
-            Text(name).font(SFont.ui(12, .medium)).padding(.horizontal, 8).frame(height: 22)
+            Text(name).settingsFont(12, .medium).padding(.horizontal, 8).frame(height: 22)
                 .onAppear { AccessibilityNotification.Announcement("Picked up \(name).").post() }
         }
         .accessibilityLabel("Move \(name)")
@@ -195,7 +195,7 @@ struct SidebarRowLayoutSheet: View {
     /// `Ws` : « Row height », Fit each thread (lignes vides repliées) / Same height (Middle et Bottom gardées).
     private var rowHeight: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Row height").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Row height").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
             HStack(spacing: 8) {
                 heightOption("Fit each chat", same: false)
                 heightOption("Same height", same: true)
@@ -207,8 +207,8 @@ struct SidebarRowLayoutSheet: View {
         let on = layout.keep.isEmpty == !same
         return Button { layout.keep = same ? ["middle", "bottom"] : [] } label: {
             HStack(spacing: 8) {
-                Image(systemName: on ? "largecircle.fill.circle" : "circle").font(.system(size: 12))
-                Text(title).font(SFont.ui(13))
+                Image(systemName: on ? "largecircle.fill.circle" : "circle").glyphFont(12)
+                Text(title).settingsFont(13)
                 Spacer()
             }
             .foregroundStyle(SettingsColors.strong(scheme))

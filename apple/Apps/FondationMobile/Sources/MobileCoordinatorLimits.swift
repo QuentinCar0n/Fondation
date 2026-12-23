@@ -17,14 +17,14 @@ struct MobileCoordinatorLimitsSection: View {
     private func row(_ label: String, _ kp: WritableKeyPath<ServerSettings, Int?>, _ fallback: Int) -> some View {
         let value = store.settings?[keyPath: kp] ?? fallback
         return HStack {
-            Text(label).font(MSType.body)
+            Text(label).textFont(MSType.body)
             Spacer()
             Stepper(value: Binding(get: { value }, set: { v in
                 guard var s = store.settings else { return }
                 s[keyPath: kp] = v
                 Task { await store.saveSettings(s) }
             }), in: CoordinatorMode.limitRange) {
-                Text("\(value)").font(MSType.body).monospacedDigit()
+                Text("\(value)").textFont(MSType.body).monospacedDigit()
             }
             .fixedSize()
             .accessibilityLabel(label)

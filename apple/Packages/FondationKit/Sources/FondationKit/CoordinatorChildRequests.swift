@@ -119,7 +119,7 @@ private struct MacChildApprovalRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Approval from \(AgentRunText.cleanTitle(entry.title, role: nil))")
-                .font(.system(size: 13, weight: .semibold))
+                .textFont(13, weight: .semibold)
                 .foregroundStyle(FStyle.fg(scheme))
             ApprovalCard(
                 subject: .command,
@@ -138,7 +138,7 @@ private struct MacChildApprovalRow: View {
                 }
             }
             if let error {
-                Text(error).font(.system(size: 13)).foregroundStyle(FStyle.stop)
+                Text(error).textFont(13).foregroundStyle(FStyle.stop)
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 8)

@@ -46,14 +46,14 @@ public struct StatusCapsule: View {
         HStack(spacing: 8) {
             StatusMark(tone: tone, animated: !reduceMotion)
             Text(title)
-                .font(.system(size: 13, weight: .medium))
+                .textFont(13, weight: .medium)
                 .foregroundStyle(FStyle.textStrong(scheme).opacity(0.92))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .layoutPriority(1)
             if let detail, !detail.isEmpty {
                 Text(detail)
-                    .font(.system(size: 13))
+                    .textFont(13)
                     .monospacedDigit()
                     .foregroundStyle(FStyle.fgMuted(scheme))
                     .lineLimit(1)
@@ -63,7 +63,7 @@ public struct StatusCapsule: View {
             if let actionTitle, let action {
                 Button(action: action) {
                     Text(actionTitle)
-                        .font(.system(size: 13, weight: .semibold))
+                        .textFont(13, weight: .semibold)
                         .foregroundStyle(FStyle.textStrong(scheme))
                         .padding(.horizontal, 12)
                         .frame(height: Self.height - 8)
@@ -122,7 +122,7 @@ public struct StatusMark: View {
             switch tone {
             case .success:
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 13, weight: .semibold))
+                    .glyphFont(13, weight: .semibold)
                     .foregroundStyle(color)
             case .progress:
                 if animated {

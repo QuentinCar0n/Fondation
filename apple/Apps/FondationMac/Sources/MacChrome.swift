@@ -36,7 +36,7 @@ struct ChromeIcon: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: size, weight: .regular))
+                .glyphFont(size)
                 .foregroundStyle(active ? FStyle.textStrong(scheme) : FStyle.textMuted(scheme))
                 .frame(width: 28, height: 28)
                 .background(active ? FStyle.pill(scheme) : .clear)
@@ -106,7 +106,7 @@ struct SpinningDots: View {
     var color: Color
     var body: some View {
         Image(systemName: "circle.dotted")
-            .font(.system(size: 11, weight: .semibold))
+            .glyphFont(11, weight: .semibold)
             .foregroundStyle(color)
             .rotationEffect(.degrees(angle))
             .onAppear {
@@ -310,11 +310,11 @@ struct WorkedForRow: View {
                     let stats = TimelineWorkStats(items); let simple = mode == .simple && !running && !stats.sentence.isEmpty
                     Text(simple ? stats.sentence : context.isBotThread ? (running ? "Working" : "Worked")
                          : TimelineWorkLabels.worked(running: running, duration: FStyle.duration(durationMs)))
-                        .font(simple ? .system(size: 13) : FStyle.theme == .codex ? TimelineWorkLabels.statusFont(13) : FStyle.body)
+                        .textFont(simple ? .scaled(13) : FStyle.theme == .codex ? TimelineWorkLabels.statusFont(13) : FStyle.body)
                         .foregroundStyle(FStyle.textMuted(scheme)).layoutPriority(1) // [bots] no time on a bot's thread
                     if !simple { TimelineWorkSummary(stats: stats) } // icon summary (Claude Code, Codex), as on iPhone
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
+                        .glyphFont(10, weight: .semibold)
                         .foregroundStyle(FStyle.textDim(scheme))
                         .rotationEffect(.degrees(expanded ? 90 : 0))
                 }
@@ -701,10 +701,10 @@ struct FMenuListRow<Icon: View>: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 icon().frame(width: 16, height: 16)
-                Text(title).font(.system(size: 14)).foregroundStyle(enabled ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
+                Text(title).textFont(14).foregroundStyle(enabled ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 Spacer(minLength: 8)
                 if let shortcut {
-                    Text(shortcut).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text(shortcut).textFont(12, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme))
                 }
             }
             .padding(.leading, 6)
@@ -1084,8 +1084,8 @@ struct SidebarDialog<Content: View>: View {
             GeometryReader { geo in
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
-                        if let subtitle { Text(subtitle).font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme)) }
+                        Text(title).textFont(16, weight: .semibold).foregroundStyle(FStyle.textStrong(scheme))
+                        if let subtitle { Text(subtitle).textFont(13).foregroundStyle(FStyle.fgMuted(scheme)) }
                     }
                     content()
                 }
@@ -1109,7 +1109,7 @@ struct SidebarDialogButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 13, weight: .medium))
+            Text(title).textFont(13, weight: .medium)
                 .foregroundStyle(destructive ? Color.white : (primary ? FStyle.onAccent(scheme) : FStyle.fg(scheme)))
                 .padding(.horizontal, 12).frame(height: 28)
                 .background(destructive ? FStyle.removed : (primary ? FStyle.accent(scheme) : FStyle.pill(scheme)))
@@ -1161,9 +1161,9 @@ struct CustomSnoozeDialog: View {
                     field("Date") {
                         Button { showCalendar = true } label: {
                             HStack {
-                                Text(day.formatted(.dateTime.month(.abbreviated).day().year())).font(.system(size: 13))
+                                Text(day.formatted(.dateTime.month(.abbreviated).day().year())).textFont(13)
                                 Spacer()
-                                Image(systemName: "calendar").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                                Image(systemName: "calendar").glyphFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                             }
                             .padding(.horizontal, 10).frame(height: 32)
                             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(FStyle.fieldBorder(scheme)))
@@ -1191,7 +1191,7 @@ struct CustomSnoozeDialog: View {
                         HStack(spacing: 0) {
                             stepButton("minus", "Decrease duration") { adjust(-1) }
                             TextField("", text: $amount).textFieldStyle(.plain).multilineTextAlignment(.center)
-                                .font(.system(size: 13).monospacedDigit()).frame(maxWidth: .infinity)
+                                .textFont(13).monospacedDigit().frame(maxWidth: .infinity)
                                 .accessibilityLabel("Snooze for")
                                 .onChange(of: amount) { _, _ in error = nil }
                             stepButton("plus", "Increase duration") { adjust(1) }
@@ -1211,13 +1211,13 @@ struct CustomSnoozeDialog: View {
                 }
             }
             if let error {
-                Text(error).font(.system(size: 12)).foregroundStyle(FStyle.removed)
+                Text(error).textFont(12).foregroundStyle(FStyle.removed)
             }
             HStack {
                 Button(action: onEditOptions) {
                     HStack(spacing: 5) {
-                        Image(systemName: "gearshape").font(.system(size: 11))
-                        Text("Edit snooze options").font(.system(size: 12))
+                        Image(systemName: "gearshape").glyphFont(11)
+                        Text("Edit snooze options").textFont(12)
                     }
                     .foregroundStyle(FStyle.fgMuted(scheme))
                 }
@@ -1248,7 +1248,7 @@ struct CustomSnoozeDialog: View {
 
     private func field<C: View>(_ label: String, @ViewBuilder _ c: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+            Text(label).textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme))
             c()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1256,7 +1256,7 @@ struct CustomSnoozeDialog: View {
 
     private func stepButton(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(FStyle.fgMuted(scheme))
+            Image(systemName: icon).glyphFont(11, weight: .semibold).foregroundStyle(FStyle.fgMuted(scheme))
                 .frame(width: 30, height: 32).contentShape(Rectangle())
         }
         .buttonStyle(.plain).help(label).accessibilityLabel(label)
@@ -1274,7 +1274,7 @@ struct ThreadGroupDialog: View {
     var body: some View {
         SidebarDialog(title: renaming == nil ? "New group" : "Rename group", onClose: onClose) {
             TextField("Group name", text: $name)
-                .textFieldStyle(.plain).font(.system(size: 14))
+                .textFieldStyle(.plain).textFont(14)
                 .padding(.horizontal, 10).frame(height: 32)
                 .background(FStyle.fieldBg(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(focused ? FStyle.focusRing(scheme) : FStyle.fieldBorder(scheme)))
@@ -1318,7 +1318,7 @@ struct ProjectScopeMenu: View {
             HStack(spacing: 6) {
                 FIcon(name: .search, size: 16, color: FStyle.fgMuted(scheme).opacity(0.55))
                 TextField("Search projects...", text: $query)
-                    .textFieldStyle(.plain).font(.system(size: 14)).focused($focused)
+                    .textFieldStyle(.plain).textFont(14).focused($focused)
                     .accessibilityLabel("Search projects")
             }
             .frame(height: 26)
@@ -1330,7 +1330,7 @@ struct ProjectScopeMenu: View {
                 let q = query.trimmingCharacters(in: .whitespaces)
                 if q.isEmpty || "add project".contains(q.lowercased()) {
                     ScopeRow(title: "Add project", selected: false) {
-                        Image(systemName: "folder.badge.plus").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                        Image(systemName: "folder.badge.plus").glyphFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                     } action: { onClose(); onAddProject() }
                 }
                 if q.isEmpty || "all projects".contains(q.lowercased()) {
@@ -1338,7 +1338,7 @@ struct ProjectScopeMenu: View {
                         ZStack(alignment: .bottomTrailing) {
                             FIcon(name: .folder, size: 15, color: FStyle.fgMuted(scheme))
                             if state.scope == "all" {
-                                Image(systemName: "checkmark.circle.fill").font(.system(size: 8)).foregroundStyle(FStyle.onAccent(scheme), FStyle.accent(scheme)).offset(x: 2, y: 2)
+                                Image(systemName: "checkmark.circle.fill").glyphFont(8).foregroundStyle(FStyle.onAccent(scheme), FStyle.accent(scheme)).offset(x: 2, y: 2)
                             }
                         }
                     } action: { state.scope = "all"; onClose() }
@@ -1357,7 +1357,7 @@ struct ProjectScopeMenu: View {
                     } action: { state.scope = "none"; onClose() }
                 }
                 if !q.isEmpty && filtered.isEmpty && !"no project".contains(q.lowercased()) {
-                    Text("No matching projects.").font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme)).padding(8)
+                    Text("No matching projects.").textFont(13).foregroundStyle(FStyle.fgMuted(scheme)).padding(8)
                 }
             }
             .padding(4)
@@ -1381,16 +1381,16 @@ private struct ScopeRow<Icon: View>: View {
     var body: some View {
         HStack(spacing: 8) {
             icon().frame(width: 16, height: 16)
-            Text(title).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+            Text(title).textFont(14).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
             Spacer(minLength: 6)
             if let onSettings, hover {
-                Button(action: onSettings) { Image(systemName: "gearshape").font(.system(size: 12)).frame(width: 24, height: 24).contentShape(Rectangle()) }
+                Button(action: onSettings) { Image(systemName: "gearshape").glyphFont(12).frame(width: 24, height: 24).contentShape(Rectangle()) }
                     .buttonStyle(.plain).foregroundStyle(FStyle.fgMuted(scheme)).help("Project settings for \(title)")
                     .accessibilityLabel("Project settings for \(title)")
             }
             if let onPin, hover || pinned {
                 Button(action: onPin) {
-                    Image(systemName: pinned ? "pin.fill" : "pin").font(.system(size: 11)).frame(width: 24, height: 24).contentShape(Rectangle())
+                    Image(systemName: pinned ? "pin.fill" : "pin").glyphFont(11).frame(width: 24, height: 24).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).foregroundStyle(pinned ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 .help("\(pinned ? "Unpin" : "Pin") \(title) (⇧⌘P)")
@@ -1418,14 +1418,14 @@ struct SidebarUndoPill: View {
             HStack(spacing: 4) { Text(undo.summary).fixedSize(); undoButton }
             undoButton
         }
-        .font(.system(size: 10.5))
+        .textFont(10.5)
         .foregroundStyle(FStyle.fgMuted(scheme))
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
     private var undoButton: some View {
         Button(action: onUndo) {
             HStack(spacing: 3) {
-                Image(systemName: "checkmark.circle").font(.system(size: 9.5))
+                Image(systemName: "checkmark.circle").glyphFont(9.5)
                 Text("⌘Z to undo")
             }
             .fixedSize()

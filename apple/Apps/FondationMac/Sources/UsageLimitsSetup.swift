@@ -41,10 +41,10 @@ struct EnvUsageLimitsBlock: View {
             }
             if !hasAccess {
                 HStack {
-                    Text("Limits").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text("Limits").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                     Spacer()
                     Button { asking = true } label: {
-                        Text("Set up").font(.system(size: 11, weight: .medium)).foregroundStyle(FStyle.controlFg(scheme))
+                        Text("Set up").textFont(11, weight: .medium).foregroundStyle(FStyle.controlFg(scheme))
                             .padding(.horizontal, 7).frame(height: 20)
                             .overlay(RoundedRectangle(cornerRadius: 5).stroke(FStyle.fg(scheme).opacity(0.18), lineWidth: 1))
                             .contentShape(Rectangle())
@@ -187,9 +187,9 @@ struct UsageLimitsList: View {
             } else if pools != nil || failed != nil {
                 VStack(spacing: 4) {
                     // Démon injoignable : aucun environnement à lire.
-                    Text(failed != nil ? "No environments connected." : "No limits to show").font(.system(size: 20, weight: .semibold)).foregroundStyle(FStyle.fg(scheme)).frame(height: 28)
+                    Text(failed != nil ? "No environments connected." : "No limits to show").textFont(20, weight: .semibold).foregroundStyle(FStyle.fg(scheme)).frame(height: 28)
                     Text(failed != nil ? "Connect an environment to see limits." : "Rate limits appear here when an allowed agent reports them.")
-                        .font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
+                        .textFont(14).foregroundStyle(FStyle.fgMuted(scheme))
                         .multilineTextAlignment(.center).frame(maxWidth: 384)
                 }
                 .frame(maxWidth: .infinity).frame(height: 544)
@@ -328,12 +328,12 @@ struct UsageLimitsList: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 ProviderLogo(provider: g.driver, size: 16).frame(width: 16, height: 16).accessibilityHidden(true)
-                Text(g.label).font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                Text(g.label).textFont(14, weight: .medium).foregroundStyle(FStyle.fg(scheme))
             }
             ForEach(g.windows) { LimitWindowCard(window: $0, slots: barSlots) }
             ForEach(Array(g.notes.enumerated()), id: \.offset) { _, n in
                 Text(g.windows.isEmpty && g.notes.count == 1 ? n.1 : "\(n.0): \(n.1)")
-                    .font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
+                    .textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -382,27 +382,27 @@ struct LimitWindowCard: View {
             let gain = next.map { Double(100 - $0.window.remaining) / Double(max(1, es.count)) } ?? 0
             HStack(alignment: .center, spacing: 24) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(window.label).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                    Text(window.label).textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("\(Int(left.rounded()))%").font(.system(size: 30, weight: .medium).monospacedDigit())
+                        Text("\(Int(left.rounded()))%").textFont(30, weight: .medium).monospacedDigit()
                             .foregroundStyle(FStyle.fg(scheme))
                             .contentTransition(.numericText(value: left))
                             .animation(FMotion.pick(FMotion.reduced, .spring(duration: 0.25)), value: left)
-                        Text("left").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
+                        Text("left").textFont(14).foregroundStyle(FStyle.fgMuted(scheme))
                         if let avgPace {
                             // Au-dessus du rythme régulier : la consommation monte.
                             Image(systemName: left < avgPace ? "arrow.up.right" : "arrow.down.right")
-                                .font(.system(size: 10, weight: .semibold)).foregroundStyle(FStyle.fgMuted(scheme))
+                                .glyphFont(10, weight: .semibold).foregroundStyle(FStyle.fgMuted(scheme))
                                 .help(left < avgPace ? "Using faster than an even pace" : "Using slower than an even pace")
                         }
                     }
                     if let next, gain >= 0.5, let reset = LimitBar.countdown(next.window, now: now) {
                         HStack(spacing: 4) {
-                            Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold))
+                            Image(systemName: "arrow.clockwise").glyphFont(10, weight: .semibold)
                             Text("+\(Int(gain.rounded()))%").fontWeight(.medium).foregroundStyle(FStyle.fg(scheme))
                             Text("in \(reset)")
                         }
-                        .font(.system(size: 12).monospacedDigit()).foregroundStyle(FStyle.fgMuted(scheme))
+                        .textFont(12).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
                     }
                 }
                 .frame(width: 176, alignment: .leading)
@@ -476,14 +476,14 @@ struct LimitBar: View {
                         .help("Even pace")
                 }
                 HStack(spacing: 6) {
-                    Text(entry.pool.label).font(.system(size: 12)).foregroundStyle(FStyle.fg(scheme).opacity(0.9)).lineLimit(1)
-                    Text("\(w.remaining)%").font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(FStyle.fg(scheme))
+                    Text(entry.pool.label).textFont(12).foregroundStyle(FStyle.fg(scheme).opacity(0.9)).lineLimit(1)
+                    Text("\(w.remaining)%").textFont(12, weight: .medium).monospacedDigit().foregroundStyle(FStyle.fg(scheme))
                         .contentTransition(.numericText(value: Double(w.remaining)))
                     Spacer(minLength: 6)
                     if let reset {
                         HStack(spacing: 3) {
-                            Image(systemName: "arrow.clockwise").font(.system(size: 9, weight: .semibold))
-                            Text(reset).font(.system(size: 11).monospacedDigit())
+                            Image(systemName: "arrow.clockwise").glyphFont(9, weight: .semibold)
+                            Text(reset).textFont(11).monospacedDigit()
                         }
                         .foregroundStyle(FStyle.fg(scheme).opacity(0.85))
                         .padding(.horizontal, 6).frame(height: 20)

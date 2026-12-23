@@ -124,9 +124,9 @@ struct MobileThreadBUnavailableScreen: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
-                    Text("Chat").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                    Text("Chat").textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                     if let sub = subtitle {
-                        Text(sub).font(.scaled(12)).foregroundStyle(MStyle.muted)
+                        Text(sub).textFont(12).foregroundStyle(MStyle.muted)
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -151,9 +151,9 @@ struct MobileThreadBUnavailableScreen: View {
     private func message<B: View>(title: String, detail: String, @ViewBuilder buttons: () -> B) -> some View {
         ScrollView {
             VStack(spacing: 0) {
-                Text(title).font(.scaled(20, weight: .bold)).foregroundStyle(MStyle.fg)
+                Text(title).textFont(20, weight: .bold).foregroundStyle(MStyle.fg)
                     .multilineTextAlignment(.center)
-                Text(detail).font(.scaled(17)).foregroundStyle(MStyle.muted)
+                Text(detail).textFont(17).foregroundStyle(MStyle.muted)
                     .multilineTextAlignment(.center).padding(.top, 6)
                 HStack(spacing: 8) { buttons() }.padding(.top, 24)
             }
@@ -167,7 +167,7 @@ struct MobileThreadBUnavailableScreen: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if busy { ProgressView().controlSize(.mini).tint(primary ? MStyle.inverseFg : MStyle.fg) }
-                Text(label).font(.scaled(13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(label).textFont(13, weight: .bold).lineLimit(1).minimumScaleFactor(0.7)
                     .foregroundStyle(primary ? MStyle.inverseFg : MStyle.fg)
             }
             .padding(.horizontal, 12)
@@ -189,13 +189,13 @@ struct MobileThreadBCreationFailedCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Could not start chat".uppercased()).font(.scaled(11, weight: .bold)).kerning(1.1)
+            Text("Could not start chat".uppercased()).textFont(11, weight: .bold).kerning(1.1)
                 .foregroundStyle(MStyle.danger)
                 .accessibilityLabel("Could not start chat")
-            Text(reason).font(.scaled(14)).foregroundStyle(MStyle.fg.opacity(0.8))
-            Text("Your prompt was kept in the project draft.").font(.scaled(12)).foregroundStyle(MStyle.fg.opacity(0.8))
+            Text(reason).textFont(14).foregroundStyle(MStyle.fg.opacity(0.8))
+            Text("Your prompt was kept in the project draft.").textFont(12).foregroundStyle(MStyle.fg.opacity(0.8))
             Button(action: onEditTask) {
-                Text("Edit task").font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.inverseFg)
+                Text("Edit task").textFont(14, weight: .semibold).foregroundStyle(MStyle.inverseFg)
                     .padding(.horizontal, 14).frame(minHeight: 36).background(Capsule().fill(MStyle.fg))
             }
             .buttonStyle(.plain)

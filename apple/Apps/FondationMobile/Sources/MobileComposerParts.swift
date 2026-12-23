@@ -33,7 +33,7 @@ struct MobileComposerHeader: View {
 
     private func quoteBar(_ q: String) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "arrowshape.turn.up.left").font(.system(size: 11))
+            Image(systemName: "arrowshape.turn.up.left").glyphFont(11)
             Button(action: onOpenQuote) {
                 Text(q.replacingOccurrences(of: "\n", with: " ")).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -45,10 +45,10 @@ struct MobileComposerHeader: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Cancel reply")
         }
-        .font(.system(size: 12))
+        .textFont(12)
         .foregroundStyle(FStyle.fgMuted(scheme))
         .padding(.horizontal, 10)
-        .frame(height: 28)
+        .frame(minHeight: 28)
         .background(FStyle.pill(scheme))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .padding(.horizontal, 12)
@@ -119,7 +119,7 @@ struct MobileComposerAttachControl: View {
             if isPad {
                 FIcon(name: .attach, size: 16, color: FStyle.fgMuted(scheme)).frame(width: 32, height: 32).contentShape(Rectangle())
             } else {
-                Image(systemName: "plus").font(.system(size: 19, weight: .medium)).foregroundStyle(MStyle.fg)
+                Image(systemName: "plus").glyphFont(19, weight: .medium).foregroundStyle(MStyle.fg)
                     .frame(width: 44, height: 44).contentShape(Circle())
             }
         }
@@ -197,8 +197,8 @@ struct MobileComposerMicGlyph: View {
             DictationVoiceGlyph(state: dictation.voiceState, levels: { dictation.levels }, tint: FStyle.accent(scheme),
                                 bars: isPad ? 5 : 7, barWidth: isPad ? 2.5 : 3, spacing: 2.5, maxHeight: isPad ? 16 : 18)
         }
-        else if isPad { Image(systemName: "mic").font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme)) }
-        else { Image(systemName: "mic").font(.system(size: 18)).foregroundStyle(MStyle.muted) }
+        else if isPad { Image(systemName: "mic").glyphFont(14, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme)) }
+        else { Image(systemName: "mic").glyphFont(18).foregroundStyle(MStyle.muted) }
     }
 }
 

@@ -140,8 +140,8 @@ struct MobileThreadAIssueChip: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: "smallcircle.filled.circle").font(.scaled(12))
-            Text(links.count == 1 ? (links.first?.displayKey ?? "") : "\(links.count)").font(.scaled(14).monospacedDigit())
+            Image(systemName: "smallcircle.filled.circle").glyphFont(12)
+            Text(links.count == 1 ? (links.first?.displayKey ?? "") : "\(links.count)").textFont(14).monospacedDigit()
         }
         .foregroundStyle(MStyle.emerald)
         .padding(.vertical, 6).padding(.horizontal, 4)
@@ -301,11 +301,11 @@ struct MobileThreadAFolderHeader: View {
             Button(action: onToggle) {
                 HStack(spacing: 8) {
                     MobileScreensProjectIcon(projectId: project.id, name: project.name, size: 20)
-                    Text(project.name).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
+                    Text(project.name).textFont(16, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let dot { Circle().fill(dot.color).frame(width: 6, height: 6) }
                     if collapsed && hiddenCount > 0 {
-                        Text("\(hiddenCount)").font(.scaled(12).monospacedDigit()).foregroundStyle(MStyle.muted)
+                        Text("\(hiddenCount)").textFont(12).monospacedDigit().foregroundStyle(MStyle.muted)
                     }
                 }
                 .frame(minHeight: 40)
@@ -316,7 +316,7 @@ struct MobileThreadAFolderHeader: View {
             .accessibilityLabel(dot.map { "\(project.name), \($0.label)" } ?? project.name)
             .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
             Button(action: onNewThread) {
-                Image(systemName: "plus").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Image(systemName: "plus").glyphFont(14).foregroundStyle(MStyle.muted)
                     .frame(width: 32, height: 40)
                     .contentShape(Rectangle())
             }
@@ -336,9 +336,9 @@ struct MobileThreadAFolderMoreRow: View {
         let label = hiddenCount > 0 ? "Show \(hiddenCount) more" : "Show less"
         Button(action: onPress) {
             HStack(spacing: 8) {
-                Image(systemName: "chevron.down").font(.scaled(13)).foregroundStyle(MStyle.muted)
+                Image(systemName: "chevron.down").glyphFont(13).foregroundStyle(MStyle.muted)
                     .rotationEffect(.degrees(hiddenCount == 0 ? 180 : 0))
-                Text(label).font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Text(label).textFont(14).foregroundStyle(MStyle.muted)
             }
             .frame(minHeight: 36)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -446,7 +446,7 @@ struct MobileThreadArrangementSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Text("Drag to reorder, pin, or settle. Changes save when you drop.")
-                .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                .textFont(14).foregroundStyle(MStyle.muted)
                 .padding(.horizontal, 20).padding(.bottom, 12)
             ScrollView {
                 ZStack(alignment: .topLeading) {
@@ -475,11 +475,11 @@ struct MobileThreadArrangementSheet: View {
 
     private var header: some View {
         HStack {
-            Text("Arrange chats").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Text("Arrange chats").textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             Button(action: onClose) {
-                Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Image(systemName: "xmark").glyphFont(15, weight: .semibold).foregroundStyle(MStyle.fg)
                     .frame(width: 36, height: 36)
                     .background(MStyle.card, in: Circle())
             }
@@ -505,7 +505,7 @@ struct MobileThreadArrangementSheet: View {
                 if row.section == .snoozed { expandedSnoozed.toggle() }
                 if row.section == .settled { expandedSettled.toggle() }
             } label: {
-                Text(label).font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.muted)
+                Text(label).textFont(14, weight: .semibold).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
@@ -518,7 +518,7 @@ struct MobileThreadArrangementSheet: View {
             Button { Task { await showMore() } } label: {
                 Text(olderLoading ? "Loading" : olderFailed ? "Could not load older chats. Retry"
                      : "Show more (\(hidden) settled hidden)")
-                    .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                    .textFont(14).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
@@ -528,7 +528,7 @@ struct MobileThreadArrangementSheet: View {
             .overlay(alignment: .bottom) { Rectangle().fill(MStyle.border.opacity(0.6)).frame(height: 1) }
         case .thread(let t):
             HStack(spacing: 8) {
-                Text(t.title).font(.scaled(16)).foregroundStyle(MStyle.fg).lineLimit(2)
+                Text(t.title).textFont(16).foregroundStyle(MStyle.fg).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 handle(t, row: row, rows: rows)
             }
@@ -548,7 +548,7 @@ struct MobileThreadArrangementSheet: View {
             guard dest != row.section, let label = MobileThreadArrange.dragAction(from: row.section, to: dest) else { return nil }
             return (dest, label)
         }
-        Image(systemName: "line.3.horizontal").font(.scaled(20)).foregroundStyle(MStyle.muted)
+        Image(systemName: "line.3.horizontal").glyphFont(20).foregroundStyle(MStyle.muted)
             .frame(width: 48, height: 48)
             .contentShape(Rectangle())
             .opacity(busy ? 0.3 : 1)
@@ -575,10 +575,10 @@ struct MobileThreadArrangementSheet: View {
 
     private func preview(_ d: Drag) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(d.thread.title).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg)
+            Text(d.thread.title).textFont(16, weight: .medium).foregroundStyle(MStyle.fg)
                 .lineLimit(d.destination != nil ? 1 : 2)
             if let dest = d.destination, let label = MobileThreadArrange.dragAction(from: d.source, to: dest.section) {
-                Text(label).font(.scaled(12)).foregroundStyle(MStyle.muted)
+                Text(label).textFont(12).foregroundStyle(MStyle.muted)
             }
         }
         .padding(.horizontal, 16)

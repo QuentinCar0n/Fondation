@@ -25,7 +25,7 @@ struct MobileBotsStrip: View {
                 Spacer()
                 if store.botsStopped {
                     Button { resumeAll() } label: {
-                        Text("All stopped · Resume").font(.scaled(12.5, weight: .medium)).foregroundStyle(MStyle.fg)
+                        Text("All stopped · Resume").textFont(12.5, weight: .medium).foregroundStyle(MStyle.fg)
                             .frame(minHeight: 32).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -140,7 +140,7 @@ struct MobileBotsStrip: View {
                 Image(systemName: "plus")
                 Text("New bot").lineLimit(1).fixedSize()
             }
-            .font(.scaled(15, weight: .medium))
+            .textFont(15, weight: .medium)
             .foregroundStyle(MStyle.primary)
             .frame(minHeight: 44)
             .contentShape(Rectangle())

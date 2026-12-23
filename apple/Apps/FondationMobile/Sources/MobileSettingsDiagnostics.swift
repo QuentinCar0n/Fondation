@@ -79,7 +79,7 @@ struct MobileSettingsDiagnostics: View {
                 case .loading:
                     VStack(spacing: 12) {
                         ProgressView()
-                        Text("Reading crash log…").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                        Text("Reading crash log…").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     }
                     .frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 32)
                 case .unavailable:
@@ -90,10 +90,10 @@ struct MobileSettingsDiagnostics: View {
                     ForEach(Array(r.enumerated()), id: \.element.id) { i, rec in
                         VStack(alignment: .leading, spacing: 4) {
                             if i > 0 { MSSeparator().padding(.bottom, 8) }
-                            Text(rec.timestamp.formatted(date: .abbreviated, time: .shortened)).font(MSType.footnote).foregroundStyle(MStyle.muted)
-                            Text(rec.description).font(MSType.body).lineLimit(3)
+                            Text(rec.timestamp.formatted(date: .abbreviated, time: .shortened)).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+                            Text(rec.description).textFont(MSType.body).lineLimit(3)
                             ForEach(rec.frames.prefix(3), id: \.self) { f in
-                                Text(f).font(.scaled(12, design: .monospaced)).foregroundStyle(MStyle.muted).lineLimit(1)
+                                Text(f).textFont(12, design: .monospaced).foregroundStyle(MStyle.muted).lineLimit(1)
                             }
                         }
                         .padding(.horizontal, 16).padding(.vertical, 12)
@@ -135,9 +135,9 @@ struct MobileSettingsDiagnostics: View {
 
     private func empty(_ icon: String, _ title: String, _ detail: String) -> some View {
         VStack(spacing: 8) {
-            Image(systemName: icon).font(.scaled(28)).foregroundStyle(MStyle.muted)
-            Text(title).font(MSType.body)
-            Text(detail).font(MSType.footnote).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+            Image(systemName: icon).glyphFont(28).foregroundStyle(MStyle.muted)
+            Text(title).textFont(MSType.body)
+            Text(detail).textFont(MSType.footnote).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 32)
         .accessibilityElement(children: .combine)

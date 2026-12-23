@@ -185,18 +185,18 @@ struct MobilePendingTaskRow: View {
                     else { NoProjectGlyph(size: 20) }
                 }
                 .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + 5 }
-                Text(task.title).font(.scaled(17, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
+                Text(task.title).textFont(17, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if task.kind == .draft {
                     HStack(spacing: 4) {
-                        Image(systemName: "square.and.pencil").font(.scaled(13, weight: .semibold))
-                        Text("Draft").font(.scaled(12, weight: .bold))
+                        Image(systemName: "square.and.pencil").glyphFont(13, weight: .semibold)
+                        Text("Draft").textFont(12, weight: .bold)
                     }
                     .foregroundStyle(MStyle.warning)
                 }
             }
             if task.kind == .queued {
-                Text("Sends on reconnect").font(.scaled(12)).foregroundStyle(MStyle.tertiary)
+                Text("Sends on reconnect").textFont(12).foregroundStyle(MStyle.tertiary)
                     .padding(.leading, 28)
             }
         }
@@ -209,7 +209,7 @@ struct MobilePendingTaskRow: View {
 /// Séparateur « Unsent » au-dessus des tâches (ThreadListV2SectionDivider).
 struct MobilePendingDivider: View {
     var body: some View {
-        Text("Unsent").font(.scaled(13, weight: .medium)).foregroundStyle(MStyle.muted)
+        Text("Unsent").textFont(13, weight: .medium).foregroundStyle(MStyle.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 2)
             .accessibilityAddTraits(.isHeader)

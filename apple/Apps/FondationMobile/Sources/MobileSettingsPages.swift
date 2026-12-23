@@ -183,15 +183,15 @@ struct MobileNavigationTabsSettings: View {
                     if i > 0 { MSSeparator(icon: true) }
                     HStack(spacing: MSMetrics.rowIconGap) {
                         Group {
-                            if e.id == "PRs" { FIcon(name: .pullRequests, size: 22, color: MStyle.fg, strokeScale: 0.9) } else { Image(systemName: e.icon).font(.scaled(19)) }
+                            if e.id == "PRs" { FIcon(name: .pullRequests, size: 22, color: MStyle.fg, strokeScale: 0.9) } else { Image(systemName: e.icon).glyphFont(19) }
                         }
                         .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                         .accessibilityHidden(true)
-                        Text(e.id).font(MSType.body)
+                        Text(e.id).textFont(MSType.body)
                         Spacer()
-                        if isHidden { Text("Hidden").font(MSType.footnote).foregroundStyle(MStyle.muted) }
+                        if isHidden { Text("Hidden").textFont(MSType.footnote).foregroundStyle(MStyle.muted) }
                         Button { toggle(e.id) } label: {
-                            Image(systemName: isHidden ? "eye.slash" : "eye").font(.scaled(18)).frame(width: 44, height: 44)
+                            Image(systemName: isHidden ? "eye.slash" : "eye").glyphFont(18).frame(width: 44, height: 44)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(isHidden ? "Show \(e.id)" : "Hide \(e.id)")
@@ -233,7 +233,7 @@ struct MSNoTarget: View {
     let projectSelected: Bool
     var body: some View {
         Text(projectSelected ? "Select a project with a checkout on a connected environment." : "Use the filter above to select a connected environment.")
-            .font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
+            .textFont(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
     }
 }
 
@@ -362,10 +362,10 @@ struct MobileThreadsSettings: View {
                         MSSeparator(icon: true)
                         HStack(spacing: MSMetrics.rowIconGap) {
                             Color.clear.frame(width: MSMetrics.rowIcon, height: 1)
-                            Text("Inactive days").font(MSType.body)
+                            Text("Inactive days").textFont(MSType.body)
                             Spacer()
                             Stepper(value: Binding(get: { days }, set: { prefs.set(store, inactive, String(max(1, $0))); writeAll(inactive, String(max(1, $0))) }), in: 1...90) {
-                                Text("\(days)").font(MSType.body).monospacedDigit()
+                                Text("\(days)").textFont(MSType.body).monospacedDigit()
                             }
                             .fixedSize()
                             // « Days before auto-settle », valeur « N day(s) ».
@@ -449,10 +449,10 @@ struct MobileScheduledTasksSettings: View {
         return MSSection(msHostLabel(store), titleIcon: "laptopcomputer") {
             if !listLoaded && store.schedules.isEmpty {
                 Text("Loading tasks…")
-                    .font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                    .textFont(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
             } else if tasks.isEmpty {
                 Text(emptyText)
-                    .font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                    .textFont(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
             }
             ForEach(rows, id: \.element.id) { i, t in
                 taskRow(i, t)
@@ -468,14 +468,14 @@ struct MobileScheduledTasksSettings: View {
             HStack(alignment: .top, spacing: 4) {
                 Button { editing = t.id } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(t.title).font(MSType.body).foregroundStyle(MStyle.fg).lineLimit(1)
+                        Text(t.title).textFont(MSType.body).foregroundStyle(MStyle.fg).lineLimit(1)
                         Text(subtitle)
-                            .font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(2)
+                            .textFont(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(2)
                         // [ios-parity2] Échec du dernier lancement, sinon la prochaine exécution.
                         if let e = lastErrors[t.id] {
-                            Text("Last run failed: \(e)").font(MSType.footnote).foregroundStyle(MStyle.danger).lineLimit(2)
+                            Text("Last run failed: \(e)").textFont(MSType.footnote).foregroundStyle(MStyle.danger).lineLimit(2)
                         } else if t.enabled, let next = MSTaskNextRun.next(t, options[t.id]) {
-                            Text(MSTaskNextRun.format(next)).font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
+                            Text(MSTaskNextRun.format(next)).textFont(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -484,7 +484,7 @@ struct MobileScheduledTasksSettings: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Edit \(t.title)")
                 Menu { taskMenu(t) } label: {
-                    Image(systemName: "ellipsis").font(.scaled(17)).frame(width: 44, height: 44)
+                    Image(systemName: "ellipsis").glyphFont(17).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Actions for \(t.title)")
             }
@@ -598,9 +598,9 @@ struct MobileProjectsSettings: View {
             MobileProjectOverview(store: store, project: p)
         } else if filter.projectId != nil {
             // [w4] Projet choisi sans checkout sur les environnements filtrés.
-            MSPage { Text("This project has no checkout on the selected connected environments. Change the filter above.").font(MSType.body).foregroundStyle(MStyle.muted).lineSpacing(MSType.bodyLineSpacing).padding(.horizontal, MSMetrics.hig.textInset) }
+            MSPage { Text("This project has no checkout on the selected connected environments. Change the filter above.").textFont(MSType.body).foregroundStyle(MStyle.muted).lineSpacing(MSType.bodyLineSpacing).padding(.horizontal, MSMetrics.hig.textInset) }
         } else {
-            MSPage { Text("Choose a project with the filter above to manage its name, checkouts and removal.").font(MSType.body).foregroundStyle(MStyle.muted).lineSpacing(MSType.bodyLineSpacing).padding(.horizontal, MSMetrics.hig.textInset) }
+            MSPage { Text("Choose a project with the filter above to manage its name, checkouts and removal.").textFont(MSType.body).foregroundStyle(MStyle.muted).lineSpacing(MSType.bodyLineSpacing).padding(.horizontal, MSMetrics.hig.textInset) }
         }
     }
 }
@@ -748,10 +748,10 @@ struct MSProviderRow: View {
             if separated { MSSeparator(icon: true) }
             HStack(spacing: 12) {
                 HStack(spacing: MSMetrics.rowIconGap) {
-                    Image(systemName: icon).font(.scaled(17)).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
-                    Text(label).font(MSType.body).lineLimit(1)
+                    Image(systemName: icon).glyphFont(17).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
+                    Text(label).textFont(MSType.body).lineLimit(1)
                     Spacer(minLength: 8)
-                    Text(ready ? (detail ?? "") : "Not installed").font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
+                    Text(ready ? (detail ?? "") : "Not installed").textFont(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
@@ -1006,22 +1006,22 @@ struct MobileClientStorage: View {
             MSSection("Environment caches") {
                 if unavailable {
                     VStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle").font(.scaled(28)).foregroundStyle(MStyle.muted)
-                        Text("Storage unavailable").font(MSType.body)
-                        Text("Client storage is temporarily unavailable. Try again after restarting the app.").font(MSType.footnote).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                        Image(systemName: "exclamationmark.triangle").glyphFont(28).foregroundStyle(MStyle.muted)
+                        Text("Storage unavailable").textFont(MSType.body)
+                        Text("Client storage is temporarily unavailable. Try again after restarting the app.").textFont(MSType.footnote).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 32)
                     .accessibilityElement(children: .combine)
                 } else if bytes == nil {
                     VStack(spacing: 12) {
                         ProgressView()
-                        Text("Inspecting cached data…").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                        Text("Inspecting cached data…").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 32)
                 } else if (bytes ?? 0) > 0 {
                     MSActionRow(icon: "laptopcomputer", label: host, value: size, disabled: clearing, danger: true, chevron: false) { confirmEnv = true }
                 } else {
                     VStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle").font(.scaled(28)).foregroundStyle(MStyle.muted)
-                        Text("No cached data").font(MSType.body)
+                        Image(systemName: "checkmark.circle").glyphFont(28).foregroundStyle(MStyle.muted)
+                        Text("No cached data").textFont(MSType.body)
                     }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 32)
                 }
             }
@@ -1085,8 +1085,8 @@ struct MobileDiagnosticsPage: View {
                         VStack(alignment: .leading, spacing: 0) {
                             if i > 0 { MSSeparator() }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(p.command).font(.scaled(14, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                                Text(verbatim: "PID \(p.pid) · \(String(format: "%.1f", p.cpu))% CPU · \(p.rssKb / 1024) MB").font(MSType.caption).foregroundStyle(MStyle.muted)
+                                Text(p.command).textFont(14, design: .monospaced).lineLimit(1).truncationMode(.middle)
+                                Text(verbatim: "PID \(p.pid) · \(String(format: "%.1f", p.cpu))% CPU · \(p.rssKb / 1024) MB").textFont(MSType.caption).foregroundStyle(MStyle.muted)
                             }
                             .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.hig.vPad)
                         }
@@ -1125,16 +1125,16 @@ struct MobileLicensesPage: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 if Self.entries.isEmpty {
-                    Text("This build ships no third-party packages.").font(MSType.body).foregroundStyle(MStyle.muted)
+                    Text("This build ships no third-party packages.").textFont(MSType.body).foregroundStyle(MStyle.muted)
                         .multilineTextAlignment(.center).padding(.horizontal, 24).padding(.vertical, 48)
                 } else if filtered.isEmpty {
-                    Text("No licenses match that search.").font(MSType.body).foregroundStyle(MStyle.muted)
+                    Text("No licenses match that search.").textFont(MSType.body).foregroundStyle(MStyle.muted)
                         .multilineTextAlignment(.center).padding(.horizontal, 24).padding(.vertical, 48)
                 }
                 ForEach(filtered) { e in
                     NavigationLink { MobileLicenseNotice(entry: e) } label: {
                         MSRowLayout(label: e.name, description: [e.version, e.license].compactMap { $0 }.joined(separator: " · ")) {
-                            Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.muted)
+                            Image(systemName: "chevron.right").glyphFont(14, weight: .semibold).foregroundStyle(MStyle.muted)
                         }
                     }.buttonStyle(.plain)
                     Divider()
@@ -1150,7 +1150,7 @@ struct MobileLicensesPage: View {
                         .accessibilityLabel("Clear package search")
                 }
             }
-            .padding(.horizontal, 16).frame(height: 48)
+            .padding(.horizontal, 16).frame(minHeight: 48)
             .mobileGlassCapsule()
             .padding(.horizontal, 20).padding(.bottom, 8)
         }
@@ -1163,18 +1163,18 @@ struct MobileLicenseNotice: View {
     var body: some View {
         MSPage(spacing: 17.5) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(entry.name).font(.scaled(24, weight: .bold))
-                Text([entry.version, entry.license].compactMap { $0 }.joined(separator: " · ")).font(MSType.body).foregroundStyle(MStyle.muted)
+                Text(entry.name).textFont(24, weight: .bold)
+                Text([entry.version, entry.license].compactMap { $0 }.joined(separator: " · ")).textFont(MSType.body).foregroundStyle(MStyle.muted)
                 if let url = entry.sourceURL {
                     Link(destination: url) {
                         HStack(spacing: 8) {
-                            Text("Project source").font(.scaled(16, weight: .medium))
-                            Image(systemName: "arrow.up.right").font(.scaled(16, weight: .semibold))
+                            Text("Project source").textFont(16, weight: .medium)
+                            Image(systemName: "arrow.up.right").glyphFont(16, weight: .semibold)
                         }.frame(minHeight: 48)
                     }.accessibilityHint("Opens the project website")
                 }
             }.padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading)
-            Text(entry.notice).font(.scaled(16, design: .monospaced)).textSelection(.enabled)
+            Text(entry.notice).textFont(16, design: .monospaced).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(16)
                 .msCard()
         }
@@ -1220,18 +1220,18 @@ struct MobileLegalPage: View {
     var body: some View {
         // Même politique que le Mac (FondationKit PrivacyPolicy.swift).
         MSPage(spacing: 14) {
-            Text(PrivacyPolicy.summary).font(MSType.body).foregroundStyle(MStyle.fg)
+            Text(PrivacyPolicy.summary).textFont(MSType.body).foregroundStyle(MStyle.fg)
             ForEach(PrivacyPolicy.sections) { section in
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(section.title).font(MSType.body.weight(.semibold)).foregroundStyle(MStyle.fg)
+                    Text(section.title).textFont(MSType.body).fontWeight(.semibold).foregroundStyle(MStyle.fg)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(Array(section.paragraphs.enumerated()), id: \.offset) { _, p in
-                        Text(p).font(MSType.body).foregroundStyle(MStyle.muted).fixedSize(horizontal: false, vertical: true)
+                        Text(p).textFont(MSType.body).foregroundStyle(MStyle.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text("Updated \(PrivacyPolicy.updated)").font(MSType.body).foregroundStyle(MStyle.muted)
+            Text("Updated \(PrivacyPolicy.updated)").textFont(MSType.body).foregroundStyle(MStyle.muted)
         }
         .msPageChrome("Legal")
     }

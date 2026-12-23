@@ -77,19 +77,19 @@ struct WorktreeLayoutApprovalOverlay: View {
                 Color.black.opacity(0.32).ignoresSafeArea()
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Let this project run its worktree commands?")
-                        .font(.system(size: 16, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
+                        .textFont(16, weight: .semibold).foregroundStyle(FStyle.fg(scheme))
                     (Text(r.projectTitle).fontWeight(.medium).foregroundStyle(FStyle.fg(scheme))
                      + Text(" sets up worktree chats with its own commands from ")
-                     + Text("project scripts").font(.system(size: 12.5, design: .monospaced))
+                     + Text("project scripts").monospaced()
                      + Text(". They run on this environment's machine with your permissions, outside any agent sandbox. You are asked again whenever their text changes."))
-                        .font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
+                        .textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(Array(r.commands.enumerated()), id: \.offset) { _, cmd in
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("Runs when a worktree chat starts, and when its folder is restored")
-                                    .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
-                                Text(cmd).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(FStyle.fg(scheme))
+                                    .textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
+                                Text(cmd).textFont(12.5, design: .monospaced).foregroundStyle(FStyle.fg(scheme))
                                     .textSelection(.enabled)
                             }
                             .padding(10)

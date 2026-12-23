@@ -23,16 +23,16 @@ struct ComposerControlLabel: View {
         HStack(spacing: 5) {
             if let icon {
                 Image(systemName: icon)
-                    .font(.system(size: 11, weight: .semibold))
+                    .glyphFont(11, weight: .semibold)
                     .foregroundStyle(tint ?? FStyle.textMuted(scheme))
             }
             Text(text)
-                .font(.system(size: 13))
+                .textFont(13)
                 .foregroundStyle(hover ? FStyle.text(scheme) : FStyle.textMuted(scheme))
                 .lineLimit(1)
             if showsChevron {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
+                    .glyphFont(8, weight: .semibold)
                     .foregroundStyle(FStyle.textDim(scheme))
             }
         }
@@ -70,7 +70,7 @@ struct ComposerMenuHeader: View {
             Text(title).foregroundStyle(FStyle.textDim(scheme))
             if let detail { Text(detail).foregroundStyle(FStyle.textMuted(scheme)) }
         }
-        .font(.system(size: 11.5, weight: .medium))
+        .textFont(11.5, weight: .medium)
         .padding(.horizontal, 8)
         .padding(.top, 6)
         .padding(.bottom, 3)
@@ -103,24 +103,24 @@ struct ComposerMenuRow: View {
             HStack(alignment: subtitle == nil ? .center : .top, spacing: 8) {
                 if let icon {
                     Image(systemName: icon)
-                        .font(.system(size: 12))
+                        .glyphFont(12)
                         .foregroundStyle(FStyle.textMuted(scheme))
                         .frame(width: 16)
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
                         Text(title)
-                            .font(.system(size: 13))
+                            .textFont(13)
                             .foregroundStyle(enabled ? FStyle.text(scheme) : FStyle.textDim(scheme))
                         if let badge {
                             Text(badge)
-                                .font(.system(size: 11))
+                                .textFont(11)
                                 .foregroundStyle(FStyle.textDim(scheme))
                         }
                     }
                     if let subtitle {
                         Text(subtitle)
-                            .font(.system(size: 11.5))
+                            .textFont(11.5)
                             .foregroundStyle(FStyle.textMuted(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -128,17 +128,17 @@ struct ComposerMenuRow: View {
                 Spacer(minLength: 8)
                 if let shortcut {
                     Text(shortcut)
-                        .font(.system(size: 11.5, design: .monospaced))
+                        .textFont(11.5, design: .monospaced)
                         .foregroundStyle(FStyle.textDim(scheme))
                 }
                 if checked {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .semibold))
+                        .glyphFont(11, weight: .semibold)
                         .foregroundStyle(FStyle.text(scheme))
                 }
                 if trailingChevron {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
+                        .glyphFont(9, weight: .semibold)
                         .foregroundStyle(FStyle.textDim(scheme))
                 }
             }
@@ -167,7 +167,7 @@ struct ComposerFooterLabel: View {
         HStack(spacing: 6) {
             FIcon(name: icon, size: 12, color: FStyle.fgMuted(scheme))
             Text(text)
-                .font(.system(size: 12))
+                .textFont(12)
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .lineLimit(1)
         }
@@ -661,7 +661,7 @@ struct ModelMenuPanel: View {
                 FIcon(name: .search, size: 16, color: FStyle.fgMuted(scheme).opacity(0.55))
                 TextField("", text: $query, prompt: Text("Search models...").foregroundColor(FStyle.fgMuted(scheme)))
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14))
+                    .textFont(14)
                     .foregroundStyle(FStyle.fg(scheme))
                     .focused($searchFocused)
             }
@@ -684,19 +684,19 @@ struct ModelMenuPanel: View {
                             // Compte présent mais sans connexion.
                             if providerStatuses.first(where: { $0.label == selectedProvider })?.authRequired == "credentials" {
                                 Text("\(selectedProvider) is unauthenticated")
-                                    .font(.system(size: 13, weight: .medium))
+                                    .textFont(13, weight: .medium)
                                     .foregroundStyle(FStyle.fg(scheme))
                                 Text("Sign in to use it here.")
-                                    .font(.system(size: 13))
+                                    .textFont(13)
                                     .foregroundStyle(FStyle.fgMuted(scheme))
                             } else {
                             Text("\(selectedProvider) is not set up on this machine.")
-                                .font(.system(size: 13))
+                                .textFont(13)
                                 .foregroundStyle(FStyle.fgMuted(scheme))
                             }
                             Button { openProviderSettings() } label: {
                                 Text("Set up \(selectedProvider)")
-                                    .font(.system(size: 13, weight: .medium))
+                                    .textFont(13, weight: .medium)
                                     .padding(.horizontal, 10)
                                     .frame(height: 28)
                                     .background(FStyle.fg(scheme).opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -710,7 +710,7 @@ struct ModelMenuPanel: View {
                     } else if all.isEmpty {
                         // La recherche attend encore la liste des modèles (providers pas encore lus).
                         Text(showFavorites && query.isEmpty ? "No favorites yet" : providerStatuses.isEmpty && !query.isEmpty ? "Searching project models..." : "No models found")
-                            .font(.system(size: 14))
+                            .textFont(14)
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .frame(maxWidth: .infinity, minHeight: 64)
                     } else if showFavorites && query.isEmpty {
@@ -751,7 +751,7 @@ struct ModelMenuPanel: View {
                         }
                         Button { showMore.toggle() } label: {
                             Text(showMore ? "Show less" : "Show more")
-                                .font(.system(size: 14))
+                                .textFont(14)
                                 .foregroundStyle(FStyle.fgMuted(scheme))
                                 .padding(.horizontal, 8)
                                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
@@ -772,7 +772,7 @@ struct ModelMenuPanel: View {
 
     private func sectionHeader(_ t: String) -> some View {
         Text(t)
-            .font(.system(size: 12, weight: .medium))
+            .textFont(12, weight: .medium)
             .foregroundStyle(FStyle.fgMuted(scheme))
             .padding(.horizontal, 8)
             .frame(height: 24, alignment: .leading)
@@ -808,14 +808,14 @@ struct ModelMenuPanel: View {
                 ProviderAccountMark(name: m.groupName, appearance: m.appearance, badgeSize: 10) {
                     ProviderLogo(provider: m.provider, size: 16)
                 }
-                Text(m.label).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                Text(m.label).textFont(14).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                     .layoutPriority(1)
                 if showsUpstream, let u = m.upstream {
-                    Text(u).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
+                    Text(u).textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
                 }
                 if m.isNew {
                     Text("NEW")
-                        .font(.system(size: 9, weight: .bold))
+                        .textFont(9, weight: .bold)
                         .tracking(0.4)
                         .foregroundStyle(FStyle.accent(scheme))
                         .padding(.horizontal, 3)
@@ -828,7 +828,7 @@ struct ModelMenuPanel: View {
                 Spacer(minLength: 4)
                 if let i = jumps[m.id] {
                     Text("⌘\(i + 1)")
-                        .font(.system(size: 11))
+                        .textFont(11)
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.horizontal, 4)
                         .frame(minWidth: 20, minHeight: 18)
@@ -900,7 +900,7 @@ struct ModelMenuPanel: View {
                                 showAgentChoices = false
                             } label: { _ in
                                 HStack {
-                                    Text(title).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme))
+                                    Text(title).textFont(14).foregroundStyle(FStyle.fg(scheme))
                                     Spacer()
                                     if agentValue == id { FIcon(name: .check, size: 14, color: FStyle.fg(scheme)) }
                                 }
@@ -921,10 +921,10 @@ struct ModelMenuPanel: View {
     /// Libellé et valeur sur une seule ligne (la valeur, si présente, alignée à droite avant le contrôle).
     private func optionLabel(_ label: String, _ value: String?) -> some View {
         HStack(spacing: 6) {
-            Text(label).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+            Text(label).textFont(14).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
             Spacer(minLength: 4)
             if let value {
-                Text(value).font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
+                Text(value).textFont(13).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -934,9 +934,9 @@ struct ModelMenuPanel: View {
     private var reasoningColumn: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Reasoning").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text("Reasoning").textFont(14).foregroundStyle(FStyle.fgMuted(scheme))
                 Spacer()
-                Text(current?.shortLabel ?? "").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text(current?.shortLabel ?? "").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
             }
             .padding(.top, 4.5)
             .frame(height: 33, alignment: .top)
@@ -950,7 +950,7 @@ struct ModelMenuPanel: View {
                         effort = e.rawValue
                     } label: { _ in
                         HStack {
-                            Text(e.title).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme))
+                            Text(e.title).textFont(14).foregroundStyle(FStyle.fg(scheme))
                             Spacer()
                             if e == effortValue { FIcon(name: .check, size: 14, color: FStyle.fg(scheme)) }
                         }
@@ -991,7 +991,7 @@ struct ModelMenuPanel: View {
                 Button { showPermissions.toggle() } label: {
                     HStack(spacing: 6) {
                         FIcon(name: permission.wrappedValue.fIcon, size: 14, color: FStyle.fgMuted(scheme))
-                        Text(permission.wrappedValue.title).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                        Text(permission.wrappedValue.title).textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                         FIcon(name: .chevronUp, size: 12, color: FStyle.fgMuted(scheme))
                     }
                     .padding(.horizontal, 8)
@@ -1079,7 +1079,7 @@ struct FSegment: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 if let icon { FIcon(name: icon, size: iconSize, color: selected ? FStyle.fg(scheme) : FStyle.fgMuted(scheme)) }
-                if let title { Text(title).font(.system(size: 12)).foregroundStyle(selected ? FStyle.fg(scheme) : FStyle.fgMuted(scheme)) }
+                if let title { Text(title).textFont(12).foregroundStyle(selected ? FStyle.fg(scheme) : FStyle.fgMuted(scheme)) }
             }
             .padding(.horizontal, width == nil ? 8 : 0)
             .frame(width: width, height: 24)
@@ -1124,11 +1124,11 @@ struct ModelPickerLabel: View {
             }
             if style != .icon {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(name).font(.system(size: 13.5, weight: .medium)).foregroundStyle(FStyle.controlFg(scheme))
+                    Text(name).textFont(13.5, weight: .medium).foregroundStyle(FStyle.controlFg(scheme))
                     // Effort en libellé secondaire discret, l'éclair seulement en Fast.
                     if !effort.isEmpty && style == .full {
                         if effortDisplay == "bars" { ModelEffortBars(effort: effortLevel) } else {
-                            Text(effort).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.85))
+                            Text(effort).textFont(12).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.85))
                         }
                     }
                     if fast { FIcon(name: .zap, size: 11, color: FStyle.fgMuted(scheme)) }
@@ -1136,7 +1136,7 @@ struct ModelPickerLabel: View {
                 .lineLimit(1)
             }
             Image(systemName: "chevron.down")
-                .font(.system(size: 8.5, weight: .semibold))
+                .glyphFont(8.5, weight: .semibold)
                 .foregroundStyle(FStyle.fgMuted(scheme).opacity(hover || active ? 1 : 0.6))
         }
         .padding(.leading, 7)
@@ -1240,7 +1240,7 @@ struct PermissionsPanel: View {
         let shown = hovered ?? mode
         VStack(alignment: .leading, spacing: 0) {
             Text("Permissions")
-                .font(.system(size: 12, weight: .medium))
+                .textFont(12, weight: .medium)
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .frame(height: 16)
                 .padding(.bottom, 6)
@@ -1262,11 +1262,11 @@ struct PermissionsPanel: View {
             }
             .padding(.bottom, 6)
             Text(shown.title)
-                .font(.system(size: 14))
+                .textFont(14)
                 .foregroundStyle(FStyle.fg(scheme))
                 .frame(height: 20)
             Text(policy.runtimeDenial(shown.rawValue) ?? shown.detail)
-                .font(.system(size: 12))
+                .glyphFont(12)
                 .lineSpacing(0)
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .frame(width: 272, height: 32, alignment: .topLeading)
@@ -1333,7 +1333,7 @@ struct WorkspaceMenuButton: View {
         .fPopover(isPresented: $open, id: "workspace", placement: .belowLeading) {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Workspace")
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .foregroundStyle(FStyle.fgMuted(scheme))
                     .padding(.horizontal, 8)
                     .frame(height: 28)
@@ -1359,7 +1359,7 @@ struct WorkspaceMenuButton: View {
         } label: { _ in
             HStack(spacing: 6) {
                 FIcon(name: icon, size: 12, color: FStyle.fgMuted(scheme))
-                Text(text).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                Text(text).textFont(14).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
             }
             .padding(.horizontal, 8)
         }
@@ -1427,7 +1427,7 @@ struct BranchPickerList: View {
                 FIcon(name: .search, size: 16, color: FStyle.fgMuted(scheme).opacity(0.55))
                 TextField("", text: $query, prompt: Text("Search refs...").foregroundColor(FStyle.fgMuted(scheme)))
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14))
+                    .textFont(14)
                     .foregroundStyle(FStyle.fg(scheme))
                     .focused($focused)
                     .onSubmit(submit)
@@ -1447,10 +1447,10 @@ struct BranchPickerList: View {
                             if b != current { onSwitch(b) }
                         } label: { _ in
                             HStack {
-                                Text(b).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                                Text(b).textFont(14).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                                 Spacer(minLength: 6)
                                 if b == current {
-                                    Text("current").font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.7))
+                                    Text("current").textFont(11).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.7))
                                 }
                             }
                             .padding(.horizontal, 8)
@@ -1462,14 +1462,14 @@ struct BranchPickerList: View {
                         } label: { _ in
                             HStack(spacing: 6) {
                                 FIcon(name: .plus, size: 12, color: FStyle.fgMuted(scheme))
-                                Text("Create branch \"\(trimmed)\"").font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme))
+                                Text("Create branch \"\(trimmed)\"").textFont(14).foregroundStyle(FStyle.fg(scheme))
                             }
                             .padding(.horizontal, 8)
                         }
                     }
                     if filtered.isEmpty && !canCreate {
                         Text("No refs found")
-                            .font(.system(size: 14))
+                            .textFont(14)
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .padding(8)
                     }
@@ -1554,14 +1554,14 @@ struct CommitSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Commit changes")
-                .font(.system(size: 15, weight: .semibold))
+                .textFont(15, weight: .semibold)
                 .foregroundStyle(FStyle.textStrong(scheme))
             if let changeSummary {
-                Text(changeSummary).font(FStyle.small).foregroundStyle(FStyle.textMuted(scheme))
+                Text(changeSummary).textFont(FStyle.small).foregroundStyle(FStyle.textMuted(scheme))
             }
             ScriptSheetField(label: "Message") {
                 TextEditor(text: $message)
-                    .font(.system(size: 13))
+                    .textFont(13)
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 110)
                     .padding(6)
@@ -1661,8 +1661,8 @@ struct ScriptSheetField<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 4) {
-                Text(label).font(.system(size: 12.5, weight: .medium)).foregroundStyle(FStyle.text(scheme))
-                if let hint { Text(hint).font(.system(size: 12)).foregroundStyle(FStyle.textDim(scheme)) }
+                Text(label).textFont(12.5, weight: .medium).foregroundStyle(FStyle.text(scheme))
+                if let hint { Text(hint).textFont(12).foregroundStyle(FStyle.textDim(scheme)) }
             }
             content()
         }
@@ -1680,7 +1680,7 @@ struct KeybindingRecorderField: View {
         HStack(spacing: 6) {
             Button { recording ? stop() : start() } label: {
                 Text(recording ? "Press shortcut…" : (keybinding ?? "Record shortcut"))
-                    .font(.system(size: 13, design: keybinding == nil || recording ? .default : .monospaced))
+                    .textFont(13, design: keybinding == nil || recording ? .default : .monospaced)
                     .foregroundStyle(recording ? FStyle.working : (keybinding == nil ? FStyle.textDim(scheme) : FStyle.text(scheme)))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8)
@@ -1769,7 +1769,7 @@ struct AddProjectScriptSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(initial == nil ? "Add Action" : "Edit Action")
-                .font(.system(size: 15, weight: .semibold))
+                .textFont(15, weight: .semibold)
                 .foregroundStyle(FStyle.textStrong(scheme))
 
             ScriptSheetField(label: "Name") {
@@ -1782,7 +1782,7 @@ struct AddProjectScriptSheet: View {
             }
             ScriptSheetField(label: "Command") {
                 TextEditor(text: $command)
-                    .font(.system(size: 12.5, design: .monospaced))
+                    .textFont(12.5, design: .monospaced)
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 90)
                     .padding(4)
@@ -1796,7 +1796,7 @@ struct AddProjectScriptSheet: View {
             }
             Toggle("Run automatically on worktree creation", isOn: $runOnWorktreeCreate)
                 .toggleStyle(.checkbox)
-                .font(.system(size: 13))
+                .textFont(13)
                 .foregroundStyle(FStyle.text(scheme))
 
             HStack {
@@ -1840,7 +1840,7 @@ private struct ScriptInputChrome: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
         content
-            .font(.system(size: 13))
+            .textFont(13)
             .foregroundStyle(FStyle.text(scheme))
             .padding(.horizontal, 8)
             .frame(height: 28)

@@ -295,12 +295,12 @@ struct AUSearchField: View {
                 .padding(.leading, height < 32 ? 8 : 10)
             ZStack(alignment: .leading) {
                 if text.isEmpty {
-                    Text(placeholder).font(.system(size: fontSize)).foregroundStyle(AU.muted(scheme)).allowsHitTesting(false)
+                    Text(placeholder).textFont(fontSize).foregroundStyle(AU.muted(scheme)).allowsHitTesting(false)
                         .lineLimit(1)
                 }
                 TextField("", text: $text)
                     .textFieldStyle(.plain)
-                    .font(.system(size: fontSize))
+                    .textFont(fontSize)
                     .foregroundStyle(AU.fg(scheme))
                     .focused($focused)
                     .onExitCommand { text = ""; focused = false }
@@ -336,7 +336,7 @@ func auWidthCorrection(_ s: String, size: CGFloat, weight: NSFont.Weight) -> CGF
     return w.rounded() - ceil(w * scale) / scale
 }
 
-extension Text {
+extension View {
     /// Libellé d'une ligne, largeur arrondie comme dans le navigateur.
     func auLabel(_ s: String, size: CGFloat, weight: NSFont.Weight = .regular) -> some View {
         fixedSize().padding(.trailing, auWidthCorrection(s, size: size, weight: weight))
@@ -451,7 +451,7 @@ struct AUMenuPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let header {
-                Text(header).font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
+                Text(header).textFont(12, weight: .medium).foregroundStyle(AU.muted(scheme))
                     .padding(.horizontal, 8).frame(height: 28)
             }
             ForEach(items) { item in
@@ -495,11 +495,11 @@ struct AUMenuPanel: View {
             } else {
                 Spacer().frame(width: 8)
             }
-            Text(item.title).font(.system(size: 14)).foregroundStyle(AU.fg(scheme))
+            Text(item.title).textFont(14).foregroundStyle(AU.fg(scheme))
                 .auLabel(item.title, size: 14)
             Spacer(minLength: item.value != nil || item.submenu != nil || item.checked ? 8 : 0)
             if let v = item.value {
-                Text(v).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                Text(v).textFont(12).foregroundStyle(AU.muted(scheme))
                     .auLabel(v, size: 12)
                     .padding(.trailing, item.submenu == nil ? 8 : 8)
             }
@@ -566,9 +566,9 @@ struct AUEmptyState<Visual: View>: View {
         VStack(spacing: 0) {
             visual()
             VStack(spacing: 4) {
-                Text(title).font(.system(size: 20, weight: .semibold)).foregroundStyle(AU.fg(scheme))
+                Text(title).textFont(20, weight: .semibold).foregroundStyle(AU.fg(scheme))
                     .frame(height: 28)
-                Text(message).font(.system(size: 14)).foregroundStyle(AU.muted(scheme))
+                Text(message).textFont(14).foregroundStyle(AU.muted(scheme))
                     .multilineTextAlignment(.center)
                     .auLineHeight(20, fontSize: 14)
                     .frame(maxWidth: 384)
@@ -589,7 +589,7 @@ struct AUEmptyState<Visual: View>: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 AUIcon(glyph: glyph, size: 14, color: AU.muted(scheme))
-                Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                Text(title).textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                     .auLabel(title, size: 14, weight: .medium)
                     .offset(y: -1)
             }
@@ -688,8 +688,8 @@ struct ActivityMenuLabel: View {
     var active: Bool
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: icon).font(.system(size: 12)).foregroundStyle(active ? AU.onAccent : AU.muted(scheme))
-            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(active ? AU.onAccent : AU.fg(scheme))
+            Image(systemName: icon).glyphFont(12).foregroundStyle(active ? AU.onAccent : AU.muted(scheme))
+            Text(title).textFont(14, weight: .medium).foregroundStyle(active ? AU.onAccent : AU.fg(scheme))
                 .auLabel(title, size: 14, weight: .medium).offset(y: -1)
             AUIcon(glyph: .chevronDown, size: 12, color: active ? AU.onAccent.opacity(0.8) : AU.muted(scheme).opacity(0.7))
         }
@@ -708,19 +708,19 @@ struct ActivityEmptyState: View {
     var action: (() -> Void)?
     var body: some View {
         VStack(spacing: 0) {
-            Image(systemName: icon).font(.system(size: 16)).foregroundStyle(AU.fg(scheme))
+            Image(systemName: icon).glyphFont(16).foregroundStyle(AU.fg(scheme))
                 .frame(width: 36, height: 36)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(AU.card(scheme)))
                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(AU.hairline(scheme), lineWidth: 1))
                 .padding(.bottom, 24)
-            Text(title).font(.system(size: 20, weight: .semibold)).foregroundStyle(AU.fg(scheme))
+            Text(title).textFont(20, weight: .semibold).foregroundStyle(AU.fg(scheme))
                 .padding(.top, 24)
-            Text(message).font(.system(size: 14)).foregroundStyle(AU.muted(scheme))
+            Text(message).textFont(14).foregroundStyle(AU.muted(scheme))
                 .multilineTextAlignment(.center).auLineHeight(20, fontSize: 14).frame(maxWidth: 384)
                 .padding(.top, 4)
             if let actionTitle, let action {
                 Button(action: action) {
-                    Text(actionTitle).font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                    Text(actionTitle).textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                         .padding(.horizontal, 10).frame(height: 28)
                         .modifier(AUControlChrome())
                 }
@@ -1421,7 +1421,7 @@ struct PullRequestActivityRow: View {
             Text("+\(item.pr.additions)").foregroundStyle(FStyle.diffAdded.opacity(0.85))
             Text("−\(item.pr.deletions)").foregroundStyle(FStyle.diffRemoved.opacity(0.85))
         }
-        .font(.system(size: 11, design: .monospaced))
+        .textFont(11, design: .monospaced)
         .fixedSize()
         .help("\(item.pr.additions) additions, \(item.pr.deletions) deletions")
     }
@@ -1455,7 +1455,7 @@ struct PullRequestActivityRow: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 AUIcon(glyph: glyph, size: 12, color: AU.muted(scheme))
-                Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                Text(title).textFont(12, weight: .medium).foregroundStyle(AU.fg(scheme))
             }
             .padding(.horizontal, 8).frame(height: 24)
             .modifier(AUControlChrome(radius: 6))
@@ -1909,7 +1909,7 @@ struct AUSegmented: View {
                 Button {
                     withAnimation(.spring(duration: 0.25, bounce: 0.15)) { value = opt.0 }
                 } label: {
-                    Text(opt.1).font(.system(size: 14, weight: .medium))
+                    Text(opt.1).textFont(14, weight: .medium)
                         .foregroundStyle(on ? AU.fg(scheme) : AU.muted(scheme))
                         .auLabel(opt.1, size: 14, weight: .medium)
                         .offset(y: -1)
@@ -1939,7 +1939,7 @@ struct AUSegmented: View {
                 Button {
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { value = opt.0 }
                 } label: {
-                    Text(opt.1).font(.system(size: 13, weight: on ? .semibold : .medium))
+                    Text(opt.1).textFont(13, weight: on ? .semibold : .medium)
                         .foregroundStyle(on ? AU.fg(scheme) : AU.muted(scheme))
                         .padding(.horizontal, 14)
                         .frame(height: 26)
@@ -2108,7 +2108,7 @@ struct UsagePage: View {
     private var header: some View {
         HStack(spacing: 0) {
             HStack(spacing: 12) {
-                Text("Usage").font(.system(size: 14, weight: .medium)).foregroundStyle(advancedUI ? AU.muted(scheme) : AU.fg(scheme))
+                Text("Usage").textFont(14, weight: .medium).foregroundStyle(advancedUI ? AU.muted(scheme) : AU.fg(scheme))
                     .auLabel("Usage", size: 14, weight: .medium)
                 if advancedUI {
                     slash
@@ -2150,13 +2150,13 @@ struct UsagePage: View {
     }
 
     private var slash: some View {
-        Text("/").font(.system(size: 14)).foregroundStyle(AU.muted(scheme)).auLabel("/", size: 14)
+        Text("/").textFont(14).foregroundStyle(AU.muted(scheme)).auLabel("/", size: 14)
     }
 
     private func crumb(_ title: String, id: String) -> some View {
         Button { openMenu = openMenu == id ? nil : id } label: {
             HStack(spacing: 2) {
-                Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                Text(title).textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                     .auLabel(title, size: 14, weight: .medium)
                 AUIcon(glyph: .chevronDown, size: 14, color: AU.muted(scheme).opacity(0.7))
             }
@@ -2301,10 +2301,10 @@ struct UsagePage: View {
                         if let threads = r.byThread?.filter({ $0.totalTokens > 0 || $0.costUsd > 0 }), !threads.isEmpty, provider == "all" { threadsTable(threads) }
                         if let s = r.agentScan {
                             Text("Scanned \(s.filesScanned) log files (\(ByteCountFormatter.string(fromByteCount: Int64(s.bytesScanned), countStyle: .file))), \(s.filesCached) from cache. Costs are estimates from public list prices.")
-                                .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                                .textFont(12).foregroundStyle(AU.muted(scheme))
                         }
                         if days == 1 {
-                            Text("Past 24h covers the current UTC day.").font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                            Text("Past 24h covers the current UTC day.").textFont(12).foregroundStyle(AU.muted(scheme))
                         }
                     }
                 }
@@ -2315,10 +2315,10 @@ struct UsagePage: View {
                 if let p = scan, p.filesTotal > 0 {
                     ProgressView(value: p.fraction).frame(width: 240)
                     Text("Reading agent logs… \(p.filesDone.formatted()) of \(p.filesTotal.formatted()) files")
-                        .font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).monospacedDigit()
+                        .textFont(12).foregroundStyle(AU.muted(scheme)).monospacedDigit()
                 } else {
                     ProgressView().controlSize(.small)
-                    if includeAgents { Text("Reading agent logs…").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)) }
+                    if includeAgents { Text("Reading agent logs…").textFont(12).foregroundStyle(AU.muted(scheme)) }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2328,20 +2328,20 @@ struct UsagePage: View {
     /// "Show agent usage?" (UsageAgentConsent).
     private var consentCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Show agent usage?").font(.system(size: 20, weight: .semibold)).foregroundStyle(AU.fg(scheme))
+            Text("Show agent usage?").textFont(20, weight: .semibold).foregroundStyle(AU.fg(scheme))
                 .frame(height: 28)
             Text("Fondation reads these from each agent, system-wide. Pick which agents to allow.")
-                .font(.system(size: 14)).foregroundStyle(AU.muted(scheme))
+                .textFont(14).foregroundStyle(AU.muted(scheme))
                 .auLineHeight(20, fontSize: 14)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 3)
             HStack(spacing: 12) {
-                Image(systemName: "asterisk").font(.system(size: 15, weight: .bold)).foregroundStyle(FStyle.hex(0xD97757))
+                Image(systemName: "asterisk").glyphFont(15, weight: .bold).foregroundStyle(FStyle.hex(0xD97757))
                     .frame(width: 20, height: 20)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Claude Code").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                    Text("Claude Code").textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                         .offset(y: -1).frame(height: 20)
-                    Text("Session logs and token counts").font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                    Text("Session logs and token counts").textFont(12).foregroundStyle(AU.muted(scheme))
                         .offset(y: -0.5).frame(height: 16)
                 }
                 Spacer(minLength: 8)
@@ -2355,9 +2355,9 @@ struct UsagePage: View {
             HStack(spacing: 12) {
                 AgentLogo(id: "codex", label: "Codex", size: 16).frame(width: 20, height: 20)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Codex").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                    Text("Codex").textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                         .offset(y: -1).frame(height: 20)
-                    Text("Reads its session history.").font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                    Text("Reads its session history.").textFont(12).foregroundStyle(AU.muted(scheme))
                         .offset(y: -0.5).frame(height: 16)
                 }
                 Spacer(minLength: 8)
@@ -2373,7 +2373,7 @@ struct UsagePage: View {
                 Button {
                     consent = "denied"; includeAgents = false
                 } label: {
-                    Text("Don't allow").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                    Text("Don't allow").textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                         .auLabel("Don't allow", size: 14, weight: .medium).offset(y: -1)
                         .padding(.horizontal, 12).frame(height: 32)
                         .modifier(AUControlChrome())
@@ -2385,7 +2385,7 @@ struct UsagePage: View {
                     includeAgents = allowClaude || allowCodex
                     if tab == "limits" { tab = "cost" }
                 } label: {
-                    Text("Allow").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.onAccent)
+                    Text("Allow").textFont(14, weight: .medium).foregroundStyle(AU.onAccent)
                         .auLabel("Allow", size: 14, weight: .medium).offset(y: -1)
                         .padding(.horizontal, 12).frame(height: 32)
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AU.accent))
@@ -2442,12 +2442,12 @@ struct UsagePage: View {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(metric == "cost" ? Self.usd(cost) : Self.compact(tokens))
-                        .font(.system(size: 36, weight: .semibold).monospacedDigit()).foregroundStyle(AU.fg(scheme))
+                        .textFont(36, weight: .semibold).monospacedDigit().foregroundStyle(AU.fg(scheme))
                         .contentTransition(.numericText(value: metric == "cost" ? cost : Double(tokens)))
                         .animation(FMotion.pick(FMotion.reduced, .spring(duration: 0.25)), value: metric == "cost" ? cost : Double(tokens))
                         .frame(height: 40)
                     Text(metric == "cost" ? "\(sessionText) · API estimate" : sessionText)
-                        .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                        .textFont(12).foregroundStyle(AU.muted(scheme))
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Total")
@@ -2461,18 +2461,18 @@ struct UsagePage: View {
                             HStack(spacing: 6) {
                                 Circle().fill(UsageProviders.color(src, scheme)).frame(width: 8, height: 8)
                                 if src == "claude" {
-                                    Image(systemName: "asterisk").font(.system(size: 11, weight: .bold)).foregroundStyle(FStyle.hex(0xD97757))
+                                    Image(systemName: "asterisk").glyphFont(11, weight: .bold).foregroundStyle(FStyle.hex(0xD97757))
                                 }
-                                Text(UsageProviders.label(src)).font(.system(size: 14)).foregroundStyle(AU.fg(scheme)).lineLimit(1)
+                                Text(UsageProviders.label(src)).textFont(14).foregroundStyle(AU.fg(scheme)).lineLimit(1)
                                 Spacer(minLength: 8)
                                 Text(metric == "cost" ? Self.usd(sc) : Self.compact(st))
-                                    .font(.system(size: 14).monospacedDigit()).foregroundStyle(AU.fg(scheme))
+                                    .textFont(14).monospacedDigit().foregroundStyle(AU.fg(scheme))
                                     .contentTransition(.numericText())
                                     .animation(FMotion.pick(FMotion.reduced, .spring(duration: 0.25)), value: metric == "cost" ? sc : Double(st))
                             }
                             Text(metric == "cost" ? "\(String(format: "%.1f", share * 100))% of cost · \(Self.compact(st)) tokens"
                                                   : "\(String(format: "%.1f", share * 100))% of tokens · \(Self.usd(sc))")
-                                .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                                .textFont(12).foregroundStyle(AU.muted(scheme))
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -2483,26 +2483,26 @@ struct UsagePage: View {
                 HStack {
                     Text(hourly ? (metric == "tokens" ? "Hourly processed tokens" : "Hourly cost")
                                 : (metric == "tokens" ? "Daily processed tokens" : "Daily cost"))
-                        .font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                        .textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                     Spacer()
                     if !includeAgents || consent == "denied" || allowedSources.isEmpty {
                         // Réglage hors de la page : la ligne le rallume directement.
                         HStack(spacing: 6) {
                             Text("Agent usage is off. Claude Code and Codex tokens are not included.")
-                                .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                                .textFont(12).foregroundStyle(AU.muted(scheme))
                             Button {
                                 consent = "allowed"
                                 if allowedSources.isEmpty { agentSourcesRaw = "claude,codex" }
                                 if includeAgents { reload() } else { includeAgents = true }
                             } label: {
-                                Text("Turn on").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.accent)
+                                Text("Turn on").textFont(12, weight: .medium).foregroundStyle(AU.accent)
                             }
                             .buttonStyle(.plain)
                             .help("Read Claude Code and Codex session logs on this Mac")
                             .accessibilityLabel("Turn on agent usage")
                         }
                     } else if !dayTokensApply {
-                        Text("No token data for this provider.").font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                        Text("No token data for this provider.").textFont(12).foregroundStyle(AU.muted(scheme))
                     }
                 }
                 UsageProviderChart(points: chartPoints(r), providers: chartSources(r).isEmpty ? ["claude"] : chartSources(r), metric: metric, hourly: hourly)
@@ -2523,7 +2523,7 @@ struct UsagePage: View {
             return acc + Double(m.cacheReadTokens) * (rt[0] - rt[2]) / 1e6
         }
         return VStack(alignment: .leading, spacing: 16) {
-            Text("Totals").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+            Text("Totals").textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
             HStack(alignment: .top, spacing: 0) {
                 UsageStat(label: "Processed tokens", value: Self.compact(total)).frame(maxWidth: .infinity, alignment: .leading)
                 UsageStat(label: "Cached input", value: Self.compact(cacheRead)).frame(maxWidth: .infinity, alignment: .leading)
@@ -2586,7 +2586,7 @@ struct UsagePage: View {
     private func breakdownTable(_ r: UsageReport) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Breakdown").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                Text("Breakdown").textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                 Spacer()
                 AUSegmented(options: [("model", "Model"), ("time", hourly ? "Hour" : "Day")],
                             value: Binding(get: { breakdown == "model" ? "model" : "time" }, set: { breakdown = $0 }))
@@ -2647,12 +2647,12 @@ struct UsagePage: View {
     }
 
     private var emptyRow: some View {
-        Text("No usage in this period.").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).padding(12)
+        Text("No usage in this period.").textFont(12).foregroundStyle(AU.muted(scheme)).padding(12)
     }
 
     private func projectsTable(_ r: UsageReport) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("By project").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+            Text("By project").textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
             VStack(spacing: 0) {
                 tableRow(["Project", "Chats", "Messages"], header: true, numericFrom: 1)
                 ForEach(r.byProject) { p in
@@ -2668,7 +2668,7 @@ struct UsagePage: View {
     /// chiffres et s'affiche "Deleted conversation".
     private func threadsTable(_ threads: [ThreadUsage]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("By chat").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+            Text("By chat").textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
             VStack(spacing: 0) {
                 tableRow(["Chat", "Turns", "Tokens", "Cost"], header: true, numericFrom: 1)
                 ForEach(threads.prefix(20)) { t in
@@ -2685,7 +2685,7 @@ struct UsagePage: View {
         HStack(spacing: 8) {
             ForEach(Array(cols.enumerated()), id: \.offset) { i, c in
                 Text(c)
-                    .font(header ? .system(size: 12, weight: .medium) : (i >= numericFrom ? .system(size: 13).monospacedDigit() : .system(size: 13)))
+                    .textFont(header ? .scaled(12, weight: .medium) : .scaled(13)).monospacedDigit()
                     .foregroundStyle(header ? AU.muted(scheme) : AU.fg(scheme))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: i >= numericFrom ? .trailing : .leading)
@@ -2822,14 +2822,14 @@ struct AUListFooter: View {
                 ProgressView().controlSize(.small)
                     .accessibilityLabel("Loading more \(noun)")
             case .end:
-                Text("End of list").font(.system(size: 12)).foregroundStyle(AU.muted(scheme).opacity(0.8))
+                Text("End of list").textFont(12).foregroundStyle(AU.muted(scheme).opacity(0.8))
             case .failed:
                 Button(action: onRetry) {
                     HStack(spacing: 4) {
                         Text("Couldn't load more.").foregroundStyle(AU.muted(scheme))
                         Text("Retry").foregroundStyle(AU.fg(scheme)).underline()
                     }
-                    .font(.system(size: 12))
+                    .textFont(12)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -3065,7 +3065,7 @@ struct WorkflowsPage: View {
     // En-tête : fil d'Ariane "Workflows", Environment, vue Runs / Questions / Definitions.
     private var header: some View {
         HStack(spacing: 8) {
-            Text("Workflows").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+            Text("Workflows").textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                 .accessibilityLabel("Workflows breadcrumb")
             Spacer()
             // Le sélecteur "Environment" n'apparaît qu'avec plus d'un serveur.
@@ -3139,11 +3139,11 @@ struct WorkflowsPage: View {
                 if returnToQuestion {
                     Button { returnToQuestion = false; view = "questions" } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
+                            Image(systemName: "chevron.left").glyphFont(11, weight: .semibold)
                             Text("Back to question")
-                            Text("Esc").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(AU.muted(scheme))
+                            Text("Esc").textFont(10.5, design: .monospaced).foregroundStyle(AU.muted(scheme))
                         }
-                        .font(.system(size: 12.5))
+                        .textFont(12.5)
                     }
                     .buttonStyle(.plain)
                     .keyboardShortcut(.cancelAction)
@@ -3158,19 +3158,19 @@ struct WorkflowsPage: View {
             }
             .padding(.horizontal, 20).padding(.top, 10)
             if let linkProblem {
-                Text(linkProblem).font(.system(size: 12.5)).foregroundStyle(.orange)
+                Text(linkProblem).textFont(12.5).foregroundStyle(.orange)
                     .padding(.horizontal, 20).padding(.top, 8)
             }
             filterBar("Filter runs", $runFilter, kinds: false)
             if list?.files.contains(where: { $0.error != nil }) == true {
                 // Un fichier invalide n'arrête pas les runs de sa dernière version valide.
                 (Text("A workflow file has a problem.").fontWeight(.medium) + Text(" The last version that did keeps running."))
-                    .font(.system(size: 12.5)).foregroundStyle(.orange)
+                    .textFont(12.5).foregroundStyle(.orange)
                     .padding(.horizontal, 20).padding(.bottom, 8)
             }
             if !runsLoaded {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading workflow runs") }
-                    .font(.system(size: 13)).foregroundStyle(AU.muted(scheme)).padding(20)
+                    .textFont(13).foregroundStyle(AU.muted(scheme)).padding(20)
             } else if peerOffline {
                 ActivityEmptyState(icon: "bolt.horizontal", title: "\(environmentLabel) is not connected",
                                    message: "Its workflows show again when it reconnects. Pick another environment to see its runs.")
@@ -3222,11 +3222,11 @@ struct WorkflowsPage: View {
             HStack(spacing: 8) {
                 Image(systemName: r.status == "waiting" ? "questionmark.circle" : r.status == "completed" ? "checkmark.circle" : "circle.dotted")
                     .foregroundStyle(r.status == "waiting" ? Color.orange : AU.muted(scheme))
-                Text(r.workflow).font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
-                Text(statusLabel(r.status)).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                Text(r.workflow).textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
+                Text(statusLabel(r.status)).textFont(12).foregroundStyle(AU.muted(scheme))
                     .accessibilityLabel("Status \(statusLabel(r.status))")
                 Spacer()
-                Text(FStyle.relative(r.started_ms)).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                Text(FStyle.relative(r.started_ms)).textFont(12).foregroundStyle(AU.muted(scheme))
                 if r.status == "running" || r.status == "waiting" {
                     Button("Stop") { act(r, "stop") }
                 }
@@ -3249,11 +3249,11 @@ struct WorkflowsPage: View {
             }
             if open {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("What the run did").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
+                    Text("What the run did").textFont(12, weight: .medium).foregroundStyle(AU.muted(scheme))
                     ForEach(Array(r.transcript.enumerated()), id: \.offset) { _, e in
                         HStack(alignment: .top, spacing: 8) {
-                            Text(FStyle.relative(e.at_ms)).font(.system(size: 11)).foregroundStyle(AU.muted(scheme)).frame(width: 44, alignment: .leading)
-                            Text(e.text).font(.system(size: 13)).foregroundStyle(AU.fg(scheme))
+                            Text(FStyle.relative(e.at_ms)).textFont(11).foregroundStyle(AU.muted(scheme)).frame(width: 44, alignment: .leading)
+                            Text(e.text).textFont(13).foregroundStyle(AU.fg(scheme))
                         }
                     }
                 }
@@ -3296,7 +3296,7 @@ struct WorkflowsPage: View {
                 }
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Questions waiting on you").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
+                    Text("Questions waiting on you").textFont(12, weight: .medium).foregroundStyle(AU.muted(scheme))
                     if waiting.isEmpty {
                         Text(pairs.isEmpty && !questionFilter.isEmpty ? "No question matches the filter." : "Nothing waits on you.")
                             .foregroundStyle(AU.muted(scheme))
@@ -3304,7 +3304,7 @@ struct WorkflowsPage: View {
                     // La question ouverte a été répondue ou retirée ailleurs pendant la lecture de son élément lié.
                     if let li = linkedItem, !waiting.contains(where: { "\($0.0.id)#\($0.1.step)" == li }) {
                         HStack(spacing: 8) {
-                            Text("This run no longer lists it.").font(.system(size: 12.5)).foregroundStyle(.orange)
+                            Text("This run no longer lists it.").textFont(12.5).foregroundStyle(.orange)
                             Button("Dismiss") { linkedItem = nil }.controlSize(.small)
                         }
                     }
@@ -3316,7 +3316,7 @@ struct WorkflowsPage: View {
                         }
                     }
                     if !done.isEmpty {
-                        Text("Answered").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme)).padding(.top, 8)
+                        Text("Answered").textFont(12, weight: .medium).foregroundStyle(AU.muted(scheme)).padding(.top, 8)
                         ForEach(Array(done.enumerated()), id: \.offset) { _, p in
                             HStack {
                                 Text(p.1.title).foregroundStyle(AU.fg(scheme))
@@ -3324,7 +3324,7 @@ struct WorkflowsPage: View {
                                 Text(p.1.skipped ? "Skipped" : p.1.answer.map { "Answered \($0)" } ?? (p.1.withdrawn_by != nil ? "Closed elsewhere" : "Not answered: \(statusLabel(p.0.status))"))
                                     .foregroundStyle(AU.muted(scheme))
                             }
-                            .font(.system(size: 13))
+                            .textFont(13)
                         }
                     }
                 }
@@ -3338,12 +3338,12 @@ struct WorkflowsPage: View {
     /// Légende des touches de l'inbox.
     private var inboxKeysLegend: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Keyboard shortcuts").font(.system(size: 13, weight: .semibold)).foregroundStyle(AU.fg(scheme))
+            Text("Keyboard shortcuts").textFont(13, weight: .semibold).foregroundStyle(AU.fg(scheme))
             ForEach([("1–9", "answer"), ("r", "reason"), ("o", "read the run"), ("l", "open linked item"), ("esc", "back to the decision"), ("tab", "move between controls")], id: \.0) { k, what in
                 HStack(spacing: 8) {
-                    Text(k).font(.system(size: 11.5, design: .monospaced)).frame(minWidth: 34)
+                    Text(k).textFont(11.5, design: .monospaced).frame(minWidth: 34)
                         .padding(.vertical, 1).background(RoundedRectangle(cornerRadius: 4).fill(AU.controlBg(scheme)))
-                    Text(what).font(.system(size: 12.5)).foregroundStyle(AU.muted(scheme))
+                    Text(what).textFont(12.5).foregroundStyle(AU.muted(scheme))
                 }
             }
         }
@@ -3376,9 +3376,9 @@ struct WorkflowsPage: View {
     private func questionCard(_ r: WfRunDTO, _ q: WfQuestionDTO) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(q.title).font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                Text(q.title).textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                 Spacer()
-                Text("\(r.workflow) · \(q.kind)").font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                Text("\(r.workflow) · \(q.kind)").textFont(12).foregroundStyle(AU.muted(scheme))
             }
             HStack(spacing: 6) {
                 ForEach(Array(q.choices.enumerated()), id: \.offset) { i, c in
@@ -3413,8 +3413,8 @@ struct WorkflowsPage: View {
                 .accessibilityLabel("New file")
                 if loadError {
                     // « Could not read the workflow files ».
-                    Text("Could not read the workflow files").font(.system(size: 12, weight: .medium)).foregroundStyle(.orange)
-                } else if files.isEmpty { Text("Loading the workflow files…").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).opacity(list == nil ? 1 : 0) }
+                    Text("Could not read the workflow files").textFont(12, weight: .medium).foregroundStyle(.orange)
+                } else if files.isEmpty { Text("Loading the workflow files…").textFont(12).foregroundStyle(AU.muted(scheme)).opacity(list == nil ? 1 : 0) }
                 ForEach(files) { f in
                     Button {
                         guard pickedFile == f.file || leaveDraftIfConfirmed(files) else { return }
@@ -3460,28 +3460,28 @@ struct WorkflowsPage: View {
                     let n = runs.filter { $0.file == current.file }.count
                     Text(current.error == nil ? (n == 0 ? "Has not run yet." : "\(n) run\(n == 1 ? "" : "s")")
                          : "The file on disk does not load. The last version that did keeps running.")
-                        .font(.system(size: 12)).foregroundStyle(current.error == nil ? AU.muted(scheme) : .orange)
-                    if let err = current.error { Text(err).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(.orange).textSelection(.enabled) }
+                        .textFont(12).foregroundStyle(current.error == nil ? AU.muted(scheme) : .orange)
+                    if let err = current.error { Text(err).textFont(11.5, design: .monospaced).foregroundStyle(.orange).textSelection(.enabled) }
                 }
                 if peerOffline {
                     // Le brouillon reste dans l'éditeur ; Save réessaie quand l'environnement revient.
                     Text("\(environmentLabel) is not connected. What you write here stays, and saves once it is back.")
-                        .font(.system(size: 12)).foregroundStyle(.orange)
+                        .textFont(12).foregroundStyle(.orange)
                 }
                 // Statut de l'éditeur (« Unsaved changes » tant que le brouillon diffère du fichier).
                 if draftIsDirty(current) {
-                    Text("Unsaved changes").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).accessibilityAddTraits(.updatesFrequently)
+                    Text("Unsaved changes").textFont(12).foregroundStyle(AU.muted(scheme)).accessibilityAddTraits(.updatesFrequently)
                 }
                 if !editorStatus.isEmpty {
-                    Text(editorStatus).font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).accessibilityLabel(editorStatus)
+                    Text(editorStatus).textFont(12).foregroundStyle(AU.muted(scheme)).accessibilityLabel(editorStatus)
                 }
-                if copied { Text("Copied").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)) }
+                if copied { Text("Copied").textFont(12).foregroundStyle(AU.muted(scheme)) }
                 if list == nil && !loadError {
                     // Éditeur pas encore prêt tant que les fichiers ne sont pas lus.
-                    Text("Loading the editor…").font(.system(size: 13)).foregroundStyle(AU.muted(scheme))
+                    Text("Loading the editor…").textFont(13).foregroundStyle(AU.muted(scheme))
                         .padding(.vertical, 6).accessibilityAddTraits(.updatesFrequently)
                 }
-                TextEditor(text: $draft).font(.system(size: 12.5, design: .monospaced))
+                TextEditor(text: $draft).textFont(12.5, design: .monospaced)
                     .scrollContentBackground(.hidden)
                     .padding(8)
                     .background(RoundedRectangle(cornerRadius: 8).fill(AU.card(scheme)))
@@ -3489,7 +3489,7 @@ struct WorkflowsPage: View {
                     .accessibilityLabel("Workflow definition")
                 if let dir = list?.dir {
                     Text("Every file in \(dir) defines workflows. A change to one is picked up without a restart.")
-                        .font(.system(size: 11)).foregroundStyle(AU.muted(scheme)).textSelection(.enabled)
+                        .textFont(11).foregroundStyle(AU.muted(scheme)).textSelection(.enabled)
                 }
             }
             .padding(16)
@@ -3566,16 +3566,16 @@ struct WorkflowPauseCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Why it paused").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
+            Text("Why it paused").textFont(12, weight: .medium).foregroundStyle(AU.muted(scheme))
                 .padding(.bottom, 6)
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.circle").font(.system(size: 13)).foregroundStyle(Color.red)
+                Image(systemName: "exclamationmark.circle").glyphFont(13).foregroundStyle(Color.red)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(failed.map { "Paused at \($0.name)" } ?? "Paused")
-                        .font(.system(size: 13, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                        .textFont(13, weight: .medium).foregroundStyle(AU.fg(scheme))
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
                         Text(sub(now: Int64(ctx.date.timeIntervalSince1970 * 1000)))
-                            .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                            .textFont(12).foregroundStyle(AU.muted(scheme))
                     }
                 }
                 Spacer()
@@ -3583,12 +3583,12 @@ struct WorkflowPauseCard: View {
                     .disabled(run.unregistered == true)
             }
             if let d = run.detail, !d.isEmpty {
-                Text(d).font(.system(size: 13)).foregroundStyle(AU.fg(scheme)).textSelection(.enabled)
+                Text(d).textFont(13).foregroundStyle(AU.fg(scheme)).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 12)
             }
             if kept {
                 Text("Only the failed step runs again; what finished before it is kept.")
-                    .font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).padding(.top, 8)
+                    .textFont(12).foregroundStyle(AU.muted(scheme)).padding(.top, 8)
             }
         }
         .padding(12)

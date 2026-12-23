@@ -60,7 +60,7 @@ struct DictationMicButton: View {
         let state = controller.voiceState
         if state == .idle {
             Image(systemName: "mic")
-                .font(.system(size: 14, weight: .medium))
+                .glyphFont(14, weight: .medium)
                 .foregroundStyle(hover ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
         } else {
@@ -139,10 +139,10 @@ struct DictationMicButton: View {
             .accessibilityLabel("Dismiss voice input error")
             .help("Dismiss (Esc)")
             HStack(spacing: 6) {
-                Image(systemName: "mic.slash").font(.system(size: 11))
+                Image(systemName: "mic.slash").glyphFont(11)
                 Text(DictationController.shortLabel(code)).lineLimit(1)
             }
-            .font(.system(size: 13, weight: .medium))
+            .textFont(13, weight: .medium)
             .foregroundStyle(FStyle.removed)
             .help(controller.errorMessage ?? "Voice input failed")
             .accessibilityElement(children: .combine)
@@ -158,7 +158,7 @@ struct DictationMicButton: View {
                 }
             } label: {
                 Text(action.text)
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .foregroundStyle(FStyle.fg(scheme))
                     .padding(.horizontal, 8)
                     .frame(height: 22)

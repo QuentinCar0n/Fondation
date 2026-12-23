@@ -865,7 +865,7 @@ struct FondationMacRootView: View {
                     FIcon(name: .search, size: 16, color: FStyle.fgMuted(scheme))
                     TextField("Search", text: $searchQuery)
                         .textFieldStyle(.plain)
-                        .font(FStyle.body)
+                        .textFont(FStyle.body)
                         .focused($searchFocused)
                         .accessibilityLabel("Search chats")
                         .accessibilityIdentifier("fd.sidebar.search")
@@ -885,7 +885,7 @@ struct FondationMacRootView: View {
                             Divider()
                             Button("Clear search history") { searchQuery = ""; sb.clearSearchHistory() }
                         } label: {
-                            Image(systemName: "clock.arrow.circlepath").font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme))
+                            Image(systemName: "clock.arrow.circlepath").glyphFont(11).foregroundStyle(FStyle.fgMuted(scheme))
                                 .frame(width: 20, height: 20).contentShape(Rectangle())
                         }
                         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -912,7 +912,7 @@ struct FondationMacRootView: View {
                     HStack(spacing: 8) {
                         FIcon(name: .search, size: 16, color: FStyle.fgMuted(scheme))
                         Text("Search")
-                            .font(.system(size: 14))
+                            .textFont(14)
                             .foregroundStyle(FStyle.fgMuted(scheme))
                         Spacer()
                     }
@@ -969,7 +969,7 @@ struct FondationMacRootView: View {
     private var sidebarListContent: some View {
         if store.shell == nil {
             Text(store.isConnected ? "No projects" : "Connecting to fondationd…")
-                .font(FStyle.small).foregroundStyle(FStyle.textMuted(scheme)).padding(17)
+                .textFont(FStyle.small).foregroundStyle(FStyle.textMuted(scheme)).padding(17)
         } else if !searchQuery.isEmpty {
             let hits = sidebarSearchHits
             ForEach(hits) { cardRow($0) }
@@ -980,7 +980,7 @@ struct FondationMacRootView: View {
                     if let t = visibleThreads.first(where: { $0.id == h.threadId }) {
                         Button { sb.rememberSearch(searchQuery); open(t) } label: {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(h.threadTitle).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
+                                Text(h.threadTitle).textFont(13, weight: .medium).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
                                 SearchMatchExcerpt(hit: h, query: searchQuery, size: 12, lineLimit: 2)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -992,7 +992,7 @@ struct FondationMacRootView: View {
                 }
             }
             if hits.isEmpty && messageHits.isEmpty {
-                Text("No matching chats").font(FStyle.small).foregroundStyle(FStyle.textMuted(scheme)).padding(17)
+                Text("No matching chats").textFont(FStyle.small).foregroundStyle(FStyle.textMuted(scheme)).padding(17)
             }
         } else if boringSidebar && !flatOverride {
             // "Boring sidebar" (group by project), same model as the iOS list (design/chat-list):
@@ -1026,11 +1026,11 @@ struct FondationMacRootView: View {
                 let scopedName = scopedProject?.name ?? "No project"
                 let hasSettled = store.settledThreads.contains { sb.scope == "all" || $0.projectId == sb.scope }
                 Text(sb.scope == "all" ? "No chats yet" : (hasSettled ? "No active chats in \(scopedName)" : "No chats in \(scopedName) yet"))
-                    .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                    .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                     .frame(maxWidth: .infinity).frame(height: 64)
                 if sb.scope != "all" {
                     Button("Show all projects") { sb.scope = "all" }.buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).frame(maxWidth: .infinity)
+                        .textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme)).frame(maxWidth: .infinity)
                 }
             }
             draftRow
@@ -1085,7 +1085,7 @@ struct FondationMacRootView: View {
             let homes = botHomeThreadIds
             let settled = store.settledThreads.filter { inScope($0) && !isBotProject($0.projectId) && !homes.contains($0.id) }
             if settled.isEmpty {
-                Text("No settled chats").font(FStyle.small).foregroundStyle(FStyle.textMuted(scheme)).padding(.horizontal, 18).frame(height: 30)
+                Text("No settled chats").textFont(FStyle.small).foregroundStyle(FStyle.textMuted(scheme)).padding(.horizontal, 18).frame(height: 30)
             }
             ForEach(settled.prefix(sections.settledLimit)) { slimRow($0, kind: .settled) }
             SettledMoreRow(state: sections, loaded: settled.count,
@@ -1104,10 +1104,10 @@ struct FondationMacRootView: View {
     private func shelfHeader(_ title: String, count: Int, expanded: Bool, toggle: @escaping () -> Void) -> some View {
         Button(action: toggle) {
             HStack {
-                Text(title).font(FStyle.small)
+                Text(title).textFont(FStyle.small)
                 Spacer()
-                Text("\(count)").font(FStyle.small)
-                Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.system(size: 9.5, weight: .semibold))
+                Text("\(count)").textFont(FStyle.small)
+                Image(systemName: expanded ? "chevron.down" : "chevron.right").glyphFont(9.5, weight: .semibold)
             }
             .foregroundStyle(FStyle.text(scheme))
             .padding(.horizontal, 18)
@@ -1129,7 +1129,7 @@ struct FondationMacRootView: View {
     }
 
     private func sectionLabel(_ t: String, target: Bool = false) -> some View {
-        Text(t).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
+        Text(t).textFont(12, weight: .medium).foregroundStyle(FStyle.textMuted(scheme))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 18).frame(height: 26)
             .background(target ? FStyle.fg(scheme).opacity(0.04) : .clear)
@@ -1140,9 +1140,9 @@ struct FondationMacRootView: View {
         let collapsed = collapsedGroups.contains(name)
         let ids = threads.map(\.id)
         return HStack(spacing: 6) {
-            Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.system(size: 9, weight: .semibold))
-            Text(name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
-            Text("\(threads.count)").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+            Image(systemName: collapsed ? "chevron.right" : "chevron.down").glyphFont(9, weight: .semibold)
+            Text(name).textFont(12.5, weight: .medium).lineLimit(1)
+            Text("\(threads.count)").textFont(12).foregroundStyle(FStyle.textMuted(scheme))
             Spacer()
             Menu { groupMenu(name, ids: ids) } label: {
                 FIcon(name: .more, size: 14, color: FStyle.fgMuted(scheme)).frame(width: 22, height: 22).contentShape(Rectangle())
@@ -1572,13 +1572,13 @@ struct FondationMacRootView: View {
                         if renamingThreadId == thread.id {
                             TextField("Chat title", text: $renameText)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: ReadingMetrics.macListTitle, weight: .medium))
+                                .textFont(ReadingMetrics.macListTitle, weight: .medium)
                                 .focused($renameFocused)
                                 .onSubmit { commitRename(thread) }
                                 .onExitCommand { renamingThreadId = nil }
                         } else {
                             Text(sb.regenerating.contains(thread.id) ? "Regenerating…" : thread.title)
-                                .font(.system(size: ReadingMetrics.macListTitle, weight: snoozes.isUnread(thread.id) || selected ? .semibold : .medium))
+                                .textFont(ReadingMetrics.macListTitle, weight: snoozes.isUnread(thread.id) || selected ? .semibold : .medium)
                                 .foregroundStyle(selected ? FStyle.textStrong(scheme) : FStyle.text(scheme))
                                 .lineLimit(wrap ? 2 : 1)
                                 .threadTitleFade(thread.title)
@@ -1598,7 +1598,7 @@ struct FondationMacRootView: View {
                         // Le bouton "Woke" garde sa place au survol, les actions s'ajoutent à côté.
                         if isWoke(thread) {
                             Button { wake(thread.id) } label: {
-                                HStack(spacing: 4) { Image(systemName: "alarm").font(.system(size: 11)); Text("Woke").font(.system(size: 12.5, weight: .medium)) }
+                                HStack(spacing: 4) { Image(systemName: "alarm").glyphFont(11); Text("Woke").textFont(12.5, weight: .medium) }
                                     .foregroundStyle(FondationPalette.amber)
                             }
                             .buttonStyle(.plain).help("Dismiss Woke notification")
@@ -1611,7 +1611,7 @@ struct FondationMacRootView: View {
                                 // Snooze and Settle: advanced interface only. Simple keeps Archive.
                                 if advancedUI {
                                     Menu { snoozeChoices([thread.id]) } label: {
-                                        Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme)).frame(width: 22, height: 18).contentShape(Rectangle())
+                                        Image(systemName: "clock").glyphFont(11).foregroundStyle(FStyle.textMuted(scheme)).frame(width: 22, height: 18).contentShape(Rectangle())
                                     }
                                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                                     .help("Snooze chat")
@@ -1625,12 +1625,12 @@ struct FondationMacRootView: View {
                             HStack(spacing: 5) {
                                 if store.selectedThreadId != thread.id && threadDrafts.hasDraft(thread.id) { UnsentDraftIndicator() }
                                 if thread.pinned == true {
-                                    Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(FStyle.textMuted(scheme)).help("Pinned")
+                                    Image(systemName: "pin.fill").glyphFont(9).foregroundStyle(FStyle.textMuted(scheme)).help("Pinned")
                                 }
                                 // Indicateur de pression mémoire sur les threads qui tournent.
                                 if thread.runState.isWorking && HostHealth.shared.pressure {
                                     let msg = "Using \(store.shell?.environment.rssMegabytes ?? "memory") while this machine is low on memory. Stopping it helps the rest."
-                                    Image(systemName: "memorychip").font(.system(size: 10)).foregroundStyle(FondationPalette.amber)
+                                    Image(systemName: "memorychip").glyphFont(10).foregroundStyle(FondationPalette.amber)
                                         .help(msg).accessibilityLabel(msg)
                                 }
                                 ThreadStatusLabel(thread: thread)
@@ -1692,7 +1692,7 @@ struct FondationMacRootView: View {
         let hovered = sidebarHover.isHovered(thread.id)
         HStack(spacing: 6) {
             Text(thread.title)
-                .font(FStyle.body)
+                .textFont(FStyle.body)
                 .foregroundStyle(selected ? FStyle.textStrong(scheme) : FStyle.textMuted(scheme))
                 .lineLimit(1)
                 .threadTitleFade(thread.title)
@@ -1703,8 +1703,8 @@ struct FondationMacRootView: View {
                 if hovered {
                     rowAction("sunrise", "Wake chat now") { wake(thread.id) }
                 } else if let ms = thread.snoozedUntilMs {
-                    HStack(spacing: 4) { Image(systemName: "clock").font(.system(size: 10)); Text(sidebarWakeLabel(ms)) }
-                        .font(.system(size: 12)).foregroundStyle(FStyle.working)
+                    HStack(spacing: 4) { Image(systemName: "clock").glyphFont(10); Text(sidebarWakeLabel(ms)) }
+                        .textFont(12).foregroundStyle(FStyle.working)
                 }
             case .settled:
                 if hovered {
@@ -1713,7 +1713,7 @@ struct FondationMacRootView: View {
                         archiveRowAction(thread)
                     }
                 } else {
-                    Text(FStyle.relative(thread.settledAtMs ?? thread.updatedAtMs)).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text(FStyle.relative(thread.settledAtMs ?? thread.updatedAtMs)).textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                 }
             case .grouped:
                 if hovered && renamingThreadId != thread.id && advancedUI {
@@ -1756,16 +1756,16 @@ struct FondationMacRootView: View {
             HStack(spacing: 8) {
                 ProjectBadge(name: project.name)
                 Text(project.name)
-                    .font(FStyle.body)
+                    .textFont(FStyle.body)
                     .foregroundStyle(FStyle.text(scheme))
                     .lineLimit(1)
                 // Chat count and last activity, as the iOS project rows.
                 if !threads.isEmpty {
-                    Text("\(threads.count)").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(FStyle.textMuted(scheme))
+                    Text("\(threads.count)").textFont(11.5).monospacedDigit().foregroundStyle(FStyle.textMuted(scheme))
                 }
                 Spacer()
                 if let last = threads.map(\.updatedAtMs).max() {
-                    Text(FStyle.relative(last)).font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text(FStyle.relative(last)).textFont(11.5).foregroundStyle(FStyle.textMuted(scheme))
                 }
             }
             .padding(.leading, 17)
@@ -1777,7 +1777,7 @@ struct FondationMacRootView: View {
         .accessibilityIdentifier("fd.sidebar.project.\(project.id)")
         // "+" : nouveau chat dans ce projet, juste avant le chevron.
         Button { startDraft(projectId: project.id) } label: {
-            Image(systemName: "plus").font(.system(size: 11, weight: .medium))
+            Image(systemName: "plus").glyphFont(11, weight: .medium)
                 .foregroundStyle(FStyle.textMuted(scheme))
                 .frame(width: 24, height: 24).contentShape(Rectangle())
         }
@@ -1787,7 +1787,7 @@ struct FondationMacRootView: View {
         .accessibilityLabel("New chat in \(project.name)")
         Button(action: toggle) {
             Image(systemName: collapsed ? "chevron.right" : "chevron.down")
-                .font(.system(size: 10, weight: .semibold))
+                .glyphFont(10, weight: .semibold)
                 .foregroundStyle(FStyle.textMuted(scheme))
                 .frame(width: 18, height: 38).contentShape(Rectangle())
         }
@@ -1832,9 +1832,9 @@ struct FondationMacRootView: View {
                 if collapsed { collapsedProjects.remove(id) } else { collapsedProjects.insert(id) }
             } label: {
                 HStack(spacing: 6) {
-                    Text("Chats").font(.system(size: 12, weight: .medium))
-                    Text("\(threads.count)").font(.system(size: 12).monospacedDigit()).opacity(0.7)
-                    Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.system(size: 9, weight: .semibold))
+                    Text("Chats").textFont(12, weight: .medium)
+                    Text("\(threads.count)").textFont(12).monospacedDigit().opacity(0.7)
+                    Image(systemName: collapsed ? "chevron.right" : "chevron.down").glyphFont(9, weight: .semibold)
                     Spacer()
                 }
                 .frame(height: 26).contentShape(Rectangle())
@@ -1843,7 +1843,7 @@ struct FondationMacRootView: View {
             .accessibilityLabel("Chats, \(threads.count)")
             .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
             Button { startDraftWithoutProject() } label: {
-                Image(systemName: "plus").font(.system(size: 11, weight: .medium)).frame(width: 22, height: 22).contentShape(Rectangle())
+                Image(systemName: "plus").glyphFont(11, weight: .medium).frame(width: 22, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("New chat without a project")
@@ -1870,7 +1870,7 @@ struct FondationMacRootView: View {
                 archive([thread.id])
             }
         } label: {
-            Image(systemName: "archivebox").font(.system(size: 11))
+            Image(systemName: "archivebox").glyphFont(11)
                 .foregroundStyle(armed ? FStyle.hex(0xF87171) : FStyle.textMuted(scheme))
                 .frame(width: 22, height: 18).contentShape(Rectangle())
         }
@@ -1881,7 +1881,7 @@ struct FondationMacRootView: View {
 
     private func rowAction(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
+            Image(systemName: symbol).glyphFont(11).foregroundStyle(FStyle.textMuted(scheme))
                 .frame(width: 22, height: 18).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1976,7 +1976,7 @@ struct FondationMacRootView: View {
                         HStack(spacing: 6) {
                             FProjectBadge(name: project.name)
                             Text(project.name)
-                                .font(.system(size: 14, weight: .medium))
+                                .textFont(14, weight: .medium)
                                 .foregroundStyle(FStyle.fgMuted(scheme))
                         }
                         .contentShape(Rectangle())
@@ -1993,7 +1993,7 @@ struct FondationMacRootView: View {
                         .accessibilityLabel("New chat in \(project.name)")
                     }
                     Text("/")
-                        .font(.system(size: 14))
+                        .textFont(14)
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.horizontal, 4)
                 }
@@ -2004,17 +2004,17 @@ struct FondationMacRootView: View {
                     // Fil d'Ariane parent quand le thread est un sous-agent ou une branche.
                     if let pid = t.parentThreadId, let parent = store.shell?.activeThreads.first(where: { $0.id == pid }) {
                         Button { open(parent) } label: {
-                            Text(parent.title).font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
+                            Text(parent.title).textFont(14, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
                         }
                         .buttonStyle(.plain)
                         .help("Open parent chat: \(parent.title)")
                         .accessibilityLabel("Open parent chat: \(parent.title)")
-                        Text("/").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme)).padding(.horizontal, 4)
+                        Text("/").textFont(14).foregroundStyle(FStyle.fgMuted(scheme)).padding(.horizontal, 4)
                     }
                     if headerRenaming {
                         TextField("Chat title", text: $renameText)
                             .textFieldStyle(.plain)
-                            .font(.system(size: 14, weight: .medium))
+                            .textFont(14, weight: .medium)
                             .frame(maxWidth: 360)
                             .focused($renameFocused)
                             .onAppear { focusRenameField() }
@@ -2040,7 +2040,7 @@ struct FondationMacRootView: View {
                         HStack(spacing: 0) {
                             Button { ShellClickTimer.shared.click(single: { ShellMenu.popUpAtMouse(threadSMItems(t)) },
                                                                   double: { renameText = t.title; headerRenaming = true }) } label: {
-                                Text(t.title).font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                                Text(t.title).textFont(14, weight: .medium).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                                     .fixedSize()
                                     .contentShape(Rectangle())
                             }
@@ -2166,7 +2166,7 @@ struct FondationMacRootView: View {
                 .onSubmit { findIndex += 1 }
                 .onExitCommand { showFind = false; findText = "" }
             Text(findMatches.isEmpty ? "0/0" : "\(findIndex % findMatches.count + 1)/\(findMatches.count)")
-                .font(FStyle.small).foregroundStyle(FStyle.textMuted(scheme))
+                .textFont(FStyle.small).foregroundStyle(FStyle.textMuted(scheme))
             rowAction("chevron.up", "Previous match") { findIndex = max(0, findIndex - 1 + max(findMatches.count, 1)) }
             rowAction("chevron.down", "Next match") { findIndex += 1 }
             rowAction("xmark", "Close find") { showFind = false; findText = "" }
@@ -2263,7 +2263,7 @@ struct FondationMacRootView: View {
                             // Perf: rows above the render window (TimelinePerf.swift), added on demand.
                             Button("Show earlier turns") { TimelineTailWindow.shared.showMore(blocks, threadId: page.thread.id) }
                                 .buttonStyle(.plain)
-                                .font(FStyle.small)
+                                .textFont(FStyle.small)
                                 .foregroundStyle(FStyle.textMuted(scheme))
                                 .frame(maxWidth: .infinity)
                         } else if page.hasEarlier, let gap = page.gapBeforeOrdinal {
@@ -2271,7 +2271,7 @@ struct FondationMacRootView: View {
                                 Task { await store.loadThread(page.thread.id, includeDiff: false, beforeOrdinal: gap) }
                             }
                             .buttonStyle(.plain)
-                            .font(FStyle.small)
+                            .textFont(FStyle.small)
                             .foregroundStyle(FStyle.textMuted(scheme))
                             .frame(maxWidth: .infinity)
                         }
@@ -2440,7 +2440,7 @@ struct FondationMacRootView: View {
                         Task { await store.loadThread(threadId, includeDiff: false, beforeOrdinal: gap) }
                     }
                     .buttonStyle(.plain)
-                    .font(FStyle.small)
+                    .textFont(FStyle.small)
                     .foregroundStyle(FStyle.textMuted(scheme))
                     .frame(maxWidth: .infinity), page: page))
             })
@@ -2889,7 +2889,7 @@ struct FondationMacRootView: View {
                     } else if isWorking || store.selectedThread?.waitsOnApproval == true, let tid = store.selectedThreadId, promptText.isEmpty {
                         Button { banners.stopRequestedAt[tid] = Date(); Task { await store.cancelRun(threadId: tid) } } label: {
                             Image(systemName: "stop.fill")
-                                .font(.system(size: 10))
+                                .glyphFont(10)
                                 .foregroundStyle(.white)
                                 .frame(width: 32, height: 32)
                                 .background(FStyle.stop)
@@ -3069,7 +3069,7 @@ struct FondationMacRootView: View {
                                     renamingDeviceTab = false
                                 }
                             } else {
-                                Text(tabLabel(tab)).font(.system(size: 12)).lineLimit(1)
+                                Text(tabLabel(tab)).textFont(12).lineLimit(1)
                             }
                             Color.clear.frame(width: 14, height: 14)
                         }
@@ -3208,7 +3208,7 @@ struct FondationMacRootView: View {
         Button { blankTabActive = true } label: {
             HStack(spacing: 4) {
                 FIcon(name: .plus, size: 12, color: blankTabActive ? FStyle.fg(scheme) : FStyle.fgMuted(scheme)).frame(width: 16, height: 16)
-                Text("New tab").font(.system(size: 12)).lineLimit(1)
+                Text("New tab").textFont(12).lineLimit(1)
                 Color.clear.frame(width: 14, height: 14)
             }
             .foregroundStyle(blankTabActive ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
@@ -3246,7 +3246,7 @@ struct FondationMacRootView: View {
                     Text(title).foregroundStyle(FStyle.controlFg(scheme)).lineLimit(2)
                     if let detail { Text(detail).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1) }
                 }
-                .font(.system(size: 13, weight: .medium))
+                .textFont(13, weight: .medium)
                 Spacer(minLength: 6)
                 trailing()
             }
@@ -3286,7 +3286,7 @@ struct FondationMacRootView: View {
                 .padding(.bottom, 10)
             }
             if sections.isEmpty {
-                Text("Right-click to choose what to show").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text("Right-click to choose what to show").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(maxWidth: .infinity).padding(12)
             }
         }
@@ -3428,7 +3428,7 @@ struct FondationMacRootView: View {
                     envRow(primary.name) {
                         envIcon(.terminal)
                     } trailing: {
-                        if let k = primary.keybinding { Text(k).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme)) }
+                        if let k = primary.keybinding { Text(k).textFont(12, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme)) }
                     } action: { runScript(primary) }
                     .accessibilityLabel("Run \(primary.name)")
                     .contextMenu {
@@ -3483,7 +3483,7 @@ struct FondationMacRootView: View {
                             Text("+\(thread?.diffAdded ?? 0)")
                             Text("-\(thread?.diffRemoved ?? 0)")
                         }
-                        .font(.system(size: 12, design: .monospaced))
+                        .textFont(12, design: .monospaced)
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.trailing, 3)
                     } action: { envCardPeek = envCardShown; open(.diff) } // the card stays, over the panel
@@ -4182,12 +4182,12 @@ struct FondationMacRootView: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 7) {
                     // Crayon, projet, puis « Discard draft » (×) au survol.
-                    Image(systemName: "square.and.pencil").font(.system(size: 10, weight: .medium)).foregroundStyle(FondationPalette.amber).accessibilityHidden(true)
+                    Image(systemName: "square.and.pencil").glyphFont(10, weight: .medium).foregroundStyle(FondationPalette.amber).accessibilityHidden(true)
                     ProjectBadge(name: project?.name ?? "No project")
-                    Text(project?.name ?? "No project").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
+                    Text(project?.name ?? "No project").textFont(12.5).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
                     Spacer(minLength: 6)
                     Button { discardDraft() } label: {
-                        Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(FStyle.textMuted(scheme))
+                        Image(systemName: "xmark").glyphFont(9, weight: .semibold).foregroundStyle(FStyle.textMuted(scheme))
                             .frame(width: 18, height: 18).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).help("Discard draft").accessibilityLabel("Discard draft")
@@ -4195,7 +4195,7 @@ struct FondationMacRootView: View {
                 }
                 .frame(height: 20)
                 Text(preview)
-                    .font(.system(size: 14)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
+                    .textFont(14).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
             }
             .padding(10)
             .background(selected ? FStyle.selectedRow(scheme) : .clear)

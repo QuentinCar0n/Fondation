@@ -54,7 +54,7 @@ public struct ConnectionStatusPill: View {
         HStack(spacing: 5) {
             StatusMark(tone: offline ? .failure : .progress, animated: !reduceMotion)
             Text(offline ? "Offline" : "Reconnecting")
-                .font(.system(size: 11, weight: .medium))
+                .textFont(11, weight: .medium)
                 .foregroundStyle(muted)
                 .lineLimit(1)
         }

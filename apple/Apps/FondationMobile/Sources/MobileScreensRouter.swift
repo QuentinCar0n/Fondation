@@ -193,13 +193,13 @@ struct MobileScreensNotFound: View {
         ScrollView {
             VStack(spacing: 16) {
                 Text("Route not found")
-                    .font(.scaled(30, weight: .bold))
+                    .textFont(30, weight: .bold)
                     .foregroundStyle(MStyle.fg)
                     .textSelection(.enabled)
                     .accessibilityAddTraits(.isHeader)
                 Button(action: onReturnHome) {
                     Text("Return home")
-                        .font(.scaled(16, weight: .bold))
+                        .textFont(16, weight: .bold)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 20).padding(.vertical, 14)
                         .background(MStyle.primary, in: Capsule())
@@ -241,9 +241,9 @@ struct MobileScreensThreadMovedScreen: View {
         let t = store.shell?.activeThreads.first { $0.id == threadId }
         let project = store.shell?.projects.first { $0.id == t?.projectId }
         VStack(spacing: 12) {
-            Image(systemName: "checkmark.circle").font(.scaled(34)).foregroundStyle(MStyle.emerald)
-            Text(t?.title ?? "Chat").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
-            Text("Moved to \(project?.name ?? "the new project")").font(.scaled(14)).foregroundStyle(MStyle.muted)
+            Image(systemName: "checkmark.circle").glyphFont(34).foregroundStyle(MStyle.emerald)
+            Text(t?.title ?? "Chat").textFont(18, weight: .bold).foregroundStyle(MStyle.fg)
+            Text("Moved to \(project?.name ?? "the new project")").textFont(14).foregroundStyle(MStyle.muted)
             Button("Back to chat") { dismiss() }.buttonStyle(.bordered).padding(.top, 6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

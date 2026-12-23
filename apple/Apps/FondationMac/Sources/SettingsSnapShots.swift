@@ -472,12 +472,12 @@ struct SnapshotsSettingsPage: View {
         Button { recording ? stopRecording() : startRecording() } label: {
             HStack(spacing: 4) {
                 if recording {
-                    Text("Press shortcut…").font(SFont.ui(13))
+                    Text("Press shortcut…").settingsFont(13)
                 } else if shown.isNone {
-                    Text("Change shortcut").font(SFont.ui(13))
+                    Text("Change shortcut").settingsFont(13)
                 } else {
                     ForEach(shown.isModifierPair ? ["⇧", "⇧"] : KeybindingsSettingsPage.keys(shown.spec), id: \.self) { k in
-                        Text(k).font(.system(size: 11, weight: .medium)).padding(.horizontal, 5).frame(minWidth: 20, minHeight: 20)
+                        Text(k).textFont(11, weight: .medium).padding(.horizontal, 5).frame(minWidth: 20, minHeight: 20)
                             .background(SettingsColors.strong(scheme).opacity(0.07), in: RoundedRectangle(cornerRadius: 4))
                     }
                 }
@@ -584,7 +584,7 @@ struct SnapShotSetupSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Set up snapshots").font(.system(size: 16, weight: .semibold))
+            Text("Set up snapshots").textFont(16, weight: .semibold)
             HStack(spacing: 6) {
                 stepChip("Access", active: step == .access)
                 LucideIcon(name: "chevron-right", size: 12).foregroundStyle(SettingsColors.muted(scheme))
@@ -609,14 +609,14 @@ struct SnapShotSetupSheet: View {
     }
 
     private func stepChip(_ t: String, active: Bool) -> some View {
-        Text(t).font(SFont.ui(12, .medium)).padding(.horizontal, 8).padding(.vertical, 3)
+        Text(t).settingsFont(12, .medium).padding(.horizontal, 8).padding(.vertical, 3)
             .background(active ? SettingsColors.strong(scheme).opacity(0.1) : .clear, in: Capsule())
             .foregroundStyle(active ? SettingsColors.strong(scheme) : SettingsColors.muted(scheme))
     }
 
     @ViewBuilder private var access: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(service.screenRecording ? "Capture is ready" : "Allow snapshots").font(SFont.ui(14, .medium))
+            Text(service.screenRecording ? "Capture is ready" : "Allow snapshots").settingsFont(14, .medium)
             SMuted(service.screenRecording ? "Next, choose your shortcut." : "Allow each permission, then continue.")
         }
         permissionRow("Screen Recording", "Capture the window you're using.", granted: service.screenRecording) {
@@ -629,9 +629,9 @@ struct SnapShotSetupSheet: View {
         }
         if failed {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Let's try that again").font(SFont.ui(13, .medium))
+                Text("Let's try that again").settingsFont(13, .medium)
                 Text(service.lastError.map { "Couldn't check capture setup. \($0)" } ?? "Couldn't check snapshots. Try again to continue.")
-                    .font(SFont.ui(13)).foregroundStyle(.red)
+                    .settingsFont(13).foregroundStyle(.red)
             }
         }
     }
@@ -639,7 +639,7 @@ struct SnapShotSetupSheet: View {
     private func permissionRow(_ title: String, _ detail: String, granted: Bool, allow: @escaping () -> Void) -> some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(SFont.ui(13, .medium))
+                Text(title).settingsFont(13, .medium)
                 SMuted(detail)
             }
             Spacer()
@@ -654,7 +654,7 @@ struct SnapShotSetupSheet: View {
 
     @ViewBuilder private var shortcut: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Choose your shortcut").font(SFont.ui(14, .medium))
+            Text("Choose your shortcut").settingsFont(14, .medium)
             SMuted("Use both Shift keys, or record a different shortcut.")
         }
         HStack { shortcutButton; Spacer() }

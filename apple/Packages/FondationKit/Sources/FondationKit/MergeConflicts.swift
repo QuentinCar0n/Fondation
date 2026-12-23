@@ -198,13 +198,13 @@ public struct MergeConflictBanner: View {
             if let state, state.inProgress {
                 HStack(spacing: 8) {
                     Image(systemName: state.unresolved > 0 ? "exclamationmark.triangle" : "checkmark.circle")
-                        .font(.system(size: 12))
+                        .glyphFont(12)
                         .foregroundStyle(state.unresolved > 0 ? Color.orange : FStyle.added)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(state.title).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                        Text(state.title).textFont(12.5, weight: .medium).lineLimit(1)
                         Text(state.unresolved == 0 ? "All conflicts resolved"
                              : state.unresolved == 1 ? "1 file with conflicts" : "\(state.unresolved) files with conflicts")
-                            .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
+                            .textFont(11.5).foregroundStyle(FStyle.textMuted(scheme))
                     }
                     Spacer(minLength: 4)
                     Button(state.unresolved > 0 ? "Resolve conflicts" : "Review") { presenting = true }
@@ -271,14 +271,14 @@ public struct MergeConflictsView: View {
             header
             Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
             if let error {
-                Text(error).font(.system(size: 12)).foregroundStyle(FStyle.removed)
+                Text(error).textFont(12).foregroundStyle(FStyle.removed)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14).padding(.vertical, 6)
                     .textSelection(.enabled)
             }
             if let state, !state.inProgress {
                 Text("No merge or rebase in progress.")
-                    .font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+                    .textFont(13).foregroundStyle(FStyle.textMuted(scheme))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if compact {
                 if selected == nil { fileList } else { fileDetail }
@@ -309,11 +309,11 @@ public struct MergeConflictsView: View {
                     .buttonStyle(.plain).accessibilityLabel("Back to files")
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(state?.title ?? "Merge conflicts").font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                Text(state?.title ?? "Merge conflicts").textFont(14, weight: .semibold).lineLimit(1)
                 if let s = state, s.inProgress {
                     Text(s.unresolved == 0 ? "Every file is resolved. Continue to finish."
                          : "\(s.unresolved) of \(s.files.count) files left")
-                        .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
+                        .textFont(11.5).foregroundStyle(FStyle.textMuted(scheme))
                 }
             }
             Spacer()
@@ -338,12 +338,12 @@ public struct MergeConflictsView: View {
                         HStack(spacing: 8) {
                             Image(systemName: f.resolved ? "checkmark.circle.fill" : "exclamationmark.triangle")
                                 .foregroundStyle(f.resolved ? FStyle.added : Color.orange)
-                                .font(.system(size: 11.5))
+                                .glyphFont(11.5)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text((f.path as NSString).lastPathComponent).font(.system(size: 12.5))
+                                Text((f.path as NSString).lastPathComponent).textFont(12.5)
                                     .foregroundStyle(FStyle.text(scheme)).lineLimit(1)
                                 Text(f.resolved ? "Resolved" : f.kindLabel)
-                                    .font(.system(size: 10.5)).foregroundStyle(FStyle.textMuted(scheme))
+                                    .textFont(10.5).foregroundStyle(FStyle.textMuted(scheme))
                             }
                             Spacer(minLength: 0)
                         }
@@ -369,20 +369,20 @@ public struct MergeConflictsView: View {
                 Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
                 if manual {
                     TextEditor(text: $manualText)
-                        .font(.system(size: 12, design: .monospaced))
+                        .textFont(12, design: .monospaced)
                         .scrollContentBackground(.hidden)
                         .padding(8)
                 } else if detail.resolved {
                     ScrollView {
                         Text(detail.working ?? "File removed")
-                            .font(.system(size: 12, design: .monospaced))
+                            .textFont(12, design: .monospaced)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                             .textSelection(.enabled)
                     }
                 } else if detail.binary || detail.segments.isEmpty {
                     VStack(spacing: 8) {
                         Text(detail.binary ? "Binary file: keep one side." : "One side deleted this file: keep or delete it.")
-                            .font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+                            .textFont(13).foregroundStyle(FStyle.textMuted(scheme))
                         HStack {
                             Button(detail.ours == nil && !detail.binary ? "Delete (ours)" : "Keep ours") { Task { await resolveSide("ours") } }
                             Button(detail.theirs == nil && !detail.binary ? "Delete (theirs)" : "Keep theirs") { Task { await resolveSide("theirs") } }
@@ -405,17 +405,17 @@ public struct MergeConflictsView: View {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             Text("Select a file to resolve.")
-                .font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+                .textFont(13).foregroundStyle(FStyle.textMuted(scheme))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
     private func fileToolbar(_ d: MergeConflictFileDetail) -> some View {
         HStack(spacing: 8) {
-            Text(d.path).font(.system(size: 12.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
+            Text(d.path).textFont(12.5, weight: .medium).lineLimit(1).truncationMode(.middle)
             if !d.resolved && d.conflictCount > 0 {
                 Text(d.conflictCount == 1 ? "1 conflict" : "\(d.conflictCount) conflicts")
-                    .font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
+                    .textFont(11).foregroundStyle(FStyle.textMuted(scheme))
             }
             Spacer(minLength: 4)
             if manual {
@@ -471,7 +471,7 @@ public struct MergeConflictsView: View {
         let shown: [String] = trimmed.count <= 7 ? trimmed : Array(trimmed.prefix(3)) + ["⋯ \(trimmed.count - 6) unchanged lines"] + Array(trimmed.suffix(3))
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(shown.enumerated()), id: \.offset) { _, l in
-                Text(l.isEmpty ? " " : l).font(.system(size: 11.5, design: .monospaced))
+                Text(l.isEmpty ? " " : l).textFont(11.5, design: .monospaced)
                     .foregroundStyle(l.hasPrefix("⋯ ") ? FStyle.textDim(scheme) : FStyle.textMuted(scheme))
                     .lineLimit(1)
             }
@@ -483,8 +483,8 @@ public struct MergeConflictsView: View {
         let choice = choices[index]
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text("Conflict \(index + 1)").font(.system(size: 11.5, weight: .semibold))
-                if let choice { Text("· \(choiceLabel(choice))").font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme)) }
+                Text("Conflict \(index + 1)").textFont(11.5, weight: .semibold)
+                if let choice { Text("· \(choiceLabel(choice))").textFont(11.5).foregroundStyle(FStyle.textMuted(scheme)) }
                 Spacer()
                 ForEach([("ours", "Ours"), ("theirs", "Theirs"), ("both", "Both")] + (showBase ? [("base", "Base")] : []), id: \.0) { key, label in
                     Button(label) { choices[index] = key; editingBlock = nil }
@@ -503,7 +503,7 @@ public struct MergeConflictsView: View {
             .controlSize(.mini)
             if editingBlock == index {
                 TextEditor(text: Binding(get: { custom[index] ?? "" }, set: { custom[index] = $0 }))
-                    .font(.system(size: 11.5, design: .monospaced))
+                    .textFont(11.5, design: .monospaced)
                     .frame(minHeight: 80)
                     .scrollContentBackground(.hidden)
                     .background(FStyle.codeBg(scheme), in: RoundedRectangle(cornerRadius: 6))
@@ -515,9 +515,9 @@ public struct MergeConflictsView: View {
                 ForEach(panes, id: \.0) { title, label, text, tint in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(label.map { "\(title) · \($0)" } ?? title)
-                            .font(.system(size: 10.5, weight: .medium)).foregroundStyle(tint).lineLimit(1)
+                            .textFont(10.5, weight: .medium).foregroundStyle(tint).lineLimit(1)
                         Text(text.isEmpty ? "(empty)" : text.hasSuffix("\n") ? String(text.dropLast()) : text)
-                            .font(.system(size: 11.5, design: .monospaced))
+                            .textFont(11.5, design: .monospaced)
                             .foregroundStyle(text.isEmpty ? FStyle.textDim(scheme) : FStyle.text(scheme))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)

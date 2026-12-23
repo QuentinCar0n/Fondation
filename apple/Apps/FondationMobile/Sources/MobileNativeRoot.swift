@@ -610,10 +610,10 @@ struct MobileAccountBubble: View {
                 Image(decorative: photo, scale: 1).resizable().interpolation(.high).scaledToFill()
                     .frame(width: 28, height: 28).clipShape(Circle())
             } else if initials.isEmpty {
-                Image(systemName: "person.crop.circle").font(.scaled(19, weight: .regular)).foregroundStyle(MStyle.fg)
+                Image(systemName: "person.crop.circle").glyphFont(19, weight: .regular).foregroundStyle(MStyle.fg)
             } else {
                 Circle().fill(MStyle.primary.opacity(0.9)).frame(width: 28, height: 28)
-                Text(initials).font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.onPrimary)
+                Text(initials).textFont(12, weight: .semibold).foregroundStyle(MStyle.onPrimary)
                     .minimumScaleFactor(0.7).lineLimit(1)
             }
         }
@@ -630,11 +630,11 @@ struct MobileBrandTitle: View {
         HStack(spacing: 5) {
             // Wordmark in full weight, the tab name lighter beside it; no stage badge in production.
             Text("Fondation")
-                .font(.scaled(20, weight: .heavy))
+                .textFont(20, weight: .heavy)
                 .kerning(-0.6)
                 .foregroundStyle(MStyle.fg)
             Text("Ultra")
-                .font(.scaled(21, weight: .medium))
+                .textFont(21, weight: .medium)
                 .kerning(-0.5)
                 .foregroundStyle(MStyle.muted)
         }
@@ -807,7 +807,7 @@ struct MobileThreadToolbarGlyph: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.scaled(16, weight: .regular))
+            .glyphFont(16, weight: .regular)
             .imageScale(.medium)
             .foregroundStyle(MStyle.fg)
             .frame(width: 28, height: 28)
@@ -1072,7 +1072,7 @@ struct MobileThreadHeaderTitle: View {
                     .accessibilityLabel("Loading chat title")
             } else {
             Text(title.isEmpty ? "New chat" : title)
-                .font(.scaled(16, weight: .semibold))
+                .textFont(16, weight: .semibold)
                 .kerning(-0.2)
                 .foregroundStyle(MStyle.fg)
                 .lineLimit(1)
@@ -1093,16 +1093,19 @@ struct MobileThreadHeaderTitle: View {
                 // No turn dot here (owner review 2026-12-20): Working shows once, inline in the
                 // thread (issue #5); the subtitle stays project · account.
             }
-            .font(.scaled(12, weight: .medium))
+            .textFont(12, weight: .medium)
             // fg at 70 %: muted nearly failed the contrast audit over the glass header (E2E G3).
             .foregroundStyle(MStyle.fg.opacity(0.7))
             .animation(MobileMotion.snappy, value: working)
             .animation(MobileMotion.snappy, value: connected)
         }
+        // Two lines in a navigation bar, which keeps its height. A long press shows them larger.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
         .accessibilityValue(working ? "Working" : (connected ? "" : "Reconnecting"))
+        .accessibilityShowsLargeContentViewer { Text(title.isEmpty ? "New chat" : title) }
     }
 }
 

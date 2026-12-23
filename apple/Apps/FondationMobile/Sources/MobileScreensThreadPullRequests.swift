@@ -136,11 +136,11 @@ struct MobileScreensThreadPullRequestsSheet: View {
                     Section {
                         ForEach(model.lines) { line in row(line) }
                     } header: {
-                        Text(model.summary).font(.scaled(12)).foregroundStyle(MStyle.muted).textCase(nil)
+                        Text(model.summary).textFont(12).foregroundStyle(MStyle.muted).textCase(nil)
                     }
                 } else if model.loaded {
                     Text("No linked \(model.noun)s.")
-                        .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                        .textFont(14).foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity).padding(.top, 24)
                         .listRowBackground(Color.clear)
                 } else {
@@ -191,11 +191,11 @@ struct MobileScreensThreadPullRequestsSheet: View {
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(line.pr?.title ?? "Waiting for host state") // [threads-B] LinkedPullRequestList fallback
-                        .font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
-                    Text(subtitle(line)).font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(1)
+                        .textFont(16, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(2)
+                    Text(subtitle(line)).textFont(13).foregroundStyle(MStyle.muted).lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.tertiary)
+                Image(systemName: "chevron.right").glyphFont(12, weight: .semibold).foregroundStyle(MStyle.tertiary)
             }
             .contentShape(Rectangle())
         }

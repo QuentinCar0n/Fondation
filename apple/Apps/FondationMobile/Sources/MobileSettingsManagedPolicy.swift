@@ -101,7 +101,7 @@ struct MSManagedPolicyNotice: View {
         VStack(spacing: 0) {
             if let p = managed.policy, !p.lockedSettings.isEmpty {
                 Text("Some settings are managed by \(p.organization) and cannot be changed here.")
-                    .font(MSType.footnote).foregroundStyle(MStyle.muted)
+                    .textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     .padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 Color.clear.frame(height: 0)
@@ -139,7 +139,7 @@ struct MSManagedByLine: View {
     var body: some View {
         Group {
             if let p = managed.policy {
-                Text("Managed by \(p.organization)").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                Text("Managed by \(p.organization)").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
             }
         }
         .task { await managed.load(store) }

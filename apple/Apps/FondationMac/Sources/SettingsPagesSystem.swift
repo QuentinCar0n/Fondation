@@ -149,7 +149,7 @@ struct SourceControlSettingsPage: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(h.name).font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme))
+                    Text(h.name).textFont(14, weight: .medium).foregroundStyle(FStyle.textStrong(scheme))
                     if !h.issues {
                         if let status, !status.isEmpty, h.id == "github", !status.lowercased().contains("logged in") {
                             let tool = "gh"
@@ -326,7 +326,7 @@ struct WorktreesSettingsPage: View {
                     if days.wrappedValue > 0 {
                         SStepper(value: Binding(get: { Int(days.wrappedValue) }, set: { days.wrappedValue = UInt32(max(1, $0)) }), range: 1...365, label: "days")
                     } else {
-                        Text("Off").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text("Off").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     }
                     SSwitch(isOn: Binding(get: { days.wrappedValue > 0 }, set: { days.wrappedValue = $0 ? 14 : 0 }), label: "Delete inactive worktrees")
                 }
@@ -337,7 +337,7 @@ struct WorktreesSettingsPage: View {
                         if settledDays >= 0 {
                             SStepper(value: $settledDays, range: 0...365, label: "Delete settled worktrees", unit: "days")
                         } else {
-                            Text("Off").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                            Text("Off").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                         }
                         SSwitch(isOn: Binding(get: { settledDays >= 0 }, set: { settledDays = $0 ? 7 : -1 }), label: "Delete settled worktrees")
                     }
@@ -513,8 +513,8 @@ struct EnvironmentsSettingsPage: View {
             Circle().fill(m.status == "In use" ? FStyle.added : m.status == "Standby" ? FondationPalette.amber : SettingsColors.muted(scheme))
                 .frame(width: 7, height: 7)
             VStack(alignment: .leading, spacing: 1) {
-                Text(m.name).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
-                Text("\(label) · \(via)").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1)
+                Text(m.name).settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+                Text("\(label) · \(via)").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1)
             }
             Spacer(minLength: 8)
             if m.peer != nil {
@@ -546,7 +546,7 @@ struct EnvironmentsSettingsPage: View {
 
     private func segment(_ title: String, _ value: String) -> some View {
         Button { view = value } label: {
-            Text(title).font(SFont.ui(14, .medium))
+            Text(title).settingsFont(14, .medium)
                 .foregroundStyle(view == value ? SettingsColors.strong(scheme) : SettingsColors.muted(scheme))
                 .padding(.horizontal, 10)
                 .frame(height: 24)
@@ -567,7 +567,7 @@ struct EnvironmentsSettingsPage: View {
                 HStack(spacing: 0) {
                     LucideIcon(name: "search", size: 16).foregroundStyle(SettingsColors.strong(scheme)).padding(.leading, 9)
                     TextField("", text: $find, prompt: Text("Find a machine").foregroundColor(SettingsColors.muted(scheme)))
-                        .textFieldStyle(.plain).font(SFont.ui(14)).foregroundStyle(SettingsColors.strong(scheme))
+                        .textFieldStyle(.plain).settingsFont(14).foregroundStyle(SettingsColors.strong(scheme))
                         .accessibilityLabel("Find a machine on the map")
                         .padding(.leading, 6)
                 }
@@ -580,7 +580,7 @@ struct EnvironmentsSettingsPage: View {
                             Text("Drag a plus onto a machine to link them.")
                             Text("Arrow keys move between machines. Enter opens a machine's details, with its routes and links. Space selects a machine for linking several at once. Tab from an environment reaches its link button. Plus and minus zoom, zero fits the map.")
                         }
-                        .font(SFont.ui(12)).padding(12).frame(width: 300).fixedSize(horizontal: false, vertical: true)
+                        .settingsFont(12).padding(12).frame(width: 300).fixedSize(horizontal: false, vertical: true)
                     }
             }
             .padding(.horizontal, 12)
@@ -615,8 +615,8 @@ struct EnvironmentsSettingsPage: View {
             .background(band)
             Rectangle().fill(hairline).frame(height: 1)
             HStack {
-                Text("This app").font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 240, alignment: .leading)
-                Text("Computers").font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("This app").settingsFont(11, .medium).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 240, alignment: .leading)
+                Text("Computers").settingsFont(11, .medium).foregroundStyle(SettingsColors.muted(scheme))
                 Spacer()
             }
             .padding(.horizontal, 36).padding(.top, 8)
@@ -691,15 +691,15 @@ struct EnvironmentsSettingsPage: View {
     private func legend<S: View>(_ title: String, @ViewBuilder sample: () -> S) -> some View {
         HStack(spacing: 6) {
             sample()
-            Text(title).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+            Text(title).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
         }
     }
 
     private var addSheet: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add computer").font(.system(size: 16, weight: .semibold))
+            Text("Add computer").textFont(16, weight: .semibold)
             Text("Paste the pairing link of another machine (Settings > Sharing & access > Create link on that machine).")
-                .font(.system(size: 12.5)).foregroundStyle(.secondary)
+                .textFont(12.5).foregroundStyle(.secondary)
             STextField(placeholder: "fondation://pair?env=…&endpoint=…&pk=…", text: $pairURI, width: 440, mono: true)
             HStack {
                 Spacer()
@@ -778,8 +778,8 @@ struct SharingSettingsPage: View {
                 HStack(spacing: 8) {
                     LucideIcon(name: "chevron-right", size: 16).foregroundStyle(SettingsColors.muted(scheme))
                         .rotationEffect(.degrees(showClients ? 90 : 0))
-                    Text("Authorized clients").font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                    Text(clientsSummary).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("Authorized clients").settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme))
+                    Text(clientsSummary).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     Spacer(minLength: 0)
                 }
                 .frame(height: 44)
@@ -812,10 +812,10 @@ struct SharingSettingsPage: View {
         .task { await store.refreshAdminData() }
         if showClients {
             VStack(alignment: .leading, spacing: 6) {
-                if store.peers.isEmpty { Text("No paired clients.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)) }
+                if store.peers.isEmpty { Text("No paired clients.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)) }
                 ForEach(store.peers) { p in
                     HStack {
-                        Text(p.name).font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
+                        Text(p.name).settingsFont(13).foregroundStyle(SettingsColors.strong(scheme))
                         Spacer()
                         SConfirmSmall(title: "Revoke", confirmTitle: "Revoke \(p.name)?", message: "This device loses access and must pair again.", confirmLabel: "Revoke") {
                             Task { await store.deletePeer(p.environmentId) }
@@ -829,14 +829,14 @@ struct SharingSettingsPage: View {
 
     private var pairingSheet: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Pair a device").font(.system(size: 16, weight: .semibold))
+            Text("Pair a device").textFont(16, weight: .semibold)
             if let pair = store.pairingInfo {
                 HStack(alignment: .top, spacing: 20) {
                     QRCodeView(payload: pair.uri).frame(width: 180, height: 180)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Scan with Fondation on iPhone or iPad, or paste the link in Add environment on another Mac.")
-                            .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
-                        Text("Fingerprint \(pair.fingerprint)").font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
+                            .textFont(13).fixedSize(horizontal: false, vertical: true)
+                        Text("Fingerprint \(pair.fingerprint)").textFont(12, design: .monospaced).foregroundStyle(.secondary)
                         SButton("Copy pairing link") { SettingsShell.copy(pair.uri) }
                     }
                 }
@@ -908,7 +908,7 @@ struct MaintenanceSettingsPage: View {
                     ForEach(r.entries, id: \.kind) { e in
                         let name = e.kind == "logs" ? "Rotated logs" : "Browser artifacts"
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(name).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                            Text(name).settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
                             SMuted("\(e.removed) removed, \(e.kept) kept, \(e.failed) failed · \(ByteCountFormatter.string(fromByteCount: e.bytes, countStyle: .file))")
                         }
                     }
@@ -940,7 +940,7 @@ struct MaintenanceSettingsPage: View {
 
     private var diagnosticsSheet: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Diagnostics").font(.system(size: 16, weight: .semibold))
+            Text("Diagnostics").textFont(16, weight: .semibold)
             if let d = store.diagnostics {
                 Group {
                     LabeledContent("Environment", value: d.environmentId)
@@ -951,7 +951,7 @@ struct MaintenanceSettingsPage: View {
                     LabeledContent("Schedules", value: "\(d.activeSchedules)")
                     LabeledContent("Uptime", value: "\(d.uptimeSecs / 60) min")
                 }
-                .font(.system(size: 13))
+                .textFont(13)
             } else {
                 ProgressView()
             }
@@ -1129,14 +1129,14 @@ struct AboutSettingsPage: View {
                     // [ui-mode] Simple: the version as plain text; copy and daemon details are advanced.
                     if uiMode == .advanced {
                         Button { SettingsShell.copy(version); copied = true } label: {
-                            Text(copied ? "Copied" : version).font(.system(size: 11, design: .monospaced))
+                            Text(copied ? "Copied" : version).textFont(11, design: .monospaced)
                                 .foregroundStyle(SettingsColors.muted(scheme)).frame(height: 16)
                         }
                         .buttonStyle(.plain)
                         .help("Daemon \(store.shell?.environment.daemonVersion ?? "?") · protocol \(store.shell?.environment.protocolVersion ?? 0). Click to copy.")
                         .accessibilityLabel("Copy version")
                     } else {
-                        Text(version).font(.system(size: 11, design: .monospaced))
+                        Text(version).textFont(11, design: .monospaced)
                             .foregroundStyle(SettingsColors.muted(scheme)).frame(height: 16)
                     }
                 }
@@ -1182,7 +1182,7 @@ struct AboutSettingsPage: View {
                         .accessibilityRepresentation { Text(pair.uri) }
                         .accessibilityHint("Pairing QR code")
                         .accessibilityIdentifier("fd.settings.pairing.uri")
-                    Text("Scan with your phone camera.").font(.system(size: 13))
+                    Text("Scan with your phone camera.").textFont(13)
                 } else { ProgressView() }
                 SButton("Done") { showPairing = false }
             }
@@ -1191,8 +1191,8 @@ struct AboutSettingsPage: View {
         }
         .sheet(isPresented: Binding(get: { sheetText != nil }, set: { if !$0 { sheetText = nil } })) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(sheetText?.0 ?? "").font(.system(size: 16, weight: .semibold))
-                Text(sheetText?.1 ?? "").font(.system(size: 13)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                Text(sheetText?.0 ?? "").textFont(16, weight: .semibold)
+                Text(sheetText?.1 ?? "").textFont(13).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 HStack { Spacer(); SButton("Done") { sheetText = nil } }
             }
             .padding(20)
@@ -1348,11 +1348,11 @@ struct ArchiveShelfButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 11))
-                Text(title).font(FStyle.small)
+                Image(systemName: icon).glyphFont(11)
+                Text(title).textFont(FStyle.small)
                 Spacer()
-                if let count { Text("\(count)").font(FStyle.small) }
-                if count != nil { Image(systemName: "chevron.right").font(.system(size: 9.5, weight: .semibold)) }
+                if let count { Text("\(count)").textFont(FStyle.small) }
+                if count != nil { Image(systemName: "chevron.right").glyphFont(9.5, weight: .semibold) }
             }
             .foregroundStyle(hover ? FStyle.text(scheme) : FStyle.textMuted(scheme))
             .padding(.horizontal, 18)

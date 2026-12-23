@@ -15,7 +15,7 @@ struct MemorySettingsPage: View {
         // Pas de titre de page : la barre latérale nomme la page, comme pour les autres réglages.
         VStack(alignment: .leading, spacing: 16) {
             CentralMemorySection(model: central, baseURL: store.baseURL, projects: store.shell?.projects ?? [])
-            Text("Conversation backup").font(.system(size: 15, weight: .semibold)).padding(.top, 10)
+            Text("Conversation backup").textFont(15, weight: .semibold).padding(.top, 10)
             ConversationMemorySettingsView(model: model, baseURL: store.baseURL, projects: store.shell?.projects ?? [])
         }
     }

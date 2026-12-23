@@ -91,11 +91,11 @@ struct MobileScreensUploadChips: View {
     var body: some View {
         ForEach(queue.items) { item in
             HStack(spacing: 4) {
-                Text(item.filename).font(.scaled(12)).lineLimit(1).foregroundStyle(MStyle.fg)
+                Text(item.filename).textFont(12).lineLimit(1).foregroundStyle(MStyle.fg)
                 Button { if item.failed != nil { onRetry(item.id) } } label: {
                     HStack(spacing: 2) {
-                        Image(systemName: item.failed != nil ? "arrow.clockwise" : "arrow.up").font(.scaled(9, weight: .bold))
-                        Text(item.failed != nil ? "Retry" : "\(MobileScreensUploadQueue.percent(item.progress))%").font(.scaled(10))
+                        Image(systemName: item.failed != nil ? "arrow.clockwise" : "arrow.up").glyphFont(9, weight: .bold)
+                        Text(item.failed != nil ? "Retry" : "\(MobileScreensUploadQueue.percent(item.progress))%").textFont(10)
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 5).padding(.vertical, 2)
@@ -108,7 +108,7 @@ struct MobileScreensUploadChips: View {
                 .accessibilityHint(item.failed ?? "")
             }
             .padding(.horizontal, 8)
-            .frame(height: 24)
+            .frame(minHeight: 24)
             .background(MStyle.chip, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(item.failed != nil ? MStyle.danger : .clear, lineWidth: 2))
         }

@@ -120,6 +120,9 @@ Mac first run (`lib/mac.mjs`): every launch is a returning user (`-onboarding.co
 unless the scenario's env sets `E2E_FIRST_RUN`: `1` clears the guide's saved state first (a real
 first launch), `resume` keeps it and passes nothing (the launch after a quit, A7 and A8).
 
+Mac text size: `E2E_TEXT_SIZE=12..20` in the env of a `launch` step sets Settings > Appearance >
+Text size for that launch only, as a launch argument (nothing is saved). TS1 uses it.
+
 Mac problem report: with `FONDATION_REPORT_DIR=<dir>` (Debug builds only) Help > Report a
 Problem writes its zip to `<dir>` and shows "Diagnostics file ready", instead of opening Mail,
 Finder or the browser. `checks/report-redacted.mjs <dir> <token file>` then fails on any token,

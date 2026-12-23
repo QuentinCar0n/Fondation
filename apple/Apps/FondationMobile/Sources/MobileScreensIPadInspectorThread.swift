@@ -46,9 +46,9 @@ struct MobileScreensThreadInspectorHeader: View {
                 iconButton("chevron.left", label: "Back", action: onBack)
             }
             VStack(alignment: .leading, spacing: 0) {
-                Text(title.isEmpty ? "Chat" : title).font(.scaled(16, weight: .bold)).foregroundStyle(MStyle.fg).lineLimit(1)
+                Text(title.isEmpty ? "Chat" : title).textFont(16, weight: .bold).foregroundStyle(MStyle.fg).lineLimit(1)
                 if !subtitle.isEmpty {
-                    Text(subtitle).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
+                    Text(subtitle).textFont(12).foregroundStyle(MStyle.muted).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -62,12 +62,12 @@ struct MobileScreensThreadInspectorHeader: View {
             }
         }
         .padding(.horizontal, 12)
-        .frame(height: 56)
+        .frame(minHeight: 56)
     }
 
     private func iconButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
+            Image(systemName: symbol).glyphFont(15, weight: .medium).foregroundStyle(MStyle.fg)
                 .frame(width: 40, height: 40)
                 .mobileScreensGlass(Circle(), interactive: true)
         }
@@ -93,12 +93,12 @@ struct MobileScreensInspectorThreadView: View {
                     if let page {
                         let rows = page.items.filter(MobileLinkedThreadView.isReadingRow)
                         if rows.isEmpty {
-                            Text("Nothing in this chat yet.").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                            Text("Nothing in this chat yet.").textFont(14).foregroundStyle(MStyle.muted)
                         }
                         ForEach(rows) { row($0) }
                     } else if failed {
-                        Text("Couldn't load this chat.").font(.scaled(14)).foregroundStyle(MStyle.muted)
-                        Button("Try again") { Task { await load() } }.font(.scaled(14, weight: .semibold))
+                        Text("Couldn't load this chat.").textFont(14).foregroundStyle(MStyle.muted)
+                        Button("Try again") { Task { await load() } }.textFont(14, weight: .semibold)
                     } else {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 24)
                     }
@@ -127,15 +127,15 @@ struct MobileScreensInspectorThreadView: View {
         case "user_message":
             HStack {
                 Spacer(minLength: 32)
-                Text(HealthSummaryAttachment.extract(item.kind.text ?? "").rest).font(.scaled(15)).foregroundStyle(MStyle.fg)
+                Text(HealthSummaryAttachment.extract(item.kind.text ?? "").rest).textFont(15).foregroundStyle(MStyle.fg)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(MStyle.chip, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
         case "assistant_message":
-            MarkdownView(item.kind.text ?? "", fontSize: 15)
+            MarkdownView(item.kind.text ?? "", textSize: 15)
         default:
             Text(MobileLinkedThreadView.summary(item))
-                .font(.scaled(12, design: .monospaced)).foregroundStyle(MStyle.muted).lineLimit(1)
+                .textFont(12, design: .monospaced).foregroundStyle(MStyle.muted).lineLimit(1)
         }
     }
 

@@ -29,7 +29,7 @@ public struct BotAlwaysAllowLine: View {
             .accessibilityHint("Adds \(appName) to the apps this bot may use")
             Spacer(minLength: 0)
         }
-        .font(.system(size: 12.5))
+        .textFont(12.5)
         .accessibilityElement(children: .contain)
     }
 }

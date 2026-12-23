@@ -371,7 +371,7 @@ public struct BotOverviewCard: View {
                 // A fixed size: the glyph sits in a fixed 26 pt disc and the card says the channels
                 // in words to VoiceOver; at accessibility sizes a scaled glyph spilled out of the disc.
                 Image(systemName: c.symbol)
-                    .font(.system(size: 12, weight: .semibold))
+                    .glyphFont(12, weight: .semibold)
                     .foregroundStyle(DataSurface.secondary(scheme))
                     .frame(width: 26, height: 26)
                     .background(Circle().fill(DataSurface.inset(scheme)))

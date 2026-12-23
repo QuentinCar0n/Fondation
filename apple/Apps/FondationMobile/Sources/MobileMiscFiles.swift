@@ -105,9 +105,9 @@ struct MobileFilesToast: View {
     var onDismiss: (() -> Void)? = nil
     var body: some View {
         HStack(spacing: 8) {
-            Text(text).font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
+            Text(text).textFont(14, weight: .medium).foregroundStyle(MStyle.fg)
             if let onDismiss {
-                Button(action: onDismiss) { Image(systemName: "xmark").font(.scaled(11, weight: .semibold)).foregroundStyle(MStyle.muted).frame(width: 24, height: 24) }
+                Button(action: onDismiss) { Image(systemName: "xmark").glyphFont(11, weight: .semibold).foregroundStyle(MStyle.muted).frame(width: 24, height: 24) }
                     .buttonStyle(.plain).accessibilityLabel("Dismiss message")
             }
         }
@@ -212,9 +212,9 @@ struct MobileFilesMessage: View {
     var action: (String, () -> Void)? = nil
     var body: some View {
         VStack(spacing: 8) {
-            Text(title).font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Text(title).textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
             if !detail.isEmpty {
-                Text(detail).font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                Text(detail).textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
             }
             if let action {
                 Button(action.0, action: action.1).filesGlassButton().padding(.top, 4)
@@ -286,9 +286,9 @@ struct MobileFileNavigator: View {
     private var header: some View {
         HStack(spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("Files").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Text("Files").textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                 if !projectName.isEmpty {
-                    Text(projectName).font(.scaled(15)).foregroundStyle(MStyle.muted)
+                    Text(projectName).textFont(15).foregroundStyle(MStyle.muted)
                         .lineLimit(1).truncationMode(.middle)
                 }
             }
@@ -328,11 +328,11 @@ struct MobileFileNavigator: View {
                         .accessibilityLabel("Clear file search")
                 }
             }
-            .padding(.horizontal, 14).frame(height: 44)
+            .padding(.horizontal, 14).frame(minHeight: 44)
             .filesGlassCapsule(interactive: true)
             FilesGlassIconButton(systemImage: "xmark", label: "Close file search") { query = ""; searching = false }
         }
-        .font(.scaled(15))
+        .textFont(15)
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 
@@ -346,7 +346,7 @@ struct MobileFileNavigator: View {
                         ForEach(hits) { e in row(e, depth: 0) }
                         if more {
                             Text("More search results available. Refine your search to see them.")
-                                .font(.scaled(12)).foregroundStyle(MStyle.muted).padding(16)
+                                .textFont(12).foregroundStyle(MStyle.muted).padding(16)
                         }
                     }
                 }
@@ -359,11 +359,11 @@ struct MobileFileNavigator: View {
                     ForEach(visible, id: \.0.path) { e, depth in
                         row(e, depth: depth)
                         if e.isDir && loading.contains(e.path) {
-                            Text("Loading \(e.name)…").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                            Text("Loading \(e.name)…").textFont(12).foregroundStyle(MStyle.muted)
                                 .padding(.leading, CGFloat(depth + 1) * 16 + 34).padding(.vertical, 6)
                         } else if e.isDir && expanded.contains(e.path) && children[e.path]?.isEmpty == true {
                             // A folder named like a file (README.md, CITATION.cff) can be a real, empty folder.
-                            Text("Empty folder").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                            Text("Empty folder").textFont(12).foregroundStyle(MStyle.muted)
                                 .padding(.leading, CGFloat(depth + 1) * 16 + 34).padding(.vertical, 6)
                         }
                     }
@@ -393,23 +393,23 @@ struct MobileFileNavigator: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "chevron.right")
-                    .font(.scaled(10, weight: .semibold)).foregroundStyle(MStyle.muted)
+                    .glyphFont(10, weight: .semibold).foregroundStyle(MStyle.muted)
                     .rotationEffect(.degrees(isOpen ? 90 : 0))
                     .frame(width: 12)
                     .opacity(e.isDir ? 1 : 0)
                 Image(systemName: MobileFileIcon.symbol(for: e, expanded: isOpen))
-                    .font(.scaled(14)).foregroundStyle(MobileFileIcon.tint(for: e))
+                    .glyphFont(14).foregroundStyle(MobileFileIcon.tint(for: e))
                     .frame(width: 20)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(e.name).font(.scaled(15)).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
+                    Text(e.name).textFont(15).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
                     if hits != nil, e.path != e.name {
-                        Text(e.path).font(.scaled(11)).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.head)
+                        Text(e.path).textFont(11).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.head)
                     }
                 }
                 Spacer(minLength: 8)
                 if !e.isDir {
-                    Text(mobileFileSize(Int(e.sizeBytes))).font(.scaled(12)).monospacedDigit().foregroundStyle(MStyle.tertiary)
-                    Image(systemName: "chevron.forward").font(.scaled(11, weight: .semibold)).foregroundStyle(MStyle.chevron)
+                    Text(mobileFileSize(Int(e.sizeBytes))).textFont(12).monospacedDigit().foregroundStyle(MStyle.tertiary)
+                    Image(systemName: "chevron.forward").glyphFont(11, weight: .semibold).foregroundStyle(MStyle.chevron)
                 }
             }
             .padding(.leading, 12 + CGFloat(depth) * 16).padding(.trailing, 16).frame(minHeight: 36)
@@ -561,8 +561,8 @@ struct MobileFileViewer: View {
             }
             if truncated {
                 HStack(spacing: 6) {
-                    Text("Partial file").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.warning)
-                    Text("Preview limited to the first 1 MB of a truncated file.").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                    Text("Partial file").textFont(12, weight: .semibold).foregroundStyle(MStyle.warning)
+                    Text("Preview limited to the first 1 MB of a truncated file.").textFont(12).foregroundStyle(MStyle.muted)
                     Spacer(minLength: 0)
                 }
             }
@@ -608,7 +608,7 @@ struct MobileFileViewer: View {
             }
             Button("Save or share", systemImage: "square.and.arrow.up") { share() }
         } label: {
-            Image(systemName: "ellipsis").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg).frame(width: 22, height: 22)
+            Image(systemName: "ellipsis").glyphFont(15, weight: .semibold).foregroundStyle(MStyle.fg).frame(width: 22, height: 22)
         }
             .filesGlassButton()
             .buttonBorderShape(.circle)
@@ -680,7 +680,7 @@ struct MobileSourceFileSurface: View {
         VStack(spacing: 0) {
             if selectingText {
                 ScrollView(wrap ? Axis.Set.vertical : [.vertical, .horizontal]) {
-                    Text(text).font(.scaled(12.5, design: .monospaced)).foregroundStyle(MStyle.fg)
+                    Text(text).textFont(12.5, design: .monospaced).foregroundStyle(MStyle.fg)
                         .textSelection(.enabled).padding(12).frame(maxWidth: wrap ? .infinity : nil, alignment: .leading)
                 }
             } else {
@@ -704,9 +704,9 @@ struct MobileSourceFileSurface: View {
             if let selection {
                 HStack {
                     Text(selection.count == 1 ? "Line \(selection.lowerBound)" : "Lines \(selection.lowerBound)–\(selection.upperBound)")
-                        .font(.scaled(13)).foregroundStyle(MStyle.muted)
+                        .textFont(13).foregroundStyle(MStyle.muted)
                     Spacer()
-                    Button("Clear") { self.selection = nil; anchor = nil }.font(.scaled(14)).filesGlassButton()
+                    Button("Clear") { self.selection = nil; anchor = nil }.textFont(14).filesGlassButton()
                     Button("Add to chat") {
                         let body = lines[(selection.lowerBound - 1)...(selection.upperBound - 1)].joined(separator: "\n")
                         let ref = selection.count == 1 ? "\(path):\(selection.lowerBound)" : "\(path):\(selection.lowerBound)-\(selection.upperBound)"
@@ -727,7 +727,7 @@ struct MobileSourceFileSurface: View {
     private func lineRow(_ n: Int, _ line: String, inComment: Bool) -> some View {
         let on = selection?.contains(n) == true
         return HStack(alignment: .top, spacing: 10) {
-            Text("\(n)").font(.scaled(12, design: .monospaced)).foregroundStyle(on ? MStyle.fg : MStyle.muted)
+            Text("\(n)").textFont(12, design: .monospaced).foregroundStyle(on ? MStyle.fg : MStyle.muted)
                 .frame(width: 36, alignment: .trailing)
                 .onTapGesture { anchor = n; selection = n...n }
                 .onLongPressGesture {
@@ -740,7 +740,7 @@ struct MobileSourceFileSurface: View {
                 .accessibilityAction(named: "Select line") { anchor = n; selection = n...n }
                 .accessibilityAction(named: "Select line range") { let a = anchor ?? n; selection = min(a, n)...max(a, n) }
             Text(SourceSyntaxHighlighter.highlight(line, language: language, startsInComment: inComment, palette: .dark))
-                .font(.scaled(12.5, design: .monospaced))
+                .textFont(12.5, design: .monospaced)
                 .lineLimit(wrap ? nil : 1).fixedSize(horizontal: !wrap, vertical: false)
             if wrap { Spacer(minLength: 0) }
         }
@@ -757,7 +757,7 @@ struct MobileFileMarkdownPreview: View {
     let onOpenPath: (String) -> Void
     var body: some View {
         ScrollView {
-            Text(attributed).font(.scaled(15)).foregroundStyle(MStyle.fg).tint(MStyle.primary)
+            Text(attributed).textFont(15).foregroundStyle(MStyle.fg).tint(MStyle.primary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(16)
                 .environment(\.openURL, OpenURLAction { url in
                     // Un lien relatif ouvre le fichier du projet (Open <fichier>).
@@ -813,14 +813,14 @@ struct MobileDelimitedPreview: View {
         VStack(alignment: .leading, spacing: 0) {
             if p.limited {
                 Text("Table limited to the first 100 rows and 30 columns. Source shows the rest.")
-                    .font(.scaled(12)).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 8)
+                    .textFont(12).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 8)
             }
             ScrollView([.horizontal, .vertical]) {
                 Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                     ForEach(Array(p.rows.enumerated()), id: \.offset) { r, row in
                         GridRow {
                             ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                                Text(cell).font(.scaled(13, weight: r == 0 ? .semibold : .regular)).foregroundStyle(MStyle.fg)
+                                Text(cell).textFont(13, weight: r == 0 ? .semibold : .regular).foregroundStyle(MStyle.fg)
                                     .lineLimit(1).padding(.horizontal, 10).padding(.vertical, 6)
                                     .frame(minWidth: 60, alignment: .leading)
                                     .border(MStyle.border, width: 0.5)
@@ -862,7 +862,7 @@ struct MobileWorkspaceImagePreview: View {
                     ZStack(alignment: .topTrailing) {
                         Color.black.ignoresSafeArea()
                         Image(uiImage: img).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
-                        Button { full = false } label: { Image(systemName: "xmark.circle.fill").font(.scaled(28)).foregroundStyle(.white) }
+                        Button { full = false } label: { Image(systemName: "xmark.circle.fill").glyphFont(28).foregroundStyle(.white) }
                             .accessibilityLabel("Close").padding(20)
                     }
                 }
@@ -952,25 +952,25 @@ struct MobileAudioFilePreview: View {
             if let m = model {
                 if m.failed {
                     Text("This audio could not be played. Try again or save it to open in another app.")
-                        .font(.scaled(14)).foregroundStyle(MStyle.danger).multilineTextAlignment(.center)
+                        .textFont(14).foregroundStyle(MStyle.danger).multilineTextAlignment(.center)
                     Button("Try again") { m.retry(url: url) }.buttonStyle(.bordered)
                 } else {
-                    Image(systemName: "waveform").font(.scaled(44)).foregroundStyle(MStyle.muted)
+                    Image(systemName: "waveform").glyphFont(44).foregroundStyle(MStyle.muted)
                     ProgressView(value: m.duration > 0 ? m.current / m.duration : 0).tint(MStyle.primary)
                     HStack {
                         Text(Self.clock(m.current)); Spacer(); Text(m.duration > 0 ? Self.clock(m.duration) : "--:--")
                     }
-                    .font(.scaled(12).monospacedDigit()).foregroundStyle(MStyle.muted)
+                    .textFont(12).monospacedDigit().foregroundStyle(MStyle.muted)
                     HStack(spacing: 36) {
                         Button("−15s") { m.skip(-15) }.accessibilityLabel("Back 15 seconds")
                         Button { m.toggle() } label: {
-                            if !m.ready { ProgressView() } else { Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.scaled(30)) }
+                            if !m.ready { ProgressView() } else { Image(systemName: m.playing ? "pause.fill" : "play.fill").glyphFont(30) }
                         }
                         .accessibilityLabel(m.ready ? (m.playing ? "Pause" : "Play") : "Loading…")
                         .disabled(!m.ready)
                         Button("+15s") { m.skip(15) }.accessibilityLabel("Forward 15 seconds")
                     }
-                    .font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
+                    .textFont(15, weight: .medium).foregroundStyle(MStyle.fg)
                 }
             }
         }
@@ -1009,9 +1009,9 @@ struct MobilePDFPreview: View {
                 MobilePDFKitView(document: doc)
             } else if locked {
                 VStack(spacing: 12) {
-                    Image(systemName: "lock.doc").font(.scaled(36)).foregroundStyle(MStyle.muted)
+                    Image(systemName: "lock.doc").glyphFont(36).foregroundStyle(MStyle.muted)
                     Text(wrong ? "Incorrect password. Try again." : "This file requires a password.")
-                        .font(.scaled(14)).foregroundStyle(wrong ? MStyle.danger : MStyle.muted)
+                        .textFont(14).foregroundStyle(wrong ? MStyle.danger : MStyle.muted)
                     MobileScreensSecretField(placeholder: "File password", text: $password, onSubmit: unlock) // [ios-screens] SecretTextInput
                         .padding(.leading, 10)
                         .background(MStyle.overlay.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
@@ -1075,7 +1075,7 @@ struct MobileWebDocumentPreview: View {
         VStack(spacing: 0) {
             if canGoBack {
                 Button { onBack() } label: { Label("Back to document", systemImage: "chevron.left") }
-                    .font(.scaled(14, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
+                    .textFont(14, weight: .medium).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.vertical, 8)
             }
             switch state {
@@ -1113,8 +1113,8 @@ struct MobilePlainMessage: View {
     let detail: String
     var body: some View {
         VStack(spacing: 6) {
-            Text(title).font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
-            if !detail.isEmpty { Text(detail).font(.scaled(14)).foregroundStyle(MStyle.muted) }
+            Text(title).textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
+            if !detail.isEmpty { Text(detail).textFont(14).foregroundStyle(MStyle.muted) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).padding(24)
     }
@@ -1191,18 +1191,18 @@ struct MobileZipArchiveView: View {
             case .downloading(let got, let total, let rate):
                 VStack(spacing: 12) {
                     Text(total > 0 ? "\(mobileFileSize(got)) of \(mobileFileSize(total))" : mobileFileSize(got))
-                        .font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
+                        .textFont(14, weight: .medium).foregroundStyle(MStyle.fg)
                     ProgressView(value: total > 0 ? Double(got) / Double(total) : nil).accessibilityLabel("ZIP download progress")
                     Text(rate > 0 && total > got ? "Downloading the ZIP so its files can be listed. \(Self.left(Double(total - got) / rate)) on this connection."
                          : "Downloading the ZIP so its files can be listed.")
-                        .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                        .textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     Button("Cancel") { task?.cancel() }.buttonStyle(.bordered)
                 }
                 .padding(32).frame(maxHeight: .infinity)
             case .failed(let title, let detail, let size, let canLoad, let retry):
                 VStack(spacing: 8) {
-                    Text(title).font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
-                    Text(size.map(mobileFileSize) ?? detail ?? "").font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                    Text(title).textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
+                    Text(size.map(mobileFileSize) ?? detail ?? "").textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     HStack(spacing: 12) {
                         if canLoad { Button("Load anyway") { loadAnyway = true; start() }.fAccentProminentButton(glass: false) }
                         else if retry { Button("Try again") { start() }.fAccentProminentButton(glass: false) }
@@ -1278,9 +1278,9 @@ struct MobileZipArchiveView: View {
         return VStack(spacing: 0) {
             HStack {
                 Text("\(zip.fileCount) \(zip.fileCount == 1 ? "file" : "files") · \(mobileFileSize(size))")
-                    .font(.scaled(12)).foregroundStyle(MStyle.muted)
+                    .textFont(12).foregroundStyle(MStyle.muted)
                 Spacer()
-                Button("Save ZIP", action: onShare).font(.scaled(13, weight: .medium))
+                Button("Save ZIP", action: onShare).textFont(13, weight: .medium)
             }
             .padding(.horizontal, 16).padding(.vertical, 6)
             if !zip.entries.isEmpty {
@@ -1299,8 +1299,8 @@ struct MobileZipArchiveView: View {
                 MobilePlainMessage(title: "This ZIP is empty", detail: "It has no files.")
             } else if rows.isEmpty {
                 VStack(spacing: 8) {
-                    Text("No files match “\(query.trimmingCharacters(in: .whitespaces))”").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
-                    Text("The filter checks file names and folder paths.").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                    Text("No files match “\(query.trimmingCharacters(in: .whitespaces))”").textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
+                    Text("The filter checks file names and folder paths.").textFont(14).foregroundStyle(MStyle.muted)
                     Button("Clear filter") { query = "" }.buttonStyle(.bordered)
                 }
                 .frame(maxHeight: .infinity)
@@ -1314,13 +1314,13 @@ struct MobileZipArchiveView: View {
                             } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: node.entry != nil ? "" : (collapsed.contains(node.path) && q.isEmpty ? "chevron.right" : "chevron.down"))
-                                        .font(.scaled(10, weight: .semibold)).foregroundStyle(MStyle.muted).frame(width: 14)
+                                        .glyphFont(10, weight: .semibold).foregroundStyle(MStyle.muted).frame(width: 14)
                                     Image(systemName: node.entry == nil ? "folder" : "doc").foregroundStyle(node.entry == nil ? MStyle.sky : MStyle.muted)
-                                    Text(node.label).font(.scaled(15)).foregroundStyle(MStyle.fg).lineLimit(1)
+                                    Text(node.label).textFont(15).foregroundStyle(MStyle.fg).lineLimit(1)
                                     Spacer()
                                     Text(node.entry.map { mobileFileSize($0.sizeBytes) }
                                          ?? (collapsed.contains(node.path) && q.isEmpty ? "\(node.fileCount) \(node.fileCount == 1 ? "file" : "files")" : ""))
-                                        .font(.scaled(12)).foregroundStyle(MStyle.muted)
+                                        .textFont(12).foregroundStyle(MStyle.muted)
                                 }
                                 .padding(.leading, 8 + CGFloat(depth) * 18).padding(.trailing, 12).frame(minHeight: 44)
                                 .contentShape(Rectangle())
@@ -1357,8 +1357,8 @@ struct MobileZipEntryView: View {
             HStack(spacing: 10) {
                 Button(action: onBack) { Image(systemName: "chevron.left") }.accessibilityLabel("Back")
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.name).font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg).lineLimit(1)
-                    Text(mobileFileSize(entry.sizeBytes)).font(.scaled(12)).foregroundStyle(MStyle.muted)
+                    Text(entry.name).textFont(15, weight: .semibold).foregroundStyle(MStyle.fg).lineLimit(1)
+                    Text(mobileFileSize(entry.sizeBytes)).textFont(12).foregroundStyle(MStyle.muted)
                 }
                 Spacer()
                 Menu {
@@ -1375,7 +1375,7 @@ struct MobileZipEntryView: View {
                 } label: { Image(systemName: "ellipsis") }
                     .accessibilityLabel("File actions")
             }
-            .font(.scaled(16)).foregroundStyle(MStyle.fg).padding(.horizontal, 16).padding(.vertical, 10)
+            .textFont(16).foregroundStyle(MStyle.fg).padding(.horizontal, 16).padding(.vertical, 10)
             if tooBig {
                 MobilePlainMessage(title: "Too big to preview",
                                    detail: "Previews stop at \(mobileFileSize(MobileZipArchive.entryMaxBytes)). Save the file to open it in another app.")
@@ -1505,7 +1505,7 @@ struct FilesGlassIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.scaled(15, weight: .semibold))
+                .glyphFont(15, weight: .semibold)
                 .foregroundStyle(selected ? MStyle.primary : MStyle.fg)
                 .frame(width: inBar ? 32 : 38, height: inBar ? 32 : 38)
                 .modifier(FilesGlassCircle(enabled: !inBar, selected: selected))
@@ -1592,9 +1592,9 @@ struct MobileFilesTitleBar<Actions: View>: ViewModifier {
                 .toolbar {
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 1) {
-                            Text(title).font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
+                            Text(title).textFont(16, weight: .semibold).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
                             if !subtitle.isEmpty {
-                                Text(subtitle).font(.scaled(11)).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.head)
+                                Text(subtitle).textFont(11).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.head)
                             }
                         }
                         .accessibilityElement(children: .combine)

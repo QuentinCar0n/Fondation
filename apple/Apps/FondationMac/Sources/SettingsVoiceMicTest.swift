@@ -15,7 +15,7 @@ struct VoiceBadge: View {
     var help: String? = nil
     init(_ text: String, accent: Bool = false, help: String? = nil) { self.text = text; self.accent = accent; self.help = help }
     var body: some View {
-        Text(text).font(SFont.ui(11))
+        Text(text).settingsFont(11)
             .foregroundStyle(accent ? FStyle.hex(0x00D492) : SettingsColors.muted(scheme))
             .padding(.horizontal, 4).frame(height: 16)
             .background(RoundedRectangle(cornerRadius: 4).fill(accent ? FStyle.hex(0x00BC7D, 0.12) : SettingsColors.muted(scheme).opacity(0.12)))
@@ -159,7 +159,7 @@ struct VoiceMicTestRow: View {
                     SIconButton(icon: "x", label: "Cancel microphone test") { test.discard() }
                 case .recording:
                     Text("\(VoiceMicTest.clock(test.elapsed)) / \(VoiceMicTest.clock(VoiceMicTest.limit))")
-                        .font(SFont.ui(12).monospacedDigit()).foregroundStyle(SettingsColors.muted(scheme))
+                        .settingsFont(12).monospacedDigit().foregroundStyle(SettingsColors.muted(scheme))
                         .accessibilityLabel("Recording time")
                     SButton("Stop", systemImage: "stop.fill") { test.finish() }
                     SIconButton(icon: "x", label: "Cancel microphone test") { test.discard() }
@@ -240,9 +240,9 @@ struct VoiceMicrophoneList: View {
 
     private func row(_ i: Int, _ m: Mic) -> some View {
         HStack(spacing: 8) {
-            Text("\(i + 1)").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 16, height: 16)
+            Text("\(i + 1)").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 16, height: 16)
             HStack(spacing: 7) {
-                Text(m.name).font(SFont.ui(14)).foregroundStyle(m.saved ? SettingsColors.muted(scheme) : SettingsColors.strong(scheme)).lineLimit(1)
+                Text(m.name).settingsFont(14).foregroundStyle(m.saved ? SettingsColors.muted(scheme) : SettingsColors.strong(scheme)).lineLimit(1)
                 if m.id == inUse { VoiceBadge("In use", accent: true) }
                 if m.saved { VoiceBadge("Not connected") }
             }

@@ -11,7 +11,7 @@ struct MobileThemePicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             MSHeader("Theme")
-            HStack(spacing: 10) {
+            TextStack(spacing: 10) {
                 ForEach(FondationThemeID.allCases) { t in
                     Button { select(t) } label: { MobileThemePreview(theme: t, selected: themes.theme == t) }
                         .buttonStyle(.plain)
@@ -51,6 +51,7 @@ struct MobileThemePicker: View {
 struct MobileThemePreview: View {
     let theme: FondationThemeID
     let selected: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var p: ThemePalette {
         ThemePalette.preview(theme, dark: true, mobile: true, codexGreen: FondationThemeStore.shared.codexGreen)
@@ -58,10 +59,12 @@ struct MobileThemePreview: View {
 
     var body: some View {
         let p = p
-        VStack(spacing: 8) {
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 8))
+        layout {
             VStack(alignment: .leading, spacing: 5) {
                 Text(theme == .claude ? "Aa" : theme == .codex ? "~/" : "Aa")
-                    .font(.scaled(13, weight: .semibold, design: theme == .claude ? .serif : theme == .codex ? .monospaced : .default))
+                    .glyphFont(13, weight: .semibold, design: theme == .claude ? .serif : theme == .codex ? .monospaced : .default)
                     .foregroundStyle(FStyle.hex(p.fg))
                 Capsule().fill(FStyle.hex(p.fgMuted, 0.5)).frame(width: 46, height: 4)
                 Capsule().fill(FStyle.hex(p.fgMuted, 0.35)).frame(width: 34, height: 4)
@@ -72,7 +75,7 @@ struct MobileThemePreview: View {
                     Capsule().fill(FStyle.hex(p.fgMuted, 0.3)).frame(height: 4)
                     Circle().fill(FStyle.hex(theme == .codex && !FondationThemeStore.shared.codexGreen ? p.fg : p.accent))
                         .frame(width: 12, height: 12)
-                        .overlay(Image(systemName: "arrow.up").font(.scaled(6, weight: .bold))
+                        .overlay(Image(systemName: "arrow.up").glyphFont(6, weight: .bold)
                             .foregroundStyle(FStyle.hex(theme == .codex && !FondationThemeStore.shared.codexGreen ? p.canvas : p.onAccent)))
                 }
                 .padding(.horizontal, 6).frame(height: 18)
@@ -80,15 +83,16 @@ struct MobileThemePreview: View {
                 .overlay(Capsule().stroke(FStyle.hex(p.composerBorder), lineWidth: 0.5))
             }
             .padding(9)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: large ? 104 : .infinity)
             .frame(height: 112)
             .background(FStyle.hex(p.canvas), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .stroke(selected ? MStyle.primary : MStyle.fg.opacity(0.08), lineWidth: selected ? 2 : 1))
-            Text(theme.title).font(.scaled(14, weight: selected ? .semibold : .regular))
+            Text(theme.title).textFont(14, weight: selected ? .semibold : .regular)
                 .foregroundStyle(selected ? MStyle.fg : MStyle.muted)
+                .minimumScaleFactor(0.7).textLines(1, large: 1)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: large ? .leading : .center)
         .contentShape(Rectangle())
     }
 }

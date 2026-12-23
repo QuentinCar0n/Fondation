@@ -261,14 +261,14 @@ public extension FStyle {
     }
 
     /// Titres : serif pour Claude (option), système sinon.
-    static func heading(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
+    static func heading(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> TextFont {
         let st = FondationThemeStore.shared
-        if st.theme == .claude && st.claudeSerif { return .system(size: size, weight: weight == .bold ? .semibold : weight, design: .serif) }
-        return .system(size: size, weight: weight)
+        if st.theme == .claude && st.claudeSerif { return .scaled(size, weight: weight == .bold ? .semibold : weight, design: .serif) }
+        return .scaled(size, weight: weight)
     }
 
     /// Statuts et valeurs courtes : monospaced pour Codex.
-    static func status(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: theme == .codex ? .monospaced : .default)
+    static func status(_ size: CGFloat, _ weight: Font.Weight = .regular) -> TextFont {
+        .scaled(size, weight: weight, design: theme == .codex ? .monospaced : .default)
     }
 }

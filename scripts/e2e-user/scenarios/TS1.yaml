@@ -1,0 +1,142 @@
+id: TS1
+title: The whole app follows the text size, on the Mac (Settings > Appearance > Text size) and the iPhone (Dynamic Type)
+persona: P1
+lane: [nightly]
+# Captures to look at: nothing cut, nothing overlapping, at the default size and at the largest one.
+# scripts/check-text-sizes.sh keeps fixed sizes out of the code; this shows what the layouts do.
+steps:
+  - simulator: { appearance: "dark", content_size: "large" }
+  - daemon: { settings: { theme: "dark" } }
+  - daemon: { create_thread: { title: "TS1 permission ${uid}", mode: supervised }, as: ask }
+  - set: { thread: "${ask}" }
+  - daemon: { send: "/approve push" }
+  - wait: { daemon: "thread.pending_request_kind != null", timeout_ms: 10000 }
+  - daemon: { create_thread: { title: "TS1 files ${uid}" }, as: files }
+  - set: { thread: "${files}" }
+  - daemon: { send: "/filechange" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 20000 }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${seed.markdown}" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS1-mac-chat-large" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${files}" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS1-mac-files-large" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${ask}" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS1-mac-permission-large" }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "appearance" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS1-mac-appearance-large" }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "accounts" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS1-mac-accounts-large" }
+  - mac: { launch: true, env: { FONDATION_BOTS_SHEET: "new" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS1-mac-bots-large" }
+  - mac: { launch: true, env: { E2E_TEXT_SIZE: "20", FONDATION_THREAD: "${seed.markdown}" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS1-mac-chat-XL" }
+  - mac: { launch: true, env: { E2E_TEXT_SIZE: "20", FONDATION_THREAD: "${files}" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS1-mac-files-XL" }
+  - mac: { launch: true, env: { E2E_TEXT_SIZE: "20", FONDATION_THREAD: "${ask}" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS1-mac-permission-XL" }
+  - mac: { launch: true, env: { E2E_TEXT_SIZE: "20", FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "appearance" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS1-mac-appearance-XL" }
+  - mac: { launch: true, env: { E2E_TEXT_SIZE: "20", FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "accounts" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS1-mac-accounts-XL" }
+  - mac: { launch: true, env: { E2E_TEXT_SIZE: "20", FONDATION_BOTS_SHEET: "new" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS1-mac-bots-XL" }
+  - mac: { launch: true, env: { E2E_TEXT_SIZE: "12", FONDATION_THREAD: "${seed.markdown}" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS1-mac-chat-S" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "TS1-ios-home-large" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "TS1-ios-list-large" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "TS1-ios-chat-large" }
+  - ios: { launch: ["-FONDATION_THREAD", "${files}", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "TS1-ios-files-large" }
+  - ios: { launch: ["-FONDATION_THREAD", "${ask}", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "TS1-ios-permission-large" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "General", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2000
+  - ios: { screenshot: "TS1-ios-settings-general-large" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Appearance", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2000
+  - ios: { screenshot: "TS1-ios-settings-appearance-large" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Notifications", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2000
+  - ios: { screenshot: "TS1-ios-settings-notifications-large" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Agents", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2000
+  - ios: { screenshot: "TS1-ios-settings-ai-accounts-large" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Chat", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2000
+  - ios: { screenshot: "TS1-ios-settings-chat-large" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Extensions", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2000
+  - ios: { screenshot: "TS1-ios-settings-extensions-large" }
+  - ios: { launch: ["-FONDATION_TAB", "usage", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 1800
+  - ios: { screenshot: "TS1-ios-usage-large" }
+  - ios: { launch: ["-FONDATION_SCREEN", "bots-new", "-FONDATION_BOT_PAGE", "none", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 1800
+  - ios: { screenshot: "TS1-ios-new-bot-large" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "TS1-ios-home-AX5" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "TS1-ios-list-AX5" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "TS1-ios-chat-AX5" }
+  - ios: { launch: ["-FONDATION_THREAD", "${files}", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "TS1-ios-files-AX5" }
+  # A new request: the first one has expired by now.
+  - daemon: { create_thread: { title: "TS1 large permission ${uid}", mode: supervised }, as: askLarge }
+  - set: { thread: "${askLarge}" }
+  - daemon: { send: "/approve push" }
+  - wait: { daemon: "thread.pending_request_kind != null", timeout_ms: 10000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${askLarge}", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "TS1-ios-permission-AX5" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "General", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2000
+  - ios: { screenshot: "TS1-ios-settings-general-AX5" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Appearance", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2000
+  - ios: { screenshot: "TS1-ios-settings-appearance-AX5" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Notifications", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2000
+  - ios: { screenshot: "TS1-ios-settings-notifications-AX5" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Agents", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2000
+  - ios: { screenshot: "TS1-ios-settings-ai-accounts-AX5" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Chat", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2000
+  - ios: { screenshot: "TS1-ios-settings-chat-AX5" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Extensions", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2000
+  - ios: { screenshot: "TS1-ios-settings-extensions-AX5" }
+  - ios: { launch: ["-FONDATION_TAB", "usage", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 1800
+  - ios: { screenshot: "TS1-ios-usage-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "bots-new", "-FONDATION_BOT_PAGE", "none", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 1800
+  - ios: { screenshot: "TS1-ios-new-bot-AX5" }
+teardown:
+  - simulator: { appearance: "light", content_size: "large" }

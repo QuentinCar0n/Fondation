@@ -20,7 +20,7 @@ struct DiagnosticsPanels: View {
             }
             .pickerStyle(.segmented).labelsHidden().frame(width: 600)
             if !store.isConnected {
-                Text("Connect an environment to see diagnostics.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Connect an environment to see diagnostics.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             }
             switch tab {
             case "monitor": ScrollView { ResourceMonitorPanel(store: store).padding(.trailing, 8) }.frame(height: 620)
@@ -64,7 +64,7 @@ struct LiveProcessesPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Live Processes").font(SFont.ui(14, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                Text("Live Processes").settingsFont(14, .semibold).foregroundStyle(SettingsColors.strong(scheme))
                 Spacer()
                 SSmallButton("Refresh", icon: "refresh-cw") { Task { await load() } }
                     .accessibilityLabel("Refresh process diagnostics")
@@ -78,9 +78,9 @@ struct LiveProcessesPanel: View {
                 }
             }
             if !loaded {
-                Text("Loading live processes...").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Loading live processes...").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             } else if rows.isEmpty {
-                Text("No live descendant processes found.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("No live descendant processes found.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             } else {
                 header
                 ScrollView {
@@ -88,7 +88,7 @@ struct LiveProcessesPanel: View {
                 }
                 .frame(maxHeight: 320)
             }
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)) }
+            if let error { Text(error).settingsFont(12).foregroundStyle(FStyle.hex(0xF87171)) }
         }
         .task { await load() }
         .confirmationDialog("Kill \(killing.map { Self.name($0.command) } ?? "")?", isPresented: Binding(get: { killing != nil }, set: { if !$0 { killing = nil } }), titleVisibility: .visible) {
@@ -110,7 +110,7 @@ struct LiveProcessesPanel: View {
             Text("Memory").frame(width: 76, alignment: .trailing)
             Spacer().frame(width: 44)
         }
-        .font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+        .settingsFont(11, .medium).foregroundStyle(SettingsColors.muted(scheme))
     }
 
     private func row(_ r: Row) -> some View {
@@ -125,7 +125,7 @@ struct LiveProcessesPanel: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(collapsed.contains(r.p.pid) ? "Expand \(Self.name(r.p.command))" : "Collapse \(Self.name(r.p.command))")
                 } else { Spacer().frame(width: 14) }
-                Text(Self.name(r.p.command)).font(SFont.ui(12)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+                Text(Self.name(r.p.command)).settingsFont(12).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
                     .help(r.p.command)
                     .accessibilityLabel("Child process \(Self.name(r.p.command))")
             }
@@ -136,14 +136,14 @@ struct LiveProcessesPanel: View {
             SSmallButton("Kill") { killing = r.p }.frame(width: 44)
                 .accessibilityLabel("Kill \(Self.name(r.p.command))")
         }
-        .font(.system(size: 12, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme))
+        .textFont(12, design: .monospaced).foregroundStyle(SettingsColors.muted(scheme))
         .frame(height: 26)
     }
 
     private func stat(_ k: String, _ v: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(k).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
-            Text(v).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(SettingsColors.strong(scheme))
+            Text(k).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
+            Text(v).textFont(13, weight: .medium, design: .monospaced).foregroundStyle(SettingsColors.strong(scheme))
         }
     }
 
@@ -185,17 +185,17 @@ struct ResourceHistoryPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Resource History").font(SFont.ui(14, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                Text("Resource History").settingsFont(14, .semibold).foregroundStyle(SettingsColors.strong(scheme))
                 Spacer()
                 SPicker(value: $period, options: [("300", "Last 5 minutes"), ("900", "Last 15 minutes"), ("3600", "Last hour")], width: 160, label: "Resource history period")
                 SSmallButton("Refresh", icon: "refresh-cw") { Task { await load() } }
                     .accessibilityLabel("Refresh resource history")
             }
             Text("In-memory process samples retained by the server. The server samples only while diagnostics is open, and this resets when the server restarts.")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             if let h = history {
                 if h.samples.isEmpty {
-                    Text("Collecting process resource samples...").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("Collecting process resource samples...").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 } else {
                     HStack(spacing: 18) {
                         stat("CPU Time", cpuTime(h))
@@ -205,10 +205,10 @@ struct ResourceHistoryPanel: View {
                     chart("CPU", h.samples.map(\.cpu), fmt: { String(format: "%.1f%%", $0) })
                     buckets(h)
                     chart("Memory", h.samples.map { Double($0.rssKb) }, fmt: { LiveProcessesPanel.mem(UInt64($0)) })
-                    Text("Sampling every \(h.intervalSecs) seconds").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("Sampling every \(h.intervalSecs) seconds").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                 }
             } else {
-                Text("Collecting process resource samples...").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Collecting process resource samples...").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             }
         }
         .task(id: period) {
@@ -225,9 +225,9 @@ struct ResourceHistoryPanel: View {
         let avg = values.isEmpty ? 0 : values.reduce(0, +) / Double(values.count)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(title).font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                Text(title).settingsFont(12, .medium).foregroundStyle(SettingsColors.strong(scheme))
                 Spacer()
-                Text("Average \(fmt(avg)) · Peak \(fmt(peak))").font(.system(size: 11, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Average \(fmt(avg)) · Peak \(fmt(peak))").textFont(11, design: .monospaced).foregroundStyle(SettingsColors.muted(scheme))
             }
             Canvas { ctx, size in
                 guard values.count > 1, peak > 0 else { return }
@@ -250,8 +250,8 @@ struct ResourceHistoryPanel: View {
 
     private func stat(_ k: String, _ v: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(k).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
-            Text(v).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(SettingsColors.strong(scheme))
+            Text(k).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
+            Text(v).textFont(13, weight: .medium, design: .monospaced).foregroundStyle(SettingsColors.strong(scheme))
         }
         .accessibilityElement(children: .combine)
     }
@@ -270,9 +270,9 @@ struct ResourceHistoryPanel: View {
         let top = max(1, groups.compactMap { $0.max() }.max() ?? 1)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("CPU average").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("CPU average").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                 Spacer()
-                Text("Peak").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Peak").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
             }
             HStack(alignment: .bottom, spacing: 2) {
                 ForEach(Array(groups.enumerated()), id: \.offset) { _, g in
@@ -322,8 +322,8 @@ struct CrashReportsPanel: View {
                             ForEach(records) { r in
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(r.timestamp.formatted(date: .abbreviated, time: .shortened) + " · \(r.appVersion) (\(r.build))")
-                                        .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
-                                    Text(r.reason).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                                        .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
+                                    Text(r.reason).settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
                                         .lineLimit(2).textSelection(.enabled)
                                     ForEach(Array(r.frames.prefix(4).enumerated()), id: \.offset) { _, f in
                                         SMuted(f, mono: true).lineLimit(1)

@@ -23,8 +23,8 @@ struct NoProjectSubtitle: View {
             if project?.isNoProject == true {
                 Button { open.toggle() } label: {
                     HStack(spacing: 4) {
-                        Text("No project").font(.system(size: 14, weight: .medium))
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).opacity(hover || open ? 1 : 0.6)
+                        Text("No project").textFont(14, weight: .medium)
+                        Image(systemName: "chevron.down").glyphFont(9, weight: .semibold).opacity(hover || open ? 1 : 0.6)
                     }
                     .foregroundStyle(hover || open ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                     .contentShape(Rectangle())
@@ -41,7 +41,7 @@ struct NoProjectSubtitle: View {
                 }
             } else if project != nil {
                 Button(action: onStartWithout) {
-                    Text("or start without a project").font(.system(size: 14, weight: .medium))
+                    Text("or start without a project").textFont(14, weight: .medium)
                         .foregroundStyle(hover ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 }
                 .buttonStyle(.plain)
@@ -123,7 +123,7 @@ struct ProjectPickerPanel: View {
                 FIcon(name: .search, size: 16, color: FStyle.fgMuted(scheme)).padding(.leading, 9)
                 TextField("", text: $query, prompt: Text("Search projects...").foregroundColor(FStyle.fgMuted(scheme)))
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14))
+                    .textFont(14)
                     .foregroundStyle(FStyle.fg(scheme))
                     .padding(.leading, 7)
                     .focused($focused)
@@ -140,10 +140,10 @@ struct ProjectPickerPanel: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if list.isEmpty {
-                            Text("No projects found").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
+                            Text("No projects found").textFont(14).foregroundStyle(FStyle.fgMuted(scheme))
                                 .frame(maxWidth: .infinity).padding(.vertical, 24)
                         } else {
-                            Text("Projects").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
+                            Text("Projects").textFont(12, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme))
                                 .padding(.horizontal, 8)
                                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                         }
@@ -206,7 +206,7 @@ struct ProjectPickerPanel: View {
                  label: "No project" + (isNoProjectCurrent ? ", current" : ""))
         case .add:
             line(highlighted: highlighted, height: 32, action: action,
-                 icon: AnyView(Image(systemName: "plus").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme)).frame(width: 16, height: 16)),
+                 icon: AnyView(Image(systemName: "plus").glyphFont(12, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme)).frame(width: 16, height: 16)),
                  title: "Add a project…", subtitle: nil, shortcut: "", label: "Add a project")
         }
     }
@@ -218,15 +218,15 @@ struct ProjectPickerPanel: View {
             HStack(alignment: subtitle == nil ? .center : .top, spacing: 8) {
                 icon.padding(.top, subtitle == nil ? 0 : 2)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                    Text(title).textFont(14).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                     if let subtitle {
-                        Text(subtitle).font(.system(size: 12)).foregroundStyle(PaletteColor.subtitle(scheme))
+                        Text(subtitle).textFont(12).foregroundStyle(PaletteColor.subtitle(scheme))
                             .lineLimit(1).truncationMode(.middle)
                     }
                 }
                 Spacer(minLength: 6)
                 if !shortcut.isEmpty {
-                    Text(shortcut).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text(shortcut).textFont(12, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(maxHeight: .infinity, alignment: .center)
                 }
             }
@@ -252,7 +252,7 @@ struct ProjectPickerPanel: View {
         .overlay(alignment: .top) { Rectangle().fill(PaletteColor.footerBorder(scheme)).frame(height: 1) }
     }
 
-    private func foot(_ s: String) -> some View { Text(s).font(.system(size: 14)).foregroundStyle(PaletteColor.muted(scheme)) }
+    private func foot(_ s: String) -> some View { Text(s).textFont(14).foregroundStyle(PaletteColor.muted(scheme)) }
 
     private func move(_ d: Int) {
         let n = rows.count
@@ -302,20 +302,20 @@ struct NoProjectsHero: View {
                 FondationWordmark(size: 28)
                     .padding(.bottom, 30)
                 Text("What should we work on?")
-                    .font(.system(size: 32, weight: .semibold))
+                    .textFont(32, weight: .semibold)
                     .kerning(-0.8)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(FStyle.fg(scheme))
                     .padding(.bottom, 8)
                 Text("Add a project, or start without one.")
-                    .font(.system(size: 15))
+                    .textFont(15)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(FStyle.fgMuted(scheme))
                     .padding(.bottom, 28)
                 HStack(spacing: 10) {
                     Button(action: onAdd) {
                         Label("Add project", systemImage: "plus")
-                            .font(.system(size: 14, weight: .semibold))
+                            .textFont(14, weight: .semibold)
                             .foregroundStyle(OnbColor.onAccent(scheme))
                             .padding(.horizontal, 16).frame(height: 36)
                             .background(OnbColor.accent(scheme).opacity(hoverAdd ? 0.88 : 1),
@@ -329,7 +329,7 @@ struct NoProjectsHero: View {
                     .accessibilityIdentifier("fd.empty.addProject")
                     Button(action: onStartWithout) {
                         Label("Start without a project", systemImage: "square.dashed")
-                            .font(.system(size: 14, weight: .medium))
+                            .textFont(14, weight: .medium)
                             .foregroundStyle(FStyle.fg(scheme))
                             .padding(.horizontal, 16).frame(height: 36)
                             .background(FStyle.fg(scheme).opacity(hoverStart ? 0.08 : 0.04),

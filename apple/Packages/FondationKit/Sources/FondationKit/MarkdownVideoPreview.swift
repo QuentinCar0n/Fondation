@@ -23,7 +23,7 @@ struct MarkdownVideoPreview<Actions: View>: View {
             HStack(spacing: 0) {
                 MediaVideoSaveButton(url: url)
                 Menu { actions() } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 16)).foregroundStyle(.secondary)
+                    Image(systemName: "ellipsis").glyphFont(16).foregroundStyle(.secondary)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Media actions")
@@ -46,7 +46,7 @@ struct MarkdownVideoPreview<Actions: View>: View {
                         .accessibilityLabel("Loading video")
                 } else {
                     Image(systemName: "play.fill")
-                        .font(.system(size: 20, weight: .semibold))
+                        .glyphFont(20, weight: .semibold)
                         .foregroundStyle(.white)
                         .frame(width: 48, height: 48)
                         .background(.black.opacity(0.55), in: Circle())
@@ -70,14 +70,14 @@ struct MarkdownVideoPreview<Actions: View>: View {
         .overlay {
             if denied {
                 // [threads-B2] ThreadMarkdownVideo.tsx 52-56 : fichier de la machine sans portée filesystem:read.
-                Text(Self.deniedText).font(.system(size: 13)).foregroundStyle(.white.opacity(0.8))
+                Text(Self.deniedText).textFont(13).foregroundStyle(.white.opacity(0.8))
                     .multilineTextAlignment(.center).padding(.horizontal, 16)
             } else if failed {
                 // MediaVideoPlayer.tsx 115-130 : "Video unavailable" + Retry (libellé "Retry video").
                 VStack(spacing: 4) {
-                    Text("Video unavailable").font(.system(size: 13)).foregroundStyle(.white.opacity(0.8))
+                    Text("Video unavailable").textFont(13).foregroundStyle(.white.opacity(0.8))
                     Button("Retry") { failed = false; attempt += 1 }
-                        .font(.system(size: 13)).foregroundStyle(.white)
+                        .textFont(13).foregroundStyle(.white)
                         .frame(minWidth: 44, minHeight: 44)
                         .accessibilityLabel("Retry video")
                 }
@@ -122,7 +122,7 @@ private struct MarkdownVideoPlayerScreen: View {
                     .accessibilityLabel("Loading video").allowsHitTesting(false)
             }
             Button(action: onClose) {
-                Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                Image(systemName: "xmark").glyphFont(16, weight: .semibold).foregroundStyle(.white)
                     .frame(width: 44, height: 44).background(.black.opacity(0.5), in: Circle())
             }
             .padding(16)

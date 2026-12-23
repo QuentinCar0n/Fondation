@@ -42,7 +42,7 @@ struct ProviderEnvVarRow: View {
                 if sensitive { s.remove(name) } else { s.insert(name) }
                 plainCSV = s.filter { !$0.isEmpty }.sorted().joined(separator: ",")
             }))
-            .toggleStyle(.checkbox).font(SFont.ui(12))
+            .toggleStyle(.checkbox).settingsFont(12)
             .accessibilityLabel("Mark environment variable \(displayName) as sensitive")
             .help(isPlain ? "Plain text" : "Sensitive, stored separately")
             ProviderSecretSource(secret: secret, label: name.isEmpty ? "Secret" : name, baseURL: baseURL) {

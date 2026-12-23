@@ -88,7 +88,11 @@ enum MobileChatRowMetrics {
     private static var titleFont: UIFont { .systemFont(ofSize: ScaledSize.of(titleSize)) }
     private static var widthCache: [String: CGFloat] = [:]
 
-    static var wraps: Bool { UserDefaults.standard.string(forKey: MobilePref.titleForm.key) == "wrap" }
+    /// Two lines when asked in Settings, and at the accessibility text sizes, where one line holds two words.
+    static var wraps: Bool {
+        UserDefaults.standard.string(forKey: MobilePref.titleForm.key) == "wrap"
+            || UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory
+    }
 
     static func sized(_ row: MobileListRowData, _ context: MobileChatRowContext) -> MobileListRowData {
         var r = row
@@ -153,7 +157,7 @@ struct MobileChatRow: View, Equatable {
             Group {
                 if selecting {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 18))
+                        .glyphFont(18)
                         .foregroundStyle(selected ? MStyle.primary : MStyle.tertiary)
                 } else {
                     MobileChatStatusGlyph(status: data.status)
@@ -164,13 +168,13 @@ struct MobileChatRow: View, Equatable {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(t.title)
-                        .font(.scaled(MobileChatRowMetrics.titleSize))
+                        .textFont(MobileChatRowMetrics.titleSize)
                         .foregroundStyle(MStyle.fg)
                         .lineLimit(selecting ? 2 : data.titleLines)
                         .threadTitleFade(t.title)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if t.pinned == true && context != .flat {
-                        Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(MStyle.tertiary)
+                        Image(systemName: "pin.fill").glyphFont(10).foregroundStyle(MStyle.tertiary)
                     }
                     if t.runState.isWorking { MobileThreadHostPressureIcon(threadId: t.id) }
                     if showsProvider { MobileInstanceLogo(instanceId: t.providerInstanceId, size: 14).opacity(0.7) }
@@ -224,7 +228,7 @@ struct MobileChatRow: View, Equatable {
             if !data.issues.isEmpty { MobileThreadAIssueChip(links: data.issues, onOpen: onOpenIssues) }
             if let pr = data.pullRequest, shows.shows("pullRequest") { pullRequestChip(pr) }
         }
-        .font(.scaled(13))
+        .textFont(13)
         .frame(height: MobileChatRowMetrics.subtitleHeight)
     }
 
@@ -264,7 +268,7 @@ struct MobileChatStatusGlyph: View {
         case FStatus.needsYou.label, "Limited", "Failed":
             Circle().fill(status?.color ?? MStyle.warning).frame(width: 8, height: 8)
         case "Woke":
-            Image(systemName: "alarm").font(.system(size: 10, weight: .semibold)).foregroundStyle(MStyle.sky)
+            Image(systemName: "alarm").glyphFont(10, weight: .semibold).foregroundStyle(MStyle.sky)
         default:
             Color.clear.frame(width: 1, height: 1)
         }
@@ -325,7 +329,7 @@ struct MobileChatsSectionHeader: View {
             // list, 2026-12-19): "Projects 5" above five visible projects said nothing new.
             Text(title).modifier(MobileSectionTitleStyle())
             if let collapsed {
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(MStyle.tertiary)
+                Image(systemName: "chevron.right").glyphFont(10, weight: .semibold).foregroundStyle(MStyle.tertiary)
                     .rotationEffect(.degrees(collapsed ? 0 : 90))
             }
             Spacer(minLength: 0)
@@ -353,11 +357,11 @@ struct MobileProjectGroupRow: View {
             Button { onToggle?() } label: {
                 HStack(spacing: 12) {
                     MobileScreensProjectIcon(projectId: p.id, name: p.name, size: 24)
-                    Text(name).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
+                    Text(name).textFont(16, weight: .medium).foregroundStyle(MStyle.fg).multilineTextAlignment(.leading).textLines(1, large: 3)
                     if let dot { Circle().fill(dot.color).frame(width: 6, height: 6) }
                     Spacer(minLength: 4)
                 }
-                .frame(minHeight: 48)
+                .textRow(height: 48)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -368,7 +372,7 @@ struct MobileProjectGroupRow: View {
             .accessibilityAction(named: "New chat in \(p.name)") { onNewChat() }
             .accessibilityIdentifier("fd.sidebar.project.\(p.id)") // E2E contract
             if onToggle != nil {
-                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(MStyle.chevron)
+                Image(systemName: "chevron.right").glyphFont(11, weight: .semibold).foregroundStyle(MStyle.chevron)
                     .rotationEffect(.degrees(collapsed ? 0 : 90))
                     .frame(width: 16)
                     .accessibilityHidden(true)
@@ -406,7 +410,7 @@ struct MobileChatsShowAllRow: View {
 
     var body: some View {
         Button(action: onPress) {
-            Text(label).font(.scaled(14)).foregroundStyle(MStyle.muted)
+            Text(label).textFont(14).foregroundStyle(MStyle.muted)
                 .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                 .padding(.leading, indent)
                 .contentShape(Rectangle())

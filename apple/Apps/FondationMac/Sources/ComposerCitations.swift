@@ -33,7 +33,7 @@ private struct CitationChip: View {
         HStack(spacing: 4) {
             Button { showText.toggle() } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: "quote.opening").font(.system(size: 10, weight: .semibold))
+                    Image(systemName: "quote.opening").glyphFont(10, weight: .semibold)
                     Text(citation.label).lineLimit(1).truncationMode(.tail).frame(maxWidth: 200, alignment: .leading)
                 }
             }
@@ -44,7 +44,7 @@ private struct CitationChip: View {
                     .frame(maxHeight: 240)
             }
             Button { editing = true } label: {
-                Image(systemName: citation.comment.isEmpty ? "text.bubble" : "text.bubble.fill").font(.system(size: 11))
+                Image(systemName: citation.comment.isEmpty ? "text.bubble" : "text.bubble.fill").glyphFont(11)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(citation.comment.isEmpty ? "Add comment to citation" : "Edit citation comment")
@@ -59,7 +59,7 @@ private struct CitationChip: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove citation")
         }
-        .font(.system(size: 12))
+        .textFont(12)
         .foregroundStyle(FStyle.fg(scheme))
         .padding(.horizontal, 8).padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 7).fill(FStyle.cardBg(scheme)))
@@ -105,11 +105,11 @@ struct CitationCommentEditor: View {
                         return .handled
                     }
             }
-            .font(.system(size: 13))
+            .textFont(13)
             .frame(width: 320, height: 84)
             if tooLong {
                 Text("Comments can contain up to \(ComposerCitation.maxComment) characters.")
-                    .font(.system(size: 11)).foregroundStyle(FStyle.removed)
+                    .textFont(11).foregroundStyle(FStyle.removed)
             }
             HStack {
                 Spacer()

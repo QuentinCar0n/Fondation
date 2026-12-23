@@ -15,8 +15,8 @@ struct MobileThreadB2ThinkingRow: View {
     var body: some View {
         if Self.shows(page), !connected {
             HStack(spacing: 7) {
-                Image(systemName: "clock").font(.system(size: 12)).frame(width: 16)
-                Text("Last seen working").font(.system(size: 13.5))
+                Image(systemName: "clock").glyphFont(12).frame(width: 16)
+                Text("Last seen working").textFont(13.5)
             }
             .foregroundStyle(MStyle.muted)
             .frame(minHeight: 32, alignment: .leading)

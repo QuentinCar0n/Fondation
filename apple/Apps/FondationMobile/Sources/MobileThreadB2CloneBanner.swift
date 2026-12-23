@@ -28,8 +28,8 @@ struct MobileThreadB2CloneBanner: View {
                     HStack(spacing: 12) {
                         ProgressView().controlSize(.small)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Cloning \(name)").font(.scaled(14, weight: .medium)).lineLimit(1)
-                            Text(status.message ?? "Cloning repository").font(.scaled(12))
+                            Text("Cloning \(name)").textFont(14, weight: .medium).lineLimit(1)
+                            Text(status.message ?? "Cloning repository").textFont(12)
                                 .foregroundStyle(MStyle.muted).lineLimit(1)
                         }
                         Spacer(minLength: 8)
@@ -43,9 +43,9 @@ struct MobileThreadB2CloneBanner: View {
                     let fg: Color = cancelled ? MStyle.warning : MStyle.danger
                     VStack(alignment: .leading, spacing: 2) {
                         Text(cancelled ? "Cancelled cloning \(name)" : "Failed to clone \(name)")
-                            .font(.scaled(14, weight: .medium)).foregroundStyle(fg).lineLimit(1)
+                            .textFont(14, weight: .medium).foregroundStyle(fg).lineLimit(1)
                         if let m = status.message, !m.isEmpty {
-                            Text(m).font(.scaled(12)).foregroundStyle(MStyle.danger).lineLimit(3)
+                            Text(m).textFont(12).foregroundStyle(MStyle.danger).lineLimit(3)
                         }
                         HStack(spacing: 8) {
                             Spacer()
@@ -69,7 +69,7 @@ struct MobileThreadB2CloneBanner: View {
 
     private func action(_ label: String, _ run: @escaping () async -> Void) -> some View {
         Button { Task { await run() } } label: {
-            Text(label).font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
+            Text(label).textFont(14, weight: .medium).foregroundStyle(MStyle.fg)
                 .padding(.horizontal, 12).frame(minHeight: 32)
                 .background(Capsule().fill(MStyle.fg.opacity(0.08)))
         }

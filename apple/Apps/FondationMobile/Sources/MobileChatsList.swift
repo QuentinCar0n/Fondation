@@ -195,7 +195,7 @@ enum MobileRowMetrics {
         if t.pinned == true { available -= 8 + 12 }
         if t.runState.isWorking { available -= 8 + 16 }
         // Réglages > Thread rows > Title : "One line" garde le titre sur une ligne.
-        let oneLine = (UserDefaults.standard.string(forKey: MobilePref.titleForm.key) ?? "truncate") == "truncate"
+        let oneLine = !MobileChatRowMetrics.wraps
         let lines = oneLine || width(t.title, titleFont) <= available ? 1 : 2
         data.titleLines = lines
         let compact = data.shelf == .settled || data.shelf == .snoozed
@@ -475,14 +475,14 @@ struct MobileChatsListScreen: View {
     private func archivedHitRow(_ t: ThreadSummary) -> some View {
         Button { onOpen(t.id) } label: {
             HStack(spacing: 10) {
-                Image(systemName: "archivebox").font(.scaled(14)).foregroundStyle(MStyle.muted)
-                Text(t.title).font(.scaled(16)).foregroundStyle(MStyle.fg).lineLimit(1)
+                Image(systemName: "archivebox").glyphFont(14).foregroundStyle(MStyle.muted)
+                Text(t.title).textFont(16).foregroundStyle(MStyle.fg).multilineTextAlignment(.leading).textLines(1, large: 3)
                 Spacer(minLength: 6)
-                Text("Archived").font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.muted)
-                    .padding(.horizontal, 7).frame(height: 20)
+                Text("Archived").textFont(12, weight: .medium).foregroundStyle(MStyle.muted)
+                    .padding(.horizontal, 7).frame(minHeight: 20)
                     .background(MStyle.chip, in: Capsule())
             }
-            .padding(.horizontal, 20).frame(minHeight: 44).contentShape(Rectangle())
+            .padding(.horizontal, 20).textRow(height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .listRowInsets(EdgeInsets()).listRowBackground(MStyle.screen).listRowSeparator(.hidden)
@@ -504,8 +504,8 @@ struct MobileChatsListScreen: View {
 
     private var loadingState: some View {
         VStack(spacing: 8) {
-            Text("Loading environments").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
-            Text("Checking saved environments on this device.").font(.scaled(14)).foregroundStyle(MStyle.muted)
+            Text("Loading environments").textFont(18, weight: .bold).foregroundStyle(MStyle.fg)
+            Text("Checking saved environments on this device.").textFont(14).foregroundStyle(MStyle.muted)
                 .multilineTextAlignment(.center)
             ProgressView().padding(.top, 20)
         }
@@ -1050,9 +1050,9 @@ struct MobileChatsListScreen: View {
     /// No thread of the chosen environment in this list.
     private var environmentEmptyState: some View {
         VStack(spacing: 6) {
-            Text("No chats in \(currentEnvironmentScope.label(environmentOptions))").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
-            Text("Choose another environment.").font(.scaled(14)).foregroundStyle(MStyle.muted)
-            Button("Reset chat filters") { resetThreadFilters() }.font(.scaled(14)).padding(.top, 4)
+            Text("No chats in \(currentEnvironmentScope.label(environmentOptions))").textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
+            Text("Choose another environment.").textFont(14).foregroundStyle(MStyle.muted)
+            Button("Reset chat filters") { resetThreadFilters() }.textFont(14).padding(.top, 4)
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity).padding(.top, 80).padding(.horizontal, 40)
@@ -1087,7 +1087,7 @@ struct MobileChatsListScreen: View {
                     let active = [projectScope != "all" ? (projectName ?? "Project") : nil, currentEnvironmentScope.isAll ? nil : currentEnvironmentScope.label(environmentOptions)].compactMap { $0 }.joined(separator: ", ")
                     Button { resetThreadFilters() } label: {
                         if uiMode == .advanced {
-                            Image(systemName: "xmark.circle.fill").font(.scaled(18)).foregroundStyle(MStyle.muted)
+                            Image(systemName: "xmark.circle.fill").glyphFont(18).foregroundStyle(MStyle.muted)
                                 .frame(width: 32, height: 32)
                         } else {
                             chip(active, icon: "xmark.circle.fill", selected: true)
@@ -1127,13 +1127,13 @@ struct MobileChatsListScreen: View {
 
     private func chip(_ title: String, icon: String? = nil, chevron: Bool = false, selected: Bool = false) -> some View {
         HStack(spacing: 6) {
-            if let icon { Image(systemName: icon).font(.scaled(14)) }
-            Text(title).font(.scaled(15)).lineLimit(1)
-            if chevron { Image(systemName: "chevron.down").font(.scaled(11, weight: .semibold)) }
+            if let icon { Image(systemName: icon).glyphFont(14) }
+            Text(title).textFont(15).lineLimit(1)
+            if chevron { Image(systemName: "chevron.down").glyphFont(11, weight: .semibold) }
         }
         .foregroundStyle(selected ? MStyle.fg : MStyle.muted)
         .padding(.horizontal, 11)
-        .frame(height: 29)
+        .frame(minHeight: 29)
         .background(selected ? MStyle.primary.opacity(0.35) : MStyle.chip, in: Capsule())
         .overlay(Capsule().stroke(MStyle.chipStrong, lineWidth: 1))
     }
@@ -1176,9 +1176,9 @@ struct MobileChatsListScreen: View {
             } else {
                 // HomeScreen v2ScopedProjectGroup : titre au nom du projet, puis la consigne.
                 let name = store.shell?.projects.first { $0.id == projectScope }?.name
-                Text(name.map { "No chats in \($0)" } ?? "No chats in this project").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
-                Text("Choose another project or create a new chat.").font(.scaled(14)).foregroundStyle(MStyle.muted)
-                Button("Reset chat filters") { resetThreadFilters() }.font(.scaled(14)).padding(.top, 4)
+                Text(name.map { "No chats in \($0)" } ?? "No chats in this project").textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
+                Text("Choose another project or create a new chat.").textFont(14).foregroundStyle(MStyle.muted)
+                Button("Reset chat filters") { resetThreadFilters() }.textFont(14).padding(.top, 4)
             }
         }
         .multilineTextAlignment(.center)
@@ -1535,8 +1535,8 @@ struct MobileChatsListScreen: View {
         Button { withAnimation(MobileMotion.snappy) { expanded.wrappedValue.toggle() } } label: {
             HStack(spacing: 8) {
                 Text(label).modifier(MobileSectionTitleStyle()).frame(maxWidth: .infinity, alignment: .leading)
-                Text("\(count)").font(.scaled(13).monospacedDigit())
-                Image(systemName: "chevron.down").font(.scaled(12))
+                Text("\(count)").textFont(13).monospacedDigit()
+                Image(systemName: "chevron.down").glyphFont(12)
                     .rotationEffect(.degrees(expanded.wrappedValue ? 0 : -90))
             }
             .foregroundStyle(MStyle.muted)
@@ -1670,7 +1670,7 @@ struct MobileListRow: View, Equatable {
         HStack(alignment: .top, spacing: 12) {
             if selecting {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.scaled(20))
+                    .glyphFont(20)
                     .foregroundStyle(selected ? MStyle.primary : MStyle.tertiary)
                     .frame(height: 24)
                     .accessibilityHidden(true)
@@ -1684,13 +1684,13 @@ struct MobileListRow: View, Equatable {
                         .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + 5 }
                     }
                     Text(t.title)
-                        .font(.scaled(17))
+                        .textFont(17)
                         .foregroundStyle(MStyle.fg)
                         .lineLimit(selecting ? 2 : data.titleLines)
                         .threadTitleFade(t.title)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if t.pinned == true {
-                        Image(systemName: "pin").font(.scaled(11)).foregroundStyle(MStyle.tertiary)
+                        Image(systemName: "pin").glyphFont(11).foregroundStyle(MStyle.tertiary)
                     }
                     if t.runState.isWorking { MobileThreadHostPressureIcon(threadId: t.id) }
                     trailing(showsTime: shows.shows("time"))
@@ -1699,14 +1699,14 @@ struct MobileListRow: View, Equatable {
                 if !compact {
                     HStack(spacing: 8) {
                         if let error = data.error {
-                            Text(error).font(.scaled(13)).foregroundStyle(MStyle.danger).lineLimit(1)
+                            Text(error).textFont(13).foregroundStyle(MStyle.danger).lineLimit(1)
                         }
                         Spacer(minLength: 0)
                         if !data.issues.isEmpty { MobileThreadAIssueChip(links: data.issues, onOpen: onOpenIssues) }
                         if let pr = data.pullRequest, shows.shows("pullRequest") {
                             HStack(spacing: 4) {
                                 MobileTabGlyph.pullRequest.resizable().scaledToFit().frame(width: 13, height: 13)
-                                Text("\(pr)").font(.scaled(14).monospacedDigit())
+                                Text("\(pr)").textFont(14).monospacedDigit()
                             }
                             .foregroundStyle(data.pullRequestState == "merged" ? MStyle.indigo : data.pullRequestState == "closed" ? MStyle.danger : MStyle.emerald)
                             .padding(.vertical, 6).padding(.horizontal, 4)
@@ -1740,25 +1740,25 @@ struct MobileListRow: View, Equatable {
     private func trailing(showsTime: Bool) -> some View {
         if data.shelf == .snoozed {
             HStack(spacing: 4) {
-                Image(systemName: "alarm").font(.scaled(13))
-                Text(data.timeLabel).font(.scaled(15))
+                Image(systemName: "alarm").glyphFont(13)
+                Text(data.timeLabel).textFont(15)
             }
             .foregroundStyle(MStyle.sky)
         } else if let s = data.status {
             HStack(spacing: 4) {
-                Image(systemName: s.symbol).font(.scaled(13, weight: .semibold))
+                Image(systemName: s.symbol).glyphFont(13, weight: .semibold)
                 if let start = s.timerStartMs {
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
                         Text("\(s.label) \(Self.workingDuration(Int64(ctx.date.timeIntervalSince1970 * 1000) - start))")
-                            .font(.scaled(15, weight: .bold).monospacedDigit())
+                            .textFont(15, weight: .bold).monospacedDigit()
                     }
                 } else {
-                    Text(s.label).font(.scaled(15, weight: .bold))
+                    Text(s.label).textFont(15, weight: .bold)
                 }
             }
             .foregroundStyle(s.color)
         } else if showsTime {
-            Text(data.timeLabel).font(.scaled(15)).foregroundStyle(MStyle.tertiary)
+            Text(data.timeLabel).textFont(15).foregroundStyle(MStyle.tertiary)
         }
     }
 
@@ -1820,7 +1820,7 @@ struct MobileCustomSnoozeSheet: View {
                         .pickerStyle(.wheel).labelsHidden().frame(height: 180).clipped()
                     }
                 }
-                if let error { Text(error).font(.scaled(13)).foregroundStyle(MStyle.danger) }
+                if let error { Text(error).textFont(13).foregroundStyle(MStyle.danger) }
                 Spacer(minLength: 0)
             }
             .padding(16)

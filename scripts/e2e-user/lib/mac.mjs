@@ -21,6 +21,15 @@ export function appExecutable(appPath) {
   return { exe: path.join(appPath, "Contents/MacOS", exe), bundleId };
 }
 
+/// Launch arguments of a text size. A plist integer: the app reads the key as a number, and an
+/// argument is a string otherwise.
+export function textSizeArgs(value) {
+  if (value === undefined || value === "") return [];
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 12 || n > 20) throw new Error(`E2E_TEXT_SIZE must be a whole number from 12 to 20, got ${value}`);
+  return ["-pref.appearance.uiFontSize", `<integer>${n}</integer>`];
+}
+
 export class MacDriver {
   constructor({ appPath, axBin, daemon, log, env = {} }) {
     this.appPath = appPath;
@@ -62,8 +71,10 @@ export class MacDriver {
     // ("106") showed in the Dock as if they were the user's. `<false/>`, not NO: an argument is a
     // string unless it is a plist value, and the app reads this key as a Bool.
     const noBadge = ["-pref.notify.dockBadge", "<false/>"];
+    // E2E_TEXT_SIZE=12..20: Settings > Appearance > Text size, for this launch only (TS1).
+    const textSize = textSizeArgs(this.env.E2E_TEXT_SIZE);
     const fd = fs.openSync(this.logPath, "a");
-    this.app = spawn(exe, firstRun || resume ? noBadge : ["-onboarding.completed", "YES", ...noBadge], {
+    this.app = spawn(exe, [...(firstRun || resume ? [] : ["-onboarding.completed", "YES"]), ...noBadge, ...textSize], {
       env: { ...process.env, FONDATION_DAEMON_URL: this.daemon.base, FONDATION_DAEMON_TOKEN_FILE: this.daemon.tokenFile, ...this.env },
       stdio: ["ignore", fd, fd], detached: true,
     });

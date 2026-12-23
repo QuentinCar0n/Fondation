@@ -58,8 +58,8 @@ struct PullRequestGuideTab: View {
     private func writeButton(_ title: String, small: Bool) -> some View {
         Button { Task { await guide.write() } } label: {
             HStack(spacing: 6) {
-                if guide.running { ProgressView().controlSize(.mini) } else { Image(systemName: "list.number").font(.system(size: 12)) }
-                Text(guide.running ? "Reading the change..." : title).font(.system(size: small ? 12 : 13, weight: .medium))
+                if guide.running { ProgressView().controlSize(.mini) } else { Image(systemName: "list.number").glyphFont(12) }
+                Text(guide.running ? "Reading the change..." : title).textFont(small ? 12 : 13, weight: .medium)
             }
             .foregroundStyle(AU.fg(scheme))
             .padding(.horizontal, 10).frame(height: small ? 24 : 28)
@@ -73,13 +73,13 @@ struct PullRequestGuideTab: View {
     private var emptyState: some View {
         VStack(spacing: 8) {
             Text(guide.running ? "Writing a review guide" : (failure == nil ? "No review guide yet" : "Could not write a review guide"))
-                .font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                .textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
             Text(guide.running
                  ? (guide.error ?? "An agent is reading the change. A large one takes a few minutes. You can leave; you will be told when it is ready.")
                  : (failure == nil
                     ? (guide.error ?? "A guide is a tour of the change: stops through the code in reading order, with the calls only a maintainer can make.")
                     : "Check the review guide model in Settings → Source control & issues."))
-                .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                .textFont(12).foregroundStyle(AU.muted(scheme))
                 .multilineTextAlignment(.center).frame(maxWidth: 448)
             if guide.canWrite { writeButton(failure == nil ? "Write guide" : "Try again", small: true).padding(.top, 4) }
             if let failure, !guide.running { TechnicalDetails(detail: failure) }
@@ -98,7 +98,7 @@ struct PullRequestGuideTab: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(guide.running ? "Rewriting this guide. You will be told when the new one is ready."
                          : (failure == nil ? "Written before the latest push." : "Could not rewrite this guide. Check the review guide model in Settings → Source control."))
-                        .font(.system(size: 13)).foregroundStyle(AU.fg(scheme))
+                        .textFont(13).foregroundStyle(AU.fg(scheme))
                     if let failure, !guide.running { TechnicalDetails(detail: failure, alignLeading: true) }
                 }
                 Spacer(minLength: 8)
@@ -124,10 +124,10 @@ struct PullRequestGuideTab: View {
                     banner
                     if diffError != nil {
                         Text("The diff could not be loaded, so excerpts are missing: \(diffError ?? "")")
-                            .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                            .textFont(12).foregroundStyle(AU.muted(scheme))
                     }
                     if g.stops.isEmpty {
-                        Text("This change has no files to tour.").font(.system(size: 13)).foregroundStyle(AU.muted(scheme))
+                        Text("This change has no files to tour.").textFont(13).foregroundStyle(AU.muted(scheme))
                     } else {
                         stopView(g, index: pos).id(pos)
                     }
@@ -153,7 +153,7 @@ struct PullRequestGuideTab: View {
     private func tourList(_ g: ReviewGuide, position pos: Int) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("\(seen.count) of \(g.stops.count) read")
-                .font(.system(size: 12)).monospacedDigit().foregroundStyle(AU.muted(scheme))
+                .textFont(12).monospacedDigit().foregroundStyle(AU.muted(scheme))
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(g.stops.enumerated()), id: \.offset) { i, stop in
                     Button { select(i) } label: {
@@ -161,24 +161,24 @@ struct PullRequestGuideTab: View {
                             ZStack {
                                 Circle().strokeBorder(AU.controlBorder(scheme), lineWidth: 1)
                                 if seen.contains(i) && i != pos {
-                                    Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(AU.muted(scheme))
+                                    Image(systemName: "checkmark").glyphFont(9, weight: .bold).foregroundStyle(AU.muted(scheme))
                                         .accessibilityLabel("Stop \(i + 1), read")
                                 } else {
-                                    Text("\(i + 1)").font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(AU.fg(scheme))
+                                    Text("\(i + 1)").textFont(11, weight: .medium).monospacedDigit().foregroundStyle(AU.fg(scheme))
                                 }
                             }
                             .frame(width: 20, height: 20)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(stop.title).font(.system(size: 13)).foregroundStyle(AU.fg(scheme))
+                                Text(stop.title).textFont(13).foregroundStyle(AU.fg(scheme))
                                     .multilineTextAlignment(.leading)
                                 HStack(spacing: 6) {
                                     if stop.attention != nil {
-                                        Text("Look closely").font(.system(size: 11, weight: .medium))
+                                        Text("Look closely").textFont(11, weight: .medium)
                                             .foregroundStyle(FStyle.hex(0xB45309))
                                             .padding(.horizontal, 5).padding(.vertical, 1)
                                             .background(Capsule().fill(FStyle.hex(0xF59E0B).opacity(0.15)))
                                     }
-                                    Text(stop.subline).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                                    Text(stop.subline).textFont(12).foregroundStyle(AU.muted(scheme))
                                 }
                             }
                             Spacer(minLength: 0)
@@ -204,14 +204,14 @@ struct PullRequestGuideTab: View {
         let others = stop.files.filter { !excerpted.contains($0.path) }
         return VStack(alignment: .leading, spacing: 20) {
             HStack(spacing: 8) {
-                Text("Stop \(index + 1) of \(g.stops.count)").font(.system(size: 12)).monospacedDigit().foregroundStyle(AU.muted(scheme))
+                Text("Stop \(index + 1) of \(g.stops.count)").textFont(12).monospacedDigit().foregroundStyle(AU.muted(scheme))
                 Spacer()
                 stepButton("chevron.left", "Previous stop", disabled: index == 0) { step(g, -1) }
                 stepButton("chevron.right", "Next stop", disabled: index == g.stops.count - 1) { step(g, 1) }
                 HStack(spacing: 2) { KeyHint("J"); KeyHint("K") }.padding(.leading, 4)
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text(stop.title).font(.system(size: 18, weight: .semibold)).foregroundStyle(AU.fg(scheme))
+                Text(stop.title).textFont(18, weight: .semibold).foregroundStyle(AU.fg(scheme))
                     .accessibilityAddTraits(.isHeader)
                 if !stop.summary.trimmingCharacters(in: .whitespaces).isEmpty {
                     ForgeMarkdown(text: stop.summary).foregroundStyle(AU.muted(scheme))
@@ -222,7 +222,7 @@ struct PullRequestGuideTab: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: "eye").foregroundStyle(FStyle.hex(0xF59E0B))
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(a.label).font(.system(size: 13, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                        Text(a.label).textFont(13, weight: .medium).foregroundStyle(AU.fg(scheme))
                         ForgeMarkdown(text: a.note)
                     }
                 }
@@ -242,14 +242,14 @@ struct PullRequestGuideTab: View {
             }
             if !stop.notes.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Notes on this stop").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
+                    Text("Notes on this stop").textFont(12, weight: .medium).foregroundStyle(AU.muted(scheme))
                     ForEach(stop.letteredNotes, id: \.marker) { m in
                         HStack(alignment: .top, spacing: 10) {
                             NoteMarker(m.marker)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(m.note.title).font(.system(size: 13, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                                Text(m.note.title).textFont(13, weight: .medium).foregroundStyle(AU.fg(scheme))
                                 Text("\(m.note.path.split(separator: "/").last.map(String.init) ?? m.note.path):\(m.note.line)")
-                                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(AU.muted(scheme))
+                                    .textFont(11, design: .monospaced).foregroundStyle(AU.muted(scheme))
                                 ForgeMarkdown(text: m.note.body)
                             }
                         }
@@ -259,21 +259,21 @@ struct PullRequestGuideTab: View {
             if !others.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(stop.excerpts.isEmpty ? "Files in this stop" : "Also in this stop")
-                        .font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
+                        .textFont(12, weight: .medium).foregroundStyle(AU.muted(scheme))
                     VStack(spacing: 0) {
                         ForEach(Array(others.enumerated()), id: \.offset) { i, f in
                             if i > 0 { Divider().overlay(AU.hairline(scheme)) }
                             Button { onOpenFile(f.path) } label: {
                                 HStack(spacing: 8) {
-                                    Image(systemName: "doc").font(.system(size: 11)).foregroundStyle(AU.muted(scheme))
-                                    Text(f.path).font(.system(size: 12, design: .monospaced)).foregroundStyle(AU.fg(scheme)).lineLimit(1).truncationMode(.middle)
+                                    Image(systemName: "doc").glyphFont(11).foregroundStyle(AU.muted(scheme))
+                                    Text(f.path).textFont(12, design: .monospaced).foregroundStyle(AU.fg(scheme)).lineLimit(1).truncationMode(.middle)
                                     if let n = f.note, !n.isEmpty {
-                                        Text(n).font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).lineLimit(1)
+                                        Text(n).textFont(12).foregroundStyle(AU.muted(scheme)).lineLimit(1)
                                     }
                                     Spacer(minLength: 4)
                                     if let df = diff?.first(where: { $0.path == f.path }) {
-                                        Text("+\(df.added)").font(.system(size: 11)).foregroundStyle(FStyle.diffAdded)
-                                        Text("-\(df.removed)").font(.system(size: 11)).foregroundStyle(FStyle.diffRemoved)
+                                        Text("+\(df.added)").textFont(11).foregroundStyle(FStyle.diffAdded)
+                                        Text("-\(df.removed)").textFont(11).foregroundStyle(FStyle.diffRemoved)
                                     }
                                 }
                                 .padding(.horizontal, 12).padding(.vertical, 8)
@@ -287,7 +287,7 @@ struct PullRequestGuideTab: View {
             }
             if !stop.questions.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Questions to consider").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
+                    Text("Questions to consider").textFont(12, weight: .medium).foregroundStyle(AU.muted(scheme))
                     ForEach(stop.questions, id: \.self) { q in
                         if let onAsk {
                             // Une question se pose à l'agent d'un clic.
@@ -301,7 +301,7 @@ struct PullRequestGuideTab: View {
             }
             if let onAsk {
                 Button { onAsk(stop, index, "") } label: {
-                    Label("Ask about this stop", systemImage: "questionmark.bubble").font(.system(size: 12, weight: .medium))
+                    Label("Ask about this stop", systemImage: "questionmark.bubble").textFont(12, weight: .medium)
                 }
                 .buttonStyle(.plain).foregroundStyle(AU.muted(scheme))
             }
@@ -310,8 +310,8 @@ struct PullRequestGuideTab: View {
                 if index < g.stops.count - 1 {
                     Button { step(g, 1) } label: {
                         HStack(spacing: 6) {
-                            Text("Next: \(g.stops[index + 1].title)").font(.system(size: 13, weight: .medium))
-                            Image(systemName: "arrow.right").font(.system(size: 12))
+                            Text("Next: \(g.stops[index + 1].title)").textFont(13, weight: .medium)
+                            Image(systemName: "arrow.right").glyphFont(12)
                         }
                         .foregroundStyle(scheme == .dark ? Color.black : Color.white)
                         .padding(.horizontal, 12).frame(minHeight: 30)
@@ -322,8 +322,8 @@ struct PullRequestGuideTab: View {
                 } else if let onFinish {
                     Button { seen.insert(index); onFinish() } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: "checkmark").font(.system(size: 12))
-                            Text("Finish review").font(.system(size: 13, weight: .medium))
+                            Image(systemName: "checkmark").glyphFont(12)
+                            Text("Finish review").textFont(13, weight: .medium)
                         }
                         .foregroundStyle(scheme == .dark ? Color.black : Color.white)
                         .padding(.horizontal, 12).frame(minHeight: 30)
@@ -340,7 +340,7 @@ struct PullRequestGuideTab: View {
 
     private func stepButton(_ icon: String, _ label: String, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 11, weight: .medium)).foregroundStyle(AU.fg(scheme))
+            Image(systemName: icon).glyphFont(11, weight: .medium).foregroundStyle(AU.fg(scheme))
                 .frame(width: 24, height: 24).modifier(AUControlChrome())
         }
         .buttonStyle(.plain)
@@ -374,11 +374,11 @@ struct GuideExcerptView: View {
             VStack(spacing: 0) {
                 Button(action: onOpen) {
                     HStack(spacing: 8) {
-                        Text(excerpt.path).font(.system(size: 12, design: .monospaced)).foregroundStyle(AU.muted(scheme))
+                        Text(excerpt.path).textFont(12, design: .monospaced).foregroundStyle(AU.muted(scheme))
                             .lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 4)
-                        Text("\(excerpt.start)–\(excerpt.end)").font(.system(size: 11)).monospacedDigit().foregroundStyle(AU.muted(scheme))
-                        Image(systemName: "arrow.up.right").font(.system(size: 10)).foregroundStyle(AU.muted(scheme))
+                        Text("\(excerpt.start)–\(excerpt.end)").textFont(11).monospacedDigit().foregroundStyle(AU.muted(scheme))
+                        Image(systemName: "arrow.up.right").glyphFont(10).foregroundStyle(AU.muted(scheme))
                     }
                     .padding(.horizontal, 12).frame(minHeight: 32)
                     .contentShape(Rectangle())
@@ -388,13 +388,13 @@ struct GuideExcerptView: View {
                 Divider().overlay(AU.hairline(scheme))
                 if rows.isEmpty && loading {
                     Text("Loading \(excerpt.path)...")
-                        .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                        .textFont(12).foregroundStyle(AU.muted(scheme))
                         .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                 } else if rows.isEmpty {
                     // Plage absente du diff chargé, avec « Open in Code ».
                     HStack(spacing: 8) {
                         Text("\(excerpt.path) lines \(excerpt.start)-\(excerpt.end) are not in the loaded diff.")
-                            .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                            .textFont(12).foregroundStyle(AU.muted(scheme))
                         Spacer(minLength: 4)
                         Button("Open in Code", action: onOpen).controlSize(.small)
                     }
@@ -405,7 +405,7 @@ struct GuideExcerptView: View {
                         if rows.count > Self.maxRows {
                             // Extrait tronqué, « showing N of M diff lines ».
                             Text(rows.count == 1 ? "showing \(Self.maxRows) of 1 diff line" : "showing \(Self.maxRows) of \(rows.count) diff lines")
-                                .font(.system(size: 11)).foregroundStyle(AU.muted(scheme))
+                                .textFont(11).foregroundStyle(AU.muted(scheme))
                                 .padding(.horizontal, 12).padding(.vertical, 4)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -420,7 +420,7 @@ struct GuideExcerptView: View {
                 if asking {
                     HStack(spacing: 6) {
                         TextField("Ask the agent about these lines…", text: $question)
-                            .textFieldStyle(.roundedBorder).font(.system(size: 12))
+                            .textFieldStyle(.roundedBorder).textFont(12)
                             .onSubmit { send(onAskLines) }
                         Button("Cancel") { asking = false; question = "" }
                         Button("Ask agent") { send(onAskLines) }
@@ -429,7 +429,7 @@ struct GuideExcerptView: View {
                     .controlSize(.small)
                 } else {
                     Button { asking = true } label: {
-                        Label("Ask agent", systemImage: "questionmark.bubble").font(.system(size: 11.5))
+                        Label("Ask agent", systemImage: "questionmark.bubble").textFont(11.5)
                     }
                     .buttonStyle(.plain).foregroundStyle(AU.muted(scheme))
                 }
@@ -457,7 +457,7 @@ struct GuideExcerptView: View {
             Spacer(minLength: 8)
             ForEach(marks, id: \.self) { NoteMarker($0, small: true).padding(.trailing, 6) }
         }
-        .font(.system(size: 12, design: .monospaced))
+        .textFont(12, design: .monospaced)
         .foregroundStyle(AU.muted(scheme))
         .frame(minHeight: 20)
         .background(tint.opacity(0.12))
@@ -470,7 +470,7 @@ struct NoteMarker: View {
     var small = false
     init(_ marker: String, small: Bool = false) { self.marker = marker; self.small = small }
     var body: some View {
-        Text(marker).font(.system(size: small ? 10 : 11, weight: .semibold)).foregroundStyle(AU.fg(scheme))
+        Text(marker).textFont(small ? 10 : 11, weight: .semibold).foregroundStyle(AU.fg(scheme))
             .frame(width: small ? 16 : 22, height: small ? 16 : 22)
             .background(RoundedRectangle(cornerRadius: small ? 4 : 6, style: .continuous).fill(AU.controlBg(scheme).opacity(4)))
             .overlay(RoundedRectangle(cornerRadius: small ? 4 : 6, style: .continuous).strokeBorder(AU.hairline(scheme), lineWidth: 1))
@@ -482,7 +482,7 @@ struct KeyHint: View {
     let key: String
     init(_ key: String) { self.key = key }
     var body: some View {
-        Text(key).font(.system(size: 10, weight: .medium)).foregroundStyle(AU.muted(scheme))
+        Text(key).textFont(10, weight: .medium).foregroundStyle(AU.muted(scheme))
             .frame(minWidth: 16, minHeight: 16)
             .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(AU.hairline(scheme), lineWidth: 1))
             .accessibilityHidden(true)
@@ -498,11 +498,11 @@ struct TechnicalDetails: View {
     var body: some View {
         VStack(alignment: alignLeading ? .leading : .center, spacing: 6) {
             Button { open.toggle() } label: {
-                Text("Technical details").font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                Text("Technical details").textFont(12).foregroundStyle(AU.muted(scheme))
             }
             .buttonStyle(.plain)
             if open {
-                Text(detail).font(.system(size: 11, design: .monospaced)).foregroundStyle(AU.muted(scheme))
+                Text(detail).textFont(11, design: .monospaced).foregroundStyle(AU.muted(scheme))
                     .textSelection(.enabled)
                     .padding(10).frame(maxWidth: 512, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AU.controlBg(scheme).opacity(3)))

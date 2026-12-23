@@ -144,14 +144,14 @@ struct VoiceLocalModelRows: View {
                 VStack(spacing: 0) {
                     if catalog.failed {
                         HStack {
-                            Text("Fondation didn’t return its model list.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                            Text("Fondation didn’t return its model list.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                             Spacer()
                             SSmallButton("Retry loading models") { Task { await catalog.load(store.baseURL) } }
                         }
                         .padding(.horizontal, 12).frame(height: 52)
                     } else if models.isEmpty {
                         Text(catalog.models.isEmpty ? "Loading…" : "No transcription model matches.")
-                            .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                            .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12).frame(height: 52)
                     }
@@ -171,15 +171,15 @@ struct VoiceLocalModelRows: View {
             .sBorder(SettingsColors.cardBorder(scheme), radius: 10)
             VStack(alignment: .leading, spacing: 4) {
                 if cancelFailed {
-                    Text("Could not cancel the download").font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
+                    Text("Could not cancel the download").settingsFont(12).foregroundStyle(FStyle.hex(0xF87171))
                 }
                 if catalog.models.contains(where: \.failed) {
                     Text("Could not download the model. Check the environment’s connection and disk space.")
-                        .font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
+                        .settingsFont(12).foregroundStyle(FStyle.hex(0xF87171))
                 }
                 if catalog.status?.helper == false {
                     Text("This Fondation build has no speech helper. Update Fondation to transcribe with a local model.")
-                        .font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
+                        .settingsFont(12).foregroundStyle(FStyle.hex(0xF87171))
                 }
             }
         }
@@ -204,7 +204,7 @@ struct VoiceModelSearchField: View {
             LucideIcon(name: "search", size: 14).foregroundStyle(SettingsColors.muted(scheme).opacity(0.8))
             TextField("", text: $text, prompt: Text("Search transcription models").foregroundColor(SettingsColors.muted(scheme).opacity(0.72)))
                 .textFieldStyle(.plain)
-                .font(SFont.ui(13))
+                .settingsFont(13)
                 .foregroundStyle(SettingsColors.strong(scheme))
                 .accessibilityLabel("Search transcription models")
             if !text.isEmpty {
@@ -242,7 +242,7 @@ struct VoiceModelListRow: View {
             indicator.frame(width: 16, height: 16)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(m.name).font(SFont.ui(13, .medium))
+                    Text(m.name).settingsFont(13, .medium)
                         .foregroundStyle(SettingsColors.strong(scheme).opacity(installed || m.state == "missing" ? 1 : 0.85))
                         .lineLimit(1).truncationMode(.tail)
                     if recommended { VoiceBadge("Recommended") }
@@ -282,7 +282,7 @@ struct VoiceModelListRow: View {
             if m.active {
                 ZStack {
                     Circle().fill(accent)
-                    Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy)).foregroundStyle(FStyle.onAccent(scheme))
+                    Image(systemName: "checkmark").glyphFont(8, weight: .heavy).foregroundStyle(FStyle.onAccent(scheme))
                 }
             } else {
                 Circle().strokeBorder(SettingsColors.muted(scheme).opacity(hovering ? 0.9 : 0.5), lineWidth: 1.5)
@@ -297,7 +297,7 @@ struct VoiceModelListRow: View {
     @ViewBuilder private var meta: some View {
         if let path = m.linkedFrom {
             Text(m.state == "missing" ? "Not found: \(path)" : path)
-                .font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                 .lineLimit(1).truncationMode(.middle)
         } else {
             HStack(spacing: 12) {
@@ -307,7 +307,7 @@ struct VoiceModelListRow: View {
                 VoiceQualityDots(label: "FR", quality: m.qualityFr)
                 VoiceQualityDots(label: "EN", quality: m.qualityEn)
             }
-            .font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+            .settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
             .lineLimit(1)
         }
     }
@@ -321,19 +321,19 @@ struct VoiceModelListRow: View {
                     HStack(spacing: 6) {
                         VoiceProgressRing(progress: p).frame(width: 14, height: 14)
                         Text(m.state == "verifying" ? "Verifying" : "\(Int((p * 100).rounded())) %")
-                            .font(SFont.ui(11)).monospacedDigit().foregroundStyle(SettingsColors.muted(scheme))
+                            .settingsFont(11).monospacedDigit().foregroundStyle(SettingsColors.muted(scheme))
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Speech model download progress")
                     .accessibilityValue(m.state == "verifying" ? "Verifying" : "\(Int((p * 100).rounded())) percent")
                 case "installed":
                     if m.active {
-                        Text("In use").font(SFont.ui(12, .medium)).foregroundStyle(accent)
+                        Text("In use").settingsFont(12, .medium).foregroundStyle(accent)
                     } else {
                         VoiceRowButton(title: "Use", action: select).accessibilityLabel("Use \(m.name)")
                     }
                 case "missing":
-                    Text("Not found").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("Not found").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 default:
                     VoiceRowButton(title: ByteCountFormatter.string(fromByteCount: m.size, countStyle: .file), icon: "download", action: download)
                         .accessibilityLabel("Download \(m.name)")
@@ -371,7 +371,7 @@ struct VoiceRowButton: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 if let icon { SIcon.view(icon, size: 13).opacity(0.8) }
-                Text(title).font(SFont.ui(12, .medium)).monospacedDigit()
+                Text(title).settingsFont(12, .medium).monospacedDigit()
             }
             .foregroundStyle(SettingsColors.strong(scheme).opacity(enabled ? 1 : 0.5))
             .frame(width: 84, height: 24)
@@ -462,7 +462,7 @@ struct VoiceCloudRows: View {
         SRow("API key", keyDetail, info: "Keys are never shown again or logged.") {
             HStack(spacing: 7) {
                 SecureField("", text: $key, prompt: Text("Paste key").foregroundColor(SettingsColors.muted(scheme).opacity(0.72)))
-                    .textFieldStyle(.plain).font(SFont.ui(13)).padding(.horizontal, 11).frame(width: 170, height: 28).sField()
+                    .textFieldStyle(.plain).settingsFont(13).padding(.horizontal, 11).frame(width: 170, height: 28).sField()
                     .accessibilityLabel("API key")
                 SButton("Save") { Task { await save(vault: true) } }.disabled(key.isEmpty)
                     .help("Save in the Fondation vault, shared with your iPhone")

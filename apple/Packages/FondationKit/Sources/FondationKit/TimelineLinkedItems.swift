@@ -38,7 +38,7 @@ struct TimelineCreatedThreadRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: item.kind.sideChat == true ? "bubble.left.and.text.bubble.right" : "plus.bubble")
-                .font(.system(size: 12))
+                .glyphFont(12)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Group {
@@ -48,7 +48,7 @@ struct TimelineCreatedThreadRow: View {
                     Text("Created chat").foregroundStyle(.secondary)
                 }
             }
-            .font(.system(size: 12, weight: .medium))
+            .textFont(12, weight: .medium)
             .lineLimit(1)
             Spacer(minLength: 8)
             if let target = item.kind.targetThreadId {
@@ -62,7 +62,7 @@ struct TimelineCreatedThreadRow: View {
                     }
                 }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .foregroundStyle(FondationPalette.workingBlue)
                     .help(title.map { "Open \($0)" } ?? "Open created chat")
                     .accessibilityLabel(Self.openLabel(title))
@@ -83,25 +83,25 @@ struct WorkflowOpeningBlock: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "point.3.connected.trianglepath.dotted")
-                    .font(.system(size: 12))
+                    .glyphFont(12)
                     .foregroundStyle(.secondary)
                     .padding(.top, 2)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Workflow started")
-                        .font(.system(size: 11, weight: .medium))
+                        .textFont(11, weight: .medium)
                         .foregroundStyle(.secondary)
                     Text(workflow.title)
-                        .font(.system(size: 13, weight: .medium))
+                        .textFont(13, weight: .medium)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     if let d = workflow.description, !d.isEmpty {
-                        Text(d).font(.system(size: 12)).foregroundStyle(.secondary)
+                        Text(d).textFont(12).foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 8)
                 if let a = workflow.agents, !a.isEmpty {
-                    Text(a).font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
+                    Text(a).textFont(11).monospacedDigit().foregroundStyle(.secondary)
                 }
             }
             ForEach(Array(workflow.phases.enumerated()), id: \.offset) { _, phase in
@@ -111,7 +111,7 @@ struct WorkflowOpeningBlock: View {
                             Text(phase.title).lineLimit(1)
                             Text("\(phase.settledCount)/\(phase.members.count)").fontWeight(.regular).monospacedDigit()
                         }
-                        .font(.system(size: 11, weight: .medium))
+                        .textFont(11, weight: .medium)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 8)
                         .padding(.bottom, 2)
@@ -163,12 +163,12 @@ private struct WorkflowMemberRow: View {
             statusIcon.frame(width: 14).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(member.title)
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 if let detail {
                     Text(detail)
-                        .font(.system(size: 11))
+                        .textFont(11)
                         .foregroundStyle(member.status == "failed" ? FondationPalette.diffRed : .secondary)
                         .lineLimit(1)
                 }
@@ -176,7 +176,7 @@ private struct WorkflowMemberRow: View {
             Spacer(minLength: 4)
             if chevron {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 10))
+                    .glyphFont(10)
                     .foregroundStyle(hover ? .primary : .tertiary)
             }
         }
@@ -193,13 +193,13 @@ private struct WorkflowMemberRow: View {
         case "running", "waiting":
             ProgressView().controlSize(.mini)
         case "completed":
-            Image(systemName: "checkmark.circle").font(.system(size: 12)).foregroundStyle(FondationPalette.doneGreen)
+            Image(systemName: "checkmark.circle").glyphFont(12).foregroundStyle(FondationPalette.doneGreen)
         case "failed":
-            Image(systemName: "xmark.circle").font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
+            Image(systemName: "xmark.circle").glyphFont(12).foregroundStyle(FondationPalette.diffRed)
         case "stopped":
-            Image(systemName: "stop.circle").font(.system(size: 12)).foregroundStyle(.secondary)
+            Image(systemName: "stop.circle").glyphFont(12).foregroundStyle(.secondary)
         default:
-            Image(systemName: "circle.dashed").font(.system(size: 12)).foregroundStyle(.tertiary)
+            Image(systemName: "circle.dashed").glyphFont(12).foregroundStyle(.tertiary)
         }
     }
 }
@@ -218,7 +218,7 @@ private struct WorkflowScriptView: View {
         if !script.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 Text(script)
-                    .font(.system(size: 11.5, design: .monospaced))
+                    .textFont(11.5, design: .monospaced)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -240,7 +240,7 @@ private struct WorkflowScriptView: View {
                 if tall {
                     Button(expanded ? "Show less" : "Show full script") { expanded.toggle() }
                         .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium))
+                        .textFont(12, weight: .medium)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 4)
                         .accessibilityValue(expanded ? "expanded" : "collapsed")
@@ -262,15 +262,15 @@ struct TimelineMessageSenderHeader: View {
             // fuchsia, read as "<name> (guest)".
             let name = sender.label?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "Guest"
             Text(name)
-                .font(.system(size: 11, weight: .medium))
+                .textFont(11, weight: .medium)
                 .foregroundStyle(Color(red: 0.75, green: 0.15, blue: 0.83))
                 .lineLimit(1)
                 .padding(.trailing, 4)
                 .accessibilityLabel(Text("\(name) (guest)"))
         } else if let p = sender.presentation {
             HStack(spacing: 4) {
-                if let icon = p.icon { Image(systemName: icon).font(.system(size: 10)).accessibilityHidden(true) }
-                Text(p.label).font(.system(size: mobile ? 10.5 : 11)).lineLimit(1)
+                if let icon = p.icon { Image(systemName: icon).glyphFont(10).accessibilityHidden(true) }
+                Text(p.label).textFont(mobile ? 10.5 : 11).lineLimit(1)
             }
             // iPhone: quieter, the bubble below carries the message.
             .foregroundStyle(mobile ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
@@ -297,7 +297,7 @@ struct TimelineMessageSenderLinks: View {
     private func link(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
             .buttonStyle(.plain)
-            .font(.system(size: 12))
+            .textFont(12)
             .foregroundStyle(.secondary)
             .accessibilityLabel(title)
     }

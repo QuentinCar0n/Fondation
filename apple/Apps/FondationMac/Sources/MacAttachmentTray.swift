@@ -116,10 +116,10 @@ struct MacAttachmentChipRow: View {
             if let notice = uploads.notice {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
-                    Text(notice).font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(notice).textFont(12).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
-                    Button { withAnimation { uploads.notice = nil } } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
+                    Button { withAnimation { uploads.notice = nil } } label: { Image(systemName: "xmark").glyphFont(9, weight: .bold) }
                         .buttonStyle(.plain).foregroundStyle(.secondary)
                         .accessibilityLabel("Dismiss")
                 }
@@ -169,7 +169,7 @@ struct MacAttachmentChip: View {
         .overlay(shape.strokeBorder(phase == .failed ? Color.red.opacity(0.85) : Color.primary.opacity(0.12), lineWidth: 1))
         .overlay(alignment: .topTrailing) {
             Button(action: onRemove) {
-                Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.white)
+                Image(systemName: "xmark").glyphFont(8, weight: .bold).foregroundStyle(.white)
                     .frame(width: 18, height: 18).background(Color.black.opacity(0.7), in: Circle())
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.2), lineWidth: 1))
             }
@@ -215,13 +215,13 @@ struct MacAttachmentChip: View {
         HStack(spacing: 9) {
             ZStack {
                 RoundedRectangle(cornerRadius: 8, style: .continuous).fill(kind.tint.opacity(0.16))
-                Image(systemName: kind.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(kind.tint)
+                Image(systemName: kind.symbol).glyphFont(15, weight: .semibold).foregroundStyle(kind.tint)
                 status(size: 22).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             .frame(width: 38, height: 38)
             VStack(alignment: .leading, spacing: 2) {
-                Text(filename).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                Text(subtitle).font(.system(size: 11)).foregroundStyle(phase == .failed ? Color.red : .secondary).lineLimit(1)
+                Text(filename).textFont(12.5, weight: .semibold).lineLimit(1).truncationMode(.middle)
+                Text(subtitle).textFont(11).foregroundStyle(phase == .failed ? Color.red : .secondary).lineLimit(1)
                     .contentTransition(.numericText())
             }
             .frame(maxWidth: 140, alignment: .leading)

@@ -59,8 +59,8 @@ struct MSOpenRouterSignIn: View {
         VStack(alignment: .leading, spacing: 12) {
             Button { Task { await start() } } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "arrow.triangle.branch").font(.scaled(14))
-                    Text(phase == "waiting" ? "Sign in again" : "Sign in with OpenRouter").font(.scaled(15, weight: .semibold))
+                    Image(systemName: "arrow.triangle.branch").glyphFont(14)
+                    Text(phase == "waiting" ? "Sign in again" : "Sign in with OpenRouter").textFont(15, weight: .semibold)
                 }
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .foregroundStyle(MStyle.inverseFg)
@@ -70,14 +70,14 @@ struct MSOpenRouterSignIn: View {
             .disabled(phase == "starting")
             .accessibilityLabel(phase == "waiting" ? "Sign in again" : "Sign in with OpenRouter")
             if phase == "waiting" {
-                Text("Finish signing in on OpenRouter, then come back here.").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                Text("Finish signing in on OpenRouter, then come back here.").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
             }
             if !error.isEmpty {
-                Text(error).font(MSType.footnote).foregroundStyle(MStyle.danger).accessibilityAddTraits(.isStaticText)
+                Text(error).textFont(MSType.footnote).foregroundStyle(MStyle.danger).accessibilityAddTraits(.isStaticText)
             }
             HStack(spacing: 12) {
                 Rectangle().fill(MStyle.border).frame(height: 1)
-                Text("or paste an API key").font(MSType.footnote).foregroundStyle(MStyle.muted).fixedSize()
+                Text("or paste an API key").textFont(MSType.footnote).foregroundStyle(MStyle.muted).fixedSize()
                 Rectangle().fill(MStyle.border).frame(height: 1)
             }
             .accessibilityElement(children: .combine)

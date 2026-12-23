@@ -1,16 +1,17 @@
+import FondationKit
 import SwiftUI
 import UIKit
 
 // MARK: - Type
 
 extension Font {
-    /// The app's fixed sizes, scaled with the user's text size (Dynamic Type). At the default size it
-    /// is exactly `size`; larger settings grow it up to 1.4×, which the fixed-height rows still hold.
+    /// A size that follows the person's text size (Dynamic Type), for the few places that need a font
+    /// value: a run inside a `Text`, UIKit. Everywhere else, use `.textFont(_:)` (FondationKit), which
+    /// also follows a `.dynamicTypeSize(...)` limit.
     /// Without a design, the text takes the Font setting (`.fontDesign` set at the root, MobileTextStyle);
     /// `.monospaced` takes the Monospace font setting.
-    static func scaled(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design? = nil,
-                       relativeTo style: UIFont.TextStyle = .body) -> Font {
-        let grown = ScaledSize.of(size, relativeTo: style)
+    static func scaled(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design? = nil) -> Font {
+        let grown = ScaledSize.of(size)
         if design == .monospaced, let mono = MobileTextStyle.monoName {
             return .custom(mono, fixedSize: grown).weight(weight)
         }
@@ -18,11 +19,9 @@ extension Font {
     }
 }
 
-/// The growth of `Font.scaled`, for what must follow the text: row heights, measured titles.
+/// The growth of `Font.scaled` and `.textFont`, for what must follow the text: row heights, measured titles.
 enum ScaledSize {
-    static func of(_ size: CGFloat, relativeTo style: UIFont.TextStyle = .body) -> CGFloat {
-        min(max(UIFontMetrics(forTextStyle: style).scaledValue(for: size), size * 0.9), size * 1.4)
-    }
+    static func of(_ size: CGFloat) -> CGFloat { TextGrowth.points(size) }
 }
 
 // MARK: - Corners

@@ -63,7 +63,7 @@ struct ForgeLabelChip: View {
     let label: ForgeLabel
     var body: some View {
         let c = forgeColor(label.color) ?? FStyle.badgeTint(for: label.name)
-        Text(label.name).font(.system(size: 11, weight: .medium))
+        Text(label.name).textFont(11, weight: .medium)
             .foregroundStyle(c)
             .padding(.horizontal, 7).padding(.vertical, 2)
             .background(c.opacity(0.15))
@@ -78,13 +78,13 @@ struct ForgeMarkdown: View {
     var empty = "No description provided."
     var body: some View {
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            Text(empty).font(FStyle.small).italic().foregroundStyle(FStyle.textDim(scheme))
+            Text(empty).textFont(FStyle.small).italic().foregroundStyle(FStyle.textDim(scheme))
         } else {
             let attr = (try? AttributedString(
                 markdown: text,
                 options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
             )) ?? AttributedString(text)
-            Text(attr).font(.system(size: 13)).foregroundStyle(AU.fg(scheme))
+            Text(attr).textFont(13).foregroundStyle(AU.fg(scheme))
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -99,9 +99,9 @@ struct ForgeSection<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(AU.muted(scheme))
+                Text(title).textFont(12, weight: .semibold).foregroundStyle(AU.muted(scheme))
                 Spacer()
-                if let trailing { Text(trailing).font(FStyle.small).foregroundStyle(FStyle.textDim(scheme)) }
+                if let trailing { Text(trailing).textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme)) }
             }
             content()
         }
@@ -118,8 +118,8 @@ struct ForgeCommentCard: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "person.crop.circle").foregroundStyle(AU.muted(scheme))
-                Text(comment.author).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(AU.fg(scheme))
-                Text(activityRelative(comment.createdAt)).font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+                Text(comment.author).textFont(12.5, weight: .semibold).foregroundStyle(AU.fg(scheme))
+                Text(activityRelative(comment.createdAt)).textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                 Spacer()
                 if let actions { actions }
                 Menu {
@@ -149,9 +149,9 @@ struct ForgeBanner: View {
         HStack(spacing: 8) {
             Image(systemName: isError ? "exclamationmark.triangle" : "checkmark.circle")
                 .foregroundStyle(isError ? FStyle.stop : FStyle.done)
-            Text(message).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(3).textSelection(.enabled)
+            Text(message).textFont(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(3).textSelection(.enabled)
             Spacer()
-            Button(action: dismiss) { Image(systemName: "xmark").font(.system(size: 10)) }.buttonStyle(.plain)
+            Button(action: dismiss) { Image(systemName: "xmark").glyphFont(10) }.buttonStyle(.plain)
         }
         .padding(.horizontal, 24).padding(.vertical, 8)
         .background((isError ? FStyle.stop : FStyle.done).opacity(0.08))
@@ -169,9 +169,9 @@ struct ForgeHeaderButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 12))
+                Image(systemName: icon).glyphFont(12)
                     .foregroundStyle(active ? AU.onAccent : AU.muted(scheme))
-                Text(title).font(.system(size: 14, weight: .medium))
+                Text(title).textFont(14, weight: .medium)
                     .foregroundStyle(active ? AU.onAccent : AU.fg(scheme))
                     .auLabel(title, size: 14, weight: .medium)
                     .offset(y: -1)
@@ -367,18 +367,18 @@ struct PullRequestDetailPage: View {
             HStack(spacing: 6) {
                 Button(action: onBack) {
                     HStack(spacing: 4) {
-                        Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold))
+                        Image(systemName: "chevron.left").glyphFont(10, weight: .semibold)
                         Text("Back to pull requests")
                     }
-                    .font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                    .textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut("[", modifiers: .command)
-                Text("/").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+                Text("/").textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                 Button { if let u = repoURL { openURL(u) } } label: {
                     HStack(spacing: 6) {
                         ProjectBadge(name: item.projectName)
-                        Text(item.projectName).font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                        Text(item.projectName).textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
                     }
                 }
                 .buttonStyle(.plain)
@@ -394,18 +394,18 @@ struct PullRequestDetailPage: View {
             if editingTitle {
                 HStack(spacing: 8) {
                     TextField("Pull request title", text: $titleDraft)
-                        .textFieldStyle(.roundedBorder).font(.system(size: 16))
+                        .textFieldStyle(.roundedBorder).textFont(16)
                         .onSubmit(saveTitle)
                     Button("Save", action: saveTitle).disabled(titleDraft.trimmingCharacters(in: .whitespaces).isEmpty || busy)
                     Button("Cancel") { editingTitle = false }
                 }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(pr.0).font(.system(size: 20, weight: .semibold)).foregroundStyle(AU.fg(scheme))
+                    Text(pr.0).textFont(20, weight: .semibold).foregroundStyle(AU.fg(scheme))
                         .textSelection(.enabled)
-                    Text("#\(number)").font(.system(size: 20)).foregroundStyle(AU.muted(scheme))
+                    Text("#\(number)").textFont(20).foregroundStyle(AU.muted(scheme))
                     Button { titleDraft = pr.0; editingTitle = true } label: {
-                        Image(systemName: "pencil").font(.system(size: 12))
+                        Image(systemName: "pencil").glyphFont(12)
                     }
                     .buttonStyle(.plain).foregroundStyle(AU.muted(scheme)).help("Edit title")
                     .accessibilityLabel("Edit title")
@@ -413,10 +413,10 @@ struct PullRequestDetailPage: View {
             }
             HStack(spacing: 8) {
                 statePill(state: isMerged ? "MERGED" : pr.1, draft: pr.2)
-                Text(pr.3).font(FStyle.small.weight(.medium)).foregroundStyle(AU.fg(scheme))
-                Text("wants to merge").font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                Text(pr.3).textFont(FStyle.small).fontWeight(.medium).foregroundStyle(AU.fg(scheme))
+                Text("wants to merge").textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
                 branchTag(pr.4, copy: true)
-                Image(systemName: "arrow.right").font(.system(size: 9)).foregroundStyle(FStyle.textDim(scheme))
+                Image(systemName: "arrow.right").glyphFont(9).foregroundStyle(FStyle.textDim(scheme))
                 branchTag(pr.5)
                     // Base portée par une autre PR de la pile.
                     .help(stack.contains { $0.headRef == pr.5 } ? "Stacked on \(pr.5)" : pr.5)
@@ -426,7 +426,7 @@ struct PullRequestDetailPage: View {
                             Text("+\(d.additions)").foregroundStyle(FStyle.diffAdded)
                             Text("-\(d.deletions)").foregroundStyle(FStyle.diffRemoved)
                         }
-                        .font(FStyle.mono)
+                        .textFont(FStyle.mono)
                     }
                     .buttonStyle(.plain)
                     .help("Lines changed by file")
@@ -438,7 +438,7 @@ struct PullRequestDetailPage: View {
                         Text("+\(item.pr.additions)").foregroundStyle(FStyle.diffAdded)
                         Text("-\(item.pr.deletions)").foregroundStyle(FStyle.diffRemoved)
                     }
-                    .font(FStyle.mono)
+                    .textFont(FStyle.mono)
                     .help("Loading breakdown")
                     .accessibilityLabel("Loading breakdown")
                 }
@@ -459,10 +459,10 @@ struct PullRequestDetailPage: View {
         default: draft ? ("Draft", "circle.dashed", AU.muted(scheme)) : ("Open", "arrow.triangle.pull", FStyle.done)
         }
         return HStack(spacing: 4) {
-            Image(systemName: icon).font(.system(size: 10))
+            Image(systemName: icon).glyphFont(10)
             Text(label)
         }
-        .font(.system(size: 11.5, weight: .semibold))
+        .textFont(11.5, weight: .semibold)
         .foregroundStyle(color)
         .padding(.horizontal, 8).padding(.vertical, 3)
         .background(color.opacity(0.14))
@@ -473,7 +473,7 @@ struct PullRequestDetailPage: View {
 
     @ViewBuilder
     private func branchTag(_ s: String, copy: Bool = false) -> some View {
-        let tag = Text(s).font(.system(size: 11.5, design: .monospaced))
+        let tag = Text(s).textFont(11.5, design: .monospaced)
             .foregroundStyle(FStyle.working)
             .padding(.horizontal, 6).padding(.vertical, 1.5)
             .background(FStyle.working.opacity(0.12))
@@ -557,8 +557,8 @@ struct PullRequestDetailPage: View {
             if open, let m = detail?.autoMergeMethod {
                 let label = autoMergeLabel(m)
                 HStack(spacing: 4) {
-                    Image(systemName: "arrow.triangle.merge").font(.system(size: 10))
-                    Text(label).font(.system(size: 11.5, weight: .medium))
+                    Image(systemName: "arrow.triangle.merge").glyphFont(10)
+                    Text(label).textFont(11.5, weight: .medium)
                 }
                 .foregroundStyle(FStyle.accent(scheme))
                 .padding(.horizontal, 8).padding(.vertical, 3)
@@ -658,8 +658,8 @@ struct PullRequestDetailPage: View {
         } label: {
             VStack(spacing: 6) {
                 HStack(spacing: 5) {
-                    Text(title).font(.system(size: 14, weight: .medium))
-                    if let count { Text("\(count)").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)) }
+                    Text(title).textFont(14, weight: .medium)
+                    if let count { Text("\(count)").textFont(12).foregroundStyle(AU.muted(scheme)) }
                 }
                 .foregroundStyle(tab == id ? AU.fg(scheme) : AU.muted(scheme))
                 Rectangle().fill(tab == id ? AU.fg(scheme) : .clear).frame(height: 2)
@@ -686,7 +686,7 @@ struct PullRequestDetailPage: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text("Loading pull request conversation").font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                        Text("Loading pull request conversation").textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
                     }
                     ForEach(0..<3, id: \.self) { i in
                         RoundedRectangle(cornerRadius: 4).fill(AU.hairline(scheme)).frame(width: [320, 240, 280][i], height: 10)
@@ -694,7 +694,7 @@ struct PullRequestDetailPage: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Reviewers").font(.system(size: 12, weight: .semibold)).foregroundStyle(AU.fg(scheme))
+                    Text("Reviewers").textFont(12, weight: .semibold).foregroundStyle(AU.fg(scheme))
                     RoundedRectangle(cornerRadius: 4).fill(AU.hairline(scheme)).frame(width: 60, height: 10)
                         .accessibilityLabel("Reviewers loading")
                 }
@@ -716,7 +716,7 @@ struct PullRequestDetailPage: View {
                     ForgeSection(title: "Description") {
                         if editingBody {
                             TextEditor(text: $bodyDraft)
-                                .font(.system(size: 13)).scrollContentBackground(.hidden).padding(8)
+                                .textFont(13).scrollContentBackground(.hidden).padding(8)
                                 .frame(minHeight: 120, maxHeight: 280)
                                 .background(FStyle.composerBg(scheme))
                                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
@@ -731,7 +731,7 @@ struct PullRequestDetailPage: View {
                         } else {
                             ForgeMarkdown(text: d.body.isEmpty ? "_No description provided._" : d.body)
                             Button("Edit description") { bodyDraft = d.body; editingBody = true }
-                                .buttonStyle(.link).font(.system(size: 11))
+                                .buttonStyle(.link).textFont(11)
                         }
                     }
                     ForgeSection(title: "Comments", trailing: "\(d.comments.count)") {
@@ -750,7 +750,7 @@ struct PullRequestDetailPage: View {
                                 .pickerStyle(.inline)
                             } label: {
                                 Label("Filter comments", systemImage: "line.3.horizontal.decrease")
-                                    .labelStyle(.iconOnly).font(.system(size: 11))
+                                    .labelStyle(.iconOnly).textFont(11)
                             }
                             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                             .help("Filter comments")
@@ -758,7 +758,7 @@ struct PullRequestDetailPage: View {
                         }
                         let shown = visibleComments(d.comments)
                         if shown.isEmpty {
-                            Text("No comments yet.").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+                            Text("No comments yet.").textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                         }
                         ForEach(shown) { commentRow($0) }
                     }
@@ -772,26 +772,26 @@ struct PullRequestDetailPage: View {
                 VStack(alignment: .leading, spacing: 20) {
                     ForgeSection(title: "Reviewers") {
                         if d.reviewers.isEmpty {
-                            Text("No reviews").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+                            Text("No reviews").textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                         }
                         if d.isOpen {
                             Button("Request a review") { reviewerDraft = ""; showReviewer = true }
-                                .buttonStyle(.link).font(.system(size: 11))
+                                .buttonStyle(.link).textFont(11)
                                 .disabled(d.viewerCanWrite == false)
                                 .popover(isPresented: $showReviewer, arrowEdge: .leading) { reviewerPicker(d) }
                             if d.viewerCanWrite == false {
-                                Text("Asking someone to review needs write access on this repository").font(.system(size: 11)).foregroundStyle(FStyle.textDim(scheme))
+                                Text("Asking someone to review needs write access on this repository").textFont(11).foregroundStyle(FStyle.textDim(scheme))
                             }
                         }
                         ForEach(d.reviewers) { r in
                             HStack(spacing: 6) {
                                 Image(systemName: reviewerIcon(r.state)).foregroundStyle(reviewerColor(r.state)).frame(width: 14)
-                                Text(r.login).font(FStyle.small).foregroundStyle(AU.fg(scheme))
+                                Text(r.login).textFont(FStyle.small).foregroundStyle(AU.fg(scheme))
                                 Spacer()
-                                Text(reviewerLabel(r.state)).font(.system(size: 11)).foregroundStyle(FStyle.textDim(scheme))
+                                Text(reviewerLabel(r.state)).textFont(11).foregroundStyle(FStyle.textDim(scheme))
                                 if d.isOpen && r.state == "PENDING" && d.viewerCanWrite != false {
                                     // Reprendre une demande de revue encore en attente.
-                                    Button { takeBackReview(r.login) } label: { Image(systemName: "xmark").font(.system(size: 9)) }
+                                    Button { takeBackReview(r.login) } label: { Image(systemName: "xmark").glyphFont(9) }
                                         .buttonStyle(.plain).foregroundStyle(AU.muted(scheme))
                                         .help("Take back the review request").accessibilityLabel("Take back the review request to \(r.login)")
                                 }
@@ -800,35 +800,35 @@ struct PullRequestDetailPage: View {
                     }
                     ForgeSection(title: "Labels") {
                         if d.labels.isEmpty {
-                            Text("None yet").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+                            Text("None yet").textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                         } else {
                             ForgeLabelFlow(labels: d.labels)
                         }
                         Button("Change labels") { openLabels(d) }
-                            .buttonStyle(.link).font(.system(size: 11))
+                            .buttonStyle(.link).textFont(11)
                             .disabled(d.viewerCanTriage == false)
                             .popover(isPresented: $showLabels, arrowEdge: .leading) { labelsPicker(d) }
                         if d.viewerCanTriage == false {
-                            Text("Changing labels needs triage access on this repository").font(.system(size: 11)).foregroundStyle(FStyle.textDim(scheme))
+                            Text("Changing labels needs triage access on this repository").textFont(11).foregroundStyle(FStyle.textDim(scheme))
                         }
                     }
                     ForgeSection(title: "Checks", trailing: checksSummary(d.checks)) {
                         if d.checks.isEmpty {
-                            Text("No checks reported").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+                            Text("No checks reported").textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                         }
                         ForEach(d.checks) { c in
                             HStack(spacing: 6) {
                                 Image(systemName: checkIcon(c)).foregroundStyle(checkColor(c)).frame(width: 14)
-                                Text(c.name).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
+                                Text(c.name).textFont(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
                                 Spacer()
                                 if let u = c.detailsUrl, let url = URL(string: u) {
-                                    Button("Details") { openURL(url) }.buttonStyle(.link).font(.system(size: 11))
+                                    Button("Details") { openURL(url) }.buttonStyle(.link).textFont(11)
                                 }
                             }
                         }
                     }
                     ForgeSection(title: "Mergeability") {
-                        Text(mergeabilityText(d)).font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                        Text(mergeabilityText(d)).textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
                     }
                     linkedThreadsSection
                 }
@@ -921,7 +921,7 @@ struct PullRequestDetailPage: View {
                     Text("Preview").tag(true)
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
-                Button { composerOpen = false } label: { Image(systemName: "xmark").font(.system(size: 11)) }
+                Button { composerOpen = false } label: { Image(systemName: "xmark").glyphFont(11) }
                     .buttonStyle(.plain).foregroundStyle(AU.muted(scheme))
                     .help("Close composer").accessibilityLabel("Close composer")
             }
@@ -935,7 +935,7 @@ struct PullRequestDetailPage: View {
             mentionSuggestions(d)
             referenceSuggestions
             TextEditor(text: $composerText)
-                .font(.system(size: 13))
+                .textFont(13)
                 .accessibilityLabel(composerMode == "review" ? "Review summary" : "Pull request composer")
                 .scrollContentBackground(.hidden)
                 .padding(8)
@@ -945,7 +945,7 @@ struct PullRequestDetailPage: View {
                 .overlay(alignment: .topLeading) {
                     if composerText.isEmpty {
                         Text(composerMode == "review" ? "Review summary (optional for Approve)" : "Leave a comment")
-                            .font(.system(size: 13)).foregroundStyle(FStyle.textDim(scheme))
+                            .textFont(13).foregroundStyle(FStyle.textDim(scheme))
                             .padding(.horizontal, 13).padding(.vertical, 8).allowsHitTesting(false)
                     }
                 }
@@ -1041,13 +1041,13 @@ struct PullRequestDetailPage: View {
                                         selectedFile = f.path
                                     } label: {
                                         HStack(spacing: 6) {
-                                            Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(FStyle.textDim(scheme))
-                                            Text((f.path as NSString).lastPathComponent).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
+                                            Image(systemName: "doc.text").glyphFont(11).foregroundStyle(FStyle.textDim(scheme))
+                                            Text((f.path as NSString).lastPathComponent).textFont(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
                                             Spacer(minLength: 4)
                                             Text("+\(f.additions)").foregroundStyle(FStyle.diffAdded)
                                             Text("-\(f.deletions)").foregroundStyle(FStyle.diffRemoved)
                                         }
-                                        .font(.system(size: 11, design: .monospaced))
+                                        .textFont(11, design: .monospaced)
                                         .contentShape(Rectangle())
                                         .help(f.path)
                                     }
@@ -1063,7 +1063,7 @@ struct PullRequestDetailPage: View {
                         if diffNextPage != nil && scopeCommit == nil {
                             // Desktop : pied de liste des fichiers, page suivante du diff.
                             if diffPageError != nil {
-                                Text("Couldn't load this diff.").font(.system(size: 11)).foregroundStyle(FStyle.stop)
+                                Text("Couldn't load this diff.").textFont(11).foregroundStyle(FStyle.stop)
                                     .padding(.horizontal, 12)
                             }
                             Button {
@@ -1104,18 +1104,18 @@ struct PullRequestDetailPage: View {
                         if diffNextPage != nil && scopeCommit == nil {
                             // Diff servi par pages : tant qu'il en reste, l'aperçu est partiel.
                             HStack(spacing: 6) {
-                                Image(systemName: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(FStyle.hex(0xD97706))
+                                Image(systemName: "exclamationmark.triangle").glyphFont(11).foregroundStyle(FStyle.hex(0xD97706))
                                 Text("This preview exceeds the size limit. Changes shown are incomplete.")
-                                    .font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                                    .textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
                             }
                             .accessibilityElement(children: .combine)
                         }
                         if withheld {
                             HStack(spacing: 6) {
-                                Image(systemName: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(FStyle.hex(0xD97706))
+                                Image(systemName: "exclamationmark.triangle").glyphFont(11).foregroundStyle(FStyle.hex(0xD97706))
                                     .accessibilityLabel("Some of this diff was not shown")
                                 Text("The host withheld part of this diff: a binary file, or a change too large to inline.")
-                                    .font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                                    .textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
                             }
                         }
                         ForEach(shown) { f in
@@ -1137,7 +1137,7 @@ struct PullRequestDetailPage: View {
                         }
                         offDiffConversations(shown)
                         if diff.isEmpty {
-                            Text(scopeCommit == nil ? "No changes." : "This commit has no file changes.").font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                            Text(scopeCommit == nil ? "No changes." : "This commit has no file changes.").textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
                         }
                     }
                     .padding(16)
@@ -1149,7 +1149,7 @@ struct PullRequestDetailPage: View {
         } else {
             VStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Loading pull request diff...").font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                Text("Loading pull request diff...").textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityElement(children: .combine)
@@ -1244,7 +1244,7 @@ struct PullRequestDetailPage: View {
         let off = reviewThreads.filter { !paths.contains($0.path) }
         if !off.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Conversations not on the current diff").font(.system(size: 12, weight: .semibold)).foregroundStyle(AU.fg(scheme))
+                Text("Conversations not on the current diff").textFont(12, weight: .semibold).foregroundStyle(AU.fg(scheme))
                 ForEach(off) { t in threadCard(t, showPath: true) }
             }
         }
@@ -1334,7 +1334,7 @@ struct PullRequestDetailPage: View {
                     // Bouton "Newest first" / "Oldest first" (aria "Show oldest activity first" / "Show newest activity first").
                     Button { timelineNewest.toggle() } label: {
                         Label(timelineNewest ? "Newest first" : "Oldest first", systemImage: "arrow.up.arrow.down")
-                            .font(.system(size: 11.5, weight: .medium))
+                            .textFont(11.5, weight: .medium)
                     }
                     .buttonStyle(.plain).foregroundStyle(AU.muted(scheme))
                     .help(timelineNewest ? "Show oldest activity first" : "Show newest activity first")
@@ -1344,7 +1344,7 @@ struct PullRequestDetailPage: View {
                 ForEach(entries) { e in
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: timelineIcon(e.kind))
-                            .font(.system(size: 11))
+                            .glyphFont(11)
                             .foregroundStyle(timelineColor(e))
                             .frame(width: 22, height: 22)
                             .background(FStyle.pill(scheme))
@@ -1352,19 +1352,19 @@ struct PullRequestDetailPage: View {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 5) {
                                 if !e.author.isEmpty {
-                                    Text(e.author).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(AU.fg(scheme))
+                                    Text(e.author).textFont(12.5, weight: .semibold).foregroundStyle(AU.fg(scheme))
                                 }
-                                Text(timelineVerb(e)).font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                                Text(timelineVerb(e)).textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
                                 if e.kind == "commit", let sha = e.detail {
-                                    Text(sha).font(.system(size: 11, design: .monospaced)).foregroundStyle(FStyle.working)
+                                    Text(sha).textFont(11, design: .monospaced).foregroundStyle(FStyle.working)
                                 }
-                                Text(activityRelative(e.at)).font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+                                Text(activityRelative(e.at)).textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                                 Spacer(minLength: 4)
                                 timelineActions(e)
                             }
                             if !e.text.isEmpty {
                                 if e.kind == "commit" {
-                                    Text(e.text).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(2)
+                                    Text(e.text).textFont(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(2)
                                 } else if editingComment == e.id, let id = commentMeta?.item(author: e.author, createdAt: e.at)?.commentId {
                                     PrCommentEditor(text: e.text, saving: savingComment, onSave: { saveComment(id: id, body: $0) }, onCancel: { editingComment = nil })
                                 } else {
@@ -1388,7 +1388,7 @@ struct PullRequestDetailPage: View {
     @ViewBuilder private func timelineActions(_ e: ForgeTimelineEntry) -> some View {
         if e.kind == "commit", let sha = e.detail {
             Button { scopeCommit = e; diff = nil; tab = "code"; Task { await loadDiff() } } label: {
-                Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 11)).frame(width: 20, height: 20)
+                Image(systemName: "chevron.left.forwardslash.chevron.right").glyphFont(11).frame(width: 20, height: 20)
             }
             .buttonStyle(.plain).foregroundStyle(FStyle.fgMuted(scheme))
             .help("View commit \(sha)").accessibilityLabel("View commit \(sha)")
@@ -1477,15 +1477,15 @@ struct PullRequestDetailPage: View {
 
     private func labelsPicker(_ d: PullRequestFullDetail) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Change labels").font(.system(size: 12, weight: .semibold))
+            Text("Change labels").textFont(12, weight: .semibold)
             if let labels = repoLabels {
-                if labels.isEmpty { Text("This repository has no labels.").font(FStyle.small).foregroundStyle(.secondary) }
+                if labels.isEmpty { Text("This repository has no labels.").textFont(FStyle.small).foregroundStyle(.secondary) }
                 ForEach(labels, id: \.name) { l in
                     Toggle(isOn: Binding(get: { labelSelection.contains(l.name) },
                                          set: { if $0 { labelSelection.insert(l.name) } else { labelSelection.remove(l.name) } })) {
                         HStack(spacing: 6) {
                             ForgeLabelChip(label: l)
-                            if d.labels.contains(where: { $0.name == l.name }) { Text("Applied").font(.system(size: 10)).foregroundStyle(.secondary) }
+                            if d.labels.contains(where: { $0.name == l.name }) { Text("Applied").textFont(10).foregroundStyle(.secondary) }
                         }
                     }
                     .toggleStyle(.checkbox)
@@ -1511,18 +1511,18 @@ struct PullRequestDetailPage: View {
     private func reviewerPicker(_ d: PullRequestFullDetail) -> some View {
         let people = Array(Set(d.comments.map(\.author) + d.reviewers.map(\.login) + (reviewerPeople ?? []).map(\.login))).filter { $0 != d.author }.sorted()
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Request a review").font(.system(size: 12, weight: .semibold))
+            Text("Request a review").textFont(12, weight: .semibold)
             TextField("Search people with access", text: $reviewerDraft).textFieldStyle(.roundedBorder)
             if reviewerPeople == nil {
-                HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Loading people").font(FStyle.small).foregroundStyle(.secondary) }
+                HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Loading people").textFont(FStyle.small).foregroundStyle(.secondary) }
             } else if people.isEmpty {
-                Text("Nobody else has access to this repository.").font(FStyle.small).foregroundStyle(.secondary)
+                Text("Nobody else has access to this repository.").textFont(FStyle.small).foregroundStyle(.secondary)
             }
             ForEach(people.filter { reviewerDraft.isEmpty || $0.localizedCaseInsensitiveContains(reviewerDraft) }, id: \.self) { p in
-                Button(p) { reviewerDraft = p }.buttonStyle(.plain).font(FStyle.small)
+                Button(p) { reviewerDraft = p }.buttonStyle(.plain).textFont(FStyle.small)
             }
             if (reviewerPeople?.count ?? 0) >= 100 {
-                Text("More people exist than are listed here.").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("More people exist than are listed here.").textFont(11).foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()
@@ -1594,7 +1594,7 @@ struct PullRequestDetailPage: View {
             HStack(spacing: 6) {
                 ForEach(refs.prefix(6), id: \.0) { r in
                     Button("#\(r.0) \(r.1)") { composerText = String(composerText[..<at]) + "#\(r.0) " }
-                        .buttonStyle(.plain).font(FStyle.small).lineLimit(1)
+                        .buttonStyle(.plain).textFont(FStyle.small).lineLimit(1)
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(AU.fg(scheme).opacity(0.06)).clipShape(Capsule())
                 }
@@ -1626,7 +1626,7 @@ struct PullRequestDetailPage: View {
                 HStack(spacing: 6) {
                     ForEach(people.prefix(6), id: \.self) { p in
                         Button("@\(p)") { composerText = String(composerText[..<at]) + "@\(p) " }
-                            .buttonStyle(.plain).font(FStyle.small)
+                            .buttonStyle(.plain).textFont(FStyle.small)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(AU.fg(scheme).opacity(0.06)).clipShape(Capsule())
                     }
@@ -1653,10 +1653,10 @@ struct PullRequestDetailPage: View {
         return ForgeSection(title: "Linked chats", trailing: linkTick >= 0 && !linked.isEmpty ? "\(linked.count)" : nil) {
             ForEach(linked, id: \.id) { t in
                 HStack(spacing: 6) {
-                    Image(systemName: "bubble.left").font(.system(size: 10)).foregroundStyle(AU.muted(scheme))
-                    Text(t.title.isEmpty ? "Untitled chat" : t.title).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
+                    Image(systemName: "bubble.left").glyphFont(10).foregroundStyle(AU.muted(scheme))
+                    Text(t.title.isEmpty ? "Untitled chat" : t.title).textFont(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
                     Spacer()
-                    Button { setLinked(t.id, false) } label: { Image(systemName: "link.badge.plus").symbolVariant(.slash).font(.system(size: 10)) }
+                    Button { setLinked(t.id, false) } label: { Image(systemName: "link.badge.plus").symbolVariant(.slash).glyphFont(10) }
                         .buttonStyle(.plain).foregroundStyle(AU.muted(scheme))
                         .help("Unlink from this chat").accessibilityLabel("Unlink from this chat")
                 }
@@ -1666,7 +1666,7 @@ struct PullRequestDetailPage: View {
                     Button(t.title.isEmpty ? "Untitled chat" : t.title) { setLinked(t.id, true) }
                 }
             }
-            .menuStyle(.borderlessButton).fixedSize().font(.system(size: 11))
+            .menuStyle(.borderlessButton).fixedSize().textFont(11)
             .disabled(threads.isEmpty)
         }
     }
@@ -1697,11 +1697,11 @@ struct PullRequestDetailPage: View {
     @ViewBuilder private var staleReviewWarning: some View {
         if let pinned = reviewHead, let current = detail?.headOid, pinned != current {
             HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(FStyle.hex(0xD97706))
+                Image(systemName: "exclamationmark.triangle.fill").glyphFont(11).foregroundStyle(FStyle.hex(0xD97706))
                 Text("New commits were pushed. A merge or review still applies to \(String(pinned.prefix(7))).")
-                    .font(FStyle.small).foregroundStyle(AU.fg(scheme))
+                    .textFont(FStyle.small).foregroundStyle(AU.fg(scheme))
                 Spacer()
-                Button("Review latest") { reviewHead = current }.buttonStyle(.link).font(.system(size: 12))
+                Button("Review latest") { reviewHead = current }.buttonStyle(.link).textFont(12)
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: 8).fill(FStyle.hex(0xD97706).opacity(0.10)))
@@ -1714,18 +1714,18 @@ struct PullRequestDetailPage: View {
     private func breakdown(_ d: PullRequestFullDetail) -> some View {
         let top = d.files.sorted { $0.additions + $0.deletions > $1.additions + $1.deletions }.prefix(12)
         return VStack(alignment: .leading, spacing: 4) {
-            Text("\(d.changedFiles) file\(d.changedFiles == 1 ? "" : "s") changed").font(.system(size: 12, weight: .semibold))
+            Text("\(d.changedFiles) file\(d.changedFiles == 1 ? "" : "s") changed").textFont(12, weight: .semibold)
             ForEach(Array(top)) { f in
                 HStack(spacing: 6) {
-                    Text(f.path).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                    Text(f.path).textFont(11, design: .monospaced).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 8)
                     Text("+\(f.additions)").foregroundStyle(FStyle.diffAdded)
                     Text("-\(f.deletions)").foregroundStyle(FStyle.diffRemoved)
                 }
-                .font(.system(size: 11, design: .monospaced))
+                .textFont(11, design: .monospaced)
             }
             if d.files.count > top.count {
-                Text("\(d.files.count - top.count) more").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("\(d.files.count - top.count) more").textFont(11).foregroundStyle(.secondary)
             }
         }
         .padding(12).frame(width: 360)
@@ -1858,9 +1858,9 @@ struct PullRequestDetailPage: View {
         let failing = d.checks.filter { checkIcon($0) == "xmark.circle.fill" }.count
         return Button { showChecks.toggle() } label: {
             HStack(spacing: 4) {
-                Image(systemName: failing > 0 ? "xmark.circle.fill" : "checkmark.circle.fill").font(.system(size: 10))
+                Image(systemName: failing > 0 ? "xmark.circle.fill" : "checkmark.circle.fill").glyphFont(10)
                     .foregroundStyle(failing > 0 ? FStyle.removed : FStyle.added)
-                Text(checksSummary(d.checks) ?? "Checks").font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                Text(checksSummary(d.checks) ?? "Checks").textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
             }
         }
         .buttonStyle(.plain)
@@ -1868,19 +1868,19 @@ struct PullRequestDetailPage: View {
         .accessibilityLabel("Checks: \(checksSummary(d.checks) ?? "")")
         .popover(isPresented: $showChecks, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Checks").font(.system(size: 12, weight: .semibold))
+                Text("Checks").textFont(12, weight: .semibold)
                 ForEach(checksShowAll ? d.checks : Array(d.checks.prefix(5))) { c in
                     HStack(spacing: 6) {
                         Image(systemName: checkIcon(c)).foregroundStyle(checkColor(c)).frame(width: 14)
-                        Text(c.name).font(FStyle.small).lineLimit(1)
+                        Text(c.name).textFont(FStyle.small).lineLimit(1)
                         Spacer()
                         if let u = c.detailsUrl, let url = URL(string: u) {
-                            Button("Details") { openURL(url) }.buttonStyle(.link).font(.system(size: 11))
+                            Button("Details") { openURL(url) }.buttonStyle(.link).textFont(11)
                         }
                     }
                 }
                 if d.checks.count > 5 {
-                    Button(checksShowAll ? "Show less" : "Show all") { checksShowAll.toggle() }.buttonStyle(.link).font(.system(size: 11))
+                    Button(checksShowAll ? "Show less" : "Show all") { checksShowAll.toggle() }.buttonStyle(.link).textFont(11)
                 }
             }
             .padding(12).frame(width: 300)
@@ -1947,8 +1947,8 @@ struct PullRequestDetailPage: View {
         HStack(spacing: 4) {
             Button { showStack.toggle() } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: "square.stack.3d.up").font(.system(size: 10))
-                    Text("Stack · \(stackPosition) of \(stack.count)").font(FStyle.small)
+                    Image(systemName: "square.stack.3d.up").glyphFont(10)
+                    Text("Stack · \(stackPosition) of \(stack.count)").textFont(FStyle.small)
                 }
                 .foregroundStyle(AU.muted(scheme))
             }
@@ -1957,7 +1957,7 @@ struct PullRequestDetailPage: View {
             .accessibilityLabel("Stack \(stackNumber), layer \(stackPosition) of \(stack.count)")
             .popover(isPresented: $showStack, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Stack").font(.system(size: 12, weight: .semibold))
+                    Text("Stack").textFont(12, weight: .semibold)
                     Group {
                         if stackCheck == "loading" {
                             Text("Checking the stack with the host…")
@@ -1969,15 +1969,15 @@ struct PullRequestDetailPage: View {
                             Text("GitHub stack of \(stack.count): merging a layer lands the ones below it.")
                         }
                     }
-                    .font(.system(size: 11)).foregroundStyle(AU.muted(scheme))
+                    .textFont(11).foregroundStyle(AU.muted(scheme))
                     ForEach(Array(stack.enumerated()), id: \.offset) { i, p in
                         HStack(spacing: 6) {
-                            Text("\(i + 1)").font(FStyle.small).foregroundStyle(AU.muted(scheme)).frame(width: 14)
-                            Image(systemName: "arrow.triangle.pull").font(.system(size: 10)).foregroundStyle(p.isDraft ? AU.muted(scheme) : FStyle.done)
-                            Text("#\(p.number)").font(FStyle.small).foregroundStyle(AU.muted(scheme))
-                            Text(p.title).font(FStyle.small.weight(p.number == number ? .semibold : .regular)).lineLimit(1)
+                            Text("\(i + 1)").textFont(FStyle.small).foregroundStyle(AU.muted(scheme)).frame(width: 14)
+                            Image(systemName: "arrow.triangle.pull").glyphFont(10).foregroundStyle(p.isDraft ? AU.muted(scheme) : FStyle.done)
+                            Text("#\(p.number)").textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
+                            Text(p.title).textFont(FStyle.small).fontWeight(p.number == number ? .semibold : .regular).lineLimit(1)
                             Spacer()
-                            Text(p.baseRef).font(.system(size: 10, design: .monospaced)).foregroundStyle(FStyle.textDim(scheme))
+                            Text(p.baseRef).textFont(10, design: .monospaced).foregroundStyle(FStyle.textDim(scheme))
                         }
                     }
                 }

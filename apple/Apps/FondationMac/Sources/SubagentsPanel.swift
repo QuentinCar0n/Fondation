@@ -86,7 +86,7 @@ struct SubagentsPanelView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 4) {
                 if subagents.isEmpty {
-                    Text("No agents yet").font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text("No agents yet").textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(maxWidth: .infinity).padding(.top, 40)
                 }
                 ForEach(groups, id: \.name) { g in
@@ -112,8 +112,8 @@ struct SubagentsPanelView: View {
                 HStack(spacing: 6) {
                     FIcon(name: open ? .chevronDown : .chevronRight, size: 13, color: FStyle.fgMuted(scheme))
                     FIcon(name: .bot, size: 15, color: FStyle.fgMuted(scheme))
-                    Text(name).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
-                    Text(running > 0 ? "\(running) running" : "\(members.count)").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text(name).textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                    Text(running > 0 ? "\(running) running" : "\(members.count)").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                     Spacer(minLength: 4)
                 }
                 .contentShape(Rectangle())
@@ -164,7 +164,7 @@ struct SubagentsPanelView: View {
             HStack(spacing: 4) {
                 iconButton("chevron.left", help: "Back to subagents", label: "Back to subagents") { openId = nil; page = nil }
                 statusGlyph(t)
-                Text(t.title).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                Text(t.title).textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                 Spacer(minLength: 4)
                 iconButton("arrow.up.left.and.arrow.down.right", help: "Open in main view", label: "Open in main view") { onOpenInMainView(t) }
                 if isRunning(t) {
@@ -189,7 +189,7 @@ struct SubagentsPanelView: View {
                 .padding(16)
             }
             Text("Read only. These subagents cannot take messages.")
-                .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                .textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                 .frame(maxWidth: .infinity).padding(10)
         }
         .task(id: t.id) { await load(t.id) }
@@ -247,18 +247,18 @@ struct SubagentsPanelView: View {
         if isRunning(t) {
             FondationProcessingMark(size: 15, color: FStyle.textMuted(scheme)).frame(width: 14, height: 14)
         } else if isFailed(t) && !isStopped(t) {
-            Image(systemName: "exclamationmark.circle").font(.system(size: 12)).foregroundStyle(FStyle.stop).frame(width: 14)
+            Image(systemName: "exclamationmark.circle").glyphFont(12).foregroundStyle(FStyle.stop).frame(width: 14)
         } else if isStopped(t) {
-            Image(systemName: "stop.circle").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).frame(width: 14)
+            Image(systemName: "stop.circle").glyphFont(12).foregroundStyle(FStyle.fgMuted(scheme)).frame(width: 14)
         } else {
-            Image(systemName: "checkmark.circle").font(.system(size: 12)).foregroundStyle(FStyle.done).frame(width: 14)
+            Image(systemName: "checkmark.circle").glyphFont(12).foregroundStyle(FStyle.done).frame(width: 14)
         }
     }
 
     private func iconButton(_ symbol: String, help: String, label: String, destructive: Bool = false, visible: Bool = true,
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 11))
+            Image(systemName: symbol).glyphFont(11)
                 .foregroundStyle(destructive ? FStyle.stop : FStyle.fgMuted(scheme))
                 .frame(width: 24, height: 24).contentShape(Rectangle())
         }

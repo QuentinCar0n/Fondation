@@ -31,7 +31,7 @@ struct MSThreadRowsEditor: View {
         MSSection("Layout", footer: "Touch and hold an item to move it.",
                   info: "Touch and hold an item to drag it to another line, or to Hidden to hide it. Tap the title or the provider to change how it shows. A chat's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line. Environment shows when this device knows several machines.") {
             Button { edit { $0.addSpacer() } } label: {
-                Label("Spacer", systemImage: "plus").font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.primary)
+                Label("Spacer", systemImage: "plus").textFont(16, weight: .medium).foregroundStyle(MStyle.primary)
             }
             .accessibilityLabel("Add spacer")
         } content: {
@@ -88,10 +88,10 @@ private struct MSLaneView: View {
     var body: some View {
         let items = layout[lane]
         HStack(alignment: .top, spacing: 12) {
-            Text(Self.laneCap(lane)).font(MSType.footnote).foregroundStyle(MStyle.muted).frame(width: 58, alignment: .leading).padding(.top, 8)
+            Text(Self.laneCap(lane)).textFont(MSType.footnote).foregroundStyle(MStyle.muted).frame(width: 58, alignment: .leading).padding(.top, 8)
             MSFlow(spacing: 8) {
                 if items.isEmpty {
-                    Text(lane == "hidden" ? "Drag an item here to hide it." : "Drag an item here.").font(MSType.footnote).foregroundStyle(MStyle.muted).padding(.vertical, 8)
+                    Text(lane == "hidden" ? "Drag an item here to hide it." : "Drag an item here.").textFont(MSType.footnote).foregroundStyle(MStyle.muted).padding(.vertical, 8)
                 }
                 ForEach(items, id: \.self) { id in chip(id) }
             }
@@ -107,12 +107,12 @@ private struct MSLaneView: View {
 
     @ViewBuilder private func chipContent(_ id: String) -> some View {
         if ThreadRowLayout.isSpacer(id) {
-            Image(systemName: "arrow.left.arrow.right").font(.scaled(12)).foregroundStyle(MStyle.muted)
-            Text("Spacer").font(MSType.footnote).foregroundStyle(MStyle.muted)
+            Image(systemName: "arrow.left.arrow.right").glyphFont(12).foregroundStyle(MStyle.muted)
+            Text("Spacer").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
         } else {
             Self.sample(id).frame(maxWidth: id == "title" ? 170 : 150, alignment: .leading).fixedSize(horizontal: true, vertical: false)
         }
-        if Self.formIds.contains(id) { Image(systemName: "chevron.down").font(.scaled(9, weight: .semibold)).foregroundStyle(MStyle.muted) }
+        if Self.formIds.contains(id) { Image(systemName: "chevron.down").glyphFont(9, weight: .semibold).foregroundStyle(MStyle.muted) }
     }
 
     @ViewBuilder private func chipMenu(_ id: String, label: String, others: [String]) -> some View {
@@ -167,18 +167,18 @@ private struct MSLaneView: View {
     @ViewBuilder static func sample(_ id: String) -> some View {
         switch id {
         case "projectIcon":
-            Text("FD").font(.scaled(9, weight: .bold)).foregroundStyle(MStyle.sky)
+            Text("FD").glyphFont(9, weight: .bold).foregroundStyle(MStyle.sky)
                 .frame(width: 20, height: 20).background(MStyle.sky.opacity(0.18), in: RoundedRectangle(cornerRadius: 5))
-        case "title": Text("Add dynamic workflows to mobile").font(.scaled(16, weight: .medium)).lineLimit(1).truncationMode(.tail)
-        case "time": Text("3h").font(MSType.footnote).foregroundStyle(MStyle.muted)
-        case "environment": Label("Studio Mac", systemImage: "laptopcomputer").font(MSType.footnote).foregroundStyle(MStyle.muted).labelStyle(MSTightLabel())
-        case "pullRequest": Label("18642", systemImage: "arrow.triangle.pull").font(.scaled(14, design: .monospaced)).foregroundStyle(MStyle.emerald).labelStyle(MSTightLabel())
-        case "provider": Image(systemName: "sparkle").font(.scaled(14)).foregroundStyle(MStyle.muted)
-        case "projectName": Text("fondation").font(MSType.footnote).foregroundStyle(MStyle.muted)
-        case "branch": Label("fondation/mobile-workflows", systemImage: "arrow.triangle.branch").font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1).labelStyle(MSTightLabel())
-        case "subagents": Label("2", systemImage: "person.2").font(MSType.footnote).foregroundStyle(MStyle.muted).labelStyle(MSTightLabel())
-        case "issues": Label("#7", systemImage: "smallcircle.filled.circle").font(MSType.footnote).foregroundStyle(MStyle.emerald).labelStyle(MSTightLabel())
-        default: Text(ThreadRowLayout.label(id)).font(MSType.footnote)
+        case "title": Text("Add dynamic workflows to mobile").textFont(16, weight: .medium).lineLimit(1).truncationMode(.tail)
+        case "time": Text("3h").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+        case "environment": Label("Studio Mac", systemImage: "laptopcomputer").textFont(MSType.footnote).foregroundStyle(MStyle.muted).labelStyle(MSTightLabel())
+        case "pullRequest": Label("18642", systemImage: "arrow.triangle.pull").textFont(14, design: .monospaced).foregroundStyle(MStyle.emerald).labelStyle(MSTightLabel())
+        case "provider": Image(systemName: "sparkle").glyphFont(14).foregroundStyle(MStyle.muted)
+        case "projectName": Text("fondation").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+        case "branch": Label("fondation/mobile-workflows", systemImage: "arrow.triangle.branch").textFont(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1).labelStyle(MSTightLabel())
+        case "subagents": Label("2", systemImage: "person.2").textFont(MSType.footnote).foregroundStyle(MStyle.muted).labelStyle(MSTightLabel())
+        case "issues": Label("#7", systemImage: "smallcircle.filled.circle").textFont(MSType.footnote).foregroundStyle(MStyle.emerald).labelStyle(MSTightLabel())
+        default: Text(ThreadRowLayout.label(id)).textFont(MSType.footnote)
         }
     }
 }
@@ -237,13 +237,13 @@ private struct MSPictureChoice: View {
                     ZStack {
                         if selected {
                             Circle().fill(MStyle.primary)
-                            Image(systemName: "checkmark").font(.scaled(10, weight: .bold)).foregroundStyle(MStyle.onPrimary)
+                            Image(systemName: "checkmark").glyphFont(10, weight: .bold).foregroundStyle(MStyle.onPrimary)
                         } else {
                             Circle().stroke(MStyle.tertiary, lineWidth: 1.5)
                         }
                     }
                     .frame(width: 20, height: 20)
-                    Text(label).font(.scaled(16, weight: selected ? .bold : .medium)).foregroundStyle(selected ? MStyle.fg : MStyle.muted)
+                    Text(label).textFont(16, weight: selected ? .bold : .medium).foregroundStyle(selected ? MStyle.fg : MStyle.muted)
                 }
             }
             .padding(12)

@@ -80,12 +80,12 @@ struct MobileScreensAccountLabel: View {
     var body: some View {
         if value.contains("@") {
             Button { revealed.toggle() } label: {
-                Text("· \(revealed ? value : "••••••@••••••")").font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
+                Text("· \(revealed ? value : "••••••@••••••")").textFont(12).foregroundStyle(MStyle.muted).lineLimit(1)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(revealed ? "Hide account label" : "Reveal account label")
         } else {
-            Text("· \(value)").font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
+            Text("· \(value)").textFont(12).foregroundStyle(MStyle.muted).lineLimit(1)
         }
     }
 }
@@ -180,16 +180,16 @@ struct MobileScreensUsageLimits: View {
         VStack(spacing: 16) {
             if store.shell == nil && pools == nil {
                 Text("Select an environment to see limits.")
-                    .font(.scaled(16)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                    .textFont(16).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     .padding(.vertical, 48)
             } else if let pools, pools.isEmpty {
                 Text("None of the selected computers reports usage limits.")
-                    .font(.scaled(16)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                    .textFont(16).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     .padding(.vertical, 48)
             } else if let pools {
                 if let staleFrom {
                     Text("\(staleFrom) could not refresh limits. Showing the last known values.")
-                        .font(.scaled(14)).foregroundStyle(MStyle.muted).frame(maxWidth: .infinity, alignment: .leading)
+                        .textFont(14).foregroundStyle(MStyle.muted).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 // Parité Mac (UsageLimitsList) : un groupe par fournisseur, une carte par fenêtre,
                 // une barre colorée par compte.
@@ -197,15 +197,15 @@ struct MobileScreensUsageLimits: View {
             } else if let error {
                 VStack(spacing: 12) {
                     Text("Could not load limits from \(store.environmentLabel).")
-                        .font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
-                    Text(error).font(.scaled(13)).foregroundStyle(MStyle.muted)
+                        .textFont(15, weight: .medium).foregroundStyle(MStyle.fg)
+                    Text(error).textFont(13).foregroundStyle(MStyle.muted)
                     Button {
                         if !store.isConnected { store.retryConnectionNow() }
                         self.error = nil
                         Task { await load() }
                     } label: {
-                        Text("Retry").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
-                            .padding(.horizontal, 20).frame(height: 36).background(MStyle.overlay.opacity(0.1), in: Capsule())
+                        Text("Retry").textFont(15, weight: .semibold).foregroundStyle(MStyle.fg)
+                            .padding(.horizontal, 20).frame(minHeight: 36).background(MStyle.overlay.opacity(0.1), in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -242,7 +242,7 @@ struct MobileScreensUsageLimits: View {
                     .mobileZoomDestination(.usage(t.pool)) // [motion]
             } else {
                 Text("This account no longer reports limits on the selected computers.")
-                    .font(.scaled(16)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                    .textFont(16).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(MStyle.screen.ignoresSafeArea())
             }
@@ -412,7 +412,7 @@ struct MobileScreensUsageLimits: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 MobileProviderLogo(provider: g.driver, size: 18).frame(width: 18, height: 18).accessibilityHidden(true)
-                Text(g.label).font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Text(g.label).textFont(15, weight: .semibold).foregroundStyle(MStyle.fg)
             }
             .padding(.horizontal, 4)
             .accessibilityAddTraits(.isHeader)
@@ -421,7 +421,7 @@ struct MobileScreensUsageLimits: View {
             ForEach(g.windows) { w in windowCard(w).id(g.driver + "|" + w.entries.map(\.id).joined(separator: ",")) }
             ForEach(Array(g.notes.enumerated()), id: \.offset) { _, n in
                 Text(g.windows.isEmpty && g.notes.count == 1 ? n.1 : "\(n.0): \(n.1)")
-                    .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                    .textFont(14).foregroundStyle(MStyle.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -448,17 +448,17 @@ struct MobileScreensUsageLimits: View {
             let avgPace = pace.isEmpty ? nil : Double(pace.reduce(0, +)) / Double(pace.count)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(g.label).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
+                    Text(g.label).textFont(15, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(1)
                     Spacer(minLength: 8)
-                    Text("\(Int(shown.rounded()))%").font(.scaled(22, weight: .semibold)).monospacedDigit()
+                    Text("\(Int(shown.rounded()))%").textFont(22, weight: .semibold).monospacedDigit()
                         .foregroundStyle(MStyle.fg)
                         .contentTransition(.numericText(value: shown))
                         .animation(MobileMotion.spring, value: shown)
-                    Text(showUsed ? "used" : "left").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                    Text(showUsed ? "used" : "left").textFont(14).foregroundStyle(MStyle.muted)
                     if let avgPace {
                         // Moins de quota restant que de temps restant : la consommation va plus vite que le rythme régulier.
                         Image(systemName: left < avgPace ? "arrow.up.right" : "arrow.down.right")
-                            .font(.scaled(11, weight: .semibold)).foregroundStyle(MStyle.muted)
+                            .glyphFont(11, weight: .semibold).foregroundStyle(MStyle.muted)
                             .accessibilityLabel(left < avgPace ? "Using faster than an even pace" : "Using slower than an even pace")
                     }
                 }
@@ -482,9 +482,9 @@ struct MobileScreensUsageLimits: View {
                     }
                 }
                 if es.count > 1, let refill = Self.nextRefill(es.map(\.window), now: now) {
-                    Text(refill).font(.scaled(13)).monospacedDigit().foregroundStyle(MStyle.muted)
+                    Text(refill).textFont(13).monospacedDigit().foregroundStyle(MStyle.muted)
                 } else if es.count == 1, let reset = es.first?.window.resetLabel(now: now) {
-                    Text(reset).font(.scaled(13)).monospacedDigit().foregroundStyle(MStyle.muted)
+                    Text(reset).textFont(13).monospacedDigit().foregroundStyle(MStyle.muted)
                 }
             }
             .padding(16)
@@ -526,6 +526,8 @@ struct MobileScreensUsageLimits: View {
 /// La barre est à sa valeur dès la première image (aucun remplissage depuis zéro à chaque visite)
 /// puis glisse vers chaque nouvelle valeur.
 struct MobileLimitBar: View {
+    /// The bar grows with its one line of text.
+    var points = TextPoints()
     let entry: MobileScreensUsageLimits.Entry
     let now: Date
     let showUsed: Bool
@@ -575,32 +577,31 @@ struct MobileLimitBar: View {
                         Spacer(minLength: 0)
                         Capsule().fill(MStyle.fg.opacity(0.9)).frame(width: 2, height: 7)
                     }
-                    .frame(height: 34)
                     .offset(x: min(width - 2, max(0, width * pace - 1)))
                     .accessibilityHidden(true)
                 }
                 HStack(spacing: 6) {
-                    Text(entry.name).font(entry.pool.appearance.nameFont(size: 13, base: .medium))
+                    Text(entry.name).textFont(entry.pool.appearance.nameFont(size: 13, base: .medium))
                         .foregroundStyle(MStyle.fg.opacity(0.92)).lineLimit(1)
-                    Text("\(value)%").font(.scaled(13, weight: .semibold)).monospacedDigit().foregroundStyle(MStyle.fg)
+                    Text("\(value)%").textFont(13, weight: .semibold).monospacedDigit().foregroundStyle(MStyle.fg)
                         .contentTransition(.numericText(value: Double(value)))
                     Spacer(minLength: 6)
                     if let reset = Self.countdown(w, now: now) {
                         HStack(spacing: 3) {
-                            Image(systemName: "arrow.clockwise").font(.scaled(9, weight: .semibold))
-                            Text(reset).font(.scaled(11)).monospacedDigit()
+                            Image(systemName: "arrow.clockwise").glyphFont(9, weight: .semibold)
+                            Text(reset).textFont(11).monospacedDigit()
                         }
                         .foregroundStyle(MStyle.fg.opacity(0.85))
-                        .padding(.horizontal, 6).frame(height: 20)
+                        .padding(.horizontal, 6).frame(minHeight: 20)
                         .background(Capsule().fill(MStyle.groupedCard.opacity(0.85)))
                     }
-                    Image(systemName: "chevron.right").font(.scaled(11, weight: .semibold)).foregroundStyle(MStyle.chevron)
+                    Image(systemName: "chevron.right").glyphFont(11, weight: .semibold).foregroundStyle(MStyle.chevron)
                 }
                 .padding(.leading, 10).padding(.trailing, 8)
             }
             .clipShape(shape)
         }
-        .frame(height: 34)
+        .frame(height: max(34, points(13) * 1.25 + 14))
         .contentShape(shape)
         .animation(MobileMotion.spring, value: value)
     }
@@ -663,29 +664,29 @@ struct MobileScreensUsageAccountScreen: View {
         let shown: String = revealed ? address : String(repeating: "•", count: max(6, address.count))
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(pool.label).font(.scaled(22, weight: .bold)).foregroundStyle(MStyle.fg)
+                Text(pool.label).textFont(22, weight: .bold).foregroundStyle(MStyle.fg)
                 Spacer()
                 Button { revealed.toggle() } label: {
-                    Image(systemName: icon).font(.scaled(15)).foregroundStyle(MStyle.muted)
+                    Image(systemName: icon).glyphFont(15).foregroundStyle(MStyle.muted)
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(a11y)
             }
             Text(shown)
-                .font(.scaled(14)).foregroundStyle(MStyle.muted).textSelection(.enabled)
+                .textFont(14).foregroundStyle(MStyle.muted).textSelection(.enabled)
         }
     }
 
     private func windowCard(_ w: MobileScreensLimitWindow) -> some View {
         let value: String = showUsed ? "\(w.used)% used" : "\(w.remaining)% left"
         return VStack(alignment: .leading, spacing: 4) {
-            Text(w.label).font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
+            Text(w.label).textFont(14, weight: .medium).foregroundStyle(MStyle.fg)
             Text(value)
-                .font(.scaled(30, weight: .bold)).monospacedDigit().foregroundStyle(MStyle.fg)
-            if let r = w.resetLabel(now: .now) { Text(r).font(.scaled(14)).foregroundStyle(MStyle.muted) }
+                .textFont(30, weight: .bold).monospacedDigit().foregroundStyle(MStyle.fg)
+            if let r = w.resetLabel(now: .now) { Text(r).textFont(14).foregroundStyle(MStyle.muted) }
             if let pace = w.evenPaceLabel(now: .now, showUsed: showUsed) {
-                Text(pace).font(.scaled(14)).monospacedDigit().foregroundStyle(MStyle.muted)
+                Text(pace).textFont(14).monospacedDigit().foregroundStyle(MStyle.muted)
             }
         }
         .padding(16)
@@ -706,10 +707,10 @@ struct MobileScreensUsageAccountScreen: View {
         let observed: Date = Date(timeIntervalSince1970: Double(account.observedAtMs) / 1000)
         let updated: String = observed.formatted(.relative(presentation: .named))
         return VStack(alignment: .leading, spacing: 4) {
-            Text("Source").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
-            Text("\(environment) · \(Self.sourceName(pool.driver))").font(.scaled(14)).foregroundStyle(MStyle.muted)
+            Text("Source").textFont(14, weight: .medium).foregroundStyle(MStyle.fg)
+            Text("\(environment) · \(Self.sourceName(pool.driver))").textFont(14).foregroundStyle(MStyle.muted)
             Text("Updated \(updated)")
-                .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                .textFont(14).foregroundStyle(MStyle.muted)
         }
     }
 }
@@ -733,18 +734,18 @@ struct MobileScreensChatGptUsageSummary: View {
                     HStack(spacing: 12) {
                         HStack(spacing: 8) {
                             MobileProviderLogo(provider: "openai", size: 16).frame(width: 16, height: 16)
-                            Text("ChatGPT shared usage").font(.scaled(14)).foregroundStyle(MStyle.fg)
+                            Text("ChatGPT shared usage").textFont(14).foregroundStyle(MStyle.fg)
                         }
                         Spacer()
                         Button { openURL(Self.usageURL) } label: {
-                            Text("Manage usage").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.primary)
+                            Text("Manage usage").textFont(14, weight: .medium).foregroundStyle(MStyle.primary)
                                 .frame(minHeight: 44)
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(.isLink)
                     }
                     Text("Codex on \(store.shell?.environment.name ?? "this environment"). Open ChatGPT with the account you connected.")
-                        .font(.scaled(12)).foregroundStyle(MStyle.muted)
+                        .textFont(12).foregroundStyle(MStyle.muted)
                 }
             }
         }

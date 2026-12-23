@@ -45,11 +45,11 @@ struct UseInAnotherAppSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text("Use Fondation in another app (MCP) · \(envName)").font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                Text("Use Fondation in another app (MCP) · \(envName)").textFont(16, weight: .semibold).lineLimit(1)
                 Spacer()
             }
             if !store.isConnected {
-                Text("Connect to an environment first.").font(SFont.ui(14, .medium))
+                Text("Connect to an environment first.").settingsFont(14, .medium)
                 footer(done: true)
             } else {
                 steps
@@ -74,7 +74,7 @@ struct UseInAnotherAppSheet: View {
         HStack(spacing: 6) {
             ForEach(Array(["App", "Access", "Connect"].enumerated()), id: \.offset) { i, t in
                 Button { if i <= step { step = i } } label: {
-                    Text("\(i + 1). \(t)").font(SFont.ui(12, i == step ? .semibold : .regular))
+                    Text("\(i + 1). \(t)").settingsFont(12, i == step ? .semibold : .regular)
                         .foregroundStyle(i == step ? SettingsColors.strong(scheme) : SettingsColors.muted(scheme))
                 }
                 .buttonStyle(.plain).disabled(i > step)
@@ -87,14 +87,14 @@ struct UseInAnotherAppSheet: View {
 
     private var appStep: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Which app?").font(SFont.ui(13, .medium))
+            Text("Which app?").settingsFont(13, .medium)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                 ForEach(Self.apps) { app in
                     let on = choice == app && !other
                     Button { choice = app; other = false } label: {
                         VStack(spacing: 6) {
                             appIcon(app).frame(width: 36, height: 36)
-                            Text(app.name).font(SFont.ui(12, .medium)).lineLimit(1)
+                            Text(app.name).settingsFont(12, .medium).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity).padding(.vertical, 10)
                         .background(RoundedRectangle(cornerRadius: 10).fill(on ? FStyle.accent(scheme).opacity(0.1) : .clear))
@@ -106,7 +106,7 @@ struct UseInAnotherAppSheet: View {
                 }
             }
             Button { other = true; choice = nil } label: {
-                Text("Something else…").font(SFont.ui(13, .medium)).frame(maxWidth: .infinity).padding(.vertical, 9)
+                Text("Something else…").settingsFont(13, .medium).frame(maxWidth: .infinity).padding(.vertical, 9)
                     .background(RoundedRectangle(cornerRadius: 10).strokeBorder(other ? FStyle.accent(scheme) : SettingsColors.cardBorder(scheme), lineWidth: 1))
                     .contentShape(Rectangle())
             }
@@ -118,7 +118,7 @@ struct UseInAnotherAppSheet: View {
         if let id = app.bundleId, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable()
         } else {
-            Image(systemName: "terminal").font(.system(size: 18)).foregroundStyle(SettingsColors.muted(scheme))
+            Image(systemName: "terminal").glyphFont(18).foregroundStyle(SettingsColors.muted(scheme))
                 .frame(width: 36, height: 36).background(RoundedRectangle(cornerRadius: 8).fill(SettingsColors.strong(scheme).opacity(0.06)))
         }
     }
@@ -135,7 +135,7 @@ struct UseInAnotherAppSheet: View {
 
     private var accessStep: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(appName.map { "What can \($0) do?" } ?? "What can the app do?").font(SFont.ui(13, .medium))
+            Text(appName.map { "What can \($0) do?" } ?? "What can the app do?").settingsFont(13, .medium)
             ForEach(MachineLinkAccess.levels, id: \.value) { l in
                 let why = denial(l.value)
                 Button { if why == nil { access = l.value } } label: {
@@ -143,9 +143,9 @@ struct UseInAnotherAppSheet: View {
                         Image(systemName: access == l.value ? "largecircle.fill.circle" : "circle")
                             .foregroundStyle(access == l.value ? FStyle.accent(scheme) : SettingsColors.muted(scheme))
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(l.label).font(SFont.ui(13, .medium))
-                            if l.value == "full-access" { Text("Runs commands and edits files without asking").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme)) }
-                            if let why { Text(why).font(SFont.ui(11)).foregroundStyle(FStyle.removed) }
+                            Text(l.label).settingsFont(13, .medium)
+                            if l.value == "full-access" { Text("Runs commands and edits files without asking").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme)) }
+                            if let why { Text(why).settingsFont(11).foregroundStyle(FStyle.removed) }
                         }
                         Spacer()
                     }
@@ -166,12 +166,12 @@ struct UseInAnotherAppSheet: View {
             if let app = choice, !other {
                 if let cmd = app.command?(mcpURL) {
                     copyRow("Command", cmd)
-                    Text("Run these where \(app.name) runs.").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("Run these where \(app.name) runs.").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                 } else {
                     SButton("Open \(app.name)", prominent: true) { openApp(app) }
                 }
                 copyRow("URL", mcpURL)
-                Button("Set up another way") { other = true }.buttonStyle(.link).font(SFont.ui(12))
+                Button("Set up another way") { other = true }.buttonStyle(.link).settingsFont(12)
             } else {
                 copyRow("URL", mcpURL)
                 VStack(alignment: .leading, spacing: 3) {
@@ -179,8 +179,8 @@ struct UseInAnotherAppSheet: View {
                     Text("2. Paste the URL above.")
                     Text("3. Pair it with the code below if the app runs on another device.")
                 }
-                .font(SFont.ui(12))
-                Text("Apps that require their own client ID cannot connect.").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(12)
+                Text("Apps that require their own client ID cannot connect.").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                 approvalCode
             }
         }
@@ -197,16 +197,16 @@ struct UseInAnotherAppSheet: View {
                     SSmallButton(pending ? "Getting code…" : (code == nil ? "Get code" : "New code")) { Task { await mint() } }.disabled(pending)
                 }
             }
-            .font(SFont.ui(13))
+            .settingsFont(13)
             if let c = code {
                 if live {
                     copyRow("Code", c.value)
-                    Text("Expires \(left / 60):\(String(format: "%02d", left % 60)) · one use").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("Expires \(left / 60):\(String(format: "%02d", left % 60)) · one use").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                 } else {
-                    Text("The code expired.").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("The code expired.").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                 }
             }
-            if let codeError { Text(codeError).font(SFont.ui(11)).foregroundStyle(FStyle.removed) }
+            if let codeError { Text(codeError).settingsFont(11).foregroundStyle(FStyle.removed) }
         }
     }
 
@@ -237,14 +237,14 @@ struct UseInAnotherAppSheet: View {
 
     private func copyRow(_ label: String, _ value: String) -> some View {
         HStack(spacing: 8) {
-            Text(label).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
-            Text(value).font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+            Text(label).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
+            Text(value).textFont(12, design: .monospaced).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
             Spacer(minLength: 4)
             Button {
                 SettingsShell.copy(value)
                 copied = label
             } label: {
-                Image(systemName: copied == label ? "checkmark" : "doc.on.doc").font(.system(size: 11))
+                Image(systemName: copied == label ? "checkmark" : "doc.on.doc").glyphFont(11)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Copy \(label)")

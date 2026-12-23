@@ -163,7 +163,7 @@ struct MobileWorkflowChip: View {
         let words = name.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
         let letters = words.count > 1 ? String(words[0].prefix(1) + words[1].prefix(1)) : String(name.prefix(2))
         let tone = Self.tones[abs(name.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }) % Self.tones.count]
-        Text(letters.uppercased()).font(.scaled(10, weight: .bold)).foregroundStyle(tone.1)
+        Text(letters.uppercased()).glyphFont(10, weight: .bold).foregroundStyle(tone.1)
             .frame(width: 24, height: 20).background(tone.0, in: RoundedRectangle(cornerRadius: 6))
     }
 }
@@ -245,7 +245,7 @@ struct MobileWorkflowsScreen: View {
                     }
                     if listed.isEmpty {
                         Text(kind != nil && shown == "needs-you" ? "No questions of this kind wait on you." : (Self.nothing[shown] ?? ""))
-                            .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                            .textFont(14).foregroundStyle(MStyle.muted)
                             .frame(maxWidth: .infinity).padding(.vertical, 24)
                     } else {
                         ForEach(listed) { r in
@@ -257,7 +257,7 @@ struct MobileWorkflowsScreen: View {
                     if shown == "all" && skipped > 0 {
                         Button { showSkipped.toggle() } label: {
                             Text(showSkipped ? "Hide skipped" : "Show \(skipped) skipped")
-                                .font(.scaled(12)).foregroundStyle(MStyle.muted)
+                                .textFont(12).foregroundStyle(MStyle.muted)
                                 .frame(maxWidth: .infinity).padding(.vertical, 16)
                         }
                         .buttonStyle(.plain)
@@ -288,10 +288,10 @@ struct MobileWorkflowsScreen: View {
 
     private func empty(_ title: String, _ detail: String, symbol: String = "point.3.connected.trianglepath.dotted") -> some View {
         VStack(spacing: 6) {
-            Image(systemName: symbol).font(.scaled(28)).foregroundStyle(MStyle.muted).padding(.bottom, 6)
+            Image(systemName: symbol).glyphFont(28).foregroundStyle(MStyle.muted).padding(.bottom, 6)
                 .accessibilityHidden(true)
-            Text(title).font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
-            Text(detail).font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+            Text(title).textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
+            Text(detail).textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity).padding(.horizontal, 32).padding(.top, 120)
         .accessibilityElement(children: .combine)
@@ -299,7 +299,7 @@ struct MobileWorkflowsScreen: View {
 
     private func chip(_ label: String, selected: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label).font(.scaled(13, weight: .medium))
+            Text(label).textFont(13, weight: .medium)
                 .foregroundStyle(selected ? MStyle.screen : MStyle.fg)
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .background(selected ? MStyle.fg : MStyle.overlay.opacity(0.08), in: Capsule())
@@ -320,15 +320,15 @@ struct MobileWorkflowRunRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 MobileWorkflowChip(name: run.workflow)
-                Text(run.file).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
+                Text(run.file).textFont(12).foregroundStyle(MStyle.muted).lineLimit(1)
                 Spacer(minLength: 4)
-                Text(st.word).font(.scaled(12, weight: .medium)).foregroundStyle(st.color)
+                Text(st.word).textFont(12, weight: .medium).foregroundStyle(st.color)
             }
-            Text(run.workflow).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
+            Text(run.workflow).textFont(16, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(1)
             HStack(spacing: 8) {
-                Text(run.now(all)).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
+                Text(run.now(all)).textFont(12).foregroundStyle(MStyle.muted).lineLimit(1)
                 Spacer(minLength: 4)
-                Text(FStyle.relative(run.updated_ms)).font(.scaled(12)).foregroundStyle(MStyle.muted)
+                Text(FStyle.relative(run.updated_ms)).textFont(12).foregroundStyle(MStyle.muted)
             }
         }
         .padding(.horizontal, 20).padding(.vertical, 12)
@@ -476,7 +476,7 @@ struct MobileWorkflowTimeline: View {
             if run.status == "running" && !run.steps.contains(where: { $0.running }) {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.mini)
-                    Text("working").font(.scaled(13)).foregroundStyle(MStyle.primary)
+                    Text("working").textFont(13).foregroundStyle(MStyle.primary)
                 }
                 .padding(.vertical, 8)
             }
@@ -526,14 +526,14 @@ struct MobileWorkflowTimeline: View {
         let content = HStack(alignment: .firstTextBaseline, spacing: 10) {
             Circle().fill(tone.color).frame(width: 8, height: 8).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.scaled(sub ? 14 : 15, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
+                Text(name).textFont(sub ? 14 : 15, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(1)
                 if let aside {
-                    Text(aside).font(.scaled(12)).foregroundStyle(failed ? MStyle.danger : MStyle.muted).lineLimit(1)
+                    Text(aside).textFont(12).foregroundStyle(failed ? MStyle.danger : MStyle.muted).lineLimit(1)
                 }
             }
             Spacer(minLength: 6)
-            if let verb { Text(verb).font(.scaled(12, weight: .medium)).foregroundStyle(verbTone.color) }
-            if let time { Text(time).font(.scaled(12).monospacedDigit()).foregroundStyle(MStyle.muted) }
+            if let verb { Text(verb).textFont(12, weight: .medium).foregroundStyle(verbTone.color) }
+            if let time { Text(time).textFont(12).monospacedDigit().foregroundStyle(MStyle.muted) }
         }
         .padding(.vertical, 8).padding(.leading, sub ? 24 : 0)
         .contentShape(Rectangle())
@@ -575,7 +575,7 @@ struct MobileWorkflowRunScreen: View {
                     VStack(alignment: .leading, spacing: 14) {
                         header(run)
                         if !MobileThreadB2Scopes.shared.canOperateThread {
-                            Text("This connection can read runs but not answer them.").font(.scaled(13)).foregroundStyle(MStyle.muted)
+                            Text("This connection can read runs but not answer them.").textFont(13).foregroundStyle(MStyle.muted)
                         }
                         if run.steps.isEmpty, let q = run.openQuestion { questionCard(run, q) }
                         if (run.status == "stopped" || (run.status == "failed" && !run.steps.contains { $0.status == "failed" })) {
@@ -592,8 +592,8 @@ struct MobileWorkflowRunScreen: View {
                         if let end = endWord(run) {
                             HStack(spacing: 8) {
                                 Circle().fill(MStyle.muted).frame(width: 8, height: 8)
-                                Text(end).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.muted)
-                                if let d = run.detail { Text(d).font(.scaled(13)).foregroundStyle(MStyle.tertiary).lineLimit(2) }
+                                Text(end).textFont(15, weight: .medium).foregroundStyle(MStyle.muted)
+                                if let d = run.detail { Text(d).textFont(13).foregroundStyle(MStyle.tertiary).lineLimit(2) }
                             }
                             .padding(.horizontal, 4)
                         }
@@ -667,8 +667,8 @@ struct MobileWorkflowRunScreen: View {
 
     private func state(_ title: String, _ detail: String) -> some View {
         VStack(spacing: 6) {
-            Text(title).font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
-            Text(detail).font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+            Text(title).textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
+            Text(detail).textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).padding(32)
     }
@@ -678,14 +678,14 @@ struct MobileWorkflowRunScreen: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 MobileWorkflowChip(name: run.workflow)
-                Text(run.file).font(.scaled(13)).foregroundStyle(MStyle.muted)
+                Text(run.file).textFont(13).foregroundStyle(MStyle.muted)
                 Spacer()
-                Text(st.word).font(.scaled(13, weight: .medium)).foregroundStyle(st.color)
+                Text(st.word).textFont(13, weight: .medium).foregroundStyle(st.color)
             }
-            Text("\(run.workflow) · started \(FStyle.relative(run.started_ms))").font(.scaled(12)).foregroundStyle(MStyle.muted)
+            Text("\(run.workflow) · started \(FStyle.relative(run.started_ms))").textFont(12).foregroundStyle(MStyle.muted)
             if let s = run.subject {
                 Text(s.kind == "issue" ? "Issue #\(s.number)\(s.title.map { " · \($0)" } ?? "")" : "Pull request #\(s.number)")
-                    .font(.scaled(13)).foregroundStyle(MStyle.muted)
+                    .textFont(13).foregroundStyle(MStyle.muted)
             }
         }
     }
@@ -704,17 +704,17 @@ struct MobileWorkflowRunScreen: View {
         let reason = reasons[key]
         return card(tone: MStyle.warning) {
             HStack(spacing: 6) {
-                Text("Needs you").font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.warning)
-                Text("asked \(FStyle.relative(asked))").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                Text("Needs you").textFont(12, weight: .medium).foregroundStyle(MStyle.warning)
+                Text("asked \(FStyle.relative(asked))").textFont(12).foregroundStyle(MStyle.muted)
             }
-            Text(q.title).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg)
-            if let body = q.body { Text(body).font(.scaled(14)).foregroundStyle(MStyle.muted) }
+            Text(q.title).textFont(16, weight: .medium).foregroundStyle(MStyle.fg)
+            if let body = q.body { Text(body).textFont(14).foregroundStyle(MStyle.muted) }
             ForEach(Array(q.options.enumerated()), id: \.element.value) { i, c in
                 VStack(alignment: .leading, spacing: 4) {
                     Button { choose(run, q, c) } label: {
                         HStack {
                             if busy == key + c.value { ProgressView().controlSize(.small) }
-                            Text(c.value).font(.scaled(15, weight: .medium))
+                            Text(c.value).textFont(15, weight: .medium)
                         }
                         .frame(maxWidth: .infinity).padding(.vertical, 11)
                         .foregroundStyle(i == 0 ? MStyle.onPrimary : MStyle.fg)
@@ -722,25 +722,25 @@ struct MobileWorkflowRunScreen: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(busy != nil && busy != key + c.value)
-                    if let d = c.description { Text(d).font(.scaled(12)).foregroundStyle(MStyle.muted) }
+                    if let d = c.description { Text(d).textFont(12).foregroundStyle(MStyle.muted) }
                 }
             }
             if let reason {
                 VStack(alignment: .leading, spacing: 4) {
                     TextField("Why, in a sentence. It goes with whichever answer you pick.",
                               text: Binding(get: { reasons[key]?.text ?? "" }, set: { reasons[key] = (reason.for, $0) }), axis: .vertical)
-                        .font(.scaled(14)).padding(10)
+                        .textFont(14).padding(10)
                         .background(MStyle.overlay.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
                         .accessibilityLabel("Reason for \(q.title)")
                         .disabled(busy != nil)
                     if reason.text.trimmingCharacters(in: .whitespaces).isEmpty {
-                        Text("\(reason.for) needs a reason.").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                        Text("\(reason.for) needs a reason.").textFont(12).foregroundStyle(MStyle.muted)
                     }
                 }
             }
             if let thread = q.thread_id {
                 Button("Ask the agent first") { openThread(thread) }
-                    .font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.primary)
+                    .textFont(14, weight: .medium).foregroundStyle(MStyle.primary)
             }
         }
     }
@@ -776,13 +776,13 @@ struct MobileWorkflowRunScreen: View {
 
     private func pauseCard(_ run: MobileWfRun) -> some View {
         card(tone: MStyle.danger) {
-            Text("Paused").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.danger)
-            Text(run.detail ?? "A step failed.").font(.scaled(14)).foregroundStyle(MStyle.fg)
+            Text("Paused").textFont(14, weight: .medium).foregroundStyle(MStyle.danger)
+            Text(run.detail ?? "A step failed.").textFont(14).foregroundStyle(MStyle.fg)
             Text(run.unregistered == true ? "It cannot go on until its workflow version is registered again."
                  : run.resumes_at_ms == nil ? "It waits for you to resume it." : "It tries again by itself, or resume it now.")
-                .font(.scaled(12)).foregroundStyle(MStyle.muted)
+                .textFont(12).foregroundStyle(MStyle.muted)
             Button { act("resume", failTitle: "Could not resume the run") } label: {
-                Text("Resume now").font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.onPrimary)
+                Text("Resume now").textFont(15, weight: .medium).foregroundStyle(MStyle.onPrimary)
                     .frame(maxWidth: .infinity).padding(.vertical, 11)
                     .background(MStyle.primary.opacity(run.unregistered == true ? 0.4 : 1), in: RoundedRectangle(cornerRadius: 10))
             }
@@ -822,9 +822,9 @@ struct MobileWorkflowStepSheet: View {
                         card {
                             ForEach(item.quick, id: \.self) { name in
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(name).font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
+                                    Text(name).textFont(14, weight: .medium).foregroundStyle(MStyle.fg)
                                     if let said = run.steps.first(where: { $0.name == name })?.said, said != name {
-                                        Text(said).font(.scaled(14)).foregroundStyle(MStyle.muted)
+                                        Text(said).textFont(14).foregroundStyle(MStyle.muted)
                                     }
                                 }
                             }
@@ -832,7 +832,7 @@ struct MobileWorkflowStepSheet: View {
                     } else if let run, let beat = run.steps.last(where: { $0.name == item.beat }) {
                         beatCard(run, beat)
                     } else {
-                        Text(error ?? "Loading the step…").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                        Text(error ?? "Loading the step…").textFont(14).foregroundStyle(MStyle.muted)
                             .frame(maxWidth: .infinity).padding(.top, 24)
                     }
                 }
@@ -873,29 +873,29 @@ struct MobileWorkflowStepSheet: View {
             HStack {
                 Spacer()
                 Text(running ? "Working" : beat.status == "failed" ? "Failed" : "Done")
-                    .font(.scaled(12)).foregroundStyle(beat.status == "failed" ? MStyle.danger : MStyle.muted)
+                    .textFont(12).foregroundStyle(beat.status == "failed" ? MStyle.danger : MStyle.muted)
             }
             if let q, let c = q.answer {
-                Text(q.reason.map { "Answered \(c): \($0)" } ?? "Answered \(c)").font(.scaled(14)).foregroundStyle(MStyle.fg)
+                Text(q.reason.map { "Answered \(c): \($0)" } ?? "Answered \(c)").textFont(14).foregroundStyle(MStyle.fg)
                 if let at = q.answered_ms {
                     let when = FStyle.relative(at)
                     Text(q.answered_session != nil && q.answered_session == MobileWorkflowSession.id ? "by you, \(when)"
                          : q.answered_by.map { "by \($0), \(when)" } ?? "answered \(when)")
-                        .font(.scaled(12)).foregroundStyle(MStyle.muted)
+                        .textFont(12).foregroundStyle(MStyle.muted)
                 }
             }
             if let q, let by = q.withdrawn_by {
                 Text(q.withdrawn_reason.map { "Withdrawn by \(by): \($0)" } ?? "Withdrawn by \(by).")
-                    .font(.scaled(14)).foregroundStyle(MStyle.fg)
+                    .textFont(14).foregroundStyle(MStyle.fg)
             }
-            if let child = beat.child_title { Text(child).font(.scaled(14)).foregroundStyle(MStyle.muted).lineLimit(2) }
+            if let child = beat.child_title { Text(child).textFont(14).foregroundStyle(MStyle.muted).lineLimit(2) }
             if let said = beat.said, beat.kind != "note" || said != beat.name {
-                Text(said).font(.scaled(14)).foregroundStyle(MStyle.fg)
+                Text(said).textFont(14).foregroundStyle(MStyle.fg)
             }
-            if beat.status == "failed", let d = beat.detail { Text(d).font(.scaled(14)).foregroundStyle(MStyle.danger) }
+            if beat.status == "failed", let d = beat.detail { Text(d).textFont(14).foregroundStyle(MStyle.danger) }
             if q == nil, let p = beat.provider {
                 HStack { Text("Provider").foregroundStyle(MStyle.muted); Spacer(); Text(p).foregroundStyle(MStyle.fg) }
-                    .font(.scaled(13))
+                    .textFont(13)
             }
             if beat.thread_id != nil || beat.child_run != nil {
                 HStack(spacing: 8) {
@@ -926,21 +926,21 @@ struct MobileWorkflowRunsAbout: View {
         Group {
             if !runs.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Workflow runs").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted)
+                    Text("Workflow runs").textFont(13, weight: .semibold).foregroundStyle(MStyle.muted)
                     ForEach(runs) { r in
                         let st = r.state(all)
                         NavigationLink(value: MobileWorkflowRoute(id: r.id)) {
                             HStack(spacing: 8) {
                                 MobileWorkflowChip(name: r.workflow)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(r.workflow).font(.scaled(14)).foregroundStyle(MStyle.fg).lineLimit(2)
+                                    Text(r.workflow).textFont(14).foregroundStyle(MStyle.fg).lineLimit(2)
                                     if let q = r.openQuestion {
-                                        Text(q.title).font(.scaled(11)).foregroundStyle(MStyle.muted).lineLimit(1)
+                                        Text(q.title).textFont(11).foregroundStyle(MStyle.muted).lineLimit(1)
                                     }
                                 }
                                 Spacer(minLength: 4)
-                                Text(st.word).font(.scaled(12, weight: .medium)).foregroundStyle(st.color)
-                                Image(systemName: "chevron.right").font(.scaled(12)).foregroundStyle(MStyle.chevron)
+                                Text(st.word).textFont(12, weight: .medium).foregroundStyle(st.color)
+                                Image(systemName: "chevron.right").glyphFont(12).foregroundStyle(MStyle.chevron)
                             }
                             .padding(12)
                             .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))

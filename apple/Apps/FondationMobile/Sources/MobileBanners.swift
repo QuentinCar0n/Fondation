@@ -13,22 +13,22 @@ struct MobileErrorBanner: View {
     var body: some View {
         let red = MStyle.danger
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.circle").font(.scaled(13)).foregroundStyle(red)
+            Image(systemName: "exclamationmark.circle").glyphFont(13).foregroundStyle(red)
                 .padding(.top, 7)
-            Text(message).font(.scaled(13)).foregroundStyle(FStyle.fg(scheme)).lineLimit(4)
+            Text(message).textFont(13).foregroundStyle(FStyle.fg(scheme)).lineLimit(4)
                 .padding(.vertical, 6)
             Spacer(minLength: 0)
             Button {
                 MobileCopy.copy("Fondation error: \(message)")
             } label: {
-                Image(systemName: "doc.on.doc").font(.scaled(12)).foregroundStyle(FStyle.fgMuted(scheme))
+                Image(systemName: "doc.on.doc").glyphFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Copy request for admin")
             if let onRetry {
                 Button("Try again", action: onRetry)
-                    .font(.scaled(13, weight: .semibold))
+                    .textFont(13, weight: .semibold)
                     .foregroundStyle(MStyle.primary)
                     .buttonStyle(.plain)
                     .frame(minHeight: 28)
@@ -58,10 +58,10 @@ struct MobileFreshSessionBanner: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "arrow.clockwise").font(.scaled(12)).foregroundStyle(FStyle.fgMuted(scheme)).padding(.top, 2)
+            Image(systemName: "arrow.clockwise").glyphFont(12).foregroundStyle(FStyle.fgMuted(scheme)).padding(.top, 2)
             // Mobile (FreshSessionNotice) : un seul message.
             Text("Your next message starts a fresh session. The agent won't see earlier messages in this chat.")
-                .font(.scaled(13)).foregroundStyle(FStyle.fg(scheme))
+                .textFont(13).foregroundStyle(FStyle.fg(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button(action: onKeep) {

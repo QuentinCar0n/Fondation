@@ -25,9 +25,9 @@ struct HealthSummaryChip: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "heart.fill").font(.system(size: 11, weight: .semibold)).foregroundStyle(Self.heart)
-                    Text(summary.title).font(.system(size: 12)).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                    Image(systemName: "heart.fill").glyphFont(11, weight: .semibold).foregroundStyle(Self.heart)
+                    Text(summary.title).textFont(12).lineLimit(1)
+                    Image(systemName: "chevron.down").glyphFont(9, weight: .semibold)
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
                 .foregroundStyle(.secondary)
@@ -46,24 +46,24 @@ struct HealthSummaryChip: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(summary.notes.enumerated()), id: \.offset) { _, note in
-                Text(note).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(note).textFont(11).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(summary.metrics.enumerated()), id: \.offset) { _, m in
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(m.name).font(.system(size: 13, weight: .semibold))
-                        if let unit = m.unit { Text(unit).font(.system(size: 11)).foregroundStyle(.secondary) }
+                        Text(m.name).textFont(13, weight: .semibold)
+                        if let unit = m.unit { Text(unit).textFont(11).foregroundStyle(.secondary) }
                     }
                     ForEach(Array(m.facts.enumerated()), id: \.offset) { _, fact in
-                        Text(Self.capitalized(fact)).font(.system(size: 12))
+                        Text(Self.capitalized(fact)).textFont(12)
                             .foregroundStyle(scheme == .dark ? Color(white: 0.85) : Color(white: 0.2))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
             if !summary.complete {
-                Text("This summary was cut off.").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("This summary was cut off.").textFont(11).foregroundStyle(.secondary)
             }
         }
         .textSelection(.enabled)

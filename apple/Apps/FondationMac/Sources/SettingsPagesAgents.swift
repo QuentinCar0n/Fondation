@@ -332,7 +332,7 @@ struct ThreadsSettingsPage: View {
             } else {
                 HStack(spacing: 8) {
                     if opt.when == "today" || opt.when == "tomorrow" {
-                        Text("at").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text("at").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     }
                     STimeField(minutes: Binding(
                         get: { let p = opt.time.split(separator: ":").compactMap { Int($0) }; return (p.first ?? 9) * 60 + (p.count > 1 ? p[1] : 0) },
@@ -347,7 +347,7 @@ struct ThreadsSettingsPage: View {
                     Text(snoozeTitle(opt)).foregroundStyle(SettingsColors.strong(scheme))
                     Text(snoozeTime(opt, d)).foregroundStyle(SettingsColors.muted(scheme))
                 }
-                .font(SFont.ui(12))
+                .settingsFont(12)
             }
             Button { saveSnooze(snooze.enumerated().filter { $0.offset != i }.map(\.element)) } label: {
                 LucideIcon(name: "x", size: 16).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 28, height: 28).contentShape(Rectangle())
@@ -472,7 +472,7 @@ struct BrowserSettingsPage: View {
                 } label: {
                     HStack(spacing: 4) {
                         LucideIcon(name: "plus", size: 14)
-                        Text("Add profile").font(SFont.ui(13, .medium))
+                        Text("Add profile").settingsFont(13, .medium)
                     }
                     .foregroundStyle(SettingsColors.strong(scheme))
                     .padding(.horizontal, 10).frame(height: 28).sField()
@@ -491,9 +491,9 @@ struct BrowserSettingsPage: View {
                     ForEach(Array(profiles.enumerated()), id: \.element) { i, p in
                         if i > 0 { Rectangle().fill(SettingsColors.divider(scheme)).frame(height: 1) }
                         HStack(spacing: 7) {
-                            Text(p).font(SFont.ui(14)).foregroundStyle(SettingsColors.strong(scheme))
+                            Text(p).settingsFont(14).foregroundStyle(SettingsColors.strong(scheme))
                             if p == defaultProfile {
-                                Text("Default").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.switchThumbOn)
+                                Text("Default").settingsFont(12, .medium).foregroundStyle(SettingsColors.switchThumbOn)
                                     .padding(.horizontal, 4).frame(height: 18)
                                     .background(RoundedRectangle(cornerRadius: 4).fill(SettingsColors.switchOn))
                             }
@@ -552,7 +552,7 @@ struct BrowserSettingsPage: View {
                     HStack(spacing: 4) {
                         if viewport != "fill" {
                             SStepperField(value: $viewportW, label: "Default viewport width")
-                            Text("×").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                            Text("×").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                             SStepperField(value: $viewportH, label: "Default viewport height")
                             Button { swap(&viewportW, &viewportH); viewport = "responsive" } label: {
                                 LucideIcon(name: "rotate-cw", size: 14).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 28, height: 28).contentShape(Rectangle())
@@ -799,7 +799,7 @@ struct ScheduledSettingsPage: View {
                         if let tid = t.lastThreadId {
                             Button { NotificationCenter.default.post(name: Self.openThreadNotification, object: tid) } label: {
                                 Text(((store.shell?.activeThreads ?? []) + store.settledThreads).first { $0.id == tid }?.title ?? "Open chat")
-                                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).underline().lineLimit(1)
+                                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).underline().lineLimit(1)
                             }
                             .buttonStyle(.plain).frame(maxWidth: 160)
                         }
@@ -1035,7 +1035,7 @@ struct ProjectsSettingsPage: View {
         SSection("Actions") {
             if actionsReadOnly {
                 Text("This connection cannot change project actions.")
-                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.top, 8)
             }
@@ -1053,7 +1053,7 @@ struct ProjectsSettingsPage: View {
                             }
                         } label: {
                             HStack(spacing: 4) {
-                                Text("Import scripts").font(SFont.ui(12, .medium))
+                                Text("Import scripts").settingsFont(12, .medium)
                                 LucideIcon(name: "chevron-down", size: 12)
                             }
                             .foregroundStyle(SettingsColors.strong(scheme))
@@ -1070,7 +1070,7 @@ struct ProjectsSettingsPage: View {
                 }
             }
             if actions.isEmpty {
-                Text("No actions configured.").font(SFont.ui(14)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("No actions configured.").settingsFont(14).foregroundStyle(SettingsColors.muted(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 9)
             }
@@ -1087,7 +1087,7 @@ struct ProjectsSettingsPage: View {
                 }
                 .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, a.command.trimmingCharacters(in: .whitespaces).isEmpty ? 2 : 10)
                 if a.command.trimmingCharacters(in: .whitespaces).isEmpty && a.name != "New action" {
-                    Text("Command is required.").font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
+                    Text("Command is required.").settingsFont(12).foregroundStyle(FStyle.hex(0xF87171))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16).padding(.bottom, 8)
                 }
@@ -1105,7 +1105,7 @@ struct ProjectsSettingsPage: View {
         .advancedOnly()
         if (store.shell?.projects ?? []).isEmpty {
             Text(uiMode == .advanced ? "Add a project from the sidebar to configure it here." : "No projects yet.")
-                .font(SFont.ui(14)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(14).foregroundStyle(SettingsColors.muted(scheme))
                 .frame(height: 20)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
@@ -1118,8 +1118,8 @@ struct ProjectsSettingsPage: View {
                     HStack(spacing: 12) {
                         ProjectIconView(projectId: p.id, name: p.name, size: 16)
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(p.name).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme)).frame(height: 20)
-                            Text(p.rootPath).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1).truncationMode(.tail).frame(height: 16)
+                            Text(p.name).settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme)).frame(height: 20)
+                            Text(p.rootPath).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1).truncationMode(.tail).frame(height: 16)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         LucideIcon(name: scopeProject == p.id ? "chevron-down" : "chevron-right", size: 16).foregroundStyle(SettingsColors.muted(scheme))

@@ -5,16 +5,16 @@ import SwiftUI
 
 #if os(macOS)
 private enum GuideFont {
-    static let title = Font.system(size: 13)
-    static let detail = Font.system(size: 12)
-    static let number = Font.system(size: 11, weight: .semibold)
+    static let title = TextFont(13)
+    static let detail = TextFont(12)
+    static let number = TextFont(11, weight: .semibold)
     static let mark: CGFloat = 20
 }
 #else
 private enum GuideFont {
-    static let title = Font.subheadline
-    static let detail = Font.footnote
-    static let number = Font.caption.weight(.semibold)
+    static let title = TextFont.native(.subheadline)
+    static let detail = TextFont.native(.footnote)
+    static let number = TextFont.native(.caption.weight(.semibold))
     static let mark: CGFloat = 24
 }
 #endif
@@ -33,7 +33,7 @@ public struct BotChannelStatusBadge: View {
     public var body: some View {
         HStack(spacing: 6) {
             Circle().fill(color).frame(width: 7, height: 7)
-            Text(verbatim: text).font(GuideFont.detail.weight(.medium))
+            Text(verbatim: text).textFont(GuideFont.detail).fontWeight(.medium)
                 .foregroundStyle(tone == .error ? FondationPalette.diffRed : Color.secondary)
                 .lineLimit(1)
         }
@@ -66,11 +66,11 @@ public struct BotChannelStepRow<Accessory: View>: View {
         HStack(alignment: .center, spacing: 10) {
             mark
             VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: step.title).font(GuideFont.title)
+                Text(verbatim: step.title).textFont(GuideFont.title)
                     .foregroundStyle(step.state == .done ? Color.secondary : Color.primary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let detail = step.detail {
-                    Text(verbatim: detail).font(GuideFont.detail)
+                    Text(verbatim: detail).textFont(GuideFont.detail)
                         .foregroundStyle(step.state == .needsAction ? FondationPalette.amber : Color.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }
@@ -96,13 +96,13 @@ public struct BotChannelStepRow<Accessory: View>: View {
             switch step.state {
             case .done:
                 Circle().fill(FondationPalette.doneGreen)
-                Image(systemName: "checkmark").font(GuideFont.number).foregroundStyle(.white)
+                Image(systemName: "checkmark").textFont(GuideFont.number).foregroundStyle(.white)
             case .needsAction:
                 Circle().stroke(FondationPalette.amber, lineWidth: 1.5)
-                Text(verbatim: "\(step.number)").font(GuideFont.number).foregroundStyle(FondationPalette.amber)
+                Text(verbatim: "\(step.number)").textFont(GuideFont.number).foregroundStyle(FondationPalette.amber)
             case .todo:
                 Circle().stroke(Color.secondary.opacity(0.5), lineWidth: 1)
-                Text(verbatim: "\(step.number)").font(GuideFont.number).foregroundStyle(.secondary)
+                Text(verbatim: "\(step.number)").textFont(GuideFont.number).foregroundStyle(.secondary)
             }
         }
         .frame(width: GuideFont.mark, height: GuideFont.mark)

@@ -134,8 +134,8 @@ struct ProjectIconPickerSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Choose project icon").font(.system(size: 16, weight: .semibold))
-                Text("Choose an icon, emoji, or monogram.").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Choose project icon").textFont(16, weight: .semibold)
+                Text("Choose an icon, emoji, or monogram.").settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
             }
             preview
             Picker("Icon type", selection: $tab) {
@@ -184,9 +184,9 @@ struct ProjectIconPickerSheet: View {
                 .background(RoundedRectangle(cornerRadius: 10).fill(FStyle.canvas(scheme)))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(SettingsColors.cardBorder(scheme), lineWidth: 1))
             VStack(alignment: .leading, spacing: 1) {
-                Text(projectName).font(SFont.ui(13, .medium)).lineLimit(1)
+                Text(projectName).settingsFont(13, .medium).lineLimit(1)
                 Text(tab == "icons" ? (iconName ?? "Icons") : tab == "emoji" ? "Emoji" : "Monogram")
-                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1)
+                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1)
             }
             Spacer()
         }
@@ -196,7 +196,7 @@ struct ProjectIconPickerSheet: View {
 
     private var colorRow: some View {
         HStack(spacing: 8) {
-            Text("Color").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Color").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
             HStack(spacing: 6) {
                 ForEach(ProjectIconPalette.colors, id: \.value) { c in
                     Button { color = c.value } label: {
@@ -216,12 +216,12 @@ struct ProjectIconPickerSheet: View {
     private var iconsTab: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("", text: $query, prompt: Text("Search all Lucide icons"))
-                .textFieldStyle(.plain).font(SFont.ui(13)).padding(.horizontal, 8).frame(height: 28).sField()
+                .textFieldStyle(.plain).settingsFont(13).padding(.horizontal, 8).frame(height: 28).sField()
                 .accessibilityLabel("Search Lucide icons")
                 .onExitCommand { query = "" }
             ScrollView {
                 if icons.isEmpty {
-                    Text("No icons found.").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("No icons found.").settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
                         .frame(maxWidth: .infinity).padding(.vertical, 40)
                 } else {
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 6), count: 12), spacing: 6) {
@@ -243,11 +243,11 @@ struct ProjectIconPickerSheet: View {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(ProjectIconPalette.emojis, id: \.section) { s in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(s.section).font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text(s.section).settingsFont(11, .medium).foregroundStyle(SettingsColors.muted(scheme))
                         LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 6), count: 12), spacing: 6) {
                             ForEach(s.items, id: \.0) { e in
                                 Button { emoji = e.0; pasted = "" } label: {
-                                    Text(e.0).font(.system(size: 18)).frame(width: 34, height: 34)
+                                    Text(e.0).glyphFont(18).frame(width: 34, height: 34)
                                         .background(RoundedRectangle(cornerRadius: 7).fill(emoji == e.0 && pasted.isEmpty ? FStyle.accentAuto.opacity(0.22) : Color.primary.opacity(0.04)))
                                 }
                                 .buttonStyle(.plain).help(e.1).accessibilityLabel(e.1)
@@ -255,9 +255,9 @@ struct ProjectIconPickerSheet: View {
                         }
                     }
                 }
-                Text("Or paste any emoji").font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Or paste any emoji").settingsFont(11, .medium).foregroundStyle(SettingsColors.muted(scheme))
                 TextField("", text: $pasted, prompt: Text("Paste an emoji"))
-                    .textFieldStyle(.plain).font(SFont.ui(13)).padding(.horizontal, 8).frame(width: 140, height: 28).sField()
+                    .textFieldStyle(.plain).settingsFont(13).padding(.horizontal, 8).frame(width: 140, height: 28).sField()
                     .accessibilityLabel("Custom emoji")
             }
         }
@@ -265,12 +265,12 @@ struct ProjectIconPickerSheet: View {
 
     private var monogramTab: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Letters").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Letters").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
             TextField("", text: $letters)
-                .textFieldStyle(.plain).font(SFont.ui(13)).padding(.horizontal, 8).frame(width: 120, height: 28).sField()
+                .textFieldStyle(.plain).settingsFont(13).padding(.horizontal, 8).frame(width: 120, height: 28).sField()
                 .accessibilityLabel("Letters")
                 .onChange(of: letters) { _, v in if v.count > 2 { letters = String(v.prefix(2)) } }
-            Text("One or two letters or numbers.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("One or two letters or numbers.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
         }
     }
 }

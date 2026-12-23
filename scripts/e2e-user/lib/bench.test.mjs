@@ -5,6 +5,7 @@ import fs from "node:fs";
 import zlib from "node:zlib";
 import os from "node:os";
 import path from "node:path";
+import { textSizeArgs } from "./mac.mjs";
 import { decodePng, diffFraction, encodePng, isBlank } from "./png.mjs";
 import { acquireDirLock, agentsLockDirs, describeOwner, lockStaleReason, readLockOwner, aggregateScores, buildFreshness, crashBelongs, crashOwner, criteriaSum, lanePort, lastDurations, median, mergeLaneResults, releaseDirLock, scoreDrops, settledCapture, shardScenarios, slug } from "./bench.mjs";
 
@@ -308,4 +309,11 @@ test("crashBelongs: the other lane's simulator and daemon are not this run's", (
   assert.equal(crashBelongs(app, { shared: true, mac: false, macDir: "/tmp/fd-e2e-build/mac" }), false);
   assert.equal(crashBelongs(crashOwner("garbage"), { shared: true, mac: true }), true);
   assert.equal(crashBelongs(crashOwner("garbage"), { shared: true, mac: false }), false);
+});
+
+test("textSizeArgs: a plist integer the app reads as a number, and nothing by default", () => {
+  assert.deepEqual(textSizeArgs(undefined), []);
+  assert.deepEqual(textSizeArgs("20"), ["-pref.appearance.uiFontSize", "<integer>20</integer>"]);
+  assert.throws(() => textSizeArgs("40"));
+  assert.throws(() => textSizeArgs("big"));
 });

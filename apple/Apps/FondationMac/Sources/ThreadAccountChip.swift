@@ -22,7 +22,7 @@ struct ThreadAccountChip: View {
     private func chip(account: ProviderAccount?, label: String) -> some View {
         HStack(spacing: 4) {
             Circle().fill(account?.color.flatMap { Color(providerHex: $0) } ?? FStyle.fgMuted(scheme)).frame(width: 6, height: 6)
-            Text(label).font(.system(size: 11, weight: .medium))
+            Text(label).textFont(11, weight: .medium)
         }
         .foregroundStyle(FStyle.fgMuted(scheme))
         .padding(.horizontal, 8).frame(height: 20)

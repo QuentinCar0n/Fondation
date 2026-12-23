@@ -14,7 +14,7 @@ struct MobileMemorySettings: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 CentralMemorySection(model: central, baseURL: store.baseURL, projects: store.shell?.projects ?? [], compact: true)
-                Text("Conversation backup").font(.system(size: 17, weight: .semibold)).padding(.top, 12).padding(.horizontal, 4)
+                Text("Conversation backup").textFont(17, weight: .semibold).padding(.top, 12).padding(.horizontal, 4)
                 ConversationMemorySettingsView(model: model, baseURL: store.baseURL, projects: store.shell?.projects ?? [], compact: true)
             }
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 40)

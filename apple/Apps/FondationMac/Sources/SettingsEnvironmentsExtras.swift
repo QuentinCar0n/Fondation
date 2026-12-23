@@ -63,8 +63,8 @@ struct ThisMachineMenu: View {
         .accessibilityLabel("More actions for this machine")
         .sheet(isPresented: $renaming) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Rename").font(.system(size: 16, weight: .semibold))
-                Text("Machine name").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Rename").textFont(16, weight: .semibold)
+                Text("Machine name").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
                 STextField(placeholder: currentName, text: $draft, width: 320).accessibilityLabel("Machine name")
                 HStack {
                     Spacer()
@@ -158,8 +158,8 @@ struct SharingAccessRows: View {
         ForEach(endpoints, id: \.self) { e in
             HStack(spacing: 8) {
                 LucideIcon(name: e.contains("127.0.0.1") ? "laptop" : "network", size: 14).foregroundStyle(SettingsColors.muted(scheme))
-                Text(e).font(.system(size: 12, design: .monospaced)).foregroundStyle(hidden.contains(e) ? SettingsColors.muted(scheme) : SettingsColors.strong(scheme))
-                if e == currentEndpoint { Text("Default").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme)) }
+                Text(e).textFont(12, design: .monospaced).foregroundStyle(hidden.contains(e) ? SettingsColors.muted(scheme) : SettingsColors.strong(scheme))
+                if e == currentEndpoint { Text("Default").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme)) }
                 Spacer()
                 SSmallButton("Copy", icon: "copy") { SettingsShell.copy(e) }.accessibilityLabel("Copy route \(e)")
             }
@@ -198,12 +198,12 @@ struct SharingAccessRows: View {
 
     private var tailscaleSheet: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Enable Tailscale HTTPS").font(.system(size: 16, weight: .semibold))
+            Text("Enable Tailscale HTTPS").textFont(16, weight: .semibold)
             Text("Runs tailscale serve so devices on your tailnet reach this machine over HTTPS. Requires Tailscale with HTTPS certificates turned on.")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
-            Text("HTTPS port").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
+            Text("HTTPS port").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
             STextField(placeholder: "443", text: $portDraft, width: 120, mono: true).accessibilityLabel("HTTPS port")
-            Text(tailscaleCommand).font(.system(size: 12, design: .monospaced)).padding(8).frame(maxWidth: .infinity, alignment: .leading).sField()
+            Text(tailscaleCommand).textFont(12, design: .monospaced).padding(8).frame(maxWidth: .infinity, alignment: .leading).sField()
             HStack {
                 Spacer()
                 SButton("Cancel") { tailscaleSetup = false }
@@ -258,17 +258,17 @@ struct CreateLinkSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Create link").font(.system(size: 16, weight: .semibold))
+            Text("Create link").textFont(16, weight: .semibold)
             if let link {
                 HStack(alignment: .top, spacing: 18) {
                     QRCodeView(payload: link.uri).frame(width: 168, height: 168)
                         .accessibilityLabel("Pairing link. Scan to open on another device")
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(link.label).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                        Text(link.label).settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
                         Text("\(link.scopes.count) permission\(link.scopes.count == 1 ? "" : "s") · expires in 1 hour")
-                            .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                            .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                         if showCode {
-                            Text(link.code).font(.system(size: 20, weight: .semibold, design: .monospaced)).foregroundStyle(SettingsColors.strong(scheme))
+                            Text(link.code).textFont(20, weight: .semibold, design: .monospaced).foregroundStyle(SettingsColors.strong(scheme))
                                 .accessibilityLabel("Pairing code \(link.code)")
                         }
                         HStack(spacing: 6) {
@@ -282,15 +282,15 @@ struct CreateLinkSheet: View {
                     }
                 }
             } else {
-                Text("Client label").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Client label").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
                 STextField(placeholder: "e.g. iPad", text: $label, width: 320).accessibilityLabel("Client label")
-                Text("Permissions").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Permissions").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Self.permissions, id: \.0) { p in
                         Toggle(isOn: Binding(get: { picked.contains(p.0) }, set: { on in toggle(p.0, on) })) {
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(p.1).font(SFont.ui(13))
-                                Text(p.2).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                                Text(p.1).settingsFont(13)
+                                Text(p.2).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                             }
                         }
                         .toggleStyle(.checkbox)
@@ -382,7 +382,7 @@ struct SavedEnvironmentsSection: View {
         } message: { Text("This device forgets the environment and its routes. Pair it again to reconnect.") }
         .sheet(isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Rename").font(.system(size: 16, weight: .semibold))
+                Text("Rename").textFont(16, weight: .semibold)
                 STextField(placeholder: renaming?.name ?? "", text: $draft, width: 320).accessibilityLabel("Machine name")
                 HStack {
                     Spacer()
@@ -410,10 +410,10 @@ struct SavedEnvironmentsSection: View {
             Circle().fill(dot).frame(width: 7, height: 7)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
-                    Text(name).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+                    Text(name).settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
                     if pinned { LucideIcon(name: "pin", size: 11).foregroundStyle(SettingsColors.muted(scheme)) }
                 }
-                Text("\(status) · \(EnvironmentRouteLabel.via(e.endpoint))").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1)
+                Text("\(status) · \(EnvironmentRouteLabel.via(e.endpoint))").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1)
                     .help(e.endpoint)
             }
             Spacer(minLength: 8)
@@ -464,14 +464,14 @@ struct AddEnvironmentSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add computer").font(.system(size: 16, weight: .semibold))
+            Text("Add computer").textFont(16, weight: .semibold)
             Picker("Connection", selection: $mode) {
                 Text("Remote link").tag("link")
                 Text("SSH").tag("ssh")
             }
             .pickerStyle(.segmented).labelsHidden().frame(width: 240)
             if mode == "link" { linkForm } else { sshForm }
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)) }
+            if let error { Text(error).settingsFont(12).foregroundStyle(FStyle.hex(0xF87171)) }
             HStack {
                 Spacer()
                 SButton("Cancel") { onDone() }
@@ -484,14 +484,14 @@ struct AddEnvironmentSheet: View {
 
     private var linkForm: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Enter its address and a pairing code from it instead.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
-            Text("Host").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Enter its address and a pairing code from it instead.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Host").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
             STextField(placeholder: "studio.local:7433", text: $host, width: 320, mono: true).accessibilityLabel("Host")
-            Text("Pairing code").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Pairing code").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
             STextField(placeholder: "PAIRCODE", text: $code, width: 200, mono: true).accessibilityLabel("Pairing code")
-            Text("Or paste a pairing link").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Or paste a pairing link").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
             STextField(placeholder: "fondation://pair?env=…&endpoint=…&pk=…", text: $pairURI, width: 440, mono: true).accessibilityLabel("Pairing link")
-            Text("From Sharing & access there, or fondationd pair").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("From Sharing & access there, or fondationd pair").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
         }
     }
 
@@ -503,7 +503,7 @@ struct AddEnvironmentSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(hits), id: \.self) { h in
                         Button { sshQuery = h } label: {
-                            Text(h).font(.system(size: 12, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            Text(h).textFont(12, design: .monospaced).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).accessibilityLabel("SSH host \(h)")
                     }
@@ -511,15 +511,15 @@ struct AddEnvironmentSheet: View {
             }
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Username").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("Username").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
                     STextField(placeholder: "user", text: $user, width: 180).accessibilityLabel("Username")
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Port").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("Port").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
                     STextField(placeholder: "22", text: $port, width: 80, mono: true).accessibilityLabel("Port")
                 }
             }
-            Text("Opens an SSH tunnel to the Fondation server on that host, then pairs over it.").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Opens an SSH tunnel to the Fondation server on that host, then pairs over it.").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
         }
     }
 

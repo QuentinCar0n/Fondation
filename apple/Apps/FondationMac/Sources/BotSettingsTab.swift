@@ -199,12 +199,12 @@ struct BotSettingsTab: View {
                 Button { setMode(mode.wire) } label: {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(BotMode.sentence(mode)).font(.system(size: 13.5, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
-                            Text(mode.settingsDetail).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                            Text(BotMode.sentence(mode)).textFont(13.5, weight: .medium).foregroundStyle(FStyle.fg(scheme))
+                            Text(mode.settingsDetail).textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 8)
-                        Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold))
+                        Image(systemName: "checkmark").glyphFont(13, weight: .semibold)
                             .foregroundStyle(FStyle.fg(scheme)).opacity(selected ? 1 : 0)
                     }
                     .padding(.horizontal, 14).padding(.vertical, 10)
@@ -222,7 +222,7 @@ struct BotSettingsTab: View {
                 HStack(spacing: 6) {
                     BotNumberField(shown: BotSettingsPatch.minutesText(bot.policy.approvalTimeoutSecs), range: 1...1440,
                                    label: "Approval timeout in minutes") { m in await applyNow(.approvalTimeoutSecs(m * 60)) }
-                    Text("min").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text("min").textFont(13).foregroundStyle(FStyle.textMuted(scheme))
                 }
             }
             SRow("Resume on its own", "After you take the mouse or keyboard, the bot goes on once you leave them alone for 2 minutes.") {
@@ -234,7 +234,7 @@ struct BotSettingsTab: View {
     @ViewBuilder
     private func chips(_ items: [String], display: @escaping (String) -> String, remove: @escaping (String) -> Void) -> some View {
         if items.isEmpty {
-            Text("None yet").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
+            Text("None yet").textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
         } else {
             ForgeFlowLayout(spacing: 6) {
                 ForEach(items, id: \.self) { item in
@@ -329,7 +329,7 @@ struct BotSettingsTab: View {
                 HStack(spacing: 6) {
                     BotNumberField(shown: BotSettingsPatch.minutesText(bot.limits.maxTurnSecs), range: 1...1440,
                                    label: "Turn duration in minutes") { m in await applyNow(.maxTurnSecs(m * 60)) }
-                    Text("min").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text("min").textFont(13).foregroundStyle(FStyle.textMuted(scheme))
                 }
             }
             SRow("Actions per turn") {
@@ -342,7 +342,7 @@ struct BotSettingsTab: View {
             if !bot.engine.isNative {
             SRow("Spending per day", "Whole dollars, at least $1. For bots on a native engine, billed by the model's vendor.") {
                 HStack(spacing: 6) {
-                    Text("$").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text("$").textFont(13).foregroundStyle(FStyle.textMuted(scheme))
                     BotNumberField(shown: BotSettingsPatch.dollarsText(bot.limits.maxCostUsdPerDay), range: 1...1000,
                                    label: "Spending per day in whole dollars", hint: "Enter whole dollars, at least $1.") { d in await applyNow(.maxCostUsdPerDay(Double(d))) }
                 }
@@ -358,7 +358,7 @@ struct BotSettingsTab: View {
             SBlock {
                 if memoryFailed {
                     HStack(spacing: 8) {
-                        Text("Could not read MEMORY.md").font(.system(size: 12.5)).foregroundStyle(FondationPalette.diffRed)
+                        Text("Could not read MEMORY.md").textFont(12.5).foregroundStyle(FondationPalette.diffRed)
                         SSmallButton("Try again") { Task { await loadMemory() } }
                     }
                 } else if memorySaved == nil {
@@ -366,9 +366,9 @@ struct BotSettingsTab: View {
                 } else {
                     if memoryConflict {
                         HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11))
+                            Image(systemName: "exclamationmark.triangle.fill").glyphFont(11)
                                 .foregroundStyle(FondationPalette.amber)
-                            Text("MEMORY.md changed while you were editing").font(.system(size: 12.5))
+                            Text("MEMORY.md changed while you were editing").textFont(12.5)
                                 .foregroundStyle(FStyle.textStrong(scheme))
                             Spacer()
                             SSmallButton("Copy my text") {
@@ -384,9 +384,9 @@ struct BotSettingsTab: View {
                         }
                     }
                     STextArea(placeholder: "Nothing remembered yet", text: $memory, height: 220, label: "MEMORY.md")
-                        .font(.system(size: 12.5, design: .monospaced))
+                        .textFont(12.5, design: .monospaced)
                     HStack(spacing: 8) {
-                        Text("\(memory.utf8.count.formatted()) bytes").font(.system(size: 11.5).monospacedDigit())
+                        Text("\(memory.utf8.count.formatted()) bytes").textFont(11.5).monospacedDigit()
                             .foregroundStyle(FStyle.textMuted(scheme))
                         Spacer()
                         SSmallButton("Reload") { Task { await loadMemory() } }
@@ -601,7 +601,7 @@ struct BotNumberField: View {
     var body: some View {
         TextField("", text: $draft)
             .textFieldStyle(.plain)
-            .font(SFont.ui(13))
+            .settingsFont(13)
             .foregroundStyle(SettingsColors.strong(scheme))
             .multilineTextAlignment(.center)
             .frame(width: 80, height: 28)

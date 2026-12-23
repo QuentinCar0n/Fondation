@@ -120,8 +120,8 @@ struct ComposerAttachMenu<Glyph: View>: View {
                 let d = PermissionModeDisplay(permission.wrappedValue.rawValue)
                 Button { showsPermissions = true; open = true } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: d.systemImage).font(.system(size: 12, weight: .medium))
-                        Text(d.chipTitle).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                        Image(systemName: d.systemImage).glyphFont(12, weight: .medium)
+                        Text(d.chipTitle).textFont(12, weight: .medium).lineLimit(1)
                     }
                     .foregroundStyle(FTone.warning.color)
                     .padding(.horizontal, 8)
@@ -154,7 +154,7 @@ struct ComposerAttachMenu<Glyph: View>: View {
         // Symbols match the rest of the app: Connectors "link" and Skills "wand.and.stars" as in Settings.
         VStack(alignment: .leading, spacing: 1) {
             Text("Add to message")
-                .font(.system(size: 11, weight: .semibold))
+                .textFont(11, weight: .semibold)
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .padding(.horizontal, 9).padding(.top, 5).padding(.bottom, 3)
             AttachPanelRow(icon: "doc.text", title: "Files…", detail: "Documents, code, PDFs") { run(pickFiles) }
@@ -365,33 +365,33 @@ private struct AttachPanelRow: View {
             HStack(spacing: 9) {
                 Image(systemName: icon)
                     .symbolRenderingMode(.hierarchical)
-                    .font(.system(size: 12, weight: .medium))
+                    .glyphFont(12, weight: .medium)
                     .foregroundStyle(FStyle.fg(scheme).opacity(dark ? 0.92 : 0.78))
                     .frame(width: 22, height: 22)
                     .background(FStyle.fg(scheme).opacity(hover ? (dark ? 0.10 : 0.07) : (dark ? 0.07 : 0.045)), in: tile)
                     .overlay(tile.strokeBorder(dark ? Color.white.opacity(0.08) : Color.black.opacity(0.04), lineWidth: 1))
                 Text(title)
-                    .font(.system(size: 13))
+                    .textFont(13)
                     .foregroundStyle(FStyle.fg(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if let trailing {
                     Text(trailing)
-                        .font(.system(size: 12))
+                        .textFont(12)
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .lineLimit(1)
                         .monospacedDigit()
                 }
                 if let checked {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .semibold))
+                        .glyphFont(11, weight: .semibold)
                         .foregroundStyle(FStyle.fg(scheme))
                         .opacity(checked ? 1 : 0)
                         .frame(width: 14)
                 }
                 if chevron {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
+                        .glyphFont(10, weight: .semibold)
                         .foregroundStyle(FStyle.fgMuted(scheme))
                 }
             }

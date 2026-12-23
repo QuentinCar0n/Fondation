@@ -55,7 +55,7 @@ struct MobileBotScreenTab: View {
             }
         case .idle, .working, .waitingApproval:
             Button { act("Could not pause the bot") { await store.pauseBot(bot.id) } } label: {
-                Label("Take control", systemImage: "hand.raised").font(.scaled(14, weight: .semibold))
+                Label("Take control", systemImage: "hand.raised").textFont(14, weight: .semibold)
             }
             .buttonStyle(.bordered)
             .buttonBorderShape(.capsule)
@@ -100,11 +100,11 @@ struct MobileBotScreenTab: View {
                 .accessibilityHint("Opens it full screen")
         } else {
             VStack(spacing: 8) {
-                Image(systemName: "rectangle.dashed").font(.scaled(30, weight: .light)).foregroundStyle(MStyle.tertiary)
+                Image(systemName: "rectangle.dashed").glyphFont(30, weight: .light).foregroundStyle(MStyle.tertiary)
                     .accessibilityHidden(true)
-                Text("No screenshot yet").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Text("No screenshot yet").textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
                 Text("When \(bot.name) looks at the screen, its latest capture shows here and updates as it works.")
-                    .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                    .textFont(14).foregroundStyle(MStyle.muted)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 320)
             }
@@ -121,9 +121,9 @@ struct MobileBotScreenTab: View {
         let name = holder.flatMap { h in store.bots.first { $0.id == h }?.name }
         let waits = holder != nil && holder != bot.id
         return HStack(spacing: 7) {
-            Image(systemName: "display").font(.scaled(13)).foregroundStyle(waits ? FondationPalette.amber : MStyle.muted)
+            Image(systemName: "display").glyphFont(13).foregroundStyle(waits ? FondationPalette.amber : MStyle.muted)
             Text(BotScreenHolderText.line(botName: bot.name, botId: bot.id, holderId: holder, holderName: name))
-                .font(.scaled(14, weight: holder == nil ? .regular : .medium))
+                .textFont(14, weight: holder == nil ? .regular : .medium)
                 .foregroundStyle(holder == nil ? MStyle.muted : MStyle.fg)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -136,11 +136,11 @@ struct MobileBotScreenTab: View {
             let f = BotScreenFreshness.of(capturedAt: at, paused: bot.status == .paused, now: ctx.date)
             HStack(spacing: 5) {
                 if f == .live { Circle().fill(Color.green).frame(width: 6, height: 6) }
-                Text(f.label).font(.scaled(12, weight: .medium).monospacedDigit())
+                Text(f.label).textFont(12, weight: .medium).monospacedDigit()
                     .foregroundStyle(f == .live ? MStyle.fg : MStyle.muted)
             }
             .padding(.horizontal, 9)
-            .frame(height: 24)
+            .frame(minHeight: 24)
             .background(.regularMaterial, in: Capsule())
             .padding(8)
             .accessibilityElement(children: .ignore)
@@ -154,7 +154,7 @@ struct MobileBotScreenTab: View {
             Color.black.ignoresSafeArea()
             if let image { MobileZoomableImage(image: image).ignoresSafeArea() }
             Button { zoomed = false } label: {
-                Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(.white)
+                Image(systemName: "xmark").glyphFont(15, weight: .semibold).foregroundStyle(.white)
                     .frame(width: 40, height: 40)
                     .background(.ultraThinMaterial, in: Circle())
             }

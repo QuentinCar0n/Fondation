@@ -78,10 +78,10 @@ struct SettingsImportSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Import settings from another app").font(.system(size: 16, weight: .semibold))
+            Text("Import settings from another app").textFont(16, weight: .semibold)
             Text("\(changes) changes from \(plan.sourceDir). Unchanged and unsupported settings are hidden.")
-                .font(.system(size: 12.5)).foregroundStyle(SettingsColors.muted(scheme))
-            Toggle("Show every source setting", isOn: $showAll).toggleStyle(.checkbox).font(.system(size: 12.5))
+                .textFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
+            Toggle("Show every source setting", isOn: $showAll).toggleStyle(.checkbox).textFont(12.5)
             Table(rows) {
                 TableColumn("Status") { e in Text(label(localStatus(e))).foregroundStyle(color(localStatus(e))) }.width(min: 80, ideal: 90, max: 110)
                 TableColumn("Source setting") { e in Text(e.sourceKey).help(e.source) }.width(min: 160, ideal: 220)
@@ -89,7 +89,7 @@ struct SettingsImportSheet: View {
                 TableColumn("Fondation") { e in Text(e.key.isEmpty ? "-" : e.key).lineLimit(1).help(e.note) }.width(min: 160, ideal: 240)
                 TableColumn("New value") { e in Text(e.value).lineLimit(1).help(e.value) }.width(min: 80, ideal: 140)
             }
-            .font(.system(size: 12))
+            .textFont(12)
             .frame(minHeight: 360)
             HStack {
                 SMuted("Values are saved before the import. Undo restores them.")

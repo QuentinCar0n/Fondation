@@ -26,7 +26,7 @@ struct ReadAloudSystemRows: View {
                     .accessibilityLabel("Search voices")
                 let list = voices
                 if list.isEmpty {
-                    Text("No voice matches.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("No voice matches.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 } else {
                     SPicker(value: $voiceId, options: [("", "Default voice")] + list.prefix(200).map { ($0.identifier, "\($0.name) (\($0.language))") },
                             width: 320, label: "Read-aloud voice")
@@ -35,7 +35,7 @@ struct ReadAloudSystemRows: View {
         }
         SRow("Speed") {
             HStack(spacing: 10) {
-                Text(String(format: "%.2g×", speed)).font(.system(size: 12, weight: .medium, design: .monospaced))
+                Text(String(format: "%.2g×", speed)).textFont(12, weight: .medium, design: .monospaced)
                     .foregroundStyle(SettingsColors.strong(scheme)).frame(width: 44)
                 SSlider(value: $speed, range: 0.5...2, step: 0.25, label: "Read-aloud speed").frame(width: 148)
             }

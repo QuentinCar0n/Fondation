@@ -83,7 +83,7 @@ struct MobileScreensRepositoriesPicker: View {
                     VStack(spacing: 12) {
                         if model.choices == nil { ProgressView() }
                         Text(model.choices == nil ? "Loading repositories…" : "This project tracks no repositories")
-                            .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                            .textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity).padding(16)
                 }
@@ -99,7 +99,7 @@ struct MobileScreensRepositoriesPicker: View {
     private func header(_ choices: [MSProjectRepo]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(model.needsChoice ? "Choose the repositories this chat works on." : "Each gets its own worktree on the chat's branch.")
-                .font(.scaled(13)).foregroundStyle(MStyle.muted).textCase(nil)
+                .textFont(13).foregroundStyle(MStyle.muted).textCase(nil)
             HStack(spacing: 8) {
                 Button("Select all") { model.set(choices.map(\.repositoryPath), store: store, projectId: projectId) }
                     .disabled(model.selected.count == choices.count)
@@ -122,7 +122,7 @@ struct MobileScreensRepositoriesPicker: View {
                 Image(systemName: "folder").foregroundStyle(MStyle.muted)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(c.name).foregroundStyle(MStyle.fg)
-                    if c.relativePath != c.name { Text(c.relativePath).font(.scaled(12)).foregroundStyle(MStyle.muted) }
+                    if c.relativePath != c.name { Text(c.relativePath).textFont(12).foregroundStyle(MStyle.muted) }
                 }
                 Spacer()
                 Image(systemName: on ? "checkmark.square.fill" : "square").foregroundStyle(on ? MStyle.primary : MStyle.muted)
@@ -147,11 +147,11 @@ struct MobileScreensRepositoriesChip: View {
             if (model.choices?.count ?? 0) > 1 {
                 Button { open = true } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: "folder.badge.plus").font(.scaled(12))
-                        Text(model.selectionLabel).font(.scaled(13, weight: .medium)).lineLimit(1)
-                        Image(systemName: "chevron.right").font(.scaled(9, weight: .semibold))
+                        Image(systemName: "folder.badge.plus").glyphFont(12)
+                        Text(model.selectionLabel).textFont(13, weight: .medium).lineLimit(1)
+                        Image(systemName: "chevron.right").glyphFont(9, weight: .semibold)
                     }
-                    .foregroundStyle(model.needsChoice ? MStyle.warning : MStyle.muted).padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
+                    .foregroundStyle(model.needsChoice ? MStyle.warning : MStyle.muted).padding(.horizontal, 8).frame(minHeight: 30).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 // [threads-B1] Libellé et indice de la puce des dépôts.

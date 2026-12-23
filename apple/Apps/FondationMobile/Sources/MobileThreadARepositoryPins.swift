@@ -61,8 +61,8 @@ struct MobileThreadARepositoriesSection: View {
                             MobileThreadAPinnedRepositorySheet(threadId: threadId, repo: repo)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(repo.name).font(.scaled(15)).foregroundStyle(MStyle.fg)
-                                Text(repo.relativePath).font(.scaled(12)).foregroundStyle(MStyle.muted)
+                                Text(repo.name).textFont(15).foregroundStyle(MStyle.fg)
+                                Text(repo.relativePath).textFont(12).foregroundStyle(MStyle.muted)
                             }
                         }
                     }
@@ -70,9 +70,9 @@ struct MobileThreadARepositoriesSection: View {
                         Button { pickerOpen.toggle() } label: {
                             Label {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Other repositories…").font(.scaled(15)).foregroundStyle(MStyle.fg)
+                                    Text("Other repositories…").textFont(15).foregroundStyle(MStyle.fg)
                                     if !pickerOpen {
-                                        Text("Add a tracked repository to this chat").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                                        Text("Add a tracked repository to this chat").textFont(12).foregroundStyle(MStyle.muted)
                                     }
                                 }
                             } icon: { Image(systemName: "folder.badge.plus").foregroundStyle(MStyle.fg) }
@@ -84,8 +84,8 @@ struct MobileThreadARepositoriesSection: View {
                                     pickerOpen = false
                                 } label: {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(repo.name).font(.scaled(15)).foregroundStyle(MStyle.fg)
-                                        Text(repo.relativePath).font(.scaled(12)).foregroundStyle(MStyle.muted)
+                                        Text(repo.name).textFont(15).foregroundStyle(MStyle.fg)
+                                        Text(repo.relativePath).textFont(12).foregroundStyle(MStyle.muted)
                                     }
                                 }
                             }
@@ -112,8 +112,8 @@ struct MobileThreadAPinnedRepositorySheet: View {
                 } label: {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Remove from this chat").font(.scaled(15)).foregroundStyle(MStyle.fg)
-                            Text("The repository stays tracked by the project").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                            Text("Remove from this chat").textFont(15).foregroundStyle(MStyle.fg)
+                            Text("The repository stays tracked by the project").textFont(12).foregroundStyle(MStyle.muted)
                         }
                     } icon: { Image(systemName: "pin.slash").foregroundStyle(MStyle.fg) }
                 }

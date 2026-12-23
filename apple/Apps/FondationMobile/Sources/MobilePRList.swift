@@ -257,12 +257,12 @@ struct MobilePRListContent: View {
     private func chip<M: View>(_ title: String, icon: String? = nil, active: Bool, a11y: String, chevron: Bool = true, @ViewBuilder items: () -> M) -> some View {
         Menu { items() } label: {
             HStack(spacing: 5) {
-                if let icon { Image(systemName: icon).font(.scaled(12)) }
-                Text(title).font(.scaled(14))
-                if chevron { Image(systemName: "chevron.down").font(.scaled(10, weight: .semibold)) }
+                if let icon { Image(systemName: icon).glyphFont(12) }
+                Text(title).textFont(14)
+                if chevron { Image(systemName: "chevron.down").glyphFont(10, weight: .semibold) }
             }
             .foregroundStyle(active ? MStyle.fg : MStyle.muted)
-            .padding(.horizontal, 11).frame(height: 30)
+            .padding(.horizontal, 11).frame(minHeight: 30)
             .background(active ? MStyle.primary.opacity(0.22) : MStyle.groupedCard, in: Capsule())
             // A 44 pt touch target around the 30 pt capsule, laid out at 30 pt: the bar keeps its height.
             .frame(minHeight: 44)
@@ -503,7 +503,7 @@ struct MobilePRListRow: View, Equatable {
             MobilePRGlyph(status: status)
                 .overlay(alignment: .bottomTrailing) {
                     if conflict {
-                        Image(systemName: "exclamationmark.triangle.fill").font(.scaled(9)).foregroundStyle(MStyle.danger)
+                        Image(systemName: "exclamationmark.triangle.fill").glyphFont(9).foregroundStyle(MStyle.danger)
                             .background(Circle().fill(MStyle.screen).frame(width: 13, height: 13)).offset(x: 4, y: 4)
                     }
                 }
@@ -512,26 +512,26 @@ struct MobilePRListRow: View, Equatable {
                 HStack(spacing: 6) {
                     MobilePRAvatar(login: item.author)
                     (Text(item.repository).foregroundStyle(MStyle.muted) + Text(" #\(item.number)").foregroundStyle(MStyle.tertiary))
-                        .font(.scaled(12)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                    if item.visibility == "private" { Image(systemName: "lock.fill").font(.scaled(10)).foregroundStyle(MStyle.muted) }
+                        .textFont(12).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    if item.visibility == "private" { Image(systemName: "lock.fill").glyphFont(10).foregroundStyle(MStyle.muted) }
                     if let s = item.stack {
                         HStack(spacing: 3) {
-                            Image(systemName: "square.3.layers.3d").font(.scaled(11))
-                            Text("\(s.position)/\(s.size)").font(.scaled(11).monospacedDigit())
+                            Image(systemName: "square.3.layers.3d").glyphFont(11)
+                            Text("\(s.position)/\(s.size)").textFont(11).monospacedDigit()
                         }
                         .foregroundStyle(MStyle.muted)
                     }
-                    Text(MobilePR.relative(item.updatedAt)).font(.scaled(11).monospacedDigit()).foregroundStyle(MStyle.tertiary)
+                    Text(MobilePR.relative(item.updatedAt)).textFont(11).monospacedDigit().foregroundStyle(MStyle.tertiary)
                 }
-                Text(item.title).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
+                Text(item.title).textFont(16, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(2)
                 HStack(spacing: 6) {
                     HStack(spacing: 4) {
                         ForEach(item.labels.prefix(2), id: \.name) { MobilePRLabelPill(label: $0) }
-                        if item.labels.count > 2 { Text("+\(item.labels.count - 2)").font(.scaled(11)).foregroundStyle(MStyle.tertiary) }
+                        if item.labels.count > 2 { Text("+\(item.labels.count - 2)").textFont(11).foregroundStyle(MStyle.tertiary) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if let checks { Image(systemName: checks.icon).font(.scaled(12)).foregroundStyle(checks.tint).accessibilityLabel(checks.label) }
-                    if let review { Image(systemName: review.icon).font(.scaled(12)).foregroundStyle(review.tint).accessibilityLabel(review.label) }
+                    if let checks { Image(systemName: checks.icon).glyphFont(12).foregroundStyle(checks.tint).accessibilityLabel(checks.label) }
+                    if let review { Image(systemName: review.icon).glyphFont(12).foregroundStyle(review.tint).accessibilityLabel(review.label) }
                     if item.additions > 0 || item.deletions > 0 { MobilePRDiffStats(additions: item.additions, deletions: item.deletions) }
                 }
                 .frame(minHeight: 20)
@@ -585,9 +585,9 @@ struct MobilePRFilterSearchScreen: View {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 32).listRowBackground(MStyle.screen)
                 } else if matches.isEmpty {
                     VStack(spacing: 6) {
-                        Text(hostFailed ? "Couldn't search the host" : isAuthors ? "No matching authors" : "No matching labels").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                        Text(hostFailed ? "Couldn't search the host" : isAuthors ? "No matching authors" : "No matching labels").textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                         Text(hostFailed ? "The host didn't answer. Try again in a moment." : isAuthors ? "Search people by name or handle on the repositories' hosts." : "Search the labels of the repositories this list covers.")
-                            .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                            .textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 40).listRowBackground(MStyle.screen)
                 }
@@ -657,14 +657,14 @@ struct MobileListFooter: View {
             case .loading:
                 ProgressView().controlSize(.small).accessibilityLabel("Loading more \(noun)")
             case .end:
-                Text("End of list").font(.scaled(12)).foregroundStyle(MStyle.muted.opacity(0.8))
+                Text("End of list").textFont(12).foregroundStyle(MStyle.muted.opacity(0.8))
             case .failed:
                 Button(action: onRetry) {
                     HStack(spacing: 4) {
                         Text("Couldn't load more.").foregroundStyle(MStyle.muted)
                         Text("Retry").foregroundStyle(MStyle.fg).underline()
                     }
-                    .font(.scaled(13))
+                    .textFont(13)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
                 }

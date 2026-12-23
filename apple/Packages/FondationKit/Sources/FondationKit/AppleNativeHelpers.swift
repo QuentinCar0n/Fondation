@@ -279,7 +279,7 @@ public struct QRCodeView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
         } else {
             Image(systemName: "qrcode")
-                .font(.system(size: 48))
+                .glyphFont(48)
                 .foregroundStyle(.secondary)
         }
     }

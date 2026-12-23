@@ -114,13 +114,13 @@ struct MobilePRGlyph: View {
             ZStack {
                 FIcon(name: .gitPullRequest, size: size, color: status.tint, strokeScale: 0.9)
                 if status.icon == "closed" {
-                    Image(systemName: "xmark").font(.scaled(size * 0.32, weight: .bold)).foregroundStyle(status.tint)
+                    Image(systemName: "xmark").glyphFont(size * 0.32, weight: .bold).foregroundStyle(status.tint)
                         .offset(x: size * 0.3, y: -size * 0.28)
                 }
             }
             .frame(width: size, height: size)
         } else {
-            Image(systemName: status.icon).font(.scaled(size * 0.8)).foregroundStyle(status.tint).frame(width: size, height: size)
+            Image(systemName: status.icon).glyphFont(size * 0.8).foregroundStyle(status.tint).frame(width: size, height: size)
         }
     }
 }
@@ -131,7 +131,7 @@ struct MobilePRAvatar: View {
     var size: CGFloat = 16
     var body: some View {
         Circle().fill(MobilePR.subtleStrong)
-            .overlay(Text(String((login ?? "?").prefix(1)).uppercased()).font(.scaled(size * 0.55, weight: .semibold)).foregroundStyle(MStyle.muted))
+            .overlay(Text(String((login ?? "?").prefix(1)).uppercased()).textFont(size * 0.55, weight: .semibold).foregroundStyle(MStyle.muted))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
@@ -146,7 +146,7 @@ struct MobilePRDiffStats: View {
             Text("+\(additions)").foregroundStyle(MobilePR.emerald)
             Text("-\(deletions)").foregroundStyle(MStyle.danger)
         }
-        .font(.scaled(11, weight: .medium).monospacedDigit())
+        .textFont(11, weight: .medium).monospacedDigit()
         .accessibilityLabel("\(additions) additions, \(deletions) deletions")
     }
 }
@@ -159,7 +159,7 @@ struct MobilePRLabelPill: View {
         let color = MobilePR.labelColor(label.color)
         HStack(spacing: large ? 6 : 4) {
             if let color { Circle().fill(color).frame(width: large ? 6 : 5, height: large ? 6 : 5) }
-            Text(label.name).font(.scaled(large ? 13 : 11, weight: large ? .regular : .medium)).foregroundStyle(MStyle.muted).lineLimit(1)
+            Text(label.name).textFont(large ? 13 : 11, weight: large ? .regular : .medium).foregroundStyle(MStyle.muted).lineLimit(1)
         }
         .padding(.horizontal, large ? 12 : 6).padding(.vertical, large ? 4 : 2)
         .background((color?.opacity(0.125) ?? (large ? MStyle.groupedCard : MobilePR.subtle)), in: RoundedRectangle(cornerRadius: large ? 16 : 6))
@@ -195,20 +195,20 @@ struct MobilePRCardRow<Trailing: View>: View {
 
     var body: some View {
         let row = HStack(spacing: 12) {
-            Image(systemName: icon).font(.scaled(16)).foregroundStyle(destructive ? MStyle.danger : tint).frame(width: 20)
+            Image(systemName: icon).glyphFont(16).foregroundStyle(destructive ? MStyle.danger : tint).frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.scaled(15, weight: .medium)).foregroundStyle(destructive ? MStyle.danger : MStyle.fg).lineLimit(2)
-                if let detail { Text(detail).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(2) }
+                Text(title).textFont(15, weight: .medium).foregroundStyle(destructive ? MStyle.danger : MStyle.fg).lineLimit(2)
+                if let detail { Text(detail).textFont(12).foregroundStyle(MStyle.muted).lineLimit(2) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing
-            if let value { Text(value).font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(1) }
+            if let value { Text(value).textFont(13).foregroundStyle(MStyle.muted).lineLimit(1) }
             if let expanded {
-                Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.scaled(11, weight: .semibold)).foregroundStyle(MStyle.muted)
+                Image(systemName: expanded ? "chevron.up" : "chevron.down").glyphFont(11, weight: .semibold).foregroundStyle(MStyle.muted)
             } else if menu {
-                Image(systemName: "chevron.up.chevron.down").font(.scaled(11, weight: .semibold)).foregroundStyle(MStyle.muted)
+                Image(systemName: "chevron.up.chevron.down").glyphFont(11, weight: .semibold).foregroundStyle(MStyle.muted)
             } else if onPress != nil {
-                Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.chevron)
+                Image(systemName: "chevron.right").glyphFont(12, weight: .semibold).foregroundStyle(MStyle.chevron)
             }
         }
         .padding(.horizontal, 16).padding(.vertical, compact ? 10 : 12)
@@ -331,7 +331,7 @@ struct MobilePRAttachmentTile: View {
         switch attachment.kind {
         case "unknown":
             Button { if let u = URL(string: attachment.url) { UIApplication.shared.open(u) } } label: {
-                Text(attachment.caption).font(.scaled(15)).foregroundStyle(MStyle.primary).lineLimit(1)
+                Text(attachment.caption).textFont(15).foregroundStyle(MStyle.primary).lineLimit(1)
             }
             .accessibilityAddTraits(.isLink)
         default:
@@ -340,7 +340,7 @@ struct MobilePRAttachmentTile: View {
                     ZStack {
                         AsyncImage(url: attachment.kind == "image" ? URL(string: attachment.url) : nil) { phase in
                             if let img = phase.image { img.resizable().scaledToFit() }
-                            else if attachment.kind == "video" { Image(systemName: "play.circle.fill").font(.scaled(34)).foregroundStyle(MStyle.fg) }
+                            else if attachment.kind == "video" { Image(systemName: "play.circle.fill").glyphFont(34).foregroundStyle(MStyle.fg) }
                             else { Color.clear }
                         }
                     }
@@ -348,7 +348,7 @@ struct MobilePRAttachmentTile: View {
                     .background(MStyle.groupedCard)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(MStyle.borderSubtle, lineWidth: 1))
-                    Text(attachment.caption).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
+                    Text(attachment.caption).textFont(12).foregroundStyle(MStyle.muted).lineLimit(1)
                 }
                 .frame(width: 176, alignment: .leading)
             }
@@ -435,18 +435,18 @@ struct MobilePRRoutingSettings: View {
     var body: some View {
         if !environments.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Pull request routing").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted).padding(.horizontal, 7)
+                Text("Pull request routing").textFont(MSType.footnoteMedium).foregroundStyle(MStyle.muted).padding(.horizontal, 7)
                 VStack(spacing: 0) {
                     ForEach(environments) { env in
                         let selected = permissions[env.id] ?? "off"
                         Button { withAnimation(MobileMotion.snappy) { expanded = expanded == env.id ? nil : env.id } } label: {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(env.label).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg)
+                                    Text(env.label).textFont(16, weight: .medium).foregroundStyle(MStyle.fg)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                Text(MobilePRRouting.options.first { $0.value == selected }?.label ?? "").font(.scaled(15)).foregroundStyle(MStyle.muted)
-                                Image(systemName: expanded == env.id ? "chevron.up" : "chevron.down").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.muted)
+                                Text(MobilePRRouting.options.first { $0.value == selected }?.label ?? "").textFont(15).foregroundStyle(MStyle.muted)
+                                Image(systemName: expanded == env.id ? "chevron.up" : "chevron.down").glyphFont(12, weight: .semibold).foregroundStyle(MStyle.muted)
                             }
                             .padding(16).contentShape(Rectangle())
                         }
@@ -458,8 +458,8 @@ struct MobilePRRoutingSettings: View {
                                 Button { choose(env.id, o.value) } label: {
                                     HStack(alignment: .top, spacing: 12) {
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(o.label).font(.scaled(16)).foregroundStyle(MStyle.fg)
-                                            Text(o.description).font(.scaled(13)).foregroundStyle(MStyle.muted).fixedSize(horizontal: false, vertical: true)
+                                            Text(o.label).textFont(16).foregroundStyle(MStyle.fg)
+                                            Text(o.description).textFont(13).foregroundStyle(MStyle.muted).fixedSize(horizontal: false, vertical: true)
                                         }
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         if selected == o.value { Image(systemName: "checkmark").foregroundStyle(MStyle.primary) }
@@ -476,7 +476,7 @@ struct MobilePRRoutingSettings: View {
                 .background(MStyle.groupedCard).clipShape(RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 Text("Trusted environments share PR data and source control access. This device only.")
-                    .font(.scaled(13)).foregroundStyle(MStyle.tertiary).padding(.horizontal, 7)
+                    .textFont(13).foregroundStyle(MStyle.tertiary).padding(.horizontal, 7)
             }
             .mobilePRAlert($alert)
         }
@@ -546,14 +546,14 @@ struct MobileListErrorsSummary: View {
             Button { withAnimation(MobileMotion.snappy) { expanded.toggle() } } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 12) {
-                        Image(systemName: "exclamationmark.triangle").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                        Image(systemName: "exclamationmark.triangle").glyphFont(14).foregroundStyle(MStyle.muted)
                         Text(errors.count == 1 ? "\(errors[0].project) couldn't load" : "\(errors.count) projects couldn't load")
-                            .font(.scaled(13)).foregroundStyle(MStyle.muted).frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.scaled(11)).foregroundStyle(MStyle.muted)
+                            .textFont(13).foregroundStyle(MStyle.muted).frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down").glyphFont(11).foregroundStyle(MStyle.muted)
                     }
                     if expanded {
                         ForEach(Array(errors.enumerated()), id: \.offset) { _, e in
-                            Text("\(e.project): \(e.message)").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                            Text("\(e.project): \(e.message)").textFont(12).foregroundStyle(MStyle.muted)
                                 .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
                         }
                     }

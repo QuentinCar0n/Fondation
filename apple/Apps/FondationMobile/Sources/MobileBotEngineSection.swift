@@ -223,7 +223,7 @@ struct MobileBotEngineSection: View {
                         .disabled(!canSaveKey)
                     if hasKey {
                         Button("Remove key", role: .destructive) { confirmRemove = true }
-                            .font(MSType.footnote)
+                            .textFont(MSType.footnote)
                     }
                 }
             }
@@ -234,12 +234,12 @@ struct MobileBotEngineSection: View {
     @ViewBuilder
     private var keyState: some View {
         if let d = draft, !usesVendorKey, !d.secretId.isEmpty {
-            Text("Uses the key stored as \(d.secretId)").font(MSType.footnote).foregroundStyle(MStyle.muted)
+            Text("Uses the key stored as \(d.secretId)").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
         } else if vendorInfo != nil {
             HStack(spacing: 6) {
                 Circle().fill(hasKey ? MStyle.emerald : MStyle.danger).frame(width: 7, height: 7)
                 Text(hasKey ? NativeEngineDraft.keyHint(hasKey: true, host: host, label: vendorLabel) : "No key")
-                    .font(MSType.footnoteMedium)
+                    .textFont(MSType.footnoteMedium)
                     .foregroundStyle(hasKey ? MStyle.muted : MStyle.danger)
             }
             .accessibilityElement(children: .combine)
@@ -299,10 +299,10 @@ struct MobileBotEngineSection: View {
         MSSection("Spending", footer: "Whole dollars, at least $1. Turns stop once today's spend reaches the limit.") {
             // Own row: the detail of MSRowLayout cut "1.23 $ of 5.00 $ today" in the middle.
             HStack(spacing: 12) {
-                Text("Today").font(MSType.body).foregroundStyle(MStyle.fg)
+                Text("Today").textFont(MSType.body).foregroundStyle(MStyle.fg)
                 Spacer(minLength: 8)
                 Text(cost?.line ?? (costFailed ? "Could not be read" : "…"))
-                    .font(MSType.footnote).foregroundStyle(MStyle.muted)
+                    .textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     .multilineTextAlignment(.trailing).layoutPriority(1)
             }
             .padding(.horizontal, 16).padding(.vertical, 11)
@@ -311,9 +311,9 @@ struct MobileBotEngineSection: View {
             if let costLimitUsd, let saveCostLimit {
                 MSSeparator()
                 HStack(spacing: 12) {
-                    Text("Daily cost limit ($)").font(MSType.body).foregroundStyle(MStyle.fg)
+                    Text("Daily cost limit ($)").textFont(MSType.body).foregroundStyle(MStyle.fg)
                     Spacer(minLength: 8)
-                    Text("$").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                    Text("$").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     MobileBotNumberField(shown: BotSettingsPatch.dollarsText(costLimitUsd), range: 1...1000,
                                          label: "Daily cost limit in whole dollars",
                                          hint: "Enter whole dollars, at least $1.", save: saveCostLimit)
@@ -363,7 +363,7 @@ struct MobileBotEngineSection: View {
     }
 
     private func message(_ text: String) -> some View {
-        Text(text).font(MSType.footnote).foregroundStyle(FondationPalette.diffRed)
+        Text(text).textFont(MSType.footnote).foregroundStyle(FondationPalette.diffRed)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityLabel(text)
@@ -378,7 +378,7 @@ struct MobileBotEngineSection: View {
             }
         } label: {
             MSRowLayout(label: label, detail: value) {
-                Image(systemName: "chevron.up.chevron.down").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.chevron)
+                Image(systemName: "chevron.up.chevron.down").glyphFont(12, weight: .semibold).foregroundStyle(MStyle.chevron)
             }
             .contentShape(Rectangle())
         }

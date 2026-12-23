@@ -165,10 +165,10 @@ private struct ApprovalStyledButton: View {
 
     #if os(macOS)
     private var height: CGFloat { size == .regular ? 28 : 24 }
-    private var font: Font { .system(size: size == .regular ? 13 : 12, weight: kind == .primary ? .semibold : .medium) }
+    private var font: TextFont { .scaled(size == .regular ? 13 : 12, weight: kind == .primary ? .semibold : .medium) }
     #else
     private var height: CGFloat { size == .regular ? 44 : 32 }
-    private var font: Font { size == .regular ? .subheadline.weight(kind == .primary ? .semibold : .medium) : .footnote.weight(.medium) }
+    private var font: TextFont { .native(size == .regular ? .subheadline.weight(kind == .primary ? .semibold : .medium) : .footnote.weight(.medium)) }
     #endif
 
     var body: some View {
@@ -188,7 +188,7 @@ private struct ApprovalStyledButton: View {
     @ViewBuilder private var glass: some View {
         let button = Button(role: configuration.role) { configuration.trigger() } label: {
             configuration.label
-                .font(font)
+                .textFont(font)
                 .frame(minWidth: kind == .round ? 22 : nil, minHeight: 22)
         }
         .controlSize(.large)
@@ -208,7 +208,7 @@ private struct ApprovalStyledButton: View {
         let label: Color = kind == .primary ? FStyle.onAccent(scheme) : FStyle.fg(scheme)
         return Button(role: configuration.role) { configuration.trigger() } label: {
             configuration.label
-                .font(font)
+                .textFont(font)
                 .foregroundStyle(label)
                 .padding(.horizontal, kind == .round ? 0 : (size == .regular ? 14 : 10))
                 .frame(minWidth: kind == .round ? height : nil, minHeight: height)
@@ -229,17 +229,17 @@ private struct ApprovalMenuLook: ViewModifier {
 
     #if os(macOS)
     private var height: CGFloat { size == .regular ? 28 : 24 }
-    private var font: Font { .system(size: size == .regular ? 13 : 12, weight: .semibold) }
+    private var font: TextFont { .scaled(size == .regular ? 13 : 12, weight: .semibold) }
     #else
     private var height: CGFloat { size == .regular ? 44 : 32 }
-    private var font: Font { size == .regular ? .subheadline.weight(.semibold) : .footnote.weight(.semibold) }
+    private var font: TextFont { .native(size == .regular ? .subheadline.weight(.semibold) : .footnote.weight(.semibold)) }
     #endif
 
     func body(content: Content) -> some View {
         #if os(iOS)
         if #available(iOS 26.0, *), size == .regular {
             content
-                .font(font)
+                .textFont(font)
                 .foregroundStyle(FStyle.fg(scheme))
                 .buttonStyle(.glass)
                 .buttonBorderShape(round ? .circle : .capsule)
@@ -256,7 +256,7 @@ private struct ApprovalMenuLook: ViewModifier {
 
     private func solid(_ content: Content) -> some View {
         content
-            .font(font)
+            .textFont(font)
             .foregroundStyle(FStyle.fg(scheme))
             .frame(minWidth: round ? height : nil, maxWidth: round ? height : .infinity, minHeight: height, maxHeight: height)
             .background(Color.primary.opacity(scheme == .dark ? 0.10 : 0.06), in: Capsule())

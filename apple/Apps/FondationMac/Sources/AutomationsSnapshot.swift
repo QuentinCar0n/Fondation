@@ -83,7 +83,7 @@ private struct SnapshotWindow: View {
             VStack(alignment: .leading, spacing: 0) {
                 Color.clear.frame(height: 40)
                 AutomationsSidebarSection(store: store, automations: automations, activeId: id, onOpen: { _ in }, live: false)
-                Text("Bots").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
+                Text("Bots").textFont(12, weight: .medium).foregroundStyle(FStyle.textMuted(scheme))
                     .padding(.leading, 18).frame(height: 26)
                 Spacer()
             }

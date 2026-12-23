@@ -84,9 +84,9 @@ struct PrReviewThreadCard: View {
             if thread.resolved && !expanded {
                 Button { expanded = true } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "checkmark.circle").font(.system(size: 11))
-                        Text("Resolved conversation").font(FStyle.small)
-                        if let first = thread.comments.first { Text(first.author).font(FStyle.small).foregroundStyle(FStyle.textDim(scheme)) }
+                        Image(systemName: "checkmark.circle").glyphFont(11)
+                        Text("Resolved conversation").textFont(FStyle.small)
+                        if let first = thread.comments.first { Text(first.author).textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme)) }
                         Spacer()
                     }
                     .foregroundStyle(AU.muted(scheme))
@@ -99,20 +99,20 @@ struct PrReviewThreadCard: View {
                     HStack(spacing: 6) {
                         if showPath {
                             Text("\(thread.path)\(thread.line.map { ":\($0)" } ?? "")")
-                                .font(.system(size: 11, design: .monospaced)).foregroundStyle(AU.muted(scheme))
+                                .textFont(11, design: .monospaced).foregroundStyle(AU.muted(scheme))
                         }
-                        if thread.outdated { Text("Outdated").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme)) }
+                        if thread.outdated { Text("Outdated").textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme)) }
                     }
                 }
                 ForEach(thread.comments) { c in commentView(c) }
                 if UInt64(thread.comments.count) < thread.totalComments {
                     Button("Load more comments", action: onLoadMore)
-                        .buttonStyle(.plain).font(FStyle.small).foregroundStyle(FStyle.working)
+                        .buttonStyle(.plain).textFont(FStyle.small).foregroundStyle(FStyle.working)
                 }
-                if let error { Text(error).font(FStyle.small).foregroundStyle(FStyle.removed) }
+                if let error { Text(error).textFont(FStyle.small).foregroundStyle(FStyle.removed) }
                 if replying {
                     TextField("Reply", text: $reply, axis: .vertical)
-                        .textFieldStyle(.plain).font(.system(size: 12.5)).lineLimit(1...6)
+                        .textFieldStyle(.plain).textFont(12.5).lineLimit(1...6)
                         .padding(6).background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 6))
                         .accessibilityLabel("Reply to this conversation")
                     HStack(spacing: 6) {
@@ -131,7 +131,7 @@ struct PrReviewThreadCard: View {
                         if thread.resolved { Button("Collapse") { expanded = false } }
                         Spacer()
                     }
-                    .buttonStyle(.plain).font(FStyle.small).foregroundStyle(AU.fg(scheme))
+                    .buttonStyle(.plain).textFont(FStyle.small).foregroundStyle(AU.fg(scheme))
                 }
             }
         }
@@ -147,13 +147,13 @@ struct PrReviewThreadCard: View {
     @ViewBuilder private func commentView(_ c: PrReviewComment) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
-                Text(c.author).font(.system(size: 12, weight: .semibold)).foregroundStyle(AU.fg(scheme))
-                Text(activityRelative(c.createdAt)).font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+                Text(c.author).textFont(12, weight: .semibold).foregroundStyle(AU.fg(scheme))
+                Text(activityRelative(c.createdAt)).textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                 Spacer()
-                Button { onAddToChat(c) } label: { Image(systemName: "text.bubble").font(.system(size: 11)).frame(width: 20, height: 20) }
+                Button { onAddToChat(c) } label: { Image(systemName: "text.bubble").glyphFont(11).frame(width: 20, height: 20) }
                     .buttonStyle(.plain).help("Add to chat").accessibilityLabel("Add to chat")
                 if c.author == viewer, c.databaseId != nil {
-                    Button { editing = c.id } label: { Image(systemName: "pencil").font(.system(size: 11)).frame(width: 20, height: 20) }
+                    Button { editing = c.id } label: { Image(systemName: "pencil").glyphFont(11).frame(width: 20, height: 20) }
                         .buttonStyle(.plain).help("Edit").accessibilityLabel("Edit")
                 }
             }
@@ -161,7 +161,7 @@ struct PrReviewThreadCard: View {
             if editing == c.id, let id = c.databaseId {
                 PrCommentEditor(text: c.body, saving: busy, onSave: { save(id, $0) }, onCancel: { editing = nil })
             } else {
-                Text(c.body).font(.system(size: 12.5)).foregroundStyle(AU.fg(scheme)).textSelection(.enabled)
+                Text(c.body).textFont(12.5).foregroundStyle(AU.fg(scheme)).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -199,16 +199,16 @@ struct PrPendingCommentCard: View {
     }
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(FStyle.working)
+            Image(systemName: "clock").glyphFont(11).foregroundStyle(FStyle.working)
             VStack(alignment: .leading, spacing: 2) {
-                Text(ref).font(.system(size: 11, design: .monospaced)).foregroundStyle(AU.fg(scheme))
+                Text(ref).textFont(11, design: .monospaced).foregroundStyle(AU.fg(scheme))
                 if let body_, !body_.isEmpty {
-                    Text(body_).font(.system(size: 12.5)).foregroundStyle(AU.fg(scheme)).lineLimit(4)
+                    Text(body_).textFont(12.5).foregroundStyle(AU.fg(scheme)).lineLimit(4)
                 }
-                Text("Pending. Sent when you submit the review").font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                Text("Pending. Sent when you submit the review").textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
             }
             Spacer()
-            Button(action: onDiscard) { Image(systemName: "trash").font(.system(size: 11)).frame(width: 20, height: 20) }
+            Button(action: onDiscard) { Image(systemName: "trash").glyphFont(11).frame(width: 20, height: 20) }
                 .buttonStyle(.plain).help("Discard this comment").accessibilityLabel("Discard this comment")
         }
         .padding(8)

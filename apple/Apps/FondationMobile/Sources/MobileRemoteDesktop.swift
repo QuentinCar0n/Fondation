@@ -128,14 +128,14 @@ struct MobileRemoteDesktopEntry: View {
     private func row(_ s: DesktopStatus) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "display")
-                .font(.scaled(16)).foregroundStyle(MStyle.fg)
+                .glyphFont(16).foregroundStyle(MStyle.fg)
                 .frame(width: 32, height: 32)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Connect to \(MobileRemoteDesktop.name(s))").font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
-                Text(MobileRemoteDesktop.detail(s)).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
+                Text("Connect to \(MobileRemoteDesktop.name(s))").textFont(15, weight: .medium).foregroundStyle(MStyle.fg)
+                Text(MobileRemoteDesktop.detail(s)).textFont(12).foregroundStyle(MStyle.muted).lineLimit(1)
             }
             Spacer(minLength: 8)
-            Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.tertiary)
+            Image(systemName: "chevron.right").glyphFont(13, weight: .semibold).foregroundStyle(MStyle.tertiary)
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .background(MStyle.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))

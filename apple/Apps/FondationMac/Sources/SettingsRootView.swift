@@ -593,7 +593,7 @@ struct SettingsRootView: View {
             // Close and the title sit on the icon and text columns of the sidebar under them.
             .padding(.leading, 13)
             .padding(.trailing, 5)
-            Text("Settings").font(SFont.ui(15, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+            Text("Settings").settingsFont(15, .medium).foregroundStyle(SettingsColors.strong(scheme))
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             // The page's explanations (#14), gathered from its rows and sections.
@@ -625,7 +625,7 @@ struct SettingsRootView: View {
                             if i > 0 {
                                 Rectangle().fill(SettingsColors.hairline(scheme)).frame(height: 1)
                                     .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
-                                Text("Advanced").font(SFont.ui(11.5, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                                Text("Advanced").settingsFont(11.5, .medium).foregroundStyle(SettingsColors.muted(scheme))
                                     .padding(.horizontal, 10).padding(.bottom, 4)
                                     .accessibilityAddTraits(.isHeader)
                             }
@@ -637,7 +637,7 @@ struct SettingsRootView: View {
                             ForEach(matches(in: d), id: \.self) { m in navMatch(m, in: d) }
                         }
                         if visibleDestinations.isEmpty {
-                            Text("No settings found").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+                            Text("No settings found").settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
                                 .padding(.horizontal, 10).padding(.vertical, 8)
                         }
                     }
@@ -657,19 +657,19 @@ struct SettingsRootView: View {
         return Button { go(d) } label: {
             SHover { hover in
                 HStack(spacing: 10) {
-                    Image(systemName: d.symbol).font(.system(size: SettingsNavGlyph.size(d.symbol), weight: .regular))
+                    Image(systemName: d.symbol).glyphFont(SettingsNavGlyph.size(d.symbol))
                         .foregroundStyle(SettingsColors.navIcon(scheme))
                         .frame(width: 18, height: 18)
-                    SHighlightedText(text: d.title, query: query).font(SFont.ui(14))
+                    SHighlightedText(text: d.title, query: query).settingsFont(14)
                         .foregroundStyle(SettingsColors.strong(scheme))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 0)
                     if uiMode == .simple && d.isAdvanced {
-                        Text("Advanced").font(SFont.ui(11.5)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text("Advanced").settingsFont(11.5).foregroundStyle(SettingsColors.muted(scheme))
                     }
                     if d == .account, accountReady, AccountStore.shared.unavailable != nil {
-                        Text("Unavailable").font(SFont.ui(11.5)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text("Unavailable").settingsFont(11.5).foregroundStyle(SettingsColors.muted(scheme))
                     }
                 }
                 .padding(.horizontal, 10)
@@ -725,15 +725,15 @@ struct SettingsRootView: View {
                 HStack(spacing: 6) {
                     // Advanced result: "Advanced setting" on its own line, under the full name.
                     VStack(alignment: .leading, spacing: 0) {
-                        SHighlightedText(text: m.label, query: query).font(SFont.ui(12.5, m.isSection ? .medium : .regular))
+                        SHighlightedText(text: m.label, query: query).settingsFont(12.5, m.isSection ? .medium : .regular)
                             .foregroundStyle(m.isSection ? SettingsColors.strong(scheme).opacity(0.85) : SettingsColors.muted(scheme))
                             .lineLimit(1)
                         if m.isAdvanced {
-                            Text("Advanced setting").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.7)).lineLimit(1)
+                            Text("Advanced setting").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme).opacity(0.7)).lineLimit(1)
                         }
                     }
                     if !m.isAdvanced && !m.isSection && d.members.count > 1 {
-                        Text(m.section.navTitle).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.7)).lineLimit(1)
+                        Text(m.section.navTitle).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme).opacity(0.7)).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
@@ -755,7 +755,7 @@ struct SettingsRootView: View {
         } label: {
             SHover { hover in
                 HStack(spacing: 6) {
-                    Text("Keyboard shortcuts").font(SFont.ui(12.5))
+                    Text("Keyboard shortcuts").settingsFont(12.5)
                     Spacer(minLength: 4)
                     LucideIcon(name: "arrow-up-right", size: 13)
                 }
@@ -784,7 +784,7 @@ struct SettingsRootView: View {
         let members = dest.members
         if members.isEmpty {
             // Lien profond vers une section avancée en mode simple : la page s'ouvre avec son titre.
-            Text(dest.title).font(SFont.ui(19, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+            Text(dest.title).settingsFont(19, .semibold).foregroundStyle(SettingsColors.strong(scheme))
                 .padding(.horizontal, 16).padding(.bottom, 14)
                 .accessibilityAddTraits(.isHeader)
         }
@@ -805,10 +805,10 @@ struct SettingsRootView: View {
     private var advancedHint: some View {
         HStack(spacing: 8) {
             Text(dest.isAdvanced ? "These settings are part of advanced mode." : "More settings are available in advanced mode.")
-                .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
             Button("Show advanced settings") { go(.about, section: .about, row: UIMode.toggleTitle) }
                 .buttonStyle(.link)
-                .font(SFont.ui(12.5))
+                .settingsFont(12.5)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
@@ -819,7 +819,7 @@ struct SettingsRootView: View {
     private func sectionHeader(_ p: SettingsPage) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(SettingsColors.hairline(scheme)).frame(height: 1)
-            Text(p.navTitle).font(SFont.ui(19, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+            Text(p.navTitle).settingsFont(19, .semibold).foregroundStyle(SettingsColors.strong(scheme))
                 .padding(.top, 28)
                 .padding(.bottom, 14)
                 .accessibilityAddTraits(.isHeader)

@@ -71,7 +71,7 @@ public struct FErrorDetailsBox: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(text)
-                .font(.system(size: 12, design: .monospaced))
+                .textFont(12, design: .monospaced)
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
@@ -113,9 +113,9 @@ struct FErrorBlock: View {
     @State private var open = false
 
     #if os(iOS)
-    private let titleSize: CGFloat = 15
+    @TextSize private var titleSize: CGFloat = 15
     #else
-    private let titleSize: CGFloat = 14
+    @TextSize private var titleSize: CGFloat = 14
     #endif
 
     private var hasDetails: Bool { !(details ?? "").isEmpty }

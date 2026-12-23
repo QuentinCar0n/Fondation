@@ -79,7 +79,7 @@ struct ActivityLabelChip: View {
     var body: some View {
         HStack(spacing: 4) {
             Circle().fill(FStyle.badgeTint(for: name).opacity(scheme == .dark ? 0.75 : 0.9)).frame(width: 6, height: 6)
-            Text(name).font(.system(size: 11, weight: .medium)).foregroundStyle(AU.muted(scheme)).lineLimit(1)
+            Text(name).textFont(11, weight: .medium).foregroundStyle(AU.muted(scheme)).lineLimit(1)
         }
         .padding(.horizontal, 6)
         .frame(height: 18)
@@ -99,7 +99,7 @@ struct ActivityLabelStrip: View {
         HStack(spacing: 4) {
             ForEach(labels.prefix(shown), id: \.self) { ActivityLabelChip(name: $0) }
             if labels.count > shown {
-                Text("+\(labels.count - shown)").font(.system(size: 11, weight: .medium)).foregroundStyle(AU.muted(scheme))
+                Text("+\(labels.count - shown)").textFont(11, weight: .medium).foregroundStyle(AU.muted(scheme))
                     .padding(.horizontal, 5).frame(height: 18)
                     .background(Capsule().fill(AU.fg(scheme).opacity(0.04)))
                     .fixedSize()
@@ -118,7 +118,7 @@ struct ActivityStateChip: View {
     var body: some View {
         HStack(spacing: 4) {
             AUIcon(glyph: glyph, size: 11, color: tint)
-            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(AU.fg(scheme).opacity(0.78)).lineLimit(1)
+            Text(title).textFont(11, weight: .medium).foregroundStyle(AU.fg(scheme).opacity(0.78)).lineLimit(1)
         }
         .padding(.horizontal, 6)
         .frame(height: 20)
@@ -166,7 +166,7 @@ struct ActivityMetaLine: View {
             line(repo: false, author: true, labels: -1)
             line(repo: false, author: false, labels: -1)
         }
-        .font(.system(size: 12))
+        .textFont(12)
         .foregroundStyle(AU.muted(scheme))
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: 18)
@@ -200,7 +200,7 @@ struct ActivityRowTitle: View {
     let title: String
     var body: some View {
         Text(title)
-            .font(.system(size: 14, weight: .regular))
+            .textFont(14, weight: .regular)
             .foregroundStyle(AU.fg(scheme).opacity(0.94))
             .lineLimit(1)
             .truncationMode(.tail)
@@ -253,11 +253,11 @@ struct ActivityStaleBanner: View {
     var body: some View {
         HStack(spacing: 8) {
             AUIcon(glyph: .circleX, size: 14, color: FStyle.removed.opacity(0.85))
-            Text(message).font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).lineLimit(1).truncationMode(.tail)
+            Text(message).textFont(12).foregroundStyle(AU.muted(scheme)).lineLimit(1).truncationMode(.tail)
                 .help(message)
             Spacer(minLength: 8)
             Button(action: retry) {
-                Text("Retry").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                Text("Retry").textFont(12, weight: .medium).foregroundStyle(AU.fg(scheme))
                     .padding(.horizontal, 10).frame(height: 24)
                     .modifier(AUControlChrome(radius: 6))
             }
@@ -287,7 +287,7 @@ struct ActivityGroupButton: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 AUIcon(glyph: glyph, size: 14, color: AU.muted(scheme))
-                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(AU.fg(scheme)).fixedSize()
+                Text(title).textFont(13, weight: .medium).foregroundStyle(AU.fg(scheme)).fixedSize()
                 if chevron { AUIcon(glyph: .chevronDown, size: 11, color: AU.muted(scheme).opacity(0.7)) }
             }
             .overlay(alignment: .topTrailing) {

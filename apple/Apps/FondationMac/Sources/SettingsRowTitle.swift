@@ -20,7 +20,7 @@ struct SRowTitle: View {
             if query.isEmpty || text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) == nil {
                 SText(text: text, size: 14, weight: .regular, lineHeight: 20)
             } else {
-                SHighlightedText(text: text, query: query).font(SFont.ui(14)).frame(minHeight: 20)
+                SHighlightedText(text: text, query: query).settingsFont(14).frame(minHeight: 20)
             }
         }
         .foregroundStyle(SettingsColors.strong(scheme))

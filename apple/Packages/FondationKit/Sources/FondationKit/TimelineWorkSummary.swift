@@ -67,7 +67,7 @@ public struct TimelineWorkSummary: View {
             }
         }
         .labelStyle(TimelineWorkSummaryLabelStyle())
-        .font(.system(size: 12, weight: .regular).monospacedDigit())
+        .textFont(12, weight: .regular).monospacedDigit()
         .foregroundStyle(FStyle.textDim(scheme))
         .lineLimit(1)
     }
@@ -75,7 +75,7 @@ public struct TimelineWorkSummary: View {
 
 private struct TimelineWorkSummaryLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 3) { configuration.icon.font(.system(size: 10.5)); configuration.title }
+        HStack(spacing: 3) { configuration.icon.textFont(10.5); configuration.title }
     }
 }
 

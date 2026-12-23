@@ -41,7 +41,7 @@ struct MobileLinkRequestCard: View {
         if let ok = item.kind.approved {
             HStack(spacing: 8) {
                 Image(systemName: ok ? "checkmark" : "minus")
-                    .font(.system(size: 13))
+                    .glyphFont(13)
                     .foregroundStyle(.secondary)
                 Text(ok ? (target.map { "Linked \($0)" } ?? "Linked a machine") : "Declined")
                     .font(.subheadline)

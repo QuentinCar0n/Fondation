@@ -44,11 +44,11 @@ public struct BotSegmentedTabs<ID: Hashable>: View {
 
     #if os(macOS)
     private let height: CGFloat = 26
-    private let font = Font.system(size: 12, weight: .medium)
+    private let font = TextFont(12, weight: .medium)
     private let pad: CGFloat = 12
     #else
     private let height: CGFloat = 36
-    private let font = Font.system(.subheadline, weight: .semibold)
+    private let font = TextFont.native(.system(.subheadline, weight: .semibold))
     private let pad: CGFloat = 8
     #endif
 
@@ -70,7 +70,7 @@ public struct BotSegmentedTabs<ID: Hashable>: View {
         return Button { select(s.id) } label: {
             HStack(spacing: 5) {
                 Text(s.title)
-                    .font(font)
+                    .textFont(font)
                     .foregroundStyle(BotSegmentLook.text(on: on, enabled: s.enabled, scheme))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)

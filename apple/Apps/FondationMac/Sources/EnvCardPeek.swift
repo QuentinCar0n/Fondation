@@ -53,7 +53,7 @@ struct EnvCardPeek<Card: View>: View {
     private var pin: some View {
         Button { pinned.toggle() } label: {
             Image(systemName: pinned ? "pin.fill" : "pin")
-                .font(.system(size: 10, weight: .semibold))
+                .glyphFont(10, weight: .semibold)
                 .foregroundStyle(pinned ? FStyle.accentAuto : FStyle.fgMuted(scheme))
                 .frame(width: 22, height: 22)
                 .background(.regularMaterial, in: Circle())

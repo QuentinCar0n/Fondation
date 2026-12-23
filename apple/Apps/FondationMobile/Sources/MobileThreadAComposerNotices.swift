@@ -150,12 +150,12 @@ struct MobileThreadAComposerFeedbackNotice: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 Text(submission.title)
-                    .font(.scaled(14)).foregroundStyle(FStyle.fg(scheme))
+                    .textFont(14).foregroundStyle(FStyle.fg(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.updatesFrequently)
                 if submission.status != .uploading {
                     Button(action: onDismiss) {
-                        Image(systemName: "xmark").font(.scaled(14)).foregroundStyle(FStyle.fgMuted(scheme))
+                        Image(systemName: "xmark").glyphFont(14).foregroundStyle(FStyle.fgMuted(scheme))
                             .padding(4).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -163,13 +163,13 @@ struct MobileThreadAComposerFeedbackNotice: View {
                 }
             }
             if let d = submission.description {
-                Text(d).font(.scaled(12)).foregroundStyle(FStyle.fgMuted(scheme)).textSelection(.enabled)
+                Text(d).textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).textSelection(.enabled)
             }
             if case let .sent(fid) = submission.status {
                 Button {
                     MobileCopy.copy(fid)
                 } label: {
-                    Text("Copy ID").font(.scaled(16, weight: .medium))
+                    Text("Copy ID").textFont(16, weight: .medium)
                         .foregroundStyle(MStyle.primary)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
@@ -192,7 +192,7 @@ struct MobileThreadAComposerUsageLimits: View {
 
     private var close: some View {
         Button(action: onClose) {
-            Image(systemName: "xmark").font(.scaled(14)).foregroundStyle(FStyle.fgMuted(scheme))
+            Image(systemName: "xmark").glyphFont(14).foregroundStyle(FStyle.fgMuted(scheme))
                 .padding(4).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -208,14 +208,14 @@ struct MobileThreadAComposerUsageLimits: View {
                     }
                 } else {
                     HStack(spacing: 12) {
-                        Text("Usage limits").font(.scaled(16)).foregroundStyle(FStyle.fg(scheme))
+                        Text("Usage limits").textFont(16).foregroundStyle(FStyle.fg(scheme))
                             .frame(maxWidth: .infinity, alignment: .leading)
                         close
                     }
                     .padding(.horizontal, 16).padding(.top, 12)
                 }
                 ForEach(report.notices, id: \.self) { n in
-                    Text(n).font(.scaled(12)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text(n).textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.horizontal, 16).padding(.vertical, 12)
                 }
             }
@@ -230,10 +230,10 @@ struct MobileThreadAComposerUsageLimits: View {
     private func account(_ acc: MobileScreensLimitAccount, pool: MobileScreensLimitPool, first: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "sparkle").font(.scaled(14)).foregroundStyle(FStyle.fg(scheme))
-                Text(pool.label).font(.scaled(15, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                Image(systemName: "sparkle").glyphFont(14).foregroundStyle(FStyle.fg(scheme))
+                Text(pool.label).textFont(15, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                 if acc.label != pool.label {
-                    Text("· \(acc.label)").font(.scaled(13)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
+                    Text("· \(acc.label)").textFont(13).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 if first { close }
@@ -242,9 +242,9 @@ struct MobileThreadAComposerUsageLimits: View {
                 TimelineView(.periodic(from: .now, by: 30)) { ctx in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text(w.label).font(.scaled(14)).foregroundStyle(FStyle.fg(scheme))
+                            Text(w.label).textFont(14).foregroundStyle(FStyle.fg(scheme))
                             Spacer()
-                            Text("\(w.remaining)% left").font(.scaled(14)).monospacedDigit().foregroundStyle(FStyle.fg(scheme))
+                            Text("\(w.remaining)% left").textFont(14).monospacedDigit().foregroundStyle(FStyle.fg(scheme))
                         }
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
@@ -254,7 +254,7 @@ struct MobileThreadAComposerUsageLimits: View {
                         }
                         .frame(height: 6)
                         if let reset = w.resetLabel(now: ctx.date) {
-                            Text(reset).font(.scaled(12)).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
+                            Text(reset).textFont(12).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
                         }
                     }
                     .accessibilityElement(children: .combine)
@@ -330,7 +330,7 @@ struct MobileThreadAManagedModeNotice: View {
                         .foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button { permission = target } label: {
-                        Text("Switch to \(label)").font(.scaled(15, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 44)
+                        Text("Switch to \(label)").textFont(15, weight: .semibold).frame(maxWidth: .infinity).frame(minHeight: 44)
                     }
                     .fAccentProminentButton(glass: false)
                 }

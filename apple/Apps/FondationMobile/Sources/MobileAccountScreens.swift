@@ -92,9 +92,9 @@ struct MobileAccountUnavailable: View {
                                        seed: p.id, size: 44)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(p.displayName.isEmpty ? p.email : p.displayName)
-                            .font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                            .textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                         if !p.email.isEmpty && !p.displayName.isEmpty {
-                            Text(p.email).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                            Text(p.email).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                         }
                     }
                 }
@@ -117,7 +117,7 @@ struct MobileAccountUnavailable: View {
                 if let explanation = account.unavailable?.explanation { MSNote(explanation) }
             }
             if let error = account.errorMessage, error != account.unavailable?.explanation {
-                Text(error).font(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
+                Text(error).textFont(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
             }
         }
         .confirmationDialog("Start over on this iPhone?", isPresented: $confirmStartOver, titleVisibility: .visible) {
@@ -141,25 +141,25 @@ struct MobileAccountSignIn: View {
     var body: some View {
         MSPage(spacing: 20) {
             Text("Sign in once to connect to all your computers.")
-                .font(.scaled(22, weight: .semibold)).foregroundStyle(MStyle.fg)
+                .textFont(22, weight: .semibold).foregroundStyle(MStyle.fg)
                 .padding(.horizontal, MSMetrics.hig.textInset)
             #if DEBUG
             if account.isEphemeralBuild {
                 Text("Dev build: account not persisted. This build keeps the account in memory until it quits.")
-                    .font(MSType.footnote).foregroundStyle(MStyle.warning).padding(.horizontal, MSMetrics.hig.textInset)
+                    .textFont(MSType.footnote).foregroundStyle(MStyle.warning).padding(.horizontal, MSMetrics.hig.textInset)
             }
             #endif
             if let error = account.errorMessage {
-                Text(error).font(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
+                Text(error).textFont(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
                     .accessibilityIdentifier("account.error")
             }
             MSSection("E-mail", info: "End-to-end encrypted between this iPhone and your machines.") {
                 if let pending = account.emailPendingAddress {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Code sent to \(pending)").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                        Text("Code sent to \(pending)").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                         TextField("12345678", text: $code)
                             .keyboardType(.numberPad).textContentType(.oneTimeCode)
-                            .font(.scaled(22, weight: .semibold, design: .monospaced))
+                            .textFont(22, weight: .semibold, design: .monospaced)
                             .focused($focused)
                             .accessibilityIdentifier("account.code")
                     }
@@ -174,7 +174,7 @@ struct MobileAccountSignIn: View {
                     TextField("you@example.com", text: $email)
                         .keyboardType(.emailAddress).textContentType(.emailAddress)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .font(MSType.body).padding(.horizontal, 16).frame(minHeight: MSMetrics.hig.minRow)
+                        .textFont(MSType.body).padding(.horizontal, 16).frame(minHeight: MSMetrics.hig.minRow)
                         .focused($focused)
                         .accessibilityLabel("E-mail address") // the placeholder alone left the field unnamed (BT1)
                         .accessibilityIdentifier("account.email")
@@ -221,7 +221,7 @@ struct MobileAccountWaiting: View {
                       info: "Open Settings > Fondation Connect on your Mac, or Fondation Account on another device, and approve this iPhone. It shows this code.") {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(account.approvalCode)
-                        .font(.scaled(28, weight: .semibold, design: .monospaced)).foregroundStyle(MStyle.fg)
+                        .textFont(28, weight: .semibold, design: .monospaced).foregroundStyle(MStyle.fg)
                         .accessibilityIdentifier("account.approvalCode")
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
@@ -256,7 +256,7 @@ struct MobileAccountProfile: View {
     var body: some View {
         MSPage(spacing: 24) {
             if let error = account.errorMessage {
-                Text(error).font(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
+                Text(error).textFont(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
             }
             if let p = account.profile {
                 MobileAccountHeader(account: account, profile: p)
@@ -284,12 +284,12 @@ struct MobileAccountProfile: View {
             // la liste détaillée reste en mode avancé.
             MobileAccountHostRequests().advancedOnly()
             if let notice = account.connectNotice {
-                Text(notice).font(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
+                Text(notice).textFont(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
                     .onTapGesture { account.connectNotice = nil }
             }
             machines
             Button("Sign out", role: .destructive) { Task { await account.signOut() } }
-                .font(.scaled(15, weight: .medium))
+                .textFont(15, weight: .medium)
                 .foregroundStyle(MStyle.danger)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 4)
@@ -317,7 +317,7 @@ struct MobileAccountProfile: View {
         if let limit = account.hostLimit {
             let used = account.hostsUsed ?? account.hosts.count
             Text("\(used) of \(limit)")
-                .font(MSType.caption.monospacedDigit())
+                .textFont(MSType.caption).monospacedDigit()
                 .foregroundStyle(used >= limit ? MStyle.warning : MStyle.muted)
                 .padding(.trailing, MSMetrics.hig.textInset)
                 .accessibilityLabel("\(used) of \(limit) host spaces used")
@@ -329,7 +329,7 @@ struct MobileAccountProfile: View {
         return MSSection("Computers", trailing: { hostCounter }) {
             if let err = account.hostsLoadError {
                 MSRowLayout(icon: "exclamationmark.triangle", label: "Could not load machines", description: err) {
-                    Button("Retry") { Task { await account.reload() } }.font(.scaled(15, weight: .medium))
+                    Button("Retry") { Task { await account.reload() } }.textFont(15, weight: .medium)
                 }
                 MSSeparator(icon: true)
             }
@@ -377,13 +377,13 @@ struct MobileAccountHeader: View {
             MobileAccountPhotoButton(account: account, size: 96)
             VStack(spacing: 3) {
                 Text(title)
-                    .font(.scaled(22, weight: .semibold))
+                    .textFont(22, weight: .semibold)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .minimumScaleFactor(0.8)
                     .foregroundStyle(MStyle.fg)
                 if !profile.displayName.isEmpty && !profile.email.isEmpty {
-                    Text(profile.email).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                    Text(profile.email).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                         .lineLimit(1).truncationMode(.middle)
                 }
             }
@@ -394,9 +394,9 @@ struct MobileAccountHeader: View {
                     Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: copied ? "checkmark" : "key.horizontal").font(.scaled(10, weight: .semibold))
+                        Image(systemName: copied ? "checkmark" : "key.horizontal").glyphFont(10, weight: .semibold)
                         Text(copied ? "Copied" : profile.rootFingerprint)
-                            .font(.scaled(12, design: .monospaced))
+                            .textFont(12, design: .monospaced)
                     }
                     .foregroundStyle(copied ? MStyle.emerald : MStyle.muted)
                     .padding(.horizontal, 10).padding(.vertical, 5)
@@ -427,15 +427,15 @@ struct MobileAccountMachineRow: View {
     var body: some View {
         HStack(spacing: MSMetrics.rowIconGap) {
             Image(systemName: machine.symbol)
-                .font(.scaled(17))
+                .glyphFont(17)
                 .foregroundStyle(MStyle.fg)
                 .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(machine.name).font(MSType.body).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
+                    Text(machine.name).textFont(MSType.body).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
                     if machine.isCurrent {
                         Text("This device")
-                            .font(.scaled(11, weight: .medium))
+                            .textFont(11, weight: .medium)
                             .foregroundStyle(MStyle.muted)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(MStyle.fg.opacity(0.08), in: Capsule())
@@ -443,12 +443,12 @@ struct MobileAccountMachineRow: View {
                 }
                 let detail = machine.detail(phase: phase)
                 if !detail.isEmpty {
-                    Text(detail).font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
+                    Text(detail).textFont(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let d = machine.device, machine.isPending {
-                Button(ApprovalVerb.allow.title()) { approve(d) }.font(.scaled(15, weight: .medium))
+                Button(ApprovalVerb.allow.title()) { approve(d) }.textFont(15, weight: .medium)
             } else if hasActions {
                 Menu {
                     if let h = machine.host {
@@ -459,7 +459,7 @@ struct MobileAccountMachineRow: View {
                         Button("Revoke app access", systemImage: "xmark.shield", role: .destructive) { revoke(d) }
                     }
                 } label: {
-                    Image(systemName: "ellipsis").font(.scaled(17)).foregroundStyle(MStyle.muted).frame(width: 32, height: 32)
+                    Image(systemName: "ellipsis").glyphFont(17).foregroundStyle(MStyle.muted).frame(width: 32, height: 32)
                 }
                 .accessibilityLabel("Actions for \(machine.name)")
             }
@@ -500,7 +500,7 @@ struct MobileAccountLinkSheet: View {
                 } else {
                     MSSection {
                         TextField("XXXX-XXXX", text: $code)
-                            .font(.scaled(22, weight: .medium, design: .monospaced))
+                            .textFont(22, weight: .medium, design: .monospaced)
                             .multilineTextAlignment(.center)
                             .textInputAutocapitalization(.characters).autocorrectionDisabled()
                             .focused($focused)
@@ -539,11 +539,11 @@ struct MobileAccountHostRequests: View {
                 ForEach(Array(account.awaitingHosts.enumerated()), id: \.element.id) { i, h in
                     if i > 0 { MSSeparator() }
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(h.name).font(MSType.body).foregroundStyle(MStyle.fg)
-                        Text(h.code).font(.scaled(22, weight: .semibold, design: .monospaced)).foregroundStyle(MStyle.muted)
+                        Text(h.name).textFont(MSType.body).foregroundStyle(MStyle.fg)
+                        Text(h.code).textFont(22, weight: .semibold, design: .monospaced).foregroundStyle(MStyle.muted)
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.mini)
-                            Text("Waiting for the machine to connect").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                            Text("Waiting for the machine to connect").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                         }
                     }
                     .padding(.horizontal, 16).padding(.vertical, 12)
@@ -553,18 +553,18 @@ struct MobileAccountHostRequests: View {
                 ForEach(Array(account.hostRequests.enumerated()), id: \.element.id) { i, h in
                     if i > 0 { MSSeparator() }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(h.name).font(MSType.body).foregroundStyle(MStyle.fg)
-                        Text("Reported: \(h.os) \(h.arch), Fondation \(h.version)").font(MSType.footnote).foregroundStyle(MStyle.muted)
-                        if let ip = h.requestedIP { Text("Seen from \(ip)").font(MSType.footnote).foregroundStyle(MStyle.muted) }
-                        Text("Requested \(h.createdAt.formatted(.relative(presentation: .named)))").font(MSType.footnote).foregroundStyle(MStyle.muted)
-                        Text(h.code).font(.scaled(22, weight: .semibold, design: .monospaced)).foregroundStyle(MStyle.fg)
-                        Text("Add it only if the machine shows this code.").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                        Text(h.name).textFont(MSType.body).foregroundStyle(MStyle.fg)
+                        Text("Reported: \(h.os) \(h.arch), Fondation \(h.version)").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+                        if let ip = h.requestedIP { Text("Seen from \(ip)").textFont(MSType.footnote).foregroundStyle(MStyle.muted) }
+                        Text("Requested \(h.createdAt.formatted(.relative(presentation: .named)))").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+                        Text(h.code).textFont(22, weight: .semibold, design: .monospaced).foregroundStyle(MStyle.fg)
+                        Text("Add it only if the machine shows this code.").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                         HStack {
                             Button("Reject") { Task { await account.rejectHostRequest(h) } }.foregroundStyle(MStyle.danger)
                             Spacer()
                             Button("Add machine") { Task { await account.approveHostRequest(h) } }.fontWeight(.semibold)
                         }
-                        .font(.scaled(16))
+                        .textFont(16)
                         .padding(.top, 4)
                     }
                     .padding(.horizontal, 16).padding(.vertical, 12)
@@ -671,7 +671,7 @@ struct MobileAccountEnvironmentsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("Fondation Connect").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
+            Text("Fondation Connect").textFont(MSType.footnoteMedium).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
             VStack(spacing: 0) {
                 if !account.isSignedIn {
                     NavigationLink { MobileAccountScreen(store: store) } label: {
@@ -681,7 +681,7 @@ struct MobileAccountEnvironmentsSection: View {
                     .buttonStyle(MSPressStyle())
                 } else if let err = account.hostsLoadError {
                     MSRowLayout(icon: "exclamationmark.triangle", label: "Could not load Fondation Connect environments", description: err) {
-                        Button("Retry") { Task { await account.reload() } }.font(.scaled(15, weight: .medium))
+                        Button("Retry") { Task { await account.reload() } }.textFont(15, weight: .medium)
                     }
                 } else if account.profile == nil {
                     MSRowLayout(label: "Loading linked cloud environments.")
@@ -701,7 +701,7 @@ struct MobileAccountEnvironmentsSection: View {
                     .overlay(alignment: .trailing) {
                         // CloudEnvironmentRows « Manage <environnement> » : fiche du compte.
                         NavigationLink { MobileAccountScreen(store: store) } label: {
-                            Image(systemName: "info.circle").font(.scaled(17)).foregroundStyle(MStyle.muted)
+                            Image(systemName: "info.circle").glyphFont(17).foregroundStyle(MStyle.muted)
                                 .frame(width: 44, height: 44).contentShape(Rectangle())
                         }
                         .accessibilityLabel("Manage \(h.name)")
@@ -714,7 +714,7 @@ struct MobileAccountEnvironmentsSection: View {
                         MSSeparator(icon: true)
                         NavigationLink { MobileAccountScreen(store: store) } label: {
                             MSRowLayout(icon: "globe", label: env.label, description: "Removed from your account") {
-                                Text("Open Fondation Account").font(.scaled(15)).foregroundStyle(MStyle.muted)
+                                Text("Open Fondation Account").textFont(15).foregroundStyle(MStyle.muted)
                             }
                         }
                         .buttonStyle(MSPressStyle())
@@ -846,7 +846,7 @@ struct MobileAccountPhotoButton: View {
                         }
                     }
                 Image(systemName: "camera.fill")
-                    .font(.scaled(size * 0.13, weight: .semibold))
+                    .glyphFont(size * 0.13, weight: .semibold)
                     .foregroundStyle(MStyle.fg)
                     .frame(width: size * 0.32, height: size * 0.32)
                     .background(MStyle.groupedCard, in: Circle())
@@ -892,7 +892,7 @@ struct MobileAccountPhotoButton: View {
         }
         .overlay(alignment: .bottom) {
             if let err = account.avatarError {
-                Text(err).font(MSType.caption).foregroundStyle(MStyle.danger)
+                Text(err).textFont(MSType.caption).foregroundStyle(MStyle.danger)
                     .fixedSize().offset(y: 22)
                     .onTapGesture { account.avatarError = nil }
             }

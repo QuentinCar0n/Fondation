@@ -91,8 +91,8 @@ struct MobileAttachmentScreen: View {
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 1) {
                             // [w4] Enregistrement « Raw audio » : titre « Audio ».
-                            Text(W4RawAudio.displayName(filename: name, mime: item.asset.mime)).font(.scaled(16, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                            Text(subtitle).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
+                            Text(W4RawAudio.displayName(filename: name, mime: item.asset.mime)).textFont(16, weight: .semibold).lineLimit(1).truncationMode(.middle)
+                            Text(subtitle).textFont(12).foregroundStyle(MStyle.muted).lineLimit(1)
                         }
                         .accessibilityElement(children: .combine)
                         .accessibilityAddTraits(.isHeader)
@@ -117,7 +117,7 @@ struct MobileAttachmentScreen: View {
                     .ignoresSafeArea(edges: .bottom)
                     .overlay(alignment: .topLeading) {
                         Button("Done") { nativeViewer = nil }
-                            .font(.scaled(17, weight: .semibold))
+                            .textFont(17, weight: .semibold)
                             .padding(.horizontal, 16).padding(.vertical, 14)
                     }
             }
@@ -138,9 +138,9 @@ struct MobileAttachmentScreen: View {
             VStack(spacing: 0) {
                 if text.truncated {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Partial file").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
+                        Text("Partial file").textFont(15, weight: .semibold).foregroundStyle(MStyle.fg)
                         Text("Preview limited to the first 1 MB. Save or share the file to read it in full.")
-                            .font(.scaled(13)).foregroundStyle(MStyle.muted)
+                            .textFont(13).foregroundStyle(MStyle.muted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
@@ -181,7 +181,7 @@ struct MobileAttachmentScreen: View {
     private func loadingView(_ message: String) -> some View {
         VStack(spacing: 10) {
             ProgressView()
-            Text(message).font(.scaled(14)).foregroundStyle(MStyle.muted)
+            Text(message).textFont(14).foregroundStyle(MStyle.muted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .combine)

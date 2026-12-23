@@ -313,7 +313,7 @@ public struct TimelineMinimapView: View {
 
     private func chevronButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 8, weight: .semibold)).frame(width: 14, height: Self.chevron)
+            Image(systemName: symbol).glyphFont(8, weight: .semibold).frame(width: 14, height: Self.chevron)
                 .frame(width: Self.railWidth).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -443,25 +443,25 @@ public struct TurnItemRow: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "terminal")
-                            .font(.system(size: 11))
+                            .glyphFont(11)
                             .foregroundStyle(.secondary)
                         Text(item.kind.command ?? "")
-                            .font(.system(size: 12, design: .monospaced))
+                            .textFont(12, design: .monospaced)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                         Spacer()
                         if let code = item.kind.exitCode {
                             Text("exit \(code)")
-                                .font(.system(size: 10.5, design: .monospaced))
+                                .textFont(10.5, design: .monospaced)
                                 .foregroundStyle(code == 0 ? FondationPalette.doneGreen : FondationPalette.diffRed)
                         }
                         if let ms = item.kind.durationMs {
                             Text("\(ms) ms")
-                                .font(.system(size: 10.5, design: .monospaced))
+                                .textFont(10.5, design: .monospaced)
                                 .foregroundStyle(.tertiary)
                         }
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 10))
+                            .glyphFont(10)
                             .foregroundStyle(.tertiary)
                     }
                     .padding(.vertical, 4)
@@ -471,7 +471,7 @@ public struct TurnItemRow: View {
                 if expanded {
                     ScrollView(.horizontal) {
                         Text(liveCommandOutput?.isEmpty == false ? (liveCommandOutput ?? "") : "Exit code: \(item.kind.exitCode ?? 0)")
-                            .font(.system(size: 11.5, design: .monospaced))
+                            .textFont(11.5, design: .monospaced)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                             .padding(10)
@@ -488,21 +488,21 @@ public struct TurnItemRow: View {
                 Button { expanded.toggle() } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "doc.badge.gearshape")
-                            .font(.system(size: 11.5))
+                            .glyphFont(11.5)
                             .foregroundStyle(.secondary)
                         Text(item.kind.path ?? "file")
-                            .font(.system(size: 12, design: .monospaced))
+                            .textFont(12, design: .monospaced)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                         Spacer()
                         Text("+\(item.kind.added ?? 0)")
-                            .font(.system(size: 11, design: .monospaced))
+                            .textFont(11, design: .monospaced)
                             .foregroundStyle(FStyle.diffAdded)
                         Text("-\(item.kind.removed ?? 0)")
-                            .font(.system(size: 11, design: .monospaced))
+                            .textFont(11, design: .monospaced)
                             .foregroundStyle(FStyle.diffRemoved)
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 10))
+                            .glyphFont(10)
                             .foregroundStyle(.tertiary)
                     }
                     .padding(.vertical, 4)
@@ -514,7 +514,7 @@ public struct TurnItemRow: View {
                     VStack(alignment: .leading, spacing: 6) {
                         if let p = item.kind.path {
                             Text(p)
-                                .font(.system(size: 11.5, design: .monospaced))
+                                .textFont(11.5, design: .monospaced)
                                 .foregroundStyle(.primary)
                                 .textSelection(.enabled)
                         }
@@ -523,7 +523,7 @@ public struct TurnItemRow: View {
                                 Text("+\(item.kind.added ?? 0)").foregroundStyle(FStyle.diffAdded)
                                 Text("-\(item.kind.removed ?? 0)").foregroundStyle(FStyle.diffRemoved)
                             }
-                            .font(.system(size: 11.5, design: .monospaced))
+                            .textFont(11.5, design: .monospaced)
                             if let p = item.kind.path {
                                 Button("Open diff") { callbacks.onOpenDiffFile(p) }
                                     .buttonStyle(.bordered)
@@ -549,26 +549,26 @@ public struct TurnItemRow: View {
         case "file_search", "web_search", "dynamic_tool":
             HStack(spacing: 8) {
                 Image(systemName: item.kind.type == "web_search" ? "globe" : (item.kind.type == "file_search" ? "magnifyingglass" : "wrench.and.screwdriver"))
-                    .font(.system(size: 11))
+                    .glyphFont(11)
                     .foregroundStyle(.tertiary)
                 // Daemon tools read as a sentence.
                 if item.kind.type == "dynamic_tool", let name = item.kind.name,
                    let activity = ToolActivity.label(name: name, summary: item.kind.summary, status: item.kind.status) {
                     Text(activity)
-                        .font(.system(size: 12))
+                        .textFont(12)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .help(name)
                 } else {
                 Text(item.kind.name ?? item.kind.query ?? item.kind.type)
-                    .font(.system(size: 12, design: .monospaced))
+                    .textFont(12, design: .monospaced)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 }
                 if item.kind.type != "dynamic_tool" || ToolActivity.label(name: item.kind.name ?? "", status: nil) == nil,
                    let sum = item.kind.summary, !sum.isEmpty {
                     Text(sum)
-                        .font(.system(size: 11.5))
+                        .textFont(11.5)
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
                 }
@@ -607,18 +607,18 @@ public struct TurnItemRow: View {
         case "checkpoint":
             HStack(spacing: 8) {
                 Image(systemName: "flag")
-                    .font(.system(size: 11))
+                    .glyphFont(11)
                     .foregroundStyle(.secondary)
                 Text("Checkpoint · \(item.kind.gitRef ?? "")")
-                    .font(.system(size: 11.5, design: .monospaced))
+                    .textFont(11.5, design: .monospaced)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer()
                 Text("+\(item.kind.added ?? 0)")
-                    .font(.system(size: 11, design: .monospaced))
+                    .textFont(11, design: .monospaced)
                     .foregroundStyle(FStyle.diffAdded)
                 Text("-\(item.kind.removed ?? 0)")
-                    .font(.system(size: 11, design: .monospaced))
+                    .textFont(11, design: .monospaced)
                     .foregroundStyle(FStyle.diffRemoved)
                 if let cpId = item.kind.checkpointId, item.kind.gitRef != "none" {
                     Button("Rollback") {
@@ -807,7 +807,7 @@ private struct TimelineActionButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: large ? 13 : 11.5))
+                .glyphFont(large ? 13 : 11.5)
                 .frame(width: large ? TimelineMobileTarget.side : 22, height: large ? TimelineMobileTarget.side : 20)
                 .contentShape(Rectangle())
                 .padding(.vertical, large ? TimelineMobileTarget.inset : 0)
@@ -911,7 +911,7 @@ struct TimelineUserMessageRow: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .foregroundStyle(.secondary)
                 }
             }
@@ -1115,7 +1115,7 @@ private struct AssistantMessageActions: View {
             HStack(spacing: 0) {
                 TimelineCopyButton(text: text, label: "Copy message").timelineMobileActionSize()
                 ShareLink(item: text) {
-                    Image(systemName: "square.and.arrow.up").font(.system(size: 13, weight: .regular)).foregroundStyle(.tertiary)
+                    Image(systemName: "square.and.arrow.up").glyphFont(13, weight: .regular).foregroundStyle(.tertiary)
                         .frame(width: TimelineMobileTarget.side, height: TimelineMobileTarget.side).contentShape(Rectangle())
                         .padding(.vertical, TimelineMobileTarget.inset)
                 }
@@ -1131,7 +1131,7 @@ private struct AssistantMessageActions: View {
                     // Theme muted grey: 12 pt tertiary failed the contrast audit (E2E G3), and
                     // .secondary is still 3.4:1 on white in light mode (E2E G2 light).
                     Text(TimestampFormat.current.time(date))
-                        .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).padding(.leading, 6)
+                        .textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).padding(.leading, 6)
                 }
             }
             .padding(.leading, -14) // the first icon keeps its place under the text (44 pt targets)
@@ -1152,7 +1152,7 @@ private struct AssistantMessageActions: View {
             }
             if item.createdAtMs > 0 {
                 Text(TimestampFormat.current.time(date))
-                    .font(.system(size: 11))
+                    .textFont(11)
                     .foregroundStyle(.tertiary)
                     .padding(.leading, 6)
                     .help(TimestampFormat.current.full(date))
@@ -1200,11 +1200,11 @@ struct ProposedPlanCard: View {
                 Image(systemName: "list.bullet.clipboard")
                     .foregroundStyle(FondationPalette.terracotta)
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .textFont(13, weight: .semibold)
                 Spacer()
                 if let app = decision {
                     Text(app ? "Approved" : "Revision asked")
-                        .font(.system(size: 11, weight: .semibold))
+                        .textFont(11, weight: .semibold)
                         .foregroundStyle(app ? FondationPalette.doneGreen : FondationPalette.diffRed)
                 }
                 Menu {
@@ -1219,7 +1219,7 @@ struct ProposedPlanCard: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 12))
+                        .glyphFont(12)
                         .frame(width: 22, height: 18)
                         .contentShape(Rectangle())
                 }
@@ -1235,7 +1235,7 @@ struct ProposedPlanCard: View {
                 }
             }
 
-            MarkdownView(markdown, fontSize: 13, onOpenFile: callbacks.onOpenFile)
+            MarkdownView(markdown, textSize: 13, onOpenFile: callbacks.onOpenFile)
                 .frame(maxHeight: isLong && !expanded ? Self.collapsedHeight : nil, alignment: .top)
                 .clipped()
                 .mask {
@@ -1256,9 +1256,9 @@ struct ProposedPlanCard: View {
                     HStack(spacing: 4) {
                         Text(expanded ? "Collapse plan" : "Expand plan")
                         Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .glyphFont(9.5, weight: .semibold)
                     }
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
@@ -1347,16 +1347,16 @@ struct SecretRequestCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(label).font(.system(size: 14, weight: .medium))
+            Text(label).textFont(14, weight: .medium)
             if let r = item.kind.reason, !r.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text(r).font(.system(size: 13)).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(r).textFont(13).foregroundStyle(.secondary).textSelection(.enabled)
             }
             if status != "pending" {
                 HStack(spacing: 6) {
-                    Image(systemName: status == "declined" ? "xmark" : (status == "cancelled" ? "clock" : "lock")).font(.system(size: 12))
+                    Image(systemName: status == "declined" ? "xmark" : (status == "cancelled" ? "clock" : "lock")).glyphFont(12)
                     Text(status == "declined" ? "Declined" : (status == "cancelled" ? "Request ended" : "Saved securely and kept private"))
                 }
-                .font(.system(size: 12))
+                .textFont(12)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("secretRequestStatus")
             } else if let reqId = item.kind.requestId {
@@ -1367,7 +1367,7 @@ struct SecretRequestCard: View {
                 }
                 ForEach(inputs, id: \.key) { input in
                     VStack(alignment: .leading, spacing: 4) {
-                        if !fields.isEmpty { Text(input.label).font(.system(size: 12)).foregroundStyle(.secondary) }
+                        if !fields.isEmpty { Text(input.label).textFont(12).foregroundStyle(.secondary) }
                         HStack(spacing: 4) {
                             Group {
                                 if !input.secret || revealed.contains(input.key) {
@@ -1377,7 +1377,7 @@ struct SecretRequestCard: View {
                                 }
                             }
                             .textFieldStyle(.plain)
-                            .font(.system(size: 13, design: input.secret ? .monospaced : .default))
+                            .textFont(13, design: input.secret ? .monospaced : .default)
                             .autocorrectionDisabled()
                             .accessibilityLabel(fields.isEmpty ? label : input.label)
                             .accessibilityIdentifier("secretField_\(input.key.isEmpty ? "value" : input.key)")
@@ -1386,7 +1386,7 @@ struct SecretRequestCard: View {
                                 Button {
                                     if revealed.contains(input.key) { revealed.remove(input.key) } else { revealed.insert(input.key) }
                                 } label: {
-                                    Image(systemName: revealed.contains(input.key) ? "eye.slash" : "eye").font(.system(size: 12)).frame(width: 22, height: 22)
+                                    Image(systemName: revealed.contains(input.key) ? "eye.slash" : "eye").glyphFont(12).frame(width: 22, height: 22)
                                 }
                                 .buttonStyle(.plain)
                                 .foregroundStyle(.secondary)
@@ -1394,7 +1394,7 @@ struct SecretRequestCard: View {
                             }
                         }
                         .padding(.horizontal, 8)
-                        .frame(height: 32)
+                        .frame(minHeight: 32)
                         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.15)))
                     }
                 }
@@ -1404,15 +1404,15 @@ struct SecretRequestCard: View {
                     .accessibilityIdentifier("secretRequestSave")
                 HStack(spacing: 8) {
                     HStack(spacing: 6) {
-                        Image(systemName: "lock").font(.system(size: 11))
+                        Image(systemName: "lock").glyphFont(11)
                         Text(privacyNote)
                     }
-                    .font(.system(size: 12))
+                    .textFont(12)
                     .foregroundStyle(.secondary)
                     Spacer(minLength: 8)
                     Button("Decline") { busy = true; outcome = "declined"; callbacks.onRequestAction(.secretDecline(requestId: reqId)) }
                         .buttonStyle(.plain)
-                        .font(.system(size: 12))
+                        .textFont(12)
                         .foregroundStyle(.secondary)
                         .disabled(busy)
                 }

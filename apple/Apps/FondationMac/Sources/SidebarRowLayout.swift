@@ -209,17 +209,17 @@ struct SidebarCardLines: View {
         let muted = FStyle.textMuted(scheme)
         switch SidebarRowLayout.id(token) {
         case "projectIcon": if content.projectName != nil { content.projectIcon }
-        case "projectName": if let name = content.projectName { Text(name).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1) }
+        case "projectName": if let name = content.projectName { Text(name).textFont(12).foregroundStyle(muted).lineLimit(1) }
         case "title": content.title(SidebarRowLayout.form(token) == "wrap")
         case "environment":
             if let env = content.environment {
                 if afterProjectName && SidebarRowLayout.form(token) != "compact" {
                     // Suffix of the project name: "fondation · Studio".
-                    Text("· \(env)").font(.system(size: 12)).foregroundStyle(muted).lineLimit(1).layoutPriority(-1).help(env)
+                    Text("· \(env)").textFont(12).foregroundStyle(muted).lineLimit(1).layoutPriority(-1).help(env)
                 } else {
                     HStack(spacing: 6) {
                         FIcon(name: .laptop, size: 12, color: muted)
-                        if SidebarRowLayout.form(token) != "compact" { Text(env).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1) }
+                        if SidebarRowLayout.form(token) != "compact" { Text(env).textFont(12).foregroundStyle(muted).lineLimit(1) }
                     }
                     .help(env)
                 }
@@ -228,7 +228,7 @@ struct SidebarCardLines: View {
             if let b = content.branch, !b.isEmpty {
                 HStack(spacing: 4) {
                     FIcon(name: .branch, size: 11, color: muted)
-                    if SidebarRowLayout.form(token) != "compact" { Text(b).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1) }
+                    if SidebarRowLayout.form(token) != "compact" { Text(b).textFont(12).foregroundStyle(muted).lineLimit(1) }
                 }
                 .help(b)
             }
@@ -236,7 +236,7 @@ struct SidebarCardLines: View {
             if content.terminals > 0 { counter(.squareTerminal, content.terminals, "Running terminals") }
         case "pullRequest":
             if let pr = content.pullRequest {
-                HStack(spacing: 3) { FIcon(name: .gitPullRequest, size: 11, color: muted); Text(pr).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1).fixedSize() }
+                HStack(spacing: 3) { FIcon(name: .gitPullRequest, size: 11, color: muted); Text(pr).textFont(12).foregroundStyle(muted).lineLimit(1).fixedSize() }
             }
         case "issues":
             if content.issues > 0 { counter(.issues, content.issues, "Linked issues") }
@@ -253,7 +253,7 @@ struct SidebarCardLines: View {
     private func counter(_ icon: FIconName, _ n: Int, _ help: String) -> some View {
         HStack(spacing: 3) {
             FIcon(name: icon, size: 11, color: FStyle.textMuted(scheme))
-            Text("\(n)").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+            Text("\(n)").textFont(12).foregroundStyle(FStyle.textMuted(scheme))
         }
         .help(help)
     }

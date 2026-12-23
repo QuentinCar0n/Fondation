@@ -48,15 +48,15 @@ struct MacWorkingIndicatorPicker: View {
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(SettingsColors.themeCardBorder(scheme), lineWidth: 0.5))
                     .clipped()
                 HStack(spacing: 6) {
-                    Text(s.title).font(SFont.ui(13, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text(s.title).settingsFont(13, .semibold).foregroundStyle(SettingsColors.strong(scheme))
                     if s == .auto {
-                        Text(autoResolved.title).font(SFont.ui(10.5, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text(autoResolved.title).settingsFont(10.5, .medium).foregroundStyle(SettingsColors.muted(scheme))
                             .padding(.horizontal, 6).padding(.vertical, 1.5)
                             .background(SettingsColors.themeCardBorder(scheme), in: Capsule())
                     }
                     Spacer(minLength: 0)
                     if sel {
-                        Image(systemName: "checkmark.circle.fill").font(.system(size: 13)).foregroundStyle(FStyle.accent(scheme))
+                        Image(systemName: "checkmark.circle.fill").glyphFont(13).foregroundStyle(FStyle.accent(scheme))
                     }
                 }
             }

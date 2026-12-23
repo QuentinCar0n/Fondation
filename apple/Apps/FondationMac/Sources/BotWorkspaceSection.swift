@@ -121,9 +121,9 @@ private struct BotWorkspaceContent: View {
             HStack(alignment: .center, spacing: 10) {
                 Circle().fill(BotVMLook.tint(vm, scheme)).frame(width: 7, height: 7)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(vm.statusText).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                    Text(vm.statusText).textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    Text(BotVMLook.specLine(vm)).font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text(BotVMLook.specLine(vm)).textFont(11.5).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 Spacer(minLength: 12)
                 if vm.allowsActions { actions(vm) }
@@ -258,12 +258,12 @@ private struct BotWorkspaceContent: View {
     }
 
     private func muted(_ text: String) -> some View {
-        Text(text).font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
+        Text(text).textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
             .fixedSize(horizontal: false, vertical: true)
     }
 
     private func errorText(_ text: String) -> some View {
-        Text(verbatim: text).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
+        Text(verbatim: text).textFont(12).foregroundStyle(FondationPalette.diffRed)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -302,7 +302,7 @@ struct BotWorkspaceSegments: View {
     private func segment(_ title: String, selected: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: { if !selected { action() } }) {
             Text(title)
-                .font(.system(size: 12, weight: .medium))
+                .textFont(12, weight: .medium)
                 .foregroundStyle(selected ? FStyle.fg(scheme) : FStyle.textMuted(scheme))
                 .padding(.horizontal, 10)
                 .frame(height: 24)
@@ -325,12 +325,12 @@ struct BotVMNotice: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 11, weight: .semibold))
+                .glyphFont(11, weight: .semibold)
                 .foregroundStyle(FondationPalette.amber)
                 .frame(width: 24, height: 24)
                 .background(Circle().fill(FondationPalette.amber.opacity(0.14)))
                 .accessibilityHidden(true)
-            Text(text).font(.system(size: 12.5)).foregroundStyle(FStyle.fg(scheme))
+            Text(text).textFont(12.5).foregroundStyle(FStyle.fg(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }

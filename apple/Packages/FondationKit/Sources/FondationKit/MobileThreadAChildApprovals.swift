@@ -68,7 +68,7 @@ private struct MobileThreadAChildApprovalRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Approval from \(entry.title)")
-                .font(.system(size: 14, weight: .bold))
+                .textFont(14, weight: .bold)
                 .foregroundStyle(MThread.fg(scheme))
             // [CORE-1] The shared card; this endpoint takes no note.
             ApprovalCard(
@@ -82,7 +82,7 @@ private struct MobileThreadAChildApprovalRow: View {
             }
             if let error {
                 Text(error)
-                    .font(.system(size: 14))
+                    .textFont(14)
                     .foregroundStyle(MThread.dangerFg(scheme))
                     .accessibilityAddTraits(.updatesFrequently)
                     .onAppear { UIAccessibility.post(notification: .announcement, argument: error) }

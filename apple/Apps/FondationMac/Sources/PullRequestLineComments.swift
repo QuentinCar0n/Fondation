@@ -30,9 +30,9 @@ struct PrLineDraftEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(ref).font(.system(size: 11, design: .monospaced)).foregroundStyle(AU.muted(scheme))
+            Text(ref).textFont(11, design: .monospaced).foregroundStyle(AU.muted(scheme))
             TextEditor(text: $text)
-                .font(.system(size: 12.5))
+                .textFont(12.5)
                 .focused($focused)
                 .scrollContentBackground(.hidden)
                 .padding(6)
@@ -41,7 +41,7 @@ struct PrLineDraftEditor: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
                 .overlay(alignment: .topLeading) {
                     if text.isEmpty {
-                        Text("Add a comment…").font(.system(size: 12.5)).foregroundStyle(FStyle.textDim(scheme))
+                        Text("Add a comment…").textFont(12.5).foregroundStyle(FStyle.textDim(scheme))
                             .padding(.horizontal, 11).padding(.vertical, 6).allowsHitTesting(false)
                     }
                 }

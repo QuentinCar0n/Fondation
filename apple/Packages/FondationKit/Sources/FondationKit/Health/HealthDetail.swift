@@ -92,7 +92,7 @@ struct HealthMetricDetail: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(metric.section.title).font(DataType.captionStrong).foregroundStyle(metric.hue.ink(scheme))
-                    Text(metric.title).font(.system(size: 28, weight: .bold)).foregroundStyle(DataSurface.primary(scheme))
+                    Text(metric.title).textFont(28, weight: .bold).foregroundStyle(DataSurface.primary(scheme))
                         .accessibilityAddTraits(.isHeader)
                 }
             }

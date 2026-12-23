@@ -22,7 +22,7 @@ struct CentralMemoryTabs: View {
         let on = tab == t
         return Button { tab = t } label: {
             Text(title)
-                .font(.system(size: 13, weight: on ? .semibold : .medium))
+                .textFont(13, weight: on ? .semibold : .medium)
                 .foregroundStyle(on ? FStyle.canvas(scheme) : FStyle.fg(scheme))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: 38)
@@ -73,7 +73,7 @@ struct CentralMemoryMenu<Items: View>: View {
     init(@ViewBuilder items: () -> Items) { self.items = items() }
 
     private var glyph: some View {
-        Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
+        Image(systemName: "ellipsis").glyphFont(14, weight: .semibold)
             .foregroundStyle(FStyle.textMuted(scheme))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())

@@ -35,7 +35,7 @@ struct MarkdownFileMediaLink: View {
 
     var body: some View {
         Button { openURL(url) } label: {
-            Text(name).font(.system(size: 15)).foregroundStyle(FondationPalette.workingBlue)
+            Text(name).textFont(15).foregroundStyle(FondationPalette.workingBlue)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(.plain)
@@ -137,26 +137,26 @@ struct MarkdownAudioPreview: View {
                 openURL(url)
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "waveform").font(.system(size: 18)).foregroundStyle(.secondary)
+                    Image(systemName: "waveform").glyphFont(18).foregroundStyle(.secondary)
                         .frame(width: 40, height: 48)
                         .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(name).font(.system(size: 14, weight: .medium)).foregroundStyle(.primary).lineLimit(1)
+                        Text(name).textFont(14, weight: .medium).foregroundStyle(.primary).lineLimit(1)
                         Text(size.map { "Audio · \(ByteCountFormatter.string(fromByteCount: $0, countStyle: .file))" } ?? "Audio")
-                            .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                            .textFont(12).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").glyphFont(12).foregroundStyle(.secondary)
                 }
                 .padding(12)
-                .frame(height: 72)
+                .frame(minHeight: 72)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open \(name)")
             HStack(spacing: 12) {
                 Button { model.toggle(url) } label: {
-                    Image(systemName: model.playing ? "pause.fill" : "play.fill").font(.system(size: 18))
+                    Image(systemName: model.playing ? "pause.fill" : "play.fill").glyphFont(18)
                         .foregroundStyle(.primary)
                         .frame(width: 44, height: 44)
                         .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))
@@ -178,7 +178,7 @@ struct MarkdownAudioPreview: View {
                     Text(model.error ? "Unavailable · tap play to retry"
                          : model.busy ? "Loading…"
                          : "\(Self.stamp(model.current)) / \(model.loaded ? Self.stamp(model.duration) : "--:--")")
-                        .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                        .textFont(12).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .padding(.horizontal, 12).padding(.bottom, 8)

@@ -120,19 +120,19 @@ struct MobileScreensConnectionDiagnosisDetails: View {
                 ForEach(diagnosis.hops, id: \.label) { hop in
                     Text(hop.result == "failed" ? "✕  \(hop.label) · Failed"
                          : hop.result == "unchecked" ? "–  \(hop.label) · Not checked" : "✓  \(hop.label)")
-                        .font(.system(size: 14))
+                        .textFont(14)
                         .foregroundStyle(hop.result == "failed" ? MStyle.danger : MStyle.muted)
                 }
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text("What to try").font(.system(size: 14, weight: .bold)).foregroundStyle(MStyle.fg)
+                Text("What to try").textFont(14, weight: .bold).foregroundStyle(MStyle.fg)
                 ForEach(Array(diagnosis.steps.enumerated()), id: \.offset) { i, step in
-                    Text("\(i + 1). \(step)").font(.system(size: 14)).foregroundStyle(MStyle.muted)
+                    Text("\(i + 1). \(step)").textFont(14).foregroundStyle(MStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Text(diagnosis.facts.map { "\($0.0): \($0.1)" }.joined(separator: "\n"))
-                .font(.system(size: 12, design: .monospaced)).foregroundStyle(MStyle.muted)
+                .textFont(12, design: .monospaced).foregroundStyle(MStyle.muted)
                 .textSelection(.enabled)
             Button {
                 UIPasteboard.general.string = diagnosis.text(host: host)
@@ -140,7 +140,7 @@ struct MobileScreensConnectionDiagnosisDetails: View {
                 copied = true
             } label: {
                 Label(copied ? "Copied" : "Copy diagnostics", systemImage: "doc.on.doc")
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    .textFont(15, weight: .semibold).foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(MStyle.primary, in: Capsule())
             }
@@ -169,7 +169,7 @@ struct MobileScreensTraceId: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction(named: "Copy trace ID") { copy() }
         }
-        .font(.system(size: 12))
+        .textFont(12)
     }
 
     private func copy() {
@@ -206,9 +206,9 @@ struct MobileScreensEnvironmentStatus: View {
             if active && !connected, let result, !result.ok {
                 let diagnosis = MobileScreensConnectionDiagnosis.make(host: host, result: result, offline: false)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(diagnosis.headline).font(.system(size: 12)).foregroundStyle(MStyle.danger)
+                    Text(diagnosis.headline).textFont(12).foregroundStyle(MStyle.danger)
                     if result.attempt > 0 {
-                        Text("Retrying · attempt \(result.attempt)").font(.system(size: 12)).foregroundStyle(MStyle.muted)
+                        Text("Retrying · attempt \(result.attempt)").textFont(12).foregroundStyle(MStyle.muted)
                     }
                     MobileScreensTraceId(traceId: result.traceId, danger: true, longPress: true)
                     if expanded {
@@ -318,10 +318,10 @@ struct MobileScreensLinkedEnvironmentsSection: View {
                         if i > 0 { MSSeparator() }
                         let ok = links.reachable[p.endpoint]
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(p.name).font(.system(size: 16, weight: .bold)).foregroundStyle(MStyle.fg)
+                            Text(p.name).textFont(16, weight: .bold).foregroundStyle(MStyle.fg)
                             Text(p.status == "expired" ? "Expired. Link it again with a new pairing code."
                                  : ok == false ? "Not answering right now." : "Reachable")
-                                .font(.system(size: 12))
+                                .textFont(12)
                                 .foregroundStyle(ok == false || p.status == "expired" ? MStyle.danger : MStyle.muted)
                                 .lineLimit(2)
                         }
@@ -359,7 +359,7 @@ struct MobileScreensLinkSeveralAction: View {
         if store.isConnected && others.count >= 2 {
             Button { open = true } label: {
                 Text("Link several machines to \(environmentLabel)…")
-                    .font(.system(size: 16, weight: .semibold)).foregroundStyle(MStyle.fg)
+                    .textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .background(MStyle.groupedCard, in: Capsule())
             }
@@ -411,18 +411,18 @@ struct MobileScreensLinkSeveralSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text("Agents here can then launch, message and wait on chats on each machine you pick. Each appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
-                        .font(.system(size: 14)).foregroundStyle(MStyle.muted)
+                        .textFont(14).foregroundStyle(MStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     if machines.isEmpty {
                         Text("This app knows no other machines. Add them under Environments first.")
-                            .font(.system(size: 14)).foregroundStyle(MStyle.muted)
+                            .textFont(14).foregroundStyle(MStyle.muted)
                     } else {
                         if links.state == .loading {
-                            Text("Checking which machines are already linked…").font(.system(size: 14)).foregroundStyle(MStyle.muted)
+                            Text("Checking which machines are already linked…").textFont(14).foregroundStyle(MStyle.muted)
                         } else if case .failed(let e) = links.state {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("Could not check which machines are already linked, so none can be picked: \(e)")
-                                    .font(.system(size: 14)).foregroundStyle(MStyle.danger)
+                                    .textFont(14).foregroundStyle(MStyle.danger)
                                 Button("Retry") { Task { await links.refresh(base: store.baseURL) } }
                                     .buttonStyle(.bordered)
                             }
@@ -436,7 +436,7 @@ struct MobileScreensLinkSeveralSheet: View {
                         Button(allChosen ? "Select none" : "Select all") {
                             selected = allChosen ? [] : Set(selectable.map(\.id))
                         }
-                        .font(.system(size: 15, weight: .semibold))
+                        .textFont(15, weight: .semibold)
                         .foregroundStyle(MStyle.primary)
                         .disabled(busy || selectable.isEmpty)
                     }
@@ -451,11 +451,11 @@ struct MobileScreensLinkSeveralSheet: View {
                         let failed = outcomes.count - linked
                         Text(failed == 0 ? (linked == 1 ? "Linked 1 machine." : "Linked \(linked) machines.")
                              : "Linked \(linked) of \(outcomes.count). The ones that failed stay selected, so you can try them again.")
-                            .font(.system(size: 14)).foregroundStyle(MStyle.muted)
+                            .textFont(14).foregroundStyle(MStyle.muted)
                     }
                     Button { Task { await submit() } } label: {
                         Text(busy ? "Linking…" : chosen.count == 1 ? "Link 1 machine" : "Link \(chosen.count) machines")
-                            .font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
+                            .textFont(16, weight: .bold).foregroundStyle(.white)
                             .frame(maxWidth: .infinity, minHeight: 50)
                             .background(MStyle.primary.opacity(busy || chosen.isEmpty ? 0.4 : 1), in: Capsule())
                     }
@@ -463,7 +463,7 @@ struct MobileScreensLinkSeveralSheet: View {
                     .disabled(busy || chosen.isEmpty)
                     Button { dismiss() } label: {
                         Text(outcomes.isEmpty ? "Cancel" : "Done")
-                            .font(.system(size: 16, weight: .semibold)).foregroundStyle(MStyle.fg)
+                            .textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
                             .frame(maxWidth: .infinity, minHeight: 50)
                             .background(MStyle.groupedCard, in: Capsule())
                     }
@@ -500,17 +500,17 @@ struct MobileScreensLinkSeveralSheet: View {
             if selected.contains(m.id) { selected.remove(m.id) } else { selected.insert(m.id) }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "desktopcomputer").font(.system(size: 17)).foregroundStyle(MStyle.muted)
+                Image(systemName: "desktopcomputer").glyphFont(17).foregroundStyle(MStyle.muted)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(m.label).font(.system(size: 18)).foregroundStyle(available ? MStyle.fg : MStyle.muted).lineLimit(1)
+                    Text(m.label).textFont(18).foregroundStyle(available ? MStyle.fg : MStyle.muted).lineLimit(1)
                     if let status {
-                        Text(status).font(.system(size: 14))
+                        Text(status).textFont(14)
                             .foregroundStyle({ if case .failed = outcome { return MStyle.danger } else { return MStyle.muted } }())
                     }
                 }
                 Spacer(minLength: 0)
                 if checked {
-                    Image(systemName: "checkmark").font(.system(size: 17, weight: .semibold)).foregroundStyle(MStyle.primary)
+                    Image(systemName: "checkmark").glyphFont(17, weight: .semibold).foregroundStyle(MStyle.primary)
                 }
             }
             .padding(16)

@@ -99,7 +99,7 @@ struct RemoteTabAddressBar: View {
             }
             TextField("Search or enter URL", text: $draft)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .textFont(13)
                 .foregroundStyle(focused ? FStyle.textStrong(scheme) : FStyle.text(scheme).opacity(0.85))
                 .focused($focused)
                 .disabled(!canOperate)
@@ -116,7 +116,7 @@ struct RemoteTabAddressBar: View {
                 .accessibilityLabel("Search or enter URL")
                 .help(canOperate ? tab.url : "Take control to navigate this tab")
             Button { openHere() } label: {
-                Image(systemName: "arrow.up.right.square").font(.system(size: 13))
+                Image(systemName: "arrow.up.right.square").glyphFont(13)
                     .foregroundStyle(FStyle.textMuted(scheme)).frame(width: 24, height: 24).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -127,7 +127,7 @@ struct RemoteTabAddressBar: View {
             CloseAgentBrowsersButton(base: base, tabs: agentTabs, onClosed: onClosed)
             if let control = remote.client?.control {
                 Text(control.label)
-                    .font(.system(size: 11))
+                    .textFont(11)
                     .foregroundStyle(FStyle.textDim(scheme))
                     .lineLimit(1)
                     .fixedSize()
@@ -151,7 +151,7 @@ struct RemoteTabAddressBar: View {
 
     private func button(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 13))
+            Image(systemName: symbol).glyphFont(13)
                 .foregroundStyle(FStyle.textMuted(scheme))
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
@@ -168,7 +168,7 @@ struct RemoteTabAddressBar: View {
 struct AgentTabBadge: View {
     var body: some View {
         Label("Agent", systemImage: "sparkles")
-            .font(.system(size: 11, weight: .semibold))
+            .textFont(11, weight: .semibold)
             .labelStyle(.titleAndIcon)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)

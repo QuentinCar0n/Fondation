@@ -77,7 +77,7 @@ struct MobileAccountBarButton: View {
             if let testName {
                 ZStack {
                     Circle().fill(MStyle.primary)
-                    Text(FStyle.monogram(testName)).font(.system(size: 16, weight: .semibold)).foregroundStyle(MStyle.onPrimary)
+                    Text(FStyle.monogram(testName)).textFont(16, weight: .semibold).foregroundStyle(MStyle.onPrimary)
                 }
                 .frame(width: MobileRoundGlyph.diameter, height: MobileRoundGlyph.diameter)
             } else if account.isSignedIn {
@@ -128,7 +128,7 @@ struct MobileLandingAccountButton: View {
                 MobileAccountPicture(size: 34)
                 if !typeSize.isAccessibilitySize {
                     Text(MobileBrandTitle.product)
-                        .font(.scaled(22, weight: .semibold))
+                        .textFont(22, weight: .semibold)
                         .kerning(-0.6)
                         .foregroundStyle(MStyle.fg)
                         .fixedSize()
@@ -149,8 +149,8 @@ struct MobileLandingAccountButton: View {
 
     private var chatsLabel: some View {
         HStack(spacing: 4) {
-            Text("Chats").font(.scaled(16, weight: .medium))
-            Image(systemName: "chevron.forward").font(.scaled(12, weight: .semibold))
+            Text("Chats").textFont(16, weight: .medium)
+            Image(systemName: "chevron.forward").glyphFont(12, weight: .semibold)
         }
         .foregroundStyle(MStyle.fg.opacity(0.75))
     }
@@ -206,15 +206,28 @@ struct MobileHomeRecents: View {
     var body: some View {
         let items = Self.recent(store, limit: limit)
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(items) { t in
-                    MobileHomeRecentRow(thread: t) { onOpen(t.id) }
+            Group {
+                if typeSize.isAccessibilitySize {
+                    // Only the rows the screen has room for: squeezed, they ran into each other.
+                    ViewThatFits(in: .vertical) {
+                        ForEach((1...items.count).reversed(), id: \.self) { n in rows(Array(items.prefix(n))) }
+                    }
+                } else {
+                    rows(items)
                 }
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Recent chats")
             .accessibilityIdentifier("fd.home.recents")
             .transition(.opacity)
+        }
+    }
+
+    private func rows(_ items: [ThreadSummary]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(items) { t in
+                MobileHomeRecentRow(thread: t) { onOpen(t.id) }
+            }
         }
     }
 }
@@ -241,7 +254,7 @@ struct MobileHomeRecentRow: View {
                 // Two lines at most: a long title wraps once instead of reading as clipped text
                 // (accessibility audit, E2E G3).
                 Text(title)
-                    .font(.scaled(17))
+                    .textFont(17)
                     .foregroundStyle(MStyle.fg)
                     .lineLimit(2)
                     .truncationMode(.tail)
@@ -250,7 +263,8 @@ struct MobileHomeRecentRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 26)
-            .frame(minHeight: 44)
+            .textRow(height: 44)
+            .fixedSize(horizontal: false, vertical: true)
             .contentShape(Rectangle())
             // [motion] The chat grows out of the home composer, not the row (MobileComposerZoom).
         }
@@ -268,7 +282,7 @@ struct MobileHomeRecentRow: View {
             Circle().fill(MStyle.primary).frame(width: 8, height: 8)
         } else {
             Image(systemName: "bubble.left")
-                .font(.scaled(14, weight: .regular))
+                .glyphFont(14, weight: .regular)
                 .foregroundStyle(MStyle.fg.opacity(0.55))
         }
     }
@@ -295,7 +309,7 @@ struct MobileChatsPageToolbar: ToolbarContent {
         }.withoutGlass()
         ToolbarItem(placement: .principal) {
             Text(MobileAccountName.current)
-                .font(.scaled(17, weight: .semibold))
+                .textFont(17, weight: .semibold)
                 .foregroundStyle(MStyle.fg)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
@@ -324,12 +338,12 @@ struct MobileChatsDestinationRow: View {
         Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: icon)
-                    .font(.scaled(18, weight: .regular))
+                    .glyphFont(18, weight: .regular)
                     .foregroundStyle(MStyle.fg)
                     .frame(width: 24)
-                Text(title).font(.scaled(17)).foregroundStyle(MStyle.fg).lineLimit(1)
+                Text(title).textFont(17).foregroundStyle(MStyle.fg).multilineTextAlignment(.leading).textLines(1)
                 if let value {
-                    Text(value).font(.scaled(15).monospacedDigit()).foregroundStyle(MStyle.fg.opacity(0.7))
+                    Text(value).textFont(15).monospacedDigit().foregroundStyle(MStyle.fg.opacity(0.7))
                 }
                 if let status {
                     Circle().fill(status.color).frame(width: 7, height: 7)
@@ -337,7 +351,7 @@ struct MobileChatsDestinationRow: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 20)
-            .frame(minHeight: 46)
+            .textRow(height: 46)
             .contentShape(Rectangle())
         }
         .buttonStyle(MobileRowPressStyle())
@@ -400,7 +414,7 @@ struct MobileChatsRecentMenu: View {
             }
         } label: {
             Image(systemName: "line.3.horizontal.decrease")
-                .font(.scaled(14, weight: .medium))
+                .glyphFont(14, weight: .medium)
                 .foregroundStyle(MStyle.fg)
                 .frame(width: 32, height: 32)
                 .background(MStyle.fg.opacity(0.06), in: Circle())

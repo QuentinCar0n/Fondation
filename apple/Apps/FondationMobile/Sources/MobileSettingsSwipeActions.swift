@@ -24,10 +24,10 @@ struct W4LabsWarning: View {
             ScrollView {
                 VStack(spacing: 36) {
                     VStack(spacing: 20) {
-                        Image(systemName: "flask").font(.system(size: 44)).foregroundStyle(MStyle.warning)
+                        Image(systemName: "flask").glyphFont(44).foregroundStyle(MStyle.warning)
                             .accessibilityHidden(true)
                         Text("Labs features are not stable")
-                            .font(.system(size: 24, weight: .bold)).foregroundStyle(MStyle.fg)
+                            .textFont(24, weight: .bold).foregroundStyle(MStyle.fg)
                             .multilineTextAlignment(.center)
                             .accessibilityAddTraits(.isHeader)
                     }
@@ -40,7 +40,7 @@ struct W4LabsWarning: View {
                 .padding(.horizontal, 32).padding(.top, 32).padding(.bottom, 24)
             }
             Button(action: onAccept) {
-                Text("I understand").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                Text("I understand").textFont(17, weight: .semibold).foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(MStyle.primary, in: Capsule())
             }
@@ -52,11 +52,11 @@ struct W4LabsWarning: View {
 
     private func point(_ icon: String, _ title: String, _ body: String) -> some View {
         HStack(alignment: .top, spacing: 16) {
-            Image(systemName: icon).font(.system(size: 22)).foregroundStyle(MStyle.fg).frame(width: 28)
+            Image(systemName: icon).glyphFont(22).foregroundStyle(MStyle.fg).frame(width: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(MStyle.fg)
-                Text(body).font(.system(size: 15)).foregroundStyle(MStyle.muted).fixedSize(horizontal: false, vertical: true)
+                Text(title).textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
+                Text(body).textFont(15).foregroundStyle(MStyle.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityElement(children: .combine)
@@ -298,13 +298,13 @@ struct W4RawAudioMicButton: View {
                     TimelineView(.periodic(from: start, by: 1)) { ctx in
                         let s = max(0, Int(ctx.date.timeIntervalSince(start)))
                         HStack(spacing: 4) {
-                            Image(systemName: "stop.fill").font(.system(size: 11)).foregroundStyle(FStyle.stop)
-                            Text("\(s / 60):\(String(format: "%02d", s % 60))").font(.system(size: 12).monospacedDigit())
+                            Image(systemName: "stop.fill").glyphFont(11).foregroundStyle(FStyle.stop)
+                            Text("\(s / 60):\(String(format: "%02d", s % 60))").textFont(12).monospacedDigit()
                                 .foregroundStyle(MStyle.fg)
                         }
                     }
                 } else {
-                    Image(systemName: "waveform").font(.system(size: 15, weight: .medium)).foregroundStyle(MStyle.muted)
+                    Image(systemName: "waveform").glyphFont(15, weight: .medium).foregroundStyle(MStyle.muted)
                 }
             }
             .frame(minWidth: 32, minHeight: 32)

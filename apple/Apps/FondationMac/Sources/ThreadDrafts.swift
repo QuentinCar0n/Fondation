@@ -63,7 +63,7 @@ final class ThreadDraftStore: ObservableObject {
 struct UnsentDraftIndicator: View {
     var body: some View {
         Image(systemName: "square.and.pencil")
-            .font(.system(size: 10, weight: .medium))
+            .glyphFont(10, weight: .medium)
             .foregroundStyle(FondationPalette.amber)
             .help("Unsent draft")
             .accessibilityLabel("Unsent draft")
@@ -135,8 +135,8 @@ struct SidebarFolderDropOverlay: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: "folder.badge.plus").font(.system(size: 18)).foregroundStyle(FStyle.textMuted(scheme))
-            Text("Drop folders to add projects").font(.system(size: 13)).foregroundStyle(FStyle.text(scheme))
+            Image(systemName: "folder.badge.plus").glyphFont(18).foregroundStyle(FStyle.textMuted(scheme))
+            Text("Drop folders to add projects").textFont(13).foregroundStyle(FStyle.text(scheme))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))

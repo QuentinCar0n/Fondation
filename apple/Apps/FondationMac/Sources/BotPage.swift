@@ -54,7 +54,7 @@ struct MacBotStatusText: View {
         HStack(spacing: 4) {
             if word.isNeedsYou { Circle().fill(BotStyle.amber).frame(width: 6, height: 6) }
             Text(text)
-                .font(.system(size: size, weight: word.isNeedsYou ? .semibold : .regular))
+                .textFont(size, weight: word.isNeedsYou ? .semibold : .regular)
                 .foregroundStyle(word.isNeedsYou ? BotStyle.amber : FStyle.textMuted(scheme))
                 .lineLimit(1)
                 .botShimmer(word == .working)
@@ -98,7 +98,7 @@ struct BotThreadHeader: View {
                     .accessibilityLabel("\(bot.name)'s settings")
                     .accessibilityIdentifier("fd.bot.header.avatar")
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(bot.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                        Text(bot.name).textFont(13.5, weight: .semibold).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                             .accessibilityAddTraits(.isHeader)
                         MacBotStatusText(word: word, action: BotCurrentAction.text(page: store.currentPage, bot: bot))
                     }
@@ -140,7 +140,7 @@ struct BotSettingsGear: View {
     var body: some View {
         Button { tab = .settings } label: {
             Image(systemName: "gearshape")
-                .font(.system(size: 14, weight: .regular))
+                .glyphFont(14, weight: .regular)
                 .foregroundStyle(hover ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 .frame(width: 28, height: 28)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -307,7 +307,7 @@ struct MacBotApprovalItem: View {
             VStack(alignment: .leading, spacing: 2) {
                 BotAlwaysAllowLine(appName: name, busy: allowing) { allow(app, bot: bot) }
                 if allowFailed {
-                    Text("Could not add \(name). Try again.").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text("Could not add \(name). Try again.").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                 }
             }
             .frame(maxWidth: 420, alignment: .leading)
@@ -451,7 +451,7 @@ struct BotTag: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 11, weight: .medium))
+            .textFont(11, weight: .medium)
             .foregroundStyle(color)
             .padding(.horizontal, 6)
             .frame(height: 18)

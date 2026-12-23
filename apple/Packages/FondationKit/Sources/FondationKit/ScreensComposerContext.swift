@@ -222,11 +222,11 @@ public struct ComposerContextChip: View {
             if let onTap { onTap() } else { NotificationCenter.default.post(name: .fondationOpenComposerContext, object: reference) }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: unavailable ? "exclamationmark.triangle" : Self.icon(r?.kind)).font(.system(size: 11, weight: .semibold))
-                Text(label).font(.system(size: 12)).lineLimit(1)
+                Image(systemName: unavailable ? "exclamationmark.triangle" : Self.icon(r?.kind)).glyphFont(11, weight: .semibold)
+                Text(label).textFont(12).lineLimit(1)
             }
             .foregroundStyle(unavailable ? Color.orange : Color.secondary)
-            .padding(.horizontal, 8).frame(height: 24)
+            .padding(.horizontal, 8).frame(minHeight: 24)
             .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)

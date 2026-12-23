@@ -39,7 +39,7 @@ struct AddProviderSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add provider").font(.system(size: 16, weight: .semibold))
+            Text("Add provider").textFont(16, weight: .semibold)
             stepIndicator
             switch step {
             case 1: chooseStep
@@ -58,7 +58,7 @@ struct AddProviderSheet: View {
         HStack(spacing: 6) {
             ForEach(Array(stepNames.enumerated()), id: \.offset) { i, n in
                 if i > 0 { LucideIcon(name: "chevron-right", size: 11).foregroundStyle(SettingsColors.muted(scheme)) }
-                Text(n).font(SFont.ui(12, i + 1 == step ? .semibold : .regular))
+                Text(n).settingsFont(12, i + 1 == step ? .semibold : .regular)
                     .foregroundStyle(i + 1 == step ? SettingsColors.strong(scheme) : SettingsColors.muted(scheme))
             }
         }
@@ -68,33 +68,33 @@ struct AddProviderSheet: View {
 
     private var chooseStep: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Choose an agent").font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Choose an agent").settingsFont(13, .medium).foregroundStyle(SettingsColors.muted(scheme))
             ForEach(builtIns) { r in driverRadio(r) }
-            Toggle("More providers", isOn: $moreProviders).toggleStyle(.checkbox).font(SFont.ui(13))
+            Toggle("More providers", isOn: $moreProviders).toggleStyle(.checkbox).settingsFont(13)
             if moreProviders {
-                Text("Or choose from ACP Registry").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Or choose from ACP Registry").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 STextField(placeholder: "Search ACP Registry", text: $search, width: nil)
                     .accessibilityLabel("Search ACP Registry")
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
                         if registryLoading {
-                            Text("Searching the ACP Registry.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                            Text("Searching the ACP Registry.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                         } else if filteredRegistry.isEmpty {
-                            Text("No compatible agents found").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                            Text("No compatible agents found").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                         }
                         ForEach(filteredRegistry) { r in driverRadio(r) }
                     }
                 }
                 .frame(maxHeight: 160)
-                Toggle("Enter manually", isOn: $manual).toggleStyle(.checkbox).font(SFont.ui(13))
+                Toggle("Enter manually", isOn: $manual).toggleStyle(.checkbox).settingsFont(13)
                 if manual {
                     // Option « Local ACP ».
-                    Text("Local ACP").font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                    Text("Run an installed ACP executable on \(environmentName).").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("Local ACP").settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
+                    Text("Run an installed ACP executable on \(environmentName).").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     STextField(placeholder: "Local ACP command", text: $command, width: nil, mono: true)
                         .accessibilityLabel("Local ACP command")
                     if command.trimmingCharacters(in: .whitespaces).isEmpty {
-                        Text("Executable is required.").font(SFont.ui(12)).foregroundStyle(FStyle.removed)
+                        Text("Executable is required.").settingsFont(12).foregroundStyle(FStyle.removed)
                     }
                 }
             }
@@ -126,7 +126,7 @@ struct AddProviderSheet: View {
             HStack(spacing: 8) {
                 Image(systemName: sel ? "largecircle.fill.circle" : "circle").foregroundStyle(sel ? SettingsColors.switchOn : SettingsColors.muted(scheme))
                 AgentLogo(id: r.driverKind == "acp" ? (r.binaryPath ?? r.instanceId) : r.driverKind, label: r.label, size: 16)
-                Text(r.label).font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
+                Text(r.label).settingsFont(13).foregroundStyle(SettingsColors.strong(scheme))
                 // Registre ACP : niveau de support d'après la réponse de l'agent à `initialize`.
                 if r.driverKind == "acp" { AcpSupportBadge(instanceId: r.instanceId) }
                 Spacer()
@@ -155,7 +155,7 @@ struct AddProviderSheet: View {
             }
             if !needsSignIn {
                 Text("This driver has no required configuration. You can add the instance now.")
-                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             }
             HStack {
                 SButton("Back") { step = 1 }
@@ -189,11 +189,11 @@ struct AddProviderSheet: View {
 
     private var signInStep: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Sign in to \(agentName)").font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+            Text("Sign in to \(agentName)").settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
             Text(startedSignIn ? "Complete sign-in in Terminal. This page updates when you are done." : "The instance was added. Sign in now, or later from its Account row.")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             if let cmd = signInCommand {
-                Text(cmd).font(.system(size: 12, design: .monospaced)).foregroundStyle(SettingsColors.strong(scheme))
+                Text(cmd).textFont(12, design: .monospaced).foregroundStyle(SettingsColors.strong(scheme))
                     .padding(8).frame(maxWidth: .infinity, alignment: .leading).sField()
                     .accessibilityLabel("Sign-in command")
                 HStack(spacing: 8) {
@@ -215,8 +215,8 @@ struct AddProviderSheet: View {
 
     private func field<C: View>(_ title: String, _ detail: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-            if !detail.isEmpty { Text(detail).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)) }
+            Text(title).settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
+            if !detail.isEmpty { Text(detail).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)) }
             content()
         }
     }

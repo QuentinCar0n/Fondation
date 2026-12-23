@@ -112,11 +112,11 @@ struct SCheckoutScopeChip: View {
             open = false
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).opacity(isOn ? 1 : 0)
+                Image(systemName: "checkmark").glyphFont(11, weight: .semibold).opacity(isOn ? 1 : 0)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+                    Text(title).settingsFont(13).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
                     if !detail.isEmpty {
-                        Text(detail).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1).truncationMode(.middle)
+                        Text(detail).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1).truncationMode(.middle)
                     }
                 }
                 Spacer(minLength: 0)

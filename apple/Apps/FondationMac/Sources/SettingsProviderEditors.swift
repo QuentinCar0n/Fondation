@@ -102,8 +102,8 @@ struct ProviderSettingsPlaceholder: View {
     var body: some View {
         VStack(spacing: 6) {
             LucideIcon(name: "monitor", size: 20).foregroundStyle(SettingsColors.muted(scheme))
-            Text(title).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-            Text(detail).font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme)).multilineTextAlignment(.center)
+            Text(title).settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme))
+            Text(detail).settingsFont(13).foregroundStyle(SettingsColors.muted(scheme)).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 40)
@@ -182,7 +182,7 @@ struct ProviderCustomModelAdder: View {
                     .accessibilityLabel("Custom model slug")
                 SSmallButton("Add", icon: "plus") { add() }
             }
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)) }
+            if let error { Text(error).settingsFont(12).foregroundStyle(FStyle.hex(0xF87171)) }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .onChange(of: draft) { _, _ in error = nil }
@@ -215,9 +215,9 @@ struct ProviderUnavailableDriverRow: View {
     let config: ProviderInstanceConfig
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(config.label.isEmpty ? config.instanceId : config.label).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+            Text(config.label.isEmpty ? config.instanceId : config.label).settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme))
             Text("This instance uses \(config.driverKind), which is not available in this build. Its configuration is preserved.")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
+                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.vertical, 12)

@@ -56,7 +56,7 @@ struct AccountConnectSettingsPage: View {
                     Spacer()
                     Button("Sign out") { Task { await account.signOut() } }
                         .buttonStyle(.plain)
-                        .font(SFont.ui(12, .medium))
+                        .settingsFont(12, .medium)
                         .foregroundStyle(SettingsColors.muted(scheme))
                         .accessibilityIdentifier("account.signOut")
                     Spacer()
@@ -139,7 +139,7 @@ struct AccountConnectSettingsPage: View {
                         ForEach(p.identities) { id in
                             HStack(spacing: 8) {
                                 AccountProviderIcon(id.provider, size: 16).foregroundStyle(SettingsColors.strong(scheme))
-                                Text(AccountProviderStyle.name(id.provider)).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                                Text(AccountProviderStyle.name(id.provider)).settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
                                 // The e-mail method does not repeat the header address; Apple and
                                 // GitHub always name the connected Apple ID or GitHub account.
                                 if let detail = AccountProviderStyle.detail(id, accountEmail: p.email) {
@@ -383,7 +383,7 @@ struct AccountConnectSettingsPage: View {
                 ForEach(account.hostRequests) { h in
                     SStackRow(h.name, "Reported: \(h.os) \(h.arch), Fondation \(h.version)" + (h.requestedIP.map { " · Seen from \($0)" } ?? "") + " · Requested \(h.createdAt.formatted(.relative(presentation: .named)))") {
                         HStack(spacing: 12) {
-                            Text(h.code).font(.system(size: 15, weight: .semibold, design: .monospaced)).foregroundStyle(SettingsColors.strong(scheme))
+                            Text(h.code).textFont(15, weight: .semibold, design: .monospaced).foregroundStyle(SettingsColors.strong(scheme))
                             SMuted("Add it only if the machine shows this code.")
                             Spacer()
                             SSmallButton("Reject", destructive: true) {
@@ -423,7 +423,7 @@ struct AccountConnectSettingsPage: View {
                 .titleExtra {
                     if m.isCurrent || m.host?.id == thisHostID {
                         Text(m.isCurrent ? "This device" : "This Mac")
-                            .font(SFont.ui(10.5, .medium))
+                            .settingsFont(10.5, .medium)
                             .foregroundStyle(SettingsColors.muted(scheme))
                             .padding(.horizontal, 6).padding(.vertical, 1.5)
                             .background(SettingsColors.strong(scheme).opacity(0.07), in: Capsule())
@@ -455,7 +455,7 @@ struct AccountConnectSettingsPage: View {
         if let limit = account.hostLimit {
             let used = account.hostsUsed ?? account.hosts.count
             Text("\(used) of \(limit)")
-                .font(SFont.ui(11.5).monospacedDigit())
+                .settingsFont(11.5).monospacedDigit()
                 .foregroundStyle(used >= limit ? Color.orange : SettingsColors.muted(scheme))
                 .help(used >= limit ? "All host spaces are in use. Deregister a server to link another machine." : "Host spaces used")
                 .accessibilityLabel("\(used) of \(limit) host spaces used")
@@ -492,7 +492,7 @@ struct AccountConnectSettingsPage: View {
                         Button("Revoke app access", role: .destructive) { Task { await account.revoke(d) } }
                     }
                 } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 13, weight: .medium))
+                    Image(systemName: "ellipsis").glyphFont(13, weight: .medium)
                         .foregroundStyle(SettingsColors.muted(scheme))
                         .frame(width: 24, height: 24).contentShape(Rectangle())
                 }
@@ -543,11 +543,11 @@ struct MacAccountHeaderRow: View {
                 .accessibilityLabel(account.avatarImage == nil ? "Add profile photo" : "Change profile photo")
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(SFont.ui(15, .semibold))
+                    .settingsFont(15, .semibold)
                     .foregroundStyle(SettingsColors.strong(scheme))
                     .lineLimit(1).truncationMode(.middle)
                 if !profile.displayName.isEmpty && !profile.email.isEmpty {
-                    Text(profile.email).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(profile.email).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                         .lineLimit(1).truncationMode(.middle)
                 }
                 if !profile.rootFingerprint.isEmpty {
@@ -558,8 +558,8 @@ struct MacAccountHeaderRow: View {
                         Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
                     } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: copied ? "checkmark" : "key.horizontal").font(.system(size: 9, weight: .semibold))
-                            Text(copied ? "Copied" : profile.rootFingerprint).font(.system(size: 11, design: .monospaced))
+                            Image(systemName: copied ? "checkmark" : "key.horizontal").glyphFont(9, weight: .semibold)
+                            Text(copied ? "Copied" : profile.rootFingerprint).textFont(11, design: .monospaced)
                         }
                         .foregroundStyle(copied ? Color.green : SettingsColors.muted(scheme))
                     }
@@ -568,7 +568,7 @@ struct MacAccountHeaderRow: View {
                     .accessibilityLabel("Root key \(profile.rootFingerprint), copy")
                 }
                 if let err = account.avatarError {
-                    Text(err).font(SFont.ui(11.5)).foregroundStyle(.red)
+                    Text(err).settingsFont(11.5).foregroundStyle(.red)
                 }
             }
             Spacer(minLength: 12)
@@ -642,21 +642,21 @@ struct MacAccountLinkSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Link a machine").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+            Text("Link a machine").settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme))
             Text("On the machine, run `fondationd connect link`, then type the code it shows. Link it only if the code matches.")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             if let h = candidate {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(h.name).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text(h.name).settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
                     Text("\(h.os) \(h.arch) · Fondation \(h.version)" + (h.requestedIP.map { " · \($0)" } ?? "") + " · Code \(h.code)")
-                        .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                        .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 }
             } else {
                 STextField(placeholder: "XXXX-XXXX", text: $code, width: nil, mono: true) { find() }
             }
             if let err = account.failureAlert?.message ?? account.errorMessage {
-                Text(err).font(SFont.ui(12)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                Text(err).settingsFont(12).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
@@ -713,9 +713,9 @@ struct MacAccountUnavailableRow: View {
                     if let img = account.cachedAvatarImage {
                         Image(decorative: img, scale: 1).resizable().interpolation(.high).scaledToFill().clipShape(Circle())
                     } else if initials.isEmpty {
-                        Image(systemName: "person.fill").font(.system(size: 18, weight: .medium))
+                        Image(systemName: "person.fill").glyphFont(18, weight: .medium)
                     } else {
-                        Text(initials).font(.system(size: 18, weight: .semibold))
+                        Text(initials).textFont(18, weight: .semibold)
                     }
                 }
                 .foregroundStyle(SettingsColors.strong(scheme))
@@ -723,18 +723,18 @@ struct MacAccountUnavailableRow: View {
                 .opacity(0.5)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 7) {
-                        Text(name).font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme).opacity(0.55))
+                        Text(name).settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme).opacity(0.55))
                             .lineLimit(1).truncationMode(.middle)
                         SBadge("Unavailable")
                     }
                     if let email = account.cachedProfile?.email, !email.isEmpty, email != name {
-                        Text(email).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.7))
+                        Text(email).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme).opacity(0.7))
                             .lineLimit(1).truncationMode(.middle)
                     }
                 }
                 Spacer(minLength: 0)
             }
-            Text(why.explanation).font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+            Text(why.explanation).settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 SButton(retrying ? "Checking..." : "Try again") {

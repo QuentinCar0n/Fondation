@@ -103,14 +103,14 @@ struct BotsSettingsPage: View {
         Button { recording ? stopRecording() : startRecording() } label: {
             HStack(spacing: 4) {
                 if recording {
-                    Text("Press shortcut…").font(SFont.ui(13))
+                    Text("Press shortcut…").settingsFont(13)
                 } else if let shown {
                     ForEach(Array(shown.display.map(String.init).enumerated()), id: \.offset) { _, k in
-                        Text(k).font(.system(size: 11, weight: .medium)).padding(.horizontal, 5).frame(minWidth: 20, minHeight: 20)
+                        Text(k).textFont(11, weight: .medium).padding(.horizontal, 5).frame(minWidth: 20, minHeight: 20)
                             .background(SettingsColors.strong(scheme).opacity(0.07), in: RoundedRectangle(cornerRadius: 4))
                     }
                 } else {
-                    Text("Record shortcut").font(SFont.ui(13))
+                    Text("Record shortcut").settingsFont(13)
                 }
             }
             .padding(.horizontal, 8).frame(height: 28).sField().contentShape(Rectangle())
@@ -180,7 +180,7 @@ struct BotsSettingsPage: View {
             SStackRow("Never captured", info: "Bots never see these apps: they are left out of every capture and their controls are never read. The list applies to every bot, from its next turn.") {
                 if let list = neverCapture {
                     if list.isEmpty {
-                        Text("No app. Every app can be captured.").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
+                        Text("No app. Every app can be captured.").textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
                     } else {
                         ForgeFlowLayout(spacing: 6) {
                             ForEach(list, id: \.self) { id in
@@ -211,7 +211,7 @@ struct BotsSettingsPage: View {
                         }
                     }
                 } else {
-                    Text("Loading…").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text("Loading…").textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
                 }
             }
             SRow("Keep the journal for", info: "Actions and their thumbnails are deleted after this many days.") {
@@ -220,7 +220,7 @@ struct BotsSettingsPage: View {
                         BotNumberField(shown: String(retention), range: BotsKV.journalRetentionRange,
                                        label: "Journal retention in days") { d in await saveRetention(d) }
                     }
-                    Text("days").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text("days").textFont(13).foregroundStyle(FStyle.textMuted(scheme))
                 }
             }
         }

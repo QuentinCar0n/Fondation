@@ -163,7 +163,7 @@ struct ModelMenuMinimalPanel: View {
                             let results = searchResults
                             if results.isEmpty {
                                 Text("No models found")
-                                    .font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
+                                    .textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
                                     .frame(maxWidth: .infinity, minHeight: 44)
                             }
                             ForEach(results) { m in row(m, showGroup: true, snap: snap) }
@@ -220,7 +220,7 @@ struct ModelMenuMinimalPanel: View {
             FIcon(name: .search, size: 13, color: FStyle.fgMuted(scheme).opacity(0.6))
             TextField("", text: $query, prompt: Text("Search models").foregroundColor(FStyle.fgMuted(scheme)))
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .textFont(13)
                 .foregroundStyle(FStyle.fg(scheme))
                 .focused($searchFocused)
                 .onSubmit {
@@ -239,7 +239,7 @@ struct ModelMenuMinimalPanel: View {
 
     private func header(_ t: String) -> some View {
         Text(t)
-            .font(.system(size: 11, weight: .medium))
+            .textFont(11, weight: .medium)
             .foregroundStyle(FStyle.fgMuted(scheme))
             .padding(.horizontal, 8)
             .padding(.top, 6)
@@ -261,9 +261,9 @@ struct ModelMenuMinimalPanel: View {
                     ProviderLogo(provider: m.provider, size: 14)
                 }
                 .frame(width: 16)
-                Text(m.shortLabel).font(.system(size: 13)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                Text(m.shortLabel).textFont(13).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                 if showGroup && m.groupName != m.provider {
-                    Text(m.groupName).font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
+                    Text(m.groupName).textFont(11).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
                 }
                 if isFavorite {
                     FIcon(name: .star, size: 9, color: FStyle.hex(0xE5A50A), filled: true)
@@ -272,7 +272,7 @@ struct ModelMenuMinimalPanel: View {
                 Spacer(minLength: 4)
                 if let index {
                     Text("⌘\(index + 1)")
-                        .font(.system(size: 11))
+                        .textFont(11)
                         .foregroundStyle(FStyle.fgMuted(scheme).opacity(lit ? 1 : 0.7))
                         .accessibilityLabel("Shortcut Command \(index + 1)")
                 }
@@ -303,14 +303,14 @@ struct ModelMenuMinimalPanel: View {
                 Button { withAnimation(.easeOut(duration: 0.12)) { expanded.toggle() } } label: {
                     HStack(spacing: 7) {
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 9, weight: .semibold))
+                            .glyphFont(9, weight: .semibold)
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .frame(width: 16)
                         Text(expanded ? "Fewer models" : "More models")
-                            .font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
+                            .textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
                         Spacer()
                         if !expanded {
-                            Text("\(count)").font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.7))
+                            Text("\(count)").textFont(11).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.7))
                         }
                     }
                     .padding(.horizontal, 8)
@@ -326,7 +326,7 @@ struct ModelMenuMinimalPanel: View {
     private var reasoning: some View {
         let choices = current?.effortChoices ?? ReasoningEffort.allCases
         return HStack(spacing: 8) {
-            Text("Reasoning").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+            Text("Reasoning").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
             Spacer(minLength: 0)
             FSegmented {
                 ForEach(Array(choices.enumerated()), id: \.element) { i, e in
@@ -362,7 +362,7 @@ struct ModelMenuMinimalPanel: View {
                             }
                         }
                     } label: {
-                        Text("Agent: \(value.capitalized)").font(.system(size: 12))
+                        Text("Agent: \(value.capitalized)").textFont(12)
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
@@ -380,7 +380,7 @@ struct ModelMenuMinimalPanel: View {
         Toggle(isOn: isOn) {
             HStack(spacing: 3) {
                 if let icon { FIcon(name: icon, size: 11, color: FStyle.fgMuted(scheme)) }
-                Text(title).font(.system(size: 12)).foregroundStyle(FStyle.fg(scheme).opacity(0.85))
+                Text(title).textFont(12).foregroundStyle(FStyle.fg(scheme).opacity(0.85))
             }
         }
         .toggleStyle(.checkbox)

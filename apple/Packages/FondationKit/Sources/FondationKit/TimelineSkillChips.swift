@@ -125,12 +125,12 @@ struct SkillMentionChip: View {
     var body: some View {
         Button { open.toggle() } label: {
             HStack(spacing: 3) {
-                Image(systemName: "sparkles").font(.system(size: 10, weight: .medium))
-                Text(skill?.name ?? name).font(.system(size: 13, weight: .medium))
+                Image(systemName: "sparkles").glyphFont(10, weight: .medium)
+                Text(skill?.name ?? name).textFont(13, weight: .medium)
             }
             .foregroundStyle(Self.accent)
             .padding(.horizontal, 4)
-            .frame(height: 20)
+            .frame(minHeight: 20)
             .background(Self.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
             .contentShape(Rectangle())
         }
@@ -189,8 +189,8 @@ struct SkillMentionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(skill?.name ?? name).font(.system(size: 13, weight: .medium))
-            Text(description).font(.system(size: 13)).foregroundStyle(.secondary)
+            Text(skill?.name ?? name).textFont(13, weight: .medium)
+            Text(description).textFont(13).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let path = skill?.path, !path.isEmpty {
                 Button("View instructions") { onViewInstructions(path) }

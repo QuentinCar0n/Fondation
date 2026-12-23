@@ -110,11 +110,11 @@ struct MacWhatsNewSheet: View {
             Divider().overlay(MacWhatsNewTone.stroke(scheme))
             HStack {
                 if let date = edition.date {
-                    Text(Self.displayDate(date)).font(.system(size: 12)).foregroundStyle(MacWhatsNewTone.muted(scheme))
+                    Text(Self.displayDate(date)).textFont(12).foregroundStyle(MacWhatsNewTone.muted(scheme))
                 }
                 Spacer()
                 Button(action: onContinue) {
-                    Text("Continue").font(.system(size: 13, weight: .semibold)).frame(minWidth: 96)
+                    Text("Continue").textFont(13, weight: .semibold).frame(minWidth: 96)
                         .foregroundStyle(activeState == .inactive ? AnyShapeStyle(.secondary) : AnyShapeStyle(MacWhatsNewTone.onIndigo(scheme)))
                 }
                 .buttonStyle(.borderedProminent)
@@ -153,15 +153,15 @@ struct MacWhatsNewSheet: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("VERSION \(edition.version)")
-                .font(.system(size: 11, weight: .semibold)).tracking(1.1)
+                .textFont(11, weight: .semibold).tracking(1.1)
                 .foregroundStyle(MacWhatsNewTone.indigo(scheme))
             Text("What's New in Fondation")
-                .font(.system(size: 30, weight: .semibold))
+                .textFont(30, weight: .semibold)
                 .foregroundStyle(MacWhatsNewTone.fg(scheme))
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("fd.whatsnew.title")
             if let subtitle = edition.subtitle {
-                Text(subtitle).font(.system(size: 14)).foregroundStyle(MacWhatsNewTone.muted(scheme))
+                Text(subtitle).textFont(14).foregroundStyle(MacWhatsNewTone.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -177,7 +177,7 @@ struct MacWhatsNewSheet: View {
                 } else {
                     ZStack {
                         MacWhatsNewTone.indigo(scheme)
-                        Image(systemName: h.symbol).font(.system(size: 44, weight: .light)).foregroundStyle(.white)
+                        Image(systemName: h.symbol).glyphFont(44, weight: .light).foregroundStyle(.white)
                     }
                 }
             }
@@ -185,9 +185,9 @@ struct MacWhatsNewSheet: View {
             .clipped()
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
-                Text(h.title).font(.system(size: 19, weight: .semibold))
+                Text(h.title).textFont(19, weight: .semibold)
                     .foregroundStyle(MacWhatsNewTone.fg(scheme))
-                Text(h.detail).font(.system(size: 13)).foregroundStyle(MacWhatsNewTone.muted(scheme))
+                Text(h.detail).textFont(13).foregroundStyle(MacWhatsNewTone.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(18)
@@ -203,7 +203,7 @@ struct MacWhatsNewSheet: View {
     private func section(_ kind: ReleaseNoteItem.Kind, _ items: [ReleaseNoteItem]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(kind.title.uppercased(), systemImage: kind.symbol)
-                .font(.system(size: 11, weight: .semibold)).tracking(0.8)
+                .textFont(11, weight: .semibold).tracking(0.8)
                 .foregroundStyle(kind == .fixed ? MacWhatsNewTone.muted(scheme) : MacWhatsNewTone.indigo(scheme))
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("fd.whatsnew.section.\(kind.rawValue)")
@@ -224,8 +224,8 @@ struct MacWhatsNewSheet: View {
         HStack(alignment: .top, spacing: 14) {
             tile(item)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(MacWhatsNewTone.fg(scheme))
-                Text(item.detail).font(.system(size: 12.5)).foregroundStyle(MacWhatsNewTone.muted(scheme))
+                Text(item.title).textFont(13, weight: .semibold).foregroundStyle(MacWhatsNewTone.fg(scheme))
+                Text(item.detail).textFont(12.5).foregroundStyle(MacWhatsNewTone.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -249,7 +249,7 @@ struct MacWhatsNewSheet: View {
                     case .improved: shape.fill(MacWhatsNewTone.indigo(scheme).opacity(0.15))
                     case .fixed: shape.fill(MacWhatsNewTone.fg(scheme).opacity(0.07))
                     }
-                    Image(systemName: item.symbol).font(.system(size: 16, weight: .semibold))
+                    Image(systemName: item.symbol).glyphFont(16, weight: .semibold)
                         .foregroundStyle(item.kind == .new ? MacWhatsNewTone.onIndigo(scheme)
                                          : item.kind == .improved ? MacWhatsNewTone.indigo(scheme) : MacWhatsNewTone.muted(scheme))
                 }
@@ -263,7 +263,7 @@ struct MacWhatsNewSheet: View {
 
     private var closeButton: some View {
         Button(action: onContinue) {
-            Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
+            Image(systemName: "xmark").glyphFont(11, weight: .bold)
                 .foregroundStyle(MacWhatsNewTone.muted(scheme))
                 .frame(width: 26, height: 26)
                 .background(MacWhatsNewTone.fg(scheme).opacity(0.07), in: Circle())

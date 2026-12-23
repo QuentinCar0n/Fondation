@@ -196,13 +196,13 @@ public struct TimelineFailureRow: View {
     }
 
     #if os(iOS)
-    @ScaledMetric(relativeTo: .subheadline) private var textSize: CGFloat = 14
-    @ScaledMetric(relativeTo: .headline) private var titleSize: CGFloat = 15
+    @TextSize private var textSize: CGFloat = 14
+    @TextSize private var titleSize: CGFloat = 15
     @Environment(\.dynamicTypeSize) private var typeSize
     private var stacked: Bool { typeSize.isAccessibilitySize }
     #else
-    private let textSize: CGFloat = 13
-    private let titleSize: CGFloat = 14
+    @TextSize private var textSize: CGFloat = 13
+    @TextSize private var titleSize: CGFloat = 14
     private let stacked = false
     #endif
 

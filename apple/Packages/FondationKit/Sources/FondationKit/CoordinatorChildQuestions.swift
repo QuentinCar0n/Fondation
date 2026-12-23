@@ -27,10 +27,10 @@ struct ChildQuestionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("\(AgentRunText.cleanTitle(title, role: nil)) asks")
-                .font(.system(size: 14, weight: .bold))
+                .textFont(14, weight: .bold)
                 .foregroundStyle(FStyle.fg(scheme))
             Text(item.kind.prompt ?? "")
-                .font(.system(size: 15))
+                .textFont(15)
                 .foregroundStyle(FStyle.fg(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             if !options.isEmpty, item.kind.multiSelect != true {
@@ -38,7 +38,7 @@ struct ChildQuestionRow: View {
                     ForEach(Array(options.enumerated()), id: \.offset) { _, option in
                         Button { send(option) } label: {
                             Text(option)
-                                .font(.system(size: 15, weight: .medium))
+                                .textFont(15, weight: .medium)
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .padding(.horizontal, 14)
                                 .background(FStyle.fg(scheme).opacity(scheme == .dark ? 0.08 : 0.05),
@@ -52,7 +52,7 @@ struct ChildQuestionRow: View {
             }
             HStack(spacing: 8) {
                 TextField(options.isEmpty ? "Answer" : "Or type an answer", text: $text, axis: .vertical)
-                    .font(.system(size: 15))
+                    .textFont(15)
                     .lineLimit(1...4)
                     .focused($focused)
                     .submitLabel(.send)
@@ -62,7 +62,7 @@ struct ChildQuestionRow: View {
                     .accessibilityIdentifier("fd.child.question.field")
                 Button { send(text) } label: {
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 16, weight: .semibold))
+                        .glyphFont(16, weight: .semibold)
                         .frame(width: 44, height: 44)
                         .modifier(ChildQuestionGlass())
                 }

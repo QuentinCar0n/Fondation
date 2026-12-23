@@ -18,7 +18,7 @@ struct DiagnosticsSharingControls: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Share crash reports").font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text("Share crash reports").settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
                     SMuted(uploadAvailable
                            ? "Sends crash, hang and performance reports from this Mac to the Fondation team. Paths, names and anything that looks like a credential are removed. Never your messages or files."
                            : "Not available in this build: reports stay on this Mac. Use Export diagnostics to share them.")
@@ -48,7 +48,7 @@ struct DiagnosticsSharingControls: View {
                 .disabled(exporting)
             }
             if let exportError {
-                Text(exportError).font(SFont.ui(12)).foregroundStyle(.red)
+                Text(exportError).settingsFont(12).foregroundStyle(.red)
             }
         }
     }

@@ -412,10 +412,10 @@ public struct DeviceTypeBar: View {
 
     public var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "keyboard").font(.system(size: 12)).foregroundStyle(.secondary)
+            Image(systemName: "keyboard").glyphFont(12).foregroundStyle(.secondary)
             TextField("Type on device", text: $text)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .textFont(13)
                 .focused($focused)
                 .onSubmit { sendAndReturn() }
                 #if os(iOS)
@@ -425,14 +425,14 @@ public struct DeviceTypeBar: View {
                 #endif
             if !text.isEmpty {
                 Button { send() } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 16, weight: .medium))
+                    Image(systemName: "arrow.up.circle.fill").glyphFont(16, weight: .medium)
                 }
                 .buttonStyle(.plain)
                 .help("Type the text on the device")
                 .accessibilityLabel("Type the text on the device")
             }
             Button { sendAndReturn() } label: {
-                Image(systemName: "return").font(.system(size: 12, weight: .medium))
+                Image(systemName: "return").glyphFont(12, weight: .medium)
             }
             .buttonStyle(.plain)
             .help("Press Return on the device")

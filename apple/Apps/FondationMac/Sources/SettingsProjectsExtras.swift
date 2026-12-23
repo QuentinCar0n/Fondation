@@ -74,15 +74,15 @@ struct ProjectIconRow: View {
 
     private var picker: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Image in this project").font(SFont.ui(13, .semibold))
+            Text("Image in this project").settingsFont(13, .semibold)
             TextField("Search image files…", text: $imageQuery)
-                .textFieldStyle(.plain).font(SFont.ui(12)).padding(.horizontal, 8).frame(height: 26).sField()
+                .textFieldStyle(.plain).settingsFont(12).padding(.horizontal, 8).frame(height: 26).sField()
                 .accessibilityLabel("Search image files…")
             VStack(alignment: .leading, spacing: 2) {
                 let found = (images ?? []).filter { imageQuery.isEmpty || $0.localizedCaseInsensitiveContains(imageQuery) }
                 ForEach(found.prefix(8), id: \.self) { rel in
                     Button { set("file:\(project.rootPath)/\(rel)"); picking = false } label: {
-                        Text(rel).font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                        Text(rel).textFont(11.5, design: .monospaced).lineLimit(1).truncationMode(.middle)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -198,7 +198,7 @@ struct ProjectRepositoriesSection: View {
                     SIconButton(icon: "plus", label: "Add \(name) to the project") { folders.append(f); save() }
                 }
                 .titleExtra {
-                    Text("In workspace file").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("In workspace file").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                         .padding(.horizontal, 6).frame(height: 18)
                         .overlay(Capsule().stroke(SettingsColors.divider(scheme)))
                 }
@@ -213,8 +213,8 @@ struct ProjectRepositoriesSection: View {
 
     private var addSheet: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add folder").font(.system(size: 16, weight: .semibold))
-            Text("Track a repository or folder anywhere on this project's machine.").font(.system(size: 12.5)).foregroundStyle(.secondary)
+            Text("Add folder").textFont(16, weight: .semibold)
+            Text("Track a repository or folder anywhere on this project's machine.").textFont(12.5).foregroundStyle(.secondary)
             HStack(spacing: 8) {
                 STextField(placeholder: "/path/to/repository", text: $path, width: 360, mono: true).accessibilityLabel("Folder path")
                 SButton("Browse…") {
@@ -255,7 +255,7 @@ struct ProjectRepositoriesSection: View {
                     Button { path = (dir as NSString).appendingPathComponent(name) + "/" } label: {
                         HStack(spacing: 6) {
                             LucideIcon(name: "folder", size: 13).foregroundStyle(SettingsColors.muted(scheme))
-                            Text(name).font(SFont.ui(12.5)).lineLimit(1)
+                            Text(name).settingsFont(12.5).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }

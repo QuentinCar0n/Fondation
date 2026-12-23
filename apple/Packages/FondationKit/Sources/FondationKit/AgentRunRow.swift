@@ -28,11 +28,11 @@ public struct AgentRunRow<Trailing: View>: View {
     let trailing: Trailing
     @Environment(\.colorScheme) private var scheme
     #if os(iOS)
-    @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
-    @ScaledMetric(relativeTo: .subheadline) private var statusSize: CGFloat = 14
+    @TextSize private var titleSize: CGFloat = 16
+    @TextSize private var statusSize: CGFloat = 14
     #else
-    private let titleSize: CGFloat = 14
-    private let statusSize: CGFloat = 12.5
+    @TextSize private var titleSize: CGFloat = 14
+    @TextSize private var statusSize: CGFloat = 12.5
     #endif
 
     public init(title: String, state: State, startedAt: Date? = nil, endedAt: Date? = nil, note: String? = nil,

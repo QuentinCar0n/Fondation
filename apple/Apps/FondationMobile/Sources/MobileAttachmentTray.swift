@@ -416,12 +416,12 @@ struct MobileAttachmentNoticeView: View {
     var body: some View {
         if let text = media.notice {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.circle.fill").font(.scaled(13)).foregroundStyle(.orange)
-                Text(text).font(.scaled(12)).foregroundStyle(MStyle.fg.opacity(0.85))
+                Image(systemName: "exclamationmark.circle.fill").glyphFont(13).foregroundStyle(.orange)
+                Text(text).textFont(12).foregroundStyle(MStyle.fg.opacity(0.85))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button { media.dismissNotice() } label: {
-                    Image(systemName: "xmark").font(.scaled(10, weight: .bold)).foregroundStyle(MStyle.muted)
+                    Image(systemName: "xmark").glyphFont(10, weight: .bold).foregroundStyle(MStyle.muted)
                         .frame(width: 22, height: 22).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -493,7 +493,7 @@ struct MobileAttachmentChip: View {
                 Image(uiImage: thumb).resizable().scaledToFill()
             } else {
                 Color.primary.opacity(0.08)
-                Image(systemName: "photo").font(.scaled(18)).foregroundStyle(.secondary)
+                Image(systemName: "photo").glyphFont(18).foregroundStyle(.secondary)
             }
             statusOverlay(size: 28)
         }
@@ -506,21 +506,21 @@ struct MobileAttachmentChip: View {
         HStack(spacing: 10) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10, style: .continuous).fill(kind.tint.opacity(0.18))
-                Image(systemName: kind.symbol).font(.scaled(16, weight: .semibold)).foregroundStyle(kind.tint)
+                Image(systemName: kind.symbol).glyphFont(16, weight: .semibold).foregroundStyle(kind.tint)
                 statusOverlay(size: 24).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 2) {
                 // [w4] Enregistrement « Raw audio » : « Audio ».
-                Text(W4RawAudio.displayName(filename: filename, mime: mime)).font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Text(W4RawAudio.displayName(filename: filename, mime: mime)).textFont(13, weight: .semibold).foregroundStyle(MStyle.fg)
                     .lineLimit(1).truncationMode(.middle)
-                Text(subtitle).font(.scaled(11)).foregroundStyle(failed != nil ? MStyle.danger : MStyle.muted).lineLimit(1)
+                Text(subtitle).textFont(11).foregroundStyle(failed != nil ? MStyle.danger : MStyle.muted).lineLimit(1)
                     .contentTransition(.numericText())
             }
             .frame(maxWidth: 118, alignment: .leading)
         }
         .padding(.leading, 10).padding(.trailing, 14)
-        .frame(height: 60)
+        .frame(minHeight: 60)
         .background(chipBackground)
         .clipShape(shape)
     }
@@ -559,7 +559,7 @@ struct MobileAttachmentChip: View {
         case .failed:
             ZStack {
                 MStyle.danger.opacity(0.35)
-                Image(systemName: "arrow.clockwise").font(.scaled(size * 0.55, weight: .bold)).foregroundStyle(.white)
+                Image(systemName: "arrow.clockwise").glyphFont(size * 0.55, weight: .bold).foregroundStyle(.white)
             }
             .transition(.opacity)
         case .done:
@@ -568,7 +568,7 @@ struct MobileAttachmentChip: View {
                 Image(systemName: "checkmark.circle.fill")
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(.white, Color.green)
-                    .font(.scaled(size * 0.85))
+                    .glyphFont(size * 0.85)
             }
             .transition(.scale(scale: 0.6).combined(with: .opacity))
         case .ready:
@@ -579,7 +579,7 @@ struct MobileAttachmentChip: View {
     private var removeButton: some View {
         Button(action: onRemove) {
             Image(systemName: "xmark")
-                .font(.scaled(9, weight: .bold))
+                .glyphFont(9, weight: .bold)
                 .foregroundStyle(.white)
                 .frame(width: 20, height: 20)
                 .background(Color.black.opacity(0.72), in: Circle())
@@ -649,8 +649,8 @@ struct MobileAttachmentPreviewScreen: View {
                 MobileQuickLookView(url: url).ignoresSafeArea(edges: .bottom).padding(.top, 52)
             } else if failed {
                 VStack(spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle").font(.scaled(28)).foregroundStyle(.white.opacity(0.7))
-                    Text("Could not open \(asset.filename)").font(.scaled(15, weight: .semibold)).foregroundStyle(.white)
+                    Image(systemName: "exclamationmark.triangle").glyphFont(28).foregroundStyle(.white.opacity(0.7))
+                    Text("Could not open \(asset.filename)").textFont(15, weight: .semibold).foregroundStyle(.white)
                     Button("Try again") { failed = false; Task { await load() } }.buttonStyle(.bordered).tint(.white)
                 }
             } else if let thumb = MobileAttachmentMedia.shared.thumb(asset.hashBlake3) {
@@ -672,8 +672,8 @@ struct MobileAttachmentPreviewScreen: View {
             glassButton("xmark", label: "Done") { dismiss() }
             Spacer()
             VStack(spacing: 1) {
-                Text(asset.filename).font(.scaled(14, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                Text("Draft attachment · \(AttachmentLimits.byteLabel(asset.sizeBytes))").font(.scaled(11)).opacity(0.7)
+                Text(asset.filename).textFont(14, weight: .semibold).lineLimit(1).truncationMode(.middle)
+                Text("Draft attachment · \(AttachmentLimits.byteLabel(asset.sizeBytes))").textFont(11).opacity(0.7)
             }
             .foregroundStyle(.white)
             Spacer()
@@ -687,7 +687,7 @@ struct MobileAttachmentPreviewScreen: View {
     @ViewBuilder
     private func glassButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         let b = Button(action: action) {
-            Image(systemName: symbol).font(.scaled(15, weight: .semibold)).foregroundStyle(.white)
+            Image(systemName: symbol).glyphFont(15, weight: .semibold).foregroundStyle(.white)
                 .frame(width: 40, height: 40)
         }
         .buttonStyle(.plain)
@@ -894,21 +894,21 @@ struct MobileAttachmentTray: View {
     private var menu: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Add to message").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Text("Add to message").textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if !selection.isEmpty {
                     addButton.transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
             }
-            .frame(height: 36)
+            .frame(minHeight: 36)
             .animation(MobileMotion.bounce, value: selection.isEmpty)
             if actions.room > 0 {
                 MobileRecentPhotosStrip(selection: $selection, limit: min(actions.room, 20))
                     .frame(height: 96)
             } else {
                 Text("The attachment limit has been reached.")
-                    .font(.scaled(13)).foregroundStyle(MStyle.muted)
+                    .textFont(13).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity, minHeight: 60)
             }
             HStack(spacing: 10) {
@@ -950,14 +950,14 @@ struct MobileAttachmentTray: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }
         } label: {
             HStack(spacing: 14) {
-                Image(systemName: symbol).font(.scaled(17, weight: .medium)).frame(width: 24)
-                Text(title).font(.scaled(16))
+                Image(systemName: symbol).glyphFont(17, weight: .medium).frame(width: 24)
+                Text(title).textFont(16)
                 Spacer()
-                Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.chevron)
+                Image(systemName: "chevron.right").glyphFont(13, weight: .semibold).foregroundStyle(MStyle.chevron)
             }
             .foregroundStyle(MStyle.fg)
             .padding(.horizontal, 14)
-            .frame(height: 52)
+            .frame(minHeight: 52)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -970,7 +970,7 @@ struct MobileAttachmentTray: View {
             close()
             actions.onAssets(picked)
         } label: {
-            Text("Add \(selection.count)").font(.scaled(15, weight: .semibold)).contentTransition(.numericText())
+            Text("Add \(selection.count)").textFont(15, weight: .semibold).contentTransition(.numericText())
                 .padding(.horizontal, 6)
         }
         .accessibilityLabel("Add \(selection.count) photo\(selection.count == 1 ? "" : "s")")
@@ -992,8 +992,8 @@ struct MobileAttachmentTray: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { tile.action() }
         } label: {
             VStack(spacing: 7) {
-                Image(systemName: tile.symbol).font(.scaled(21, weight: .medium))
-                Text(tile.id).font(.scaled(12, weight: .medium))
+                Image(systemName: tile.symbol).glyphFont(21, weight: .medium)
+                Text(tile.id).textFont(12, weight: .medium)
             }
             .foregroundStyle(MStyle.fg)
             .frame(maxWidth: .infinity, minHeight: 74)
@@ -1066,8 +1066,8 @@ struct MobileRecentPhotosStrip: View {
     private func placeholder(text: String, action: (() -> Void)?) -> some View {
         Button { action?() } label: {
             HStack(spacing: 8) {
-                Image(systemName: "photo.stack").font(.scaled(18))
-                Text(text).font(.scaled(14, weight: .medium))
+                Image(systemName: "photo.stack").glyphFont(18)
+                Text(text).textFont(14, weight: .medium)
             }
             .foregroundStyle(action == nil ? MStyle.muted : MStyle.fg)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1098,7 +1098,7 @@ struct MobileRecentPhotosStrip: View {
                 ZStack {
                     Circle().fill(index != nil ? MStyle.primary : Color.black.opacity(0.25))
                     Circle().strokeBorder(Color.white, lineWidth: 1.5)
-                    if let index { Text("\(index + 1)").font(.scaled(12, weight: .bold)).foregroundStyle(.white) }
+                    if let index { Text("\(index + 1)").textFont(12, weight: .bold).foregroundStyle(.white) }
                 }
                 .frame(width: 22, height: 22)
                 .scaleEffect(index != nil ? 1.12 : 1)
@@ -1184,20 +1184,20 @@ struct MobilePhotoGrid: View {
     private var header: some View {
         HStack(spacing: 8) {
             Button(action: onBack) {
-                Image(systemName: "chevron.left").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Image(systemName: "chevron.left").glyphFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
-            Text("Photos").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Text("Photos").textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             if !selection.isEmpty {
                 Button { onAdd(selection) } label: {
-                    Text("Add \(selection.count)").font(.scaled(15, weight: .semibold))
+                    Text("Add \(selection.count)").textFont(15, weight: .semibold)
                         .contentTransition(.numericText())
                         .foregroundStyle(MStyle.onPrimary)
-                        .padding(.horizontal, 16).frame(height: 36)
+                        .padding(.horizontal, 16).frame(minHeight: 36)
                         .background(MStyle.primary, in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -1213,7 +1213,7 @@ struct MobilePhotoGrid: View {
     private var grid: some View {
         ScrollView {
             if assets.isEmpty {
-                Text("No photos").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Text("No photos").textFont(14).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity).padding(.top, 60)
             }
             LazyVGrid(columns: columns, spacing: 3) {
@@ -1246,7 +1246,7 @@ struct MobilePhotoGrid: View {
                     ZStack {
                         Circle().fill(index != nil ? MStyle.primary : Color.black.opacity(0.25))
                         Circle().strokeBorder(Color.white, lineWidth: 1.5)
-                        if let index { Text("\(index + 1)").font(.scaled(12, weight: .bold)).foregroundStyle(MStyle.onPrimary) }
+                        if let index { Text("\(index + 1)").textFont(12, weight: .bold).foregroundStyle(MStyle.onPrimary) }
                     }
                     .frame(width: 24, height: 24)
                     .scaleEffect(index != nil ? 1.1 : 1)
@@ -1263,13 +1263,13 @@ struct MobilePhotoGrid: View {
 
     private var limitedBanner: some View {
         HStack(spacing: 10) {
-            Image(systemName: "photo.badge.checkmark").font(.scaled(16)).foregroundStyle(MStyle.muted)
+            Image(systemName: "photo.badge.checkmark").glyphFont(16).foregroundStyle(MStyle.muted)
             Text("You shared only some photos with Fondation.")
-                .font(.scaled(13)).foregroundStyle(MStyle.muted)
+                .textFont(13).foregroundStyle(MStyle.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             Button("Manage") { manageLimited() }
-                .font(.scaled(14, weight: .semibold))
+                .textFont(14, weight: .semibold)
                 .foregroundStyle(MStyle.primary)
                 .frame(minHeight: 44)
         }
@@ -1281,14 +1281,14 @@ struct MobilePhotoGrid: View {
         VStack(spacing: 14) {
             Spacer(minLength: 8)
             Image(systemName: "photo.stack.fill")
-                .font(.scaled(44)).foregroundStyle(MStyle.primary)
+                .glyphFont(44).foregroundStyle(MStyle.primary)
                 .symbolEffect(.bounce, options: .repeat(1), value: status)
-            Text("Attach photos from your library").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Text("Attach photos from your library").textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
             Text("Fondation shows your recent photos here, so you can add them without leaving the chat.")
-                .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                .textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
             Button { Task { await request() } } label: {
-                Text("Allow Access").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.onPrimary)
+                Text("Allow Access").textFont(16, weight: .semibold).foregroundStyle(MStyle.onPrimary)
                     .frame(maxWidth: 260, minHeight: 48)
                     .background(MStyle.primary, in: Capsule())
             }
@@ -1303,15 +1303,15 @@ struct MobilePhotoGrid: View {
     private var deniedCard: some View {
         VStack(spacing: 12) {
             Spacer(minLength: 8)
-            Image(systemName: "photo.badge.exclamationmark").font(.scaled(40)).foregroundStyle(MStyle.muted)
-            Text("Photo access is off").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Image(systemName: "photo.badge.exclamationmark").glyphFont(40).foregroundStyle(MStyle.muted)
+            Text("Photo access is off").textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
             Text("Turn on Photos access for Fondation in Settings to attach photos.")
-                .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                .textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
             Button("Open Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             }
-            .font(.scaled(16, weight: .semibold))
+            .textFont(16, weight: .semibold)
             .foregroundStyle(MStyle.primary)
             .frame(minHeight: 44)
             Spacer(minLength: 8)
@@ -1389,7 +1389,7 @@ struct MobileAttachmentDropZone: ViewModifier {
                         shape.fill(FStyle.accentAuto.opacity(0.16))
                         shape.strokeBorder(FStyle.accentAuto, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
                         Label("Drop to attach", systemImage: "paperclip")
-                            .font(.scaled(14, weight: .semibold))
+                            .textFont(14, weight: .semibold)
                             .foregroundStyle(FStyle.accentAuto)
                     }
                     .allowsHitTesting(false)

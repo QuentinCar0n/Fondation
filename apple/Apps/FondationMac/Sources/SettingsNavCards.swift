@@ -38,7 +38,7 @@ struct SettingsAccountLoadingPage: View {
     var body: some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
-            Text("One moment while your account loads.").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("One moment while your account loads.").settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
         }
         .frame(maxWidth: .infinity, minHeight: 160)
     }
@@ -82,7 +82,7 @@ struct CustomizeSettingsPage: View {
                 if let skills, !skills.isEmpty {
                     ForEach(skills.prefix(allSkills ? skills.count : 8)) { s in
                         SRow(s.name, Self.firstSentence(s.description)) {
-                            Text(s.scope).font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
+                            Text(s.scope).settingsFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
                         }
                     }
                     if skills.count > 8 {
@@ -113,7 +113,7 @@ struct CustomizeSettingsPage: View {
     /// Valeur atténuée puis bouton d'ouverture de la page.
     private func trailing(_ value: String?, title: String = "Open", action: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
-            if let value { Text(value).font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme)) }
+            if let value { Text(value).settingsFont(13).foregroundStyle(SettingsColors.muted(scheme)) }
             SButton(title, action: action)
         }
     }
@@ -143,14 +143,14 @@ struct SettingsNavSearchField: View {
                 .foregroundStyle(SettingsColors.muted(scheme).opacity(focused ? 1 : 0.85))
             TextField("", text: $text, prompt: Text("Search").foregroundColor(SettingsColors.muted(scheme)))
                 .textFieldStyle(.plain)
-                .font(SFont.ui(14))
+                .settingsFont(14)
                 .foregroundStyle(SettingsColors.strong(scheme))
                 .focused($focused)
                 .onSubmit(onSubmit)
                 .onExitCommand { if text.isEmpty { focused = false } else { text = "" } }
                 .accessibilityLabel("Search settings")
             if text.isEmpty {
-                Text("/").font(.system(size: 11, weight: .semibold, design: .rounded))
+                Text("/").glyphFont(11, weight: .semibold, design: .rounded)
                     .foregroundStyle(SettingsColors.muted(scheme))
                     .frame(width: 18, height: 18)
                     .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(SettingsColors.kbd(scheme)))
@@ -158,7 +158,7 @@ struct SettingsNavSearchField: View {
                     .accessibilityHidden(true)
             } else {
                 Button { text = "" } label: {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 12))
+                    Image(systemName: "xmark.circle.fill").glyphFont(12)
                         .foregroundStyle(SettingsColors.muted(scheme).opacity(0.8))
                 }
                 .buttonStyle(.plain)

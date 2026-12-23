@@ -34,16 +34,18 @@ struct MobileConnectorRowLabel: View {
         let status = service.status(for: kind)
         HStack(spacing: MSMetrics.iconGap) {
             DeviceConnectorIcon(kind: kind, size: MSMetrics.appIcon)
-            Text(kind.title).font(.scaled(17)).foregroundStyle(MStyle.fg).lineLimit(1)
-            Spacer(minLength: 8)
-            Text(status.label)
-                .font(FStyle.status(16))
-                .foregroundStyle(status.isAction ? MStyle.primary : MStyle.muted)
-                .lineLimit(1)
+            TextStack(spacing: 4) {
+                Text(kind.title).textFont(17).foregroundStyle(MStyle.fg).multilineTextAlignment(.leading).textLines(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(status.label)
+                    .textFont(FStyle.status(16))
+                    .foregroundStyle(status.isAction ? MStyle.primary : MStyle.muted)
+                    .lineLimit(1)
+            }
             MSChevron()
         }
         .padding(.horizontal, m.hPad)
-        .frame(minHeight: MSMetrics.iconRow)
+        .textRow(height: MSMetrics.iconRow)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(kind.title), \(status.label)")
@@ -290,7 +292,7 @@ struct MobileConnectorDetail: View {
                 MSSeparator()
                 ScrollView(.horizontal) {
                     Text(preview.count > 4000 ? String(preview.prefix(4000)) + "\n…" : preview)
-                        .font(.scaled(12, design: .monospaced))
+                        .textFont(12, design: .monospaced)
                         .foregroundStyle(MStyle.fg)
                         .textSelection(.enabled)
                         .padding(.horizontal, 16).padding(.vertical, 12)
@@ -339,7 +341,7 @@ struct MobileConnectorDetail: View {
         .task { await service.refreshPasswordSources() }
         MSSection("Fondation vault", footer: "Stored in the Mac's Keychain, never on this iPhone.",
                   info: "Values live in the macOS Keychain of the Mac running Fondation, never on this iPhone and never in a chat. An agent asks for a secret by name and gets it only after you approve that use.", trailing: {
-            Button { addingSecret = true } label: { Image(systemName: "plus").font(.scaled(15, weight: .semibold)) }
+            Button { addingSecret = true } label: { Image(systemName: "plus").glyphFont(15, weight: .semibold) }
                 .accessibilityLabel("Add secret")
                 .padding(.trailing, MSMetrics.hig.textInset)
         }) {
@@ -389,18 +391,18 @@ struct MobileAddSecretSheet: View {
                     TextField("Name", text: $name)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
-                        .font(MSType.body)
+                        .textFont(MSType.body)
                         .padding(.horizontal, 16).frame(minHeight: MSMetrics.hig.minRow)
                 }
                 MSSection {
                     SecureField("Value", text: $value)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .font(MSType.body)
+                        .textFont(MSType.body)
                         .padding(.horizontal, 16).frame(minHeight: MSMetrics.hig.minRow)
                     MSSeparator()
                     TextField("Description (optional)", text: $note)
-                        .font(MSType.body)
+                        .textFont(MSType.body)
                         .padding(.horizontal, 16).frame(minHeight: MSMetrics.hig.minRow)
                 }
                 if let error { MSNote(error).foregroundStyle(MStyle.danger) }
@@ -447,7 +449,7 @@ struct MobilePasswordSourceDetail: View {
             if let s = source {
                 MSConnectorHeader(title: s.title, explanation: Self.explanation(id), tracker: titleTracker) {
                     Image(systemName: id == "onepass" ? "lock.shield.fill" : "key.horizontal.fill")
-                        .font(.scaled(30, weight: .semibold))
+                        .glyphFont(30, weight: .semibold)
                         .foregroundStyle(.white)
                         .frame(width: 64, height: 64)
                         .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(id == "onepass" ? FStyle.hex(0x30B05A) : FStyle.hex(0x1A73E8)))
@@ -557,7 +559,7 @@ struct MSConnectorHeader<Icon: View>: View {
     var body: some View {
         VStack(spacing: 10) {
             icon.accessibilityHidden(true)
-            Text(title).font(.scaled(22, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Text(title).textFont(22, weight: .semibold).foregroundStyle(MStyle.fg)
                 .accessibilityAddTraits(.isHeader)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
@@ -587,7 +589,7 @@ struct MSLargeHeaderNavTitle: ViewModifier {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text(title).font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                    Text(title).textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                         .lineLimit(1)
                         .opacity(tracker.showsInline ? 1 : 0)
                         .accessibilityHidden(!tracker.showsInline)
@@ -630,10 +632,10 @@ struct MSInfoRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Self.glyphGap) {
             Image(systemName: included ? "checkmark" : "minus")
-                .font(.scaled(14, weight: .semibold))
+                .glyphFont(14, weight: .semibold)
                 .foregroundStyle(included ? MStyle.fg.opacity(0.7) : MStyle.tertiary)
                 .frame(width: Self.glyphWidth)
-            Text(text).font(.scaled(15)).foregroundStyle(MStyle.muted)
+            Text(text).textFont(15).foregroundStyle(MStyle.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -655,12 +657,12 @@ struct MSEmptyState: View {
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: symbol)
-                .font(.scaled(26, weight: .regular))
+                .glyphFont(26, weight: .regular)
                 .foregroundStyle(MStyle.tertiary)
                 .padding(.bottom, 2)
                 .accessibilityHidden(true)
-            Text(title).font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
-            Text(message).font(MSType.footnote).foregroundStyle(MStyle.muted)
+            Text(title).textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
+            Text(message).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -13,7 +13,7 @@ import UIKit
 struct MobileSectionTitleStyle: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .font(.scaled(FMetrics.headerSize, weight: .semibold))
+            .textFont(FMetrics.headerSize, weight: .semibold)
             .foregroundStyle(MStyle.muted)
             .accessibilityAddTraits(.isHeader)
     }

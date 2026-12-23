@@ -156,7 +156,7 @@ struct BotVMCreateSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Circle().fill(BotVMLook.tint(vm, scheme)).frame(width: 7, height: 7)
-                    Text(vm.statusText).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                    Text(vm.statusText).textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                 }
@@ -169,7 +169,7 @@ struct BotVMCreateSheet: View {
                             .accessibilityLabel("Install progress")
                     }
                 }
-                Text(BotVMLook.specLine(vm)).font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
+                Text(BotVMLook.specLine(vm)).textFont(11.5).foregroundStyle(FStyle.textMuted(scheme))
             }
             .padding(14)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(FStyle.fg(scheme).opacity(0.045)))
@@ -206,14 +206,14 @@ struct BotVMCreateSheet: View {
 
     private func header(_ title: String, _ detail: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
-            Text(detail).font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
+            Text(title).textFont(16, weight: .semibold).foregroundStyle(FStyle.fg(scheme))
+            Text(detail).settingsFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func errorText(_ text: String) -> some View {
-        Text(verbatim: text).font(SFont.ui(12.5)).foregroundStyle(FondationPalette.diffRed)
+        Text(verbatim: text).settingsFont(12.5).foregroundStyle(FondationPalette.diffRed)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

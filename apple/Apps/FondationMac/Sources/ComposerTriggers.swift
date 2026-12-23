@@ -657,7 +657,7 @@ struct ComposerTriggerMenu: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let text = controller.placeholderText {
                     Text(text)
-                        .font(.system(size: 12))
+                        .textFont(12)
                         .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 20)
@@ -670,7 +670,7 @@ struct ComposerTriggerMenu: View {
                                 ForEach(Array(controller.items.enumerated()), id: \.element.id) { idx, item in
                                     if let header = SkillSourceKind.groupHeader(controller.items, at: idx, query: trigger.query) {
                                         Text(header)
-                                            .font(.system(size: 11, weight: .medium))
+                                            .textFont(11, weight: .medium)
                                             .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                                             .padding(.horizontal, 8)
                                             .frame(height: 24, alignment: .bottomLeading)
@@ -725,7 +725,7 @@ private struct ComposerTriggerRow: View {
                             .fixedSize(horizontal: labelFits(geo.size.width), vertical: false)
                         if let sub = item.subtitle {
                             Text(sub)
-                                .font(.system(size: 12))
+                                .textFont(12)
                                 .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                                 .lineLimit(1)
                                 .truncationMode(.tail)
@@ -765,7 +765,7 @@ private struct ComposerTriggerRow: View {
     private var label: some View {
         (Text(item.titlePrefix ?? "").foregroundColor(ComposerDrawerStyle.secondary(scheme))
             + Text(item.title).foregroundColor(ComposerDrawerStyle.text(scheme)))
-            .font(.system(size: 12, weight: .medium))
+            .textFont(12, weight: .medium)
             .lineLimit(1)
             .truncationMode(.tail)
     }
@@ -797,7 +797,7 @@ struct SkillSourceBadge: View {
         HStack(spacing: 4) {
             ComposerIcon(name: kind.icon, size: 12).opacity(0.8)
             Text(showSkillSuffix ? kind.skillLabel : kind.label)
-                .font(.system(size: 12, weight: .medium))
+                .textFont(12, weight: .medium)
                 .lineLimit(1)
         }
         .foregroundStyle(ComposerDrawerStyle.text(scheme))
@@ -1112,12 +1112,12 @@ struct QueuedMessagesView: View {
                 if queue.isHeld(threadId), let tid = threadId {
                     // File en pause (arrêt, échec, limite d'usage) : rien ne part avant "Resume queue".
                     HStack(spacing: 8) {
-                        Image(systemName: "pause.circle").font(.system(size: 12))
+                        Image(systemName: "pause.circle").glyphFont(12)
                         Text(queue.resumeError ?? "Queue paused").lineLimit(1)
                         Button("Resume queue") { Task { await queue.resume(threadId: tid) } }
                             .buttonStyle(QueueGhostButtonStyle())
                     }
-                    .font(.system(size: 12))
+                    .textFont(12)
                     .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                     .padding(.trailing, 4)
                 }
@@ -1146,7 +1146,7 @@ struct QueuedMessagesView: View {
                             ComposerIcon(name: "chevron-down", size: 14)
                                 .rotationEffect(.degrees(expanded ? 180 : 0))
                         }
-                        .font(.system(size: 12))
+                        .textFont(12)
                         .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                     }
                     .buttonStyle(.plain)
@@ -1203,7 +1203,7 @@ private struct QueuedMessageRow: View {
                 }
                 if !message.text.isEmpty {
                     Text(message.text)
-                        .font(.system(size: 14))
+                        .textFont(14)
                         .foregroundStyle(isEditing ? ComposerDrawerStyle.text(scheme) : ComposerDrawerStyle.secondary(scheme))
                         .lineLimit(6)
                         .multilineTextAlignment(.leading)
@@ -1254,7 +1254,7 @@ private struct QueuedMessageRow: View {
                         .accessibilityLabel("Remove queued message")
                 }
             }
-            .font(.system(size: 12))
+            .textFont(12)
             .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
             .padding(.trailing, 4)
         }
@@ -1325,7 +1325,7 @@ private struct QueueKbd: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.system(size: 11))
+            .textFont(11)
             .padding(.horizontal, 4)
             .frame(height: 18)
             .background(ComposerDrawerStyle.text(scheme).opacity(0.06))
@@ -1461,7 +1461,7 @@ private struct StashTabButton: View {
                                      : (hover ? ComposerDrawerStyle.text(scheme) : ComposerDrawerStyle.secondary(scheme)))
                 if expanded { Spacer(minLength: 0) }
                 Text("\(stash.count)")
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .monospacedDigit()
                     .foregroundStyle(pulse ? FStyle.accentAuto : ComposerDrawerStyle.secondary(scheme))
                     .frame(minWidth: 24)
@@ -1471,7 +1471,7 @@ private struct StashTabButton: View {
                         .frame(width: 24, height: 24)
                 }
             }
-            .font(.system(size: 12))
+            .textFont(12)
             .frame(height: 24)
             .background(hover && !expanded ? ComposerDrawerStyle.text(scheme).opacity(0.05) : .clear)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -1501,7 +1501,7 @@ private struct StashDrawerList: View {
                 Text("Nothing stashed yet. Press ⌘S with a prompt in the composer to stash it.")
                     .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
             }
-            .font(.system(size: 12))
+            .textFont(12)
             .frame(height: 24)
         } else {
             ScrollView {
@@ -1556,7 +1556,7 @@ private struct StashRow: View {
             .help("Delete stashed prompt")
             .accessibilityLabel("Delete stashed prompt")
         }
-        .font(.system(size: 12))
+        .textFont(12)
         .frame(height: 24)
         .background(hover ? ComposerDrawerStyle.highlight(scheme) : .clear)
         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
@@ -1579,7 +1579,7 @@ private struct AttachmentThumb: View {
         ZStack {
             if attachment.mime.hasPrefix("video/") {
                 Color.black
-                Image(systemName: "play.fill").font(.system(size: 13)).foregroundStyle(.white).shadow(radius: 2)
+                Image(systemName: "play.fill").glyphFont(13).foregroundStyle(.white).shadow(radius: 2)
             } else if let image {
                 Image(nsImage: image).resizable().scaledToFill()
             } else {
@@ -1644,7 +1644,7 @@ struct AttachmentStrip: View {
                         }
                         if overflow > 0 {
                             Button { showAllMedia = true } label: {
-                                Text("+\(overflow)").font(.system(size: 12, weight: .medium)).monospacedDigit()
+                                Text("+\(overflow)").glyphFont(12, weight: .medium).monospacedDigit()
                                     .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                                     .frame(width: 64, height: 64)
                                     .background(ComposerDrawerStyle.highlight(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -1696,7 +1696,7 @@ private struct AttachmentFileRow: View {
             FileTypeIcon(token: FileIconToken.token(for: attachment.filename), size: 16)
             Button(action: onPreview) {
                 Text(attachment.filename)
-                    .font(.system(size: 14))
+                    .textFont(14)
                     .underline(hover)
                     .foregroundStyle(ComposerDrawerStyle.text(scheme))
                     .lineLimit(1)
@@ -1708,7 +1708,7 @@ private struct AttachmentFileRow: View {
             .disabled(unavailable)
             .accessibilityLabel("Preview \(attachment.filename)")
             Text(unavailable ? "Attach again" : ByteCountFormatter.string(fromByteCount: Int64(attachment.sizeBytes), countStyle: .file))
-                .font(.system(size: 12))
+                .textFont(12)
                 .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
             Button(action: onRemove) {
                 ComposerIcon(name: "x", size: 14)

@@ -98,7 +98,7 @@ struct PanelTabRenameField: View {
     var body: some View {
         TextField("", text: $text)
             .textFieldStyle(.plain)
-            .font(.system(size: 12))
+            .textFont(12)
             .foregroundStyle(FStyle.fg(scheme))
             .frame(width: 110, height: 20)
             .padding(.horizontal, 4)
@@ -174,7 +174,7 @@ struct PanelTabScroller<Content: View>: View {
 
     private func arrow(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
+            Image(systemName: symbol).glyphFont(10, weight: .semibold)
                 .foregroundStyle(FStyle.fgMuted(scheme).opacity(enabled ? 1 : 0.4))
                 .frame(width: 20, height: 20).contentShape(Rectangle())
         }

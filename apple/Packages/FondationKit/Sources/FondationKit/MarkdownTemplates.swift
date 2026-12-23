@@ -111,14 +111,14 @@ struct ArtifactTemplateCard: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: template.symbol)
-                .font(.system(size: 16))
+                .glyphFont(16)
                 .foregroundStyle(.secondary)
                 .frame(width: 36, height: 36)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.03)))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(FondationPalette.hairline(scheme)))
             VStack(alignment: .leading, spacing: 1) {
-                Text(template.displayName).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                Text(template.kindLabel).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                Text(template.displayName).textFont(13, weight: .medium).lineLimit(1)
+                Text(template.kindLabel).textFont(11.5).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
             Button("Use template") {

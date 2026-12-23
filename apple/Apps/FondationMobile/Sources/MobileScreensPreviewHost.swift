@@ -32,10 +32,10 @@ struct MobileScreensHostSetupRow: View {
             Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
         } label: {
             HStack(spacing: 8) {
-                Text(command).font(.scaled(14, design: .monospaced)).foregroundStyle(MStyle.fg)
+                Text(command).textFont(14, design: .monospaced).foregroundStyle(MStyle.fg)
                     .multilineTextAlignment(.leading).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(copied ? "Copied" : "Copy").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                Text(copied ? "Copied" : "Copy").textFont(12).foregroundStyle(MStyle.muted)
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
             .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 12))

@@ -121,7 +121,7 @@ struct MobileDictationSettings: View {
                             .disabled(keyDraft.isEmpty || !store.isConnected || keySaving)
                     }
                     if deviceKeys.contains(cloud.rawValue) || status?.cloud[cloud.rawValue] == true {
-                        Button("Remove saved key", role: .destructive) { Task { await removeKeys() } }.font(MSType.footnote)
+                        Button("Remove saved key", role: .destructive) { Task { await removeKeys() } }.textFont(MSType.footnote)
                     }
                     TextField("Model (default \(cloud.defaultModel))", text: $cloudModel)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -223,7 +223,7 @@ struct MobileDictationTestSection: View {
                     }
                     if !result.isEmpty || session.isRecording {
                         Text(session.isRecording ? (session.text.isEmpty ? "Listening\u{2026}" : session.text) : result)
-                            .font(MSType.body).foregroundStyle(session.isRecording ? MStyle.muted : MStyle.fg)
+                            .textFont(MSType.body).foregroundStyle(session.isRecording ? MStyle.muted : MStyle.fg)
                             .textSelection(.enabled)
                             .accessibilityLabel("Test transcript")
                     }

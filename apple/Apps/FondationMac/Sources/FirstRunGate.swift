@@ -18,14 +18,14 @@ struct FirstRunGate: View {
                 VStack(spacing: 14) {
                     if store.lastError == nil {
                         ProgressView().controlSize(.small)
-                        Text("Still connecting").font(.system(size: 15, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
+                        Text("Still connecting").textFont(15, weight: .semibold).foregroundStyle(FStyle.fg(scheme))
                     } else {
-                        Image(systemName: "exclamationmark.triangle").font(.system(size: 22)).foregroundStyle(FStyle.textDim(scheme))
-                        Text("Your saved settings could not be loaded.").font(.system(size: 15, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
+                        Image(systemName: "exclamationmark.triangle").glyphFont(22).foregroundStyle(FStyle.textDim(scheme))
+                        Text("Your saved settings could not be loaded.").textFont(15, weight: .semibold).foregroundStyle(FStyle.fg(scheme))
                     }
-                    Text(store.baseURL.absoluteString).font(.system(size: 12, design: .monospaced)).foregroundStyle(FStyle.textDim(scheme))
+                    Text(store.baseURL.absoluteString).textFont(12, design: .monospaced).foregroundStyle(FStyle.textDim(scheme))
                     if showDetails, let e = store.lastError {
-                        Text(e).font(.system(size: 12)).foregroundStyle(FStyle.textDim(scheme)).multilineTextAlignment(.center)
+                        Text(e).textFont(12).foregroundStyle(FStyle.textDim(scheme)).multilineTextAlignment(.center)
                             .textSelection(.enabled).frame(maxWidth: 420)
                     }
                     HStack(spacing: 8) {

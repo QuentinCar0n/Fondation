@@ -23,7 +23,7 @@ struct MobileSidebar: View {
                 MobileIconButton(icon: .sidebarLeft, label: "Toggle main sidebar", active: isDrawer, action: onToggle)
                 if !isDrawer {
                     Text("Fondation")
-                        .font(.scaled(14, weight: .semibold))
+                        .textFont(14, weight: .semibold)
                         .foregroundStyle(FStyle.textStrong(scheme))
                         .accessibilityLabel("Fondation home")
                         .onTapGesture { onNewThread(nil) }
@@ -31,7 +31,7 @@ struct MobileSidebar: View {
                 Spacer()
             }
             .padding(.leading, 8)
-            .frame(height: 52)
+            .frame(minHeight: 52)
 
             searchRow
                 .padding(.horizontal, 8)
@@ -63,7 +63,7 @@ struct MobileSidebar: View {
                 FIcon(name: .search, size: 16, color: FStyle.fgMuted(scheme))
                 TextField("Search", text: $searchQuery)
                     .textFieldStyle(.plain)
-                    .font(.scaled(14))
+                    .textFont(14)
                     .foregroundStyle(FStyle.fg(scheme))
                     .focused($searchFocused)
                     .submitLabel(.search)
@@ -95,7 +95,7 @@ struct MobileSidebar: View {
             .buttonStyle(.plain)
             .accessibilityLabel("New chat")
         }
-        .frame(height: 32)
+        .frame(minHeight: 32)
     }
 
     private var visibleThreads: [ThreadSummary] {
@@ -108,20 +108,20 @@ struct MobileSidebar: View {
     private var listContent: some View {
         if store.shell == nil {
             Text(store.isConnected ? "No projects" : "Connecting to fondationd…")
-                .font(FStyle.small).foregroundStyle(FStyle.textMuted(scheme)).padding(17)
+                .textFont(FStyle.small).foregroundStyle(FStyle.textMuted(scheme)).padding(17)
         } else if !searchQuery.isEmpty {
             let q = searchQuery.lowercased()
             let hits = visibleThreads.filter { $0.title.lowercased().contains(q) }
             ForEach(hits) { threadRow($0) }
             let messageHits = store.searchResults.filter { h in !hits.contains { $0.id == h.threadId } }
             if !messageHits.isEmpty {
-                Text("In messages").font(.scaled(12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
-                    .padding(.horizontal, 18).frame(height: 26)
+                Text("In messages").textFont(12, weight: .medium).foregroundStyle(FStyle.textMuted(scheme))
+                    .padding(.horizontal, 18).frame(minHeight: 26)
                 ForEach(messageHits.prefix(12)) { h in
                     if let t = visibleThreads.first(where: { $0.id == h.threadId }) {
                         Button { onOpen(t) } label: {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(h.threadTitle).font(.scaled(13, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
+                                Text(h.threadTitle).textFont(13, weight: .medium).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
                                 SearchMatchExcerpt(hit: h, query: searchQuery, size: 12, lineLimit: 2)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -133,18 +133,18 @@ struct MobileSidebar: View {
                 }
             }
             if hits.isEmpty && messageHits.isEmpty {
-                Text("No matching chats").font(FStyle.small).foregroundStyle(FStyle.textMuted(scheme)).padding(17)
+                Text("No matching chats").textFont(FStyle.small).foregroundStyle(FStyle.textMuted(scheme)).padding(17)
             }
         } else {
             let pinned = visibleThreads.filter { $0.pinned == true }
             let active = visibleThreads.filter { $0.pinned != true }
             if pinned.isEmpty && active.isEmpty {
                 Text(scope == "all" ? "No chats yet" : "No chats in this project")
-                    .font(.scaled(12)).foregroundStyle(FStyle.textMuted(scheme))
-                    .frame(maxWidth: .infinity).frame(height: 64)
+                    .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
+                    .frame(maxWidth: .infinity).frame(minHeight: 64)
                 if scope != "all" {
                     Button("Show all projects") { scope = "all" }.buttonStyle(.plain)
-                        .font(.scaled(12, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).frame(maxWidth: .infinity)
+                        .textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme)).frame(maxWidth: .infinity)
                 }
             }
             ForEach(pinned) { threadRow($0) }
@@ -155,8 +155,8 @@ struct MobileSidebar: View {
             if showSettled {
                 let settled = store.settledThreads.filter { scope == "all" || $0.projectId == scope }
                 if settled.isEmpty {
-                    Text("No settled chats").font(FStyle.small).foregroundStyle(FStyle.textMuted(scheme))
-                        .padding(.horizontal, 18).frame(height: 30)
+                    Text("No settled chats").textFont(FStyle.small).foregroundStyle(FStyle.textMuted(scheme))
+                        .padding(.horizontal, 18).frame(minHeight: 30)
                 }
                 ForEach(settled) { threadRow($0, settled: true) }
             }
@@ -169,14 +169,14 @@ struct MobileSidebar: View {
             if showSettled { Task { await store.refreshSettledThreads() } }
         } label: {
             HStack {
-                Text(title).font(FStyle.small)
+                Text(title).textFont(FStyle.small)
                 Spacer()
-                Text("\(count)").font(FStyle.small)
-                Image(systemName: showSettled ? "chevron.down" : "chevron.right").font(.scaled(9.5, weight: .semibold))
+                Text("\(count)").textFont(FStyle.small)
+                Image(systemName: showSettled ? "chevron.down" : "chevron.right").glyphFont(9.5, weight: .semibold)
             }
             .foregroundStyle(FStyle.text(scheme))
             .padding(.horizontal, 18)
-            .frame(height: 33)
+            .frame(minHeight: 33)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -190,14 +190,14 @@ struct MobileSidebar: View {
             HStack(spacing: 10) {
                 if let project { MobileProjectBadge(name: project.name, size: 16) } else { NoProjectGlyph(size: 16) }
                 Text(t.title)
-                    .font(.scaled(14))
+                    .textFont(14)
                     .foregroundStyle(settled ? FStyle.fgMuted(scheme) : FStyle.fg(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 6)
                 MobileThreadStatus(thread: t)
             }
             .padding(.horizontal, 10)
-            .frame(height: 36)
+            .frame(minHeight: 36)
             .background(selected ? FStyle.selectedRow(scheme) : .clear)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
@@ -237,19 +237,19 @@ struct MobileThreadStatus: View {
     var body: some View {
         Group {
             if thread.pendingApprovals > 0 || thread.runState.isAwaitingInput {
-                HStack(spacing: 4) { Image(systemName: "circle.dashed").font(.scaled(11)); Text("Waiting") }
+                HStack(spacing: 4) { Image(systemName: "circle.dashed").glyphFont(11); Text("Waiting") }
                     .foregroundStyle(FStyle.textMuted(scheme))
             } else if thread.runState.isWorking {
                 HStack(spacing: 4) { ProgressView().controlSize(.mini).tint(FStyle.working); Text("Working") }
                     .foregroundStyle(FStyle.working)
             } else if thread.runState.kind == "completed" && Int64(Date().timeIntervalSince1970 * 1000) - thread.updatedAtMs < 120_000 {
-                HStack(spacing: 4) { Image(systemName: "checkmark.circle").font(.scaled(11)); Text("Done") }
+                HStack(spacing: 4) { Image(systemName: "checkmark.circle").glyphFont(11); Text("Done") }
                     .foregroundStyle(FStyle.done)
             } else {
                 Text(FStyle.relative(thread.updatedAtMs)).foregroundStyle(FStyle.textMuted(scheme))
             }
         }
-        .font(.scaled(12.5))
+        .textFont(12.5)
     }
 }
 
@@ -294,10 +294,10 @@ struct MobileRightPanel: View {
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
                     FIcon(name: surface.icon, size: 13, color: FStyle.fg(scheme))
-                    Text(surface.displayTitle).font(.scaled(13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                    Text(surface.displayTitle).textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                 }
                 .padding(.horizontal, 6)
-                .frame(height: 24)
+                .frame(minHeight: 24)
                 .background(FStyle.pill(scheme))
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .accessibilityElement(children: .combine)
@@ -376,14 +376,14 @@ struct MobileThreadDetails: View {
                 if let pid = store.activeProject?.id { Task { await store.openInEditor(projectId: pid) } }
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "chevron.left.forwardslash.chevron.right").font(.scaled(12)).foregroundStyle(FStyle.hex(0x3B9DED))
+                    Image(systemName: "chevron.left.forwardslash.chevron.right").glyphFont(12).foregroundStyle(FStyle.hex(0x3B9DED))
                         .frame(width: 16)
-                    Text("Open in VS Code").font(.scaled(14)).foregroundStyle(FStyle.fg(scheme))
+                    Text("Open in VS Code").textFont(14).foregroundStyle(FStyle.fg(scheme))
                     Spacer()
                     FIcon(name: .chevronDown, size: 14, color: FStyle.fgMuted(scheme))
                 }
                 .padding(.horizontal, 10)
-                .frame(height: 32)
+                .frame(minHeight: 32)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -403,12 +403,12 @@ struct MobileThreadDetails: View {
     private func detailRow(icon: FIconName, text: String, muted: Bool, trailing: FIconName?) -> some View {
         HStack(spacing: 10) {
             FIcon(name: icon, size: 16, color: FStyle.fgMuted(scheme))
-            Text(text).font(.scaled(14)).foregroundStyle(muted ? FStyle.fgMuted(scheme) : FStyle.fg(scheme)).lineLimit(1)
+            Text(text).textFont(14).foregroundStyle(muted ? FStyle.fgMuted(scheme) : FStyle.fg(scheme)).lineLimit(1)
             Spacer()
             if let trailing { FIcon(name: trailing, size: 16, color: FStyle.fgMuted(scheme)) }
         }
         .padding(.horizontal, 10)
-        .frame(height: 32)
+        .frame(minHeight: 32)
     }
 }
 

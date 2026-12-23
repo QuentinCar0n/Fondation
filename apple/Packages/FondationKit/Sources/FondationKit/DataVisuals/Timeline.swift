@@ -86,7 +86,7 @@ public struct TimelineRow<Trailing: View>: View {
             ZStack {
                 Circle().fill(hue.wash(scheme)).frame(width: symbol == nil ? 14 : 22, height: symbol == nil ? 14 : 22)
                 if let symbol {
-                    Image(systemName: symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(hue.ink(scheme))
+                    Image(systemName: symbol).glyphFont(10, weight: .bold).foregroundStyle(hue.ink(scheme))
                 } else {
                     Circle().fill(hue.mark(scheme)).frame(width: 8, height: 8)
                 }

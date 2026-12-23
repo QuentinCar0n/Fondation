@@ -119,7 +119,7 @@ struct SInheritance: View {
                 .help(summary)
                 .accessibilityLabel("\(summary). Show where this value comes from")
                 .popover(isPresented: $open, arrowEdge: .bottom) {
-                    Text(summary).font(SFont.ui(12)).padding(12).frame(width: 240, alignment: .leading)
+                    Text(summary).settingsFont(12).padding(12).frame(width: 240, alignment: .leading)
                 }
                 if overridden {
                     Button {
@@ -157,7 +157,7 @@ struct SInheritance: View {
         } label: {
             HStack(spacing: 3) {
                 LucideIcon(name: "git-branch", size: 11)
-                Text("\(overriders.count)").font(SFont.ui(11, .medium))
+                Text("\(overriders.count)").settingsFont(11, .medium)
             }
             .foregroundStyle(SettingsRootView.accent)
             .padding(.horizontal, 5).frame(height: 18)
@@ -176,7 +176,7 @@ struct SDeviceScopeNote: View {
         if !scopeProject.isEmpty {
             HStack(spacing: 6) {
                 LucideIcon(name: "smartphone", size: 12)
-                Text("Saved on this device. Select All projects to change it.").font(SFont.ui(12))
+                Text("Saved on this device. Select All projects to change it.").settingsFont(12)
             }
             .foregroundStyle(SettingsColors.muted(scheme))
             .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 2)

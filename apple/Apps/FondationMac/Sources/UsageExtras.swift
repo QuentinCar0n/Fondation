@@ -138,8 +138,8 @@ struct UsageStat: View {
     let value: String
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
-            Text(value).font(.system(size: 16, weight: .medium).monospacedDigit()).foregroundStyle(AU.fg(scheme))
+            Text(label).textFont(12).foregroundStyle(AU.muted(scheme))
+            Text(value).textFont(16, weight: .medium).monospacedDigit().foregroundStyle(AU.fg(scheme))
                 .contentTransition(.numericText())
                 .animation(FMotion.pick(FMotion.reduced, .spring(duration: 0.25)), value: value)
         }
@@ -157,7 +157,7 @@ struct UsageTypeBar: View {
     var body: some View {
         let total = max(segments.reduce(0) { $0 + $1.1 }, 0.000_001)
         VStack(alignment: .leading, spacing: 10) {
-            Text(label).font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+            Text(label).textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
             GeometryReader { g in
                 HStack(spacing: 2) {
                     ForEach(segments.filter { $0.1 > 0 }, id: \.0) { s in
@@ -171,8 +171,8 @@ struct UsageTypeBar: View {
                 ForEach(segments, id: \.0) { s in
                     HStack(spacing: 6) {
                         RoundedRectangle(cornerRadius: 2).fill(AU.fg(scheme).opacity(s.2)).frame(width: 8, height: 8)
-                        Text(s.0).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
-                        Text(format(s.1)).font(.system(size: 12).monospacedDigit()).foregroundStyle(AU.fg(scheme))
+                        Text(s.0).textFont(12).foregroundStyle(AU.muted(scheme))
+                        Text(format(s.1)).textFont(12).monospacedDigit().foregroundStyle(AU.fg(scheme))
                     }
                     // Préfixe lecteur d'écran "Segment" devant chaque pastille de la légende.
                     .accessibilityElement(children: .ignore)
@@ -210,11 +210,11 @@ struct UsageModelDialog: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
                         Circle().fill(UsageProviders.color(model.provider, scheme)).frame(width: 10, height: 10)
-                        Text(model.model).font(.system(size: 18, weight: .semibold)).foregroundStyle(AU.fg(scheme))
+                        Text(model.model).textFont(18, weight: .semibold).foregroundStyle(AU.fg(scheme))
                             .textSelection(.enabled)
                     }
                     Text(UsageProviders.label(model.provider) + (unpriced || totalCost <= 0 ? "" : " · \(UsageFormat.percent(model.costUsd / totalCost)) of cost"))
-                        .font(.system(size: 13)).foregroundStyle(AU.muted(scheme))
+                        .textFont(13).foregroundStyle(AU.muted(scheme))
                 }
                 Spacer()
                 AUGhostIconButton(glyph: .x, size: 16, axLabel: "Close", action: onClose)
@@ -244,10 +244,10 @@ struct UsageModelDialog: View {
             if unpriced {
                 HStack {
                     Text("\(UsagePage.compact(model.totalTokens)) tokens have no known price")
-                        .font(.system(size: 13)).foregroundStyle(AU.muted(scheme))
+                        .textFont(13).foregroundStyle(AU.muted(scheme))
                     Spacer()
                     Button(action: onSetPrice) {
-                        Text("Set price").font(.system(size: 13, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                        Text("Set price").textFont(13, weight: .medium).foregroundStyle(AU.fg(scheme))
                             .padding(.horizontal, 10).frame(height: 28).modifier(AUControlChrome())
                     }
                     .buttonStyle(.plain)
@@ -311,36 +311,36 @@ struct UsagePricesDialog: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Custom model prices").font(.system(size: 18, weight: .semibold)).foregroundStyle(AU.fg(scheme))
+                    Text("Custom model prices").textFont(18, weight: .semibold).foregroundStyle(AU.fg(scheme))
                     Text("Prices and mappings apply to all past and future usage on the environments you select.")
-                        .font(.system(size: 13)).foregroundStyle(AU.muted(scheme))
+                        .textFont(13).foregroundStyle(AU.muted(scheme))
                 }
                 Spacer()
                 AUGhostIconButton(glyph: .x, size: 16, axLabel: "Close", action: onClose)
             }
             HStack(spacing: 8) {
-                Text("Apply to").font(.system(size: 13)).foregroundStyle(AU.muted(scheme))
+                Text("Apply to").textFont(13).foregroundStyle(AU.muted(scheme))
                 Menu {
                     Toggle("All environments", isOn: .constant(true))
                     Toggle("This machine", isOn: .constant(true))
                 } label: {
-                    Text("All environments").font(.system(size: 13))
+                    Text("All environments").textFont(13)
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .accessibilityLabel("Apply to")
                 Spacer()
-                Text("USD / million tokens").font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                Text("USD / million tokens").textFont(12).foregroundStyle(AU.muted(scheme))
             }
             table
             Text("Blank cache rates use the input price. Enter 0 for free tokens. A mapped model\u{2019}s usage counts as the model it maps to.")
-                .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                .textFont(12).foregroundStyle(AU.muted(scheme))
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let error {
-                Text(error).font(.system(size: 12)).foregroundStyle(FStyle.hex(0xF87171))
+                Text(error).textFont(12).foregroundStyle(FStyle.hex(0xF87171))
             }
             HStack(spacing: 8) {
-                if let status { Text(status).font(.system(size: 12)).foregroundStyle(AU.muted(scheme)) }
+                if let status { Text(status).textFont(12).foregroundStyle(AU.muted(scheme)) }
                 Spacer()
                 if dirty {
                     dialogButton("Discard changes", primary: false, disabled: saving) { reset() }
@@ -374,7 +374,7 @@ struct UsagePricesDialog: View {
             if visible.isEmpty {
                 Rectangle().fill(AU.hairline(scheme)).frame(height: 1)
                 Text("No custom prices or mappings. Add a row to set one.")
-                    .font(.system(size: 13)).foregroundStyle(AU.muted(scheme)).frame(maxWidth: .infinity).padding(.vertical, 24)
+                    .textFont(13).foregroundStyle(AU.muted(scheme)).frame(maxWidth: .infinity).padding(.vertical, 24)
             }
             ForEach(visible) { d in
                 Rectangle().fill(AU.hairline(scheme)).frame(height: 1)
@@ -385,7 +385,7 @@ struct UsagePricesDialog: View {
     }
 
     private func header(_ t: String) -> some View {
-        Text(t).font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
+        Text(t).textFont(12, weight: .medium).foregroundStyle(AU.muted(scheme))
     }
 
     private func row(_ d: UsagePriceDraft) -> some View {
@@ -399,20 +399,20 @@ struct UsagePricesDialog: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(d.model).strikethrough(d.removed).foregroundStyle(d.removed ? AU.muted(scheme) : AU.fg(scheme))
                         if d.removed {
-                            Text("Automatic pricing after saving").font(.system(size: 11)).foregroundStyle(AU.muted(scheme))
+                            Text("Automatic pricing after saving").textFont(11).foregroundStyle(AU.muted(scheme))
                         }
                     }
                 }
             }
-            .font(.system(size: 13, design: .monospaced))
+            .textFont(13, design: .monospaced)
             .frame(width: 190, alignment: .leading)
             TextField("Optional", text: binding(d.id, \.mapTo))
-                .font(.system(size: 13, design: .monospaced))
+                .textFont(13, design: .monospaced)
                 .accessibilityLabel("Map \(d.model.isEmpty ? "new model" : d.model) to model")
                 .frame(width: 150)
             ForEach(0..<4, id: \.self) { i in
                 TextField(auto.map { String(format: "%.2f", $0[i]) } ?? "0.00", text: rateBinding(d.id, i))
-                    .font(.system(size: 13, design: .monospaced))
+                    .textFont(13, design: .monospaced)
                     .accessibilityLabel(Self.rateFieldLabels[i])
                     .help("\(Self.rateLabels[i]) rate for \(d.model.isEmpty ? "new model" : d.model)")
                     .frame(maxWidth: .infinity)
@@ -440,7 +440,7 @@ struct UsagePricesDialog: View {
 
     private func dialogButton(_ t: String, primary: Bool, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(t).font(.system(size: 13, weight: .medium)).foregroundStyle(primary ? AU.onAccent : AU.fg(scheme))
+            Text(t).textFont(13, weight: .medium).foregroundStyle(primary ? AU.onAccent : AU.fg(scheme))
                 .padding(.horizontal, 12).frame(height: 30)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(primary ? AU.accent : Color.clear))
                 .modifier(AUControlChrome())
@@ -564,7 +564,7 @@ struct UsageModelHeader: View {
         .padding(.horizontal, 8).frame(height: 32)
     }
     private func cell(_ t: String) -> some View {
-        Text(t).font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
+        Text(t).textFont(12, weight: .medium).foregroundStyle(AU.muted(scheme))
     }
 }
 
@@ -583,12 +583,12 @@ struct UsageModelRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 0) {
-                Text("\(index)").font(.system(size: 12).monospacedDigit()).foregroundStyle(AU.muted(scheme)).frame(width: 24, alignment: .leading)
+                Text("\(index)").textFont(12).monospacedDigit().foregroundStyle(AU.muted(scheme)).frame(width: 24, alignment: .leading)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
-                        Image(systemName: "asterisk").font(.system(size: 11, weight: .bold))
+                        Image(systemName: "asterisk").glyphFont(11, weight: .bold)
                             .foregroundStyle(UsageProviders.color(model.provider == "claude" ? "claude" : "other", scheme))
-                        Text(title).font(.system(size: 13)).foregroundStyle(AU.fg(scheme)).lineLimit(1)
+                        Text(title).textFont(13).foregroundStyle(AU.fg(scheme)).lineLimit(1)
                     }
                     if let bar {
                         GeometryReader { g in
@@ -598,10 +598,10 @@ struct UsageModelRow: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text(cost).font(.system(size: 13).monospacedDigit()).foregroundStyle(cost == "Unpriced" ? AU.muted(scheme) : AU.fg(scheme))
+                Text(cost).textFont(13).monospacedDigit().foregroundStyle(cost == "Unpriced" ? AU.muted(scheme) : AU.fg(scheme))
                     .frame(width: 110, alignment: .trailing)
-                Text(share).font(.system(size: 13).monospacedDigit()).foregroundStyle(AU.muted(scheme)).frame(width: 70, alignment: .trailing)
-                Text(tokens).font(.system(size: 13).monospacedDigit()).foregroundStyle(AU.muted(scheme)).frame(width: 70, alignment: .trailing)
+                Text(share).textFont(13).monospacedDigit().foregroundStyle(AU.muted(scheme)).frame(width: 70, alignment: .trailing)
+                Text(tokens).textFont(13).monospacedDigit().foregroundStyle(AU.muted(scheme)).frame(width: 70, alignment: .trailing)
             }
             .padding(.horizontal, 8).padding(.vertical, 10)
             .background(hover ? Color.primary.opacity(scheme == .dark ? 0.03 : 0.035) : .clear)

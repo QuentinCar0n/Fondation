@@ -114,7 +114,7 @@ private struct MobileAddSection<C: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let title {
-                Text(title).font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted).padding(.leading, 16)
+                Text(title).textFont(13, weight: .semibold).foregroundStyle(MStyle.muted).padding(.leading, 16)
             }
             VStack(spacing: 0) { content }
                 .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
@@ -132,13 +132,13 @@ private struct MobileAddRow: View {
     var separator = true
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: icon).font(.scaled(17)).foregroundStyle(disabled ? MStyle.muted : MStyle.fg).frame(width: 24)
+            Image(systemName: icon).glyphFont(17).foregroundStyle(disabled ? MStyle.muted : MStyle.fg).frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.scaled(16)).foregroundStyle(disabled ? MStyle.muted : MStyle.fg)
-                if let subtitle, !subtitle.isEmpty { Text(subtitle).font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(2) }
+                Text(title).textFont(16).foregroundStyle(disabled ? MStyle.muted : MStyle.fg)
+                if let subtitle, !subtitle.isEmpty { Text(subtitle).textFont(13).foregroundStyle(MStyle.muted).lineLimit(2) }
             }
             Spacer(minLength: 8)
-            if let trailing { Image(systemName: trailing).font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.chevron) }
+            if let trailing { Image(systemName: trailing).glyphFont(13, weight: .semibold).foregroundStyle(MStyle.chevron) }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .frame(minHeight: 56)
@@ -174,10 +174,10 @@ private struct MobileAddPrimary: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if loading { ProgressView().tint(.white) }
-                Text(label).font(.scaled(16, weight: .bold))
+                Text(label).textFont(16, weight: .bold)
             }
             .foregroundStyle(.white)
-            .frame(maxWidth: .infinity).frame(height: 50)
+            .frame(maxWidth: .infinity).frame(minHeight: 50)
             .background(MStyle.primary.opacity(disabled ? 0.4 : 1), in: Capsule())
         }
         .buttonStyle(.plain)
@@ -189,7 +189,7 @@ private struct MobileAddPrimary: View {
 private struct MobileAddError: View {
     let message: String
     var body: some View {
-        Text(message).font(.scaled(14)).foregroundStyle(MStyle.danger)
+        Text(message).textFont(14).foregroundStyle(MStyle.danger)
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(MStyle.danger.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
             .accessibilityAddTraits(.isStaticText)
@@ -222,8 +222,8 @@ struct MobileScreensAddProject: View {
         MobileAddShell(title: "Add project") {
             if noEnvironment {
                 VStack(spacing: 10) {
-                    Text("Environment unavailable").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
-                    Text("Start or reconnect an environment before adding a project.").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                    Text("Environment unavailable").textFont(18, weight: .bold).foregroundStyle(MStyle.fg)
+                    Text("Start or reconnect an environment before adding a project.").textFont(14).foregroundStyle(MStyle.muted)
                         .multilineTextAlignment(.center)
                     Button("Add computer") { addEnvironment = true }.buttonStyle(.bordered)
                 }
@@ -300,21 +300,21 @@ struct MobileScreensAddProjectNew: View {
                 TextField("Project name", text: $name)
                     .focused($focused)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .padding(.horizontal, 16).frame(height: 48)
+                    .padding(.horizontal, 16).frame(minHeight: 48)
                     .background(MStyle.groupedCard, in: Capsule())
                     .accessibilityLabel("Project name")
                     .onSubmit(create)
                 Text(preview.map { "Creates \($0) on \(envName)" } ?? root.map { "Goes in \($0) on \(envName)" } ?? "")
-                    .font(.scaled(13)).foregroundStyle(MStyle.muted).padding(.leading, 16)
+                    .textFont(13).foregroundStyle(MStyle.muted).padding(.leading, 16)
             }
             if gh {
                 // [w4] Dépôt privé créé sur l'hôte avec le projet (gh repo create).
                 MobileAddSection(title: nil) {
                     Toggle(isOn: $publish) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Create private repository on \(W4AddProject.githubLabel)").font(.scaled(16)).foregroundStyle(MStyle.fg)
+                            Text("Create private repository on \(W4AddProject.githubLabel)").textFont(16).foregroundStyle(MStyle.fg)
                             Text(name.trimmingCharacters(in: .whitespaces).isEmpty ? "Your GitHub account" : name.trimmingCharacters(in: .whitespaces))
-                                .font(.scaled(13)).foregroundStyle(MStyle.muted)
+                                .textFont(13).foregroundStyle(MStyle.muted)
                         }
                     }
                     .tint(MStyle.primary)
@@ -372,13 +372,13 @@ struct MobileFolderBrowser: View { // [bots] also used by the bot settings' fold
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Browse folders").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted).padding(.leading, 16)
+            Text("Browse folders").textFont(13, weight: .semibold).foregroundStyle(MStyle.muted).padding(.leading, 16)
             if !MobileThreadB2Scopes.shared.canReadFiles {
-                Text("This connection cannot browse host folders.").font(.scaled(14)).foregroundStyle(MStyle.danger).padding(.leading, 16)
+                Text("This connection cannot browse host folders.").textFont(14).foregroundStyle(MStyle.danger).padding(.leading, 16)
             }
             if let l = listing, !l.exists {
                 Text(cloning ? "This folder does not exist yet. Cloning creates it." : "This folder does not exist.")
-                    .font(.scaled(14)).foregroundStyle(MStyle.muted).padding(.leading, 16)
+                    .textFont(14).foregroundStyle(MStyle.muted).padding(.leading, 16)
             }
             VStack(spacing: 0) {
                 if loading && listing == nil { ProgressView().tint(MStyle.muted).padding(20) }
@@ -410,11 +410,11 @@ private struct MobilePathField: View {
     @Binding var path: String
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Folder path").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted).padding(.leading, 16)
+            Text("Folder path").textFont(13, weight: .semibold).foregroundStyle(MStyle.muted).padding(.leading, 16)
             TextField("~/projects/my-app", text: $path)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-                .font(.scaled(15, design: .monospaced))
-                .padding(.horizontal, 16).frame(height: 48)
+                .textFont(15, design: .monospaced)
+                .padding(.horizontal, 16).frame(minHeight: 48)
                 .background(MStyle.groupedCard, in: Capsule())
                 .accessibilityLabel("Folder path")
         }
@@ -447,7 +447,7 @@ struct MobileScreensAddProjectLocal: View {
                 MobileAddError(message: workspaceThreadId != nil ? "This connection cannot change chats." : "This connection cannot add projects.")
             }
             if workspaceThreadId != nil {
-                Text(store.environmentLabel).font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Text(store.environmentLabel).textFont(14).foregroundStyle(MStyle.muted)
             }
             MobilePathField(path: $path)
             MobileAddPrimary(label: workspaceThreadId != nil ? "Use folder" : "Add project",
@@ -515,7 +515,7 @@ struct MobileScreensAddProjectRepository: View {
             if let error { MobileAddError(message: error) }
             TextField(github ? "owner/repo" : "https://github.com/org/repo.git", text: $input)
                 .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                .padding(.horizontal, 16).frame(height: 48)
+                .padding(.horizontal, 16).frame(minHeight: 48)
                 .background(MStyle.groupedCard, in: Capsule())
                 .accessibilityLabel(github ? "GitHub repository" : "Git URL")
                 .onSubmit(lookup)
@@ -583,9 +583,9 @@ struct MobileScreensAddProjectDestination: View {
         MobileAddShell(title: "Clone destination") {
             if let error { MobileAddError(message: error) }
             VStack(alignment: .leading, spacing: 4) {
-                Text(target.title).font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg).lineLimit(2)
+                Text(target.title).textFont(16, weight: .semibold).foregroundStyle(MStyle.fg).lineLimit(2)
                 if !parent.isEmpty {
-                    Text("Clones into \((parent as NSString).appendingPathComponent(target.name))").font(.scaled(13)).foregroundStyle(MStyle.muted)
+                    Text("Clones into \((parent as NSString).appendingPathComponent(target.name))").textFont(13).foregroundStyle(MStyle.muted)
                 }
             }
             .padding(.leading, 4)

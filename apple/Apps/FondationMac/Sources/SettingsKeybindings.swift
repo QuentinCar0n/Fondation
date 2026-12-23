@@ -39,7 +39,7 @@ struct KeybindingsSettingsPage: View {
                         .padding(.leading, 9)
                     TextField("", text: $query, prompt: Text("Search keybindings").foregroundColor(SettingsColors.muted(scheme).opacity(0.72)))
                         .textFieldStyle(.plain)
-                        .font(SFont.ui(14))
+                        .settingsFont(14)
                         .foregroundStyle(SettingsColors.strong(scheme))
                         .padding(.leading, 2)
                         .padding(.trailing, 9)
@@ -191,7 +191,7 @@ struct KeybindingsSettingsPage: View {
             HStack(alignment: .center, spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
                     if newId == kb.id {
-                        Text("New keybinding").font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text("New keybinding").settingsFont(11, .medium).foregroundStyle(SettingsColors.muted(scheme))
                     }
                     HStack(spacing: 8) {
                         SText(text: name, size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
@@ -199,20 +199,20 @@ struct KeybindingsSettingsPage: View {
                     }
                     if kb.shortcut.isEmpty {
                         Text("No keyboard shortcut assigned. Click Unassigned to set one.")
-                            .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                            .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                             .frame(height: 24, alignment: .leading)
                     } else {
                         whenLine(kb, name: name)
                     }
                     if !clash.isEmpty {
-                        Text(conflictText(clash)).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
+                        Text(conflictText(clash)).settingsFont(12).foregroundStyle(FStyle.hex(0xF87171))
                             .help("The most recent matching binding wins when both conditions can apply.")
                     }
                     let unknown = unknownConditions(kb.when, ctx)
                     if !unknown.isEmpty {
                         let conditions = unknown.joined(separator: ", ")
                         Text(unknown.count == 1 ? "Unknown condition: \(unknown[0])" : "Unknown conditions: \(conditions)")
-                            .font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xFBBF24))
+                            .settingsFont(12).foregroundStyle(FStyle.hex(0xFBBF24))
                             .help("Fondation does not recognize this condition yet. It can still be saved, but it may not match unless the runtime provides it.")
                     }
                 }
@@ -240,7 +240,7 @@ struct KeybindingsSettingsPage: View {
     }
 
     private func badge(_ text: String) -> some View {
-        Text(text).font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+        Text(text).settingsFont(11, .medium).foregroundStyle(SettingsColors.muted(scheme))
             .padding(.horizontal, 6)
             .frame(height: 18)
             .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(SettingsColors.fieldBorder(scheme), lineWidth: 1))
@@ -248,10 +248,10 @@ struct KeybindingsSettingsPage: View {
 
     private func whenLine(_ kb: Keybinding, name: String) -> some View {
         HStack(spacing: 4) {
-            Text("When").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("When").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             Button { editingWhen = kb.id } label: {
                 HStack(spacing: 6) {
-                    Text(kb.when.isEmpty ? "Always" : kb.when).font(.system(size: 11, weight: .medium, design: .monospaced))
+                    Text(kb.when.isEmpty ? "Always" : kb.when).textFont(11, weight: .medium, design: .monospaced)
                         .foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
                     LucideIcon(name: "chevron-down", size: 12).foregroundStyle(SettingsColors.muted(scheme))
                 }
@@ -308,12 +308,12 @@ struct KeybindingsSettingsPage: View {
     private func keycaps(_ shortcut: String, active: Bool) -> some View {
         HStack(spacing: 4) {
             if active {
-                Text("Press shortcut").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.switchOn)
+                Text("Press shortcut").settingsFont(12, .medium).foregroundStyle(SettingsColors.switchOn)
             } else if shortcut.isEmpty {
-                Text("Unassigned").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Unassigned").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
             } else {
                 ForEach(Array(Self.keys(shortcut).enumerated()), id: \.offset) { _, k in
-                    Text(k).font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(k).settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
                         .padding(.horizontal, 4)
                         .frame(minWidth: 20, minHeight: 20)
                         .background(SettingsColors.kbd(scheme))
@@ -343,7 +343,7 @@ struct KeybindingsSettingsPage: View {
         } label: {
             HStack(spacing: 6) {
                 LucideIcon(name: "plus", size: 16).foregroundStyle(SettingsColors.strong(scheme).opacity(0.8))
-                Text("Add keybinding").font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                Text("Add keybinding").settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme))
             }
             .padding(.horizontal, 11)
             .frame(height: 32)
@@ -638,7 +638,7 @@ struct WhenClauseEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("When").font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                Text("When").settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme))
                 Spacer()
                 smallButton("Condition", icon: "plus") { addToRoot(WhenItem(name: variables.first ?? "terminalFocus")) }
                 smallButton("Group", icon: "plus") { addToRoot(WhenItem(isGroup: true, children: [WhenItem(name: variables.first ?? "terminalFocus")])) }
@@ -646,7 +646,7 @@ struct WhenClauseEditor: View {
             VStack(alignment: .leading, spacing: 4) {
                 TextField("", text: $text, prompt: Text("Always").foregroundColor(SettingsColors.muted(scheme)))
                     .textFieldStyle(.plain)
-                    .font(.system(size: 12, design: .monospaced))
+                    .textFont(12, design: .monospaced)
                     .padding(.horizontal, 8)
                     .frame(height: 28)
                     .sField()
@@ -662,11 +662,11 @@ struct WhenClauseEditor: View {
                         }
                     }
                 if invalid {
-                    Text("Use variables with !, &&, ||, and parentheses.").font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
+                    Text("Use variables with !, &&, ||, and parentheses.").settingsFont(12).foregroundStyle(FStyle.hex(0xF87171))
                 }
             }
             if invalid {
-                Text("Fix the expression above to continue editing visually.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Fix the expression above to continue editing visually.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             } else if let r = root {
                 itemView(r, path: [])
             }
@@ -764,7 +764,7 @@ struct WhenClauseEditor: View {
 
     private func notToggle(_ on: Bool, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text("Not").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+            Text("Not").settingsFont(12, .medium).foregroundStyle(SettingsColors.strong(scheme))
                 .padding(.horizontal, 7)
                 .frame(height: 24)
                 .background(on ? SettingsColors.switchOn.opacity(0.35) : SettingsColors.kbd(scheme))
@@ -780,7 +780,7 @@ struct WhenClauseEditor: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 LucideIcon(name: icon, size: 13).foregroundStyle(SettingsColors.muted(scheme))
-                Text(title).font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                Text(title).settingsFont(12, .medium).foregroundStyle(SettingsColors.strong(scheme))
             }
             .padding(.horizontal, 7)
             .frame(height: 26)

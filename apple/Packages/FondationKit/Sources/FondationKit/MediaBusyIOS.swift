@@ -90,10 +90,10 @@ struct MediaVideoSaveButton: View {
                 if saving {
                     ProgressView().controlSize(.mini)
                 } else {
-                    Image(systemName: saved ? "checkmark" : "tray.and.arrow.down").font(.system(size: 12))
+                    Image(systemName: saved ? "checkmark" : "tray.and.arrow.down").glyphFont(12)
                 }
                 Text(saving ? "Saving…" : saved ? "Saved" : "Save")
-                    .font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    .textFont(12, weight: .medium).lineLimit(1)
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(Color.secondary.opacity(0.14), in: Capsule())

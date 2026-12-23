@@ -141,7 +141,7 @@ public struct ApprovalCard: View {
                     }
                     if let newAppLine { Text(newAppLine).fixedSize(horizontal: false, vertical: true) }
                 }
-                .font(ApprovalMetrics.small)
+                .textFont(ApprovalMetrics.small)
                 .foregroundStyle(FStyle.fgMuted(scheme))
             }
             if let previewPath {
@@ -150,13 +150,13 @@ public struct ApprovalCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             if let notice {
-                Text(notice).font(ApprovalMetrics.subtitle).lineSpacing(2).foregroundStyle(FStyle.fgMuted(scheme))
+                Text(notice).textFont(ApprovalMetrics.subtitle).lineSpacing(2).foregroundStyle(FStyle.fgMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
             ApprovalActions(subject: subject, appName: appName, allowsNote: allowsNote, disabled: disabled, onAnswer: onAnswer)
                 .padding(.top, 2)
             if let footnote {
-                Text(footnote).font(ApprovalMetrics.small).foregroundStyle(FStyle.fgMuted(scheme))
+                Text(footnote).textFont(ApprovalMetrics.small).foregroundStyle(FStyle.fgMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -173,7 +173,7 @@ public struct ApprovalTraceLine: View {
     let decision: ApprovalDecisionValue?
     let action: String
     let detail: String?
-    let fontSize: CGFloat
+    @TextSize private var fontSize: CGFloat
     @State private var expanded = false
     @Environment(\.colorScheme) private var scheme
 
@@ -182,7 +182,7 @@ public struct ApprovalTraceLine: View {
         self.action = action
         let d = detail?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.detail = d?.isEmpty == false ? d : nil
-        self.fontSize = fontSize
+        _fontSize = TextSize(wrappedValue: fontSize)
     }
 
     /// One quiet glyph per outcome, same grey for all: allowed, declined, expired, stopped.

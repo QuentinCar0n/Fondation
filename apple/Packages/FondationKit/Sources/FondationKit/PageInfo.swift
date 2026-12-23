@@ -159,7 +159,7 @@ public struct PageInfoButton: View {
     public var body: some View {
         Button { shown = true } label: {
             Image(systemName: "info.circle")
-                .font(.system(size: Self.glyph, weight: .regular))
+                .glyphFont(Self.glyph)
                 .foregroundStyle(.primary)
                 .frame(width: Self.diameter, height: Self.diameter)
                 .modifier(PageInfoGlass())
@@ -187,7 +187,7 @@ public struct PageInfoButton: View {
         .popover(isPresented: $shown, arrowEdge: .bottom) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(pageTitle).font(.system(size: 15, weight: .semibold))
+                    Text(pageTitle).textFont(15, weight: .semibold)
                         .accessibilityAddTraits(.isHeader)
                     PageInfoNotesList(notes: notes)
                 }

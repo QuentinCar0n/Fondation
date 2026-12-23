@@ -87,9 +87,9 @@ private struct StaticCapsule: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 13, weight: .medium))
+            .textFont(13, weight: .medium)
             .foregroundStyle(role == .primary ? onAccent : Color.primary)
-            .padding(.horizontal, 14).frame(height: 30)
+            .padding(.horizontal, 14).frame(minHeight: 30)
             .background(role == .primary ? accent : Color.primary.opacity(0.08), in: Capsule())
     }
 }
@@ -119,26 +119,26 @@ public struct AppNoticeCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: notice.kind.systemImage)
-                    .font(.system(size: 14, weight: .semibold))
+                    .glyphFont(14, weight: .semibold)
                     .foregroundStyle(tint)
                     .frame(width: 30, height: 30)
                     .background(tint.opacity(0.15), in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(notice.title)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .textFont(13.5, weight: .semibold)
                         .foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
                     if !notice.body.isEmpty {
                         Text(notice.body)
-                            .font(.system(size: 12.5))
+                            .textFont(12.5)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let error = center.answerErrors[notice.id] {
-                        Text(error).font(.system(size: 12)).foregroundStyle(.red)
+                        Text(error).textFont(12).foregroundStyle(.red)
                     }
                     if let outcome = notice.outcomeLabel {
-                        Text(outcome).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                        Text(outcome).textFont(12, weight: .medium).foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 4)
@@ -146,8 +146,8 @@ public struct AppNoticeCard: View {
                     if more > 0 {
                         Button { center.inboxPresented = true } label: {
                             Text("+\(more)")
-                                .font(.system(size: 11, weight: .bold).monospacedDigit())
-                                .padding(.horizontal, 7).frame(height: 20)
+                                .textFont(11, weight: .bold).monospacedDigit()
+                                .padding(.horizontal, 7).frame(minHeight: 20)
                                 .background(Color.primary.opacity(0.1), in: Capsule())
                         }
                         .buttonStyle(.plain)
@@ -155,7 +155,7 @@ public struct AppNoticeCard: View {
                     }
                     Button { withAnimation(.snappy) { center.hideNoticeBanner(notice.id) } } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .semibold))
+                            .glyphFont(10, weight: .semibold)
                             .foregroundStyle(.secondary)
                             .frame(width: 22, height: 22)
                             .contentShape(Rectangle())
@@ -165,7 +165,7 @@ public struct AppNoticeCard: View {
                     .accessibilityLabel("Later")
                 } else {
                     Text(notice.resolvedAt ?? notice.createdAt, format: .relative(presentation: .named, unitsStyle: .abbreviated))
-                        .font(.system(size: 11))
+                        .textFont(11)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -230,7 +230,7 @@ public struct NoticeInboxButton: View {
             // the capsule and lowered the count's contrast.
             Image(systemName: "bell")
                 .foregroundStyle(Color.primary)
-                .font(.system(size: size, weight: .regular))
+                .glyphFont(size)
                 .symbolEffect(.bounce, value: count)
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
@@ -244,7 +244,7 @@ public struct NoticeInboxButton: View {
         .overlay(alignment: .topTrailing) {
             if count > 0 {
                 Text("\(min(count, 99))")
-                    .font(.system(size: 10, weight: .bold).monospacedDigit())
+                    .glyphFont(10, weight: .bold).monospacedDigit()
                     .foregroundStyle(.white)
                     .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
                     .background(FStyle.hex(NoticeInboxButton.badgeFillHex), in: Capsule())
@@ -278,10 +278,10 @@ public struct NoticeInbox: View {
             VStack(alignment: .leading, spacing: 16) {
                 if pending.isEmpty && approvals.isEmpty {
                     VStack(spacing: 6) {
-                        Image(systemName: "checkmark.circle").font(.system(size: 26)).foregroundStyle(.secondary)
-                        Text("Nothing needs you").font(.system(size: 14, weight: .semibold))
+                        Image(systemName: "checkmark.circle").glyphFont(26).foregroundStyle(.secondary)
+                        Text("Nothing needs you").textFont(14, weight: .semibold)
                         Text("Device requests, approvals and connection issues show up here.")
-                            .font(.system(size: 12.5)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .textFont(12.5).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 18)
@@ -321,7 +321,7 @@ public struct NoticeInbox: View {
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
+                .textFont(12, weight: .semibold)
                 .foregroundStyle(.secondary)
                 .textCase(.uppercase)
                 .accessibilityAddTraits(.isHeader)
@@ -343,7 +343,7 @@ public struct NoticeInboxPanel: View {
     public var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Notifications").font(.system(size: 15, weight: .semibold))
+                Text("Notifications").textFont(15, weight: .semibold)
                 Spacer()
                 Menu {
                     Button("Mark all as read") { center.markAllRead() }.disabled(center.unreadCount == 0)
@@ -357,7 +357,7 @@ public struct NoticeInboxPanel: View {
                 .fixedSize()
                 .accessibilityLabel("More")
                 Button(action: onClose) {
-                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).frame(width: 24, height: 24)
+                    Image(systemName: "xmark").glyphFont(11, weight: .semibold).frame(width: 24, height: 24)
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)

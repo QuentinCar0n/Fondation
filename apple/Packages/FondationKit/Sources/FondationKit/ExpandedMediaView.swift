@@ -132,9 +132,9 @@ struct ExpandedMediaView: View {
     private var toolbar: some View {
         HStack(spacing: 10) {
             Text(alt.isEmpty ? (url?.lastPathComponent ?? "Preview") : alt)
-                .font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                .textFont(13, weight: .semibold).lineLimit(1)
             if urls.count > 1 {
-                Text("\(index + 1) of \(urls.count)").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("\(index + 1) of \(urls.count)").textFont(12).foregroundStyle(.secondary)
             }
             Spacer()
             if urls.count > 1 {
@@ -162,7 +162,7 @@ struct ExpandedMediaView: View {
             HStack(spacing: 2) {
                 ForEach(AnnotationTool.allCases) { t in
                     Button { tool = t } label: {
-                        Label(t.title, systemImage: t.icon).labelStyle(.titleAndIcon).font(.system(size: 12))
+                        Label(t.title, systemImage: t.icon).labelStyle(.titleAndIcon).textFont(12)
                             .padding(.horizontal, 8).padding(.vertical, 4)
                             .background(RoundedRectangle(cornerRadius: 6).fill(tool == t ? FStyle.accentAuto.opacity(0.25) : .clear))
                     }

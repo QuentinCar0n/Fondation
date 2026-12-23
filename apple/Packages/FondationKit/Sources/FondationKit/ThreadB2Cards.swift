@@ -50,7 +50,7 @@ struct ApprovalTextScrollBox: View {
         ScrollViewReader { proxy in
             ScrollView {
                 Text(text)
-                    .font(.system(size: 14))
+                    .textFont(14)
                     .lineSpacing(3)
                     .foregroundStyle(color)
                     .textSelection(.enabled)

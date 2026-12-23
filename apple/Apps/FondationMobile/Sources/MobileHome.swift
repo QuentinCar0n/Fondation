@@ -129,9 +129,9 @@ struct MobilePageTitle: View {
     var menu = false
     var body: some View {
         HStack(spacing: 6) {
-            Text(text).font(.scaled(24, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Text(text).textFont(24, weight: .semibold).foregroundStyle(MStyle.fg)
             if menu {
-                Image(systemName: "chevron.down").font(.scaled(11, weight: .semibold)).foregroundStyle(MStyle.muted)
+                Image(systemName: "chevron.down").glyphFont(11, weight: .semibold).foregroundStyle(MStyle.muted)
             }
         }
         .fixedSize()

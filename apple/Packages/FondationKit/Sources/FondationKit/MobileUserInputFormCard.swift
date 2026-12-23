@@ -11,7 +11,7 @@ struct MobileUserInputFormCard: View {
     @Environment(\.timelineStore) private var store
     @Environment(\.timelineCanOperateThread) private var canOperate
     @Environment(\.questionAnswerField) private var answerField // [wave19] QuestionAttachments
-    @ScaledMetric(relativeTo: .callout) private var promptSize: CGFloat = 16
+    @TextSize private var promptSize: CGFloat = 16
     let item: TurnItem
     var callbacks = TurnItemCallbacks()
     @State private var drafts: [String: PendingUserInputDraft] = [:]

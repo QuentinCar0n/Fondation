@@ -33,21 +33,21 @@ public struct GuestShareBanner: View {
             TimelineView(.periodic(from: .now, by: 30)) { ctx in
                 HStack(spacing: 8) {
                     Image(systemName: "person.fill")
-                        .font(.system(size: 11))
+                        .glyphFont(11)
                         .foregroundStyle(GuestStyle.tint(scheme))
                         .accessibilityHidden(true)
                     Text(share.statusLabel(now: ctx.date))
-                        .font(.system(size: 12, weight: .medium))
+                        .textFont(12, weight: .medium)
                         .foregroundStyle(FStyle.fg(scheme))
                         .lineLimit(1)
                     if !share.expired(now: ctx.date) {
                         Text(share.timeLeft(now: ctx.date))
-                            .font(.system(size: 11).monospacedDigit())
+                            .textFont(11).monospacedDigit()
                             .foregroundStyle(FStyle.fgMuted(scheme))
                     }
                     Button { confirm = true } label: {
                         Text("Stop sharing")
-                            .font(.system(size: 12, weight: .medium))
+                            .textFont(12, weight: .medium)
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .contentShape(Capsule())
@@ -94,7 +94,7 @@ public struct GuestPendingMessagesView: View {
                     card(m, name: name)
                 }
                 if let e = monitor.error {
-                    Text(e).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
+                    Text(e).textFont(12).foregroundStyle(FondationPalette.diffRed)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -108,7 +108,7 @@ public struct GuestPendingMessagesView: View {
         let busy = monitor.busy.contains(m.id)
         return VStack(alignment: .trailing, spacing: 6) {
             Text(name)
-                .font(.system(size: 11, weight: .medium))
+                .textFont(11, weight: .medium)
                 .foregroundStyle(GuestStyle.tint(scheme))
                 .accessibilityLabel("\(name) (guest)")
             VStack(alignment: .leading, spacing: 8) {
@@ -116,7 +116,7 @@ public struct GuestPendingMessagesView: View {
                     HStack(spacing: 6) {
                         ForEach(m.attachments, id: \.hashBlake3) { a in
                             Label(a.filename, systemImage: a.mime.hasPrefix("image/") ? "photo" : "doc")
-                                .font(.system(size: 11))
+                                .textFont(11)
                                 .lineLimit(1)
                                 .padding(.horizontal, 8).padding(.vertical, 4)
                                 .background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -125,7 +125,7 @@ public struct GuestPendingMessagesView: View {
                 }
                 if !m.text.isEmpty {
                     Text(m.text)
-                        .font(.system(size: 13))
+                        .textFont(13)
                         .foregroundStyle(FStyle.text(scheme))
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -138,14 +138,14 @@ public struct GuestPendingMessagesView: View {
             .frame(maxWidth: 520, alignment: .trailing)
             HStack(spacing: 6) {
                 Button { Task { await monitor.resolve(store, m, send: false) } } label: {
-                    Text("Dismiss").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text("Dismiss").textFont(12, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.horizontal, 10).padding(.vertical, 4).contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss message from \(name)")
                 .accessibilityIdentifier("guest-dismiss-\(m.id)")
                 Button { Task { await monitor.resolve(store, m, send: true) } } label: {
-                    Text("Send").font(.system(size: 12, weight: .semibold)).foregroundStyle(FStyle.sendGlyph(scheme))
+                    Text("Send").textFont(12, weight: .semibold).foregroundStyle(FStyle.sendGlyph(scheme))
                         .padding(.horizontal, 12).padding(.vertical, 4)
                         .background(FStyle.sendFill(scheme), in: Capsule())
                 }
@@ -179,15 +179,15 @@ public struct GuestShareCreateView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Share with guest").font(FStyle.heading(15))
+            Text("Share with guest").textFont(FStyle.heading(15))
                 .foregroundStyle(FStyle.textStrong(scheme))
             Text("The guest sees the chat as you do, including command output and the agent's reasoning. Each message they send waits for you.")
-                .font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
+                .textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             if let url {
                 HStack(spacing: 8) {
                     Text(url)
-                        .font(.system(size: 12, design: .monospaced))
+                        .textFont(12, design: .monospaced)
                         .lineLimit(1).truncationMode(.middle)
                         .textSelection(.enabled)
                         .padding(.horizontal, 10).padding(.vertical, 7)
@@ -198,17 +198,17 @@ public struct GuestShareCreateView: View {
                         .accessibilityIdentifier("guest-link")
                     Button { copy(url) } label: {
                         Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 12, weight: .medium))
+                            .textFont(12, weight: .medium)
                     }
                 }
                 Text("Send it to one person. It works once and expires in 24 hours.")
-                    .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                    .textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
             } else {
                 Text(active != nil ? "A new link ends the current one." : "The link works once and expires in 24 hours.")
-                    .font(.system(size: 13)).foregroundStyle(FStyle.fg(scheme))
+                    .textFont(13).foregroundStyle(FStyle.fg(scheme))
             }
             if let failed {
-                Text(failed).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
+                Text(failed).textFont(12).foregroundStyle(FondationPalette.diffRed)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {

@@ -95,9 +95,9 @@ public struct TimelineHandoffRow: View {
     }
 
     #if os(iOS)
-    private let textSize: CGFloat = 14
+    @TextSize private var textSize: CGFloat = 14
     #else
-    private let textSize: CGFloat = 13
+    @TextSize private var textSize: CGFloat = 13
     #endif
 
     private var labels: TimelineHandoffLabels { TimelineHandoffLabels(providers: providers) }
@@ -224,7 +224,7 @@ public struct TimelineModelSwitchNote: View {
         let labels = TimelineHandoffLabels(providers: providers)
         let text = "\(labels.label(from)) → \(labels.label(to))"
         Text(text)
-            .font(.system(size: 12))
+            .textFont(12)
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.trailing)
             .frame(maxWidth: .infinity, alignment: .trailing)

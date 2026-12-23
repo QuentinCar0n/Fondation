@@ -57,6 +57,8 @@ jobs:
         run: scripts/check-daemon-http.sh
       - name: Prominent buttons keep a readable label (scripts/check-accent-buttons.sh)
         run: scripts/check-accent-buttons.sh
+      - name: Text sizes follow the person's setting (scripts/check-text-sizes.sh)
+        run: scripts/check-text-sizes.sh
       - name: actionlint
         run: |
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) 1.7.7

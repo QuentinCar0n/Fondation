@@ -167,7 +167,7 @@ private struct AddAccountSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Add account").font(.system(size: 16, weight: .semibold))
+            Text("Add account").textFont(16, weight: .semibold)
             Picker("Provider", selection: $provider) {
                 Text("Claude").tag("claude")
                 Text("Codex").tag("codex")

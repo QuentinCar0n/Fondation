@@ -25,14 +25,14 @@ struct DesktopPermissionsCard: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: "lock.shield").font(.system(size: 28)).foregroundStyle(.white.opacity(0.85))
+            Image(systemName: "lock.shield").glyphFont(28).foregroundStyle(.white.opacity(0.85))
                 .accessibilityHidden(true)
             VStack(spacing: 6) {
-                Text("Turn on access on your Mac").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                Text("Turn on access on your Mac").textFont(17, weight: .semibold).foregroundStyle(.white)
                     .accessibilityAddTraits(.isHeader)
                 Text(missing.count == 1 ? "Fondation Computer Helper needs one permission."
                                         : "Fondation Computer Helper needs two permissions.")
-                    .font(.system(size: 14)).foregroundStyle(.white.opacity(0.75))
+                    .textFont(14).foregroundStyle(.white.opacity(0.75))
             }
             .multilineTextAlignment(.center)
             VStack(alignment: .leading, spacing: 12) {
@@ -58,13 +58,13 @@ struct DesktopPermissionsCard: View {
             }
             if shown == .failed {
                 Text("Open Fondation on your Mac, then Settings > Remote desktop.")
-                    .font(.system(size: 13)).foregroundStyle(.white.opacity(0.75))
+                    .textFont(13).foregroundStyle(.white.opacity(0.75))
                     .multilineTextAlignment(.center)
                     .accessibilityIdentifier("fd.desktop.permissions.failed")
             }
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small).tint(.white.opacity(0.7))
-                Text(footnote).font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.7))
+                Text(footnote).textFont(12.5).foregroundStyle(.white.opacity(0.7))
                     .multilineTextAlignment(.leading)
             }
             .accessibilityElement(children: .combine)
@@ -90,12 +90,12 @@ struct DesktopPermissionsCard: View {
     private func row(_ p: DesktopPermissionKind) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: p == .screenRecording ? "rectangle.dashed.badge.record" : "hand.point.up.left")
-                .font(.system(size: 17)).foregroundStyle(.white.opacity(0.85)).frame(width: 24)
+                .glyphFont(17).foregroundStyle(.white.opacity(0.85)).frame(width: 24)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(p.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                Text(p.purpose).font(.system(size: 13)).foregroundStyle(.white.opacity(0.75))
-                Text(p.settingsPath).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+                Text(p.title).textFont(15, weight: .semibold).foregroundStyle(.white)
+                Text(p.purpose).textFont(13).foregroundStyle(.white.opacity(0.75))
+                Text(p.settingsPath).textFont(12).foregroundStyle(.white.opacity(0.6))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

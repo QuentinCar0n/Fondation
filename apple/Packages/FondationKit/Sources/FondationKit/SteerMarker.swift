@@ -38,7 +38,7 @@ struct SteerMarker: View {
 
     private func marker(help: String?) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: "arrow.turn.down.right").font(.system(size: 10))
+            Image(systemName: "arrow.turn.down.right").glyphFont(10)
             #if os(iOS)
             // iPhone (minimal thread, 2026-12-19): a read steer is a bare arrow; words only while
             // the agent has not read it yet. VoiceOver keeps the full label.
@@ -47,10 +47,10 @@ struct SteerMarker: View {
             Text(unread ? "Steered · waiting to be read" : "Steered")
             #endif
             if record?.alsoQueued == true {
-                Image(systemName: "text.line.last.and.arrowtriangle.forward").font(.system(size: 10))
+                Image(systemName: "text.line.last.and.arrowtriangle.forward").glyphFont(10)
             }
         }
-        .font(.system(size: 12))
+        .textFont(12)
         .foregroundStyle(.secondary)
         .padding(.trailing, 4)
         .help(help ?? (unread ? "Waiting for the agent to read this. It reads steers between steps, after a running command finishes." : "Steered the active turn"))
@@ -75,7 +75,7 @@ public struct QueuedFollowUpLabel: View {
     public var body: some View {
         if let record = labels.queued(thread: threadId, runId: runId), record.decidedBy != "user" {
             Text(record.help)
-                .font(.system(size: 11))
+                .textFont(11)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .help("Send now to steer the running turn with it instead.")

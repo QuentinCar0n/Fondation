@@ -229,15 +229,15 @@ public struct FInlineNotice: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: content.symbol)
-                        .font(.system(size: 11, weight: .medium))
+                        .glyphFont(11, weight: .medium)
                         .foregroundStyle(content.tone == .warning ? FTone.warning.color.opacity(0.85) : FStyle.textDim(scheme))
                     Text(content.label)
-                        .font(.system(size: 12.5))
+                        .textFont(12.5)
                         .foregroundStyle(FStyle.textMuted(scheme))
                         .lineLimit(1)
                     if content.body != nil {
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .semibold))
+                            .glyphFont(9, weight: .semibold)
                             .foregroundStyle(FStyle.textDim(scheme))
                             .rotationEffect(.degrees(open ? 180 : 0))
                     }
@@ -253,7 +253,7 @@ public struct FInlineNotice: View {
 
             if open, let body = content.body {
                 Text(body)
-                    .font(.system(size: 12.5))
+                    .textFont(12.5)
                     .foregroundStyle(FStyle.textMuted(scheme))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -274,14 +274,14 @@ public struct FActivityRow: View {
     let label: String
     let detail: String?
     let startedAt: Date?
-    let fontSize: CGFloat
+    @TextSize private var fontSize: CGFloat
     @State private var open = false
 
     public init(label: String, detail: String?, startedAtMs: Int64?, fontSize: CGFloat = 13) {
         self.label = label
         self.detail = detail
         self.startedAt = startedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) }
-        self.fontSize = fontSize
+        _fontSize = TextSize(wrappedValue: fontSize)
     }
 
     public var body: some View {
@@ -297,7 +297,7 @@ public struct FActivityRow: View {
                                            dim: FStyle.textDim(scheme))
                     if detail != nil {
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .semibold))
+                            .glyphFont(9, weight: .semibold)
                             .foregroundStyle(FStyle.textDim(scheme))
                             .rotationEffect(.degrees(open ? 90 : 0))
                     }

@@ -36,10 +36,10 @@ public struct MobileThreadAMcpAppRouteScreen: View {
         VStack(spacing: 0) {
             HStack {
                 Text(item.map { $0.kind.server ?? $0.kind.name ?? "App" } ?? "App")
-                    .font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                    .textFont(17, weight: .semibold).lineLimit(1)
                 Spacer()
                 Button { close() } label: {
-                    Image(systemName: "xmark").font(.system(size: 15, weight: .medium))
+                    Image(systemName: "xmark").glyphFont(15, weight: .medium)
                         .accessibilityHidden(true)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
@@ -52,7 +52,7 @@ public struct MobileThreadAMcpAppRouteScreen: View {
                     .frame(maxHeight: .infinity, alignment: .top)
             } else {
                 Text("This app cannot be shown.")
-                    .font(.system(size: 14))
+                    .textFont(14)
                     .foregroundStyle(MThread.secondaryFg(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(24)

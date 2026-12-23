@@ -16,11 +16,11 @@ struct W4BrowserUnavailable: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Browser").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Text("Browser").textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(action: onClose) {
-                    Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
+                    Image(systemName: "xmark").glyphFont(15, weight: .semibold).foregroundStyle(MStyle.fg)
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
@@ -209,10 +209,10 @@ struct W4ThreadPRBadge: View {
                 } label: {
                     HStack(spacing: 5) {
                         FIcon(name: .pullRequests, size: 13, color: first.isOpen ? MStyle.emerald : MStyle.muted, strokeScale: 0.9)
-                        Text(single ? "#\(first.number)" : "\(m.lines.count) PRs").font(.scaled(12, weight: .medium))
+                        Text(single ? "#\(first.number)" : "\(m.lines.count) PRs").textFont(12, weight: .medium)
                             .foregroundStyle(MStyle.fg).monospacedDigit()
                     }
-                    .padding(.horizontal, 10).frame(height: 26)
+                    .padding(.horizontal, 10).frame(minHeight: 26)
                     .background(MStyle.groupedCard, in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -239,8 +239,8 @@ struct W4SettledShowMore: View {
     var body: some View {
         Button(action: onPress) {
             HStack(spacing: 10) {
-                Image(systemName: "chevron.down").font(.scaled(14)).foregroundStyle(MStyle.muted)
-                Text("Show \(min(hidden, Self.page)) more").font(.scaled(15)).foregroundStyle(MStyle.muted)
+                Image(systemName: "chevron.down").glyphFont(14).foregroundStyle(MStyle.muted)
+                Text("Show \(min(hidden, Self.page)) more").textFont(15).foregroundStyle(MStyle.muted)
                 Spacer()
             }
             .padding(.horizontal, 20).frame(minHeight: 36).contentShape(Rectangle())
@@ -272,7 +272,7 @@ struct W4ResumeThreadButton: View {
         } label: {
             Group {
                 if resuming { ProgressView().controlSize(.small).tint(MStyle.onPrimary) }
-                else { Image(systemName: "play.fill").font(.scaled(14, weight: .bold)).foregroundStyle(MStyle.onPrimary) }
+                else { Image(systemName: "play.fill").glyphFont(14, weight: .bold).foregroundStyle(MStyle.onPrimary) }
             }
             .frame(width: 36, height: 36)
             .background(MStyle.primary, in: Circle())

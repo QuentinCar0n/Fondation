@@ -1,3 +1,4 @@
+import FondationKit
 import SwiftUI
 
 // [wave19] ComposerEditor.tsx : pendant l'import d'un contexte collé (pièces jointes relues sur la machine),
@@ -25,7 +26,7 @@ struct MobileWave19ContextImportNotice: View {
     var body: some View {
         if state.importing > 0 {
             Text("Copying context…")
-                .font(.scaled(12))
+                .textFont(12)
                 .foregroundStyle(MStyle.muted)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)

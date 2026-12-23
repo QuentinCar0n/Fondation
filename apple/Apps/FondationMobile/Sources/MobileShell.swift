@@ -656,14 +656,14 @@ struct MobileShellView: View {
                         Text("No project")
                     }
                 }
-                .font(.system(size: 14))
+                .textFont(14)
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .lineLimit(1)
                 .fixedSize()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("New chat in \(currentProject?.name ?? "No project")")
-            Text("/").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.6))
+            Text("/").textFont(14).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.6))
             if let t = store.selectedThread ?? store.currentPage?.thread {
                 Menu {
                     Button(t.pinned == true ? "Unpin" : "Pin") {
@@ -675,7 +675,7 @@ struct MobileShellView: View {
                     Button("Copy chat ID") { UIPasteboard.general.string = t.id }
                 } label: {
                     Text(t.title)
-                        .font(.system(size: 14, weight: .medium))
+                        .textFont(14, weight: .medium)
                         .foregroundStyle(FStyle.fg(scheme))
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -684,7 +684,7 @@ struct MobileShellView: View {
                 .accessibilityIdentifier("fd.thread.menu") // E2E contract
             } else {
                 Text("New chat")
-                    .font(.system(size: 14, weight: .medium))
+                    .textFont(14, weight: .medium)
                     .foregroundStyle(FStyle.fg(scheme))
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
@@ -799,7 +799,7 @@ struct MobileShellView: View {
                 .frame(width: colWidth)
             if MobileThreadB1ShareInbox.shared.unavailableFor == pid, pid != nil {
                 Text("The shared content is no longer in the inbox. You can continue editing this draft.") // [threads-B1]
-                    .font(.system(size: 13)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                    .textFont(13).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     .frame(width: colWidth).padding(.top, 8)
             }
             if let p = currentProject {
@@ -879,10 +879,10 @@ struct MobileShellView: View {
                 }
             } label: {
                 Text(currentProject?.name ?? "No project")
-                    .font(.system(size: 14, weight: .medium))
+                    .textFont(14, weight: .medium)
                     .foregroundStyle(FStyle.fg(scheme))
             }
-            .frame(height: 24)
+            .frame(minHeight: 24)
             .padding(.bottom, 16)
             if let reason = creationFailure { // [threads-B] ThreadCreationFailedCard
                 MobileThreadBCreationFailedCard(reason: reason) { editFailedCreation() }
@@ -893,7 +893,7 @@ struct MobileShellView: View {
                 .frame(width: colWidth)
             if MobileThreadB1ShareInbox.shared.unavailableFor == (draftProjectId ?? embeddedProjectId), draftProjectId ?? embeddedProjectId != nil {
                 Text("The shared content is no longer in the inbox. You can continue editing this draft.") // [threads-B1]
-                    .font(.system(size: 13)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                    .textFont(13).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     .frame(width: colWidth).padding(.bottom, 8)
             }
             if let p = currentProject { // [threads-B1] ProjectCloneBanner
@@ -1008,9 +1008,9 @@ struct MobileShellView: View {
                 if label != "icon" { Text(name).foregroundStyle(FStyle.controlFg(scheme)) }
                 if label == "full" { Text(effortTitle).foregroundStyle(FStyle.fgMuted(scheme)) }
             }
-            .font(.system(size: 14))
+            .textFont(14)
             .padding(.horizontal, 8)
-            .frame(height: 28)
+            .frame(minHeight: 28)
             .background(showModelPicker ? FStyle.pill(scheme) : .clear)
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .contentShape(Rectangle())
@@ -1136,7 +1136,7 @@ struct MobileShellView: View {
         Button(action: submit) {
             // Accent quand l'envoi est possible (action principale), disque neutre et flèche atténuée sinon.
             Image(systemName: "arrow.up")
-                .font(.system(size: 16, weight: .semibold))
+                .glyphFont(16, weight: .semibold)
                 .foregroundStyle(canSend ? (isPad ? FStyle.canvas(scheme) : MStyle.onPrimary) : MStyle.muted.opacity(0.55))
                 .frame(width: size, height: size)
                 .background(canSend ? (isPad ? FStyle.fg(scheme) : MStyle.primary) : MStyle.fg.opacity(0.08), in: Circle())
@@ -1332,7 +1332,7 @@ struct MobileShellView: View {
     private var dictationRow: some View {
         HStack(spacing: 6) {
             Button { dictation.cancel() } label: {
-                Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Image(systemName: "xmark").glyphFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
                     .frame(width: 36, height: 36)
                     .background(MStyle.fg.opacity(0.1), in: Circle())
                     .frame(width: 44, height: 44).contentShape(Circle())
@@ -1347,7 +1347,7 @@ struct MobileShellView: View {
                 .accessibilityElement()
                 .accessibilityLabel("Listening")
             Button { dictation.stop() } label: {
-                Image(systemName: "stop.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Image(systemName: "stop.fill").glyphFont(13, weight: .semibold).foregroundStyle(MStyle.fg)
                     .frame(width: 36, height: 36)
                     .background(MStyle.fg.opacity(0.1), in: Circle())
                     .frame(width: 44, height: 44).contentShape(Circle())
@@ -1358,7 +1358,7 @@ struct MobileShellView: View {
                 // submit() waits for the take to end and its text to reach the field (issue #16).
                 submit()
             } label: {
-                Image(systemName: "arrow.up").font(.system(size: 16, weight: .semibold)).foregroundStyle(MStyle.onPrimary)
+                Image(systemName: "arrow.up").glyphFont(16, weight: .semibold).foregroundStyle(MStyle.onPrimary)
                     .frame(width: 36, height: 36)
                     .background(MStyle.primary, in: Circle())
                     .frame(width: 44, height: 44).contentShape(Circle())
@@ -2391,14 +2391,14 @@ struct MobileShellView: View {
 
     private func settledFooter(threadId: String, settledAtMs: Int64) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "checkmark.circle").font(.system(size: 12))
+            Image(systemName: "checkmark.circle").glyphFont(12)
             Text("Settled \(FStyle.relative(settledAtMs)) ago")
             Text("·").accessibilityHidden(true)
             Button("Un-settle") { Task { await store.settleThread(threadId, settled: false) } }
                 .buttonStyle(.plain)
                 .foregroundStyle(FStyle.fg(scheme))
         }
-        .font(.system(size: 12.5))
+        .textFont(12.5)
         .foregroundStyle(FStyle.fgMuted(scheme))
     }
 

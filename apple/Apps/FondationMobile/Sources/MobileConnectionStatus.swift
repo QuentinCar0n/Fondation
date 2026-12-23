@@ -140,11 +140,11 @@ struct MobileConnectionStatusBar: View {
                 if hasAction(s) { action(s) }
             }
             if expanded && s.tone != .success {
-                Text(detailLine(s)).font(.scaled(12.5)).foregroundStyle(MStyle.muted)
+                Text(detailLine(s)).textFont(12.5).foregroundStyle(MStyle.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 if s.retry {
                     Button { MobileScreens.push(.environments) } label: {
-                        Text("Computers").font(.scaled(12.5, weight: .semibold)).foregroundStyle(MStyle.primary)
+                        Text("Computers").textFont(12.5, weight: .semibold).foregroundStyle(MStyle.primary)
                             .frame(minHeight: 28).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -174,11 +174,11 @@ struct MobileConnectionStatusBar: View {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 Text("\(s.title)  \(ConnectionPresence.clock(presence.model.elapsed(at: ctx.date)))\(suffix)")
                     .monospacedDigit()
-                    .font(.scaled(13, weight: .medium)).foregroundStyle(MStyle.fg)
+                    .textFont(13, weight: .medium).foregroundStyle(MStyle.fg)
                     .lineLimit(expanded ? 3 : 1)
             }
         } else {
-            Text(s.title + suffix).font(.scaled(13, weight: .medium)).foregroundStyle(MStyle.fg)
+            Text(s.title + suffix).textFont(13, weight: .medium).foregroundStyle(MStyle.fg)
                 .lineLimit(expanded ? 3 : 1)
         }
     }
@@ -192,7 +192,7 @@ struct MobileConnectionStatusBar: View {
     private func action(_ s: Shown) -> some View {
         Button { act(s) } label: {
             Text(s.pair ? "Connect" : (s.signIn ? "Sign in" : (retrying ? "Retrying…" : "Retry")))
-                .font(.scaled(13, weight: .semibold))
+                .textFont(13, weight: .semibold)
                 .foregroundStyle(MStyle.primary)
                 .padding(.horizontal, 10)
                 .frame(minHeight: 30)
@@ -247,18 +247,18 @@ struct MobileFailureState: View {
     var body: some View {
         VStack(spacing: 10) {
             Image(systemName: unpaired ? "laptopcomputer.and.iphone" : (signedOut ? "person.crop.circle" : "wifi.slash"))
-                .font(.scaled(26, weight: .light))
+                .glyphFont(26, weight: .light)
                 .foregroundStyle(MStyle.muted)
                 .frame(width: 56, height: 56)
                 .background(MStyle.fg.opacity(0.05), in: Circle())
                 .accessibilityHidden(true)
                 .padding(.bottom, 4)
             Text(unpaired ? "Connect your Mac" : (signedOut ? "Signed out" : "Can't reach your Mac"))
-                .font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                .textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
             Text(help)
-                .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                .textFont(14).foregroundStyle(MStyle.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
@@ -270,7 +270,7 @@ struct MobileFailureState: View {
                 Task { try? await Task.sleep(for: .seconds(1.5)); retrying = false }
             } label: {
                 Text(unpaired ? "Pair a Mac" : (signedOut ? "Sign in" : (retrying ? "Trying…" : "Try again")))
-                    .font(.scaled(15, weight: .semibold))
+                    .textFont(15, weight: .semibold)
                     .foregroundStyle(MStyle.fg)
                     .padding(.horizontal, 18)
                     .frame(minHeight: 44)

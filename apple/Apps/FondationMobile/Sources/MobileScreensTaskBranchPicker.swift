@@ -60,7 +60,7 @@ struct MobileScreensTaskBranchPicker: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(b.name).foregroundStyle(MStyle.fg)
                                     if let badge = badge(b) {
-                                        Text(badge).font(.scaled(11, weight: .medium)).foregroundStyle(MStyle.muted)
+                                        Text(badge).textFont(11, weight: .medium).foregroundStyle(MStyle.muted)
                                     }
                                 }
                                 Spacer()
@@ -91,7 +91,7 @@ struct MobileScreensTaskBranchPicker: View {
                     .accessibilityLabel("Clear branch search")
             }
         }
-        .padding(.horizontal, 10).frame(height: 36)
+        .padding(.horizontal, 10).frame(minHeight: 36)
         .background(MStyle.chip, in: Capsule())
         .padding(.horizontal, 16).padding(.top, 6)
     }

@@ -18,22 +18,22 @@ struct TraceDiagnosticsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Trace Diagnostics").font(SFont.ui(14, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                Text("Trace Diagnostics").settingsFont(14, .semibold).foregroundStyle(SettingsColors.strong(scheme))
                 Spacer()
                 SSmallButton("Open logs folder", icon: "folder-open") { openLogs() }
                     .accessibilityLabel("Open logs folder")
                 SSmallButton("Refresh", icon: "refresh-cw") { Task { await load() } }
                     .accessibilityLabel("Refresh trace diagnostics")
             }
-            if let openError { Text(openError).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)) }
+            if let openError { Text(openError).settingsFont(12).foregroundStyle(FStyle.hex(0xF87171)) }
             if let d = diag {
                 if let e = d.error {
-                    Text(e.message).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(e.message).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 } else {
                     stats(d)
                     if d.parseErrorCount > 0 {
                         Text("Some trace files could not be read, so diagnostics may be incomplete. ")
-                            .font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF59E0B))
+                            .settingsFont(12).foregroundStyle(FStyle.hex(0xF59E0B))
                     }
                     table("Latest Failures", empty: "No failed spans found.", headers: ["Span", "Cause", "Duration", "Ended", "Trace"],
                           rows: d.latestFailures.map { f in (f.id, [f.name, f.cause, ms(f.durationMs ?? 0), time(f.endedAt)], f.traceId) })
@@ -47,7 +47,7 @@ struct TraceDiagnosticsPanel: View {
                 }
             } else {
                 Text(loading ? "Loading failures..." : "Couldn't read the trace diagnostics.")
-                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             }
         }
         .task { await load() }
@@ -83,8 +83,8 @@ struct TraceDiagnosticsPanel: View {
 
     private func stat(_ k: String, _ v: String, help: String?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(k).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
-            Text(v).font(.system(size: 15, weight: .semibold, design: .monospaced)).foregroundStyle(SettingsColors.strong(scheme))
+            Text(k).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
+            Text(v).textFont(15, weight: .semibold, design: .monospaced).foregroundStyle(SettingsColors.strong(scheme))
         }
         .help(help ?? "")
         .accessibilityElement(children: .combine)
@@ -92,24 +92,24 @@ struct TraceDiagnosticsPanel: View {
 
     private func table(_ title: String, empty: String, headers: [String], rows: [(String, [String], String?)]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+            Text(title).settingsFont(12, .medium).foregroundStyle(SettingsColors.strong(scheme))
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
                     ForEach(Array(headers.enumerated()), id: \.offset) { i, h in
                         Text(h).frame(maxWidth: i == 0 || (i == 1 && headers.count == 5 && headers[1] == "Cause") ? .infinity : 90, alignment: .leading)
                     }
                 }
-                .font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                 .padding(.horizontal, 10).frame(height: 24)
                 if rows.isEmpty {
-                    Text(empty).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(empty).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).frame(height: 26)
                 }
                 ForEach(rows, id: \.0) { r in
                     HStack(spacing: 8) {
                         ForEach(Array(r.1.enumerated()), id: \.offset) { i, c in
                             Text(c).lineLimit(1).truncationMode(.tail)
-                                .font(i == 0 ? .system(size: 12, design: .monospaced) : SFont.ui(12))
+                                .textFont(i == 0 ? .scaled(12, design: .monospaced) : .scaled(12))
                                 .frame(maxWidth: i == 0 || (i == 1 && headers.count == 5 && headers[1] == "Cause") ? .infinity : 90, alignment: .leading)
                                 .help(c)
                         }
@@ -125,32 +125,32 @@ struct TraceDiagnosticsPanel: View {
 
     private func logsTable(_ d: TraceDiagnostics) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Span Logs").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+            Text("Span Logs").settingsFont(12, .medium).foregroundStyle(SettingsColors.strong(scheme))
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
                     Text("Level").frame(width: 50, alignment: .leading)
                     Text("Span").frame(width: 170, alignment: .leading)
                     Text("Message").frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                 .padding(.horizontal, 10).frame(height: 24)
                 if d.latestWarningAndErrorLogs.isEmpty {
-                    Text("No warnings or errors found.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("No warnings or errors found.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).frame(height: 26)
                 }
                 ForEach(d.latestWarningAndErrorLogs) { l in
                     let open = expanded.contains(l.id)
                     HStack(alignment: .top, spacing: 8) {
-                        Text(l.level).font(.system(size: 11, weight: .medium, design: .monospaced))
+                        Text(l.level).textFont(11, weight: .medium, design: .monospaced)
                             .foregroundStyle(l.level == "ERROR" ? FStyle.hex(0xF87171) : FStyle.hex(0xF59E0B))
                             .frame(width: 50, alignment: .leading)
-                        Text(l.spanName).font(.system(size: 12, design: .monospaced)).lineLimit(1).frame(width: 170, alignment: .leading)
-                        Text(l.message).font(SFont.ui(12)).lineLimit(open ? nil : 1).truncationMode(.tail)
+                        Text(l.spanName).textFont(12, design: .monospaced).lineLimit(1).frame(width: 170, alignment: .leading)
+                        Text(l.message).settingsFont(12).lineLimit(open ? nil : 1).truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                         if l.message.count > 60 && !open {
                             Button("Show full message") { expanded.insert(l.id) }
-                                .buttonStyle(.borderless).font(SFont.ui(11))
+                                .buttonStyle(.borderless).settingsFont(11)
                                 .accessibilityLabel("Show full message")
                         }
                         if !l.traceId.isEmpty { copyTrace(l.traceId) }
@@ -170,7 +170,7 @@ struct TraceDiagnosticsPanel: View {
             copied = id
         } label: {
             Text(copied == id ? "Copied" : String(id.prefix(8)))
-                .font(.system(size: 11, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme))
+                .textFont(11, design: .monospaced).foregroundStyle(SettingsColors.muted(scheme))
                 .frame(width: 70, alignment: .trailing)
         }
         .buttonStyle(.plain)
@@ -212,13 +212,13 @@ struct OpenTelemetryExportPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("OpenTelemetry export").font(SFont.ui(14, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+            Text("OpenTelemetry export").settingsFont(14, .semibold).foregroundStyle(SettingsColors.strong(scheme))
             Text("Send traces, metrics, and logs to an OTLP HTTP receiver. Restart the server to apply. Environment variables override these settings.")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(signals, id: \.key) { s in row(s) }
             if let message {
-                Text(message).font(SFont.ui(12)).foregroundStyle(failed ? FStyle.hex(0xF87171) : SettingsColors.muted(scheme))
+                Text(message).settingsFont(12).foregroundStyle(failed ? FStyle.hex(0xF87171) : SettingsColors.muted(scheme))
             }
             HStack {
                 Spacer()
@@ -252,25 +252,25 @@ struct OpenTelemetryExportPanel: View {
         let byEnv = run?.source == "environment"
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text(s.label).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme)).frame(width: 130, alignment: .leading)
+                Text(s.label).settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme)).frame(width: 130, alignment: .leading)
                 STextField(placeholder: "http://127.0.0.1:4318/v1/\(s.key)", text: binding(s.key), width: nil, mono: true)
                     .disabled(byEnv)
                     .accessibilityLabel(s.label)
                 SSmallButton("Test") { Task { await test(s.key) } }
                     .disabled(binding(s.key).wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty || checks[s.key] == "Checking…")
                     .accessibilityLabel("Test \(s.label)")
-                Text(checks[s.key] ?? "Not checked").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                Text(checks[s.key] ?? "Not checked").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     .frame(width: 150, alignment: .leading)
             }
             HStack(spacing: 6) {
                 Color.clear.frame(width: 130, height: 1)
                 if byEnv, let v = run?.variable {
-                    Text("Set by environment").font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text("Set by environment").settingsFont(11, .medium).foregroundStyle(SettingsColors.strong(scheme))
                         .padding(.horizontal, 6).padding(.vertical, 1).sField()
                         .help(v)
                 }
                 Text(run?.url.map { "Running: \($0)" } ?? "Running: Disabled")
-                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme))
+                    .textFont(11, design: .monospaced).foregroundStyle(SettingsColors.muted(scheme))
                     .lineLimit(1).truncationMode(.middle)
             }
         }

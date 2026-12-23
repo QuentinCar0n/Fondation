@@ -23,16 +23,16 @@ struct AutomationsSidebarSection: View {
             if automations.available && MainPage.automation.isAvailable {
                 VStack(spacing: 0) {
                     HStack(spacing: 6) {
-                        Text("Automations").font(.system(size: 12, weight: .medium))
+                        Text("Automations").textFont(12, weight: .medium)
                         Spacer()
                         if automations.stopped {
                             Text("Stopped")
-                                .font(.system(size: 11, weight: .medium))
+                                .textFont(11, weight: .medium)
                                 .foregroundStyle(FondationPalette.diffRed)
                                 .help("Automations are stopped. Resume them from an automation's page.")
                         }
                         Button { showGallery = true } label: {
-                            Image(systemName: "plus").font(.system(size: 11, weight: .medium))
+                            Image(systemName: "plus").glyphFont(11, weight: .medium)
                                 .frame(width: 18, height: 18).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -79,7 +79,7 @@ struct AutomationSidebarRow: View {
             HStack(spacing: 8) {
                 AutomationGlyph(glyph: automation.glyph, tint: automation.tint, size: 18, dimmed: !automation.enabled)
                 Text(automation.name)
-                    .font(.system(size: 13.5, weight: active ? .medium : .regular))
+                    .textFont(13.5, weight: active ? .medium : .regular)
                     .foregroundStyle(active ? FStyle.fg(scheme) : automation.enabled ? FStyle.text(scheme) : FStyle.textMuted(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 4)
@@ -147,13 +147,13 @@ struct AutomationTemplateGallery: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("New automation").font(.system(size: 17, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
+                    Text("New automation").textFont(17, weight: .semibold).foregroundStyle(FStyle.fg(scheme))
                     Text("Pick a template. Trigger, steps and output are filled in; everything stays editable.")
-                        .font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
+                        .textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 Spacer()
                 Button { onDone(nil) } label: {
-                    Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).frame(width: 24, height: 24)
+                    Image(systemName: "xmark").glyphFont(12, weight: .semibold).frame(width: 24, height: 24)
                 }
                 .buttonStyle(.plain).foregroundStyle(FStyle.textMuted(scheme))
                 .keyboardShortcut(.cancelAction)
@@ -166,7 +166,7 @@ struct AutomationTemplateGallery: View {
                 }
             }
             if let error {
-                Text(error).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
+                Text(error).textFont(12).foregroundStyle(FondationPalette.diffRed)
             }
         }
         .padding(22)
@@ -204,7 +204,7 @@ struct AutomationTemplateCard: View {
                     Spacer()
                     if !template.available {
                         Text("Coming soon")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .textFont(10.5, weight: .semibold)
                             .foregroundStyle(FStyle.textMuted(scheme))
                             .padding(.horizontal, 7).padding(.vertical, 2)
                             .background(Capsule().fill(FStyle.pill(scheme)))
@@ -213,14 +213,14 @@ struct AutomationTemplateCard: View {
                     }
                 }
                 .padding(.bottom, 9)
-                Text(template.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
+                Text(template.name).textFont(13, weight: .semibold).foregroundStyle(FStyle.fg(scheme))
                 Text(template.summary)
-                    .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
+                    .textFont(11.5).foregroundStyle(FStyle.textMuted(scheme))
                     .lineSpacing(1.5)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 4).padding(.bottom, 9)
                 Spacer(minLength: 0)
-                Text(template.meta).font(.system(size: 10.5)).foregroundStyle(FStyle.textDim(scheme))
+                Text(template.meta).textFont(10.5).foregroundStyle(FStyle.textDim(scheme))
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)

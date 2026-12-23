@@ -22,8 +22,8 @@ struct MobileBotsAvatarStrip: View {
         VStack(alignment: .leading, spacing: 8) {
             Button { MobileScreens.push(.bots()) } label: {
                 HStack(spacing: 4) {
-                    Text("Bots").font(.scaled(13, weight: .semibold))
-                    Image(systemName: "chevron.forward").font(.scaled(11, weight: .semibold))
+                    Text("Bots").textFont(13, weight: .semibold)
+                    Image(systemName: "chevron.forward").glyphFont(11, weight: .semibold)
                 }
                 .foregroundStyle(MStyle.muted)
                 // A 44 pt touch target laid out as 32 pt tall: the strip keeps its spacing.
@@ -95,7 +95,7 @@ struct MobileBotsAvatarStrip: View {
         Button { MobileScreens.push(.bots(newBot: true)) } label: {
             VStack(spacing: 5) {
                 Image(systemName: "plus")
-                    .font(.system(size: 20, weight: .medium))
+                    .glyphFont(20, weight: .medium)
                     .foregroundStyle(MStyle.fg)
                     .frame(width: Self.avatar, height: Self.avatar)
                     .modifier(MobileRoundGlass())

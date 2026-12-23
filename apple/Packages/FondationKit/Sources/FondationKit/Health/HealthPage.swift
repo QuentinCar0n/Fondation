@@ -182,10 +182,10 @@ public struct HealthPage: View {
     private var header: some View {
         HStack(spacing: 10) {
             if let onClose {
-                Button(action: onClose) { Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold)) }
+                Button(action: onClose) { Image(systemName: "chevron.left").glyphFont(14, weight: .semibold) }
                     .buttonStyle(.plain).foregroundStyle(DataSurface.secondary(scheme)).accessibilityLabel("Back")
             }
-            Text("Health").font(platform == .mac ? .system(size: 28, weight: .bold) : DataType.pageTitle)
+            Text("Health").textFont(platform == .mac ? .scaled(28, weight: .bold) : .native(DataType.pageTitle))
                 .foregroundStyle(DataSurface.primary(scheme))
                 .accessibilityAddTraits(.isHeader)
             if model.demo {
@@ -200,7 +200,7 @@ public struct HealthPage: View {
             Menu {
                 menuItems
             } label: {
-                Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold))
+                Image(systemName: "ellipsis").glyphFont(15, weight: .semibold)
                     .frame(width: 32, height: 32)
                     .background(Circle().fill(DataSurface.card(scheme)))
                     .overlay(Circle().strokeBorder(DataSurface.hairline(scheme), lineWidth: 0.5))
@@ -292,7 +292,7 @@ struct HealthDelta: View {
         let up = percent > 0.05, down = percent < -0.05
         HStack(spacing: 2) {
             Image(systemName: up ? "arrow.up.right" : down ? "arrow.down.right" : "arrow.right")
-                .font(.system(size: 9, weight: .bold))
+                .glyphFont(9, weight: .bold)
             Text(HealthFormat.percent(percent)).monospacedDigit()
         }
     }

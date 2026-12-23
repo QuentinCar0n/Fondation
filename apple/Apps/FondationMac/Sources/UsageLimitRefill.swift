@@ -113,18 +113,18 @@ struct MacCompactLimitRows: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(acc?.windows ?? []) { w in
                     HStack(spacing: 6) {
-                        Text(w.label).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
+                        Text(w.label).textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
                         Spacer(minLength: 6)
-                        Text("\(w.remaining)% left").font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(FStyle.controlFg(scheme))
+                        Text("\(w.remaining)% left").textFont(12, weight: .medium).monospacedDigit().foregroundStyle(FStyle.controlFg(scheme))
                         if let refill = MacLimitRefill.label(w, now: ctx.date) {
-                            Text(refill).font(.system(size: 11)).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
+                            Text(refill).textFont(11).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
                         }
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(UsageLimitsList.axLabel(w, timeLeft: w.timeLeftPercent(now: ctx.date), reset: w.resetLabel(now: ctx.date)))
                 }
                 if let credits = acc?.resetCredits, credits.availableCount > 0 {
-                    Text(credits.compactSummary(nowMs: Int64(ctx.date.timeIntervalSince1970 * 1000))).font(.system(size: 11)).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
+                    Text(credits.compactSummary(nowMs: Int64(ctx.date.timeIntervalSince1970 * 1000))).textFont(11).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
                 }
             }
             .padding(.horizontal, 10).padding(.bottom, 6)

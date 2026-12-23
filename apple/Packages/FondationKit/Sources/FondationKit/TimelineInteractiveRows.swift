@@ -170,20 +170,20 @@ public struct TimelineQuestionRecordRow: View {
         let answered = item.kind.answer != nil
         HStack(spacing: 8) {
             Image(systemName: "message")
-                .font(.system(size: 11))
+                .glyphFont(11)
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .frame(width: 16)
             Text(answered ? "Answered questions" : "Input requested")
-                .font(.system(size: 12))
+                .textFont(12)
                 .foregroundStyle(FStyle.fgMuted(scheme))
             Text("· \(item.kind.prompt ?? "")")
-                .font(.system(size: 12))
+                .textFont(12)
                 .foregroundStyle(FStyle.fgMuted(scheme).opacity(0.7))
                 .lineLimit(1)
                 .truncationMode(.tail)
             if let a = item.kind.answer, !a.isEmpty {
                 Text(a)
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .foregroundStyle(FStyle.fg(scheme))
                     .lineLimit(1)
             }

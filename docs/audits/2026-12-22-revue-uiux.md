@@ -4,12 +4,12 @@ Revue des apps Mac et iPhone, et du code partagé, branche `feat/bots`. La revue
 
 ## Suivi
 
-**Vague 1 : codée le 2026-12-22, pas encore commitée.** Constats traités : 1 (avancé de la vague 2), 5, 8, 9, 10, 11, 13, 15, 16, 17, 18, 20, 24, 27, et la première partie du 2.
+**Vague 1 : codée le 2026-12-22, commit `8838cb90`.** Constats traités : 1 (avancé de la vague 2), 5, 8, 9, 10, 11, 13, 15, 16, 17, 18, 20, 24, 27, et la première partie du 2.
 
 | N° | Ce qui a changé |
 |---|---|
 | 1 | Une seule carte de question sur iPhone et Mac. Une question à la fois, avec « Question 1 of 2 », Back, Next, puis Submit. « Skip all » passe tout le formulaire. |
-| 2 | Les lignes de la liste iPhone suivent la taille de texte du système. Le plafond de 1,4 ailleurs reste pour la vague 3. |
+| 2 | Les lignes de la liste iPhone suivent la taille de texte du système. Le plafond de 1,4 ailleurs est retiré par la vague 3. |
 | 5 | Panneau de droite du Mac fermé au premier lancement, ouvert sur Changes au premier fichier modifié. Le choix de la personne est mémorisé, et le panneau ne se rouvre pas seul dans un chat où elle l'a fermé. |
 | 8, 9 | Accent du thème partout, y compris « Approve and run ». |
 | 10, 11, 13 | Gris lisibles sur Mac (`#8A8A8A`, `#6B6B6B`), fond Mac `#141415`, fond iPhone `#0A0A0A` partout (décision D5). |
@@ -44,7 +44,7 @@ Revue des apps Mac et iPhone, et du code partagé, branche `feat/bots`. La revue
 
 **Décisions prises par Quentin le 2026-12-22 :** les quatre conseils sont acceptés (voir à la fin). Le panneau de droite est fait. Le premier écran Mac et le mot « Permissions » sont dans la vague 2. Le simulateur `iPad` reste à créer.
 
-**Vague 2 : codée le 2026-12-22, pas encore commitée.** Constats traités : 3, 4, 6, 7, 14, 19, 21, 22, 23, 25, 26, 28. Le 12 a été corrigé par une autre session.
+**Vague 2 : codée le 2026-12-22, commit `c783c835`. La bande de limite (choix A) est dans `969f984e`.** Constats traités : 3, 4, 6, 7, 14, 19, 21, 22, 23, 25, 26, 28. Le 12 a été corrigé par une autre session.
 
 | N° | Ce qui a changé |
 |---|---|
@@ -96,6 +96,37 @@ Le premier écran Mac compte 28 mots sans « Privacy policy », texte protégé,
 - iPhone, brouillon pas encore envoyé : Changes s'ouvre toujours dans le panneau, car l'écran unique a besoin d'un chat.
 
 **Décision attendue.** La pastille sur l'icône compte toutes les notifications non lues, la cloche seulement ce qui attend une réponse. Conseil : que l'icône compte aussi seulement ce qui attend une réponse.
+
+**Vague 3 : tailles de texte, codée le 2026-12-23.** Constat traité : le reste du 2, et la partie « tailles » de la cause commune.
+
+| Sujet | Ce qui a changé |
+|---|---|
+| Une seule règle | `TextFont` (`FondationKit`) remplace les tailles en dur. Le texte suit la taille du système sur iPhone, et Réglages > Apparence > Text size sur Mac (12 à 20). |
+| Plafond | Le plafond de 1,4 sur le texte iPhone est retiré (décision D6 c). Restent limités : la rangée du champ de message, les titres de barre, les pastilles. |
+| Symboles | Ils grandissent avec le texte et s'arrêtent à 1,4, avant de sortir de leur cadre. |
+| Très grand texte, iPhone | Les lignes passent sur plusieurs lignes au lieu de finir par « … ». La valeur ou l'interrupteur va sous le libellé. Les choix côte à côte (thème, clair ou sombre) passent l'un sous l'autre. L'accueil montre seulement les chats récents qui tiennent. |
+| Garde | `scripts/check-text-sizes.sh` refuse une nouvelle taille en dur, au commit et dans la CI. Dix fichiers en sont exemptés, avec la raison : widgets, extension de notification, dessins Mermaid, et deux fichiers d'un autre chantier. |
+
+| Tailles de texte écrites en dur | Mac | Partagé | iPhone |
+|---|---|---|---|
+| Avant la vague 3 (`969f984e`) | 1285 | 901 | 202 |
+| Après | 0 | 9 | 49 |
+
+Les tailles restantes sont dans les fichiers exemptés. Le compte diffère de celui de « Cause commune » : il ne prend que `.system(size:` suivi d'un nombre.
+
+**Contrôles.**
+
+- Tests de `FondationKit` : verts, avec `TextFontTests`. Sa partie iPhone (UIKit) compile mais n'a pas été lancée. Les apps Mac et iOS compilent.
+- Nouveau scénario TS1 : Mac à 16, 20 et 12, iPhone en taille normale et en très grand texte. TS1, NAV1, I2 et QU1 passent sur le simulateur `iPhone`. NAV1 a échoué une fois, pendant qu'une autre session utilisait le même simulateur, puis a passé seul. Deux tests sensibles à la charge du Mac (dictée, réception des messages) ont échoué une fois, puis ont passé.
+- À la taille normale, les écrans regardés sont les mêmes qu'avant.
+- Lint de la charte sur les fichiers modifiés : même nombre de signalements avant et après.
+- Non vus : l'iPad et un appareil réel. En très grand texte, seuls les écrans de TS1, NAV1, I2 et QU1 ont été regardés. D'autres lignes peuvent encore finir par « … ».
+
+**À savoir.**
+
+- Mac : les menus et boutons natifs gardent la taille de macOS, même à 20. macOS ignore la taille de police qu'on leur donne (mesuré).
+- Le champ « Search chats » et ses marges, en très grand texte, sont dessinés par le système.
+- iPhone, Apparence : dans la vignette « System », les deux moitiés se chevauchent. C'était déjà le cas avant.
 
 ## Verdict
 
@@ -229,7 +260,7 @@ Les tailles, les couleurs et les composants ne passent pas toujours par le syst�
 | Tailles de texte écrites en dur | 1373 | 1000 | 162 |
 | Tailles qui suivent le réglage système | 3 | 73 | 1664 |
 
-Corriger écran par écran ferait revenir le problème. La vague 3 traite cette cause.
+Corriger écran par écran ferait revenir le problème. La vague 3 a traité cette cause pour les tailles : voir « Suivi ».
 
 ## Ce qui est bon, à ne pas toucher
 
@@ -244,7 +275,7 @@ Corriger écran par écran ferait revenir le problème. La vague 3 traite cette 
 
 1. **Vague 1, corrections courtes et visibles (faite, voir Suivi).** 1, 5, 8, 9, 10, 11, 13, 15, 16, 17, 18, 20, 24, 27, et la première partie du 2.
 2. **Vague 2, une seule version de chaque chose (faite, voir Suivi).** 3, 4, 6, 7, 14, 19, 21, 22, 23, 25, 26, 28.
-3. **Vague 3, la cause.** Retirer le plafond de texte, passer `FondationKit` puis le Mac sur les tailles du système, avec un contrôle automatique qui refuse une nouvelle taille en dur.
+3. **Vague 3, la cause (faite, voir Suivi).** Retirer le plafond de texte, passer `FondationKit` puis le Mac sur les tailles du système, avec un contrôle automatique qui refuse une nouvelle taille en dur.
 
 ## Lignes de la charte
 

@@ -30,7 +30,7 @@ struct MobileDictationButton: View {
         HStack(spacing: 0) {
             if active {
                 Button { dictation.cancel() } label: {
-                    Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(MStyle.muted)
+                    Image(systemName: "xmark").glyphFont(12, weight: .semibold).foregroundStyle(MStyle.muted)
                         .frame(width: 28, height: 40).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -55,7 +55,7 @@ struct MobileDictationButton: View {
         let state = dictation.voiceState
         return ZStack {
             if state == .idle {
-                Image(systemName: "mic").font(.system(size: 18)).foregroundStyle(MStyle.muted)
+                Image(systemName: "mic").glyphFont(18).foregroundStyle(MStyle.muted)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
             } else {
                 // Isolé : seule cette vue suit les niveaux, à la cadence de l'écran (ProMotion compris).
@@ -108,7 +108,7 @@ struct MobileDictationButton: View {
             }
         } label: {
             Text(language == "auto" ? "Auto" : language.uppercased())
-                .font(.system(size: 11, weight: .semibold)).foregroundStyle(MStyle.muted)
+                .textFont(11, weight: .semibold).foregroundStyle(MStyle.muted)
                 .frame(minWidth: 26, minHeight: 40).contentShape(Rectangle())
         }
         .onChange(of: language) { _, v in dictation.session.setLanguage(DictationLanguage(rawValue: v) ?? .auto) }
@@ -239,7 +239,7 @@ struct MobileComposerActionButton: View {
 
     private func circle(icon: String, fill: Color, tint: Color) -> some View {
         Image(systemName: icon)
-            .font(.system(size: 16, weight: .semibold))
+            .glyphFont(16, weight: .semibold)
             .foregroundStyle(tint)
             .frame(width: 36, height: 36)
             .background(fill, in: Circle())
@@ -261,7 +261,7 @@ struct MobileScrollToEndButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "chevron.down")
-                .font(.system(size: 13, weight: .semibold))
+                .glyphFont(13, weight: .semibold)
                 .foregroundStyle(MStyle.fg.opacity(0.8))
                 .frame(width: 32, height: 32)
                 .background(.regularMaterial, in: Circle())

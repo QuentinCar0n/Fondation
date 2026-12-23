@@ -94,13 +94,13 @@ struct TimelineDividerRow: View {
         HStack(spacing: 8) {
             Rectangle().fill(FStyle.fg(scheme).opacity(0.08)).frame(height: 1)
             HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 10))
-                Text(label).font(.system(size: 12))
+                Image(systemName: icon).glyphFont(10)
+                Text(label).textFont(12)
                 if let onOpen {
-                    Button(detail, action: onOpen).buttonStyle(.plain).font(.system(size: 12, weight: .medium))
+                    Button(detail, action: onOpen).buttonStyle(.plain).textFont(12, weight: .medium)
                         .foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                 } else {
-                    Text(detail).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                    Text(detail).textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                 }
             }
             .foregroundStyle(FStyle.fgMuted(scheme))

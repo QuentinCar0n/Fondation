@@ -104,7 +104,7 @@ struct BotInspectorPanel: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text(state.pane?.title ?? "")
-                    .font(.system(size: 13, weight: .semibold))
+                    .textFont(13, weight: .semibold)
                     .foregroundStyle(FStyle.fg(scheme))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
@@ -112,7 +112,7 @@ struct BotInspectorPanel: View {
                     withAnimation(.snappy(duration: 0.2)) { state.pane = nil }
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .semibold))
+                        .glyphFont(11, weight: .semibold)
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())

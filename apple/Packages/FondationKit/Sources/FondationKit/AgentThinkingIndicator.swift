@@ -69,7 +69,7 @@ public struct AgentThinkingIndicator: View {
     let tokens: Int?
     let seed: Int
     let palette: Palette
-    let fontSize: CGFloat
+    @TextSize private var fontSize: CGFloat
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var visible = false
@@ -82,7 +82,7 @@ public struct AgentThinkingIndicator: View {
         self.tokens = tokens
         self.seed = Self.hash(seed)
         self.palette = palette
-        self.fontSize = fontSize
+        _fontSize = TextSize(wrappedValue: fontSize)
     }
 
     /// Style imposé (aperçus).
@@ -93,7 +93,7 @@ public struct AgentThinkingIndicator: View {
         self.tokens = tokens
         self.seed = Self.hash(seed)
         self.palette = palette
-        self.fontSize = fontSize
+        _fontSize = TextSize(wrappedValue: fontSize)
     }
 
     static func hash(_ s: String) -> Int { s.unicodeScalars.reduce(0) { $0 &+ Int($1.value) } }

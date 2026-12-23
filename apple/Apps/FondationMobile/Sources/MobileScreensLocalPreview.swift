@@ -116,8 +116,8 @@ struct MobileScreensLocalPreview: View {
         VStack(spacing: 0) {
             if compact {
                 Button { withAnimation(MobileMotion.snappy) { compact = false } } label: {
-                    Text(MobileLocalPreviewURL.host(model.url)).font(.scaled(12)).foregroundStyle(MStyle.fg).lineLimit(1)
-                        .padding(.horizontal, 14).frame(height: 28)
+                    Text(MobileLocalPreviewURL.host(model.url)).textFont(12).foregroundStyle(MStyle.fg).lineLimit(1)
+                        .padding(.horizontal, 14).frame(minHeight: 28)
                         .mobileScreensGlass(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -131,9 +131,9 @@ struct MobileScreensLocalPreview: View {
                 if tunnelOff {
                     VStack(spacing: 10) {
                         Text("\(envName) doesn't share its localhost")
-                            .font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg).multilineTextAlignment(.center)
+                            .textFont(18, weight: .bold).foregroundStyle(MStyle.fg).multilineTextAlignment(.center)
                         Text("The preview tunnel is off there, so its local servers only open in the streamed browser.")
-                            .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                            .textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }
                     .padding(.horizontal, 32)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -141,9 +141,9 @@ struct MobileScreensLocalPreview: View {
                 } else if model.failed && outdated && connected {
                     VStack(spacing: 10) {
                         Text("Update Fondation on \(envName)")
-                            .font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg).multilineTextAlignment(.center)
+                            .textFont(18, weight: .bold).foregroundStyle(MStyle.fg).multilineTextAlignment(.center)
                         Text("\(envName) runs a version of Fondation that can't open its localhost pages on this device. Update it there, then try again.")
-                            .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                            .textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                         Button("Try again") { model.reload(daemon: daemon) }
                             .buttonStyle(.bordered).padding(.top, 6)
                     }
@@ -153,11 +153,11 @@ struct MobileScreensLocalPreview: View {
                 } else if model.failed {
                     VStack(spacing: 10) {
                         Text(connected ? "Can't reach \(MobileLocalPreviewURL.host(model.url))" : "Not connected to \(envName)")
-                            .font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg).multilineTextAlignment(.center)
+                            .textFont(18, weight: .bold).foregroundStyle(MStyle.fg).multilineTextAlignment(.center)
                         Text(connected
                              ? "Nothing is listening on port \(MobileLocalPreviewURL.port(model.url)) on \(envName). Start the server there, then try again."
                              : "Pages on \(envName)’s localhost load through its connection. Try again once it reconnects.")
-                            .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                            .textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                         Button("Try again") { model.reload(daemon: daemon) }
                             .buttonStyle(.bordered).padding(.top, 6)
                     }
@@ -185,7 +185,7 @@ struct MobileScreensLocalPreview: View {
     private var bar: some View {
         HStack(spacing: 8) {
             Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Image(systemName: "xmark").glyphFont(15, weight: .semibold).foregroundStyle(MStyle.fg)
                     .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
             }
             .buttonStyle(.plain)
@@ -193,7 +193,7 @@ struct MobileScreensLocalPreview: View {
             HStack(spacing: 0) {
                 TextField("Enter a URL", text: Binding(get: { draft ?? MobileLocalPreviewURL.host(model.url) }, set: { draft = $0 }))
                     .focused($editing)
-                    .font(.scaled(15)).foregroundStyle(MStyle.fg)
+                    .textFont(15).foregroundStyle(MStyle.fg)
                     .multilineTextAlignment(draft == nil ? .center : .leading)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .keyboardType(.URL).submitLabel(.go)
@@ -202,16 +202,16 @@ struct MobileScreensLocalPreview: View {
                     .onSubmit { let v = draft ?? model.url; draft = nil; model.open(v, daemon: daemon) }
                     .accessibilityLabel("Address")
                 Button { model.reload(daemon: daemon) } label: {
-                    Image(systemName: "arrow.clockwise").font(.scaled(16)).foregroundStyle(MStyle.fg.opacity(0.85))
+                    Image(systemName: "arrow.clockwise").glyphFont(16).foregroundStyle(MStyle.fg.opacity(0.85))
                         .frame(width: 36, height: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Reload page")
             }
-            .frame(height: 44)
+            .frame(minHeight: 44)
             .mobileScreensGlass(Capsule())
             Button { withAnimation(MobileMotion.snappy) { compact = true } } label: {
-                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.scaled(15)).foregroundStyle(MStyle.fg)
+                Image(systemName: "arrow.up.left.and.arrow.down.right").glyphFont(15).foregroundStyle(MStyle.fg)
                     .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
             }
             .buttonStyle(.plain)

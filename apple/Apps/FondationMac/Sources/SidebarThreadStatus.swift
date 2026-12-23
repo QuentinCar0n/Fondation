@@ -79,7 +79,7 @@ struct ThreadStatusLabel: View {
                 .foregroundStyle(FStyle.working)
             case .failed:
                 HStack(spacing: 4) {
-                    Image(systemName: FStatus.failed.symbol).font(.system(size: 10))
+                    Image(systemName: FStatus.failed.symbol).glyphFont(10)
                     Text(FStatus.failed.label).fontWeight(.medium)
                 }
                 .foregroundStyle(FStatus.failed.fTone.color)
@@ -91,7 +91,7 @@ struct ThreadStatusLabel: View {
                 .foregroundStyle(FStyle.textMuted(scheme))
             case .done:
                 HStack(spacing: 4) {
-                    Image(systemName: FStatus.done.symbol).font(.system(size: 11))
+                    Image(systemName: FStatus.done.symbol).glyphFont(11)
                     Text(FStatus.done.label)
                 }
                 .foregroundStyle(FStatus.done.fTone.color.opacity(0.85))
@@ -100,7 +100,7 @@ struct ThreadStatusLabel: View {
                     .foregroundStyle(FStyle.textMuted(scheme))
             }
         }
-        .font(.system(size: 12))
+        .textFont(12)
         .lineLimit(1)
         .fixedSize()
         .help(status.word.map { "\($0) · \(FStyle.relative(thread.updatedAtMs))" } ?? "")

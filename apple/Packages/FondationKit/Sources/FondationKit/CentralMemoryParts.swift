@@ -26,14 +26,14 @@ struct CentralMemoryCard<Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: compact ? 22 : 16, style: .continuous)
         VStack(alignment: .leading, spacing: 8) {
             if let title {
-                Text(title).font(.system(size: compact ? 13 : 12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
+                Text(title).textFont(compact ? 13 : 12, weight: .medium).foregroundStyle(FStyle.textMuted(scheme))
                     .padding(.horizontal, 4)
             }
             VStack(alignment: .leading, spacing: 0) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .policySurface(shape, fallback: FStyle.cardBg(scheme), border: FStyle.cardBorder(scheme))
             if let under = footer ?? (infoHosted ? nil : info) {
-                Text(under).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                Text(under).textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
             }
         }
@@ -75,7 +75,7 @@ struct CentralMemoryIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 15, weight: .semibold))
+                .glyphFont(15, weight: .semibold)
                 .foregroundStyle(prominent ? FStyle.canvas(scheme) : FStyle.fg(scheme))
                 .frame(width: 44, height: 44)
                 .background(prominent ? FStyle.fg(scheme) : Color.clear, in: Circle())
@@ -107,9 +107,9 @@ struct CentralMemorySettingsCards: View {
                 CentralMemoryDivider()
                 CentralMemoryRow(compact: compact) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Memory budget").font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.text(scheme))
+                        Text("Memory budget").textFont(13, weight: .medium).foregroundStyle(FStyle.text(scheme))
                         Text("\(model.config.budgetTokens) tokens per message at most")
-                            .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                            .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                     }
                     Spacer(minLength: 8)
                     if !ConversationMemorySettingsView.offscreen {
@@ -133,9 +133,9 @@ struct CentralMemorySettingsCards: View {
     private func toggle(_ title: String, _ detail: String, _ b: Binding<Bool>, id: String) -> some View {
         CentralMemoryRow(compact: compact) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.text(scheme))
+                Text(title).textFont(13, weight: .medium).foregroundStyle(FStyle.text(scheme))
                 if !infoHosted {
-                    Text(detail).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                    Text(detail).textFont(12).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)
@@ -149,7 +149,7 @@ struct CentralMemorySettingsCards: View {
             CentralMemoryRow(compact: compact) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(model.phase.line(totalBytes: model.modelBytes))
-                        .font(.system(size: 13)).foregroundStyle(FStyle.text(scheme))
+                        .textFont(13).foregroundStyle(FStyle.text(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                     if let p = model.phase.progress {
                         CentralMemoryProgress(value: p)
@@ -159,7 +159,7 @@ struct CentralMemorySettingsCards: View {
                 if model.phase.canDownload {
                     Button("Download") { Task { await model.downloadModel() } }
                         .buttonStyle(.plain)
-                        .font(.system(size: 13, weight: .semibold))
+                        .textFont(13, weight: .semibold)
                         .padding(.horizontal, 14).frame(minHeight: 44)
                         .centralMemoryGlass(Capsule(style: .continuous), interactive: true)
                         .accessibilityIdentifier("central-memory-download")
@@ -177,19 +177,19 @@ struct CentralMemorySettingsCards: View {
                     if let p = model.importPreview {
                         if p.added > 0 {
                             Text("\(p.added) memor\(p.added == 1 ? "y" : "ies") imported.")
-                                .font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.text(scheme))
+                                .textFont(13, weight: .medium).foregroundStyle(FStyle.text(scheme))
                         } else if p.total == 0 {
-                            Text("Everything is already imported.").font(.system(size: 13)).foregroundStyle(FStyle.text(scheme))
+                            Text("Everything is already imported.").textFont(13).foregroundStyle(FStyle.text(scheme))
                         } else {
                             Text("\(p.total) new memor\(p.total == 1 ? "y" : "ies") found")
-                                .font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.text(scheme))
+                                .textFont(13, weight: .medium).foregroundStyle(FStyle.text(scheme))
                             Text(p.byOrigin.sorted { $0.key < $1.key }
                                 .map { "\(CentralMemoryImportPreview.origin($0.key)) \($0.value)" }.joined(separator: " · "))
-                                .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                                .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     } else {
-                        Text("Bring in what your agents already know.").font(.system(size: 13)).foregroundStyle(FStyle.text(scheme))
+                        Text("Bring in what your agents already know.").textFont(13).foregroundStyle(FStyle.text(scheme))
                     }
                 }
                 Spacer(minLength: 8)
@@ -207,7 +207,7 @@ struct CentralMemorySettingsCards: View {
     private func pill(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
             .buttonStyle(.plain)
-            .font(.system(size: 13, weight: .semibold))
+            .textFont(13, weight: .semibold)
             .padding(.horizontal, 14).frame(minHeight: 44)
             .centralMemoryGlass(Capsule(style: .continuous), interactive: true)
     }
@@ -230,7 +230,7 @@ struct CentralMemoryEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text(isNew ? "New memory" : "Edit memory").font(.system(size: 17, weight: .semibold))
+                Text(isNew ? "New memory" : "Edit memory").textFont(17, weight: .semibold)
                 Spacer()
                 CentralMemoryIconButton(icon: "xmark", label: "Cancel") { dismiss() }
                 CentralMemoryIconButton(icon: "checkmark", label: "Save", prominent: true) { save() }
@@ -238,7 +238,7 @@ struct CentralMemoryEditor: View {
                     .accessibilityIdentifier("central-memory-save")
             }
             TextEditor(text: $text)
-                .font(.system(size: 15))
+                .textFont(15)
                 .scrollContentBackground(.hidden)
                 .padding(10)
                 .frame(minHeight: 120)
@@ -252,7 +252,7 @@ struct CentralMemoryEditor: View {
                 Toggle("Always give to agents (pin)", isOn: $pinned)
             }
             Text("A newer memory on the same subject replaces the older one. Health data is never kept by agents.")
-                .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
             Spacer(minLength: 0)
         }
         .padding(20)
@@ -289,7 +289,7 @@ struct CentralMemoryHistorySheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("History").font(.system(size: 17, weight: .semibold))
+                Text("History").textFont(17, weight: .semibold)
                 Spacer()
                 CentralMemoryIconButton(icon: "xmark", label: "Close") { dismiss() }
             }
@@ -297,10 +297,10 @@ struct CentralMemoryHistorySheet: View {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(model.history.isEmpty ? [memory] : model.history) { m in
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(m.text).font(.system(size: 14)).foregroundStyle(m.isHistory ? FStyle.textMuted(scheme) : FStyle.text(scheme))
+                            Text(m.text).textFont(14).foregroundStyle(m.isHistory ? FStyle.textMuted(scheme) : FStyle.text(scheme))
                                 .strikethrough(m.isHistory)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Text(Self.when(m)).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                            Text(Self.when(m)).textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }

@@ -96,16 +96,16 @@ struct MobileBackgroundWorkLine: View {
             HStack(spacing: 6) {
                 Button { sheet = true } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "terminal").font(.scaled(12))
-                        Text(title).font(.scaled(12, weight: .medium)).lineLimit(1)
+                        Image(systemName: "terminal").glyphFont(12)
+                        Text(title).textFont(12, weight: .medium).lineLimit(1)
                     }
                     .foregroundStyle(MStyle.muted)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(title): \(items.map(\.title).joined(separator: ", "))")
-                Text("·").font(.scaled(12)).foregroundStyle(MStyle.muted).accessibilityHidden(true)
+                Text("·").textFont(12).foregroundStyle(MStyle.muted).accessibilityHidden(true)
                 Button { stop(items) } label: {
-                    Text(stopping ? "Stopping..." : "Stop").font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.fg)
+                    Text(stopping ? "Stopping..." : "Stop").textFont(12, weight: .medium).foregroundStyle(MStyle.fg)
                 }
                 .buttonStyle(.plain)
                 .disabled(stopping)
@@ -146,12 +146,12 @@ struct MobileBackgroundWorkSheet: View {
                 VStack(spacing: 0) {
                     if items.isEmpty {
                         Text("Nothing running in the background.")
-                            .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                            .textFont(14).foregroundStyle(MStyle.muted)
                             .frame(maxWidth: .infinity).padding(.top, 24)
                     }
                     if !items.isEmpty {
                         // [w4] Section « Subagents ».
-                        Text("Subagents").font(.scaled(14, weight: .bold)).foregroundStyle(MStyle.fg)
+                        Text("Subagents").textFont(14, weight: .bold).foregroundStyle(MStyle.fg)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
                             .accessibilityAddTraits(.isHeader)
                     }
@@ -162,14 +162,14 @@ struct MobileBackgroundWorkSheet: View {
                         Button { onOpen(t.id) } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: request != nil ? "person.crop.circle.badge.exclamationmark" : "person.2")
-                                    .font(.scaled(15)).foregroundStyle(request != nil ? MStyle.warning : MStyle.muted)
+                                    .glyphFont(15).foregroundStyle(request != nil ? MStyle.warning : MStyle.muted)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(request.map { "Waiting on you · \($0)" } ?? t.title)
-                                        .font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
-                                    Text(request ?? "Subagent").font(.scaled(12)).foregroundStyle(request != nil ? MStyle.warning : MStyle.muted)
+                                        .textFont(14, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(2)
+                                    Text(request ?? "Subagent").textFont(12).foregroundStyle(request != nil ? MStyle.warning : MStyle.muted)
                                 }
                                 Spacer(minLength: 8)
-                                Image(systemName: "chevron.right").font(.scaled(12)).foregroundStyle(MStyle.chevron)
+                                Image(systemName: "chevron.right").glyphFont(12).foregroundStyle(MStyle.chevron)
                             }
                             .padding(.vertical, 14)
                             .contentShape(Rectangle())
@@ -226,17 +226,17 @@ struct MobileSubagentBar: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         MobileProviderLogo(provider: thread.providerInstanceId, size: 16)
-                        Text(modelLabel).font(.scaled(14, weight: .bold)).foregroundStyle(MStyle.fg).lineLimit(1)
+                        Text(modelLabel).textFont(14, weight: .bold).foregroundStyle(MStyle.fg).lineLimit(1)
                     }
-                    Text(statusText).font(.scaled(12)).monospacedDigit().foregroundStyle(MStyle.muted).lineLimit(1)
+                    Text(statusText).textFont(12).monospacedDigit().foregroundStyle(MStyle.muted).lineLimit(1)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(modelLabel) subagent, \(statusLabel). It runs on its own and cannot take messages.")
                 Spacer(minLength: 8)
                 // [threads-B] ProviderSubagentBar "Work": NativeChildWorkSheet (read-only work of this agent's subagents).
                 Button { inspecting = true } label: {
-                    Text("Work").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
-                        .padding(.horizontal, 16).frame(height: 44)
+                    Text("Work").textFont(14, weight: .medium).foregroundStyle(MStyle.fg)
+                        .padding(.horizontal, 16).frame(minHeight: 44)
                         .background(Capsule().fill(MStyle.overlay.opacity(0.08)))
                 }
                 .buttonStyle(.plain)
@@ -245,8 +245,8 @@ struct MobileSubagentBar: View {
                 }
                 if let pid = thread.parentThreadId {
                     Button { MobileSubagents.open(pid, store: store, embedded: embedded) } label: {
-                        Text("Open parent").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
-                            .padding(.horizontal, 16).frame(height: 44)
+                        Text("Open parent").textFont(14, weight: .medium).foregroundStyle(MStyle.fg)
+                            .padding(.horizontal, 16).frame(minHeight: 44)
                             .background(Capsule().fill(MStyle.overlay.opacity(0.08)))
                     }
                     .buttonStyle(.plain)

@@ -456,7 +456,7 @@ struct FondationMobileRootView: View {
                             Task { await store.cancelRun(threadId: threadId) }
                         } label: {
                             Image(systemName: "stop.circle.fill")
-                                .font(.scaled(28))
+                                .glyphFont(28)
                                 .foregroundStyle(FondationPalette.diffRed)
                         }
                     }
@@ -473,7 +473,7 @@ struct FondationMobileRootView: View {
                         }
                     } label: {
                         Image(systemName: "arrow.up.circle.fill")
-                            .font(.scaled(28))
+                            .glyphFont(28)
                             .foregroundStyle(FondationPalette.terracotta)
                     }
                     .disabled(promptText.trimmingCharacters(in: .whitespaces).isEmpty)

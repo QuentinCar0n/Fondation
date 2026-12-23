@@ -241,7 +241,7 @@ private struct RemoteDesktopDeviceRow<Trailing: View>: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: symbol)
-                .font(.system(size: 17, weight: .regular))
+                .glyphFont(17, weight: .regular)
                 .foregroundStyle(highlight ? FStyle.accentAuto : SettingsColors.muted(scheme))
                 .frame(width: 26)
                 .accessibilityHidden(true)

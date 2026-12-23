@@ -256,18 +256,18 @@ struct MSDictationLiveBanners: ViewModifier {
                             .accessibilityAddTraits(.isStaticText)
                     } else if dictation.session.isPaused {
                         banner(icon: "pause.circle.fill", text: dictation.session.notice ?? "Recording paused", tint: .orange) {
-                            Button("Resume") { dictation.resume() }.font(.scaled(13, weight: .semibold))
+                            Button("Resume") { dictation.resume() }.textFont(13, weight: .semibold)
                         }
                     }
                     if !live.saved.isEmpty && dictation.session.phase == .idle {
                         banner(icon: "waveform.badge.exclamationmark", text: savedTitle, tint: FStyle.accentAuto) {
-                            Button("Review") { showSaved = true }.font(.scaled(13, weight: .semibold))
+                            Button("Review") { showSaved = true }.textFont(13, weight: .semibold)
                         }
                     }
                     if dictation.session.phase == .idle, let offer = live.issuesOffer {
                         banner(icon: "ladybug", text: "Turn this dictation into issues for \(offer.label)", tint: FStyle.accentAuto) {
                             HStack(spacing: 10) {
-                                Button("Make issues") { live.makeIssues() }.font(.scaled(13, weight: .semibold))
+                                Button("Make issues") { live.makeIssues() }.textFont(13, weight: .semibold)
                                 Button { live.dismissIssues() } label: { Image(systemName: "xmark") }
                                     .accessibilityLabel("Dismiss")
                             }
@@ -300,7 +300,7 @@ struct MSDictationLiveBanners: ViewModifier {
     private func banner<A: View>(icon: String, text: String, tint: Color, @ViewBuilder action: () -> A) -> some View {
         HStack(spacing: 8) {
             Image(systemName: icon).foregroundStyle(tint)
-            Text(text).font(.scaled(13, weight: .medium)).lineLimit(2)
+            Text(text).textFont(13, weight: .medium).lineLimit(2)
             Spacer(minLength: 4)
             action()
         }
@@ -322,8 +322,8 @@ struct MSSavedDictationsSheet: View {
                 ForEach(live.saved) { r in
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(r.originLabel ?? "Dictation").font(.scaled(15, weight: .medium)).lineLimit(1)
-                            Text(detail(r)).font(.scaled(12)).foregroundStyle(.secondary)
+                            Text(r.originLabel ?? "Dictation").textFont(15, weight: .medium).lineLimit(1)
+                            Text(detail(r)).textFont(12).foregroundStyle(.secondary)
                         }
                         Spacer()
                         if live.transcribing.contains(r.id) {

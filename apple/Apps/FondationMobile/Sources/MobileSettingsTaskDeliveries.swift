@@ -67,9 +67,9 @@ struct MobileSettingsTaskDeliveries: View {
                             if i > 0 { MSSeparator() }
                             NavigationLink { MobileSettingsDeliveryDetail(store: store, taskId: task.id, summary: d) } label: {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text("\(d.label) · \(d.method)").font(MSType.body).foregroundStyle(MStyle.fg)
+                                    Text("\(d.label) · \(d.method)").textFont(MSType.body).foregroundStyle(MStyle.fg)
                                     Text([d.date.map { $0.formatted(.relative(presentation: .named)) }, d.error].compactMap { $0 }.joined(separator: " · "))
-                                        .font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(2)
+                                        .textFont(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(2)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 16).padding(.vertical, 12)
@@ -104,10 +104,10 @@ struct MobileSettingsDeliveryDetail: View {
             if let d {
                 MSSection {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("\(d.label) · \(d.method)").font(MSType.body).foregroundStyle(MStyle.fg)
-                        if d.signatureVerified { Text("Signature verified").font(MSType.footnote).foregroundStyle(MStyle.muted) }
+                        Text("\(d.label) · \(d.method)").textFont(MSType.body).foregroundStyle(MStyle.fg)
+                        if d.signatureVerified { Text("Signature verified").textFont(MSType.footnote).foregroundStyle(MStyle.muted) }
                         // « filtered » et « coalesced » expliquent l'issue, ce ne sont pas des erreurs.
-                        if let e = d.error { Text(e).font(MSType.footnote).foregroundStyle(["filtered", "coalesced"].contains(d.outcome) ? MStyle.muted : MStyle.danger) }
+                        if let e = d.error { Text(e).textFont(MSType.footnote).foregroundStyle(["filtered", "coalesced"].contains(d.outcome) ? MStyle.muted : MStyle.danger) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).padding(16)
                 }
@@ -128,7 +128,7 @@ struct MobileSettingsDeliveryDetail: View {
 
     private func block(_ title: String, _ text: String) -> some View {
         MSSection(title) {
-            Text(text).font(.scaled(13, design: .monospaced)).foregroundStyle(MStyle.fg).textSelection(.enabled)
+            Text(text).textFont(13, design: .monospaced).foregroundStyle(MStyle.fg).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(16)
         }
     }

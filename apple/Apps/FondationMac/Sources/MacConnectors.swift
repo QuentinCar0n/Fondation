@@ -40,7 +40,7 @@ struct MacConnectorsPage: View {
                 SSection("On your other devices") {
                     ForEach(service.otherDevices) { d in
                         SRow(d.name, Self.summary(d)) {
-                            Text(d.online ? "Online" : "Offline").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+                            Text(d.online ? "Online" : "Offline").settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
                         }
                     }
                 }
@@ -68,11 +68,11 @@ struct MacConnectorRow: View {
         Button(action: open) {
             HStack(spacing: 12) {
                 DeviceConnectorIcon(kind: kind, size: 28)
-                Text(kind.title).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                Text(kind.title).settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme))
                 Spacer(minLength: 8)
-                Text(status.label).font(SFont.ui(13, status.isAction ? .medium : .regular))
+                Text(status.label).settingsFont(13, status.isAction ? .medium : .regular)
                     .foregroundStyle(status.isAction ? FStyle.accent(scheme) : SettingsColors.muted(scheme))
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                Image(systemName: "chevron.right").glyphFont(10, weight: .semibold)
                     .foregroundStyle(SettingsColors.muted(scheme).opacity(0.6))
             }
             .padding(.horizontal, 16)
@@ -153,7 +153,7 @@ struct MacConnectorDetail: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 14) {
             DeviceConnectorIcon(kind: kind, size: 48)
-            Text(kind.title).font(SFont.ui(18, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+            Text(kind.title).settingsFont(18, .semibold).foregroundStyle(SettingsColors.strong(scheme))
                 .accessibilityHint(kind.explanation)
         }
         .padding(.horizontal, 16)
@@ -267,7 +267,7 @@ struct MacConnectorDetail: View {
             if let preview {
                 ScrollView {
                     Text(preview.count > 6000 ? String(preview.prefix(6000)) + "\n…" : preview)
-                        .font(.system(size: 12, design: .monospaced))
+                        .textFont(12, design: .monospaced)
                         .foregroundStyle(SettingsColors.strong(scheme))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -315,7 +315,7 @@ struct MacConnectorDetail: View {
                 HStack(spacing: 8) {
                     STextField(placeholder: "NAME", text: $newName, width: 180, mono: true)
                     SecureField("", text: $newValue, prompt: Text("Value"))
-                        .textFieldStyle(.plain).font(SFont.ui(14))
+                        .textFieldStyle(.plain).settingsFont(14)
                         .padding(.horizontal, 11).frame(width: 200, height: 28).sField()
                     STextField(placeholder: "Description (optional)", text: $newNote, width: 200)
                     SButton("Add", prominent: true) {
@@ -326,7 +326,7 @@ struct MacConnectorDetail: View {
                     }
                     .disabled(newName.isEmpty || newValue.isEmpty)
                 }
-                if let vaultError { Text(vaultError).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)) }
+                if let vaultError { Text(vaultError).settingsFont(12).foregroundStyle(FStyle.hex(0xF87171)) }
             }
         }
         reads
@@ -354,15 +354,15 @@ struct MacPasswordSourceRow: View {
         HStack(spacing: 12) {
             MacPasswordSourceIcon(id: source.id, size: 28)
             VStack(alignment: .leading, spacing: 2) {
-                Text(source.title).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                Text(source.line).font(SFont.ui(12)).foregroundStyle(source.isConnected || !source.enabled ? SettingsColors.muted(scheme) : FStyle.accent(scheme))
+                Text(source.title).settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme))
+                Text(source.line).settingsFont(12).foregroundStyle(source.isConnected || !source.enabled ? SettingsColors.muted(scheme) : FStyle.accent(scheme))
             }
             Spacer(minLength: 8)
             SSwitch(isOn: Binding(get: { source.enabled }, set: { v in Task { await service.setPasswordSourceEnabled(source.id, v) } }), label: "Let agents use \(source.title)")
                 .disabled(source.id == "vault" && source.status == "setup")
             if let open {
                 Button(action: open) {
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                    Image(systemName: "chevron.right").glyphFont(10, weight: .semibold)
                         .foregroundStyle(SettingsColors.muted(scheme).opacity(0.6))
                         .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
@@ -414,7 +414,7 @@ struct MacPasswordSourceDetail: View {
             if let s = source {
                 HStack(alignment: .center, spacing: 14) {
                     MacPasswordSourceIcon(id: id, size: 48)
-                    Text(s.title).font(SFont.ui(18, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text(s.title).settingsFont(18, .semibold).foregroundStyle(SettingsColors.strong(scheme))
                         .accessibilityHint(Self.explanation(id))
                 }
                 .padding(.horizontal, 16)
@@ -474,7 +474,7 @@ struct MacPasswordSourceDetail: View {
                         }
                     }
                 }
-                if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)).padding(.horizontal, 16) }
+                if let error { Text(error).settingsFont(12).foregroundStyle(FStyle.hex(0xF87171)).padding(.horizontal, 16) }
             } else {
                 SSection("Status") { SRow("Loading…") }
             }
@@ -751,10 +751,10 @@ struct AppleMailSetupSheetContent: View {
     private var steps: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Set up Apple Mail").font(.system(size: 16, weight: .semibold))
+                Text("Set up Apple Mail").textFont(16, weight: .semibold)
                     .foregroundStyle(SettingsColors.strong(scheme))
                 Text(subtitle)
-                    .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
@@ -762,17 +762,17 @@ struct AppleMailSetupSheetContent: View {
                 HStack(spacing: 12) {
                     badge
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Full Disk Access").font(SFont.ui(13.5, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                        Text("Full Disk Access").settingsFont(13.5, .medium).foregroundStyle(SettingsColors.strong(scheme))
                         Text("Lets Fondation Computer Helper read Mail's messages on this Mac.")
-                            .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                            .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     }
                     Spacer(minLength: 8)
-                    Text(status == nil ? "Checking" : "Off").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(status == nil ? "Checking" : "Off").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 }
                 .accessibilityElement(children: .combine)
                 VStack(alignment: .leading, spacing: 10) {
                     Text(Self.instruction(asked: asked, relaunched: relaunched))
-                        .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.strong(scheme))
+                        .settingsFont(12.5).foregroundStyle(SettingsColors.strong(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                     HStack {
                         SButton("Open System Settings", prominent: true) { onOpenSettings() }
@@ -791,7 +791,7 @@ struct AppleMailSetupSheetContent: View {
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             HStack {
                 Text("You can finish later from Settings > Connectors > Apple Mail.")
-                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 Spacer()
                 if status == "helper_unavailable", helperBundled { SButton("Try again") { onRetry() } }
                 SButton("Close") { onClose() }.keyboardShortcut(.cancelAction)
@@ -823,7 +823,7 @@ struct AppleMailSetupSheetContent: View {
                 ProgressView().controlSize(.small)
             } else {
                 Circle().strokeBorder(FStyle.accentAuto, lineWidth: 1.5)
-                Text("1").font(SFont.ui(11.5, .semibold)).foregroundStyle(FStyle.accentAuto)
+                Text("1").settingsFont(11.5, .semibold).foregroundStyle(FStyle.accentAuto)
             }
         }
         .frame(width: 22, height: 22)
@@ -839,7 +839,7 @@ struct AppleMailSetupSheetContent: View {
                     .help("Drag into the list in System Settings")
                     .accessibilityLabel("Fondation Computer Helper icon, drag it into the list in System Settings")
                 Text("Not in the list? Drag this icon into it, or click + and choose it.")
-                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 SSmallButton("Show in Finder", icon: "folder") { onReveal() }
@@ -847,19 +847,19 @@ struct AppleMailSetupSheetContent: View {
             }
         } else {
             Text("Not in the list? Drag Fondation Computer Helper into it from Finder, or click + and choose it.")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var done: some View {
         VStack(spacing: 10) {
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 44)).foregroundStyle(FStyle.done)
+            Image(systemName: "checkmark.circle.fill").glyphFont(44).foregroundStyle(FStyle.done)
                 .accessibilityHidden(true)
-            Text("Apple Mail is ready").font(.system(size: 16, weight: .semibold))
+            Text("Apple Mail is ready").textFont(16, weight: .semibold)
                 .foregroundStyle(SettingsColors.strong(scheme))
             Text("Agents can search and read your mail. Each message they want to send waits for your Allow in the chat.")
-                .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             SButton("Done", prominent: true) { onClose() }

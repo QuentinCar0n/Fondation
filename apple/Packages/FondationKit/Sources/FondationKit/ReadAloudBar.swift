@@ -13,13 +13,13 @@ public struct ReadAloudBar: View {
     public var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "speaker.wave.2.fill")
-                .font(.system(size: 11))
+                .glyphFont(11)
                 .foregroundStyle(.secondary)
             Text(voice.isPaused ? "Paused" : "Reading aloud")
-                .font(.system(size: 12, weight: .medium))
+                .textFont(12, weight: .medium)
             Spacer(minLength: 8)
             Button { voice.jumpToCurrent() } label: {
-                Label("Jump to current", systemImage: "arrow.down.to.line").font(.system(size: 11.5))
+                Label("Jump to current", systemImage: "arrow.down.to.line").textFont(11.5)
             }
             .buttonStyle(.plain)
             .foregroundStyle(FondationPalette.workingBlue)
@@ -31,7 +31,7 @@ public struct ReadAloudBar: View {
                     }
                 }
             } label: {
-                Text(Self.label(voice.speed)).font(.system(size: 11.5, design: .monospaced))
+                Text(Self.label(voice.speed)).textFont(11.5, design: .monospaced)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -55,7 +55,7 @@ public struct ReadAloudBar: View {
 
     private func iconButton(_ label: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 11)).frame(width: 22, height: 20).contentShape(Rectangle())
+            Image(systemName: icon).glyphFont(11).frame(width: 22, height: 20).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(label)
@@ -83,7 +83,7 @@ struct ReadAloudMessageButton: View {
             action()
         } label: {
             Image(systemName: mine ? (mobile ? (v?.isPaused == true ? "play.fill" : "stop.fill") : "speaker.wave.2.fill") : "speaker.wave.2")
-                .font(.system(size: mobile ? 13 : 11.5))
+                .glyphFont(mobile ? 13 : 11.5)
                 .frame(width: mobile ? TimelineMobileTarget.side : 22, height: mobile ? TimelineMobileTarget.side : 20)
                 .contentShape(Rectangle())
                 .padding(.vertical, mobile ? TimelineMobileTarget.inset : 0)

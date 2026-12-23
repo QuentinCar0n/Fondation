@@ -53,13 +53,13 @@ struct ProjectWorktreeLayoutSection: View {
             } else if !commands.isEmpty {
                 SSection("Worktree layout", info: policyDenial == nil ? "This project's fondation.json sets up worktree chats with its own commands. They run on this environment's machine with your permissions, and only as approved here: a command whose text changes needs approval again." : "") {
                     Text(policyDenial ?? "Approved commands run on this environment's machine with your permissions.")
-                        .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                        .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16).padding(.vertical, 10)
                     ForEach(commands) { c in row(c) }
                     if cannotApprove {
                         Text("This connection cannot approve commands. Use a client that can use the terminal.")
-                            .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                            .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 16).padding(.vertical, 8)
                     }
@@ -72,7 +72,7 @@ struct ProjectWorktreeLayoutSection: View {
     private func row(_ c: Command) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text(c.kind == "create" ? "Create command" : "Remove command").font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                Text(c.kind == "create" ? "Create command" : "Remove command").settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme))
                 badge(policyDenial != nil ? "Off" : c.approved ? "Approved" : "Needs approval",
                       tint: policyDenial != nil ? SettingsColors.muted(scheme) : c.approved ? FStyle.hex(0x10B981) : FStyle.hex(0xF59E0B))
                 Spacer()
@@ -80,7 +80,7 @@ struct ProjectWorktreeLayoutSection: View {
                     .disabled(saving != nil || cannotApprove || (!c.approved && policyDenial != nil))
                     .accessibilityLabel(c.approved ? "Revoke approval of the \(c.kind) command" : "Approve the \(c.kind) command")
             }
-            Text(c.command).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled)
+            Text(c.command).textFont(11.5, design: .monospaced).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10).padding(.vertical, 8)
                 .background(RoundedRectangle(cornerRadius: 6).fill(SettingsColors.muted(scheme).opacity(0.08)))
@@ -91,7 +91,7 @@ struct ProjectWorktreeLayoutSection: View {
     }
 
     private func badge(_ text: String, tint: Color) -> some View {
-        Text(text).font(SFont.ui(11, .medium)).foregroundStyle(tint)
+        Text(text).settingsFont(11, .medium).foregroundStyle(tint)
             .padding(.horizontal, 6).frame(height: 18)
             .background(Capsule().fill(tint.opacity(0.12)))
     }
@@ -137,7 +137,7 @@ struct ProjectActionBadges: View {
         }
     }
     private func pill(_ t: String) -> some View {
-        Text(t).font(SFont.ui(10.5)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1).fixedSize()
+        Text(t).settingsFont(10.5).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1).fixedSize()
             .padding(.horizontal, 5).frame(height: 16)
             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(SettingsColors.muted(scheme).opacity(0.35), lineWidth: 1))
     }

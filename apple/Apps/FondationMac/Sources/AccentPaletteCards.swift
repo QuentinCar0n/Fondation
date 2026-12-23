@@ -42,25 +42,25 @@ struct AccentPaletteCard<MenuContent: View>: View {
                     swatch(dark)
                 }
                 Text(name)
-                    .font(SFont.ui(13, .medium))
+                    .settingsFont(13, .medium)
                     .foregroundStyle(SettingsColors.strong(scheme))
                     .lineLimit(1)
                 if selected && usedLight != usedDark {
                     Text(usedLight ? "Light" : "Dark")
-                        .font(SFont.ui(11, .medium))
+                        .settingsFont(11, .medium)
                         .foregroundStyle(SettingsColors.muted(scheme))
                 }
                 Spacer(minLength: 4)
                 if selected {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 14, weight: .semibold))
+                        .glyphFont(14, weight: .semibold)
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(FStyle.hex(AccentMath.bestOn(scheme == .dark ? dark : light)), ring)
                         .accessibilityHidden(true)
                 }
                 Menu { menu() } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 12, weight: .semibold))
+                        .glyphFont(12, weight: .semibold)
                         .foregroundStyle(SettingsColors.muted(scheme))
                         .frame(width: 20, height: 20)
                         .contentShape(Rectangle())

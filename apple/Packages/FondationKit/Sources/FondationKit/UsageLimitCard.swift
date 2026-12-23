@@ -155,7 +155,7 @@ public struct UsageLimitCard: View {
         }
         .padding(.leading, attached ? 16 : ApprovalMetrics.padding)
         .padding(.trailing, Self.trailing)
-        .padding(.vertical, Self.vertical)
+        .padding(.vertical, typeSize.isAccessibilitySize ? 12 : Self.vertical)
         .frame(maxWidth: .infinity, alignment: .leading)
         // Never squeezed by the field under it: with large text the button ran over the words.
         .fixedSize(horizontal: false, vertical: true)
@@ -165,9 +165,11 @@ public struct UsageLimitCard: View {
 
     #if os(iOS)
     // The controls are 44 pt tall and wide: they bring their own margin.
+    private static let symbolSize: CGFloat = 17
     private static let trailing: CGFloat = 4
     private static let vertical: CGFloat = 6
     #else
+    private static let symbolSize: CGFloat = 13
     private static let trailing: CGFloat = 8
     private static let vertical: CGFloat = 8
     #endif
@@ -175,13 +177,13 @@ public struct UsageLimitCard: View {
     private func message(_ plan: UsageLimitPlan) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "clock")
-                .font(.body)
+                .glyphFont(Self.symbolSize)
                 .foregroundStyle(FStatus.needsYouColor)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(plan.title).font(ApprovalMetrics.headline).foregroundStyle(FStyle.textStrong(scheme))
+                Text(plan.title).textFont(ApprovalMetrics.headline).foregroundStyle(FStyle.textStrong(scheme))
                 if let detail = plan.detail {
-                    Text(detail).font(ApprovalMetrics.subtitle).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
+                    Text(detail).textFont(ApprovalMetrics.subtitle).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
                 }
             }
         }
@@ -202,7 +204,7 @@ public struct UsageLimitCard: View {
             if let onManageAccounts { Button("Manage accounts…", action: onManageAccounts) }
             if details != nil { Button(showDetails ? "Hide details" : "Details") { showDetails.toggle() } }
         } label: {
-            Image(systemName: "ellipsis").font(.body)
+            Image(systemName: "ellipsis").glyphFont(Self.symbolSize)
                 #if os(iOS)
                 .frame(width: 44, height: 44)
                 #else
@@ -223,7 +225,7 @@ public struct UsageLimitCard: View {
         let fill = AccentMath.controlFill(FStyle.accentHex(scheme), on: AccentMath.pageBackground(dark: scheme == .dark))
         Button { run(action) } label: {
             Text(action.title)
-                .font(ApprovalMetrics.headline)
+                .textFont(ApprovalMetrics.headline)
                 .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(FStyle.hex(AccentMath.bestOn(fill)))

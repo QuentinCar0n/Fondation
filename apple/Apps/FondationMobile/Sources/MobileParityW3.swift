@@ -25,7 +25,7 @@ struct MobileConnectOnboardingSheet: View {
                             UserDefaults.standard.set(true, forKey: Self.optOutKey(id))
                             dismiss()
                         }
-                        .font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.muted)
+                        .textFont(15, weight: .medium).foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity)
                     }
                 }
@@ -93,10 +93,10 @@ struct MobilePRAppAccessNotice: View {
                 let owner = repository.split(separator: "/").first.map(String.init) ?? repository
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(s.appName) isn't installed on \(owner), so requests here use your own GitHub login and its lower rate limit.")
-                        .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                        .textFont(14).foregroundStyle(MStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     Button { openURL(install) } label: {
-                        Text("Install on \(owner)").font(.scaled(14, weight: .bold)).foregroundStyle(MStyle.fg)
+                        Text("Install on \(owner)").textFont(14, weight: .bold).foregroundStyle(MStyle.fg)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(.isLink)

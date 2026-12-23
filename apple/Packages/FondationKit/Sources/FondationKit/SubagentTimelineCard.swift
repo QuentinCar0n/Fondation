@@ -44,7 +44,7 @@ struct SubagentTimelineCard: View {
             AgentRunRow(title: title, state: state, startedAt: startedAt, endedAt: endedAt, note: note) {
                 if item.kind.childThreadId != nil {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
+                        .glyphFont(11, weight: .semibold)
                         .foregroundStyle(FStyle.textDim(scheme))
                 }
             }

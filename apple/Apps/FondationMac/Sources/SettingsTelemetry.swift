@@ -99,20 +99,20 @@ struct ResourceMonitorPanel: View {
     private var monitor: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text("Resource monitor").font(SFont.ui(14, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                Text("Resource monitor").settingsFont(14, .semibold).foregroundStyle(SettingsColors.strong(scheme))
                 Spacer()
                 if let s = snap {
                     badge("Native", ok: s.health.native.status == "ok")
-                    Text(FStyle.relative(s.readAt)).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(FStyle.relative(s.readAt)).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                 } else {
-                    Text("Waiting for sample").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("Waiting for sample").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                 }
                 SIconButton(icon: "refresh-cw", label: "Refresh resource telemetry") { Task { await refresh() } }
                     .help("Refresh telemetry snapshot").disabled(loading)
             }
             Text("Live native counters for the server, providers, terminals, and the monitor itself.")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
-            Text(snap == nil ? "Sampling every ..." : "On demand").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
+            Text(snap == nil ? "Sampling every ..." : "On demand").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
             let a = snap?.aggregate
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3), spacing: 12) {
                 tile("Current CPU", a.map { String(format: "%.1f%%", $0.currentCpuPercent) }, a.map { "\(TelemetryFormat.cpuTime($0.cpuTimeMs)) observed CPU time" })
@@ -123,14 +123,14 @@ struct ResourceMonitorPanel: View {
                 tile("CPU speed limit", snap.map { $0.speedLimitPercent.map { "\($0)%" } ?? "Unknown" }, snap?.power.map { "\($0.thermalState) thermal state" })
             }
             .padding(12).sField()
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)) }
+            if let error { Text(error).settingsFont(12).foregroundStyle(FStyle.hex(0xF87171)) }
         }
     }
 
     private var host: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Host & collection").font(SFont.ui(14, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                Text("Host & collection").settingsFont(14, .semibold).foregroundStyle(SettingsColors.strong(scheme))
                 Spacer()
                 if snap == nil || snap?.health.native.status != "ok" || error != nil {
                     SSmallButton(retrying ? "Working…" : "Retry monitor", icon: "refresh-cw") { retry() }.disabled(retrying)
@@ -138,7 +138,7 @@ struct ResourceMonitorPanel: View {
             }
             HStack(alignment: .top, spacing: 24) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Host state").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text("Host state").settingsFont(12, .medium).foregroundStyle(SettingsColors.strong(scheme))
                     if let p = snap?.power {
                         detail("Power source", tri(p.onBattery, "Battery", "External power"))
                         detail("Low power mode", tri(p.lowPowerMode, "Enabled", "Disabled"))
@@ -146,12 +146,12 @@ struct ResourceMonitorPanel: View {
                         detail("Session", p.suspended ? "Suspended" : tri(p.locked, "Locked", "Unlocked"))
                         detail("Thermal", p.thermalState)
                     } else {
-                        Text("Waiting for sample").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text("Waiting for sample").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Collection health").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text("Collection health").settingsFont(12, .medium).foregroundStyle(SettingsColors.strong(scheme))
                     if let h = snap?.health {
                         detail("Native process monitor", h.native.status == "ok" ? "Healthy" : "Checked unavailable")
                         detail("Collection time", "\(h.collectionDurationMicros / 1000) ms")
@@ -159,7 +159,7 @@ struct ResourceMonitorPanel: View {
                         detail("Inaccessible", "\(h.inaccessibleProcessCount)")
                         detail("Restarts", "\(h.restartCount)")
                     } else {
-                        Text("Waiting for collector health.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text("Waiting for collector health.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -171,9 +171,9 @@ struct ResourceMonitorPanel: View {
     private var table: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Live process tree").font(SFont.ui(14, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                Text("Live process tree").settingsFont(14, .semibold).foregroundStyle(SettingsColors.strong(scheme))
                 Spacer()
-                Text("Identity: PID + start time").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Identity: PID + start time").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
             }
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
@@ -188,7 +188,7 @@ struct ResourceMonitorPanel: View {
                     Text("Write Total").frame(width: 76, alignment: .trailing)
                     Text("PID").frame(width: 56, alignment: .trailing)
                 }
-                .font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme)).padding(.horizontal, 10).frame(height: 24)
+                .settingsFont(11, .medium).foregroundStyle(SettingsColors.muted(scheme)).padding(.horizontal, 10).frame(height: 24)
                 if let s = snap {
                     ForEach(s.processes) { p in
                         HStack(spacing: 6) {
@@ -204,11 +204,11 @@ struct ResourceMonitorPanel: View {
                             Text(TelemetryFormat.bytes(p.ioWriteBytes)).frame(width: 76, alignment: .trailing)
                             Text(verbatim: String(p.pid)).frame(width: 56, alignment: .trailing)
                         }
-                        .font(.system(size: 11, design: .monospaced)).foregroundStyle(SettingsColors.strong(scheme))
+                        .textFont(11, design: .monospaced).foregroundStyle(SettingsColors.strong(scheme))
                         .padding(.horizontal, 10).frame(height: 24)
                     }
                 } else {
-                    Text("Waiting for the native process monitor.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).padding(10)
+                    Text("Waiting for the native process monitor.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).padding(10)
                 }
             }
             .sField()
@@ -217,23 +217,23 @@ struct ResourceMonitorPanel: View {
 
     private func tile(_ label: String, _ value: String?, _ detail: String?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
-            Text(value ?? "...").font(.system(size: 15, weight: .semibold, design: .monospaced)).foregroundStyle(SettingsColors.strong(scheme))
-            if let detail { Text(detail).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1) }
+            Text(label).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
+            Text(value ?? "...").textFont(15, weight: .semibold, design: .monospaced).foregroundStyle(SettingsColors.strong(scheme))
+            if let detail { Text(detail).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1) }
         }
         .accessibilityElement(children: .combine)
     }
 
     private func detail(_ k: String, _ v: String) -> some View {
         HStack {
-            Text(k).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+            Text(k).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             Spacer()
-            Text(v).font(SFont.ui(12)).foregroundStyle(SettingsColors.strong(scheme))
+            Text(v).settingsFont(12).foregroundStyle(SettingsColors.strong(scheme))
         }
     }
 
     private func badge(_ t: String, ok: Bool) -> some View {
-        Text(t).font(SFont.ui(11, .medium)).padding(.horizontal, 6).frame(height: 18)
+        Text(t).settingsFont(11, .medium).padding(.horizontal, 6).frame(height: 18)
             .foregroundStyle(ok ? FStyle.hex(0x00D492) : FStyle.hex(0xF59E0B))
             .background(RoundedRectangle(cornerRadius: 4).fill((ok ? FStyle.hex(0x00BC7D) : FStyle.hex(0xF59E0B)).opacity(0.12)))
     }

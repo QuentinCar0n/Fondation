@@ -117,7 +117,7 @@ struct ProvidersSettingsPage: View {
         HStack(spacing: 4) {
             // [ui-mode] Simple: "AI providers", each one's status, install or update, and sign-in.
             // Add provider, Update all, runtime, environment, models and the Advanced section are advanced.
-            Text(uiMode == .advanced ? "Providers" : "AI providers").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+            Text(uiMode == .advanced ? "Providers" : "AI providers").settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme))
             SIconButton(icon: "plus", label: "Add provider") { addingProvider = true }
                 .opacity(uiMode == .advanced ? 1 : 0)
                 .disabled(uiMode != .advanced)
@@ -178,7 +178,7 @@ struct ProvidersSettingsPage: View {
                         .draggable(p.instanceId) {
                             HStack(spacing: 8) {
                                 AgentLogo(id: p.logoKey, label: p.label, size: 16)
-                                Text(p.label).font(SFont.ui(13, .medium))
+                                Text(p.label).settingsFont(13, .medium)
                             }
                             .padding(8)
                             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
@@ -196,7 +196,7 @@ struct ProvidersSettingsPage: View {
                 Button { addingProvider = true } label: {
                     HStack(spacing: 8) {
                         LucideIcon(name: "plus", size: 16)
-                        Text("Add provider").font(SFont.ui(14))
+                        Text("Add provider").settingsFont(14)
                         Spacer()
                     }
                     .foregroundStyle(SettingsColors.muted(scheme))
@@ -289,14 +289,14 @@ struct ProvidersSettingsPage: View {
                 .frame(width: 16, height: 16).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(cfg.label.isEmpty ? p.label : cfg.label).font(p.appearance.fontDesign == nil && !p.appearance.isBold ? SFont.ui(14, .medium) : p.appearance.nameFont(size: 14, base: .medium)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1).layoutPriority(1)
-                        if let v = p.versionTag { Text(v).font(.system(size: 11, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme)) }
+                        Text(cfg.label.isEmpty ? p.label : cfg.label).textFont(p.appearance.nameFont(size: 14, base: .medium)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1).layoutPriority(1)
+                        if let v = p.versionTag { Text(v).textFont(11, design: .monospaced).foregroundStyle(SettingsColors.muted(scheme)) }
                     }
                     .frame(height: 20)
                     HStack(alignment: .top, spacing: 6) {
                         Circle().fill(p.available ? FStyle.hex(0x00C950) : FStyle.hex(0xFB2C36)).frame(width: 6, height: 6).padding(.top, 5)
                         Text(p.available ? "Installed · \(p.modelStatusText)" : "Not found · `\(cfg.binaryPath ?? p.binary ?? p.driverKind)` is not on this Mac's PATH or in the usual install folders. Set its binary path below.")
-                            .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.8)).lineLimit(2).lineSpacing(3)
+                            .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme).opacity(0.8)).lineLimit(2).lineSpacing(3)
                     }
                 }
                 Spacer(minLength: 8)
@@ -377,7 +377,7 @@ struct ProvidersSettingsPage: View {
                 SText(text: "Status", size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
                 HStack(spacing: 6) {
                     Circle().fill(p.available ? FStyle.hex(0x00C950) : FStyle.hex(0xFB2C36)).frame(width: 6, height: 6)
-                    Text(p.available ? "Installed\(p.versionTag.map { " · \($0)" } ?? "")" : "Not found").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(p.available ? "Installed\(p.versionTag.map { " · \($0)" } ?? "")" : "Not found").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 }
                 .frame(height: 16)
                 if !p.available {
@@ -418,7 +418,7 @@ struct ProvidersSettingsPage: View {
             .advancedOnly()
         }
         SSection("Setup", gap: 24) {
-            SRow("Environment", info: "Device that runs this provider.") { Text(envName).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)) }
+            SRow("Environment", info: "Device that runs this provider.") { Text(envName).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)) }
                 .advancedOnly()
             SRow("Runtime", p.driverKind == "codex" && p.available
                  ? (p.version.map { "Using your installed Codex · v\($0.split(separator: " ").last.map(String.init) ?? $0)." } ?? "Using your installed Codex.")
@@ -426,7 +426,7 @@ struct ProvidersSettingsPage: View {
                 if updates.isUpdating(p.instanceId) {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
-                        Text("Updating").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text("Updating").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     }
                     .accessibilityElement(children: .combine)
                 } else if let cmd = p.available ? ProviderRecipes.update(p.driverKind, binary: binary) : ProviderRecipes.install(p.driverKind, binary: binary) {
@@ -598,16 +598,16 @@ struct ProvidersSettingsPage: View {
 
     private var addProviderPopover: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Add provider").font(.system(size: 13, weight: .semibold))
+            Text("Add provider").textFont(13, weight: .semibold)
             ForEach(registry) { r in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(r.label).font(.system(size: 13))
-                        Text("\(r.driverKind) · \(r.binaryPath ?? "") \(r.args.joined(separator: " "))").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                        Text(r.label).textFont(13)
+                        Text("\(r.driverKind) · \(r.binaryPath ?? "") \(r.args.joined(separator: " "))").textFont(11, design: .monospaced).foregroundStyle(.secondary)
                     }
                     Spacer()
                     if store.providers.contains(where: { $0.instanceId == r.instanceId }) {
-                        Text("Added").font(.system(size: 12)).foregroundStyle(.secondary)
+                        Text("Added").textFont(12).foregroundStyle(.secondary)
                     } else {
                         SButton("Add") {
                             var c = r
@@ -624,7 +624,7 @@ struct ProvidersSettingsPage: View {
                     }
                 }
             }
-            if registry.isEmpty { Text("Registry unavailable.").font(.system(size: 12)).foregroundStyle(.secondary) }
+            if registry.isEmpty { Text("Registry unavailable.").textFont(12).foregroundStyle(.secondary) }
         }
         .padding(14)
         .frame(width: 360)

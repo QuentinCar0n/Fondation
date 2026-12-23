@@ -32,7 +32,7 @@ struct MobileThreadRowsSettings: View {
                     MSHeader("Preview")
                     Spacer()
                     Button { seed &+= 1 } label: {
-                        Label("Randomize", systemImage: "arrow.clockwise").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.primary)
+                        Label("Randomize", systemImage: "arrow.clockwise").textFont(14, weight: .medium).foregroundStyle(MStyle.primary)
                     }
                     .accessibilityLabel("Randomize")
                 }
@@ -133,30 +133,30 @@ private struct MSPreviewRow: View {
     @ViewBuilder private func item(_ id: String) -> some View {
         switch id {
         case "projectIcon":
-            Text(thread.project).font(.scaled(9, weight: .bold)).foregroundStyle(MStyle.sky)
+            Text(thread.project).glyphFont(9, weight: .bold).foregroundStyle(MStyle.sky)
                 .frame(width: 20, height: 18).background(MStyle.overlay.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
-        case "title": Text(thread.title).font(.scaled(16)).lineLimit(titleLines)
+        case "title": Text(thread.title).textFont(16).lineLimit(titleLines)
         case "time": Spacer(minLength: 4); status
         case "environment":
-            if several { Label(thread.remote ? "Studio Mac" : "This Mac", systemImage: "laptopcomputer").font(.scaled(13)).foregroundStyle(MStyle.muted) }
+            if several { Label(thread.remote ? "Studio Mac" : "This Mac", systemImage: "laptopcomputer").textFont(13).foregroundStyle(MStyle.muted) }
         case "pullRequest":
             if let pr = thread.pr {
                 HStack(spacing: 3) {
-                    Image(systemName: thread.status == "Done" ? "arrow.triangle.merge" : "arrow.triangle.pull").font(.scaled(11))
-                    Text(pr).font(.scaled(13, design: .monospaced))
+                    Image(systemName: thread.status == "Done" ? "arrow.triangle.merge" : "arrow.triangle.pull").glyphFont(11)
+                    Text(pr).textFont(13, design: .monospaced)
                 }
                 .foregroundStyle(thread.status == "Done" ? MStyle.indigo : thread.status.hasPrefix("Working") ? MStyle.emerald : MStyle.muted)
             }
         case "provider":
             HStack(spacing: 3) {
-                Image(systemName: "sparkle").font(.scaled(11))
-                if providerName { Text("Claude").font(.scaled(13)) }
+                Image(systemName: "sparkle").glyphFont(11)
+                if providerName { Text("Claude").textFont(13) }
             }
             .foregroundStyle(MStyle.muted)
-        case "projectName": Text("fondation").font(.scaled(13)).foregroundStyle(MStyle.muted)
-        case "branch": Label(thread.branch, systemImage: "arrow.triangle.branch").font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(1)
-        case "subagents": Label("2", systemImage: "person.2").font(.scaled(13)).foregroundStyle(MStyle.muted)
-        case "issues": Label("+2", systemImage: "smallcircle.filled.circle").font(.scaled(13)).foregroundStyle(MStyle.muted)
+        case "projectName": Text("fondation").textFont(13).foregroundStyle(MStyle.muted)
+        case "branch": Label(thread.branch, systemImage: "arrow.triangle.branch").textFont(13).foregroundStyle(MStyle.muted).lineLimit(1)
+        case "subagents": Label("2", systemImage: "person.2").textFont(13).foregroundStyle(MStyle.muted)
+        case "issues": Label("+2", systemImage: "smallcircle.filled.circle").textFont(13).foregroundStyle(MStyle.muted)
         default: Spacer(minLength: 4)
         }
     }
@@ -175,8 +175,8 @@ private struct MSPreviewRow: View {
 
     private var status: some View {
         HStack(spacing: 4) {
-            Image(systemName: Self.statusIcon(thread.status)).font(.scaled(12, weight: .semibold))
-            Text(thread.status).font(.scaled(13, weight: .semibold)).lineLimit(1)
+            Image(systemName: Self.statusIcon(thread.status)).glyphFont(12, weight: .semibold)
+            Text(thread.status).textFont(13, weight: .semibold).lineLimit(1)
         }
         .foregroundStyle(thread.tint).fixedSize()
     }
@@ -234,11 +234,11 @@ struct MobileProjectOverview: View {
     private func projectHeader(_ checkouts: Int) -> some View {
         let checkoutsText: String = checkouts == 1 ? "1 checkout" : "\(checkouts) checkouts"
         return HStack(spacing: 12) {
-            Text(project.monogram).font(.scaled(15, weight: .bold)).foregroundStyle(MStyle.sky)
+            Text(project.monogram).glyphFont(15, weight: .bold).foregroundStyle(MStyle.sky)
                 .frame(width: 44, height: 44).background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(project.name).font(.scaled(21, weight: .semibold))
-                Text(checkoutsText).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                Text(project.name).textFont(21, weight: .semibold)
+                Text(checkoutsText).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
             }
         }
         .accessibilityElement(children: .combine)
@@ -288,8 +288,8 @@ struct MobileProjectOverview: View {
     private func checkoutsSection(_ host: String) -> some View {
         MSSection("Checkouts") {
             VStack(alignment: .leading, spacing: 2) {
-                Text(host).font(MSType.body)
-                Text(project.rootPath).font(MSType.footnote).foregroundStyle(MStyle.muted).textSelection(.enabled)
+                Text(host).textFont(MSType.body)
+                Text(project.rootPath).textFont(MSType.footnote).foregroundStyle(MStyle.muted).textSelection(.enabled)
             }
             .padding(.horizontal, 16).padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading)
             MSActionRow(icon: "minus.circle", label: "Remove checkout", hint: "Deletes the selected machine's checkout entries and their chats. Other machines and files on disk are not touched.",
@@ -464,11 +464,11 @@ struct MobileScheduledTaskEditor: View {
             }
             MSSection("Task") {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Name").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
+                    Text("Name").textFont(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
                     TextField("Check for issues", text: $title).accessibilityLabel("Name")
                         .padding(.horizontal, 12).frame(minHeight: 44)
                         .msInnerField()
-                    Text("Prompt").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted).padding(.top, 4)
+                    Text("Prompt").textFont(MSType.footnoteMedium).foregroundStyle(MStyle.muted).padding(.top, 4)
                     TextField("What should the agent do on each run?", text: $prompt, axis: .vertical).lineLimit(4...10)
                         .accessibilityLabel("Prompt")
                         .padding(12)

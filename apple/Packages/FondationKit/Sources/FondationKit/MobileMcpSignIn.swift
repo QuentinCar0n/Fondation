@@ -57,16 +57,16 @@ struct MobileMcpSignInRow: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "server.rack")
-                        .font(.system(size: 13))
+                        .glyphFont(13)
                         .foregroundStyle(MThread.tertiaryFg(scheme))
                         .frame(width: 18)
                     Text(label)
-                        .font(.system(size: 14))
+                        .textFont(14)
                         .foregroundStyle(MThread.fg(scheme))
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text(signedIn ? "Signed in" : turnedOff ? "Turned off" : "Sign in")
-                        .font(.system(size: 14, weight: .medium))
+                        .textFont(14, weight: .medium)
                         .foregroundStyle(signedIn ? Color.green : turnedOff ? MThread.secondaryFg(scheme) : MThread.primaryText(scheme))
                         .padding(.trailing, 4)
                 }
@@ -128,13 +128,13 @@ struct MobileMcpSignInSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text("Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.")
-                        .font(.system(size: 14))
+                        .textFont(14)
                         .lineSpacing(2)
                         .foregroundStyle(MThread.secondaryFg(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                     Button { Task { await openSignInPage() } } label: {
                         Label("Open sign-in page", systemImage: "globe")
-                            .font(.system(size: 16, weight: .medium))
+                            .textFont(16, weight: .medium)
                             .foregroundStyle(busy ? MThread.secondaryFg(scheme) : MThread.secondaryLabel(scheme))
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(MThread.secondary(scheme), in: Capsule())
@@ -146,7 +146,7 @@ struct MobileMcpSignInSheet: View {
                     .accessibilityLabel("Open sign-in page")
                     if pending != nil {
                         TextField("http://127.0.0.1:…/callback?code=…", text: $callbackUrl)
-                            .font(.system(size: 16))
+                            .textFont(16)
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -162,7 +162,7 @@ struct MobileMcpSignInSheet: View {
                     }
                     if let error {
                         Text(error)
-                            .font(.system(size: 14))
+                            .textFont(14)
                             .foregroundStyle(MThread.dangerFg(scheme))
                             .accessibilityAddTraits(.updatesFrequently)
                     }

@@ -56,7 +56,7 @@ struct BotJournalTab: View {
                         Button { Task { await loadPage(reset: false) } } label: {
                             HStack(spacing: 6) {
                                 if loading { ProgressView().controlSize(.small) }
-                                Text("Load older actions").font(.system(size: 12.5, weight: .medium))
+                                Text("Load older actions").textFont(12.5, weight: .medium)
                             }
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .frame(maxWidth: .infinity).frame(height: 36)
@@ -94,21 +94,21 @@ struct BotJournalTab: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Text("Queue").font(DataType.section).foregroundStyle(DataSurface.primary(scheme))
-                Text("\(queue.count)").font(.system(size: 12).monospacedDigit()).foregroundStyle(FStyle.textMuted(scheme))
+                Text("\(queue.count)").textFont(12).monospacedDigit().foregroundStyle(FStyle.textMuted(scheme))
             }
             .padding(.bottom, 8)
             ForEach(queue) { entry in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     BotTag(text: entry.state == .running ? "Running" : "Waiting",
                            color: entry.state == .running ? FondationPalette.workingBlue : FStyle.textMuted(scheme))
-                    Text(entry.source.label).font(.system(size: 12.5, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text(entry.source.label).textFont(12.5, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme))
                     if entry.origin == .webhook {
                         BotTag(text: "Webhook", color: FondationPalette.amber)
                             .help("Sent by a webhook request: each action of this turn needs your OK")
                     }
-                    Text(Self.firstLine(entry.body)).font(.system(size: 13)).foregroundStyle(FStyle.text(scheme)).lineLimit(1)
+                    Text(Self.firstLine(entry.body)).textFont(13).foregroundStyle(FStyle.text(scheme)).lineLimit(1)
                     Spacer(minLength: 8)
-                    Text(FStyle.relative(entry.createdAt)).font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text(FStyle.relative(entry.createdAt)).textFont(11.5).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 .padding(.vertical, 7)
                 Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
@@ -194,11 +194,11 @@ struct BotJournalTab: View {
             if !loaded {
                 ProgressView().controlSize(.small)
             } else {
-                Image(systemName: "list.bullet.rectangle").font(.system(size: 24, weight: .light)).foregroundStyle(FStyle.textDim(scheme))
+                Image(systemName: "list.bullet.rectangle").glyphFont(24, weight: .light).foregroundStyle(FStyle.textDim(scheme))
                 Text(turnFilter == nil ? "No actions yet" : "No actions in this turn")
-                    .font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                    .textFont(14, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                 Text("Each time \(bot.name) looks at or acts on the Mac, the action shows here with its decision and result.")
-                    .font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
+                    .textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
                     .multilineTextAlignment(.center).frame(maxWidth: 380)
             }
         }
@@ -218,18 +218,18 @@ struct BotJournalRow: View {
             BotJournalThumb(url: thumbURL, symbol: BotJournalText.symbol(entry.tool))
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(BotJournalText.action(entry.tool)).font(.system(size: 13, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
-                    Text(Self.targetSummary(entry.target)).font(.system(size: 12.5)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
+                    Text(BotJournalText.action(entry.tool)).textFont(13, weight: .semibold).foregroundStyle(FStyle.fg(scheme))
+                    Text(Self.targetSummary(entry.target)).textFont(12.5).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
                     Spacer(minLength: 8)
                     Text(Self.timeLabel(entry.createdAt))
-                        .font(.system(size: 11.5).monospacedDigit()).foregroundStyle(FStyle.textMuted(scheme))
+                        .textFont(11.5).monospacedDigit().foregroundStyle(FStyle.textMuted(scheme))
                 }
                 HStack(spacing: 6) {
                     BotTag(text: entry.decision.label, color: entry.decision.tint(scheme))
                     BotTag(text: entry.outcome.label, color: entry.outcome.tint(scheme))
-                    Text(FStyle.duration(entry.durationMs)).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(FStyle.textMuted(scheme))
+                    Text(FStyle.duration(entry.durationMs)).textFont(11.5).monospacedDigit().foregroundStyle(FStyle.textMuted(scheme))
                     if running {
-                        Text("Current turn").font(.system(size: 11.5)).foregroundStyle(FondationPalette.workingBlue)
+                        Text("Current turn").textFont(11.5).foregroundStyle(FondationPalette.workingBlue)
                     }
                 }
             }
@@ -295,7 +295,7 @@ struct BotJournalThumb: View {
                 } else {
                     // No capture for this action (reads, keys): its symbol on the activity wash.
                     Image(systemName: url != nil ? "photo" : symbol)
-                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(DataHue.orange.ink(scheme))
+                        .glyphFont(14, weight: .semibold).foregroundStyle(DataHue.orange.ink(scheme))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(DataHue.orange.wash(scheme))
                 }

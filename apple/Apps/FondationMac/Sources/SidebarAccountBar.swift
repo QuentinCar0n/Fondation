@@ -310,9 +310,10 @@ struct SidebarAccountBarLabel: View {
             } else {
                 HStack(spacing: 5) {
                     title
+                        .textFont(13)
                         .lineLimit(1).truncationMode(.tail)
                     Image(systemName: summary.state == .signedOut ? "arrow.right" : "chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
+                        .glyphFont(9, weight: .semibold)
                         .foregroundStyle(FStyle.fg(scheme).opacity(lit ? 0.75 : 0.4))
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
@@ -341,16 +342,16 @@ struct SidebarAccountBarLabel: View {
 
     /// Nom en poids principal, puis l'offre (ou l'attente d'approbation) en couleur secondaire.
     private var title: Text {
-        let name = Text(summary.name).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme))
+        let name = Text(summary.name).fontWeight(.medium).foregroundStyle(FStyle.textStrong(scheme))
         switch summary.state {
         case .pending:
-            return name + Text(" · Pending").font(.system(size: 13)).foregroundStyle(FondationPalette.amber)
+            return name + Text(" · Pending").foregroundStyle(FondationPalette.amber)
         case .unavailable:
-            let dimmed = Text(summary.name).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme).opacity(0.5))
+            let dimmed = Text(summary.name).fontWeight(.medium).foregroundStyle(FStyle.fg(scheme).opacity(0.5))
             return summary.name == "Account unavailable" ? dimmed
-                : dimmed + Text(" · Unavailable").font(.system(size: 13)).foregroundStyle(FondationPalette.amber)
+                : dimmed + Text(" · Unavailable").foregroundStyle(FondationPalette.amber)
         case .signedIn where !summary.plan.isEmpty:
-            return name + Text(" · \(summary.plan)").font(.system(size: 13)).foregroundStyle(FStyle.fg(scheme).opacity(0.5))
+            return name + Text(" · \(summary.plan)").foregroundStyle(FStyle.fg(scheme).opacity(0.5))
         default:
             return name
         }
@@ -439,16 +440,16 @@ struct SidebarAccountUnavailableCard: View {
             HStack(spacing: 10) {
                 SidebarAccountAvatar(summary: summary, size: 32, showPresence: false).opacity(0.5)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Account unavailable").font(.system(size: 13, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
+                    Text("Account unavailable").textFont(13, weight: .semibold).foregroundStyle(FStyle.textStrong(scheme))
                     if summary.name != "Account unavailable" {
                         Text(summary.email.isEmpty ? summary.name : "\(summary.name) · \(summary.email)")
-                            .font(.system(size: 11)).foregroundStyle(FStyle.fg(scheme).opacity(0.45)).lineLimit(1)
+                            .textFont(11).foregroundStyle(FStyle.fg(scheme).opacity(0.45)).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 0)
             }
             Text(summary.unavailableExplanation)
-                .font(.system(size: 12)).foregroundStyle(FStyle.fg(scheme).opacity(0.7))
+                .textFont(12).foregroundStyle(FStyle.fg(scheme).opacity(0.7))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Button(retrying ? "Checking…" : "Try again", action: retry)
@@ -563,14 +564,14 @@ struct SidebarAccountMenu: View {
             SidebarAccountAvatar(summary: summary, size: 32, showPresence: false)
             VStack(alignment: .leading, spacing: 2) {
                 Text(summary.name)
-                    .font(.system(size: 13, weight: .semibold)).tracking(-0.1)
+                    .textFont(13, weight: .semibold).tracking(-0.1)
                     .foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
                 if !summary.email.isEmpty {
-                    Text(summary.email).font(.system(size: 11)).foregroundStyle(muted).lineLimit(1)
+                    Text(summary.email).textFont(11).foregroundStyle(muted).lineLimit(1)
                 }
                 HStack(spacing: 6) {
                     Circle().fill(statusColor).frame(width: 6, height: 6)
-                    Text(statusText).font(.system(size: 11)).foregroundStyle(muted).lineLimit(1)
+                    Text(statusText).textFont(11).foregroundStyle(muted).lineLimit(1)
                 }
                 .padding(.top, 2)
                 .help(summary.deviceName)
@@ -599,7 +600,7 @@ struct SidebarAccountMenu: View {
     @ViewBuilder private var machinesTrailing: some View {
         if summary.machinesTotal > 0 {
             Text(summary.machinesOnline == 0 ? "None online" : "\(summary.machinesOnline) online")
-                .font(.system(size: 11)).monospacedDigit().foregroundStyle(muted)
+                .textFont(11).monospacedDigit().foregroundStyle(muted)
         }
     }
 
@@ -611,7 +612,7 @@ struct SidebarAccountMenu: View {
                     Capsule().fill(usageTint(u.remaining)).frame(width: max(2, 32 * CGFloat(u.remaining) / 100))
                 }
                 .frame(width: 32, height: 4)
-                Text("\(u.remaining)%").font(.system(size: 11)).monospacedDigit().foregroundStyle(muted)
+                Text("\(u.remaining)%").textFont(11).monospacedDigit().foregroundStyle(muted)
             }
             .help("\(u.label): \(u.remaining)% left")
         } else {
@@ -624,7 +625,7 @@ struct SidebarAccountMenu: View {
     }
 
     private func shortcut(_ s: String) -> some View {
-        Text(s).font(.system(size: 11)).foregroundStyle(FStyle.fg(scheme).opacity(0.4))
+        Text(s).textFont(11).foregroundStyle(FStyle.fg(scheme).opacity(0.4))
     }
 
     private func row(_ item: Item, symbol: String, title: String, destructive: Bool = false) -> some View {
@@ -638,10 +639,10 @@ struct SidebarAccountMenu: View {
         return Button { run(item) } label: {
             HStack(spacing: 8) {
                 Image(systemName: symbol)
-                    .font(.system(size: 13))
+                    .glyphFont(13)
                     .foregroundStyle(destructive ? tint : FStyle.fg(scheme).opacity(on ? 0.85 : 0.6))
                     .frame(width: 16)
-                Text(title).font(.system(size: 13)).foregroundStyle(tint)
+                Text(title).textFont(13).foregroundStyle(tint)
                 Spacer(minLength: 8)
                 trailing()
             }
@@ -665,15 +666,15 @@ struct SidebarAccountMenu: View {
     private var appearanceRow: some View {
         HStack(spacing: 8) {
             Image(systemName: "paintpalette")
-                .font(.system(size: 13)).foregroundStyle(FStyle.fg(scheme).opacity(0.6)).frame(width: 16)
-            Text("Appearance").font(.system(size: 13)).foregroundStyle(FStyle.text(scheme))
+                .glyphFont(13).foregroundStyle(FStyle.fg(scheme).opacity(0.6)).frame(width: 16)
+            Text("Appearance").textFont(13).foregroundStyle(FStyle.text(scheme))
             Spacer(minLength: 8)
             HStack(spacing: 2) {
                 ForEach([("light", "sun.max", "Light"), ("dark", "moon", "Dark"), ("system", "circle.lefthalf.filled", "System")], id: \.0) { m in
                     let on = appearance == m.0
                     Button { setAppearance(m.0) } label: {
                         Image(systemName: m.1)
-                            .font(.system(size: 11, weight: on ? .semibold : .regular))
+                            .glyphFont(11, weight: on ? .semibold : .regular)
                             .foregroundStyle(FStyle.fg(scheme).opacity(on ? 0.95 : 0.5))
                             .frame(width: 24, height: 20)
                             .background(
@@ -714,7 +715,7 @@ struct SidebarStatusBanner<Trailing: View>: View {
                 .shadow(color: tint.opacity(pulse ? 0.6 : 0), radius: 3)
                 .phaseAnimator(pulse ? [1.0, 0.45] : [1.0]) { dot, o in dot.opacity(o) } animation: { _ in .easeInOut(duration: 1.4) }
             Text(title)
-                .font(.system(size: 12, weight: .medium))
+                .textFont(12, weight: .medium)
                 .foregroundStyle(FStyle.textStrong(scheme).opacity(0.9))
                 .lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 4)
@@ -740,7 +741,7 @@ struct SidebarStatusAction: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11, weight: .semibold))
+                .textFont(11, weight: .semibold)
                 .foregroundStyle(FStyle.fg(scheme).opacity(hover ? 1 : 0.75))
                 .padding(.horizontal, 8).frame(height: 20)
                 .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(FStyle.fg(scheme).opacity(hover ? 0.10 : 0)))
@@ -760,7 +761,7 @@ struct SidebarStatusClose: View {
     @State private var hover = false
     var body: some View {
         Button(action: action) {
-            Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
+            Image(systemName: "xmark").glyphFont(8, weight: .bold)
                 .foregroundStyle(FStyle.fg(scheme).opacity(hover ? 0.8 : 0.45))
                 .frame(width: 20, height: 20).contentShape(Rectangle())
         }
@@ -856,16 +857,16 @@ enum SidebarAccountBarSnapshots {
         var body: some View {
             VStack(spacing: 0) {
                 HStack {
-                    Text("Settled").font(FStyle.small)
+                    Text("Settled").textFont(FStyle.small)
                     Spacer()
-                    Text("0").font(FStyle.small)
-                    Image(systemName: "chevron.right").font(.system(size: 9.5, weight: .semibold))
+                    Text("0").textFont(FStyle.small)
+                    Image(systemName: "chevron.right").glyphFont(9.5, weight: .semibold)
                 }
                 .foregroundStyle(FStyle.text(scheme))
                 .padding(.horizontal, 18).frame(height: 33)
                 if issue {
                     SidebarStatusBanner(tint: FondationPalette.amber, title: "Memory is low", pulse: true) {
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                        Image(systemName: "chevron.down").glyphFont(9, weight: .semibold)
                             .foregroundStyle(FStyle.fg(scheme).opacity(0.5)).frame(width: 20)
                     }
                     .padding(.horizontal, 8).padding(.bottom, 4)

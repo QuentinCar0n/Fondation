@@ -9,16 +9,19 @@ struct MSSchemeTile: View {
     let label: String
     let selected: Bool
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 7) {
+            let large = typeSize.isAccessibilitySize
+            let layout = large ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 7))
+            layout {
                 phone
-                Text(LocalizedStringKey(label)).font(.scaled(17, weight: selected ? .semibold : .regular))
+                Text(LocalizedStringKey(label)).textFont(17, weight: selected ? .semibold : .regular)
                     .foregroundStyle(selected ? MStyle.fg : MStyle.muted)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: large ? .leading : .center)
+            .padding(.vertical, 10).padding(.horizontal, large ? 14 : 0)
             .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous)
                 .stroke(selected ? MStyle.primary : .clear, lineWidth: 2))
@@ -77,7 +80,7 @@ struct MSColorSchemePicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             MSHeader("Color scheme")
-            HStack(spacing: 8) {
+            TextStack(spacing: 8) {
                 ForEach(Self.modes, id: \.id) { mode in
                     MSSchemeTile(mode: mode.id, label: mode.label, selected: scheme == mode.id) { scheme = mode.id }
                 }

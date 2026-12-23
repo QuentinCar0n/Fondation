@@ -452,7 +452,7 @@ public struct PreviewStreamView: View {
                     if client.status != .streaming { statusOverlay }
                     if client.notDrawing && client.frame == nil && !compact {
                         Text("The server's browser loaded this page but is not drawing it. Try reloading, or open the page in a browser on this computer.")
-                            .font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .textFont(13).foregroundStyle(.secondary).multilineTextAlignment(.center)
                             .frame(maxWidth: 360).padding(24)
                     }
                     if mobileChrome { mobileOverlay }
@@ -475,11 +475,11 @@ public struct PreviewStreamView: View {
                 HStack(spacing: 8) {
                     if let host = client.lastDownloadHost {
                         Text("\(Text(dl.name).bold()) from \(host) was downloaded instead.")
-                            .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
+                            .textFont(12).foregroundStyle(.secondary).lineLimit(2)
                     }
                     Spacer(minLength: 0)
                     Link(destination: dl.url) { Label("Download \(dl.name)", systemImage: "arrow.down.circle") }
-                        .font(.system(size: 12))
+                        .textFont(12)
                 }
                 .padding(8)
             }
@@ -575,12 +575,12 @@ public struct PreviewStreamView: View {
         HStack(spacing: 8) {
             if client.control?.controller == "agent" {
                 // [chat-ui] "Agent has control" : pastille animée, le spectateur voit que l'agent pilote la page.
-                Image(systemName: "sparkles").font(.system(size: 11, weight: .semibold)).foregroundStyle(FondationPalette.workingBlue)
+                Image(systemName: "sparkles").glyphFont(11, weight: .semibold).foregroundStyle(FondationPalette.workingBlue)
                     .symbolEffect(.pulse, options: .repeating)
             } else if client.control?.controller == "you" {
-                Image(systemName: "hand.tap").font(.system(size: 11)).foregroundStyle(FondationPalette.doneGreen)
+                Image(systemName: "hand.tap").glyphFont(11).foregroundStyle(FondationPalette.doneGreen)
             }
-            Text(client.control?.label ?? "Connecting...").font(.system(size: 12, weight: client.control?.controller == "agent" ? .medium : .regular))
+            Text(client.control?.label ?? "Connecting...").textFont(12, weight: client.control?.controller == "agent" ? .medium : .regular)
                 .foregroundStyle(client.control?.controller == "agent" ? Color.primary : Color.secondary)
                 .accessibilityIdentifier("previewStreamControlLabel")
             Spacer()
@@ -664,10 +664,10 @@ public struct PreviewStreamView: View {
             switch client.status {
             case .connecting:
                 ProgressView()
-                if !compact { Text("Connecting to browser...").font(.system(size: 14)).foregroundStyle(.secondary) }
+                if !compact { Text("Connecting to browser...").textFont(14).foregroundStyle(.secondary) }
             case .error(let e):
                 if !compact {
-                    Text(e).font(.system(size: 14)).foregroundStyle(.secondary).multilineTextAlignment(.center).textSelection(.enabled)
+                    Text(e).textFont(14).foregroundStyle(.secondary).multilineTextAlignment(.center).textSelection(.enabled)
                     if let cmd = client.hostSetupCommand {
                         Button {
                             #if canImport(UIKit)
@@ -676,7 +676,7 @@ public struct PreviewStreamView: View {
                             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(cmd, forType: .string)
                             #endif
                         } label: {
-                            HStack { Text(cmd).font(.system(size: 13, design: .monospaced)); Spacer(); Text("Copy").font(.system(size: 12)).foregroundStyle(.secondary) }
+                            HStack { Text(cmd).textFont(13, design: .monospaced); Spacer(); Text("Copy").textFont(12).foregroundStyle(.secondary) }
                                 .padding(12).background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.06)))
                         }
                         .buttonStyle(.plain).accessibilityLabel("Copy \(cmd)")
@@ -695,7 +695,7 @@ public struct PreviewStreamView: View {
     private func dialogPanel(_ d: PreviewStreamDialog) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(d.message.isEmpty ? (d.type == "auth" ? "Sign in" : "The page shows a dialog.") : d.message)
-                .font(.system(size: 14)).textSelection(.enabled)
+                .textFont(14).textSelection(.enabled)
             if client.control?.controller == "you" {
                 if d.type == "prompt" || d.type == "auth" {
                     TextField(d.type == "auth" ? "Username" : "", text: $promptText).textFieldStyle(.roundedBorder)
@@ -717,7 +717,7 @@ public struct PreviewStreamView: View {
                     .buttonStyle(.bordered)
                 }
             } else {
-                Text("Take control to respond.").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("Take control to respond.").textFont(12).foregroundStyle(.secondary)
             }
         }
         .padding(12)
@@ -726,8 +726,8 @@ public struct PreviewStreamView: View {
 
     private var fileChooserPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(client.fileChooser?.multiple == true ? "The page asks for files." : "The page asks for a file.").font(.system(size: 14))
-            if let e = uploadError { Text(e).font(.system(size: 12)).foregroundStyle(.red) }
+            Text(client.fileChooser?.multiple == true ? "The page asks for files." : "The page asks for a file.").textFont(14)
+            if let e = uploadError { Text(e).textFont(12).foregroundStyle(.red) }
             HStack {
                 Spacer()
                 Button("Cancel") { Task { uploadError = await client.upload([]) } }.buttonStyle(.plain)
@@ -784,17 +784,17 @@ struct BrowserInterventionCard: View {
                 Image(systemName: resolved ? "checkmark.shield" : "hand.raised.fill")
                     .foregroundStyle(resolved ? Color.secondary : Color.orange)
                 Text(resolved ? "Done, thank you" : "This website needs you")
-                    .font(.system(size: 14, weight: .medium))
+                    .textFont(14, weight: .medium)
                     .accessibilityIdentifier("browserInterventionTitle")
             }
             if !item.kind.title.isNilOrEmpty || !(item.kind.url ?? "").isEmpty {
                 Text(item.kind.title.isNilOrEmpty ? (item.kind.url ?? "") : (item.kind.title ?? ""))
-                    .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    .textFont(12).foregroundStyle(.secondary).lineLimit(1)
             }
             if !reasons.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(reasons, id: \.self) { r in
-                        Text(reasonText(r)).font(.system(size: 11, weight: .medium))
+                        Text(reasonText(r)).textFont(11, weight: .medium)
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .background(Capsule().fill(Color.orange.opacity(0.14)))
                     }

@@ -299,7 +299,7 @@ struct AppearanceSettingsPage: View {
                 SRow("Panel animations") {
                     HStack(spacing: 12) {
                         panelPreview
-                        Text("\(panelAnimationMs) ms").font(.system(size: 12, weight: .medium, design: .monospaced))
+                        Text("\(panelAnimationMs) ms").glyphFont(12, weight: .medium, design: .monospaced)
                             .foregroundStyle(SettingsColors.strong(scheme))
                             .frame(width: 48, height: 24)
                             .background(RoundedRectangle(cornerRadius: 6).fill(scheme == .dark ? Color.white.opacity(0.03) : Color.black.opacity(0.03)))
@@ -405,7 +405,7 @@ struct AppearanceSettingsPage: View {
                 .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 .padding(1)
                 .sBorder(scheme == .dark ? Color.white.opacity(0.048) : Color.black.opacity(0.06), radius: 8)
-                Text(title).font(SFont.ui(12, .medium))
+                Text(title).settingsFont(12, .medium)
                     .foregroundStyle(sel ? SettingsColors.strong(scheme) : SettingsColors.muted(scheme))
                     .frame(height: 16)
             }
@@ -517,7 +517,7 @@ struct AppearanceSettingsPage: View {
 
     private func slider(_ b: Binding<Double>, _ range: ClosedRange<Double>, _ label: String) -> some View {
         HStack(spacing: 12) {
-            Text("\(Int(b.wrappedValue))%").font(.system(size: 12, weight: .medium, design: .monospaced))
+            Text("\(Int(b.wrappedValue))%").glyphFont(12, weight: .medium, design: .monospaced)
                 .foregroundStyle(SettingsColors.strong(scheme))
                 .frame(width: 48, height: 24)
                 .background(RoundedRectangle(cornerRadius: 6).fill(scheme == .dark ? Color.white.opacity(0.03) : Color.black.opacity(0.03)))
@@ -829,11 +829,11 @@ struct VoiceSettingsPage: View {
 
     private func micRow(_ i: Int, _ m: (id: String, name: String)) -> some View {
         HStack(spacing: 8) {
-            Text("\(i + 1)").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 16, height: 16)
+            Text("\(i + 1)").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 16, height: 16)
             HStack(spacing: 7) {
-                Text(m.name).font(SFont.ui(14)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+                Text(m.name).settingsFont(14).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
                 if i == 0 {
-                    Text("In use").font(SFont.ui(11)).foregroundStyle(FStyle.hex(0x00D492))
+                    Text("In use").settingsFont(11).foregroundStyle(FStyle.hex(0x00D492))
                         .padding(.horizontal, 4).frame(height: 16)
                         .background(RoundedRectangle(cornerRadius: 4).fill(FStyle.hex(0x00BC7D, 0.12)))
                 }

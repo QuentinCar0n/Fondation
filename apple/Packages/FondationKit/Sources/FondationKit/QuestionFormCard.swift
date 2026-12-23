@@ -111,7 +111,7 @@ public struct QuestionFormCard: View {
             }
             if let error {
                 Text(error)
-                    .font(phone ? .footnote : .system(size: 12))
+                    .textFont(phone ? .native(.footnote) : .scaled(12))
                     .foregroundStyle(FondationPalette.diffRed)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -133,7 +133,7 @@ public struct QuestionFormCard: View {
                     prompt
                 } else {
                     Text(markdown(q.question))
-                        .font(phone ? .body.weight(.semibold) : .system(size: 14, weight: .medium))
+                        .textFont(phone ? .native(.body.weight(.semibold)) : .scaled(14, weight: .medium))
                         .foregroundStyle(FStyle.fg(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
@@ -143,7 +143,7 @@ public struct QuestionFormCard: View {
             .accessibilityFocused($readsQuestion)
             if q.multiSelect && !q.options.isEmpty {
                 Text(q.minSelections.map { $0 > 1 ? "Select at least \($0)" : "Select all that apply" } ?? "Select all that apply")
-                    .font(phone ? .footnote : .system(size: 11.5))
+                    .textFont(phone ? .native(.footnote) : .scaled(11.5))
                     .foregroundStyle(FStyle.fgMuted(scheme))
             }
             VStack(spacing: phone ? 8 : 2) {
@@ -186,12 +186,12 @@ public struct QuestionFormCard: View {
                 QuestionChoiceMark(multi: q.multiSelect, on: on, phone: phone)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(opt.label)
-                        .font(phone ? .callout.weight(.semibold) : .system(size: 13, weight: .medium))
+                        .textFont(phone ? .native(.callout.weight(.semibold)) : .scaled(13, weight: .medium))
                         .foregroundStyle(FStyle.fg(scheme).opacity(on ? 1 : 0.85))
                         .fixedSize(horizontal: false, vertical: true)
                     if let d = opt.shownDescription {
                         Text(d)
-                            .font(phone ? .subheadline : .system(size: 12))
+                            .textFont(phone ? .native(.subheadline) : .scaled(12))
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -200,14 +200,14 @@ public struct QuestionFormCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if opt.preview != nil {
                     Image(systemName: "eye")
-                        .font(phone ? .footnote : .system(size: 10.5))
+                        .textFont(phone ? .native(.footnote) : .scaled(10.5))
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.top, phone ? 3 : 2)
                         .accessibilityLabel("Has a preview")
                 }
                 if !phone && n < 9 {
                     Text("\(n + 1)")
-                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                        .glyphFont(10.5, weight: .medium).monospacedDigit()
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(width: 18, height: 18)
                         .background(RoundedRectangle(cornerRadius: 4).fill(FStyle.pill(scheme)))
@@ -245,13 +245,13 @@ public struct QuestionFormCard: View {
         let shape = RoundedRectangle(cornerRadius: phone ? 14 : 7, style: .continuous)
         return HStack(spacing: phone ? 12 : 10) {
             Image(systemName: "pencil")
-                .font(phone ? .callout : .system(size: 11))
+                .textFont(phone ? .native(.callout) : .scaled(11))
                 .foregroundStyle(typed ? FStyle.accent(scheme) : FStyle.fgMuted(scheme))
                 .frame(width: phone ? 22 : 16)
                 .accessibilityHidden(true)
             TextField(Self.freeAnswerPlaceholder(q), text: text, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(phone ? .callout : .system(size: 13))
+                .textFont(phone ? .native(.callout) : .scaled(13))
                 .lineLimit(1...4)
                 .focused($focusedOther, equals: q.id)
                 .onSubmit { if case .show(let n) = QuestionFormStep.after(i, questions, drafts) { active = n } }
@@ -293,7 +293,7 @@ public struct QuestionFormCard: View {
     private var backButton: some View {
         Button { moving?.cancel(); active = index - 1 } label: {
             Text("Back")
-                .font(phone ? .body : .system(size: 13))
+                .textFont(phone ? .native(.body) : .scaled(13))
                 .padding(.vertical, phone ? 4 : 0)
         }
         .modifier(QuestionGlassButton(prominent: false, glass: phone))
@@ -306,7 +306,7 @@ public struct QuestionFormCard: View {
     private var skipButton: some View {
         Button(action: onDismiss) {
             Text(questions.count > 1 ? "Skip all" : "Skip")
-                .font(phone ? .body : .system(size: 13))
+                .textFont(phone ? .native(.body) : .scaled(13))
                 .padding(.vertical, phone ? 4 : 0)
         }
         .modifier(QuestionGlassButton(prominent: false, glass: phone))
@@ -328,7 +328,7 @@ public struct QuestionFormCard: View {
                 if responding { ProgressView().controlSize(.small) }
                 Text(Self.mainLabel(step, index: index, count: questions.count))
             }
-            .font(phone ? .body.weight(.semibold) : .system(size: 13, weight: .medium))
+            .textFont(phone ? .native(.body.weight(.semibold)) : .scaled(13, weight: .medium))
             .frame(maxWidth: phone ? .infinity : nil)
             .padding(.vertical, phone ? 4 : 0)
         }
@@ -373,7 +373,7 @@ public struct QuestionStepTitle: View {
     public var body: some View {
         HStack(spacing: 8) {
             Text(Self.text(count: count, index: index))
-                .font(layout == .phone ? .subheadline.weight(.medium) : .system(size: 14))
+                .textFont(layout == .phone ? .native(.subheadline.weight(.medium)) : .scaled(14))
                 .monospacedDigit()
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .lineLimit(1)
@@ -400,7 +400,7 @@ struct QuestionHeaderChip: View {
 
     var body: some View {
         Text(text)
-            .font(phone ? .caption.weight(.semibold) : .system(size: 11, weight: .semibold))
+            .textFont(phone ? .native(.caption.weight(.semibold)) : .scaled(11, weight: .semibold))
             .foregroundStyle(FStyle.accent(scheme))
             .padding(.horizontal, phone ? 8 : 7)
             .padding(.vertical, phone ? 3 : 2)
@@ -421,7 +421,7 @@ struct QuestionChoiceMark: View {
         let grow = phone ? min(max(scale, 1), 1.6) : 1
         let size: CGFloat = (phone ? 20 : 15) * grow
         Text(verbatim: " ")
-            .font(phone ? .callout.weight(.semibold) : .system(size: 13, weight: .medium))
+            .textFont(phone ? .native(.callout.weight(.semibold)) : .scaled(13, weight: .medium))
             .frame(width: size)
             .overlay { mark(size, grow) }
             .accessibilityHidden(true)
@@ -454,10 +454,10 @@ struct QuestionOptionPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Preview")
-                .font(phone ? .caption.weight(.semibold) : .system(size: 10.5, weight: .semibold))
+                .textFont(phone ? .native(.caption.weight(.semibold)) : .scaled(10.5, weight: .semibold))
                 .foregroundStyle(FStyle.fgMuted(scheme))
             Text(text)
-                .font(.system(size: phone ? 13 : 11.5, design: .monospaced))
+                .textFont(phone ? 13 : 11.5, design: .monospaced)
                 .foregroundStyle(FStyle.fg(scheme).opacity(0.9))
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
@@ -521,11 +521,11 @@ public struct QuestionFormSummary: View {
         VStack(alignment: .leading, spacing: phone ? 10 : 6) {
             HStack(spacing: 6) {
                 Image(systemName: outcome == nil ? "checkmark.bubble" : "bubble.left")
-                    .font(phone ? .footnote : .system(size: 11))
+                    .textFont(phone ? .native(.footnote) : .scaled(11))
                     .foregroundStyle(FStyle.fgMuted(scheme))
                 Text(outcome == nil ? (questions.count > 1 ? "Answered \(questions.count) questions" : "Answered question")
                      : (questions.count > 1 ? "\(questions.count) questions · \(outcome!)" : "Question · \(outcome!)"))
-                    .font(phone ? .footnote.weight(.semibold) : .system(size: 12, weight: .medium))
+                    .textFont(phone ? .native(.footnote.weight(.semibold)) : .scaled(12, weight: .medium))
                     .foregroundStyle(FStyle.fgMuted(scheme))
             }
             ForEach(questions) { q in
@@ -536,17 +536,17 @@ public struct QuestionFormSummary: View {
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(q.question)
-                            .font(phone ? .subheadline : .system(size: 12))
+                            .textFont(phone ? .native(.subheadline) : .scaled(12))
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                         if let a = saved[q.id] {
                             Text(a.display)
-                                .font(phone ? .callout.weight(.semibold) : .system(size: 12.5, weight: .medium))
+                                .textFont(phone ? .native(.callout.weight(.semibold)) : .scaled(12.5, weight: .medium))
                                 .foregroundStyle(FStyle.fg(scheme))
                                 .fixedSize(horizontal: false, vertical: true)
                                 .textSelection(.enabled)
                         } else if outcome != nil {
-                            Text("No answer").font(phone ? .callout : .system(size: 12.5)).foregroundStyle(FStyle.fgMuted(scheme))
+                            Text("No answer").textFont(phone ? .native(.callout) : .scaled(12.5)).foregroundStyle(FStyle.fgMuted(scheme))
                         }
                     }
                 }
@@ -554,7 +554,7 @@ public struct QuestionFormSummary: View {
             }
             if outcome == "Answered in the chat", let a = item.kind.answer, !a.isEmpty {
                 Text(a)
-                    .font(phone ? .callout : .system(size: 12.5))
+                    .textFont(phone ? .native(.callout) : .scaled(12.5))
                     .foregroundStyle(FStyle.fg(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }

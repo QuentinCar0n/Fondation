@@ -281,7 +281,7 @@ struct MobileNotificationInbox: View {
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: e.event.icon)
-                    .font(.scaled(15, weight: .semibold))
+                    .glyphFont(15, weight: .semibold)
                     .foregroundStyle(e.event.tint)
                     .frame(width: 30, height: 30)
                     .background(e.event.tint.opacity(0.15), in: Circle())

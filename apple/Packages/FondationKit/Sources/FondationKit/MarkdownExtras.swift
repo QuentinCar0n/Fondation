@@ -270,9 +270,9 @@ struct MermaidCodeBlock: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 #if os(iOS)
-                Text("Mermaid").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.tertiary)
+                Text("Mermaid").textFont(10.5, design: .monospaced).foregroundStyle(.tertiary)
                 #else
-                Text("mermaid").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.tertiary)
+                Text("mermaid").textFont(10.5, design: .monospaced).foregroundStyle(.tertiary)
                 #endif
                 Spacer()
                 headerButton(showCode ? "Show diagram" : "Show code", showCode ? "point.3.connected.trianglepath.dotted" : "chevron.left.forwardslash.chevron.right") {
@@ -306,7 +306,7 @@ struct MermaidCodeBlock: View {
                 .sheet(isPresented: $expanded) { DiagramZoomSheet(graph: graph) }
             } else {
                 HStack(spacing: 10) {
-                    Text("Unable to render diagram: \(MermaidGraph.failureReason(code))").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text("Unable to render diagram: \(MermaidGraph.failureReason(code))").textFont(12).foregroundStyle(.secondary)
                     Button("Retry") { attempt += 1 }.controlSize(.small)
                 }
                 .padding(12)
@@ -319,7 +319,7 @@ struct MermaidCodeBlock: View {
     }
 
     private func headerButton(_ label: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(.system(size: 11)) }
+        Button(action: action) { Image(systemName: icon).glyphFont(11) }
             .buttonStyle(.plain).foregroundStyle(.secondary)
             .help(label).accessibilityLabel(label)
     }
@@ -334,7 +334,7 @@ struct DiagramZoomSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Text("Mermaid diagram").font(.system(size: 13, weight: .semibold))
+                Text("Mermaid diagram").textFont(13, weight: .semibold)
                 Spacer()
                 tool("Zoom out", "minus.magnifyingglass") { scale = max(0.25, scale / 1.25) }
                 tool("Reset zoom", "arrow.counterclockwise") { scale = 1 }
@@ -377,7 +377,7 @@ struct MarkdownFenceBlock: View {
             }
             let label = rendered ? "Show markdown source" : "Show rendered markdown"
             Button { rendered.toggle() } label: {
-                Image(systemName: rendered ? "chevron.left.forwardslash.chevron.right" : "eye").font(.system(size: 11))
+                Image(systemName: rendered ? "chevron.left.forwardslash.chevron.right" : "eye").glyphFont(11)
             }
             .buttonStyle(.plain).foregroundStyle(.secondary)
             .help(label).accessibilityLabel(label)
@@ -454,7 +454,7 @@ struct PlanSaveToWorkspaceSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Save to workspace").font(.system(size: 15, weight: .semibold))
+            Text("Save to workspace").textFont(15, weight: .semibold)
             TextField("Workspace path", text: $path)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel("Workspace path")

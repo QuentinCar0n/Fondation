@@ -55,59 +55,68 @@ struct MobileExtensionRow: View {
     /// The switch shows when the phone may change the current state.
     static func showsToggle(_ row: ExtensionRowModel) -> Bool { row.phoneCanToggle(on: !row.info.enabled) }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// Accessibility text sizes: the switch goes under the words.
+    private var large: Bool { typeSize.isAccessibilitySize }
+
+    @ViewBuilder private var toggle: some View {
+        if Self.showsToggle(row) {
+            Toggle(info.name, isOn: Binding(get: { info.enabled }, set: { v in Task { await set(v) } }))
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .tint(MStyle.primary)
+                .disabled(busy)
+                .accessibilityLabel("\(info.name) enabled")
+                .accessibilityIdentifier("fd.extensions.toggle.\(info.id)")
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if separated { MSSeparator.row(icon: "puzzlepiece.extension") }
             VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .center, spacing: MSMetrics.rowIconGap) {
+                HStack(alignment: large ? .top : .center, spacing: MSMetrics.rowIconGap) {
                     Image(systemName: Self.symbol(info.id))
-                        .font(.scaled(17))
+                        .glyphFont(17)
                         .foregroundStyle(MStyle.primary)
                         .frame(width: MSMetrics.rowIcon)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(info.name).font(MSType.body)
+                        TextStack(spacing: 6) {
+                            Text(info.name).textFont(MSType.body)
                             if info.builtin {
-                                Text("Built in").font(MSType.caption).foregroundStyle(MStyle.muted)
+                                Text("Built in").textFont(MSType.caption).foregroundStyle(MStyle.muted)
                                     .padding(.horizontal, 6).padding(.vertical, 2)
                                     .background(MStyle.muted.opacity(0.12), in: Capsule())
                             }
                         }
                         // Says what the extension is: its name alone does not.
                         if !info.summary.isEmpty {
-                            Text(info.summary).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                            Text(info.summary).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         if let line = row.stateLine {
-                            Text(line).font(MSType.footnote).foregroundStyle(.orange)
+                            Text(line).textFont(MSType.footnote).foregroundStyle(.orange)
                         }
                         if !Self.showsToggle(row), let locked = row.phoneLockedText {
-                            Text(locked).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                            Text(locked).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                         }
-                        if let error { Text(error).font(MSType.footnote).foregroundStyle(.red) }
+                        if let error { Text(error).textFont(MSType.footnote).foregroundStyle(.red) }
+                        if large { toggle }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if Self.showsToggle(row) {
-                        Toggle(info.name, isOn: Binding(get: { info.enabled }, set: { v in Task { await set(v) } }))
-                            .toggleStyle(.switch)
-                            .labelsHidden()
-                            .tint(MStyle.primary)
-                            .disabled(busy)
-                            .accessibilityLabel("\(info.name) enabled")
-                            .accessibilityIdentifier("fd.extensions.toggle.\(info.id)")
-                    }
+                    if !large { toggle }
                 }
                 DisclosureGroup(isExpanded: $showPermissions) {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(row.permissionWords.isEmpty ? ["No special permissions"] : row.permissionWords, id: \.self) { word in
-                            Label(word, systemImage: "checkmark.shield").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                            Label(word, systemImage: "checkmark.shield").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 4)
                 } label: {
-                    Text("Permissions").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                    Text("Permissions").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                         // A 44 pt touch target laid out at the text's height: the card keeps its size.
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())

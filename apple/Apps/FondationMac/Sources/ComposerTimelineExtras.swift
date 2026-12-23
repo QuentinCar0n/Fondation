@@ -481,7 +481,7 @@ struct CollapsedComposerBar: View {
         HStack(spacing: 8) {
             Button(action: onExpand) {
                 Text(prompt.trimmingCharacters(in: .whitespaces).isEmpty ? placeholder : prompt)
-                    .font(.system(size: 14))
+                    .textFont(14)
                     .foregroundStyle(prompt.isEmpty ? FStyle.fgMuted(scheme) : FStyle.fg(scheme))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -595,25 +595,25 @@ struct ComposerNoticeRow: View {
                     if notice.spinning {
                         ProgressView().controlSize(.small).scaleEffect(0.7)
                     } else {
-                        Image(systemName: notice.icon).font(.system(size: 13)).foregroundStyle(tint)
+                        Image(systemName: notice.icon).glyphFont(13).foregroundStyle(tint)
                     }
                 }
                 .frame(width: 16, height: 16)
                 Text(notice.title)
-                    .font(.system(size: 14, weight: .medium))
+                    .textFont(14, weight: .medium)
                     .foregroundStyle(FStyle.fg(scheme))
                     .lineLimit(1)
                     .layoutPriority(1)
                 if let d = notice.description {
                     Text(d)
-                        .font(.system(size: 14))
+                        .textFont(14)
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     if notice.id != "reply-to" {
                     Button { showDetails.toggle() } label: {
                         Image(systemName: "info.circle")
-                            .font(.system(size: 13))
+                            .glyphFont(13)
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .frame(width: 24, height: 24)
                             .contentShape(Rectangle())
@@ -623,8 +623,8 @@ struct ComposerNoticeRow: View {
                     .help("Show details")
                     .popover(isPresented: $showDetails, arrowEdge: .top) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(notice.title).font(.system(size: 13, weight: .medium))
-                            Text(d).font(.system(size: 13)).foregroundStyle(.secondary)
+                            Text(notice.title).textFont(13, weight: .medium)
+                            Text(d).textFont(13).foregroundStyle(.secondary)
                         }
                         .padding(12).frame(maxWidth: 360, alignment: .leading)
                     }
@@ -635,7 +635,7 @@ struct ComposerNoticeRow: View {
             if let t = notice.actionTitle, let a = notice.action {
                 Button(t, action: a)
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .foregroundStyle(FStyle.fg(scheme))
                     .padding(.horizontal, 8)
                     .frame(height: 24)
@@ -691,10 +691,10 @@ struct ReadOnlyComposerBar: View {
         HStack(spacing: 12) {
             HStack(spacing: 8) {
                 FIcon(name: .lock, size: 16, color: FStyle.fgMuted(scheme))
-                Text("Read-only").font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                Text("Read-only").textFont(14, weight: .medium).foregroundStyle(FStyle.fg(scheme))
             }
             Text(detail)
-                .font(.system(size: 14))
+                .textFont(14)
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .lineLimit(via == Self.roomVia ? 2 : 1)
                 .fixedSize(horizontal: false, vertical: via == Self.roomVia)
@@ -908,7 +908,7 @@ struct DropFilesOverlay: View {
             HStack(spacing: 8) {
                 FIcon(name: .attach, size: 16, color: FStyle.accentAuto)
                 Text("Drop files to attach")
-                    .font(.system(size: 14, weight: .medium))
+                    .textFont(14, weight: .medium)
                     .foregroundStyle(FStyle.fg(scheme))
             }
             .padding(.horizontal, 16)
@@ -1012,8 +1012,8 @@ struct ScrollToEndButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Image(systemName: "arrow.down").font(.system(size: 11, weight: .medium))
-                Text("Scroll to end").font(.system(size: 12, weight: .medium))
+                Image(systemName: "arrow.down").glyphFont(11, weight: .medium)
+                Text("Scroll to end").textFont(12, weight: .medium)
             }
             .foregroundStyle(FStyle.fg(scheme))
             .padding(.horizontal, 10)
@@ -1127,11 +1127,11 @@ struct ProviderStatusBanner: View {
                 logo(p)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
-                        Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(FStyle.done)
-                        Text("\(p.label) is ready").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
+                        Image(systemName: "checkmark.circle.fill").glyphFont(12).foregroundStyle(FStyle.done)
+                        Text("\(p.label) is ready").textFont(13.5, weight: .semibold).foregroundStyle(FStyle.fg(scheme))
                     }
                     Text(p.version.map { "Version \($0). New messages use it." } ?? "New messages use it.")
-                        .font(.system(size: 12.5)).foregroundStyle(FStyle.fgMuted(scheme))
+                        .textFont(12.5).foregroundStyle(FStyle.fgMuted(scheme))
                 }
                 Spacer(minLength: 0)
                 closeButton("Dismiss \(p.label) provider ready") { ready = nil }
@@ -1147,18 +1147,18 @@ struct ProviderStatusBanner: View {
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(installed ? "\(p.label) is unavailable" : "\(p.label) is not set up on this computer")
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .textFont(13.5, weight: .semibold)
                             .foregroundStyle(FStyle.fg(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                         Text(installed ? "It stopped answering its status check. Open its settings to see why."
                                        : "Install it and sign in. It takes about a minute.")
-                            .font(.system(size: 12.5)).foregroundStyle(FStyle.fgMuted(scheme))
+                            .textFont(12.5).foregroundStyle(FStyle.fgMuted(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     HStack(spacing: 8) {
                         Button(installed ? "Open provider setup" : "Set up \(p.label)") { ComposerCommands.post("settings") }
                             .buttonStyle(.plain)
-                            .font(.system(size: 12, weight: .semibold))
+                            .textFont(12, weight: .semibold)
                             .foregroundStyle(OnbColor.onAccent(scheme))
                             .padding(.horizontal, 10).frame(height: 26)
                             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(OnbColor.accent(scheme)))
@@ -1171,7 +1171,7 @@ struct ProviderStatusBanner: View {
                                     FIcon(name: .refresh, size: 11, color: FStyle.fgMuted(scheme))
                                     Text(refreshing ? "Refreshing…" : "Refresh")
                                 }
-                                .font(.system(size: 12, weight: .medium))
+                                .textFont(12, weight: .medium)
                                 .foregroundStyle(FStyle.fg(scheme))
                                 .padding(.horizontal, 10).frame(height: 26)
                                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(FStyle.fg(scheme).opacity(0.07)))
@@ -1182,7 +1182,7 @@ struct ProviderStatusBanner: View {
                         }
                         Button("Not now") { dismiss(p) }
                             .buttonStyle(.plain)
-                            .font(.system(size: 12, weight: .medium))
+                            .textFont(12, weight: .medium)
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .padding(.horizontal, 6).frame(height: 26)
                             .accessibilityLabel(installed ? "Dismiss \(p.label) provider error" : "Dismiss \(p.label) setup")
@@ -1239,7 +1239,7 @@ struct TimelineSelectionBar: View {
     private func item(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
-                .font(.system(size: 12.5, weight: .medium))
+                .textFont(12.5, weight: .medium)
                 .padding(.horizontal, 9).padding(.vertical, 5)
                 .contentShape(Rectangle())
         }
@@ -1268,7 +1268,7 @@ struct GroupedRowHoverActions<Choices: View>: View {
     var body: some View {
         HStack(spacing: 2) {
             Menu { snooze() } label: {
-                Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
+                Image(systemName: "clock").glyphFont(11).foregroundStyle(FStyle.textMuted(scheme))
                     .frame(width: 22, height: 18).contentShape(Rectangle())
                     .accessibilityLabel("Snooze chat")
             }
@@ -1276,7 +1276,7 @@ struct GroupedRowHoverActions<Choices: View>: View {
             .help("Snooze chat")
             .accessibilityLabel("Snooze chat")
             Button(action: settle) {
-                Image(systemName: "checkmark.circle").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
+                Image(systemName: "checkmark.circle").glyphFont(11).foregroundStyle(FStyle.textMuted(scheme))
                     .frame(width: 22, height: 18).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1344,12 +1344,12 @@ struct ComposerSuggestedPrompt: ViewModifier {
                 if let s {
                     HStack(spacing: 8) {
                         Text(s)
-                            .font(.system(size: ReadingMetrics.macMessage))
+                            .textFont(ReadingMetrics.macMessage)
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .lineLimit(1)
                         Button { text = s } label: {
                             Text("⇥ Tab")
-                                .font(.system(size: 11, weight: .medium))
+                                .textFont(11, weight: .medium)
                                 .foregroundStyle(FStyle.fgMuted(scheme))
                                 .padding(.horizontal, 5)
                                 .frame(height: 18)
@@ -1441,7 +1441,7 @@ struct TriageDraftHero: View {
     var body: some View {
         VStack(spacing: 8) {
             Text("What went wrong?")
-                .font(.system(size: 30))
+                .textFont(30)
                 .kerning(-0.75)
                 .foregroundStyle(FStyle.fg(scheme))
                 .frame(height: 36)
@@ -1464,7 +1464,7 @@ struct TriageDraftHero: View {
                     } else {
                         HStack(spacing: 4) {
                             Text("or run")
-                            Text(Self.command).font(.system(size: 12, design: .monospaced))
+                            Text(Self.command).textFont(12, design: .monospaced)
                         }
                     }
                 }
@@ -1473,7 +1473,7 @@ struct TriageDraftHero: View {
                 .help("Copy command, for a terminal")
                 .accessibilityLabel("Copy command, for a terminal")
             }
-            .font(.system(size: 14))
+            .textFont(14)
             .frame(height: 24)
         }
         .padding(.bottom, 16)
@@ -1584,7 +1584,7 @@ struct AddProjectToMachineDialog: View {
                     cloneOver
                     folderField
                     ignoredFiles
-                    if let error { Text(error).font(.system(size: 13)).foregroundStyle(FStyle.removed) }
+                    if let error { Text(error).textFont(13).foregroundStyle(FStyle.removed) }
                     HStack {
                         Spacer()
                         SidebarDialogButton(title: "Cancel", action: onClose)
@@ -1611,9 +1611,9 @@ struct AddProjectToMachineDialog: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Add to another machine").font(.system(size: 16, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
+            Text("Add to another machine").textFont(16, weight: .semibold).foregroundStyle(FStyle.textStrong(scheme))
             (Text("Clone ") + Text(project.name).fontWeight(.semibold) + Text(" and bring the local files git does not track."))
-                .font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
+                .textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
         }
     }
 
@@ -1621,8 +1621,8 @@ struct AddProjectToMachineDialog: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Label(sourceLabel.isEmpty ? "This machine" : sourceLabel, systemImage: "laptopcomputer")
-                    .font(.system(size: 13, weight: .medium)).lineLimit(1)
-                Text(project.rootPath).font(.system(size: 11, design: .monospaced)).foregroundStyle(FStyle.fgMuted(scheme))
+                    .textFont(13, weight: .medium).lineLimit(1)
+                Text(project.rootPath).textFont(11, design: .monospaced).foregroundStyle(FStyle.fgMuted(scheme))
                     .lineLimit(1).truncationMode(.head)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1631,7 +1631,7 @@ struct AddProjectToMachineDialog: View {
                 Image(systemName: "arrow.right")
                 Text(picked.isEmpty ? "no files" : (picked.count == 1 ? "+ 1 file" : "+ \(picked.count) files"))
             }
-            .font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme)).frame(width: 96)
+            .textFont(11).foregroundStyle(FStyle.fgMuted(scheme)).frame(width: 96)
             VStack(alignment: .leading, spacing: 4) {
                 if machines.count > 1 {
                     Picker("Machine to add the project to", selection: Binding(get: { target?.environmentId }, set: { targetId = $0; error = nil })) {
@@ -1641,9 +1641,9 @@ struct AddProjectToMachineDialog: View {
                     .accessibilityLabel("Machine to add the project to")
                 } else {
                     Label(target?.name ?? "No machine available", systemImage: "desktopcomputer")
-                        .font(.system(size: 13, weight: .medium)).lineLimit(1)
+                        .textFont(13, weight: .medium).lineLimit(1)
                 }
-                Text(destination).font(.system(size: 11, design: .monospaced)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text(destination).textFont(11, design: .monospaced).foregroundStyle(FStyle.fgMuted(scheme))
                     .lineLimit(1).truncationMode(.head)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1652,7 +1652,7 @@ struct AddProjectToMachineDialog: View {
 
     private var cloneOver: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Clone over").font(.system(size: 13, weight: .medium))
+            Text("Clone over").textFont(13, weight: .medium)
             if source?.sshUrl != nil, source?.httpsUrl != nil {
                 Picker("Clone protocol", selection: $protocolChoice) {
                     Text("SSH").tag("ssh")
@@ -1661,16 +1661,16 @@ struct AddProjectToMachineDialog: View {
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
                 .accessibilityLabel("Clone protocol")
             }
-            Text(cloneURL ?? (source == nil ? "…" : "No remote")).font(.system(size: 11, design: .monospaced))
+            Text(cloneURL ?? (source == nil ? "…" : "No remote")).textFont(11, design: .monospaced)
                 .foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1).truncationMode(.middle)
         }
     }
 
     private var folderField: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(target.map { "Folder on \($0.name)" } ?? "Folder on the other machine").font(.system(size: 13, weight: .medium))
+            Text(target.map { "Folder on \($0.name)" } ?? "Folder on the other machine").textFont(13, weight: .medium)
             TextField("", text: Binding(get: { destination }, set: { folder = $0; error = nil }))
-                .textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
+                .textFieldStyle(.roundedBorder).textFont(12, design: .monospaced)
                 .accessibilityLabel(target.map { "Folder on \($0.name)" } ?? "Folder on the other machine")
         }
     }
@@ -1678,22 +1678,22 @@ struct AddProjectToMachineDialog: View {
     private var ignoredFiles: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text("Copy ignored files").font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Copy ignored files").textFont(13, weight: .medium).frame(maxWidth: .infinity, alignment: .leading)
                 if !allFiles.isEmpty {
-                    Text("\(picked.count) of \(source?.total ?? allFiles.count)").font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme))
-                    Button("All") { selected = Set(allFiles.filter { !$0.overLimit }.prefix(200).map(\.path)) }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
-                    Button("None") { selected = [] }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                    Text("\(picked.count) of \(source?.total ?? allFiles.count)").textFont(11).foregroundStyle(FStyle.fgMuted(scheme))
+                    Button("All") { selected = Set(allFiles.filter { !$0.overLimit }.prefix(200).map(\.path)) }.buttonStyle(.plain).textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme))
+                    Button("None") { selected = [] }.buttonStyle(.plain).textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                 }
             }
-            TextField("Search ignored files", text: $query).textFieldStyle(.roundedBorder).font(.system(size: 12))
+            TextField("Search ignored files", text: $query).textFieldStyle(.roundedBorder).textFont(12)
                 .accessibilityLabel("Search ignored files")
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     if source == nil {
-                        Text(loadError ?? "Finding ignored files…").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                        Text(loadError ?? "Finding ignored files…").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                     } else if shown.isEmpty {
                         Text(query.isEmpty ? "No ignored files to copy." : "No ignored files match.")
-                            .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                            .textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                     }
                     ForEach(shown) { f in
                         Toggle(isOn: Binding(get: { picked.contains(f.path) }, set: { on in
@@ -1702,10 +1702,10 @@ struct AddProjectToMachineDialog: View {
                             selected = s
                         })) {
                             HStack {
-                                Text(f.path).font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                                Text(f.path).textFont(12, design: .monospaced).lineLimit(1).truncationMode(.middle)
                                 Spacer()
                                 Text(f.overLimit ? "Over 1 MB" : ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file))
-                                    .font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme))
+                                    .textFont(11).foregroundStyle(FStyle.fgMuted(scheme))
                             }
                         }
                         .toggleStyle(.checkbox).disabled(f.overLimit)
@@ -1794,7 +1794,7 @@ struct WorktreeRepositoriesButton: View {
         Button { open.toggle() } label: {
             HStack(spacing: 4) {
                 FIcon(name: .folderGit, size: 12, color: st.needsChoice ? FStyle.hex(0xD9A23B) : FStyle.fgMuted(scheme))
-                Text(st.label).font(.system(size: 12)).foregroundStyle(st.needsChoice ? FStyle.hex(0xD9A23B) : FStyle.fgMuted(scheme)).lineLimit(1)
+                Text(st.label).textFont(12).foregroundStyle(st.needsChoice ? FStyle.hex(0xD9A23B) : FStyle.fgMuted(scheme)).lineLimit(1)
             }
             .padding(.horizontal, 6).frame(height: 24).contentShape(Rectangle())
         }
@@ -1804,12 +1804,12 @@ struct WorktreeRepositoriesButton: View {
         .fPopover(isPresented: $open, id: "worktreeRepositories", placement: .aboveLeading) {
             VStack(alignment: .leading, spacing: 2) {
                 if choices.count > RepositorySelection.autoSelectLimit {
-                    TextField("Filter repositories", text: $filter).textFieldStyle(.roundedBorder).font(.system(size: 12))
+                    TextField("Filter repositories", text: $filter).textFieldStyle(.roundedBorder).textFont(12)
                         .accessibilityLabel("Filter repositories").padding(.bottom, 4)
                 }
                 sectionLabel(st.needsChoice ? "Choose the repositories this chat works on" : "Each gets its own worktree on the chat's branch")
                 if shown.isEmpty {
-                    Text("No repositories match").font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme)).padding(.horizontal, 8).frame(height: 28)
+                    Text("No repositories match").textFont(13).foregroundStyle(FStyle.fgMuted(scheme)).padding(.horizontal, 8).frame(height: 28)
                 }
                 ForEach(shown) { r in
                     Toggle(isOn: Binding(get: { st.selected.contains(r.repositoryPath) }, set: { on in
@@ -1819,9 +1819,9 @@ struct WorktreeRepositoriesButton: View {
                         WorktreeRepositoriesPrefs.setChosen(projectId, next); revision += 1
                     })) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(r.name).font(.system(size: 13))
+                            Text(r.name).textFont(13)
                             if r.relativePath != r.name && r.relativePath != "." {
-                                Text(r.relativePath).font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme))
+                                Text(r.relativePath).textFont(11).foregroundStyle(FStyle.fgMuted(scheme))
                             }
                         }
                     }
@@ -1831,7 +1831,7 @@ struct WorktreeRepositoriesButton: View {
                 sectionLabel("Start from this branch where a repository has it")
                 TextField("Each repository's default branch", text: Binding(get: { WorktreeRepositoriesPrefs.base(projectId) },
                                                                             set: { WorktreeRepositoriesPrefs.setBase(projectId, $0.trimmingCharacters(in: .whitespaces)); revision += 1 }))
-                    .textFieldStyle(.roundedBorder).font(.system(size: 12)).padding(.horizontal, 8)
+                    .textFieldStyle(.roundedBorder).textFont(12).padding(.horizontal, 8)
                     .accessibilityLabel("Base branch")
                 Divider().padding(.vertical, 4)
                 menuButton("Select all", disabled: st.selected.count == choices.count) {
@@ -1849,13 +1849,13 @@ struct WorktreeRepositoriesButton: View {
     }
 
     private func sectionLabel(_ t: String) -> some View {
-        Text(t).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
+        Text(t).textFont(12, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme))
             .padding(.horizontal, 8).frame(minHeight: 26, alignment: .leading)
     }
 
     private func menuButton(_ t: String, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(t).font(.system(size: 13)).foregroundStyle(FStyle.fg(scheme).opacity(disabled ? 0.4 : 1))
+            Text(t).textFont(13).foregroundStyle(FStyle.fg(scheme).opacity(disabled ? 0.4 : 1))
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).frame(height: 26).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(disabled)
@@ -2067,13 +2067,13 @@ struct ComposerPendingQuestionPanel: View {
                     if model.collapsed {
                         Rectangle().fill(ComposerDrawerStyle.outline(scheme)).frame(width: 1, height: 12)
                         Text(item.kind.prompt ?? "")
-                            .font(.system(size: 14))
+                            .textFont(14)
                             .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                             .lineLimit(1)
                     }
                     Spacer(minLength: 4)
                     Image(systemName: model.collapsed ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 11, weight: .medium))
+                        .glyphFont(11, weight: .medium)
                         .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                         .frame(width: 24, height: 24)
                 }
@@ -2094,7 +2094,7 @@ struct ComposerPendingQuestionPanel: View {
                 }
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .medium))
+                    .glyphFont(11, weight: .medium)
                     .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
@@ -2141,7 +2141,7 @@ struct ComposerPendingQuestionPanel: View {
     private var singleQuestionBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(item.kind.prompt ?? "")
-                .font(.system(size: 14))
+                .textFont(14)
                 .foregroundStyle(ComposerDrawerStyle.text(scheme).opacity(0.85))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
@@ -2149,7 +2149,7 @@ struct ComposerPendingQuestionPanel: View {
             if multi && !options.isEmpty {
                 // PendingUserInputCard : indice des questions à choix multiples.
                 Text("Select all that apply")
-                    .font(.system(size: 12))
+                    .textFont(12)
                     .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                     .padding(.top, 4)
             }
@@ -2177,7 +2177,7 @@ struct ComposerPendingQuestionPanel: View {
                             .strokeBorder(ComposerDrawerStyle.text(scheme).opacity(0.55), lineWidth: 1)
                         if on {
                             RoundedRectangle(cornerRadius: 4, style: .continuous).fill(ComposerDrawerStyle.text(scheme))
-                            Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(FStyle.canvas(scheme))
+                            Image(systemName: "checkmark").glyphFont(9, weight: .bold).foregroundStyle(FStyle.canvas(scheme))
                         }
                     }
                     .frame(width: 16, height: 16)
@@ -2192,12 +2192,12 @@ struct ComposerPendingQuestionPanel: View {
                 .frame(width: 16, height: 16)
                 }
                 Text(opt)
-                    .font(.system(size: 14, weight: .medium))
+                    .textFont(14, weight: .medium)
                     .foregroundStyle(ComposerDrawerStyle.text(scheme).opacity(on ? 1 : 0.7))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if i < 9 {
                     Text("\(i + 1)")
-                        .font(.system(size: 11, weight: .medium))
+                        .textFont(11, weight: .medium)
                         .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                         .frame(minWidth: 18, minHeight: 18)
                         .background(RoundedRectangle(cornerRadius: 4).fill(ComposerDrawerStyle.highlight(scheme)))
@@ -2313,7 +2313,7 @@ struct ComposerSubmitAnswerButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: .medium))
+                .textFont(13, weight: .medium)
                 .foregroundStyle(enabled ? FStyle.canvas(scheme) : FStyle.fgMuted(scheme))
                 .padding(.horizontal, 16)
                 .frame(height: 28)
@@ -2409,7 +2409,7 @@ struct MacHomeGreetingView: View {
                 }
                 Text("?")
             }
-            .font(.system(size: 30))
+            .textFont(30)
             .kerning(-0.75)
             .foregroundStyle(FStyle.fg(scheme))
             .frame(height: 36)

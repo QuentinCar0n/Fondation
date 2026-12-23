@@ -24,7 +24,7 @@ struct PanelSurfaceLauncher: View {
         VStack(spacing: 0) {
             Spacer(minLength: 24)
             VStack(spacing: 12) {
-                Text("Open a surface").font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                Text("Open a surface").textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                 VStack(spacing: 2) {
                     ForEach(listed) { s in row(s) }
                 }
@@ -78,10 +78,10 @@ struct PanelSurfaceLauncher: View {
         return Button { onOpen(s) } label: {
             HStack(spacing: 10) {
                 FIcon(name: s.fIcon, size: 16, color: FStyle.fgMuted(scheme)).frame(width: 16, height: 16)
-                Text(s.displayTitle).font(.system(size: 13)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                Text(s.displayTitle).textFont(13).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                 Spacer(minLength: 8)
                 // Raccourci aligné à droite, chiffres et glyphes à chasse fixe pour une colonne nette.
-                Text(shortcut(s)).font(.system(size: 12)).monospacedDigit().tracking(1)
+                Text(shortcut(s)).textFont(12).monospacedDigit().tracking(1)
                     .foregroundStyle(FStyle.fgMuted(scheme).opacity(0.8))
                     .fixedSize()
             }

@@ -79,7 +79,7 @@ struct MobileBotApprovalItem: View {
             VStack(alignment: .leading, spacing: 2) {
                 BotAlwaysAllowLine(appName: name, busy: allowing) { allow(app, bot: bot) }
                 if allowFailed {
-                    Text("Could not add \(name). Try again.").font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
+                    Text("Could not add \(name). Try again.").textFont(12).foregroundStyle(MThread.secondaryFg(scheme))
                 }
             }
         }

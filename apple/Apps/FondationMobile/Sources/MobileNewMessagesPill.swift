@@ -20,11 +20,11 @@ struct MobileScrollToEndControl: View {
             if count > 0 {
                 Button(action: action) {
                     Label(count == 1 ? "1 new message" : "\(count) new messages", systemImage: "arrow.down")
-                        .font(.scaled(13, weight: .semibold))
+                        .textFont(13, weight: .semibold)
                         .foregroundStyle(MStyle.fg)
                         .contentTransition(reduceMotion ? .identity : .numericText(value: Double(count)))
                         .padding(.horizontal, 12)
-                        .frame(height: 28)
+                        .frame(minHeight: 28)
                         .background(.regularMaterial, in: Capsule())
                         .overlay(Capsule().stroke(MStyle.border.opacity(0.6), lineWidth: 0.5))
                         .frame(minHeight: 44)

@@ -130,7 +130,7 @@ struct MobileThreadBStopButton: View {
 
     var body: some View {
         Button { if phase == 0 { phase = 1 } } label: {
-            Image(systemName: "stop.circle").font(.scaled(18)).foregroundStyle(MStyle.muted)
+            Image(systemName: "stop.circle").glyphFont(18).foregroundStyle(MStyle.muted)
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
@@ -183,7 +183,7 @@ struct MobileThreadBSubagentGroup: View {
                 if routine.count > 2 {
                     Button { showAll.toggle() } label: {
                         Text(showAll ? "Show less" : "Show \(routine.count - 2) more")
-                            .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                            .textFont(14).foregroundStyle(MStyle.muted)
                             .frame(minHeight: 44).padding(.leading, 32)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }
@@ -243,8 +243,8 @@ struct MobileThreadBAgentsChip: View {
                                                      active: agents.filter(\.live).count + members.filter { $0.status == "running" }.count) {
             Button { open = true } label: {
                 HStack(spacing: 4) {
-                    Text(label).font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.muted).lineLimit(1)
-                    Image(systemName: "chevron.right").font(.scaled(12)).foregroundStyle(MStyle.chevron)
+                    Text(label).textFont(14, weight: .medium).foregroundStyle(MStyle.muted).lineLimit(1)
+                    Image(systemName: "chevron.right").glyphFont(12).foregroundStyle(MStyle.chevron)
                 }
                 .frame(minHeight: 44).padding(.leading, 8).contentShape(Rectangle())
             }
@@ -291,7 +291,7 @@ struct MobileThreadBAgentsSheet: View {
                     MobileThreadBWorkflowCard(store: store, item: w, onOpen: onOpen).padding(.horizontal, 20).padding(.top, 8)
                 }
                 if agents.isEmpty && workflows.isEmpty {
-                    Text("No agents yet").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                    Text("No agents yet").textFont(14).foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity).padding(.top, 24)
                 } else {
                     TimelineView(.periodic(from: .now, by: running > 0 ? 1 : 3600)) { ctx in
@@ -312,8 +312,8 @@ struct MobileThreadBAgentsSheet: View {
                 if running > 0 {
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 0) {
-                            Text("Agents").font(.scaled(17, weight: .semibold))
-                            Text(running == 1 ? "1 running" : "\(running) running").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                            Text("Agents").textFont(17, weight: .semibold)
+                            Text(running == 1 ? "1 running" : "\(running) running").textFont(12).foregroundStyle(MStyle.muted)
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -343,9 +343,9 @@ struct MobileThreadBAgentsSheet: View {
                     if let branch = childBranch(a) {
                         HStack(spacing: 4) {
                             Text("Branch").foregroundStyle(MStyle.muted)
-                            Text(branch).font(.scaled(13, design: .monospaced)).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
+                            Text(branch).textFont(13, design: .monospaced).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
                         }
-                        .font(.scaled(13))
+                        .textFont(13)
                         .padding(.leading, 30).padding(.bottom, 8)
                     }
                 }
@@ -402,23 +402,23 @@ struct MobileThreadBNativeChildWorkSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Read only. These subagents cannot take messages.").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                    Text("Read only. These subagents cannot take messages.").textFont(12).foregroundStyle(MStyle.muted)
                     if let error {
-                        Text(error).font(.scaled(14)).foregroundStyle(MStyle.danger).textSelection(.enabled)
+                        Text(error).textFont(14).foregroundStyle(MStyle.danger).textSelection(.enabled)
                     } else if let children {
                         if children.isEmpty {
                             Text("The provider has no record of which subagents this call started.")
-                                .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                                .textFont(14).foregroundStyle(MStyle.muted)
                         }
                         ForEach(children) { child($0) }
                     } else {
-                        Text("Loading…").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                        Text("Loading…").textFont(14).foregroundStyle(MStyle.muted)
                     }
                     HStack {
                         Spacer()
                         Button { Task { await load() } } label: {
-                            Text("Refresh").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
-                                .padding(.horizontal, 16).frame(height: 40)
+                            Text("Refresh").textFont(14, weight: .medium).foregroundStyle(MStyle.fg)
+                                .padding(.horizontal, 16).frame(minHeight: 40)
                                 .background(Capsule().fill(MStyle.overlay.opacity(0.08)))
                         }
                         .buttonStyle(.plain)
@@ -441,21 +441,21 @@ struct MobileThreadBNativeChildWorkSheet: View {
 
     private func child(_ c: MobileThreadBNativeChildWork.Child) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(c.role.isEmpty ? "Subagent" : c.role).font(.scaled(14, weight: .bold)).foregroundStyle(MStyle.fg)
-            Text(c.prompt).font(.scaled(14)).foregroundStyle(MStyle.muted).textSelection(.enabled)
-            if c.truncated { Text("Earlier steps are not shown.").font(.scaled(12)).foregroundStyle(MStyle.muted) }
+            Text(c.role.isEmpty ? "Subagent" : c.role).textFont(14, weight: .bold).foregroundStyle(MStyle.fg)
+            Text(c.prompt).textFont(14).foregroundStyle(MStyle.muted).textSelection(.enabled)
+            if c.truncated { Text("Earlier steps are not shown.").textFont(12).foregroundStyle(MStyle.muted) }
             if let steps = c.steps {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(steps, id: \.index) { s in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(Self.stepLabel(s.type) + (s.status.map { $0 != "DONE" ? " · " + Self.stepLabel($0) : "" } ?? ""))
-                                .font(.scaled(12, weight: .bold)).foregroundStyle(MStyle.muted)
+                                .textFont(12, weight: .bold).foregroundStyle(MStyle.muted)
                             if !s.toolCalls.isEmpty {
                                 Text(s.toolCalls.map { "\($0.name) \($0.input)" }.joined(separator: "\n"))
-                                    .font(.scaled(12, design: .monospaced)).foregroundStyle(MStyle.fg).textSelection(.enabled)
+                                    .textFont(12, design: .monospaced).foregroundStyle(MStyle.fg).textSelection(.enabled)
                             }
                             if let t = s.text {
-                                Text(t).font(.scaled(12, design: .monospaced)).foregroundStyle(MStyle.fg).textSelection(.enabled)
+                                Text(t).textFont(12, design: .monospaced).foregroundStyle(MStyle.fg).textSelection(.enabled)
                             }
                         }
                     }
@@ -463,7 +463,7 @@ struct MobileThreadBNativeChildWorkSheet: View {
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) { Rectangle().fill(MStyle.border).frame(width: 1) }
             } else {
-                Text("No transcript yet.").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                Text("No transcript yet.").textFont(12).foregroundStyle(MStyle.muted)
             }
         }
     }

@@ -477,14 +477,14 @@ struct SSection<Content: View, Accessory: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .center, spacing: 6) {
                     if let icon { icon.frame(width: 14, height: 14).foregroundStyle(.secondary) }
-                    Text(title).font(FSectionHeader.titleFont).foregroundStyle(.secondary)
+                    Text(title).textFont(FSectionHeader.titleFont).foregroundStyle(.secondary)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 8)
                     accessory()
                 }
                 .frame(minHeight: 22)
                 if let inline = parts.inline {
-                    Text(inline).font(FSectionHeader.footerFont).foregroundStyle(.tertiary)
+                    Text(inline).textFont(FSectionHeader.footerFont).foregroundStyle(.tertiary)
                         .lineLimit(nil)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -561,6 +561,20 @@ enum SFont {
         return f
     }
 
+    /// `ui` at the person's text size (Settings > Appearance > Text size).
+    struct Modifier: ViewModifier {
+        let size: CGFloat
+        let weight: Font.Weight
+        private var points = TextPoints()
+
+        init(size: CGFloat, weight: Font.Weight) {
+            self.size = size
+            self.weight = weight
+        }
+
+        func body(content: Content) -> some View { content.font(SFont.ui(points(size), weight)) }
+    }
+
     private static func weightValue(_ weight: Font.Weight) -> CGFloat {
         switch weight {
         case .medium: 1
@@ -586,12 +600,28 @@ enum SFont {
     }
 }
 
+extension View {
+    /// Settings text of `size` points at the default text size.
+    func settingsFont(_ size: CGFloat, _ weight: Font.Weight = .regular) -> some View {
+        modifier(SFont.Modifier(size: size, weight: weight))
+    }
+}
+
 /// Texte avec interligne CSS exact (`line-height` en points).
 struct SText: View {
     let text: String
     var size: CGFloat
     var weight: Font.Weight = .regular
     var lineHeight: CGFloat
+    private var points = TextPoints()
+
+    init(text: String, size: CGFloat, weight: Font.Weight = .regular, lineHeight: CGFloat) {
+        self.text = text
+        self.size = size
+        self.weight = weight
+        self.lineHeight = lineHeight
+    }
+
     /// Natural line height by font size, measured once: a new NSLayoutManager on every body was a
     /// visible part of each row's cost while scrolling Settings.
     private static let naturalHeights = Mutex<[CGFloat: CGFloat]>([:])
@@ -603,9 +633,9 @@ struct SText: View {
     }
 
     var body: some View {
-        let natural = Self.naturalLineHeight(size)
-        let extra = max(0, lineHeight - natural)
-        Text(text).font(SFont.ui(size, weight))
+        let shown = points(size)
+        let extra = max(0, lineHeight * shown / size - Self.naturalLineHeight(shown))
+        Text(text).font(SFont.ui(shown, weight))
             .lineSpacing(extra)
             .padding(.top, floor(extra / 2))
             .padding(.bottom, extra - floor(extra / 2))
@@ -762,11 +792,11 @@ private struct SCollapsibleRow<Accessory: View, Content: View>: View {
                 HStack(spacing: 8) {
                     SRowTitle(text: title, query: query)
                     if !detail.isEmpty {
-                        Text(detail).font(SFont.ui(13)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(detail).settingsFont(13).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
+                        .glyphFont(11, weight: .semibold)
                         .foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(open ? 90 : 0))
                 }
@@ -827,7 +857,7 @@ struct SDropdownLabel: View {
                 HStack(spacing: 2) { ForEach(Array(dots.enumerated()), id: \.offset) { _, c in Circle().fill(c).frame(width: 6, height: 6) } }
                     .padding(.trailing, 6)
             }
-            Text(text).font(SFont.ui(14)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+            Text(text).settingsFont(14).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
             Spacer(minLength: 4)
             LucideIcon(name: "chevron-down", size: 14).foregroundStyle(SettingsColors.strong(scheme).opacity(0.6))
         }
@@ -846,7 +876,7 @@ struct SCompactLabel<Icon: View>: View {
     var body: some View {
         HStack(spacing: 6) {
             icon()
-            Text(text).font(SFont.ui(14)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+            Text(text).settingsFont(14).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
         }
         .padding(.horizontal, 9)
         .frame(height: 28)
@@ -864,7 +894,7 @@ struct STimeField: View {
         Button { open.toggle() } label: {
             HStack(spacing: 0) {
                 Text(String(format: "%02d:%02d %@", (minutes / 60 + 11) % 12 + 1, minutes % 60, minutes >= 720 ? "PM" : "AM"))
-                    .font(SFont.ui(14)).foregroundStyle(SettingsColors.strong(scheme))
+                    .settingsFont(14).foregroundStyle(SettingsColors.strong(scheme))
                 Spacer(minLength: 4)
                 LucideIcon(name: "clock", size: 14).foregroundStyle(SettingsColors.strong(scheme))
             }
@@ -1126,7 +1156,7 @@ struct STextField: View {
     var body: some View {
         TextField("", text: $text, prompt: Text(placeholder).foregroundColor(SettingsColors.muted(scheme).opacity(0.72)))
             .textFieldStyle(.plain)
-            .font(mono ? .system(size: 13, design: .monospaced) : SFont.ui(14))
+            .textFont(mono ? .scaled(13, design: .monospaced) : .scaled(14))
             .foregroundStyle(SettingsColors.strong(scheme))
             .padding(.horizontal, 11)
             .frame(width: width, height: height)
@@ -1212,7 +1242,7 @@ struct SStepper: View {
             TextField("", value: $value, format: .number)
                 .textFieldStyle(.plain)
                 .multilineTextAlignment(.center)
-                .font(SFont.ui(14))
+                .settingsFont(14)
                 .frame(width: 56)
                 .onChange(of: value) { _, v in value = min(range.upperBound, max(range.lowerBound, v)) }
                 .accessibilityLabel(unit.isEmpty ? label : "\(label.prefix(1).uppercased())\(label.dropFirst()) in \(unit)")
@@ -1225,7 +1255,7 @@ struct SStepper: View {
         .foregroundStyle(SettingsColors.strong(scheme))
         .frame(height: 28)
         .sField()
-            if !unit.isEmpty { Text(unit).font(SFont.ui(14)).foregroundStyle(SettingsColors.muted(scheme)) }
+            if !unit.isEmpty { Text(unit).settingsFont(14).foregroundStyle(SettingsColors.muted(scheme)) }
         }
     }
 }
@@ -1377,8 +1407,8 @@ struct SAdvanced<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 10))
-                    Text("Advanced").font(.system(size: 13, weight: .medium))
+                    Image(systemName: open ? "chevron.down" : "chevron.right").glyphFont(10)
+                    Text("Advanced").textFont(13, weight: .medium)
                     Spacer()
                 }
                 .foregroundStyle(FStyle.textMuted(scheme))
@@ -1444,7 +1474,7 @@ struct SScopeBar: View {
             .accessibilityLabel("Environment scope: \(environmentName)")
             Spacer()
         }
-        .font(SFont.ui(14))
+        .settingsFont(14)
         .frame(height: 28)
         .padding(.horizontal, 16)
         .padding(.bottom, 32)
@@ -1459,7 +1489,7 @@ struct SScopeChip: View {
     var body: some View {
         HStack(spacing: 6) {
             if let icon { LucideIcon(name: icon, size: 16).foregroundStyle(SettingsColors.strong(scheme).opacity(0.8)) }
-            Text(text).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+            Text(text).settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
             LucideIcon(name: "chevron-down", size: 14).foregroundStyle(SettingsColors.strong(scheme).opacity(0.55))
                 .padding(.trailing, -2)
         }
@@ -1476,8 +1506,8 @@ struct SChip: View {
     let onRemove: () -> Void
     var body: some View {
         HStack(spacing: 5) {
-            Text(text).font(.system(size: 12)).foregroundStyle(.primary).lineLimit(1)
-            Button(action: onRemove) { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
+            Text(text).textFont(12).foregroundStyle(.primary).lineLimit(1)
+            Button(action: onRemove) { Image(systemName: "xmark").glyphFont(8, weight: .bold) }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("Remove \(text)")
@@ -1594,7 +1624,7 @@ struct SMuted: View {
         self.mono = mono
     }
     var body: some View {
-        Text(text).font(mono ? .system(size: 12, design: .monospaced) : .system(size: 12.5))
+        Text(text).textFont(mono ? .scaled(12, design: .monospaced) : .scaled(12.5))
             .foregroundStyle(FStyle.textMuted(scheme))
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
@@ -1611,12 +1641,12 @@ struct STextArea: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if text.isEmpty {
-                Text(placeholder).font(SFont.ui(14)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.72))
+                Text(placeholder).settingsFont(14).foregroundStyle(SettingsColors.muted(scheme).opacity(0.72))
                     .padding(.horizontal, 11).padding(.vertical, 8)
                     .allowsHitTesting(false)
             }
             TextEditor(text: $text)
-                .font(SFont.ui(14))
+                .settingsFont(14)
                 .foregroundStyle(SettingsColors.strong(scheme))
                 .scrollContentBackground(.hidden)
                 .padding(.horizontal, 6).padding(.vertical, 6)
@@ -1651,7 +1681,7 @@ struct SStepperField: View {
     var body: some View {
         TextField("", text: $draft)
             .textFieldStyle(.plain)
-            .font(SFont.ui(13))
+            .settingsFont(13)
             .foregroundStyle(SettingsColors.strong(scheme))
             .multilineTextAlignment(.center)
             .frame(width: 80, height: 28)

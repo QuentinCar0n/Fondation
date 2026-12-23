@@ -64,7 +64,7 @@ struct MobileWave19QuestionAnswerField: View {
                         if drafts.isUploading(requestId) {
                             ProgressView().controlSize(.small)
                         } else {
-                            Image(systemName: "plus").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
+                            Image(systemName: "plus").glyphFont(15, weight: .semibold).foregroundStyle(MStyle.fg)
                         }
                     }
                     .frame(width: 48, height: 48)
@@ -112,10 +112,10 @@ struct MobileWave19QuestionAnswerField: View {
 
     private func chip(_ file: AssetRef) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: file.mime.hasPrefix("image/") ? "photo" : "doc").font(.scaled(12))
-            Text(file.filename).font(.scaled(13)).lineLimit(1)
+            Image(systemName: file.mime.hasPrefix("image/") ? "photo" : "doc").glyphFont(12)
+            Text(file.filename).textFont(13).lineLimit(1)
             Button { drafts.remove(requestId, hash: file.hashBlake3) } label: {
-                Image(systemName: "xmark").font(.scaled(10, weight: .bold))
+                Image(systemName: "xmark").glyphFont(10, weight: .bold)
             }
             .buttonStyle(.plain)
             .disabled(disabled)
@@ -123,7 +123,7 @@ struct MobileWave19QuestionAnswerField: View {
         }
         .foregroundStyle(MStyle.fg)
         .padding(.horizontal, 10)
-        .frame(height: 30)
+        .frame(minHeight: 30)
         .background(MStyle.groupedCard, in: Capsule())
     }
 

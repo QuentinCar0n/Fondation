@@ -549,8 +549,8 @@ struct MobileSettingsNotifications: View {
     var body: some View {
         MSPage(spacing: 21) {
             MSSection {
-                MSRowLayout(icon: statusIcon, label: "System permission", description: statusDetail) {
-                    Text(statusLabel).font(MSType.footnote).foregroundStyle(statusTint)
+                MSRowLayout(icon: statusIcon, label: "System permission", description: statusDetail, wideAccessory: true) {
+                    Text(statusLabel).textFont(MSType.footnote).foregroundStyle(statusTint)
                 }
                 .accessibilityElement(children: .combine)
                 MSActionRow(icon: "gearshape", label: "Open Settings", hint: "Opens Fondation's notification settings in the Settings app.",

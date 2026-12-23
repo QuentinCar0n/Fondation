@@ -30,7 +30,7 @@ struct E2EThreadStatusMarker: View {
         // A Text, not Color.clear: SwiftUI on macOS drops accessibilityValue on a shape (AXUnknown,
         // no AXValue); a static text exposes its string as AXValue.
         Text(kind)
-            .font(.system(size: 1))
+            .glyphFont(1)
             .foregroundStyle(.clear)
             .frame(width: 1, height: 1)
             .allowsHitTesting(false)
@@ -58,17 +58,17 @@ struct ShellBanner: View {
     var help: String? = nil
 
     private var iconView: some View {
-        Image(systemName: icon).font(.system(size: 12)).foregroundStyle(tint).frame(width: 16)
+        Image(systemName: icon).glyphFont(12).foregroundStyle(tint).frame(width: 16)
     }
 
     /// Titre en entier dans la mesure ; le détail (repliable ou non) s'adapte à la largeur restante.
     private func texts(titleLines: Int) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(titleLines)
+            Text(title).textFont(13, weight: .medium).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(titleLines)
                 .fixedSize(horizontal: titleLines == 1, vertical: false)
                 .help(help ?? "")
             VStack(alignment: .leading, spacing: 1) {
-                if let detail { Text(detail).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(2) }
+                if let detail { Text(detail).textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(2) }
                 if let expandableDetail {
                     ExpandableErrorText(text: expandableDetail, collapsedText: ThreadErrorMessage.collapsed(expandableDetail))
                 }
@@ -79,11 +79,11 @@ struct ShellBanner: View {
 
     @ViewBuilder private var trailing: some View {
         if let trailingText {
-            Text(trailingText).font(.system(size: 12)).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
+            Text(trailingText).textFont(12).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
         }
         ForEach(Array(actions.enumerated()), id: \.offset) { i, a in
             Button(action: a.1) {
-                Text(a.0).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1).fixedSize()
+                Text(a.0).textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme)).lineLimit(1).fixedSize()
                     .padding(.horizontal, 9).frame(height: 24)
                     .background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
@@ -96,7 +96,7 @@ struct ShellBanner: View {
     @ViewBuilder private var dismissButton: some View {
         if let onDismiss {
             Button(action: onDismiss) {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(FStyle.fgMuted(scheme))
+                Image(systemName: "xmark").glyphFont(9, weight: .semibold).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(width: 22, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.plain).help(dismissLabel).accessibilityLabel(dismissLabel)
@@ -413,10 +413,10 @@ struct ThreadUnavailableView: View {
     let onOpenEnvironments: () -> Void
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: "bubble.left.and.exclamationmark.bubble.right").font(.system(size: 26)).foregroundStyle(FStyle.fgMuted(scheme))
-            Text("Chat unavailable").font(.system(size: 16, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
+            Image(systemName: "bubble.left.and.exclamationmark.bubble.right").glyphFont(26).foregroundStyle(FStyle.fgMuted(scheme))
+            Text("Chat unavailable").textFont(16, weight: .semibold).foregroundStyle(FStyle.textStrong(scheme))
             Text("This chat is on an environment this app is not connected to.")
-                .font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme)).multilineTextAlignment(.center)
+                .textFont(13).foregroundStyle(FStyle.fgMuted(scheme)).multilineTextAlignment(.center)
             SidebarDialogButton(title: "Open Environments", primary: true, action: onOpenEnvironments)
         }
         .frame(maxWidth: 360)
@@ -443,7 +443,7 @@ struct MoveThreadDialog: View {
         let list = projects.filter { $0.id != thread.projectId && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
         SidebarDialog(title: "Move chat to project", subtitle: "\"\(thread.title)\" keeps its history and runs in the new project's folder.", onClose: onClose) {
             TextField("Search projects...", text: $query)
-                .textFieldStyle(.plain).font(.system(size: 14))
+                .textFieldStyle(.plain).textFont(14)
                 .padding(.horizontal, 10).frame(height: 32)
                 .background(FStyle.fieldBg(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(focused ? FStyle.focusRing(scheme) : FStyle.fieldBorder(scheme)))
@@ -451,17 +451,17 @@ struct MoveThreadDialog: View {
                 .accessibilityLabel("Search projects")
             VStack(spacing: 0) {
                 if list.isEmpty {
-                    Text(query.isEmpty ? "No other projects." : "No matching projects.").font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text(query.isEmpty ? "No other projects." : "No matching projects.").textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(8)
                 }
                 ForEach(list) { p in
                     Button { selected = p.id } label: {
                         HStack(spacing: 8) {
                             FProjectBadge(name: p.name, size: 16)
-                            Text(p.name).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme))
-                            Text(p.rootPath).font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1).truncationMode(.head)
+                            Text(p.name).textFont(14).foregroundStyle(FStyle.fg(scheme))
+                            Text(p.rootPath).textFont(11).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1).truncationMode(.head)
                             Spacer()
-                            if selected == p.id { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(FStyle.fg(scheme)) }
+                            if selected == p.id { Image(systemName: "checkmark").glyphFont(11, weight: .semibold).foregroundStyle(FStyle.fg(scheme)) }
                         }
                         .padding(.horizontal, 8).frame(height: 32)
                         .background(selected == p.id ? FStyle.fg(scheme).opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 6))
@@ -473,9 +473,9 @@ struct MoveThreadDialog: View {
             }
             .frame(maxHeight: 220)
             HStack(spacing: 6) {
-                Button("Choose folder", action: onChooseFolder).buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
-                Button("Continue without project", action: onContinueWithout).buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
-                Button("Check again", action: onCheckAgain).buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                Button("Choose folder", action: onChooseFolder).buttonStyle(.plain).textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme))
+                Button("Continue without project", action: onContinueWithout).buttonStyle(.plain).textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
+                Button("Check again", action: onCheckAgain).buttonStyle(.plain).textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                 Spacer()
                 SidebarDialogButton(title: "Cancel", action: onClose)
                 SidebarDialogButton(title: "Move chat", primary: true) { if let s = selected { onMove(s) } }
@@ -502,12 +502,12 @@ struct ContinueElsewhereDialog: View {
             if machines.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text("This machine has no linked machines.").font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
+                        Text("This machine has no linked machines.").textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
                         Button("Link one in Settings", action: onLinkMachine).buttonStyle(.plain)
-                            .font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                            .textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                     }
                     Text("Link another machine running Fondation, such as a VPS, so agents here can launch and drive chats there.")
-                        .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                        .textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 Picker("Machine", selection: $selected) {
@@ -517,7 +517,7 @@ struct ContinueElsewhereDialog: View {
                 .labelsHidden()
                 if let m = machines.first(where: { $0.environmentId == selected }), m.status != "connected" {
                     Text(m.status == "paired" ? "Waiting for the machine to connect" : "Environment unavailable")
-                        .font(.system(size: 12)).foregroundStyle(FondationPalette.amber)
+                        .textFont(12).foregroundStyle(FondationPalette.amber)
                 }
             }
             HStack {
@@ -701,7 +701,7 @@ struct SidebarHealthFooter: View {
                 }
             } label: {
                 SidebarStatusBanner(tint: FondationPalette.amber, title: "Memory is low", pulse: true) {
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                    Image(systemName: "chevron.down").glyphFont(9, weight: .semibold)
                         .foregroundStyle(FStyle.fg(scheme).opacity(0.5)).frame(width: 20)
                 }
             }
@@ -746,9 +746,9 @@ struct SidebarHealthFooter: View {
 
     private var updatePopover: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Update available").font(.system(size: 13, weight: .semibold))
+            Text("Update available").textFont(13, weight: .semibold)
             Text("fondationd \(health.diskDaemonVersion ?? "") is installed; the running server is \(store.shell?.environment.daemonVersion ?? "").")
-                .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                .textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Later") { health.updateLater = true; showUpdate = false }
                 Spacer()
@@ -764,12 +764,12 @@ struct SidebarHealthFooter: View {
     private var updateEverything: some View {
         let working = (store.shell?.activeThreads ?? []).filter { $0.runState.isWorking }.count
         return VStack(alignment: .leading, spacing: 10) {
-            Text("Update everything").font(.system(size: 15, weight: .semibold))
+            Text("Update everything").textFont(15, weight: .semibold)
             HStack {
-                Text("This app").font(.system(size: 13))
+                Text("This app").textFont(13)
                 Spacer()
                 Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-                    .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                    .textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                 if updater.isAvailable {
                     Button("Download and install") { updater.checkForUpdates() }
                         .controlSize(.small).disabled(!updater.canCheckForUpdates)
@@ -777,16 +777,16 @@ struct SidebarHealthFooter: View {
                 }
             }
             HStack(alignment: .firstTextBaseline) {
-                Text("Server").font(.system(size: 13))
-                Text("restarts last").font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text("Server").textFont(13)
+                Text("restarts last").textFont(11).foregroundStyle(FStyle.fgMuted(scheme))
                 Spacer()
                 Text("\(store.shell?.environment.daemonVersion ?? "?") → \(health.diskDaemonVersion ?? "?")")
-                    .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                    .textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
             }
             row("Machine", store.shell?.environment.name ?? "")
             ForEach(store.providers) { p in row(p.label, p.version ?? (p.available ? "" : "Not installed")) }
             if working > 0 {
-                Text("\(working) can resume after the restart.").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text("\(working) can resume after the restart.").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
             }
             restartStatus
             HStack {
@@ -835,21 +835,21 @@ struct SidebarHealthFooter: View {
         switch restart {
         case .idle: EmptyView()
         case .countdown(let s):
-            Text("Restart in \(s)s").font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(FStyle.fg(scheme))
+            Text("Restart in \(s)s").textFont(12, weight: .medium).monospacedDigit().foregroundStyle(FStyle.fg(scheme))
         case .restarting:
             if restartMinutes >= 2 {
-                Text("Not back after \(restartMinutes) minutes").font(.system(size: 12, weight: .medium)).foregroundStyle(FondationPalette.amber)
+                Text("Not back after \(restartMinutes) minutes").textFont(12, weight: .medium).foregroundStyle(FondationPalette.amber)
             } else {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
-                    Text("Restarting…").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text("Restarting…").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                 }
             }
         }
     }
 
     private func row(_ k: String, _ v: String) -> some View {
-        HStack { Text(k).font(.system(size: 13)); Spacer(); Text(v).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)) }
+        HStack { Text(k).textFont(13); Spacer(); Text(v).textFont(12).foregroundStyle(FStyle.fgMuted(scheme)) }
     }
 
 }
@@ -865,18 +865,18 @@ struct ThreadHoverCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(thread.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(2)
+            Text(thread.title).textFont(13, weight: .semibold).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(2)
             HStack(spacing: 6) {
                 FProjectBadge(name: projectName, size: 14)
-                Text(projectName).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
-                if let b = thread.branch { Text("· \(b)").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)) }
+                Text(projectName).textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
+                if let b = thread.branch { Text("· \(b)").textFont(12).foregroundStyle(FStyle.fgMuted(scheme)) }
                 Spacer()
                 ThreadStatusLabel(thread: thread)
             }
             if !preview.isEmpty {
                 Divider()
                 ForEach(Array(preview.enumerated()), id: \.offset) { _, l in
-                    Text(l).font(.system(size: 12)).foregroundStyle(FStyle.text(scheme)).lineLimit(3)
+                    Text(l).textFont(12).foregroundStyle(FStyle.text(scheme)).lineLimit(3)
                 }
             }
             HStack(spacing: 10) {
@@ -887,7 +887,7 @@ struct ThreadHoverCard: View {
                 Spacer()
                 Text("Updated \(FStyle.relative(thread.updatedAtMs))").foregroundStyle(FStyle.fgMuted(scheme))
             }
-            .font(.system(size: 11, design: .monospaced))
+            .textFont(11, design: .monospaced)
         }
         .padding(12)
         .frame(width: 300, alignment: .leading)
@@ -935,7 +935,7 @@ struct ThreadHoverPreview: ViewModifier {
 
 private struct SidebarEmptyLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 5) { configuration.icon.font(.system(size: 10, weight: .medium)); configuration.title }
+        HStack(spacing: 5) { configuration.icon.textFont(10, weight: .medium); configuration.title }
     }
 }
 
@@ -945,9 +945,9 @@ struct SidebarEmptyProjects: View {
     let onAddProject: () -> Void
     var body: some View {
         VStack(spacing: 8) {
-            Text("No projects yet").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+            Text("No projects yet").textFont(12).foregroundStyle(FStyle.textMuted(scheme))
             Button(action: onAddProject) {
-                Label("Add project", systemImage: "plus").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                Label("Add project", systemImage: "plus").textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                     .labelStyle(SidebarEmptyLabelStyle())
                     .padding(.horizontal, 10).frame(height: 24)
                     .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(FStyle.border(scheme), lineWidth: 1))
@@ -1000,8 +1000,8 @@ struct ProjectFolderMoreRow: View {
                 if expanded { state.expandedProjects.remove(projectId) } else { state.expandedProjects.insert(projectId) }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).rotationEffect(.degrees(expanded ? 180 : 0))
-                    Text(expanded ? "Show less" : "Show \(hidden) more").font(FStyle.small)
+                    Image(systemName: "chevron.down").glyphFont(10, weight: .semibold).rotationEffect(.degrees(expanded ? 180 : 0))
+                    Text(expanded ? "Show less" : "Show \(hidden) more").textFont(FStyle.small)
                     Spacer()
                 }
                 .foregroundStyle(FStyle.textMuted(scheme))
@@ -1033,8 +1033,8 @@ struct SettledMoreRow: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-                    Text(label(remaining)).font(FStyle.small)
+                    Image(systemName: "chevron.down").glyphFont(10, weight: .semibold)
+                    Text(label(remaining)).textFont(FStyle.small)
                     Spacer()
                 }
                 .foregroundStyle(FStyle.textMuted(scheme))

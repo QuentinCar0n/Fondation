@@ -92,11 +92,11 @@ public struct PrivacyPolicyContent: View {
     public var body: some View {
                 VStack(alignment: .leading, spacing: 22) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Privacy policy").font(.system(size: 22, weight: .semibold))
-                        Text("Updated \(PrivacyPolicy.updated)").font(.system(size: 12)).foregroundStyle(.secondary)
+                        Text("Privacy policy").textFont(22, weight: .semibold)
+                        Text("Updated \(PrivacyPolicy.updated)").textFont(12).foregroundStyle(.secondary)
                     }
                     Text(PrivacyPolicy.summary)
-                        .font(.system(size: 14, weight: .medium))
+                        .textFont(14, weight: .medium)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(14)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -104,14 +104,14 @@ public struct PrivacyPolicyContent: View {
                     ForEach(PrivacyPolicy.sections) { section in
                         VStack(alignment: .leading, spacing: 8) {
                             Label {
-                                Text(section.title).font(.system(size: 15, weight: .semibold))
+                                Text(section.title).textFont(15, weight: .semibold)
                             } icon: {
-                                Image(systemName: section.symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                                Image(systemName: section.symbol).glyphFont(13, weight: .medium).foregroundStyle(.secondary)
                             }
                             .accessibilityAddTraits(.isHeader)
                             ForEach(Array(section.paragraphs.enumerated()), id: \.offset) { _, p in
                                 Text(p)
-                                    .font(.system(size: 13))
+                                    .textFont(13)
                                     .lineSpacing(3)
                                     .foregroundStyle(.primary.opacity(0.85))
                                     .fixedSize(horizontal: false, vertical: true)

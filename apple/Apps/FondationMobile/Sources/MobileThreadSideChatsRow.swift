@@ -33,7 +33,7 @@ struct MobileThreadSideChatsRow: View {
         let chats = Self.sideChats(store.shell?.activeThreads ?? [], parent: threadId)
         if !chats.isEmpty {
             HStack(spacing: 8) {
-                Image(systemName: "bubble.left.and.bubble.right").font(.scaled(12)).foregroundStyle(.secondary)
+                Image(systemName: "bubble.left.and.bubble.right").glyphFont(12).foregroundStyle(.secondary)
                 Text("Side chats").font(.caption).foregroundStyle(.secondary)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {

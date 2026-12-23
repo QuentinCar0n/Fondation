@@ -64,7 +64,7 @@ struct MobileAppearanceSettings: View {
             }
             MSSection("Text") {
                 Text("The quick brown fox jumps over the lazy dog.")
-                    .font(.scaled(16 * MobilePref.replyScale(baseFontSize: baseFontSize)))
+                    .textFont(16 * MobilePref.replyScale(baseFontSize: baseFontSize))
                     .foregroundStyle(MStyle.fg)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.vertical, 14)
@@ -140,13 +140,13 @@ struct MSThemeCard: View {
                 HStack(spacing: 6) {
                     Circle().fill(FStyle.hex(palette.light)).frame(width: 10, height: 10)
                     Circle().fill(FStyle.hex(palette.dark)).frame(width: 10, height: 10)
-                    Text(palette.name).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
+                    Text(palette.name).textFont(15, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(1)
                     if selected || lightSelected || darkSelected, lightSelected != darkSelected {
-                        Text(lightSelected ? "Light" : "Dark").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                        Text(lightSelected ? "Light" : "Dark").textFont(12).foregroundStyle(MStyle.muted)
                     }
                     Spacer(minLength: 0)
                     if selected || lightSelected || darkSelected {
-                        Image(systemName: "checkmark.circle.fill").font(.scaled(16, weight: .semibold))
+                        Image(systemName: "checkmark.circle.fill").glyphFont(16, weight: .semibold)
                             .symbolRenderingMode(.palette)
                             .foregroundStyle(FStyle.hex(AccentMath.bestOn(palette.dark)), FStyle.hex(palette.dark))
                     }
@@ -179,15 +179,15 @@ struct MSSliderRow: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: MSMetrics.rowIconGap) {
-                Image(systemName: icon).font(.scaled(17)).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
-                Text(label).font(MSType.body)
+                Image(systemName: icon).glyphFont(17).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
+                Text(label).textFont(MSType.body)
                 Spacer()
-                Text(valueLabel).font(MSType.footnote).foregroundStyle(MStyle.muted).monospacedDigit()
+                Text(valueLabel).textFont(MSType.footnote).foregroundStyle(MStyle.muted).monospacedDigit()
             }
             HStack(spacing: 10) {
-                Image(systemName: "textformat.size.smaller").font(.scaled(13)).foregroundStyle(MStyle.muted)
+                Image(systemName: "textformat.size.smaller").glyphFont(13).foregroundStyle(MStyle.muted)
                 Slider(value: $value, in: range, step: step).accessibilityLabel(label).accessibilityValue(valueLabel)
-                Image(systemName: "textformat.size.larger").font(.scaled(17)).foregroundStyle(MStyle.muted)
+                Image(systemName: "textformat.size.larger").glyphFont(17).foregroundStyle(MStyle.muted)
             }
         }
         .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.hig.vPad)
@@ -231,7 +231,7 @@ struct MSCodePreview: View {
                 }
             }
         }
-        .font(.scaled(size, design: .monospaced))
+        .textFont(size, design: .monospaced)
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityHidden(true)

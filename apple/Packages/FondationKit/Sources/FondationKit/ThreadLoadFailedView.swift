@@ -14,7 +14,7 @@ public struct ThreadLoadFailedView: View {
     public var body: some View {
         VStack(spacing: 10) {
             Image(systemName: "exclamationmark.bubble")
-                .font(.system(size: 28, weight: .regular))
+                .glyphFont(28, weight: .regular)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Text("Couldn't load this chat")

@@ -22,10 +22,10 @@ struct MainPageTitle: View {
         if isPullRequests && PullRequestScopeState.shared.compact {
             HStack(spacing: 6) {
                 Text(title)
-                    .font(.system(size: 14, weight: .medium))
+                    .textFont(14, weight: .medium)
                     .foregroundStyle(FStyle.fg(scheme))
                     .lineLimit(1)
-                Text("/").font(.system(size: 13)).foregroundStyle(FStyle.textDim(scheme))
+                Text("/").textFont(13).foregroundStyle(FStyle.textDim(scheme))
                 Picker("Filter by state", selection: $state) {
                     Text("Open").tag("open")
                     Text("Closed").tag("closed")
@@ -47,7 +47,7 @@ struct MainPageTitle: View {
             .accessibilityLabel("Pull request scope")
         } else {
             Text(title)
-                .font(.system(size: 14, weight: .medium))
+                .textFont(14, weight: .medium)
                 .foregroundStyle(FStyle.fg(scheme))
                 .lineLimit(1)
                 .accessibilityElement(children: .contain)

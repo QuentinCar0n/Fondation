@@ -207,8 +207,8 @@ struct MobileSettingsHome: View {
                 Button { heroPage = "Agents" } label: { Label("AI accounts", systemImage: "sparkles") }
             } label: {
                 HStack(spacing: 6) {
-                    Text(displayName).font(.scaled(20, weight: .semibold)).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.fg.opacity(0.7))
+                    Text(displayName).textFont(20, weight: .semibold).lineLimit(1)
+                    Image(systemName: "chevron.down").glyphFont(12, weight: .semibold).foregroundStyle(MStyle.fg.opacity(0.7))
                 }
                 .foregroundStyle(MStyle.fg)
                 .frame(minHeight: 44)
@@ -231,18 +231,18 @@ struct MobileSettingsHome: View {
                     if account.isSignedIn, let photo = account.avatarImage {
                         Image(decorative: photo, scale: 1).resizable().interpolation(.high).scaledToFill().clipShape(Circle())
                     } else if initials.isEmpty {
-                        Image(systemName: "person.fill").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.onPrimary)
+                        Image(systemName: "person.fill").glyphFont(13, weight: .semibold).foregroundStyle(MStyle.onPrimary)
                     } else {
-                        Text(initials).font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.onPrimary)
+                        Text(initials).textFont(12, weight: .semibold).foregroundStyle(MStyle.onPrimary)
                     }
                 }
                 .frame(width: 30, height: 30)
-                Text(displayName).font(.scaled(17)).foregroundStyle(MStyle.fg).lineLimit(1)
+                Text(displayName).textFont(17).foregroundStyle(MStyle.fg).lineLimit(1)
                 Spacer(minLength: 8)
                 MSChevron()
             }
             .padding(.horizontal, MSHome.hPad - 4)
-            .frame(height: 58)
+            .frame(minHeight: 58)
             .background(MStyle.groupedCard, in: Capsule())
             .contentShape(Capsule())
         }
@@ -288,8 +288,8 @@ struct MobileSettingsHome: View {
         let simple = uiMode == .simple
         if hits.isEmpty {
             VStack(spacing: 6) {
-                Text("No results").font(.scaled(18, weight: .semibold)).foregroundStyle(MStyle.fg)
-                Text("No settings match “\(q)”.").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                Text("No results").textFont(18, weight: .semibold).foregroundStyle(MStyle.fg)
+                Text("No settings match “\(q)”.").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
             }
             .frame(maxWidth: .infinity).padding(.top, 48)
         } else {
@@ -357,17 +357,19 @@ struct MSHomeRowLabel: View {
     var valueColor: Color? = nil
     var body: some View {
         HStack(spacing: MSHome.gap) {
-            Image(systemName: icon).font(.scaled(19, weight: .regular)).foregroundStyle(MStyle.fg)
+            Image(systemName: icon).glyphFont(19, weight: .regular).foregroundStyle(MStyle.fg)
                 .frame(width: MSHome.iconWidth)
-            Text(loc: title).font(.scaled(17)).foregroundStyle(MStyle.fg).lineLimit(1)
-            Spacer(minLength: 8)
-            if let value {
-                Text(value).font(FStyle.status(16)).foregroundStyle(valueColor ?? MStyle.muted).lineLimit(1)
+            TextStack(spacing: 4) {
+                Text(loc: title).textFont(17).foregroundStyle(MStyle.fg).multilineTextAlignment(.leading).textLines(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let value {
+                    Text(value).textFont(FStyle.status(16)).foregroundStyle(valueColor ?? MStyle.muted).textLines(1)
+                }
             }
             MSChevron()
         }
         .padding(.horizontal, MSHome.hPad)
-        .frame(height: MSHome.rowHeight)
+        .textRow(height: MSHome.rowHeight, fixed: true)
         .contentShape(Rectangle())
     }
 }
@@ -377,7 +379,7 @@ struct MSAppIcon: View {
     let symbol: String
     let color: Color
     var body: some View {
-        Image(systemName: symbol).font(.scaled(15, weight: .semibold)).foregroundStyle(.white)
+        Image(systemName: symbol).glyphFont(15, weight: .semibold).foregroundStyle(.white)
             .frame(width: 30, height: 30)
             .background(
                 LinearGradient(colors: [color.mix(with: .white, by: 0.18), color], startPoint: .top, endPoint: .bottom),
@@ -433,7 +435,7 @@ struct MobileSettingsAccountSection: View {
             MobileUsageScreen(store: store)
                 .overlay(alignment: .topTrailing) {
                     Button { usage = false } label: {
-                        Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
+                        Image(systemName: "xmark").glyphFont(15, weight: .semibold).foregroundStyle(MStyle.fg)
                             .frame(width: 44, height: 44)
                     }
                     .accessibilityLabel("Close")

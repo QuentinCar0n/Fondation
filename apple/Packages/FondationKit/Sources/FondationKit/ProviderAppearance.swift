@@ -58,8 +58,8 @@ public struct ProviderAppearance: Sendable, Equatable, Hashable {
     public var isBold: Bool { fontWeight == "bold" }
 
     /// Police du nom du compte à cette taille (poids `base` sauf si le compte est en gras).
-    public func nameFont(size: CGFloat, base: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: isBold ? .bold : base, design: swiftUIDesign)
+    public func nameFont(size: CGFloat, base: Font.Weight = .regular) -> TextFont {
+        .scaled(size, weight: isBold ? .bold : base, design: swiftUIDesign)
     }
 }
 
@@ -172,11 +172,11 @@ public struct ProviderAppearanceEditor<Logo: View>: View {
         VStack(alignment: .leading, spacing: 16) {
             preview
             VStack(alignment: .leading, spacing: 8) {
-                Text("Accent color").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                Text("Accent color").textFont(13, weight: .medium).foregroundStyle(.secondary)
                 swatches
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text("Badge label").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                Text("Badge label").textFont(13, weight: .medium).foregroundStyle(.secondary)
                 TextField(ProviderAppearance.initials(displayName), text: Binding(
                     get: { appearance.badgeLabel ?? "" },
                     set: { v in
@@ -186,14 +186,14 @@ public struct ProviderAppearanceEditor<Logo: View>: View {
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
                     .accessibilityLabel("Badge label")
-                Text("Up to 3 characters. Empty uses the initials of the name.").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("Up to 3 characters. Empty uses the initials of the name.").textFont(12).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text("Typography").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                Text("Typography").textFont(13, weight: .medium).foregroundStyle(.secondary)
                 Picker("Font", selection: Binding(get: { appearance.fontDesign ?? "default" },
                                                   set: { appearance.fontDesign = $0 == "default" ? nil : $0 })) {
                     ForEach(ProviderAppearance.fontDesigns, id: \.id) { d in
-                        Text(d.label).font(.system(size: 13, design: ProviderAppearance(fontDesign: d.id).swiftUIDesign)).tag(d.id)
+                        Text(d.label).textFont(13, design: ProviderAppearance(fontDesign: d.id).swiftUIDesign).tag(d.id)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -212,12 +212,12 @@ public struct ProviderAppearanceEditor<Logo: View>: View {
         HStack(spacing: 10) {
             ProviderAccountMark(name: displayName, appearance: appearance, badgeSize: 12) { logo }
                 .frame(width: 26, height: 26)
-            Text(displayName).font(appearance.nameFont(size: 15, base: .medium)).lineLimit(1)
+            Text(displayName).textFont(appearance.nameFont(size: 15, base: .medium)).lineLimit(1)
             Spacer(minLength: 8)
             if appearance.showsBadge {
                 ProviderAccountBadge(name: displayName, appearance: appearance, size: 20)
             } else {
-                Text("No color").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("No color").textFont(12).foregroundStyle(.secondary)
             }
         }
         .padding(12)
@@ -230,7 +230,7 @@ public struct ProviderAppearanceEditor<Logo: View>: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 30, maximum: 34), spacing: 8)], alignment: .leading, spacing: 8) {
             Button { appearance.accentColor = nil } label: {
                 Circle().strokeBorder(Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
-                    .overlay(Image(systemName: "slash.circle").font(.system(size: 13)).foregroundStyle(.secondary))
+                    .overlay(Image(systemName: "slash.circle").glyphFont(13).foregroundStyle(.secondary))
                     .frame(width: 28, height: 28)
                     .overlay(Circle().strokeBorder(Color.primary, lineWidth: appearance.accentColor == nil ? 2 : 0).padding(-3))
             }

@@ -52,11 +52,11 @@ struct SubagentReportCard: View {
     let onOpen: (String) -> Void
     @Environment(\.colorScheme) private var scheme
     #if os(iOS)
-    @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
-    @ScaledMetric(relativeTo: .subheadline) private var bodySize: CGFloat = 15
+    @TextSize private var titleSize: CGFloat = 16
+    @TextSize private var bodySize: CGFloat = 15
     #else
-    private let titleSize: CGFloat = 14
-    private let bodySize: CGFloat = 13.5
+    @TextSize private var titleSize: CGFloat = 14
+    @TextSize private var bodySize: CGFloat = 13.5
     #endif
 
     private var title: String { AgentRunText.cleanTitle(item.kind.title, role: nil) }
@@ -87,7 +87,7 @@ struct SubagentReportCard: View {
                         .foregroundStyle(failed ? FStyle.stop : FStyle.textMuted(scheme))
                     if item.kind.childThreadId != nil {
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .semibold))
+                            .glyphFont(11, weight: .semibold)
                             .foregroundStyle(FStyle.textDim(scheme))
                     }
                 }

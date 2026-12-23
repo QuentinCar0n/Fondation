@@ -54,7 +54,7 @@ struct MobileHostLaunchRow: View {
             if flow.isRunning {
                 ProgressView().controlSize(.small)
             } else {
-                Button("OK") { flow.cancel() }.font(MSType.body)
+                Button("OK") { flow.cancel() }.textFont(MSType.body)
             }
         }
         .accessibilityIdentifier("account.host.launch.progress")

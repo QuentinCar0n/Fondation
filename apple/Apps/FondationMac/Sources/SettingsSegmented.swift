@@ -1,3 +1,4 @@
+import FondationKit
 import AppKit
 import SwiftUI
 
@@ -69,7 +70,7 @@ struct SSegmented: View {
             Text(title)
                 .foregroundStyle(selected && key ? Color.white : SSegmentMetrics.text(scheme))
         }
-        .font(.system(size: SSegmentMetrics.fontSize))
+        .textFont(SSegmentMetrics.fontSize)
         .lineLimit(1)
         .padding(.horizontal, SSegmentMetrics.hPadding)
         .frame(height: SSegmentMetrics.height)

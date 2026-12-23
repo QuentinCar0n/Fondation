@@ -108,17 +108,17 @@ struct MarkdownImageTile: View {
     private func errorTile(_ e: MarkdownMediaError) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "photo")
-                .font(.system(size: 17))
+                .glyphFont(17)
                 .foregroundStyle(.secondary)
                 .frame(width: 34, height: 34)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.secondary.opacity(0.12)))
             VStack(alignment: .leading, spacing: 2) {
-                Text(source.fileName).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                Text(e.message).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                Text(source.fileName).textFont(13, weight: .medium).lineLimit(1).truncationMode(.middle)
+                Text(e.message).textFont(11).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: 6)
             Button("Retry") { retry() }
-                .font(.system(size: 12, weight: .medium))
+                .textFont(12, weight: .medium)
                 .buttonStyle(.bordered)
                 .controlSize(.small)
             if case .host(let path) = source, let host, e.reason != "outside-workspace" {
@@ -129,7 +129,7 @@ struct MarkdownImageTile: View {
                         opening = false
                     }
                 }
-                .font(.system(size: 12, weight: .medium))
+                .textFont(12, weight: .medium)
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(opening)
@@ -194,7 +194,7 @@ struct MarkdownImageShimmer: View {
             }
             .overlay {
                 Image(systemName: "photo")
-                    .font(.system(size: 20, weight: .regular))
+                    .glyphFont(20, weight: .regular)
                     .foregroundStyle(Color.secondary.opacity(0.45))
             }
     }
@@ -321,8 +321,8 @@ struct MarkdownZoomablePage: View {
                     if image == nil { ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, 40) }
                 } else if let failure {
                     VStack(spacing: 8) {
-                        Image(systemName: "photo").font(.system(size: 28)).foregroundStyle(.secondary)
-                        Text(failure.message).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Image(systemName: "photo").glyphFont(28).foregroundStyle(.secondary)
+                        Text(failure.message).textFont(13).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
                     .padding(24)
                 } else {

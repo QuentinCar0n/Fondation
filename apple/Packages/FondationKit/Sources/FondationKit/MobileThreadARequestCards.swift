@@ -16,7 +16,7 @@ struct MobileChoiceSection<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.system(size: 13))
+                .textFont(13)
                 .foregroundStyle(MThread.secondaryFg(scheme))
                 .padding(.horizontal, 4)
                 .accessibilityAddTraits(.isHeader)
@@ -41,15 +41,15 @@ struct MobileChoiceRow: View {
             Button(action: action) {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(label).font(.system(size: 15)).foregroundStyle(MThread.fg(scheme))
+                        Text(label).textFont(15).foregroundStyle(MThread.fg(scheme))
                         if let description, !description.isEmpty {
-                            Text(description).font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
+                            Text(description).textFont(12).foregroundStyle(MThread.secondaryFg(scheme))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     Spacer(minLength: 8)
                     if selected {
-                        Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold))
+                        Image(systemName: "checkmark").glyphFont(14, weight: .semibold)
                             .foregroundStyle(MThread.primaryText(scheme))
                     }
                 }
@@ -81,9 +81,9 @@ struct MobileFeedbackRequestCard: View {
                 Button { open.toggle() } label: {
                     HStack(spacing: 8) {
                         Image(systemName: response == "decline" ? "minus" : "checkmark")
-                            .font(.system(size: 13)).foregroundStyle(MThread.secondaryFg(scheme))
+                            .glyphFont(13).foregroundStyle(MThread.secondaryFg(scheme))
                         Text("Feedback for the Fondation team · \(response == "decline" ? "Not sent" : "Sent")")
-                            .font(.system(size: 14)).foregroundStyle(MThread.secondaryFg(scheme)).lineLimit(2)
+                            .textFont(14).foregroundStyle(MThread.secondaryFg(scheme)).lineLimit(2)
                         Spacer(minLength: 0)
                     }
                     .frame(minHeight: 36)
@@ -116,16 +116,16 @@ private struct MobilePendingFeedbackRequest: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Send this report to the Fondation team?")
-                    .font(.system(size: 16, weight: .bold)).foregroundStyle(MThread.fg(scheme))
+                    .textFont(16, weight: .bold).foregroundStyle(MThread.fg(scheme))
                 Text("This is everything that leaves your machine. Nothing is sent unless you tap Send.")
-                    .font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
+                    .textFont(12).foregroundStyle(MThread.secondaryFg(scheme))
             }
             if let trace = item.kind.trace {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Include the conversation").font(.system(size: 14)).foregroundStyle(MThread.fg(scheme))
+                        Text("Include the conversation").textFont(14).foregroundStyle(MThread.fg(scheme))
                         Text(MobileFeedbackText.conversationHint(trace))
-                            .font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
+                            .textFont(12).foregroundStyle(MThread.secondaryFg(scheme))
                     }
                     Spacer(minLength: 8)
                     Toggle("Include the conversation", isOn: $includeConversation)
@@ -137,7 +137,7 @@ private struct MobilePendingFeedbackRequest: View {
             MobileFeedbackPreview(preview: item.kind.preview, prompt: item.kind.prompt,
                                   trace: includeConversation ? item.kind.trace : nil)
             if let error {
-                Text(error).font(.system(size: 14)).foregroundStyle(MThread.dangerFg(scheme))
+                Text(error).textFont(14).foregroundStyle(MThread.dangerFg(scheme))
                     .accessibilityAddTraits(.isStaticText)
             }
             MThreadButton(label: "Send", tone: .primary, disabled: submitting) { send(true) }
@@ -177,15 +177,15 @@ private struct MobileFeedbackPreview: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(MobileFeedbackText.fields(preview, prompt: prompt), id: \.0) { field in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(field.0).font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
-                    Text(field.1).font(.system(size: 14)).foregroundStyle(MThread.fg(scheme)).textSelection(.enabled)
+                    Text(field.0).textFont(12).foregroundStyle(MThread.secondaryFg(scheme))
+                    Text(field.1).textFont(14).foregroundStyle(MThread.fg(scheme)).textSelection(.enabled)
                 }
             }
             if let trace {
                 VStack(alignment: .leading, spacing: 4) {
                     Button { outlineOpen.toggle() } label: {
                         Text("\(MobileFeedbackText.traceSummary(trace)) · \(outlineOpen ? "Hide" : "Show")")
-                            .font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
+                            .textFont(12).foregroundStyle(MThread.secondaryFg(scheme))
                             .multilineTextAlignment(.leading)
                     }
                     .buttonStyle(.plain)
@@ -193,10 +193,10 @@ private struct MobileFeedbackPreview: View {
                     if outlineOpen {
                         ForEach(Array(MobileFeedbackText.traceLines(trace).enumerated()), id: \.offset) { _, entry in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.line).font(.system(size: 12, design: .monospaced))
+                                Text(entry.line).textFont(12, design: .monospaced)
                                     .foregroundStyle(MThread.secondaryFg(scheme))
                                 if let text = entry.text {
-                                    Text(text).font(.system(size: 12, design: .monospaced))
+                                    Text(text).textFont(12, design: .monospaced)
                                         .foregroundStyle(MThread.fg(scheme)).textSelection(.enabled)
                                 }
                             }
@@ -298,10 +298,10 @@ struct MobileHandoffRequestCard: View {
     private var answered: some View {
         HStack(spacing: 8) {
             Image(systemName: status == "declined" ? "minus" : "arrow.right")
-                .font(.system(size: 13)).foregroundStyle(MThread.secondaryFg(scheme))
+                .glyphFont(13).foregroundStyle(MThread.secondaryFg(scheme))
             Text(status == "declined" ? "Not moved"
                  : "Moving to \(label(of: status.replacingOccurrences(of: "accepted:", with: "")))")
-                .font(.system(size: 14)).foregroundStyle(MThread.secondaryFg(scheme))
+                .textFont(14).foregroundStyle(MThread.secondaryFg(scheme))
             Spacer(minLength: 0)
         }
         .frame(minHeight: 36)
@@ -315,14 +315,14 @@ struct MobileHandoffRequestCard: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Move this chat to another machine?")
-                    .font(.system(size: 16, weight: .bold)).foregroundStyle(MThread.fg(scheme))
+                    .textFont(16, weight: .bold).foregroundStyle(MThread.fg(scheme))
                 Text(candidates.isEmpty
                      ? "This machine has no linked machines."
                      : "It moves with its conversation and its code, uncommitted changes included. This copy becomes read-only.")
-                    .font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
+                    .textFont(12).foregroundStyle(MThread.secondaryFg(scheme))
             }
             if let error {
-                Text(error).font(.system(size: 14)).foregroundStyle(MThread.dangerFg(scheme))
+                Text(error).textFont(14).foregroundStyle(MThread.dangerFg(scheme))
             }
             if !candidates.isEmpty {
                 MobileChoiceSection(title: "Machine") {
@@ -344,7 +344,7 @@ struct MobileHandoffRequestCard: View {
             }
             if let t = target, !t.linked {
                 Text("This machine is not linked to \(t.label) yet. Moving the chat links them first, with a code this device creates there. Choose what agents here may do there.")
-                    .font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
+                    .textFont(12).foregroundStyle(MThread.secondaryFg(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                 MobileChoiceSection(title: "What agents here may do there") {
                     // Un fil ne se déplace pas par un lien en lecture seule.
@@ -356,7 +356,7 @@ struct MobileHandoffRequestCard: View {
             }
             if let t = target, t.canClone && !t.hasProject {
                 Text("No project is available on this machine.")
-                    .font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
+                    .textFont(12).foregroundStyle(MThread.secondaryFg(scheme))
             }
             let action = HandoffMoveAction.for(target)
             // Agit sur une autre machine : les robots de preuve ne le pressent qu'avec le crochet

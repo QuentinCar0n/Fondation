@@ -10,17 +10,17 @@ struct PermissionModeExplanation: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Permissions")
-                .font(.system(size: 12, weight: .medium))
+                .textFont(12, weight: .medium)
                 .foregroundStyle(FStyle.fgMuted(scheme))
             Label(display.title, systemImage: display.systemImage)
-                .font(.system(size: 14))
+                .textFont(14)
                 .foregroundStyle(display.isWarning ? FTone.warning.color : FStyle.fg(scheme))
             Text(display.detail)
-                .font(.system(size: 12))
+                .textFont(12)
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             Text(PermissionModeDisplay.simpleModeNote)
-                .font(.system(size: 11))
+                .textFont(11)
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
         }

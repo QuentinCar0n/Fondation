@@ -52,7 +52,7 @@ private struct ExtensionSettingsRow: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: Self.symbol(info.id))
-                    .font(.system(size: 15, weight: .regular))
+                    .glyphFont(15, weight: .regular)
                     .foregroundStyle(FStyle.accent(scheme))
                     .frame(width: 28, height: 28)
                     .background(FStyle.accent(scheme).opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
@@ -70,7 +70,7 @@ private struct ExtensionSettingsRow: View {
                     }
                     if let line = row.stateLine {
                         HStack(spacing: 8) {
-                            Label(line, systemImage: "exclamationmark.triangle").font(.system(size: 12.5)).foregroundStyle(.orange)
+                            Label(line, systemImage: "exclamationmark.triangle").textFont(12.5).foregroundStyle(.orange)
                             // Restart = off then on (resets the circuit breaker).
                             SSmallButton("Restart") { Task { await restart() } }.disabled(busy)
                         }
@@ -89,14 +89,14 @@ private struct ExtensionSettingsRow: View {
                         SMuted("No special permissions")
                     } else {
                         ForEach(row.permissionWords, id: \.self) { word in
-                            Label(word, systemImage: "checkmark.shield").font(.system(size: 12.5)).foregroundStyle(SettingsColors.muted(scheme))
+                            Label(word, systemImage: "checkmark.shield").textFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
                         }
                     }
                 }
                 .padding(.top, 4)
                 .padding(.leading, 4)
             } label: {
-                Text("Permissions").font(.system(size: 12.5)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Permissions").textFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
             }
             .padding(.leading, 40)
             .accessibilityElement(children: .contain)
@@ -110,7 +110,7 @@ private struct ExtensionSettingsRow: View {
         // state (as fd.thread.status in ShellViews.swift).
         .overlay(alignment: .topLeading) {
             Text(row.stateValue)
-                .font(.system(size: 1))
+                .glyphFont(1)
                 .foregroundStyle(.clear)
                 .frame(width: 1, height: 1)
                 .allowsHitTesting(false)

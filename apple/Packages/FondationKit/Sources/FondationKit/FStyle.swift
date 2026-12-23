@@ -103,10 +103,10 @@ public enum FStyle {
     public static let removed = hex(0xE5646B)
     public static let stop = hex(0xD9453F)
 
-    public static let body = Font.system(size: 14)
-    public static let bodyMedium = Font.system(size: 14, weight: .medium)
-    public static let small = Font.system(size: 12.5)
-    public static let mono = Font.system(size: 12.5, design: .monospaced)
+    public static let body = TextFont(14)
+    public static let bodyMedium = TextFont(14, weight: .medium)
+    public static let small = TextFont(12.5)
+    public static let mono = TextFont(12.5, design: .monospaced)
 
     /// Badge projet : deux lettres, teinte stable dérivée du nom.
     public static func badgeTint(for name: String) -> Color {

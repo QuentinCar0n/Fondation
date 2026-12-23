@@ -25,7 +25,7 @@ struct MobileScreensBrandMark: View {
             HStack(spacing: 8) {
                 FondationWordmark(size: compact ? 18 : 22)
                 if let stageLabel {
-                    Text(stageLabel.uppercased()).font(.scaled(9, weight: .bold)).tracking(1.1)
+                    Text(stageLabel.uppercased()).textFont(9, weight: .bold).tracking(1.1)
                         .foregroundStyle(MStyle.muted)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(MStyle.fg.opacity(0.08), in: Capsule())
@@ -33,7 +33,7 @@ struct MobileScreensBrandMark: View {
             }
             if !compact {
                 Text("Mobile control surface for your live coding environments")
-                    .font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.muted)
+                    .textFont(12, weight: .medium).foregroundStyle(MStyle.muted)
             }
         }
         .accessibilityElement(children: .combine)
@@ -225,15 +225,15 @@ struct MobileNewChatProjectChip: View {
                     ProjectIconView(projectId: p.id, name: p.name, size: 16)
                 } else {
                     Image(systemName: "sparkle")
-                        .font(.scaled(12, weight: .semibold))
+                        .glyphFont(12, weight: .semibold)
                         .foregroundStyle(MStyle.indigo)
                         .frame(width: 16, height: 16)
                 }
                 Text(project?.name ?? "Just chat")
-                    .font(.scaled(13, weight: .medium))
+                    .textFont(13, weight: .medium)
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
-                    .font(.scaled(9, weight: .semibold))
+                    .glyphFont(9, weight: .semibold)
             }
             .foregroundStyle(MStyle.fg.opacity(0.7))
             .padding(.horizontal, 8)
@@ -359,7 +359,7 @@ struct MobileNewChatProjectButton: View {
                     ProjectIconView(projectId: p.id, name: p.name, size: 24)
                 } else {
                     Image(systemName: "folder")
-                        .font(.scaled(15, weight: .regular))
+                        .glyphFont(15, weight: .regular)
                         .foregroundStyle(MStyle.fg)
                 }
             }

@@ -58,7 +58,7 @@ struct MobileCustomizeScreen: View {
                 }
                 MSSection { MobileConnectorRow(kind: .location) }
                 NavigationLink { MobileConnectorsScreen(store: store).modifier(MobileHidesDock()) } label: {
-                    Text("All connectors").font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.primary)
+                    Text("All connectors").textFont(15, weight: .medium).foregroundStyle(MStyle.primary)
                         .padding(.horizontal, MSMetrics.hig.textInset)
                         .frame(minHeight: MSMetrics.hig.minRow)
                         .contentShape(Rectangle())
@@ -84,13 +84,16 @@ struct MobileCustomizeScreen: View {
         NavigationLink { destination().modifier(MobileHidesDock()) } label: {
             HStack(spacing: MSMetrics.iconGap) {
                 MSAppIcon(symbol: symbol, color: color)
-                Text(title).font(.scaled(17)).foregroundStyle(MStyle.fg)
-                Spacer(minLength: 8)
-                if let v = value ?? (enabled ? nil : MSOffline.label) { Text(v).font(FStyle.status(16)).foregroundStyle(MStyle.muted).lineLimit(1) }
+                TextStack(spacing: 4) {
+                    Text(title).textFont(17).foregroundStyle(MStyle.fg)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let v = value ?? (enabled ? nil : MSOffline.label) { Text(v).textFont(FStyle.status(16)).foregroundStyle(MStyle.muted).lineLimit(1) }
+                }
                 MSChevron()
             }
             .padding(.horizontal, MSMetrics.hig.hPad)
-            .frame(minHeight: MSMetrics.iconRow)
+            .textRow(height: MSMetrics.iconRow)
             .contentShape(Rectangle())
         }
         .buttonStyle(MSPressStyle())

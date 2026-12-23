@@ -161,7 +161,7 @@ struct NewBotSheet: View {
             .frame(height: 430)
             VStack(alignment: .leading, spacing: 10) {
                 if let error {
-                    Text(error).font(SFont.ui(12.5)).foregroundStyle(FStyle.removed)
+                    Text(error).settingsFont(12.5).foregroundStyle(FStyle.removed)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
@@ -186,8 +186,8 @@ struct NewBotSheet: View {
         let open = showsEngine || summary == nil || refusal != nil
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text("Engine").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
-                Text(summary ?? "Choose an engine").font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
+                Text("Engine").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
+                Text(summary ?? "Choose an engine").settingsFont(13).foregroundStyle(SettingsColors.strong(scheme))
                     .lineLimit(1)
                 Spacer()
                 if summary != nil, refusal == nil {
@@ -213,9 +213,9 @@ struct NewBotSheet: View {
         HStack(alignment: .center, spacing: 12) {
             TodayTile(symbol: BotProactiveStyle.sparkle, tint: DataHue.accent.mark(scheme), size: 30)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Checks in").font(SFont.ui(13, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                Text("Checks in").settingsFont(13, .semibold).foregroundStyle(SettingsColors.strong(scheme))
                 Text(proactiveOn ? BotProactiveText.summary(proactiveSettings) : "Off. The bot only answers what it receives.")
-                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
@@ -234,11 +234,11 @@ struct NewBotSheet: View {
                 withAnimation(.snappy(duration: 0.28)) { showsPersona.toggle() }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                    Image(systemName: "chevron.right").glyphFont(10, weight: .semibold)
                         .rotationEffect(.degrees(showsPersona ? 90 : 0))
-                    Text("Customize persona").font(SFont.ui(13, .medium))
+                    Text("Customize persona").settingsFont(13, .medium)
                     if persona != template.presetPersona {
-                        Text("Edited").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text("Edited").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                     }
                 }
                 .foregroundStyle(SettingsColors.strong(scheme))
@@ -344,9 +344,9 @@ struct NewBotSheet: View {
 
     private func header(_ title: String, _ subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 17, weight: .semibold))
+            Text(title).textFont(17, weight: .semibold)
                 .accessibilityAddTraits(.isHeader)
-            Text(subtitle).font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
+            Text(subtitle).settingsFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -354,7 +354,7 @@ struct NewBotSheet: View {
     @ViewBuilder
     private func field<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+            Text(title).settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
             content()
         }
     }

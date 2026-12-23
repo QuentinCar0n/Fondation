@@ -10,7 +10,7 @@ struct ActivityDetailHeader: View {
     var body: some View {
         HStack(spacing: 10) {
             slots.leading
-            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+            Text(title).textFont(14, weight: .medium).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
             if let crumb { crumb.padding(.leading, 6) }
             Spacer(minLength: 0)
             slots.trailing
@@ -32,14 +32,14 @@ struct ActivityBreadcrumb: View {
         HStack(spacing: 6) {
             Button(action: onBack) {
                 HStack(spacing: 4) {
-                    Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold))
+                    Image(systemName: "chevron.left").glyphFont(10, weight: .semibold)
                     Text(backTitle)
                 }
-                .font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                .textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
             }
             .buttonStyle(.plain)
             .keyboardShortcut("[", modifiers: .command)
-            Text("/").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+            Text("/").textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
             if let onProject {
                 Button(action: onProject) { project }
                     .buttonStyle(.plain)
@@ -55,7 +55,7 @@ struct ActivityBreadcrumb: View {
     private var project: some View {
         HStack(spacing: 6) {
             ProjectBadge(name: projectName)
-            Text(projectName).font(FStyle.small).foregroundStyle(AU.muted(scheme))
+            Text(projectName).textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
         }
     }
 }

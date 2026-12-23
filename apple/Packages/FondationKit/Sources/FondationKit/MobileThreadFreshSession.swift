@@ -10,8 +10,8 @@ struct TimelineFreshSessionDivider: View {
     var body: some View {
         HStack(spacing: 8) {
             Rectangle().fill(Color.secondary.opacity(0.25)).frame(height: 1)
-            Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-            Text("New session").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).fixedSize()
+            Image(systemName: "arrow.clockwise").glyphFont(11, weight: .medium).foregroundStyle(.secondary)
+            Text("New session").textFont(12, weight: .medium).foregroundStyle(.secondary).fixedSize()
             Rectangle().fill(Color.secondary.opacity(0.25)).frame(height: 1)
         }
         .padding(.vertical, 6)

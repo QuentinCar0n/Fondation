@@ -152,7 +152,7 @@ struct MobileLinkedThreadView: View {
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.tertiarySystemFill)))
             }
         case "assistant_message":
-            MarkdownView(item.kind.text ?? "", fontSize: 15)
+            MarkdownView(item.kind.text ?? "", textSize: 15)
         default:
             let open = expanded.contains(item.id)
             Button {

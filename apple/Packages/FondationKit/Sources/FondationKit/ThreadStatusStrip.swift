@@ -13,10 +13,10 @@ public struct ThreadStatusStrip: View {
     let bottomInset: CGFloat
     let awayFromEnd: Bool
     #if os(iOS)
-    @ScaledMetric(relativeTo: .footnote) private var statusSize: CGFloat = 13
+    @TextSize private var statusSize: CGFloat = 13
     @Environment(\.dynamicTypeSize) private var typeSize
     #else
-    private let statusSize: CGFloat = 12
+    @TextSize private var statusSize: CGFloat = 12
     #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
@@ -173,7 +173,7 @@ struct WorkingGlyph: View {
     var body: some View {
         Group {
             if reduceMotion {
-                Image(systemName: FStatus.working.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                Image(systemName: FStatus.working.symbol).glyphFont(11, weight: .semibold).foregroundStyle(.secondary)
             } else {
                 TimelineView(.animation(minimumInterval: style == .fondation ? 1.0 / 30 : 1.0 / 12)) { ctx in
                     frame(ctx.date.timeIntervalSinceReferenceDate)
@@ -190,7 +190,7 @@ struct WorkingGlyph: View {
         case .claude, .auto:
             let frames = AgentWorkingRow.sparkFrames
             Text(frames[Int(t * 8) % frames.count])
-                .font(.system(size: 12, weight: .semibold))
+                .textFont(12, weight: .semibold)
                 .foregroundStyle(AgentWorkingRow.claudeOrange)
         case .codex:
             Circle().fill(.primary).frame(width: 6, height: 6).opacity(0.35 + 0.65 * (0.5 + 0.5 * sin(t * 3)))

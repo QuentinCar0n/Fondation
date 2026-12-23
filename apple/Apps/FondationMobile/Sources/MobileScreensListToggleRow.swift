@@ -1,3 +1,4 @@
+import FondationKit
 import SwiftUI
 
 // [ios-screens] iOS components/ui/ListToggleRow.tsx : interrupteur de réglage sur plusieurs environnements.
@@ -27,7 +28,7 @@ struct MobileScreensListToggleRow: View {
                 MSRowLayout(icon: icon, label: label, description: subtitle, disabled: disabled) {
                     Button { picked.toggle(); onChange(picked) } label: {
                         Text(picked ? "Mixed · Set off" : "Mixed · Set on")
-                            .font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
+                            .textFont(14, weight: .medium).foregroundStyle(MStyle.fg)
                             .padding(.horizontal, 12).padding(.vertical, 8)
                             .background(MStyle.fg.opacity(0.08), in: Capsule())
                     }

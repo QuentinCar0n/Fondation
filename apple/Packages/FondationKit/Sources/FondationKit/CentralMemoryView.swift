@@ -32,7 +32,7 @@ public struct CentralMemorySection: View {
                 CentralMemoryCard(title: nil, compact: compact) {
                     CentralMemoryRow(compact: compact) {
                         Text("The memory store is not available on this Mac yet. Update Fondation to use it.")
-                            .font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+                            .textFont(13).foregroundStyle(FStyle.textMuted(scheme))
                     }
                 }
             } else if !model.loaded {
@@ -79,16 +79,16 @@ public struct CentralMemorySection: View {
                 searchField
             }
             if let e = model.error {
-                Text(e).font(.system(size: 12)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                Text(e).textFont(12).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
     private var searchField: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+            Image(systemName: "magnifyingglass").glyphFont(13).foregroundStyle(FStyle.textMuted(scheme))
             CentralMemoryField(prompt: "Search memories", text: $model.query)
-                .font(.system(size: 14))
+                .textFont(14)
                 .autocorrectionDisabled()
                 .onChange(of: model.query) { _, _ in
                     searchTask?.cancel()
@@ -121,7 +121,7 @@ public struct CentralMemorySection: View {
                     Text(model.query.isEmpty
                          ? "No memories yet. Agents remember facts you approve, and you can add your own with +."
                          : "No memory matches this search.")
-                        .font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+                        .textFont(13).foregroundStyle(FStyle.textMuted(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -140,7 +140,7 @@ public struct CentralMemorySection: View {
     private func memoryRow(_ m: CentralMemory) -> some View {
         CentralMemoryRow(compact: compact) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(m.text).font(.system(size: 14)).foregroundStyle(FStyle.text(scheme))
+                Text(m.text).textFont(14).foregroundStyle(FStyle.text(scheme))
                     .lineLimit(6).fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 metaLine(m)
@@ -164,11 +164,11 @@ public struct CentralMemorySection: View {
     private func metaLine(_ m: CentralMemory) -> some View {
         HStack(spacing: 6) {
             if m.pinned {
-                Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(FStyle.textMuted(scheme))
+                Image(systemName: "pin.fill").glyphFont(10).foregroundStyle(FStyle.textMuted(scheme))
                     .accessibilityLabel("Pinned")
             }
             let parts = [CentralMemoryModel.sourceLabel(m.source), m.subject].filter { !$0.isEmpty }
-            Text(parts.joined(separator: " · ")).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
+            Text(parts.joined(separator: " · ")).textFont(12).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
         }
     }
 
@@ -177,7 +177,7 @@ public struct CentralMemorySection: View {
             CentralMemoryCard(title: nil, compact: compact) {
                 CentralMemoryRow(compact: compact) {
                     Text("Nothing to review. What agents learn in chats waits here until you approve it.")
-                        .font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+                        .textFont(13).foregroundStyle(FStyle.textMuted(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -187,10 +187,10 @@ public struct CentralMemorySection: View {
                     if i > 0 { CentralMemoryDivider() }
                     CentralMemoryRow(compact: compact) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(m.text).font(.system(size: 14)).foregroundStyle(FStyle.text(scheme))
+                            Text(m.text).textFont(14).foregroundStyle(FStyle.text(scheme))
                                 .fixedSize(horizontal: false, vertical: true)
                             Text([model.scopeLabel(m.scope), CentralMemoryModel.sourceLabel(m.source)].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                                .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                         }
                         Spacer(minLength: 6)
                         CentralMemoryIconButton(icon: "xmark", label: "Decline") { Task { await model.reject(m) } }

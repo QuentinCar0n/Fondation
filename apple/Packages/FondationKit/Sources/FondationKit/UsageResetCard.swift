@@ -34,11 +34,11 @@ public struct UsageResetCard: View {
     }
 
     #if os(macOS)
-    private static let titleFont = Font.system(size: 13, weight: .medium)
-    private static let detailFont = Font.system(size: 12)
+    private static let titleFont = TextFont(13, weight: .medium)
+    private static let detailFont = TextFont(12)
     #else
-    private static let titleFont = Font.subheadline.weight(.semibold)
-    private static let detailFont = Font.footnote
+    private static let titleFont = TextFont.native(.subheadline.weight(.semibold))
+    private static let detailFont = TextFont.native(.footnote)
     #endif
 
     public var body: some View {
@@ -74,8 +74,8 @@ public struct UsageResetCard: View {
             let summary = choice.summary(nowMs: Int64(ctx.date.timeIntervalSince1970 * 1000))
             VStack(alignment: .leading, spacing: 2) {
                 Text(account.map { "\(choice.title) · \($0)" } ?? choice.title)
-                    .font(Self.titleFont).foregroundStyle(FStyle.fg(scheme))
-                Text(summary).font(Self.detailFont).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
+                    .textFont(Self.titleFont).foregroundStyle(FStyle.fg(scheme))
+                Text(summary).textFont(Self.detailFont).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
             }
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
@@ -83,7 +83,7 @@ public struct UsageResetCard: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(Self.detailFont).foregroundStyle(FStyle.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+        Text(text).textFont(Self.detailFont).foregroundStyle(FStyle.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
     }
 
     private var button: some View {
@@ -136,10 +136,10 @@ struct UsageResetButton: View {
 
     #if os(macOS)
     private static let height: CGFloat = 32
-    private static let font = Font.system(size: 12.5, weight: .semibold)
+    private static let font = TextFont(12.5, weight: .semibold)
     #else
     private static let height: CGFloat = 50
-    private static let font = Font.callout.weight(.semibold)
+    private static let font = TextFont.native(.callout.weight(.semibold))
     #endif
 
     /// While the provider answers, the bar climbs without reaching the end: only an answer fills it.
@@ -160,7 +160,7 @@ struct UsageResetButton: View {
             HStack(spacing: 0) {
                 mark
                 Text(phase.title)
-                    .font(Self.font).foregroundStyle(FStyle.fg(scheme))
+                    .textFont(Self.font).foregroundStyle(FStyle.fg(scheme))
                     .contentTransition(.opacity)
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity)

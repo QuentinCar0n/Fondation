@@ -142,7 +142,7 @@ struct AcpSupportBadge: View {
     @State private var cache = AcpSupportCache.shared
     var body: some View {
         if let l = cache.labels[instanceId], !l.isEmpty {
-            Text(l).font(SFont.ui(11, .medium))
+            Text(l).settingsFont(11, .medium)
                 .foregroundStyle(l == "Incompatible" ? FStyle.removed : SettingsColors.muted(scheme))
                 .padding(.horizontal, 6).frame(height: 18)
                 .background(Capsule().fill(SettingsColors.muted(scheme).opacity(0.12)))

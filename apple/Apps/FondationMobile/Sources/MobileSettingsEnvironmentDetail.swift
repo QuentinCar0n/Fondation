@@ -57,7 +57,7 @@ struct MobileSettingsEnvironmentDetail: View {
             }
             if updater.outdated { MSEnvUpdateSection(store: store) }
             if let n = updater.notice {
-                Text(n).font(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
+                Text(n).textFont(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
             }
             MSSection("Environment") {
                 // [w4] Type de machine (Server, Laptop, Desktop...) et son symbole.
@@ -166,21 +166,21 @@ struct MobileSettingsEnvironmentDetail: View {
                     if i > 0 { MSSeparator() }
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(r.0).font(.scaled(14, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                            Text(r.0).textFont(14, design: .monospaced).lineLimit(1).truncationMode(.middle)
                             HStack(spacing: 6) {
-                                Text(r.1 ? "Found automatically" : relayRoute(r.0) ? "Fondation Connect" : "Paired directly").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                                Text(r.1 ? "Found automatically" : relayRoute(r.0) ? "Fondation Connect" : "Paired directly").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                                 if i == 0 && store.isConnected {
-                                    Text("In use").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.primary)
+                                    Text("In use").textFont(12, weight: .semibold).foregroundStyle(MStyle.primary)
                                         .padding(.horizontal, 6).padding(.vertical, 2).background(MStyle.primary.opacity(0.15), in: Capsule())
                                 }
                                 // [w4] Route dont l'hôte refuse la connexion de l'appareil.
                                 if i == 0 && refused {
-                                    Text("Sign-in refused").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.danger)
+                                    Text("Sign-in refused").textFont(12, weight: .semibold).foregroundStyle(MStyle.danger)
                                         .padding(.horizontal, 6).padding(.vertical, 2).background(MStyle.danger.opacity(0.15), in: Capsule())
                                 }
                             }
                             if i == 0 && refused {
-                                Text(W4Routes.refusedHint).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                                Text(W4Routes.refusedHint).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }

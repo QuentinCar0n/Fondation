@@ -510,15 +510,15 @@ struct MobileThreadGitSheets: ViewModifier {
                     // GitActionProgressOverlay.tsx : pastille "Source control" + libellé de l'action.
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text(label).font(.system(size: 14, weight: .medium)).foregroundStyle(MStyle.fg)
+                        Text(label).textFont(14, weight: .medium).foregroundStyle(MStyle.fg)
                         TimelineView(.periodic(from: router.busySince, by: 1)) { ctx in
                             let elapsed = Int(ctx.date.timeIntervalSince(router.busySince))
                             if elapsed >= 2 {
-                                Text("Running for \(elapsed)s").font(.system(size: 12)).monospacedDigit().foregroundStyle(MStyle.muted)
+                                Text("Running for \(elapsed)s").textFont(12).monospacedDigit().foregroundStyle(MStyle.muted)
                             }
                         }
                     }
-                    .padding(.horizontal, 14).frame(height: 36)
+                    .padding(.horizontal, 14).frame(minHeight: 36)
                     .background(.regularMaterial, in: Capsule())
                     .padding(.top, 8)
                     .accessibilityElement(children: .combine)
@@ -527,14 +527,14 @@ struct MobileThreadGitSheets: ViewModifier {
                 } else if let done = router.success {
                     HStack(spacing: 10) {
                         Label(done, systemImage: "checkmark.circle.fill")
-                            .font(.system(size: 14, weight: .medium)).foregroundStyle(MStyle.fg)
+                            .textFont(14, weight: .medium).foregroundStyle(MStyle.fg)
                         if let url = router.successURL {
                             Button("View") { UIApplication.shared.open(url); router.success = nil; router.successURL = nil }
-                                .font(.system(size: 14, weight: .semibold)).foregroundStyle(MStyle.primary)
+                                .textFont(14, weight: .semibold).foregroundStyle(MStyle.primary)
                                 .accessibilityLabel("View")
                         }
                     }
-                        .padding(.horizontal, 14).frame(height: 36)
+                        .padding(.horizontal, 14).frame(minHeight: 36)
                         .background(.regularMaterial, in: Capsule())
                         .padding(.top, 8)
                         .transition(.opacity)
@@ -563,10 +563,10 @@ private struct MobileGitRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 17)).foregroundStyle(disabled ? MStyle.muted : MStyle.fg).frame(width: 24)
+                Image(systemName: icon).glyphFont(17).foregroundStyle(disabled ? MStyle.muted : MStyle.fg).frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(label).font(.system(size: 16)).foregroundStyle(disabled ? MStyle.muted : MStyle.fg)
-                    if let detail { Text(detail).font(.system(size: 13)).foregroundStyle(MStyle.muted) }
+                    Text(label).textFont(16).foregroundStyle(disabled ? MStyle.muted : MStyle.fg)
+                    if let detail { Text(detail).textFont(13).foregroundStyle(MStyle.muted) }
                 }
                 Spacer(minLength: 0)
             }
@@ -639,7 +639,7 @@ struct MobileGitOverviewSheet: View {
                 }
                 if let wt = thread?.worktreePath {
                     Section("Worktree") {
-                        Text(wt).font(.system(size: 13)).foregroundStyle(MStyle.muted).textSelection(.enabled)
+                        Text(wt).textFont(13).foregroundStyle(MStyle.muted).textSelection(.enabled)
                     }
                 }
             }
@@ -652,8 +652,8 @@ struct MobileGitOverviewSheet: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
-                        Text(s.branch ?? "Detached HEAD").font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                        Text(MobileGitLogic.summary(s)).font(.system(size: 12)).foregroundStyle(MStyle.muted).lineLimit(1)
+                        Text(s.branch ?? "Detached HEAD").textFont(16, weight: .semibold).lineLimit(1)
+                        Text(MobileGitLogic.summary(s)).textFont(12).foregroundStyle(MStyle.muted).lineLimit(1)
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
@@ -760,7 +760,7 @@ struct MobileGitBranchesSheet: View {
                                     Text(ref.name).foregroundStyle(MStyle.fg)
                                     Text(wt != nil ? (here ? "Checked out in this chat" : "Checked out in another worktree")
                                          : ["main", "master"].contains(ref.name) ? "Default branch" : "Local branch")
-                                        .font(.system(size: 13)).foregroundStyle(MStyle.muted)
+                                        .textFont(13).foregroundStyle(MStyle.muted)
                                 }
                                 Spacer()
                                 if ref.isCurrent { Image(systemName: "checkmark").foregroundStyle(MStyle.primary) }
@@ -816,23 +816,23 @@ struct MobileGitCommitSheet: View {
                 VStack(alignment: .leading, spacing: 20) {
                     if s.isDefault {
                         Text("You’re on the default branch. You can create a new branch when committing.")
-                            .font(.system(size: 14)).foregroundStyle(MStyle.warning)
+                            .textFont(14).foregroundStyle(MStyle.warning)
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Commit message").font(.system(size: 14, weight: .medium)).foregroundStyle(MStyle.fg)
+                        Text("Commit message").textFont(14, weight: .medium).foregroundStyle(MStyle.fg)
                         TextField("Describe your changes…", text: $message, axis: .vertical)
                             .lineLimit(4...8)
                             .padding(.horizontal, 16).padding(.vertical, 12)
                             .background(MStyle.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .accessibilityLabel("Commit message")
-                        Text("Leave empty to generate a message automatically.").font(.system(size: 12)).foregroundStyle(MStyle.muted)
+                        Text("Leave empty to generate a message automatically.").textFont(12).foregroundStyle(MStyle.muted)
                     }
                     VStack(alignment: .leading, spacing: 0) {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("Changed files").font(.system(size: 16, weight: .bold)).foregroundStyle(MStyle.fg)
+                                Text("Changed files").textFont(16, weight: .bold).foregroundStyle(MStyle.fg)
                                 if !all.isEmpty {
-                                    Text("\(selected.count) of \(all.count) selected · +\(ins) −\(del)").font(.system(size: 12)).foregroundStyle(MStyle.muted)
+                                    Text("\(selected.count) of \(all.count) selected · +\(ins) −\(del)").textFont(12).foregroundStyle(MStyle.muted)
                                 }
                             }
                             Spacer()
@@ -840,7 +840,7 @@ struct MobileGitCommitSheet: View {
                                 Button(selected.count == all.count ? "Deselect all" : "Select all") {
                                     excluded = selected.count == all.count ? Set(all.map(\.path)) : []
                                 }
-                                .font(.system(size: 15, weight: .medium))
+                                .textFont(15, weight: .medium)
                             }
                         }
                         .padding(.bottom, 8)
@@ -848,24 +848,24 @@ struct MobileGitCommitSheet: View {
                             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 16)
                         } else if let loadError {
                             VStack(alignment: .leading, spacing: 12) {
-                                Text(loadError).font(.system(size: 14)).foregroundStyle(MStyle.danger)
+                                Text(loadError).textFont(14).foregroundStyle(MStyle.danger)
                                 Button("Try again") { Task { await load() } }.buttonStyle(.bordered)
                             }
                             .padding(.vertical, 12)
                         } else if all.isEmpty {
-                            Text("No changed files to commit.").font(.system(size: 14)).foregroundStyle(MStyle.muted).padding(.vertical, 16)
+                            Text("No changed files to commit.").textFont(14).foregroundStyle(MStyle.muted).padding(.vertical, 16)
                         } else {
                             ForEach(all) { f in fileRow(f) }
                         }
                     }
                     VStack(spacing: 8) {
                         Button { submit(newBranch: false) } label: {
-                            Label("Commit changes", systemImage: "checkmark").frame(maxWidth: .infinity).frame(height: 44)
+                            Label("Commit changes", systemImage: "checkmark").frame(maxWidth: .infinity).frame(minHeight: 44)
                         }
                         .fAccentProminentButton(glass: false)
                         .disabled(selected.isEmpty || busy)
                         Button { submit(newBranch: true) } label: {
-                            Label("Commit on a new branch", systemImage: "arrow.branch").frame(maxWidth: .infinity).frame(height: 44)
+                            Label("Commit on a new branch", systemImage: "arrow.branch").frame(maxWidth: .infinity).frame(minHeight: 44)
                         }
                         .disabled(selected.isEmpty || busy)
                     }
@@ -877,8 +877,8 @@ struct MobileGitCommitSheet: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
-                        Text("Commit changes").font(.system(size: 16, weight: .semibold))
-                        Text(s.known ? (s.branch ?? "(detached HEAD)") : "").font(.system(size: 12)).foregroundStyle(MStyle.muted)
+                        Text("Commit changes").textFont(16, weight: .semibold)
+                        Text(s.known ? (s.branch ?? "(detached HEAD)") : "").textFont(12).foregroundStyle(MStyle.muted)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -902,19 +902,19 @@ struct MobileGitCommitSheet: View {
                 ZStack {
                     if included {
                         Circle().fill(MStyle.primary)
-                        Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(MStyle.onPrimary)
+                        Image(systemName: "checkmark").glyphFont(11, weight: .bold).foregroundStyle(MStyle.onPrimary)
                     } else {
                         Circle().stroke(MStyle.muted, lineWidth: 1)
                     }
                 }
                 .frame(width: 20, height: 20)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.system(size: 14, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
-                    if !dir.isEmpty { Text(dir).font(.system(size: 12)).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle) }
+                    Text(name).textFont(14, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
+                    if !dir.isEmpty { Text(dir).textFont(12).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle) }
                 }
                 Spacer(minLength: 0)
-                Text("+\(st.0)").font(.system(size: 12)).foregroundStyle(FondationPalette.doneGreen)
-                Text("−\(st.1)").font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
+                Text("+\(st.0)").textFont(12).foregroundStyle(FondationPalette.doneGreen)
+                Text("−\(st.1)").textFont(12).foregroundStyle(FondationPalette.diffRed)
             }
             .frame(minHeight: 64)
             .overlay(alignment: .top) { Rectangle().fill(MStyle.border).frame(height: 1) }
@@ -967,20 +967,20 @@ struct MobileGitConfirmSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Confirm").font(.system(size: 12, weight: .semibold)).foregroundStyle(MStyle.muted).textCase(.uppercase)
-                    Text(copy.title).font(.system(size: 20, weight: .bold)).foregroundStyle(MStyle.fg)
-                    Text(copy.description).font(.system(size: 15)).foregroundStyle(MStyle.muted)
+                    Text("Confirm").textFont(12, weight: .semibold).foregroundStyle(MStyle.muted).textCase(.uppercase)
+                    Text(copy.title).textFont(20, weight: .bold).foregroundStyle(MStyle.fg)
+                    Text(copy.description).textFont(15).foregroundStyle(MStyle.muted)
                 }
                 VStack(spacing: 12) {
                     Button {
                         MobileGitRouter.shared.sheet = nil
                         MobileGitRunner.perform(store, action)
-                    } label: { Label(copy.cont, systemImage: "arrow.right.circle").frame(maxWidth: .infinity).frame(height: 44) }
+                    } label: { Label(copy.cont, systemImage: "arrow.right.circle").frame(maxWidth: .infinity).frame(minHeight: 44) }
                         .buttonStyle(.bordered)
                     Button {
                         MobileGitRouter.shared.sheet = nil
                         MobileGitRunner.perform(store, action, featureBranch: true)
-                    } label: { Label("Feature branch & continue", systemImage: "arrow.branch").frame(maxWidth: .infinity).frame(height: 44) }
+                    } label: { Label("Feature branch & continue", systemImage: "arrow.branch").frame(maxWidth: .infinity).frame(minHeight: 44) }
                         .fAccentProminentButton(glass: false)
                 }
                 Spacer(minLength: 0)

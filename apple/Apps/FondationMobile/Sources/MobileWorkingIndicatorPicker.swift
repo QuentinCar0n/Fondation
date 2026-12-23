@@ -27,15 +27,15 @@ struct MobileWorkingIndicatorPicker: View {
         return Button { select(s) } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
-                    Text(s.title).font(.scaled(15, weight: sel ? .semibold : .regular)).foregroundStyle(MStyle.fg)
+                    Text(s.title).textFont(15, weight: sel ? .semibold : .regular).foregroundStyle(MStyle.fg)
                     if s == .auto {
-                        Text(autoResolved.title).font(.scaled(11, weight: .medium)).foregroundStyle(MStyle.muted)
+                        Text(autoResolved.title).textFont(11, weight: .medium).foregroundStyle(MStyle.muted)
                             .padding(.horizontal, 6).padding(.vertical, 1.5)
                             .background(MStyle.fg.opacity(0.08), in: Capsule())
                     }
                     Spacer(minLength: 0)
                     Image(systemName: sel ? "checkmark.circle.fill" : "circle")
-                        .font(.scaled(18))
+                        .glyphFont(18)
                         .foregroundStyle(sel ? MStyle.primary : MStyle.chevron)
                 }
                 WorkingIndicatorPreview(style: s == .auto ? autoResolved : s,

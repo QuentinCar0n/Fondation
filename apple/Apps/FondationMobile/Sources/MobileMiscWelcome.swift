@@ -22,13 +22,13 @@ struct MobileWelcomeScreen: View {
             VStack(spacing: 0) {
                 // One brand line: the title. The wordmark header above it said the name a second time.
                 Text("Welcome to Fondation")
-                    .font(.scaled(32, weight: .bold)).tracking(-1.25)
+                    .textFont(32, weight: .bold).tracking(-1.25)
                     .lineSpacing(39 - 38.2)
                     .multilineTextAlignment(.center).foregroundStyle(.white)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("fd.onboarding.welcomeTitle")
                 Text("Sign in once to connect to all your computers.")
-                    .font(.scaled(17)).lineSpacing(24 - 20.3)
+                    .textFont(17).lineSpacing(24 - 20.3)
                     .foregroundStyle(Color(red: 0xAA / 255, green: 0xA9 / 255, blue: 0xB2 / 255))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 246)
@@ -36,7 +36,7 @@ struct MobileWelcomeScreen: View {
                 if uiMode == .simple { steps.padding(.top, 28) }
                 Button { signIn = true } label: {
                     Text("Sign in to Fondation Connect")
-                        .font(.scaled(17, weight: .semibold)).foregroundStyle(.black)
+                        .textFont(17, weight: .semibold).foregroundStyle(.black)
                         .frame(maxWidth: .infinity, minHeight: 52)
                         .background(Color.white, in: Capsule())
                 }
@@ -45,7 +45,7 @@ struct MobileWelcomeScreen: View {
                 .padding(.top, 36)
                 Button { if uiMode == .simple { pairIntro = true } else { addEnvironment = true } } label: {
                     Text(uiMode == .simple ? "Pair this iPhone" : "Connect locally instead")
-                        .font(.scaled(15)).underline(color: Color(red: 0x62 / 255, green: 0x61 / 255, blue: 0x68 / 255))
+                        .textFont(15).underline(color: Color(red: 0x62 / 255, green: 0x61 / 255, blue: 0x68 / 255))
                         .foregroundStyle(Color(red: 0xAA / 255, green: 0xA9 / 255, blue: 0xB2 / 255))
                         .frame(maxWidth: .infinity, minHeight: 54)
                 }
@@ -63,7 +63,7 @@ struct MobileWelcomeScreen: View {
                     }
                 } label: {
                     Label("Open Health", systemImage: "heart.text.square")
-                        .font(.scaled(15)).foregroundStyle(Color(red: 0xAA / 255, green: 0xA9 / 255, blue: 0xB2 / 255))
+                        .textFont(15).foregroundStyle(Color(red: 0xAA / 255, green: 0xA9 / 255, blue: 0xB2 / 255))
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.plain)
@@ -109,11 +109,11 @@ extension MobileWelcomeScreen {
 
     private func step(_ n: Int, _ title: String, _ detail: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Text("\(n)").font(.scaled(15, weight: .semibold)).monospacedDigit()
+            Text("\(n)").glyphFont(15, weight: .semibold).monospacedDigit()
                 .foregroundStyle(.black).frame(width: 24, height: 24).background(Color.white, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.scaled(16, weight: .semibold)).foregroundStyle(.white)
-                Text(detail).font(.scaled(14)).foregroundStyle(.white.opacity(0.6))
+                Text(title).textFont(16, weight: .semibold).foregroundStyle(.white)
+                Text(detail).textFont(14).foregroundStyle(.white.opacity(0.6))
             }
         }
         .accessibilityElement(children: .combine)

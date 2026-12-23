@@ -112,10 +112,10 @@ struct ReadAloudHostedRows: View {
                 ForEach(HostedSpeech.models, id: \.id) { m in
                     Button { model = m.id } label: {
                         HStack {
-                            Text(m.label).font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
-                            Text(m.id).font(.system(size: 11, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme))
+                            Text(m.label).settingsFont(13).foregroundStyle(SettingsColors.strong(scheme))
+                            Text(m.id).textFont(11, design: .monospaced).foregroundStyle(SettingsColors.muted(scheme))
                             Spacer()
-                            if m.id == model { Text("Selected").font(SFont.ui(12, .medium)).foregroundStyle(SettingsRootView.accent) }
+                            if m.id == model { Text("Selected").settingsFont(12, .medium).foregroundStyle(SettingsRootView.accent) }
                         }
                         .padding(.horizontal, 10).frame(height: 32).contentShape(Rectangle())
                     }
@@ -132,7 +132,7 @@ struct ReadAloudHostedRows: View {
         }
         SRow("Speed") {
             HStack(spacing: 10) {
-                Text(String(format: "%.2g×", speed)).font(.system(size: 12, weight: .medium, design: .monospaced))
+                Text(String(format: "%.2g×", speed)).textFont(12, weight: .medium, design: .monospaced)
                     .foregroundStyle(SettingsColors.strong(scheme)).frame(width: 44)
                 SSlider(value: $speed, range: 0.5...2, step: 0.25, label: "Read-aloud speed").frame(width: 148)
             }
@@ -168,21 +168,21 @@ struct ReadAloudKeySheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(confirmRemove ? "Remove the OpenAI key?" : hasKey ? "Manage OpenAI key" : "Read replies aloud with OpenAI?")
-                .font(.system(size: 16, weight: .semibold))
+                .textFont(16, weight: .semibold)
             if confirmRemove {
-                Text("Read aloud turns off until you add a key again.").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Read aloud turns off until you add a key again.").settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
             } else {
                 Text("Reply text is sent to OpenAI with your key when you read it aloud. The key stays in this Mac's keychain.")
-                    .font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
-                Text("API key").font(SFont.ui(12, .medium))
+                    .settingsFont(13).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
+                Text("API key").settingsFont(12, .medium)
                 SecureField("", text: $key, prompt: Text("Enter API key"))
-                    .textFieldStyle(.plain).font(SFont.ui(13))
+                    .textFieldStyle(.plain).settingsFont(13)
                     .padding(.horizontal, 8).frame(height: 28).sField()
                     .accessibilityLabel("OpenAI API key")
                 if key.contains("://") || key.hasPrefix("op:") {
-                    Text("Enter an API key, not a URL or secret reference.").font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
+                    Text("Enter an API key, not a URL or secret reference.").settingsFont(12).foregroundStyle(FStyle.hex(0xF87171))
                 }
-                if active { Text("Updating the key keeps read aloud on.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)) }
+                if active { Text("Updating the key keeps read aloud on.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)) }
             }
             HStack {
                 if hasKey, !confirmRemove { SButton("Remove key…", destructive: true) { confirmRemove = true } }

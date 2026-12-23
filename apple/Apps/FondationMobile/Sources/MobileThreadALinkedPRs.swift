@@ -29,10 +29,10 @@ struct MobileThreadALinkedPRSection: View {
             }
             Button { linkInput = ""; linkError = nil; linking = true } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "link").font(.scaled(17)).foregroundStyle(MStyle.fg).frame(width: 24)
+                    Image(systemName: "link").glyphFont(17).foregroundStyle(MStyle.fg).frame(width: 24)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Link pull request").foregroundStyle(MStyle.fg)
-                        Text("Attach a pull request by URL or number").font(.scaled(13)).foregroundStyle(MStyle.muted)
+                        Text("Attach a pull request by URL or number").textFont(13).foregroundStyle(MStyle.muted)
                     }
                 }
             }
@@ -107,26 +107,26 @@ struct MobileThreadALinkedPRRow: View {
     var body: some View {
         Button(action: open) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: icon).font(.scaled(18)).foregroundStyle(tint).frame(width: 24).padding(.top, 2)
+                Image(systemName: icon).glyphFont(18).foregroundStyle(tint).frame(width: 24).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         if !repository.isEmpty {
-                            Text(repository).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
+                            Text(repository).textFont(12).foregroundStyle(MStyle.muted).lineLimit(1)
                         }
-                        Text("#\(line.number)").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                        Text("#\(line.number)").textFont(12).foregroundStyle(MStyle.muted)
                         Spacer(minLength: 4)
                         if isOpen, let c = pr?.checksState {
                             Image(systemName: c == "passing" ? "checkmark.circle" : c == "failing" ? "xmark.circle" : "clock")
-                                .font(.scaled(12))
+                                .glyphFont(12)
                                 .foregroundStyle(c == "passing" ? MStyle.emerald : c == "failing" ? MStyle.danger : MStyle.muted)
                         }
                         if let pr, pr.additions + pr.deletions > 0 {
-                            Text("+\(pr.additions)").font(.scaled(11)).monospacedDigit().foregroundStyle(MStyle.emerald)
-                            Text("−\(pr.deletions)").font(.scaled(11)).monospacedDigit().foregroundStyle(MStyle.danger)
+                            Text("+\(pr.additions)").textFont(11).monospacedDigit().foregroundStyle(MStyle.emerald)
+                            Text("−\(pr.deletions)").textFont(11).monospacedDigit().foregroundStyle(MStyle.danger)
                         }
                     }
                     Text(pr?.title ?? "Waiting for host state")
-                        .font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
+                        .textFont(16, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(2)
                 }
             }
             .contentShape(Rectangle())

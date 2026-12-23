@@ -154,9 +154,9 @@ struct PrCodeToolbar: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text(scopeTitle).lineLimit(1)
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
+                        Image(systemName: "chevron.down").glyphFont(9, weight: .semibold).accessibilityHidden(true)
                     }
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .padding(.horizontal, 8).padding(.vertical, 3)
@@ -164,12 +164,12 @@ struct PrCodeToolbar: View {
                 .accessibilityLabel("Diff scope: \(scopeTitle)")
             }
             // « viewed in {app} » quand l'hôte ne garde pas les coches ; ici elles restent sur ce Mac.
-            Text("\(viewed)/\(total) viewed in Fondation").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+            Text("\(viewed)/\(total) viewed in Fondation").textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                 .help("GitHub's own record of viewed files is not read here, so these ticks are kept by Fondation on this Mac. The host's own web UI will not show them.")
                 .help("These ticks are kept here, not on the host")
             if hiddenTests > 0 {
                 Text(hiddenTests == 1 ? "1 test file hidden" : "\(hiddenTests) test files hidden")
-                    .font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+                    .textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
             }
             Spacer()
             Picker("Diff layout", selection: $layout) {
@@ -187,7 +187,7 @@ struct PrCodeToolbar: View {
                 Button("Expand all files", action: onExpandAll)
                 Button("Collapse all files", action: onCollapseAll)
             } label: {
-                Image(systemName: "slider.horizontal.3").font(.system(size: 12))
+                Image(systemName: "slider.horizontal.3").glyphFont(12)
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .help("Diff options").accessibilityLabel("Diff options")
@@ -299,18 +299,18 @@ struct PrCommentActions: View {
     var body: some View {
         HStack(spacing: 2) {
             if let onReact { PrReactionButton(onReact: onReact) }
-            Button(action: onAddToChat) { Image(systemName: "text.bubble").font(.system(size: 11)).frame(width: 20, height: 20) }
+            Button(action: onAddToChat) { Image(systemName: "text.bubble").glyphFont(11).frame(width: 20, height: 20) }
                 .buttonStyle(.plain).help("Add to chat").accessibilityLabel("Add to chat")
             if canEdit {
-                Button(action: onEdit) { Image(systemName: "pencil").font(.system(size: 11)).frame(width: 20, height: 20) }
+                Button(action: onEdit) { Image(systemName: "pencil").glyphFont(11).frame(width: 20, height: 20) }
                     .buttonStyle(.plain).help("Edit comment").accessibilityLabel("Edit comment")
             }
             if let u = url, let link = URL(string: u) {
-                Button { openURL(link) } label: { Image(systemName: "arrow.up.right.square").font(.system(size: 11)).frame(width: 20, height: 20) }
+                Button { openURL(link) } label: { Image(systemName: "arrow.up.right.square").glyphFont(11).frame(width: 20, height: 20) }
                     .buttonStyle(.plain).help("Open on GitHub").accessibilityLabel("Open comment on host")
             }
             if let onFixInThread {
-                Button(action: onFixInThread) { Image(systemName: "wrench.and.screwdriver").font(.system(size: 11)).frame(width: 20, height: 20) }
+                Button(action: onFixInThread) { Image(systemName: "wrench.and.screwdriver").glyphFont(11).frame(width: 20, height: 20) }
                     .buttonStyle(.plain).help("Fix in a chat").accessibilityLabel("Fix in a chat")
             }
         }
@@ -328,7 +328,7 @@ struct PrCommentEditor: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
             TextEditor(text: $text)
-                .font(.system(size: 12.5)).frame(minHeight: 60, maxHeight: 160)
+                .textFont(12.5).frame(minHeight: 60, maxHeight: 160)
                 .scrollContentBackground(.hidden).padding(6)
                 .background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 6))
                 .accessibilityLabel("Edit comment")
@@ -370,12 +370,12 @@ struct PrReactionButton: View {
     let onReact: (String) -> Void
     @State private var open = false
     var body: some View {
-        Button { open.toggle() } label: { Image(systemName: "face.smiling").font(.system(size: 11)).frame(width: 20, height: 20) }
+        Button { open.toggle() } label: { Image(systemName: "face.smiling").glyphFont(11).frame(width: 20, height: 20) }
             .buttonStyle(.plain).help("Add a reaction").accessibilityLabel("Add a reaction")
             .popover(isPresented: $open, arrowEdge: .top) {
                 HStack(spacing: 2) {
                     ForEach(prReactions, id: \.id) { r in
-                        Button { open = false; onReact(r.id) } label: { Text(r.emoji).font(.system(size: 15)).frame(width: 26, height: 26) }
+                        Button { open = false; onReact(r.id) } label: { Text(r.emoji).glyphFont(15).frame(width: 26, height: 26) }
                             .buttonStyle(.plain).accessibilityLabel(r.id)
                     }
                 }

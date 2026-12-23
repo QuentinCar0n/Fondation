@@ -122,7 +122,7 @@ struct MobileScreensReviewScreen: View {
             selectionBar
             if toast {
                 Text("Quoted in draft")
-                    .font(.system(size: 14, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
+                    .textFont(14, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(1)
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .background(MStyle.groupedCard, in: Capsule())
                     .padding(.bottom, 12)
@@ -141,8 +141,8 @@ struct MobileScreensReviewScreen: View {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
                     Text(files.isEmpty && loading ? "Review changes" : section.title)
-                        .font(.system(size: 16, weight: .bold)).foregroundStyle(MStyle.fg)
-                    if !subtitle.isEmpty { Text(subtitle).font(.system(size: 12)).foregroundStyle(MStyle.muted) }
+                        .textFont(16, weight: .bold).foregroundStyle(MStyle.fg)
+                    if !subtitle.isEmpty { Text(subtitle).textFont(12).foregroundStyle(MStyle.muted) }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
@@ -224,8 +224,8 @@ struct MobileScreensReviewScreen: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if let error {
                         band {
-                            Text("Review unavailable").font(.system(size: 14, weight: .bold)).foregroundStyle(MStyle.fg)
-                            Text(error).font(.system(size: 12)).foregroundStyle(MStyle.muted)
+                            Text("Review unavailable").textFont(14, weight: .bold).foregroundStyle(MStyle.fg)
+                            Text(error).textFont(12).foregroundStyle(MStyle.muted)
                         }
                     }
                     // [w4] Les points de contrôle ne couvrent que le dépôt
@@ -233,32 +233,32 @@ struct MobileScreensReviewScreen: View {
                     if section == .turn, repo == nil, !repositories.isEmpty {
                         band {
                             Text("This turn's changes in \(repositories.map(\.name).joined(separator: ", ")) cannot be listed.")
-                                .font(.system(size: 12)).foregroundStyle(MStyle.muted)
+                                .textFont(12).foregroundStyle(MStyle.muted)
                         }
                     }
                     if truncated {
                         band(warning: true) {
-                            Text("PARTIAL DIFF").font(.system(size: 12, weight: .bold)).foregroundStyle(MStyle.warning)
+                            Text("PARTIAL DIFF").textFont(12, weight: .bold).foregroundStyle(MStyle.warning)
                                 .accessibilityLabel("Partial diff")
                             Text("This diff is too large to show in full. Showing the first \(MobileReviewModel.maxRows) lines.")
-                                .font(.system(size: 12)).foregroundStyle(MStyle.warning)
+                                .textFont(12).foregroundStyle(MStyle.warning)
                         }
                     }
                     if visibleFiles.isEmpty && hiddenCount > 0 {
                         VStack(spacing: 10) {
-                            Text("Only test files changed").font(.system(size: 17, weight: .bold)).foregroundStyle(MStyle.fg)
-                            Text("Test files are hidden from this review.").font(.system(size: 14)).foregroundStyle(MStyle.muted)
+                            Text("Only test files changed").textFont(17, weight: .bold).foregroundStyle(MStyle.fg)
+                            Text("Test files are hidden from this review.").textFont(14).foregroundStyle(MStyle.muted)
                             Button("Show test files") { hideTests = false }.buttonStyle(.bordered)
                         }
                         .frame(maxWidth: .infinity).padding(.top, 120)
                     } else if loading && files.isEmpty {
                         VStack(spacing: 10) {
                             ProgressView().tint(MStyle.muted)
-                            Text("Loading diff…").font(.system(size: 14)).foregroundStyle(MStyle.muted)
+                            Text("Loading diff…").textFont(14).foregroundStyle(MStyle.muted)
                         }
                         .frame(maxWidth: .infinity).padding(.top, 160)
                     } else if files.isEmpty && error == nil {
-                        Text("No changes").font(.system(size: 17, weight: .bold)).foregroundStyle(MStyle.fg)
+                        Text("No changes").textFont(17, weight: .bold).foregroundStyle(MStyle.fg)
                         .padding(.horizontal, 40).frame(maxWidth: .infinity).padding(.top, 160)
                     } else {
                         if split {
@@ -291,19 +291,19 @@ struct MobileScreensReviewScreen: View {
                 let f = files.first { $0.path == r.file }
                 let closed = collapsed.contains(r.file)
                 HStack(spacing: 8) {
-                    Image(systemName: closed ? "chevron.right" : "chevron.down").font(.system(size: 11, weight: .semibold))
+                    Image(systemName: closed ? "chevron.right" : "chevron.down").glyphFont(11, weight: .semibold)
                         .foregroundStyle(MStyle.muted).frame(width: 12).accessibilityHidden(true)
-                    Text(r.file).font(.system(size: 13, weight: .semibold, design: .monospaced)).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.head)
+                    Text(r.file).textFont(13, weight: .semibold, design: .monospaced).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.head)
                     Spacer()
                     if store.viewedFiles.contains(r.file) {
-                        Image(systemName: "eye").font(.system(size: 11)).foregroundStyle(MStyle.muted).accessibilityLabel("Viewed")
+                        Image(systemName: "eye").glyphFont(11).foregroundStyle(MStyle.muted).accessibilityLabel("Viewed")
                     }
                     if let f {
-                        Text("+\(f.added)").font(.system(size: 12, design: .monospaced)).foregroundStyle(MStyle.emerald)
-                        Text("-\(f.removed)").font(.system(size: 12, design: .monospaced)).foregroundStyle(MStyle.danger)
+                        Text("+\(f.added)").textFont(12, design: .monospaced).foregroundStyle(MStyle.emerald)
+                        Text("-\(f.removed)").textFont(12, design: .monospaced).foregroundStyle(MStyle.danger)
                     }
                 }
-                .padding(.horizontal, 14).frame(height: 40)
+                .padding(.horizontal, 14).frame(minHeight: 40)
                 .background(MStyle.card)
                 .overlay(alignment: .bottom) { Rectangle().fill(MStyle.border).frame(height: 1) }
                 .contentShape(Rectangle())
@@ -321,7 +321,7 @@ struct MobileScreensReviewScreen: View {
                 .accessibilityElement(children: .contain)
                 .e2eMarker("fd.diff.file", value: r.file)
             } else {
-                Text(h).font(.system(size: 11, design: .monospaced)).foregroundStyle(MStyle.sky)
+                Text(h).textFont(11, design: .monospaced).foregroundStyle(MStyle.sky)
                     .padding(.horizontal, 14).padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(MStyle.sky.opacity(0.06))
@@ -330,11 +330,11 @@ struct MobileScreensReviewScreen: View {
             let selected = range?.contains(r.id) ?? (anchor == r.id)
             Button { press(r) } label: {
                 HStack(alignment: .top, spacing: 6) {
-                    Text(r.number.map(String.init) ?? "").font(.system(size: 11, design: .monospaced)).foregroundStyle(MStyle.muted)
+                    Text(r.number.map(String.init) ?? "").textFont(11, design: .monospaced).foregroundStyle(MStyle.muted)
                         .frame(width: 34, alignment: .trailing)
-                    Text(l.kind == "add" ? "+" : l.kind == "del" ? "-" : " ").font(.system(size: 12, design: .monospaced))
+                    Text(l.kind == "add" ? "+" : l.kind == "del" ? "-" : " ").textFont(12, design: .monospaced)
                         .foregroundStyle(l.kind == "add" ? MStyle.emerald : l.kind == "del" ? MStyle.danger : MStyle.muted)
-                    Text(l.content.isEmpty ? " " : l.content).font(.system(size: 12, design: .monospaced)).foregroundStyle(MStyle.fg)
+                    Text(l.content.isEmpty ? " " : l.content).textFont(12, design: .monospaced).foregroundStyle(MStyle.fg)
                         .lineLimit(wrap ? nil : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -402,21 +402,21 @@ struct MobileScreensReviewScreen: View {
         let rs = selectedRows
         if pendingStart != nil && rs.isEmpty {
             HStack {
-                Text("Select range end").font(.system(size: 13, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Text("Select range end").textFont(13, weight: .semibold).foregroundStyle(MStyle.fg)
                 Spacer()
-                Button { clearSelection() } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)) }
+                Button { clearSelection() } label: { Image(systemName: "xmark").glyphFont(13, weight: .semibold) }
                     .accessibilityLabel("Clear line selection")
             }
             .padding(14).background(MStyle.card)
         } else if !rs.isEmpty {
             VStack(spacing: 10) {
                 HStack(spacing: 8) {
-                    Text(rangeLabel).font(.system(size: 12, weight: .bold, design: .monospaced)).foregroundStyle(MStyle.fg).lineLimit(1)
+                    Text(rangeLabel).textFont(12, weight: .bold, design: .monospaced).foregroundStyle(MStyle.fg).lineLimit(1)
                     Text(rs.count == 1 ? "Tap another line to select a range" : "\(rs.count) lines")
-                        .font(.system(size: 12)).foregroundStyle(MStyle.muted).lineLimit(1)
+                        .textFont(12).foregroundStyle(MStyle.muted).lineLimit(1)
                     Spacer()
                     Button { clearSelection() } label: {
-                        Image(systemName: "xmark").font(.system(size: 12)).foregroundStyle(MStyle.muted)
+                        Image(systemName: "xmark").glyphFont(12).foregroundStyle(MStyle.muted)
                             .frame(width: 28, height: 28).background(MStyle.groupedCard, in: Circle())
                     }
                     .accessibilityLabel("Clear line selection")
@@ -424,13 +424,13 @@ struct MobileScreensReviewScreen: View {
                 .padding(.leading, 4)
                 HStack(spacing: 8) {
                     Button { quote(rs) } label: {
-                        Label("Quote", systemImage: "quote.bubble").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-                            .frame(maxWidth: .infinity).frame(height: 44).background(MStyle.primary, in: Capsule())
+                        Label("Quote", systemImage: "quote.bubble").textFont(14, weight: .bold).foregroundStyle(.white)
+                            .frame(maxWidth: .infinity).frame(minHeight: 44).background(MStyle.primary, in: Capsule())
                     }
                     .accessibilityLabel("Quote selection in composer")
                     Button { commentRows = rs } label: {
-                        Label("Comment", systemImage: "text.bubble").font(.system(size: 14, weight: .bold)).foregroundStyle(MStyle.fg)
-                            .frame(maxWidth: .infinity).frame(height: 44)
+                        Label("Comment", systemImage: "text.bubble").textFont(14, weight: .bold).foregroundStyle(MStyle.fg)
+                            .frame(maxWidth: .infinity).frame(minHeight: 44)
                             .background(MStyle.groupedCard, in: Capsule())
                             .overlay(Capsule().stroke(MStyle.border, lineWidth: 1))
                     }
@@ -504,13 +504,13 @@ struct MobileReviewChangedFiles: View {
                 Button { onSelect(f.path) } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text((f.path as NSString).lastPathComponent).font(.system(size: 15, weight: .medium)).foregroundStyle(MStyle.fg)
+                            Text((f.path as NSString).lastPathComponent).textFont(15, weight: .medium).foregroundStyle(MStyle.fg)
                             let dir = (f.path as NSString).deletingLastPathComponent
-                            if !dir.isEmpty { Text(dir).font(.system(size: 12)).foregroundStyle(MStyle.muted).lineLimit(1) }
+                            if !dir.isEmpty { Text(dir).textFont(12).foregroundStyle(MStyle.muted).lineLimit(1) }
                         }
                         Spacer()
-                        Text("+\(f.added)").font(.system(size: 12, design: .monospaced)).foregroundStyle(MStyle.emerald)
-                        Text("-\(f.removed)").font(.system(size: 12, design: .monospaced)).foregroundStyle(MStyle.danger)
+                        Text("+\(f.added)").textFont(12, design: .monospaced).foregroundStyle(MStyle.emerald)
+                        Text("-\(f.removed)").textFont(12, design: .monospaced).foregroundStyle(MStyle.danger)
                     }
                 }
                 .listRowBackground(MStyle.card)
@@ -521,8 +521,8 @@ struct MobileReviewChangedFiles: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
-                        Text("Changed files").font(.system(size: 16, weight: .bold)).foregroundStyle(MStyle.fg)
-                        Text(files.count == 1 ? "1 file" : "\(files.count) files").font(.system(size: 12)).foregroundStyle(MStyle.muted)
+                        Text("Changed files").textFont(16, weight: .bold).foregroundStyle(MStyle.fg)
+                        Text(files.count == 1 ? "1 file" : "\(files.count) files").textFont(12).foregroundStyle(MStyle.muted)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -562,16 +562,16 @@ struct MobileReviewCommentSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
                 if rows.isEmpty {
-                    Text("No selection").font(.system(size: 16, weight: .bold)).foregroundStyle(MStyle.fg)
-                    Text("Select a diff line or range first.").font(.system(size: 14)).foregroundStyle(MStyle.muted)
+                    Text("No selection").textFont(16, weight: .bold).foregroundStyle(MStyle.fg)
+                    Text("Select a diff line or range first.").textFont(14).foregroundStyle(MStyle.muted)
                 } else {
                     HStack {
-                        Text(selectionLabel).font(.system(size: 13, weight: .semibold, design: .monospaced)).foregroundStyle(MStyle.fg)
-                        Text((rows[0].file as NSString).lastPathComponent).font(.system(size: 13)).foregroundStyle(MStyle.muted)
+                        Text(selectionLabel).textFont(13, weight: .semibold, design: .monospaced).foregroundStyle(MStyle.fg)
+                        Text((rows[0].file as NSString).lastPathComponent).textFont(13).foregroundStyle(MStyle.muted)
                     }
                     ScrollView {
                         Text(rows.compactMap { $0.line?.content }.joined(separator: "\n"))
-                            .font(.system(size: 12, design: .monospaced)).foregroundStyle(MStyle.fg)
+                            .textFont(12, design: .monospaced).foregroundStyle(MStyle.fg)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                     }
                     .frame(maxHeight: 140)
@@ -586,7 +586,7 @@ struct MobileReviewCommentSheet: View {
                     .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 12))
                     if imageCount + pastedImages > 0 {
                         let n = imageCount + pastedImages
-                        Text(n == 1 ? "1 image" : "\(n) images").font(.system(size: 12)).foregroundStyle(MStyle.muted)
+                        Text(n == 1 ? "1 image" : "\(n) images").textFont(12).foregroundStyle(MStyle.muted)
                     }
                 }
                 Spacer()
@@ -606,7 +606,7 @@ struct MobileReviewCommentSheet: View {
                     .accessibilityLabel("Add image")
                     Button {
                         onSubmit(Self.quoteBlock(rows) + "\n" + text.trimmingCharacters(in: .whitespacesAndNewlines))
-                    } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 22)) }
+                    } label: { Image(systemName: "arrow.up.circle.fill").glyphFont(22) }
                         .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || rows.isEmpty)
                         .accessibilityLabel("Add Comment")
                 }

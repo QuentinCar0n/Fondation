@@ -67,7 +67,7 @@ public struct AutomationStatusTag: View {
     public var body: some View {
         let s = AutomationColors.status(status)
         Text(s.label)
-            .font(.system(size: 11, weight: .semibold))
+            .textFont(11, weight: .semibold)
             .foregroundStyle(s.color)
             .padding(.horizontal, 8)
             .padding(.vertical, 2.5)
@@ -83,7 +83,7 @@ public struct AutomationReviewBadge: View {
 
     public var body: some View {
         Text("\(count)")
-            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+            .textFont(10.5, weight: .semibold).monospacedDigit()
             .foregroundStyle(.white)
             .padding(.horizontal, 5)
             .frame(minWidth: 17, minHeight: 16)
@@ -104,9 +104,9 @@ public struct AutomationNightPill: View {
             if running {
                 ProgressView().controlSize(.mini)
             } else {
-                Text("🌙").font(.system(size: 11))
+                Text("🌙").textFont(11)
             }
-            Text(text).font(.system(size: 12, weight: .medium))
+            Text(text).textFont(12, weight: .medium)
         }
         .foregroundStyle(AutomationColors.pink)
         .padding(.horizontal, 10)

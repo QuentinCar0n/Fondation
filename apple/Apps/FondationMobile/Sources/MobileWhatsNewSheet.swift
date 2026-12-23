@@ -112,7 +112,7 @@ struct MobileWhatsNewSheet: View {
     private var closeButton: some View {
         Button(action: onContinue) {
             Image(systemName: "xmark")
-                .font(.system(size: 15, weight: .semibold))
+                .glyphFont(15, weight: .semibold)
                 .foregroundStyle(MStyle.fg)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
@@ -187,7 +187,7 @@ struct MobileWhatsNewHighlight: View {
         } else {
             ZStack {
                 WhatsNewTone.indigo
-                Image(systemName: highlight.symbol).font(.system(size: 64, weight: .light)).foregroundStyle(.white)
+                Image(systemName: highlight.symbol).glyphFont(64, weight: .light).foregroundStyle(.white)
             }
             .accessibilityHidden(true)
         }

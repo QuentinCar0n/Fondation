@@ -30,11 +30,11 @@ struct MobileAccountsSection: View {
                 }
                 .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
             VStack(alignment: .leading, spacing: 2) {
-                Text(a.isMain ? "\(a.label) · Main" : a.label).font(MSType.body).foregroundStyle(MStyle.fg).lineLimit(1)
-                Text(detail(a)).font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
+                Text(a.isMain ? "\(a.label) · Main" : a.label).textFont(MSType.body).foregroundStyle(MStyle.fg).lineLimit(1)
+                Text(detail(a)).textFont(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted)
+            Image(systemName: "chevron.right").glyphFont(13, weight: .semibold).foregroundStyle(MStyle.muted)
         }
         .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, 6)
         .frame(minHeight: MSMetrics.hig.minRowDescribed)

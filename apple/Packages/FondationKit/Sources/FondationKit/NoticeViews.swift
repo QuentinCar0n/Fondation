@@ -57,25 +57,25 @@ public struct NoticeBanner: View {
     public var body: some View {
         HStack(spacing: 8) {
             Image(systemName: record.category.systemImage)
-                .font(.system(size: 12, weight: .semibold))
+                .glyphFont(12, weight: .semibold)
                 .foregroundStyle(tint)
                 .frame(width: 16)
             HStack(spacing: 6) {
                 Text(record.title)
-                    .font(.system(size: 13, weight: .medium))
+                    .textFont(13, weight: .medium)
                     .foregroundStyle(FStyle.textStrong(scheme))
                     .lineLimit(1)
                     .layoutPriority(1)
                 if !record.body.isEmpty {
                     Text(record.body)
-                        .font(.system(size: 12))
+                        .textFont(12)
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
                 if record.count > 1 {
                     Text("\u{00D7}\(record.count)")
-                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .textFont(11, weight: .semibold).monospacedDigit()
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.horizontal, 5).frame(height: 16)
                         .background(FStyle.pill(scheme), in: Capsule())
@@ -86,9 +86,9 @@ public struct NoticeBanner: View {
             if let onOpen {
                 Button(action: onOpen) {
                     Text("Open")
-                        .font(.system(size: 12, weight: .medium))
+                        .textFont(12, weight: .medium)
                         .foregroundStyle(FStyle.fg(scheme))
-                        .padding(.horizontal, 9).frame(height: 24)
+                        .padding(.horizontal, 9).frame(minHeight: 24)
                         .background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(.plain)
@@ -96,7 +96,7 @@ public struct NoticeBanner: View {
             }
             Button(action: onClose) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .semibold))
+                    .glyphFont(9, weight: .semibold)
                     .foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(width: 22, height: 22)
                     .contentShape(Rectangle())
@@ -141,12 +141,12 @@ struct NoticeMoreChip: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Text(expanded ? "Show less" : "+\(hidden) more")
-                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .textFont(11, weight: .semibold).monospacedDigit()
                 Image(systemName: expanded ? "chevron.down" : "chevron.up")
-                    .font(.system(size: 8, weight: .bold))
+                    .glyphFont(8, weight: .bold)
             }
             .foregroundStyle(FStyle.fgMuted(scheme))
-            .padding(.horizontal, 8).frame(height: 20)
+            .padding(.horizontal, 8).frame(minHeight: 20)
             .background(FStyle.canvas(scheme), in: Capsule())
             .overlay(Capsule().strokeBorder(FStyle.border(scheme), lineWidth: 1))
             .contentShape(Capsule())
@@ -325,10 +325,10 @@ public struct NoticeHistoryList: View {
         VStack(spacing: 0) {
             if rows.isEmpty {
                 VStack(spacing: 6) {
-                    Image(systemName: "bell.slash").font(.system(size: 20)).foregroundStyle(FStyle.fgMuted(scheme))
-                    Text("No notifications yet").font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                    Image(systemName: "bell.slash").glyphFont(20).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text("No notifications yet").textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                     Text("Finished turns, approvals, failures and pull request updates show up here.")
-                        .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).multilineTextAlignment(.center)
+                        .textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 24)
@@ -356,23 +356,23 @@ public struct NoticeHistoryRow: View {
         Button { center.open(record) } label: {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: record.category.systemImage)
-                    .font(.system(size: 12, weight: .semibold))
+                    .glyphFont(12, weight: .semibold)
                     .foregroundStyle(tint)
                     .frame(width: 24, height: 24)
                     .background(tint.opacity(0.14), in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(record.displayTitle)
-                            .font(.system(size: 13, weight: record.read ? .regular : .semibold))
+                            .textFont(13, weight: record.read ? .regular : .semibold)
                             .foregroundStyle(FStyle.textStrong(scheme))
                             .lineLimit(1)
                         Spacer(minLength: 4)
                         Text(record.lastAt, format: .relative(presentation: .named, unitsStyle: .abbreviated))
-                            .font(.system(size: 11))
+                            .textFont(11)
                             .foregroundStyle(FStyle.fgMuted(scheme))
                     }
                     Text(record.body.isEmpty ? record.category.label : record.body)
-                        .font(.system(size: 12))
+                        .textFont(12)
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .lineLimit(2)
                 }

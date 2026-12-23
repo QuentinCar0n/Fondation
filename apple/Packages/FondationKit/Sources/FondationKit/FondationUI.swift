@@ -122,7 +122,9 @@ public struct FPill: View {
             }
             Text(text).lineLimit(1)
         }
-        .font(FPill.font)
+        .textFont(FPill.font)
+        // One line that never wraps: it stops growing before it pushes the row apart.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .foregroundStyle(tone.style)
         .fPillChrome(tone: tone)
         .fixedSize()
@@ -130,9 +132,9 @@ public struct FPill: View {
     }
 
     #if os(macOS)
-    static let font = Font.system(size: 11, weight: .medium)
+    static let font = TextFont(11, weight: .medium)
     #else
-    static let font = Font.system(size: 12, weight: .medium)
+    static let font = TextFont(12, weight: .medium)
     #endif
 }
 
@@ -283,19 +285,19 @@ public struct FSectionHeader: View {
     }
 
     /// Font of a group title, also used by the Mac and iOS settings sections.
-    public static let titleFont = Font.system(size: FMetrics.headerSize, weight: .semibold)
+    public static let titleFont = TextFont(FMetrics.headerSize, weight: .semibold)
     /// Font of the footer line.
-    public static let footerFont = Font.system(size: FMetrics.headerSize - 1)
+    public static let footerFont = TextFont(FMetrics.headerSize - 1)
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(Self.titleFont)
+                .textFont(Self.titleFont)
                 .foregroundStyle(.secondary)
                 .accessibilityAddTraits(.isHeader)
             if let footer, !footer.isEmpty {
                 Text(footer)
-                    .font(Self.footerFont)
+                    .textFont(Self.footerFont)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
                     .truncationMode(.tail)

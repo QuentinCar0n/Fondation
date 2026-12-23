@@ -22,11 +22,11 @@ struct MSProjectOverridesSection: View {
             let label = store.shell?.projects.first { $0.id == pid }?.name ?? "Unavailable project"
             MSSection("Project") {
                 HStack(spacing: 12) {
-                    Text(label).font(MSType.body).foregroundStyle(MStyle.fg).lineLimit(2)
+                    Text(label).textFont(MSType.body).foregroundStyle(MStyle.fg).lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !pending && !overridden.isEmpty {
                         Button("Use defaults") { Task { await clear(pid) } }
-                            .font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.primary)
+                            .textFont(16, weight: .medium).foregroundStyle(MStyle.primary)
                             .buttonStyle(.plain)
                             .accessibilityHint("Use environment defaults for this project")
                     }

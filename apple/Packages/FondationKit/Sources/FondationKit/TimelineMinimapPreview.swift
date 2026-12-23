@@ -59,7 +59,7 @@ struct TimelineMinimapPreviewCard: View {
                     .opacity(0.9)
             }
             Text(entry.preview.isEmpty ? "Untitled" : entry.preview)
-                .font(.system(size: 15))
+                .textFont(15)
                 .foregroundStyle(textColor)
                 .lineLimit(2)
                 .truncationMode(.tail)

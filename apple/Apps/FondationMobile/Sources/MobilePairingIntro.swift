@@ -25,7 +25,7 @@ struct MobilePairingIntro: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Image(systemName: "laptopcomputer.and.iphone")
-                        .font(.system(size: 44, weight: .regular))
+                        .glyphFont(44, weight: .regular)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 8)

@@ -75,9 +75,9 @@ struct MobileScreensTerminalScreen: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
-                        Text("Terminal").font(.scaled(16, weight: .bold)).foregroundStyle(MStyle.fg)
+                        Text("Terminal").textFont(16, weight: .bold).foregroundStyle(MStyle.fg)
                         if !subtitle.isEmpty {
-                            Text(subtitle).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
+                            Text(subtitle).textFont(12).foregroundStyle(MStyle.muted).lineLimit(1)
                         }
                     }
                     .accessibilityElement(children: .combine)
@@ -160,7 +160,7 @@ struct MobileScreensTerminalScreen: View {
         } else if loading || terminalId == nil {
             VStack(spacing: 12) {
                 ProgressView().tint(MStyle.muted)
-                Text("Opening terminal…").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Text("Opening terminal…").textFont(14).foregroundStyle(MStyle.muted)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let tid = terminalId {
@@ -168,7 +168,7 @@ struct MobileScreensTerminalScreen: View {
                 if sessions.count > 1 { sessionTabs }
                 if let line = surfaceStatusLine(tid) {
                     Text(line)
-                        .font(.scaled(11)).foregroundStyle(MStyle.muted)
+                        .textFont(11).foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10).padding(.top, 6)
                 }
@@ -180,7 +180,7 @@ struct MobileScreensTerminalScreen: View {
                 if statuses[tid].map({ !$0.isRunning }) == true && access.canOperate {
                     Button { Task { await restart(tid) } } label: {
                         Label("Open terminal", systemImage: "arrow.clockwise")
-                            .font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
+                            .textFont(15, weight: .medium).foregroundStyle(MStyle.fg)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .mobileScreensGlass(Capsule(), interactive: true)
                     }
@@ -198,13 +198,13 @@ struct MobileScreensTerminalScreen: View {
                                 MobileThreadPRLinks.alert("No terminal output", "There is no visible output to attach.")
                             } else { captured = text }
                         } label: {
-                            Text("Attach visible output").font(.scaled(15)).foregroundStyle(MStyle.fg)
+                            Text("Attach visible output").textFont(15).foregroundStyle(MStyle.fg)
                         }
                         .frame(minHeight: 44)
                         .padding(.horizontal, 16)
                         Spacer()
                         Button { keyboard = true } label: {
-                            Image(systemName: "keyboard").font(.scaled(18)).foregroundStyle(MStyle.fg)
+                            Image(systemName: "keyboard").glyphFont(18).foregroundStyle(MStyle.fg)
                                 .frame(width: 56, height: 56)
                                 .mobileScreensGlass(Circle(), interactive: true)
                         }
@@ -230,7 +230,7 @@ struct MobileScreensTerminalScreen: View {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(lines.enumerated()), id: \.offset) { row, line in
                             Text(row == cursorRow && keyboard ? Self.withCursor(line, col: cursorCol) : AttributedString(line.isEmpty ? " " : line))
-                                .font(.scaled(fontSize, design: .monospaced))
+                                .textFont(fontSize, design: .monospaced)
                                 .foregroundStyle(Color(white: 0.92))
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
@@ -320,9 +320,9 @@ struct MobileScreensTerminalScreen: View {
                 ForEach(sessions, id: \.self) { s in
                     Button { terminalId = s } label: {
                         Text(label(for: s))
-                            .font(.scaled(13, weight: s == terminalId ? .semibold : .regular))
+                            .textFont(13, weight: s == terminalId ? .semibold : .regular)
                             .foregroundStyle(s == terminalId ? MStyle.fg : MStyle.muted)
-                            .padding(.horizontal, 12).frame(height: 30)
+                            .padding(.horizontal, 12).frame(minHeight: 30)
                             .background(s == terminalId ? MStyle.groupedCard : .clear, in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -330,7 +330,7 @@ struct MobileScreensTerminalScreen: View {
                 }
                 if access.canOperate {
                     Button { Task { await openNew() } } label: {
-                        Image(systemName: "plus").font(.scaled(13, weight: .medium)).foregroundStyle(MStyle.muted)
+                        Image(systemName: "plus").glyphFont(13, weight: .medium).foregroundStyle(MStyle.muted)
                             .frame(width: 30, height: 30)
                     }
                     .buttonStyle(.plain)
@@ -384,7 +384,7 @@ struct MobileScreensTerminalScreen: View {
                     ForEach(Self.keys) { k in
                         Button { press(k, tid: tid) } label: {
                             Text(k.id == "ctrl" || k.id == "clear" ? k.label.uppercased() : k.label)
-                                .font(.scaled(13, weight: .medium))
+                                .textFont(13, weight: .medium)
                                 .foregroundStyle(k.id == "ctrl" && pendingCtrl ? .white : MStyle.fg)
                                 .frame(minWidth: k.label.count > 1 ? 56 : 44, minHeight: 36)
                                 .background(k.id == "ctrl" && pendingCtrl ? MStyle.primary : MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 10))
@@ -470,12 +470,12 @@ struct MobileScreensTerminalScreen: View {
     private func fallbackSurface(_ tid: String) -> some View {
         VStack(spacing: 0) {
             ScrollView {
-                Text("$ ").font(.scaled(fontSize, design: .monospaced)).foregroundStyle(Color(white: 0.92))
+                Text("$ ").textFont(fontSize, design: .monospaced).foregroundStyle(Color(white: 0.92))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(10)
             }
             HStack(spacing: 8) {
                 TextField("type and press return", text: $fallbackLine)
-                    .font(.scaled(14, design: .monospaced)).foregroundStyle(Color(white: 0.92))
+                    .textFont(14, design: .monospaced).foregroundStyle(Color(white: 0.92))
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .submitLabel(.send)
                     .onSubmit { send(fallbackLine + "\r", to: tid); fallbackLine = "" }
@@ -637,7 +637,7 @@ struct MobileTerminalContextSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Tap the first and last line to select a range.")
-                            .font(.scaled(14)).foregroundStyle(MStyle.muted).padding(.bottom, 16)
+                            .textFont(14).foregroundStyle(MStyle.muted).padding(.bottom, 16)
                         VStack(spacing: 0) {
                             ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
                                 let on = i >= start && i <= end
@@ -645,9 +645,9 @@ struct MobileTerminalContextSheet: View {
                                     if let a = anchor { start = min(a, i); end = max(a, i); anchor = nil } else { anchor = i; start = i; end = i }
                                 } label: {
                                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                        Text("\(i + 1)").font(.scaled(14, design: .monospaced)).foregroundStyle(MStyle.muted)
+                                        Text("\(i + 1)").textFont(14, design: .monospaced).foregroundStyle(MStyle.muted)
                                             .frame(width: 32, alignment: .trailing)
-                                        Text(line.isEmpty ? " " : line).font(.scaled(14, design: .monospaced)).foregroundStyle(MStyle.fg)
+                                        Text(line.isEmpty ? " " : line).textFont(14, design: .monospaced).foregroundStyle(MStyle.fg)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                     }
                                     .padding(.horizontal, 12).padding(.vertical, 8)
@@ -665,13 +665,13 @@ struct MobileTerminalContextSheet: View {
                 }
                 VStack(spacing: 12) {
                     if tooLarge {
-                        Text("Select fewer lines to fit the context limit.").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                        Text("Select fewer lines to fit the context limit.").textFont(14).foregroundStyle(MStyle.muted)
                     }
                     Button {
                         let label = "\(terminalLabel) · visible lines \(start + 1)–\(end + 1)"
                         onAttach("```\(label)\n\(selected)\n```", start + 1, end + 1, selected)
                     } label: {
-                        Text("Attach selected output").font(.scaled(16, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 48)
+                        Text("Attach selected output").textFont(16, weight: .semibold).frame(maxWidth: .infinity).frame(minHeight: 48)
                     }
                     .fAccentProminentButton(glass: false)
                     .disabled(selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || tooLarge)
@@ -699,8 +699,8 @@ struct MobileScreensEmptyState: View {
     let detail: String
     var body: some View {
         VStack(spacing: 8) {
-            Text(title).font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
-            Text(detail).font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+            Text(title).textFont(18, weight: .bold).foregroundStyle(MStyle.fg)
+            Text(detail).textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
         }
         .padding(.horizontal, 40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

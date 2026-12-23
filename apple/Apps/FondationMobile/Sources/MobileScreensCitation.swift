@@ -55,7 +55,7 @@ struct MobileScreensQuoteSheet: View {
                         (Text(context.before).foregroundColor(MStyle.muted)
                          + Text(citation.text).fontWeight(.medium).foregroundColor(MStyle.fg)
                          + Text(context.after).foregroundColor(MStyle.muted))
-                            .font(.scaled(16))
+                            .textFont(16)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -64,13 +64,13 @@ struct MobileScreensQuoteSheet: View {
 
                     if onRemove != nil {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("COMMENT").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted).padding(.leading, 16)
+                        Text("COMMENT").textFont(13, weight: .semibold).foregroundStyle(MStyle.muted).padding(.leading, 16)
                         VStack(alignment: .leading, spacing: 0) {
                             // Titre = libellé d'accessibilité (un TextField vertical ignore .accessibilityLabel).
                             TextField("Comment on quote", text: $comment, prompt: Text("Add an optional comment…"), axis: .vertical)
                                 .lineLimit(4...12)
                                 .accessibilityLabel("Comment on quote")
-                                .font(.scaled(16))
+                                .textFont(16)
                                 .foregroundStyle(MStyle.fg)
                                 .padding(.horizontal, 16).padding(.vertical, 12)
                                 .frame(minHeight: 96, alignment: .topLeading)
@@ -80,7 +80,7 @@ struct MobileScreensQuoteSheet: View {
                                 }
                             if tooLong {
                                 Text("This comment makes the message too long to send. Shorten it to save and close.")
-                                    .font(.scaled(15)).foregroundStyle(MStyle.muted)
+                                    .textFont(15).foregroundStyle(MStyle.muted)
                                     .padding(.horizontal, 16).padding(.bottom, 12)
                             }
                         }
@@ -89,8 +89,8 @@ struct MobileScreensQuoteSheet: View {
 
                     } else if !citation.comment.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("COMMENT").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted).padding(.leading, 16)
-                            Text(citation.comment).font(.scaled(16)).foregroundStyle(MStyle.fg).textSelection(.enabled)
+                            Text("COMMENT").textFont(13, weight: .semibold).foregroundStyle(MStyle.muted).padding(.leading, 16)
+                            Text(citation.comment).textFont(16).foregroundStyle(MStyle.fg).textSelection(.enabled)
                                 .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                                 .background(MStyle.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
@@ -142,8 +142,8 @@ struct MobileScreensQuoteSheet: View {
     private func action(_ icon: String, _ label: String, danger: Bool = false, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
             HStack(spacing: 14) {
-                Image(systemName: icon).font(.scaled(16)).frame(width: 22)
-                Text(label).font(.scaled(16))
+                Image(systemName: icon).glyphFont(16).frame(width: 22)
+                Text(label).textFont(16)
                 Spacer()
             }
             .foregroundStyle(danger ? MStyle.danger : MStyle.fg)

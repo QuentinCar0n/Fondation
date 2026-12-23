@@ -73,7 +73,7 @@ struct MobileHostControlSection: View {
         MSRowLayout(icon: "macwindow", label: "Fondation app", detail: detail) {
             if flow.appNotRunning && !flow.isRunning {
                 Button("Open") { start(.app) }
-                    .font(MSType.body.weight(.semibold))
+                    .textFont(MSType.body).fontWeight(.semibold)
                     .foregroundStyle(MStyle.primary)
                     .buttonStyle(.plain)
                     .frame(minWidth: 44, minHeight: 44)
@@ -111,7 +111,7 @@ struct MobileHostRelaunchProgressRow: View {
             if flow.isRunning {
                 if live { ProgressView().controlSize(.small) }
             } else {
-                Button("OK") { flow.reset() }.font(MSType.body).foregroundStyle(MStyle.primary).buttonStyle(.plain)
+                Button("OK") { flow.reset() }.textFont(MSType.body).foregroundStyle(MStyle.primary).buttonStyle(.plain)
                     .frame(minWidth: 44, minHeight: 44)
             }
         }

@@ -32,7 +32,7 @@ struct BrowserCookieImportSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Import cookies from \(source.name)").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+            Text("Import cookies from \(source.name)").settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme))
             switch phase {
             case .choose: chooseView
             case .quit: quitView
@@ -43,7 +43,7 @@ struct BrowserCookieImportSheet: View {
                 SMuted(message)
                 HStack { Spacer(); SButton("Done", prominent: true) { onClose() } }
             case .failed(let message):
-                Text(message).font(SFont.ui(12)).foregroundStyle(FStyle.removed).fixedSize(horizontal: false, vertical: true)
+                Text(message).settingsFont(12).foregroundStyle(FStyle.removed).fixedSize(horizontal: false, vertical: true)
                 HStack { Spacer(); SButton("Close") { onClose() }; SButton("Try again", prominent: true) { phase = .choose } }
             }
         }
@@ -56,10 +56,10 @@ struct BrowserCookieImportSheet: View {
 
     private var chooseView: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Into").font(SFont.ui(11, .medium)).textCase(.uppercase).tracking(0.6).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Into").settingsFont(11, .medium).textCase(.uppercase).tracking(0.6).foregroundStyle(SettingsColors.muted(scheme))
             if atLimit {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("You’ve reached the profile limit").font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text("You’ve reached the profile limit").settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
                     SMuted("You've reached the profile limit. Choose an existing profile to import into.")
                 }
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading).sField()
@@ -89,8 +89,8 @@ struct BrowserCookieImportSheet: View {
                 Image(systemName: selected ? "largecircle.fill.circle" : "circle")
                     .foregroundStyle(selected ? SettingsColors.switchOn : SettingsColors.muted(scheme))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
-                    Text(subtitle).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(title).settingsFont(13).foregroundStyle(SettingsColors.strong(scheme))
+                    Text(subtitle).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                 }
                 Spacer()
             }
@@ -105,7 +105,7 @@ struct BrowserCookieImportSheet: View {
 
     private var quitView: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Quit \(source.name) to import").font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+            Text("Quit \(source.name) to import").settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
             SMuted("\(source.name) keeps its cookie file locked while it runs. Quit it, then continue.")
             HStack {
                 Spacer()
@@ -120,17 +120,17 @@ struct BrowserCookieImportSheet: View {
     private var fullDiskAccessView: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "lock.shield").font(.system(size: 22)).foregroundStyle(SettingsColors.muted(scheme))
+                Image(systemName: "lock.shield").glyphFont(22).foregroundStyle(SettingsColors.muted(scheme))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Full Disk Access").font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text("Full Disk Access").settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
                     SMuted("Read \(source.name)'s cookies for this import.")
                 }
             }
             SMuted("To import cookies from \(source.name), Fondation needs Full Disk Access. Turn it on in System Settings, then come back to finish the import. You can revoke it again once the import is done.")
             if settingsError {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Could not open System Settings").font(SFont.ui(12, .medium)).foregroundStyle(FStyle.removed)
-                    Text("Could not open System Settings. Try Allow again.").font(SFont.ui(12)).foregroundStyle(FStyle.removed)
+                    Text("Could not open System Settings").settingsFont(12, .medium).foregroundStyle(FStyle.removed)
+                    Text("Could not open System Settings. Try Allow again.").settingsFont(12).foregroundStyle(FStyle.removed)
                 }
             }
             HStack {

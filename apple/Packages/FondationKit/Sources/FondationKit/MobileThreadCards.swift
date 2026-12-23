@@ -226,13 +226,13 @@ struct MobileProposedPlanCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Text(MobilePlanText.title(markdown) ?? item.kind.title ?? "Proposed plan")
-                    .font(.system(size: 16, weight: .bold))
+                    .textFont(16, weight: .bold)
                     .foregroundStyle(MThread.fg(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
                 MThreadCopyButton(accessibilityLabel: "Copy plan", text: contents)
             }
-            MarkdownView(MobilePlanText.stripTitle(markdown), fontSize: 15, onOpenFile: callbacks.onOpenFile)
+            MarkdownView(MobilePlanText.stripTitle(markdown), textSize: 15, onOpenFile: callbacks.onOpenFile)
             HStack {
                 MThreadButton(label: saving ? "Saving..." : "Save to workspace", tone: .secondary, fullWidth: false,
                           disabled: saving || store?.activeProject == nil) {
@@ -330,7 +330,7 @@ struct MThreadCopyButton: View {
             }
         } label: {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                .font(.system(size: 14))
+                .glyphFont(14)
                 .foregroundStyle(MThread.secondaryFg(scheme))
                 .frame(width: 30, height: 30)
                 .contentShape(Rectangle())
@@ -366,19 +366,19 @@ struct MobileCommandRow: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: failed ? "xmark.circle" : "terminal")
-                        .font(.system(size: 12))
+                        .glyphFont(12)
                         .foregroundStyle(failed ? MThread.dangerFg(scheme).opacity(0.7) : MThread.tertiaryFg(scheme))
                         .frame(width: 18)
                     // [chat-ui] Commande en monospace, une ligne repliée ; durée discrète à droite.
                     Text(command)
-                        .font(.system(size: 13, design: .monospaced))
+                        .textFont(13, design: .monospaced)
                         .foregroundStyle(MThread.secondaryFg(scheme))
                         .lineLimit(expanded ? nil : 1)
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let ms = item.kind.durationMs, ms >= 1000 || expanded {
                         Text(ms < 1000 ? "\(ms) ms" : String(format: "%.1fs", Double(ms) / 1000))
-                            .font(.system(size: 11).monospacedDigit())
+                            .textFont(11).monospacedDigit()
                             .foregroundStyle(MThread.tertiaryFg(scheme))
                     }
                 }
@@ -405,7 +405,7 @@ struct MobileCommandRow: View {
             // Hors du ScrollView : la sortie est ancrée en bas, la note resterait sinon hors écran.
             if text.utf8.count >= Self.ringBytes - 4 {
                 Text("Earlier output not shown")
-                    .font(.system(size: 10))
+                    .textFont(10)
                     .foregroundStyle(MThread.secondaryFg(scheme))
                     .padding(.top, 6)
             }
@@ -414,7 +414,7 @@ struct MobileCommandRow: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(text)
-                        .font(.system(size: 11.5, design: .monospaced))
+                        .textFont(11.5, design: .monospaced)
                         .lineSpacing(2)
                         .foregroundStyle(MThread.secondaryFg(scheme))
                         .textSelection(.enabled)
@@ -425,7 +425,7 @@ struct MobileCommandRow: View {
                 .padding(.bottom, failed ? 4 : 10)
                 if failed, let code = item.kind.exitCode {
                     Text("Exit code \(code)")
-                        .font(.system(size: 11, design: .monospaced))
+                        .textFont(11, design: .monospaced)
                         .foregroundStyle(MThread.dangerFg(scheme).opacity(0.8))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10)
@@ -447,7 +447,7 @@ struct MobileCommandRow: View {
                 ? Int64(e.dropFirst(FondationStoreViewModel.commandOutputGonePrefix.count)) : nil }
             Text(gone.map { item.createdAtMs < $0 ? "Output is no longer available." : "No output." }
                  ?? err.map { "Couldn't load output: \($0)" } ?? (output == nil ? "Loading output…" : "No output."))
-                .font(.system(size: 11, design: .monospaced))
+                .textFont(11, design: .monospaced)
                 .foregroundStyle(MThread.secondaryFg(scheme))
                 .padding(.top, 6)
         }
@@ -485,7 +485,7 @@ struct MobileRequestGoneNotice: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         Text("The provider process for this request is no longer available. Interrupt or restart the run to continue.")
-            .font(.system(size: 14))
+            .textFont(14)
             .lineSpacing(3)
             .foregroundStyle(MThread.secondaryFg(scheme))
     }
@@ -532,7 +532,7 @@ struct MThreadRespondingUnlock: ViewModifier {
             content
             if let failure {
                 Label(failure, systemImage: "exclamationmark.triangle")
-                    .font(.system(size: 12))
+                    .textFont(12)
                     .foregroundStyle(MThread.dangerFg(scheme))
                     .transition(.opacity)
                     .accessibilityAddTraits(.updatesFrequently)

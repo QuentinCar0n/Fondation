@@ -8,13 +8,13 @@ import FondationKit
 // d'auto-dimensionnement de cellules UICollectionView au défilement (coût vu au profil, ios/perf.md).
 
 enum MSType {
-    static let body = Font.scaled(16)
+    static let body = TextFont(16)
     static let bodyLineSpacing: CGFloat = 23 - 19.1
-    static let footnote = Font.scaled(14)
-    static let footnoteMedium = Font.scaled(14, weight: .medium)
-    static let label = Font.scaled(13)
-    static let caption = Font.scaled(12)
-    static let headline = Font.scaled(18)
+    static let footnote = TextFont(14)
+    static let footnoteMedium = TextFont(14, weight: .medium)
+    static let label = TextFont(13)
+    static let caption = TextFont(12)
+    static let headline = TextFont(18)
 }
 
 /// Mesures des groupes de lignes, sur le modèle des listes groupées d'iOS : marges 16 pt, lignes de
@@ -132,7 +132,7 @@ struct MSHeader: View {
     @Environment(\.msMetrics) private var m
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(loc: text).font(FSectionHeader.titleFont).foregroundStyle(.secondary)
+        Text(loc: text).textFont(FSectionHeader.titleFont).foregroundStyle(.secondary)
             .padding(.horizontal, m.textInset)
             .accessibilityAddTraits(.isHeader)
     }
@@ -144,7 +144,7 @@ struct MSNote: View {
     @Environment(\.msMetrics) private var m
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(loc: text).font(MSType.footnote).foregroundStyle(MStyle.muted)
+        Text(loc: text).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
             .lineSpacing(19 - 16.7)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, m.textInset)
@@ -200,8 +200,8 @@ struct MSSection<Content: View, Trailing: View>: View {
             if let title {
                 HStack(spacing: 12) {
                     HStack(spacing: 6) {
-                        if let titleIcon { Image(systemName: titleIcon).font(.scaled(13, weight: .semibold)).foregroundStyle(.secondary) }
-                        Text(loc: title).font(FSectionHeader.titleFont).foregroundStyle(.secondary).lineLimit(1)
+                        if let titleIcon { Image(systemName: titleIcon).glyphFont(13, weight: .semibold).foregroundStyle(.secondary) }
+                        Text(loc: title).textFont(FSectionHeader.titleFont).foregroundStyle(.secondary).textLines(1)
                     }
                     .padding(.leading, m.textInset)
                     .accessibilityElement(children: .combine)
@@ -215,7 +215,7 @@ struct MSSection<Content: View, Trailing: View>: View {
                 .background(cardFill ?? MStyle.groupedCard)
                 .clipShape(RoundedRectangle(cornerRadius: m.radius, style: .continuous))
             if let inline = parts.inline {
-                Text(verbatim: inline).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                Text(verbatim: inline).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, m.footerInset)
             }
@@ -256,8 +256,14 @@ struct MSRowLayout<Accessory: View>: View {
     var detail: String?
     var disabled = false
     var danger = false
+    /// The accessory is a switch or words: under the label at the accessibility text sizes.
+    var wideAccessory = false
     @ViewBuilder var accessory: Accessory
     @Environment(\.msMetrics) private var m
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// Accessibility text sizes: the value goes under the label, and each keeps the width of the row.
+    private var stacked: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
         HStack(alignment: .center, spacing: MSMetrics.rowIconGap) {
@@ -268,7 +274,7 @@ struct MSRowLayout<Accessory: View>: View {
                         Image(String(icon.dropFirst(6))).renderingMode(.template).resizable().scaledToFit()
                             .frame(width: 18, height: 18)
                     } else {
-                        Image(systemName: icon).font(.scaled(17, weight: .regular))
+                        Image(systemName: icon).glyphFont(17, weight: .regular)
                     }
                 }
                 .foregroundStyle(danger ? MStyle.danger : MStyle.fg)
@@ -276,22 +282,28 @@ struct MSRowLayout<Accessory: View>: View {
             }
             // Hauteurs de ligne : body 16/23, footnote 14/19.
             VStack(alignment: .leading, spacing: 4) {
-                Text(loc: label).font(MSType.body).foregroundStyle(danger ? MStyle.danger : MStyle.fg)
+                Text(loc: label).textFont(MSType.body).foregroundStyle(danger ? MStyle.danger : MStyle.fg)
                     .lineSpacing(MSType.bodyLineSpacing).padding(.vertical, 2)
                     .fixedSize(horizontal: false, vertical: true)
                 if let description {
-                    Text(loc: description).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                    Text(loc: description).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                         .lineSpacing(2.3).padding(.vertical, 1)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let detail, stacked {
+                    Text(loc: detail).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if wideAccessory, stacked { accessory.padding(.top, 4) }
             }
+            .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let detail {
-                Text(loc: detail).font(MSType.footnote).foregroundStyle(MStyle.muted)
+            if let detail, !stacked {
+                Text(loc: detail).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     .lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: 140, alignment: .trailing)
             }
-            accessory
+            if !(wideAccessory && stacked) { accessory }
         }
         .padding(.horizontal, m.hPad)
         .padding(.vertical, m.vPad)
@@ -308,7 +320,7 @@ extension MSRowLayout where Accessory == EmptyView {
 
 struct MSChevron: View {
     var body: some View {
-        Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.chevron)
+        Image(systemName: "chevron.right").glyphFont(14, weight: .semibold).foregroundStyle(MStyle.chevron)
     }
 }
 
@@ -331,7 +343,7 @@ struct MSChoice: View {
                 MSRowLayout(label: label, description: description, disabled: disabled) {
                     ZStack {
                         if selected {
-                            Image(systemName: "checkmark").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.primary)
+                            Image(systemName: "checkmark").glyphFont(17, weight: .semibold).foregroundStyle(MStyle.primary)
                         }
                     }
                     .frame(width: 24, height: 24)
@@ -390,7 +402,7 @@ struct MSSwitch: View {
     var body: some View {
         VStack(spacing: 0) {
             if separated { MSSeparator.row(icon: icon) }
-            MSRowLayout(icon: icon, label: label, description: subtitle, disabled: disabled) {
+            MSRowLayout(icon: icon, label: label, description: subtitle, disabled: disabled, wideAccessory: true) {
                 Toggle(label, isOn: $isOn)
                     .toggleStyle(.switch)
                     .labelsHidden()
@@ -473,7 +485,7 @@ struct MSTextButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(loc: label).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.primary)
+            Text(loc: label).textFont(16, weight: .medium).foregroundStyle(MStyle.primary)
                 .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 48)
                 .padding(.horizontal, 20)
                 .contentShape(Rectangle())
@@ -722,8 +734,8 @@ struct MSIndexList: View {
             VStack(alignment: .leading, spacing: 14) {
                 if shown.isEmpty {
                     VStack(spacing: 6) {
-                        Text("No results").font(.scaled(18, weight: .semibold))
-                        Text("No settings match “\(q)”.").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                        Text("No results").textFont(18, weight: .semibold)
+                        Text("No settings match “\(q)”.").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     }
                     .frame(maxWidth: .infinity).padding(.top, 48)
                 }
@@ -746,16 +758,16 @@ struct MSIndexRow: View, Equatable {
     var body: some View {
         MobileScreensDetailLink(value: item.title) { // [ios-screens] iPad : page ouverte dans le détail
             HStack(spacing: 10.5) {
-                Image(systemName: item.icon).font(.scaled(17)).frame(width: 21, height: 21)
-                Text(item.title).font(MSType.body)
+                Image(systemName: item.icon).glyphFont(17).frame(width: 21, height: 21)
+                Text(item.title).textFont(MSType.body)
                 Spacer(minLength: 8)
                 // Page qui demande un environnement connecté : reste ouvrable (elle dit pourquoi elle est vide).
-                if let v = item.value ?? (item.enabled ? nil : MSOffline.label) { Text(v).font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1) }
-                Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.chevron)
+                if let v = item.value ?? (item.enabled ? nil : MSOffline.label) { Text(v).textFont(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1) }
+                Image(systemName: "chevron.right").glyphFont(14, weight: .semibold).foregroundStyle(MStyle.chevron)
             }
             .foregroundStyle(MStyle.fg)
             .padding(.horizontal, MSMetrics.hig.hPad)
-            .frame(height: MSMetrics.iconRow)
+            .textRow(height: MSMetrics.iconRow, fixed: true)
             .contentShape(Rectangle())
         }
         .buttonStyle(MSPressStyle())

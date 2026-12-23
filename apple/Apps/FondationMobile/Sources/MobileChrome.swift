@@ -195,14 +195,14 @@ struct WorkedForSummary: View {
             }
         }
         .labelStyle(WorkedForLabelStyle())
-        .font(.system(size: 12, weight: .regular).monospacedDigit())
+        .textFont(12, weight: .regular).monospacedDigit()
         .foregroundStyle(FStyle.textDim(scheme))
     }
 }
 
 private struct WorkedForLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 3) { configuration.icon.font(.system(size: 10.5)); configuration.title }
+        HStack(spacing: 3) { configuration.icon.textFont(10.5); configuration.title }
     }
 }
 
@@ -243,7 +243,7 @@ struct WorkedForRow: View {
         if botChrome != nil {
             // [bots] A bot's thread shows no time: "Working" then "Worked".
             Text(running ? "Working" : "Worked")
-                .font(.system(size: 13))
+                .textFont(13)
                 .foregroundStyle(FStyle.textMuted(scheme))
         } else if running, let start = liveStartMs {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
@@ -257,7 +257,7 @@ struct WorkedForRow: View {
     private func workedText(_ ms: Int64) -> some View {
         // Calm timeline: system font at 13 pt in every theme, never monospaced, digits kept steady.
         Text(TimelineWorkLabels.worked(running: running, duration: FStyle.duration(ms)))
-            .font(.system(size: 13))
+            .textFont(13)
             .monospacedDigit()
             .foregroundStyle(FStyle.textMuted(scheme))
     }
@@ -272,7 +272,7 @@ struct WorkedForRow: View {
                     if let sentence = simpleSentence {
                         // Simple mode: one plain sentence, "Ran 3 commands, edited 2 files" (same as the Mac).
                         Text(sentence)
-                            .font(.system(size: 13))
+                            .textFont(13)
                             .foregroundStyle(FStyle.textMuted(scheme))
                             .layoutPriority(1)
                     } else {
@@ -282,7 +282,7 @@ struct WorkedForRow: View {
                     WorkedForSummary(stats: .init(items))
                     }
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
+                        .glyphFont(10, weight: .semibold)
                         .foregroundStyle(FStyle.textDim(scheme))
                         .rotationEffect(.degrees(expanded ? 90 : 0))
                 }

@@ -97,6 +97,7 @@ struct MobilePanelHeaderBar: View {
             .fixedSize()
             .padding(.trailing, 12)
         }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .frame(minHeight: 56)
         .animation(MobileMotion.fade, value: host.actions.map(\.id))
     }
@@ -120,9 +121,9 @@ struct MobilePanelHeaderBar: View {
 
     @ViewBuilder private func titleLine(subtitle: String?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
-            Text(surface.displayTitle).font(.scaled(15, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+            Text(surface.displayTitle).textFont(15, weight: .medium).foregroundStyle(FStyle.fg(scheme))
             if let subtitle, !subtitle.isEmpty, !folds {
-                Text(subtitle).font(.scaled(14)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text(subtitle).textFont(14).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(maxWidth: 160, alignment: .leading)
                     .fixedSize()
             }
@@ -140,7 +141,7 @@ struct MobilePanelHeaderBar: View {
             .pickerStyle(.inline)
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: 16, weight: .medium))
+                .glyphFont(16, weight: .medium)
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

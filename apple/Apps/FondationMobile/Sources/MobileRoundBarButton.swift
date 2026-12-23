@@ -19,7 +19,7 @@ struct MobileRoundGlyph: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: size, weight: weight))
+            .glyphFont(size, weight: weight)
             .foregroundStyle(MStyle.fg)
             .offset(nudge)
             .frame(width: Self.diameter, height: Self.diameter)
@@ -63,7 +63,7 @@ struct MobileRoundBell: View {
         .overlay(alignment: .topTrailing) {
             if count > 0 {
                 Text("\(min(count, 99))")
-                    .font(.system(size: 10, weight: .bold).monospacedDigit())
+                    .textFont(10, weight: .bold).monospacedDigit()
                     .foregroundStyle(.white)
                     .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
                     .background(FStyle.hex(0xB00010), in: Capsule())

@@ -28,16 +28,16 @@ struct MobileThreadBChatGptLimitCard: View {
         HStack(alignment: .top, spacing: 8) {
             MobileProviderLogo(provider: "codex", size: 16).padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
-                Text("ChatGPT usage limit reached").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
+                Text("ChatGPT usage limit reached").textFont(14, weight: .medium).foregroundStyle(MStyle.fg)
                 // When the provider said when the limit comes back, say it with the exact time.
                 if let reset = thread.runState.resetAtMs, reset > Int64(Date().timeIntervalSince1970 * 1000) {
-                    Text("Back \(MobileDateText.exact(ms: reset)).").font(.scaled(14)).foregroundStyle(MStyle.fg)
+                    Text("Back \(MobileDateText.exact(ms: reset)).").textFont(14).foregroundStyle(MStyle.fg)
                 }
                 Text(workspace
                      ? (copied ? "Request copied. Send it to your workspace admin."
                         : "You've reached your workspace's limit for using your ChatGPT plan in other apps. Copy a request to ask your workspace admin for increased usage limits.")
                      : "Review your usage settings in ChatGPT.")
-                    .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                    .textFont(14).foregroundStyle(MStyle.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Button {
                     error = nil
@@ -56,7 +56,7 @@ struct MobileThreadBChatGptLimitCard: View {
                     }
                 } label: {
                     Text(workspace ? "Copy request for admin" : "Manage usage")
-                        .font(.scaled(14, weight: .medium))
+                        .textFont(14, weight: .medium)
                         .foregroundStyle(pending ? MStyle.muted : MStyle.primary)
                         .frame(minHeight: 44)
                 }
@@ -64,7 +64,7 @@ struct MobileThreadBChatGptLimitCard: View {
                 .disabled(pending)
                 .accessibilityAddTraits(workspace ? .isButton : .isLink)
                 if let error {
-                    Text(error).font(.scaled(14)).foregroundStyle(MStyle.danger)
+                    Text(error).textFont(14).foregroundStyle(MStyle.danger)
                 }
             }
             Spacer(minLength: 0)

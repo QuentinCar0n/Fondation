@@ -18,20 +18,20 @@ struct NewBotTemplateCard: View {
                 BotTemplateFace(template, size: 40)
                 Spacer(minLength: 0)
                 if BotProactiveSettings.template(template) != nil {
-                    Text("✦ Proactive").font(SFont.ui(11, .medium)).foregroundStyle(DataHue.accent.ink(scheme))
+                    Text("✦ Proactive").settingsFont(11, .medium).foregroundStyle(DataHue.accent.ink(scheme))
                         .help("Checks in and writes first")
                 }
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 15))
+                    .glyphFont(15)
                     .foregroundStyle(selected ? SettingsColors.strong(scheme) : SettingsColors.muted(scheme).opacity(0.5))
             }
-            Text(template.title).font(SFont.ui(14, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-            Text(BotCreationText.sentence(template)).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+            Text(template.title).settingsFont(14, .semibold).foregroundStyle(SettingsColors.strong(scheme))
+            Text(BotCreationText.sentence(template)).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 .lineLimit(2, reservesSpace: true)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 4) {
                 if template.presetApps.isEmpty {
-                    Text("No apps yet").font(SFont.ui(11.5)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("No apps yet").settingsFont(11.5).foregroundStyle(SettingsColors.muted(scheme))
                 } else {
                     ForEach(template.presetApps, id: \.self) { id in
                         MacBotAppTile(bundleId: id, size: 18).help(MacBotApps.name(id))
@@ -62,11 +62,11 @@ struct NewBotRadioCard: View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .font(.system(size: 14))
+                    .glyphFont(14)
                     .foregroundStyle(selected ? SettingsColors.strong(scheme) : SettingsColors.muted(scheme))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                    Text(detail).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(title).settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
+                    Text(detail).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -96,9 +96,9 @@ struct NewBotAppChips: View {
             ForEach(apps, id: \.self) { id in
                 HStack(spacing: 5) {
                     MacBotAppTile(bundleId: id, size: 16)
-                    Text(MacBotApps.name(id)).font(SFont.ui(12.5)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+                    Text(MacBotApps.name(id)).settingsFont(12.5).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
                     Button { apps.removeAll { $0 == id } } label: {
-                        Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
+                        Image(systemName: "xmark").glyphFont(8, weight: .bold)
                     }
                     .buttonStyle(.plain).foregroundStyle(.secondary)
                     .accessibilityLabel("Remove \(MacBotApps.name(id))")
@@ -116,7 +116,7 @@ struct NewBotAppChips: View {
                 Divider()
                 Button("Choose an app…") { chooseApp() }
             } label: {
-                Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
+                Image(systemName: "plus").glyphFont(11, weight: .semibold)
                     .frame(width: 26, height: 26)
                     .background(Circle().fill(SettingsColors.strong(scheme).opacity(0.06)))
             }
@@ -125,7 +125,7 @@ struct NewBotAppChips: View {
             .help("Add an app")
         }
         if apps.isEmpty {
-            Text("No apps yet. Add some now or later in its settings.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("No apps yet. Add some now or later in its settings.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
         }
     }
 

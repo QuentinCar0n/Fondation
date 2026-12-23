@@ -30,12 +30,12 @@ extension FondationStoreViewModel {
 /// The bar that replaces the composer of an archived thread.
 public struct ArchivedThreadComposerBar: View {
     let onUnarchive: () async -> String?
-    var fontSize: CGFloat
+    @TextSize private var fontSize: CGFloat
     @State private var working = false
     @State private var failure: String?
 
     public init(fontSize: CGFloat = 13, onUnarchive: @escaping () async -> String?) {
-        self.fontSize = fontSize
+        _fontSize = TextSize(wrappedValue: fontSize)
         self.onUnarchive = onUnarchive
     }
 

@@ -19,9 +19,10 @@ use std::process::Stdio;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use fondation_platform::lines::LossyLines;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
 pub const VAULT: &str = "vault";
@@ -251,8 +252,8 @@ async fn onepass_session(launch: &OnePassLaunch) -> Probe {
     else {
         return Probe::new("error", Some("onepass-mcp has no pipes.".into()));
     };
-    let mut lines = BufReader::new(stdout).lines();
-    let mut errs = BufReader::new(stderr).lines();
+    let mut lines = LossyLines::new(BufReader::new(stdout));
+    let mut errs = LossyLines::new(BufReader::new(stderr));
     let init = json!({
         "jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {
@@ -315,7 +316,7 @@ async fn send_line(stdin: &mut tokio::process::ChildStdin, v: &Value) -> bool {
 
 /// Reads until the response `id`; `None` when the relay ends first.
 async fn answer(
-    lines: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+    lines: &mut LossyLines<BufReader<tokio::process::ChildStdout>>,
     id: u64,
 ) -> Option<Value> {
     while let Ok(Some(l)) = lines.next_line().await {
@@ -329,7 +330,7 @@ async fn answer(
 }
 
 /// The relay ended: its last stderr line says why (never a value).
-async fn relay_gone(errs: &mut tokio::io::Lines<BufReader<tokio::process::ChildStderr>>) -> Probe {
+async fn relay_gone(errs: &mut LossyLines<BufReader<tokio::process::ChildStderr>>) -> Probe {
     let mut last = String::new();
     while let Ok(Ok(Some(l))) =
         tokio::time::timeout(Duration::from_millis(500), errs.next_line()).await
@@ -345,11 +346,15 @@ async fn relay_gone(errs: &mut tokio::io::Lines<BufReader<tokio::process::ChildS
 
 // ── 1Password ──
 
-/// The `op` CLI: `FONDATION_OP_PATH`, Homebrew, then `PATH`.
+/// The `op` CLI: `FONDATION_OP_PATH`, Homebrew, then `PATH`. Windows: `op.exe` as any other
+/// program ([`fondation_providers::resolve_binary`]).
 pub fn find_op() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("FONDATION_OP_PATH") {
         let p = PathBuf::from(p);
         return p.is_file().then_some(p);
+    }
+    if cfg!(windows) {
+        return fondation_providers::resolve_binary("op");
     }
     let mut cands = vec![
         PathBuf::from("/opt/homebrew/bin/op"),
@@ -386,9 +391,12 @@ fn op_error(stderr: &[u8]) -> String {
 }
 
 async fn run_op(op: &Path, args: &[&str], timeout: Duration) -> Result<Vec<u8>, String> {
-    let fut = Command::new(op)
-        .args(args)
-        .env("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin")
+    let mut cmd = Command::new(op);
+    cmd.args(args);
+    if !cfg!(windows) {
+        cmd.env("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin");
+    }
+    let fut = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

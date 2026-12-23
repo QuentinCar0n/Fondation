@@ -111,7 +111,7 @@ pub struct LoopConfig {
     /// `bot_dir/work`: the shell's folder when the model gives no `cwd`.
     pub work_dir: PathBuf,
     pub home: PathBuf,
-    /// Protected locations of the daemon (statted again at every call).
+    /// What names the protected locations (statted at every call, never held between two).
     pub roots: ProtectedRoots,
     /// Origin of the turn's inbox entry: a webhook turn runs as Supervised (`effective_mode`).
     pub origin: InboxOrigin,

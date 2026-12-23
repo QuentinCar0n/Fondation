@@ -53,6 +53,8 @@ fn make_case_sensitive(dir: &Path) -> bool {
         .output();
     let made = fondation_platform::fs_identity::is_case_sensitive_dir(dir).unwrap_or(false);
     if !made {
+        // Allowed in CI too: Windows sets the flag only where the Linux subsystem is on, and a
+        // runner image may not have it.
         eprintln!("skipped: no case-sensitive folder here (fsutil setCaseSensitiveInfo)");
     }
     made
@@ -70,7 +72,7 @@ fn a_short_file_name_meets_the_name_rules_windows() {
     }
     let short = fondation_platform::fs_identity::short_path;
     let (Some(token), Some(history)) = (short(&token), short(&history)) else {
-        eprintln!("skipped: no 8.3 names on this volume");
+        crate::engine_native::paths::tests::skip("no 8.3 names on this volume");
         return;
     };
     assert!(token.file_name().unwrap().to_string_lossy().contains('~'));
@@ -132,7 +134,7 @@ fn another_drive_letter_meets_the_same_rules_windows() {
     let f = fixture();
     fs::create_dir_all(f.home.join(".ssh")).unwrap();
     let Some(drive) = Subst::new(&crate::engine_native::paths::tests::canon(&f.home)) else {
-        eprintln!("skipped: no free drive letter for subst");
+        crate::engine_native::paths::tests::skip("no free drive letter for subst");
         return;
     };
     let b = bot(BotMode::Auto, &[&f.home]);
@@ -205,4 +207,124 @@ fn a_case_twin_of_the_bot_folder_is_not_the_bot_folder_windows() {
         fs::create_dir_all(&own).unwrap();
         fs::create_dir_all(bots.join("BOT_1")).unwrap();
     }
+}
+
+/// The sign-in places of Windows programs, below the real application folders of the account and
+/// below the bot's home: a card in Supervised and in Auto, even inside an allowed folder.
+#[test]
+fn the_application_folders_hold_credentials_windows() {
+    let f = fixture();
+    let real = |var: &str| PathBuf::from(std::env::var_os(var).unwrap());
+    let app = f.home.join("AppData");
+    let roaming = [app.join("Roaming"), real("APPDATA")];
+    let local = [app.join("Local"), real("LOCALAPPDATA")];
+    // One that exists, the others missing: both forms are held back.
+    fs::create_dir_all(roaming[0].join("gcloud")).unwrap();
+    let b = |mode| bot(mode, &[&f.home, &f.allowed]);
+    let ask = |path: &Path| {
+        for mode in [BotMode::Supervised, BotMode::Auto] {
+            for call in [
+                NativeToolCall::ReadFile { path },
+                NativeToolCall::WriteFile { path },
+            ] {
+                let got = local_turn(&b(mode), &f, &call);
+                assert_eq!(got, Decision::AskCard, "{call:?}");
+            }
+        }
+    };
+    for dir in &roaming {
+        for rel in [
+            r"Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt",
+            r"gcloud\application_default_credentials.json",
+            r"GCLOUD\credentials.db",
+            r"GitHub CLI\hosts.yml",
+            r"Microsoft\Credentials\ABC",
+            r"Microsoft\Protect\S-1-5-21\key",
+            r"Microsoft\Vault\x",
+            r"NuGet\NuGet.Config",
+            r"npm\etc\npmrc",
+            r"gnupg\private-keys-v1.d\k",
+            r"terraform.d\credentials.tfrc.json",
+            r"Mozilla\Firefox\Profiles\p\logins.json",
+            r"1Password\data",
+            r"Claude\config.json",
+        ] {
+            ask(&dir.join(rel));
+        }
+    }
+    for dir in &local {
+        for rel in [
+            r"Microsoft\Credentials\ABC",
+            r"Microsoft\Vault\x",
+            r"Google\Chrome\User Data\Default\Login Data",
+            r"Microsoft\Edge\User Data\Default\Network\Cookies",
+            r"BraveSoftware\Brave-Browser\User Data\Default\Login Data",
+            r"1Password\data\1password.sqlite",
+            r"Docker\x",
+        ] {
+            ask(&dir.join(rel));
+        }
+    }
+    ask(&f.home.join("_netrc"));
+    // An ordinary file beside them is read as before.
+    let plain = roaming[0].join("SomeApp").join("notes.txt");
+    let call = NativeToolCall::ReadFile { path: &plain };
+    assert_eq!(
+        local_turn(&b(BotMode::Supervised), &f, &call),
+        Decision::Execute
+    );
+}
+
+fn local_turn(b: &Bot, f: &Fixture, call: &NativeToolCall<'_>) -> Decision {
+    local(b, f, call, false)
+}
+
+/// `%LOCALAPPDATA%\Fondation` is refused whatever the data folder of the running daemon: the
+/// identity of the default daemon, its logs.
+#[test]
+fn the_default_fondation_folder_is_refused_beside_another_data_folder_windows() {
+    let f = fixture();
+    let real = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap());
+    for dir in [f.home.join("AppData").join("Local"), real] {
+        for rel in [r"data\identity.json", r"logs\fondationd.log", "x"] {
+            assert_refused_everywhere(&f, &f.bot_dir, &dir.join("Fondation").join(rel));
+        }
+    }
+}
+
+/// A turn keeps no credential file open: while its configuration lives, and after a decision,
+/// another program replaces `.docker\config.json` by a rename over it.
+#[test]
+fn a_credential_file_can_be_replaced_during_a_turn_windows() {
+    let f = fixture();
+    let docker = f.home.join(".docker");
+    fs::create_dir_all(&docker).unwrap();
+    let config = docker.join("config.json");
+    fs::write(&config, "old").unwrap();
+    let roots = f.roots();
+    let b = bot(BotMode::Auto, &[&f.home]);
+    let call = NativeToolCall::ReadFile { path: &config };
+    let decide = || decide_native(&b, &f.bot_dir, &call, false, InboxOrigin::Local, &roots);
+    assert_eq!(decide(), Decision::AskCard);
+    let new = docker.join("config.json.new");
+    fs::write(&new, "new").unwrap();
+    // `MoveFileExW` with MOVEFILE_REPLACE_EXISTING, as most programs save.
+    move_over(&new, &config).unwrap();
+    assert_eq!(fs::read_to_string(&config).unwrap(), "new");
+    assert_eq!(decide(), Decision::AskCard);
+}
+
+fn move_over(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
+    }
+    let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain(Some(0)).collect() };
+    let (from, to) = (wide(from), wide(to));
+    // SAFETY: two NUL-terminated strings that outlive the call; 1 is MOVEFILE_REPLACE_EXISTING.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 1) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }

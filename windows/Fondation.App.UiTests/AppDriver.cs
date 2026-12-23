@@ -31,6 +31,9 @@ public sealed class AppDriver : IDisposable
     public static readonly string Home =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fondation");
 
+    /// <summary>The data folder of the daemon the test talks to.</summary>
+    public static string Data { get; set; } = Path.Combine(Home, "data");
+
     private readonly UIA3Automation automation = new();
     private readonly Application app;
 
@@ -46,11 +49,10 @@ public sealed class AppDriver : IDisposable
     /// <summary>The daemon's own files say where it is and what its token is, as for the app.</summary>
     public static async Task<JsonElement> Api(HttpMethod method, string path, object? body = null)
     {
-        var data = Path.Combine(Home, "data");
-        using var sidecar = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(data, "daemon.json")));
+        using var sidecar = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(Data, "daemon.json")));
         using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
         using var request = new HttpRequestMessage(method, $"http://127.0.0.1:{sidecar.RootElement.GetProperty("port").GetInt32()}{path}");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", (await File.ReadAllTextAsync(Path.Combine(data, "api-token"))).Trim());
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", (await File.ReadAllTextAsync(Path.Combine(Data, "api-token"))).Trim());
         if (body is not null) request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         using var answer = await http.SendAsync(request);
         var text = await answer.Content.ReadAsStringAsync();
@@ -83,7 +85,36 @@ public sealed class AppDriver : IDisposable
     public void Text(string text, Window? inside = null) =>
         Until($"the text \"{text}\"", () => (inside ?? Window).FindFirstDescendant(c => c.ByName(text)));
 
+    /// <summary>A real click: UI Automation reaches a button the title bar would keep the mouse from.</summary>
+    public void MouseClick(string id)
+    {
+        Mouse.Click(Find(id).GetClickablePoint());
+        Thread.Sleep(300);
+    }
+
     public void Click(string id, Window? inside = null) => Find(id, inside).AsButton().Invoke();
+
+    /// <summary>
+    /// Presses at <paramref name="from"/>, goes right by <paramref name="by"/>, releases. With real mouse input:
+    /// WinUI gets no pointer event from a cursor that is only placed (SetCursorPos, what FlaUI does).
+    /// </summary>
+    public static void Drag(System.Drawing.Point from, int by)
+    {
+        const uint move = 1, down = 2, up = 4;
+        Mouse.Position = from;
+        mouse_event(move, 1, 0, 0, 0);
+        mouse_event(move, -1, 0, 0, 0);
+        mouse_event(down, 0, 0, 0, 0);
+        for (var x = 0; x < by; x += 2)
+        {
+            mouse_event(move, 2, 0, 0, 0);
+            Thread.Sleep(10);
+        }
+        mouse_event(up, 0, 0, 0, 0);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern void mouse_event(uint flags, int x, int y, uint data, nint extra);
 
     public Window Settings() => Until("the settings window",
         () => app.GetAllTopLevelWindows(automation).FirstOrDefault(w => w.Title == "Fondation settings"));

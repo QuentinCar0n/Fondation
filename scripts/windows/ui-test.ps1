@@ -38,5 +38,11 @@ dotnet test .\net9.0-windows\Fondation.App.UiTests.dll --logger 'console;verbosi
 if (`$code -ne 0 -and (Test-Path `$log)) { '--- app.log'; Get-Content `$log -Tail 60 }
 exit `$code
 "@
+# One of the tests installs the logon task and removes it. When it was cut, the task is ended here:
+# its account is gone. A task that was there before is not touched (the test then fails on it).
+function Get-LogonTask { Get-ScheduledTask -TaskPath "\Fondation\" -TaskName "fondationd" -ErrorAction SilentlyContinue }
+$had = [bool](Get-LogonTask)
 & (Join-Path $PSScriptRoot 'ui-session.ps1') -Command $command -Copy $app, $tests -Out $Out -Variables @{ DOTNET_NOLOGO = '1'; DOTNET_CLI_TELEMETRY_OPTOUT = '1' }
-exit $LASTEXITCODE
+$code = $LASTEXITCODE
+if (-not $had -and (Get-LogonTask)) { Get-LogonTask | Unregister-ScheduledTask -Confirm:$false; Write-Warning "the logon task of the test was still there: removed" }
+exit $code

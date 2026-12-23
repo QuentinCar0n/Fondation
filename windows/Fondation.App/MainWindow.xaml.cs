@@ -39,6 +39,7 @@ public sealed partial class MainWindow : Window
         services.Theme.Attach(this);
         Place();
         AddShortcuts();
+        FollowGrip();
         ApplyColumns();
         shell.PropertyChanged += (_, e) =>
         {
@@ -117,13 +118,16 @@ public sealed partial class MainWindow : Window
         panel?.SetCaptionInset(inset);
     }
 
-    private void OnGripMoved(object sender, ManipulationDeltaRoutedEventArgs e) =>
-        SidebarColumn.Width = new GridLength(Math.Clamp(SidebarColumn.Width.Value + e.Delta.Translation.X, AppSettings.MinSidebar, AppSettings.MaxSidebar));
-
-    private void OnGripLeft(object sender, ManipulationCompletedRoutedEventArgs e)
+    private void FollowGrip()
     {
-        services.Settings.Update(s => s with { SidebarWidth = Math.Round(SidebarColumn.Width.Value) });
-        ApplyColumns();
+        var start = 0.0;
+        Grip.Started += () => start = SidebarColumn.Width.Value;
+        Grip.Moved += by => SidebarColumn.Width = new GridLength(Math.Clamp(start + by, AppSettings.MinSidebar, AppSettings.MaxSidebar));
+        Grip.Ended += () =>
+        {
+            services.Settings.Update(s => s with { SidebarWidth = Math.Round(SidebarColumn.Width.Value) });
+            ApplyColumns();
+        };
     }
 
     // Title bar

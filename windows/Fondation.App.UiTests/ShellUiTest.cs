@@ -19,6 +19,7 @@ public sealed class ShellUiTest(ITestOutputHelper output)
     public async Task The_shell_shows_opens_and_survives()
     {
         System.Drawing.Rectangle place;
+        int width;
         using (var app = new AppDriver())
         {
             try
@@ -31,6 +32,7 @@ public sealed class ShellUiTest(ITestOutputHelper output)
                 throw;
             }
             place = app.Window.BoundingRectangle;
+            width = app.Find("thr_ui_1").BoundingRectangle.Width;
             app.Close();
         }
         AppDriver.Until("the end of the daemon the app started",
@@ -41,7 +43,7 @@ public sealed class ShellUiTest(ITestOutputHelper output)
         {
             // The same place, mode and layout; the threads come from the daemon again.
             Assert.Equal(place, app.Window.BoundingRectangle);
-            app.Find("thr_ui_1");
+            Assert.Equal(width, app.Find("thr_ui_1").BoundingRectangle.Width);
             Assert.True(app.Shows("prj_ui_1"), "the folders are not remembered");
             var settings = OpenSettings(app);
             Nav(app, settings, "appearance");
@@ -50,6 +52,56 @@ public sealed class ShellUiTest(ITestOutputHelper output)
             Note("a second start has the window, the mode and the threads of the first");
             app.Close();
         }
+    }
+
+    [UiFact]
+    public async Task The_logon_task_owns_the_daemon()
+    {
+        var before = AppDriver.Data;
+        AppDriver.Data = Path.Combine(AppDriver.Home, "données de la tâche");
+        var fondationd = Path.Combine(Path.GetDirectoryName(AppDriver.Program)!, "fondationd.exe");
+        try
+        {
+            Note(Run(fondationd, "service", "install", "--port", "7466", "--data-dir", AppDriver.Data));
+            await AppDriver.Dispatch(new { type = "create_project", project_id = "prj_task", name = "Of the task", root_path = AppDriver.Home });
+            await AppDriver.CreateThread("thr_task", "prj_task", "Made before the app", "claude");
+            using (var app = new AppDriver())
+            {
+                app.Find("thr_task");
+                app.Close();
+            }
+            await AppDriver.Api(HttpMethod.Get, "/api/health");
+            Note("the app used the daemon of the task, in its own folder, and left it running");
+
+            Run("schtasks.exe", "/End", "/TN", @"Fondation\fondationd");
+            AppDriver.Until("the end of the daemon", () => Process.GetProcessesByName("fondationd").Length == 0);
+            using (var app = new AppDriver())
+            {
+                AppDriver.Until("the task started by the app", () => Try(() => AppDriver.CreateThread("thr_task_2", "prj_task", "After the task ended", "claude")));
+                app.Find("thr_task_2");
+                app.Close();
+            }
+            Assert.NotEmpty(Process.GetProcessesByName("fondationd"));
+            Note("the task had ended: the app started it again, not a daemon of its own");
+        }
+        finally
+        {
+            Note(Run(fondationd, "service", "uninstall"));
+            AppDriver.Data = before;
+        }
+        AppDriver.Until("the end of the daemon of the task", () => Process.GetProcessesByName("fondationd").Length == 0);
+    }
+
+    private static string Run(string program, params string[] arguments)
+    {
+        var info = new ProcessStartInfo(program) { RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+        foreach (var a in arguments) info.ArgumentList.Add(a);
+        using var p = Process.Start(info)!;
+        var error = p.StandardError.ReadToEndAsync();
+        var text = p.StandardOutput.ReadToEnd().Trim();
+        p.WaitForExit();
+        Assert.True(p.ExitCode == 0, $"{Path.GetFileName(program)} {string.Join(' ', arguments)}: {p.ExitCode} {text} {error.Result}");
+        return text;
     }
 
     private async Task First(AppDriver app)
@@ -94,12 +146,12 @@ public sealed class ShellUiTest(ITestOutputHelper output)
 
         SetMode(app, "Light");
         AppDriver.Shot("02-thread-light", app.Window);
-        app.Click("fd.panel.show");
+        app.MouseClick("fd.panel.show");
         Assert.Equal(folder, app.Find("fd.details.folder").Name);
         AppDriver.Shot("03-panel-light", app.Window);
         SetMode(app, "Dark", "04-settings-light", "05-settings-dark");
         AppDriver.Shot("06-panel-dark", app.Window);
-        app.Click("fd.panel.hide");
+        app.MouseClick("fd.panel.hide");
         AppDriver.Shot("07-thread-dark", app.Window);
 
         var settings = OpenSettings(app);
@@ -111,11 +163,17 @@ public sealed class ShellUiTest(ITestOutputHelper output)
         AppDriver.Shot("09-folders-dark", app.Window);
 
         AppDriver.ToFront(app.Window);
-        app.Click("fd.sidebar.toggle");
+        app.MouseClick("fd.sidebar.toggle");
         AppDriver.Until("the sidebar gone", () => !app.Shows("thr_ui_1"));
         AppDriver.Shot("10-no-sidebar-dark", app.Window);
-        app.Click("fd.sidebar.show");
+        app.MouseClick("fd.sidebar.show");
         app.Find("thr_ui_1");
+
+        // The edge of the sidebar, dragged by 60 or less: Windows may slow a small move down.
+        var edge = app.Find("thr_ui_1").BoundingRectangle.Right + 8;
+        var y = app.Window.BoundingRectangle.Top + 500;
+        AppDriver.Drag(new System.Drawing.Point(edge, y), 60);
+        AppDriver.Until("a wider sidebar", () => app.Find("thr_ui_1").BoundingRectangle.Right + 8 > edge + 20, 10);
 
         // Real keys: the shortcut, then the search.
         AppDriver.ToFront(app.Window);

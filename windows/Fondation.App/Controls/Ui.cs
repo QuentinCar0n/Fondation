@@ -1,5 +1,4 @@
 using Fondation.App.Shell;
-using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -55,13 +54,3 @@ public sealed partial class TimelineTemplates : DataTemplateSelector
     protected override DataTemplate? SelectTemplateCore(object item, DependencyObject container) => SelectTemplateCore(item);
 }
 
-/// <summary>The strip between two columns, with the cursor that says it can be dragged.</summary>
-public sealed partial class ResizeGrip : Grid
-{
-    public ResizeGrip()
-    {
-        ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
-        ManipulationMode = Microsoft.UI.Xaml.Input.ManipulationModes.TranslateX;
-        Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
-    }
-}

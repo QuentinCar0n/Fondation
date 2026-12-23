@@ -18,7 +18,6 @@
     <ContentPresenter x:Name="ContentHost" Grid.Column="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
     <Border x:Name="PanelLine" Grid.Column="3" Width="1" Background="{ThemeResource PanelDividerBrush}" Visibility="Collapsed" />
     <ContentPresenter x:Name="PanelHost" Grid.Column="4" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
-    <controls:ResizeGrip x:Name="Grip" Grid.Column="1" Width="8" Margin="-4,52,-4,0" HorizontalAlignment="Center"
-                         ManipulationDelta="OnGripMoved" ManipulationCompleted="OnGripLeft" />
+    <controls:ResizeGrip x:Name="Grip" AutomationProperties.AutomationId="fd.sidebar.grip" Grid.Column="1" Width="8" Margin="-4,52,-4,0" HorizontalAlignment="Center" />
   </Grid>
 </Window>

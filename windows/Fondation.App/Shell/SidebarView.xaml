@@ -124,11 +124,11 @@
       </Button>
       <Button x:Name="BackButton" Grid.Column="2" Style="{StaticResource IconButtonStyle}" Command="{x:Bind Shell.GoBackCommand}"
               ToolTipService.ToolTip="Go back (Alt+Left)" AutomationProperties.Name="Go back" AutomationProperties.AutomationId="fd.nav.back">
-        <controls:RoleIcon Role="GoBack" FontSize="16" />
+        <controls:RoleIcon Role="GoBack" FontSize="14" />
       </Button>
       <Button x:Name="ForwardButton" Grid.Column="3" Style="{StaticResource IconButtonStyle}" Command="{x:Bind Shell.GoForwardCommand}"
               ToolTipService.ToolTip="Go forward (Alt+Right)" AutomationProperties.Name="Go forward" AutomationProperties.AutomationId="fd.nav.forward">
-        <controls:RoleIcon Role="GoForward" FontSize="16" />
+        <controls:RoleIcon Role="GoForward" FontSize="14" />
       </Button>
     </Grid>
 

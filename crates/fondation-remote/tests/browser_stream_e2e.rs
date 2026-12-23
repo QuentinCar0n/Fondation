@@ -161,12 +161,12 @@ impl Drop for StopBrowsers {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn agent_browser_intervention_secret_stream_and_handoff() {
     let _stop = StopBrowsers;
-    let Some(browser) = fondation_browser::find_browser() else {
+    if fondation_browser::find_browser().is_none() {
         eprintln!("no Chromium on this host; skipping");
         return;
-    };
-    if cfg!(windows)
-        && browser.kind == "edge"
+    }
+    #[cfg(windows)]
+    if fondation_browser::find_browser().is_some_and(|b| b.kind == "edge")
         && fondation_platform::service::check_account().is_err()
     {
         eprintln!("skipped: Edge does not start for a service account");

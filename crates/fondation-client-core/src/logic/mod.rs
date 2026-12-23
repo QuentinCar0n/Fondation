@@ -14,6 +14,7 @@ pub mod diff;
 pub mod drivers;
 pub mod error;
 pub mod failures;
+pub mod files;
 pub mod git;
 pub mod keybindings;
 pub mod markdown;

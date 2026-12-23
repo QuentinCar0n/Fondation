@@ -1646,6 +1646,7 @@ dependencies = [
  "base64 0.22.1",
  "curve25519-dalek",
  "ed25519-dalek",
+ "flate2",
  "fondation-auth",
  "fondation-client-core",
  "fondation-orchestrator",
@@ -1655,7 +1656,9 @@ dependencies = [
  "fondation-remote",
  "fondation-store",
  "futures-util",
+ "mime_guess",
  "parking_lot 0.12.5",
+ "quick-xml",
  "rand 0.8.8",
  "regex",
  "reqwest",
@@ -4352,6 +4355,15 @@ dependencies = [
  "rdst",
  "tempfile",
  "xxhash-rust",
+]
+
+[[package]]
+name = "quick-xml"
+version = "0.43.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2163a4eb88ec81db00536d33b0a98bc395555c95c6df9da1e5e12b9733b40d7"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]

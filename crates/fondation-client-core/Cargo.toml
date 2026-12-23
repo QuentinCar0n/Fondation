@@ -43,6 +43,9 @@ unicode-segmentation = "1"
 regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-perl"] }
 unicode-normalization = "0.1"
 unicode-properties = "0.1"
+quick-xml = { version = "0.43.0", features = ["escape-html"] }
+flate2 = "1.1.11"
+mime_guess = { version = "2.0.5", default-features = false }
 
 # The data folder and the token file rules of the daemon on this machine. No daemon on Android.
 [target.'cfg(not(target_os = "android"))'.dependencies]

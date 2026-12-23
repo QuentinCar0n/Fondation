@@ -91,6 +91,8 @@ class FondationRepository(
                 }
                 is ClientEvent.ApprovalRequested -> _approvals.trySend(event.threadId to event.requestId)
                 is ClientEvent.NoticePosted -> notice(event.message)
+                // No screen reads stream events yet: nothing is subscribed.
+                is ClientEvent.StreamEvent, ClientEvent.StreamResynced -> Unit
             }
         }
     }

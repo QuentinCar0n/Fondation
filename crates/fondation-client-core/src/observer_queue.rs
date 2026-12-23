@@ -14,6 +14,11 @@
 //! that arrive while the observer is stuck (a stuck observer is the app's bug; losing an
 //! approval or a notice would be worse than a few more entries).
 //!
+//! A `StreamEvent` is not dropped alone either: a hole in the middle would go unseen. When an
+//! observer is so slow that `RAW_EVENTS` of them (or `RAW_BYTES`) wait, all of them go and one
+//! `StreamResynced` takes their place, which tells the app to read its lists again, as it does
+//! when the daemon itself had to skip events. They do not count toward the capacity.
+//!
 //! Dropping is logged by the delivery thread, never by `push`: producers call it while they
 //! hold client locks, and the foreign `Logger` must not run under them.
 
@@ -26,9 +31,15 @@ use crate::client::ClientEvent;
 use crate::platform::ClientObserver;
 
 pub(crate) const CAPACITY: usize = 1024;
+/// `StreamEvent`s that may wait for the observer.
+const RAW_EVENTS: usize = 4096;
+const RAW_BYTES: usize = 16 << 20;
 
 struct Inner {
     events: VecDeque<ClientEvent>,
+    /// `StreamEvent`s waiting, and the bytes of their payloads.
+    raw: usize,
+    raw_bytes: usize,
     closed: bool,
 }
 
@@ -48,6 +59,14 @@ fn is_droppable(e: &ClientEvent) -> bool {
     )
 }
 
+/// Size of the payload of a `StreamEvent`.
+fn raw_size(e: &ClientEvent) -> Option<usize> {
+    match e {
+        ClientEvent::StreamEvent { payload_json, .. } => Some(payload_json.len()),
+        _ => None,
+    }
+}
+
 fn is_state(e: &ClientEvent) -> bool {
     matches!(e, ClientEvent::ConnectionStateChanged { .. })
 }
@@ -62,6 +81,8 @@ impl ObserverQueue {
         let q = Arc::new(Self {
             inner: Mutex::new(Inner {
                 events: VecDeque::new(),
+                raw: 0,
+                raw_bytes: 0,
                 closed: false,
             }),
             ready: Condvar::new(),
@@ -92,7 +113,19 @@ impl ObserverQueue {
         if matches!(event, ClientEvent::TimelineDelta { .. }) && inner.events.contains(&event) {
             return;
         }
-        if inner.events.len() >= self.capacity {
+        if event == ClientEvent::StreamResynced && inner.events.back() == Some(&event) {
+            return;
+        }
+        if let Some(size) = raw_size(&event) {
+            if inner.raw >= RAW_EVENTS || inner.raw_bytes + size > RAW_BYTES && inner.raw > 0 {
+                self.dropped.fetch_add(inner.raw, Ordering::Relaxed);
+                inner.events.retain(|e| raw_size(e).is_none());
+                (inner.raw, inner.raw_bytes) = (0, 0);
+                inner.events.push_back(ClientEvent::StreamResynced);
+            }
+            inner.raw += 1;
+            inner.raw_bytes += size;
+        } else if inner.events.len() - inner.raw >= self.capacity {
             if event == ClientEvent::ShellChanged
                 && inner.events.contains(&ClientEvent::ShellChanged)
             {
@@ -134,6 +167,10 @@ impl ObserverQueue {
                         return;
                     }
                     if let Some(e) = inner.events.pop_front() {
+                        if let Some(size) = raw_size(&e) {
+                            inner.raw -= 1;
+                            inner.raw_bytes -= size;
+                        }
                         break e;
                     }
                     inner = self.ready.wait(inner).unwrap_or_else(|p| p.into_inner());
@@ -332,6 +369,37 @@ mod tests {
                 approval("r2"),
                 approval("r3"),
                 notice(1)
+            ]
+        );
+        q.close();
+    }
+
+    #[test]
+    fn a_slow_observer_gets_one_resync_instead_of_a_hole() {
+        let (g, started) = gate(false);
+        let q = ObserverQueue::spawn_with_capacity(g.clone(), 2);
+        q.push(notice(0));
+        started.recv_timeout(Duration::from_secs(5)).unwrap();
+        let raw = |n: usize| ClientEvent::StreamEvent {
+            name: "x".into(),
+            thread_id: None,
+            payload_json: n.to_string(),
+        };
+        q.push(raw(0));
+        q.push(notice(1));
+        for n in 1..=RAW_EVENTS {
+            q.push(raw(n)); // the last one finds the queue full
+        }
+        q.push(raw(RAW_EVENTS + 1));
+        release(&g);
+        assert_eq!(
+            wait_len(&g, 5),
+            vec![
+                notice(0),
+                notice(1),
+                ClientEvent::StreamResynced,
+                raw(RAW_EVENTS),
+                raw(RAW_EVENTS + 1),
             ]
         );
         q.close();

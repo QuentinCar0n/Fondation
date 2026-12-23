@@ -387,6 +387,7 @@ where
                             Effect::Shell => {
                                 client.transition(ConnectionState::Online, Some(epoch), false);
                                 stable_at.get_or_insert(Instant::now() + STABLE_AFTER);
+                                client.emit_live(ClientEvent::StreamResynced, epoch);
                                 reloader.mark();
                                 // Frames of the dropped connection are gone: reconcile.
                                 client.refetch_open_threads(epoch);
@@ -424,6 +425,7 @@ where
                             }
                             Effect::Ignore => {}
                         }
+                        client.on_frame(&frame, epoch);
                     }
                     Message::Close(frame) => {
                         if frame.is_some_and(|f| u16::from(f.code) == CLOSE_REVOKED) {

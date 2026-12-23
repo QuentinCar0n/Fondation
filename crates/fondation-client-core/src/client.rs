@@ -59,6 +59,17 @@ pub enum ClientEvent {
     NoticePosted {
         message: String,
     },
+    /// The daemon sent its whole state again: a stream opened, or events were skipped (also when
+    /// the app was too slow to take its `StreamEvent`s). What came before may have holes: read
+    /// again the lists kept from `StreamEvent`s. The shell and the open threads do it alone.
+    StreamResynced,
+    /// An event the app asked for with `subscribe_events`.
+    StreamEvent {
+        name: String,
+        thread_id: Option<String>,
+        /// The event as the daemon sent it, a JSON object.
+        payload_json: String,
+    },
 }
 
 #[derive(uniffi::Object)]
@@ -83,6 +94,7 @@ pub struct FondationClient {
     /// work started under an older value may not touch the cache or the timelines.
     pub(crate) attach_gen: std::sync::atomic::AtomicU64,
     pub(crate) timelines: Mutex<crate::timeline::Timelines>,
+    pub(crate) event_filter: Mutex<crate::events::EventFilter>,
     pub(crate) pending_pairing: Mutex<Option<crate::pairing::PendingPairing>>,
     pub(crate) account: Arc<crate::connect::account::AccountAuth>,
     /// Bumped (under the `transport` lock) by `account_sign_out`: a Connect attach that started
@@ -204,6 +216,7 @@ impl FondationClient {
             cache_key: Mutex::new(cache_key),
             attach_gen: std::sync::atomic::AtomicU64::new(0),
             timelines: Mutex::new(Default::default()),
+            event_filter: Mutex::new(Default::default()),
             pending_pairing: Mutex::new(None),
             account: crate::connect::account::AccountAuth::new(secure_store_for_account),
             account_epoch: std::sync::atomic::AtomicU64::new(0),

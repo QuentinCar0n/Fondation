@@ -6,6 +6,7 @@ mod client;
 mod commands;
 mod connect;
 mod error;
+mod events;
 mod ffi_types;
 mod local;
 mod logging;

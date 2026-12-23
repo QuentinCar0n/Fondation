@@ -347,26 +347,8 @@ pub struct LabsState {
     agent_runs: Arc<Mutex<HashMap<String, String>>>,
 }
 
-/// Dossier des définitions : `FONDATION_WORKFLOWS_DIR`, sinon `~/.fondation/userdata/workflows`,
-/// et sous Windows `workflows` dans le dossier de données du démon (`data_dir`).
-pub fn workflows_dir(data_dir: &Path) -> PathBuf {
-    std::env::var_os("FONDATION_WORKFLOWS_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| default_workflows_dir(data_dir))
-}
-
-fn default_workflows_dir(data_dir: &Path) -> PathBuf {
-    if cfg!(windows) {
-        return data_dir.join("workflows");
-    }
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".fondation/userdata/workflows")
-}
-
 pub fn workflows_labs_router(data_dir: &Path, host: Option<Arc<dyn WfAgentHost>>) -> Router {
-    let dir = workflows_dir(data_dir);
+    let dir = crate::workflows_dir::workflows_dir(data_dir);
     let _ = std::fs::create_dir_all(&dir);
     Router::new()
         .route("/api/labs/workflows/definitions", get(list_definitions))
@@ -1488,14 +1470,6 @@ impl WfAgentHost for RuntimeAgentHost {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Windows: with the rest of the daemon's data (`--data-dir` too), never in the profile.
-    #[cfg(windows)]
-    #[test]
-    fn workflows_are_in_the_data_folder_windows() {
-        let data = Path::new(r"D:\fondation");
-        assert_eq!(default_workflows_dir(data), data.join("workflows"));
-    }
 
     fn run_of(steps: Vec<WfStep>) -> WfRun {
         WfRun {

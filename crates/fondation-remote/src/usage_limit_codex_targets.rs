@@ -71,6 +71,35 @@ pub(crate) fn codex_targets(
 mod tests {
     use super::*;
 
+    /// Codex installed by npm (`codex.cmd` on Windows) answers, also after a line that is not
+    /// UTF-8.
+    #[tokio::test]
+    async fn an_npm_installed_codex_reports_its_limits() {
+        use fondation_providers::agent_process::test_support::{Launcher, install_script_fake_as};
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("codex");
+        std::fs::write(
+            &bin,
+            r#"#!/usr/bin/env python3
+import json, sys
+assert sys.argv[1:] == ["app-server"]
+sys.stdout.buffer.write(b"d\xe9marrage\n"); sys.stdout.flush()
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" in m:
+        r = {"account": {"type": "chatgpt"}} if m["method"] == "account/read" else {"ok": m["method"]}
+        print(json.dumps({"id": m["id"], "result": r})); sys.stdout.flush()
+"#,
+        )
+        .unwrap();
+        install_script_fake_as(&bin, Launcher::NpmShim);
+        let bin = fondation_providers::resolve_binary(&bin.display().to_string()).expect("found");
+        let (_, limits) = crate::usage_limits::codex_session(&bin, None)
+            .await
+            .unwrap();
+        assert_eq!(limits.unwrap()["ok"], "account/rateLimits/read");
+    }
+
     fn codex_cfg(id: &str, label: &str, home: Option<&str>) -> ProviderInstanceConfig {
         ProviderInstanceConfig {
             instance_id: id.into(),

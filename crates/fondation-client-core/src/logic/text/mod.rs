@@ -1,6 +1,7 @@
 //! TEXT: formats, error texts and copy rules shared by both apps.
 
 pub mod compose;
+pub mod coordinator;
 pub mod fonts;
 pub mod format;
 pub mod highlight;

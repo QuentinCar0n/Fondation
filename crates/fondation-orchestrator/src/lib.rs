@@ -11,8 +11,8 @@ pub use error::OrchestratorError;
 
 mod subagents;
 pub use subagents::{
-    DELEGATE_ORIGIN, MAX_RUNNING_CHILDREN, REPORT_RUN_ID, max_running_children,
-    set_max_running_children,
+    DELEGATE_ORIGIN, MAX_RUNNING_CHILDREN, REPORT_RUN_ID, max_running_children, run_started_at,
+    set_max_running_children, thread_status,
 };
 mod thread_runs;
 pub use thread_runs::{

@@ -273,6 +273,8 @@ mod tests {
         }
         assert_eq!(need(&g, "/api/shell"), Need::Nothing);
         assert_eq!(need(&g, "/api/threads/thr_1"), Need::Nothing);
+        // Titles and states only, as the shell.
+        assert_eq!(need(&g, "/api/threads/overview"), Need::Nothing);
         assert_eq!(need(&g, "/ws-json"), Need::Nothing);
         assert_eq!(need(&g, "/api/connection/scopes"), Need::Nothing);
         assert_eq!(need(&p, "/api/dispatch"), Need::Nothing);

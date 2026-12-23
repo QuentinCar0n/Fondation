@@ -2,8 +2,9 @@
 //! (`/mcp/agents/{thread_id}`, streamable HTTP JSON-RPC, the thread's agent bearer token).
 //!
 //! The path's thread is the coordinator, checked against the token: it reaches only its own
-//! children. A sub-agent never gets this server (one level only), and a chat gets it only in
-//! coordinator mode.
+//! children, except `chats_overview`, which reads the titles and states of every active chat of
+//! the daemon and changes nothing. A sub-agent never gets this server (one level only), and a
+//! chat gets it only in coordinator mode.
 
 use std::sync::Arc;
 
@@ -18,11 +19,15 @@ use fondation_protocol::{
     CommandEnvelope, OrchestrationCommand, ThreadMode, ThreadSummary, TurnItemKind,
 };
 use fondation_providers::{SessionMcp, SessionMcpServer};
+use fondation_runtime::thread::overview;
 use serde_json::{Value, json};
 
 use crate::{FondationRuntime, now_ms};
 
 pub const SERVER_NAME: &str = "fondation-agents";
+
+/// Chats `chats_overview` returns by default: it lands in a model's context.
+const OVERVIEW_LIMIT: usize = 50;
 
 /// The coordinator's instruction note (spec 2.1), with the owner's decisions 3 and 7.
 pub const NOTE: &str = "You coordinate this chat and keep it free. Answer quick questions yourself in a few sentences. For any work that needs tools, files or more than about 30 seconds, call `agent_start` (fondation-agents) and reply in one line. Never do long work in this thread. A finished sub-agent shows a result card in the chat: talk about it only when the user asks. Answer a sub-agent's approval or question with `agent_answer` only when the user explicitly told you to, and quote that instruction.";
@@ -119,6 +124,16 @@ pub fn tool_list() -> Value {
                     "user_instruction": { "type": "string", "description": "The user's own words that ask you to answer for the sub-agent." }
                 },
                 "required": ["request_id", "user_instruction"]
+            }
+        },
+        {
+            "name": "chats_overview",
+            "description": "Read only: every active chat on this computer, not only this chat's sub-agents. Title, project, provider, state, start and end, what it waits for (approval, question or none). Chats that need the user come first. No message content.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "limit": { "type": "integer", "minimum": 1, "maximum": overview::MAX_LIMIT, "description": "Most chats to return. Default: 50. The counts always cover all of them." }
+                }
             }
         }
     ])
@@ -274,6 +289,16 @@ pub async fn call_tool(
                 o.remove("user_instruction");
             }
             crate::mcp_tools_threads::call_tool(rt, "fondation_pending_request", &a).await
+        }
+        "chats_overview" => {
+            let limit = args
+                .get("limit")
+                .and_then(Value::as_u64)
+                .map_or(OVERVIEW_LIMIT, |n| n as usize);
+            let mut v =
+                serde_json::to_value(overview::build(&state, limit)).map_err(|e| e.to_string())?;
+            v["this_chat"] = json!(coordinator);
+            Ok(v)
         }
         other => Err(format!("Unknown tool: {other}")),
     }

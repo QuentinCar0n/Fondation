@@ -1579,6 +1579,10 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(extension_status::extension_status_router())
         .merge(child_approvals::child_approvals_router().with_state(Arc::clone(rt.core())))
         .merge(
+            fondation_runtime::thread::overview::overview_router()
+                .with_state(Arc::clone(rt.core())),
+        )
+        .merge(
             Router::new()
                 .route(
                     "/api/threads/{thread_id}/native-child-work",

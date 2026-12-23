@@ -591,3 +591,34 @@ async fn outside_local_network_pairs_loopback_at_once_and_holds_tailnet() {
     let (c, v) = exchange(addr, &secret, &[("X-Forwarded-For", "203.0.113.9")]).await;
     assert_eq!(c, 202, "{v}");
 }
+
+/// `GET /api/threads/overview` follows the rule of `/api/shell`: any admitted client reads it,
+/// nobody else does, and nothing can be written there.
+#[tokio::test]
+async fn the_threads_overview_is_read_only_and_needs_a_token() {
+    let (addr, _rt, dir) = spawn().await;
+    let thread = create_thread(addr, dir.path()).await;
+    let ts = ("Host", "mac.tail1234.ts.net");
+    let path = "/api/threads/overview?limit=5";
+    let (c, _) = call(addr, "GET", path, &[ts], None).await;
+    assert_eq!(c, 401, "a remote peer without a token is refused");
+
+    let (token, _) = pair(addr, "read-only", "tablet").await;
+    let auth = bearer(&token);
+    let headers = [ts, ("Authorization", auth.as_str())];
+    let (c, v) = call(addr, "GET", path, &headers, None).await;
+    assert_eq!(c, 200, "{v}");
+    assert_eq!(v["counts"]["total"], 1);
+    let t = &v["threads"][0];
+    assert_eq!(t["thread_id"], thread);
+    assert_eq!(t["title"], "T");
+    assert_eq!(t["project_name"], "t");
+    assert_eq!(t["status"], "idle");
+    assert_eq!(t["waiting_for"], "none");
+    assert_eq!(t["needs_attention"], false);
+    let root = dir.path().display().to_string();
+    assert!(!v.to_string().contains(&root), "no folder path: {v}");
+
+    let (c, _) = call(addr, "POST", path, &[], Some(json!({}))).await;
+    assert_eq!(c, 405);
+}

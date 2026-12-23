@@ -248,7 +248,7 @@ pub(crate) fn delegate(
 
 /// The status a card shows for a child in `t`'s state; `None` keeps the card's own (an idle
 /// child: waiting to start, or at rest after its report).
-fn status_of(t: &ThreadSummary) -> Option<(&'static str, Option<String>)> {
+pub fn thread_status(t: &ThreadSummary) -> Option<(&'static str, Option<String>)> {
     Some(match &t.run_state {
         RunState::AwaitingInput { .. } => (
             status::WAITING_FOR_INPUT,
@@ -269,7 +269,8 @@ fn status_of(t: &ThreadSummary) -> Option<(&'static str, Option<String>)> {
     })
 }
 
-fn run_started_at(state: &RunState) -> Option<i64> {
+/// When the current run started, while it is under way.
+pub fn run_started_at(state: &RunState) -> Option<i64> {
     match state {
         RunState::Starting { started_at_ms, .. }
         | RunState::Running { started_at_ms, .. }
@@ -365,7 +366,7 @@ pub(crate) fn sync_cards(state: &OrchestratorState, d: &mut Decision, limit: usi
         else {
             continue;
         };
-        let (new_status, pending) = match status_of(t) {
+        let (new_status, pending) = match thread_status(t) {
             // A turn still waiting for its account slot stays so until the daemon starts it.
             Some((status::RUNNING, _)) if old_status == status::WAITING_FOR_SLOT => {
                 (old_status.clone(), None)

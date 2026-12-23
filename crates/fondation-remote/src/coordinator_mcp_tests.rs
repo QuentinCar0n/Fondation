@@ -154,6 +154,39 @@ async fn agent_start_uses_the_coordinators_provider_and_its_own_children_only() 
 }
 
 #[tokio::test]
+async fn chats_overview_lists_every_chat_and_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = seeded(dir.path());
+    let before = rt.store.load_orchestrator_state().unwrap();
+    let v = call_tool(&rt, "chat_a", "chats_overview", &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(v["this_chat"], "chat_a");
+    assert_eq!(v["counts"]["total"], 2);
+    let mut seen: Vec<&str> = v["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["thread_id"].as_str())
+        .collect();
+    seen.sort_unstable();
+    assert_eq!(seen, ["chat_a", "chat_b"], "not only its own sub-agents");
+    let after = rt.store.load_orchestrator_state().unwrap();
+    assert!(Arc::ptr_eq(&before, &after), "nothing was committed");
+
+    let one = call_tool(&rt, "chat_a", "chats_overview", &json!({ "limit": 1 }))
+        .await
+        .unwrap();
+    assert_eq!(one["threads"].as_array().unwrap().len(), 1);
+    assert_eq!(one["counts"]["total"], 2);
+
+    let err = call_tool(&rt, "chat_b", "chats_overview", &json!({}))
+        .await
+        .unwrap_err();
+    assert!(err.contains("not in coordinator mode"), "{err}");
+}
+
+#[tokio::test]
 async fn agent_answer_needs_the_users_instruction() {
     let dir = tempfile::tempdir().unwrap();
     let rt = seeded(dir.path());
@@ -218,7 +251,8 @@ async fn the_route_takes_only_the_coordinators_own_token() {
                     "agent_status",
                     "agent_stop",
                     "agent_retry",
-                    "agent_answer"
+                    "agent_answer",
+                    "chats_overview"
                 ]
             );
         }

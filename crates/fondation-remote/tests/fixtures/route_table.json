@@ -915,6 +915,10 @@
     200,
     405
   ],
+  "/api/threads/overview": [
+    200,
+    405
+  ],
   "/api/threads/regenerate-titles": [
     405,
     405

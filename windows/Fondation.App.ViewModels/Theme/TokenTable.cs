@@ -73,6 +73,15 @@ public static class TokenTable
             ["Stop"] = 0xFFD9453F,
             ["SelectedRow"] = Solid(c.selectedRow),
             ["Bubble"] = Solid(c.bubble),
+            // FondationPalette and MarkdownView: links, cards of code, borders of cards, the mark of a failure
+            ["Link"] = 0xFF5EA0F7,
+            ["DoneGreen"] = 0xFF45C983,
+            ["DiffRed"] = 0xFFE55A5E,
+            ["CodeCard"] = Pick(0xFF0F0F0F, 0xFFF5F5F5),
+            ["SurfaceBorder"] = Pick(0x16FFFFFF, 0x14000000),
+            ["FailureMark"] = Pick(0xFFDBA861, 0xFFA86B14),
+            ["Guest"] = 0xFFD946EF,
+            ["Selection"] = Alpha(accent, 0.35),
             // Accent
             ["Accent"] = accent,
             ["OnAccent"] = Solid(c.onAccent),
@@ -285,7 +294,7 @@ public static class TokenTable
     ];
     private static readonly HashSet<string> Texts =
     [
-        "Text", "TextStrong", "TextMuted", "TextDim", "Fg", "FgMuted", "ControlFg", "Claude", "Working", "Done", "Added", "Removed", "Stop",
+        "Text", "TextStrong", "TextMuted", "TextDim", "Fg", "FgMuted", "ControlFg", "Claude", "Working", "Done", "Added", "Removed", "Stop", "Link", "DoneGreen", "DiffRed", "FailureMark", "Guest",
         "AccentText", "FooterIcon", "NeedsYou", "Danger", "Success", "Amber", "ToneNeutral", "ToneSuccess", "ToneWarning", "ToneDanger",
         "ToneProactive", "CapsuleProgress", "CapsuleFailure", "CapsuleSuccess", "SettingsStrong", "SettingsMuted", "SettingsPlaceholder",
         "SettingsNavMuted", "SettingsNavIcon", "SettingsThemeCardHover", "SettingsSwitchOff", "SegmentLine", "SegmentText", "ErrorText",

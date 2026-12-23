@@ -2,12 +2,38 @@
 
 use std::sync::Arc;
 
+use unicode_normalization::UnicodeNormalization;
+
+use super::super::blocks::Block;
 use super::super::item::{Item, Type};
 use super::TimelineModel;
 use crate::logic::citations::{QuoteSource, has_loosely, places};
 
 fn is_message(i: &&Arc<Item>) -> bool {
     i.is(Type::UserMessage) || i.is(Type::AssistantMessage)
+}
+
+/// `localizedCaseInsensitiveContains` compares these.
+fn lower(text: &str) -> String {
+    text.nfc().collect::<String>().to_lowercase()
+}
+
+/// `TurnItem.searchableText`.
+fn searchable(item: &Item) -> String {
+    let k = &item.kind;
+    let parts = [
+        &k.text,
+        &k.command,
+        &k.path,
+        &k.title,
+        &k.markdown,
+        &k.message,
+        &k.summary,
+        &k.body,
+        &k.query,
+    ];
+    let parts: Vec<&str> = parts.into_iter().filter_map(|p| p.as_deref()).collect();
+    parts.join(" ")
 }
 
 #[uniffi::export]
@@ -25,6 +51,29 @@ impl TimelineModel {
         self.with(|s| {
             let messages = s.window.items.iter().rev().filter(is_message);
             messages.take_while(|i| i.ordinal > after).count() as u32
+        })
+    }
+
+    /// "Find in thread": the items that hold the words, in the order of the thread. The case does not
+    /// count, an accent does. Nothing for a blank query.
+    pub fn find(&self, query: String) -> Vec<String> {
+        let query = lower(query.trim());
+        if query.is_empty() {
+            return Vec::new();
+        }
+        self.with(|s| {
+            let found = |i: &&Arc<Item>| lower(&searchable(i)).contains(&query);
+            let items = s.window.items.iter().filter(found);
+            items.map(|i| i.id.clone()).collect()
+        })
+    }
+
+    /// The row that shows an item, or the closed fold that holds it. None: filtered out, or not
+    /// loaded.
+    pub fn row_of(&self, item_id: String) -> Option<String> {
+        self.with(|s| {
+            let holds = |b: &&Block| b.items().iter().any(|i| i.id == item_id);
+            s.blocks.iter().find(holds).map(Block::id)
         })
     }
 
@@ -78,6 +127,19 @@ mod tests {
         let m = model();
         assert_eq!(m.last_message_ordinal(), 4);
         assert_eq!((m.new_messages(4), m.new_messages(1)), (0, 2));
+    }
+
+    #[test]
+    fn find_gives_the_items_and_their_rows() {
+        let m = model();
+        m.update();
+        assert_eq!(m.find(" TWO three ".into()), ["i2", "i4"]);
+        assert_eq!(m.find("x".into()), ["i3"]);
+        assert!(m.find("  ".into()).is_empty() && m.find("absent".into()).is_empty());
+        // The first reply is a step of the turn: its fold shows it.
+        assert_eq!(m.row_of("i2".into()).as_deref(), Some("work_r_i2"));
+        assert_eq!(m.row_of("i4".into()).as_deref(), Some("i4"));
+        assert_eq!(m.row_of("i9".into()), None);
     }
 
     #[test]

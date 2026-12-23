@@ -251,6 +251,14 @@ public static class SfSymbols
         "wrench.and.screwdriver" => (Symbol.Wrench, IconVariant.Regular),
         "arrow.up.left.and.down.right.magnifyingglass" or "plus.magnifyingglass" => (Symbol.ZoomIn, IconVariant.Regular),
         "minus.magnifyingglass" => (Symbol.ZoomOut, IconVariant.Regular),
+        "doc.fill" => (Symbol.Document, IconVariant.Filled),
+        "doc.richtext.fill" => (Symbol.DocumentPdf, IconVariant.Filled),
+        "doc.text.fill" => (Symbol.DocumentText, IconVariant.Filled),
+        "play.rectangle.fill" => (Symbol.VideoClip, IconVariant.Filled),
+        "rectangle.on.rectangle" => (Symbol.SlideText, IconVariant.Regular),
+        "rectangle.on.rectangle.angled.fill" => (Symbol.SlideText, IconVariant.Filled),
+        "tablecells" => (Symbol.Table, IconVariant.Regular),
+        "tablecells.fill" => (Symbol.Table, IconVariant.Filled),
         _ => (Symbol.Circle, IconVariant.Regular),
     };
 }

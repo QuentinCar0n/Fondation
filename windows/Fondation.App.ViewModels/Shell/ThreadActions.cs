@@ -25,6 +25,17 @@ public sealed class ThreadActions(ICoreClient core, MachineFacts facts, ToastCen
         runtime_mode = (string?)null, interaction_mode = (string?)null, pinned = facts.Thread(id)?.pinned != true, group_name = (string?)null,
     });
 
+    public async Task<bool> RenameAsync(string id, string title)
+    {
+        var done = await Do(Texts.Thread_RenameFailed, new
+        {
+            type = "update_thread", thread_id = id, title, provider_instance_id = (string?)null, model_id = (string?)null, runtime_mode = (string?)null, interaction_mode = (string?)null,
+            pinned = (bool?)null, group_name = (string?)null,
+        });
+        if (done) await core.RefreshAsync();
+        return done;
+    }
+
     public Task<bool> SettleAsync(string id, bool settled = true) => Do(Texts.Thread_PinFailed, new { type = "settle_thread", thread_id = id, settled });
 
     public Task<bool> ArchiveAsync(string id, bool archived = true) => Do(Texts.Thread_PinFailed, new { type = "archive_thread", thread_id = id, archived });

@@ -3,7 +3,7 @@ using uniffi.fondation_client_core;
 namespace Fondation.App.Core;
 
 /// <summary><see cref="ICoreClient"/> on fondation-client-core, through its generated bindings.</summary>
-public sealed class CoreClient : ICoreClient
+public sealed partial class CoreClient : ICoreClient, ITimelineSource
 {
     private readonly FondationClient client;
 
@@ -34,18 +34,23 @@ public sealed class CoreClient : ICoreClient
 
     public async Task<CoreAnswer> RequestAsync(string method, string path, string? json = null, CancellationToken stop = default)
     {
-        // The core takes the query apart from the path.
-        var cut = path.IndexOf('?');
-        List<QueryItem> query = cut < 0 ? [] : [.. path[(cut + 1)..].Split('&').Select(p => p.Split('=', 2))
-            .Select(p => new QueryItem(Uri.UnescapeDataString(p[0]), p.Length > 1 ? Uri.UnescapeDataString(p[1]) : ""))];
+        var (route, query) = Parts(path);
         try
         {
             var verb = Enum.Parse<RequestMethod>(method, true);
-            var answer = await client.Request(verb, cut < 0 ? path : path[..cut], query, json, new RequestOptions(anyStatus: true)).WaitAsync(stop).ConfigureAwait(false);
+            var answer = await client.Request(verb, route, query, json, new RequestOptions(anyStatus: true)).WaitAsync(stop).ConfigureAwait(false);
             return new CoreAnswer(answer.status, answer.bodyJson ?? answer.bodyText ?? "");
         }
         catch (ClientException.Unauthorized) { return new CoreAnswer(401, ""); }
         catch (Exception e) when (e is ClientException or OperationCanceledException) { return CoreAnswer.None; }
+    }
+
+    /// <summary>The core takes the query apart from the path.</summary>
+    private static (string Route, List<QueryItem> Query) Parts(string path)
+    {
+        var cut = path.IndexOf('?');
+        return cut < 0 ? (path, []) : (path[..cut], [.. path[(cut + 1)..].Split('&').Select(p => p.Split('=', 2))
+            .Select(p => new QueryItem(Uri.UnescapeDataString(p[0]), p.Length > 1 ? Uri.UnescapeDataString(p[1]) : ""))]);
     }
 
     public async Task RefreshAsync()
@@ -153,6 +158,8 @@ public sealed class CoreClient : ICoreClient
                 ClientEvent.TimelineDelta d => new CoreEvent.TimelineChanged(d.threadId),
                 ClientEvent.ApprovalRequested a => new CoreEvent.TimelineChanged(a.threadId),
                 ClientEvent.NoticePosted n => new CoreEvent.Notice(n.message),
+                ClientEvent.StreamEvent s => new CoreEvent.Stream(s.name, s.payloadJson),
+                ClientEvent.StreamResynced => new CoreEvent.Stream("", ""),
                 _ => null,
             };
             if (e is not null) target.Event?.Invoke(e);

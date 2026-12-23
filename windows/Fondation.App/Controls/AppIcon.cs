@@ -24,7 +24,7 @@ public enum AppIcon
     Server, Map, Tag, Bookmark, Filter, Sort, Files, File, Image, Diff,
     Terminal, Browser, SideChat, Subagents, SurfaceDetails, Attach, Send, Speaker, Archive, Settle,
     Snooze, Rename, Text, Layers, CheckList, Calendar, PlugConnected, Wrench, Flask, Memory,
-    Eyedropper, Unread, Sunrise, StashPrompt, Reply, Quote, Comment, Play, ArrowEnter,
+    Eyedropper, Unread, Sunrise, StashPrompt, Reply, Quote, Comment, Play, ArrowEnter, TaskDone, TaskOpen, WrapText, TextLines, Code, ZoomIn, ZoomOut, Pencil, Eraser, AddChat, Swap, Compress, Flag, StopCircle, Pause, Target, ThreadDetails, Unknown, UnreadMail, FailedCircle,
 }
 
 /// <summary>A Fluent System Icon by role: <c>&lt;controls:RoleIcon Role="Search" FontSize="16" /&gt;</c>.</summary>
@@ -161,6 +161,26 @@ public sealed partial class RoleIcon : FluentIcons.WinUI.SymbolIcon
         AppIcon.Comment => Symbol.Comment,
         AppIcon.Play => Symbol.Play,
         AppIcon.ArrowEnter => Symbol.ArrowEnterLeft,
+        AppIcon.TaskDone => Symbol.CheckboxChecked,
+        AppIcon.TaskOpen => Symbol.CheckboxUnchecked,
+        AppIcon.WrapText => Symbol.TextWrap,
+        AppIcon.TextLines => Symbol.TextAlignLeft,
+        AppIcon.Code => Symbol.Code,
+        AppIcon.ZoomIn => Symbol.ZoomIn,
+        AppIcon.ZoomOut => Symbol.ZoomOut,
+        AppIcon.Pencil => Symbol.InkingTool,
+        AppIcon.Eraser => Symbol.Eraser,
+        AppIcon.AddChat => Symbol.ChatAdd,
+        AppIcon.Swap => Symbol.ArrowSwap,
+        AppIcon.Compress => Symbol.ArrowMinimize,
+        AppIcon.Flag => Symbol.Flag,
+        AppIcon.StopCircle => Symbol.RecordStop,
+        AppIcon.Pause => Symbol.Pause,
+        AppIcon.Target => Symbol.Target,
+        AppIcon.ThreadDetails => Symbol.AppsListDetail,
+        AppIcon.Unknown => Symbol.QuestionCircle,
+        AppIcon.UnreadMail => Symbol.MailUnread,
+        AppIcon.FailedCircle => Symbol.ErrorCircle,
         _ => Symbol.Circle,
     };
 

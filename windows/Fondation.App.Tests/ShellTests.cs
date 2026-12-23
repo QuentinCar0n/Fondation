@@ -132,12 +132,12 @@ public sealed class ShellTests : IDisposable
         shell.Open("a");
         await Task.Yield();
         Assert.Equal(("Thread a", "web"), (shell.Title, shell.ProjectName));
-        Assert.Equal(["ok?", "yes"], shell.Thread.Items.Select(i => i.Text));
+        Assert.Equal(["ok?", "yes"], shell.Thread.Rows.Select(i => i.Text));
         core.Give("a", new TimelineEntry("i1", 1, TimelineRole.User, "ok?", false), new TimelineEntry("i2", 2, TimelineRole.Assistant, "yes, done", false));
-        Assert.Equal("yes, done", shell.Thread.Items[1].Text);
+        Assert.Equal("yes, done", shell.Thread.Rows[1].Text);
         shell.Open("b");
         Assert.False(shell.HasProject);
-        Assert.Equal("No messages yet", shell.Thread.Message);
+        Assert.Empty(shell.Thread.Rows);
         shell.GoBackCommand.Execute(null);
         Assert.Equal("a", shell.Thread.ThreadId);
         shell.GoForwardCommand.Execute(null);
@@ -148,7 +148,7 @@ public sealed class ShellTests : IDisposable
         core.Fails = true;
         shell.Open("a");
         shell.Open("gone");
-        Assert.Equal("This thread could not be loaded.", shell.Thread.Message);
+        Assert.True(shell.Thread.LoadFailed);
         Assert.Equal("New chat", shell.Title);
     }
 }

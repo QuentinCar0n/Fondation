@@ -36,6 +36,14 @@
       <SolidColorBrush x:Key="StopBrush" Color="#FFD9453F" />
       <SolidColorBrush x:Key="SelectedRowBrush" Color="#FF3B3F4D" />
       <SolidColorBrush x:Key="BubbleBrush" Color="#FF25262B" />
+      <SolidColorBrush x:Key="LinkBrush" Color="#FF5EA0F7" />
+      <SolidColorBrush x:Key="DoneGreenBrush" Color="#FF45C983" />
+      <SolidColorBrush x:Key="DiffRedBrush" Color="#FFE55A5E" />
+      <SolidColorBrush x:Key="CodeCardBrush" Color="#FF0F0F0F" />
+      <SolidColorBrush x:Key="SurfaceBorderBrush" Color="#16FFFFFF" />
+      <SolidColorBrush x:Key="FailureMarkBrush" Color="#FFDBA861" />
+      <SolidColorBrush x:Key="GuestBrush" Color="#FFD946EF" />
+      <SolidColorBrush x:Key="SelectionBrush" Color="#598EA5FD" />
       <SolidColorBrush x:Key="AccentBrush" Color="#FF8EA5FD" />
       <SolidColorBrush x:Key="OnAccentBrush" Color="#FF0E0E10" />
       <SolidColorBrush x:Key="AccentSoftBrush" Color="#FF30354A" />
@@ -243,6 +251,14 @@
       <SolidColorBrush x:Key="StopBrush" Color="#FFD9453F" />
       <SolidColorBrush x:Key="SelectedRowBrush" Color="#FFD9DBE9" />
       <SolidColorBrush x:Key="BubbleBrush" Color="#FFE7E8EF" />
+      <SolidColorBrush x:Key="LinkBrush" Color="#FF5EA0F7" />
+      <SolidColorBrush x:Key="DoneGreenBrush" Color="#FF45C983" />
+      <SolidColorBrush x:Key="DiffRedBrush" Color="#FFE55A5E" />
+      <SolidColorBrush x:Key="CodeCardBrush" Color="#FFF5F5F5" />
+      <SolidColorBrush x:Key="SurfaceBorderBrush" Color="#14000000" />
+      <SolidColorBrush x:Key="FailureMarkBrush" Color="#FFA86B14" />
+      <SolidColorBrush x:Key="GuestBrush" Color="#FFD946EF" />
+      <SolidColorBrush x:Key="SelectionBrush" Color="#594353D6" />
       <SolidColorBrush x:Key="AccentBrush" Color="#FF4353D6" />
       <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFFFF" />
       <SolidColorBrush x:Key="AccentSoftBrush" Color="#FFE8EAFA" />
@@ -450,6 +466,14 @@
       <SolidColorBrush x:Key="StopBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
       <SolidColorBrush x:Key="SelectedRowBrush" Color="{ThemeResource SystemColorHighlightColor}" />
       <SolidColorBrush x:Key="BubbleBrush" Color="{ThemeResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="LinkBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="DoneGreenBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="DiffRedBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="CodeCardBrush" Color="{ThemeResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="SurfaceBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="FailureMarkBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="GuestBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="SelectionBrush" Color="{ThemeResource SystemColorWindowColor}" />
       <SolidColorBrush x:Key="AccentBrush" Color="{ThemeResource SystemColorHighlightColor}" />
       <SolidColorBrush x:Key="OnAccentBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
       <SolidColorBrush x:Key="AccentSoftBrush" Color="{ThemeResource SystemColorHighlightColor}" />

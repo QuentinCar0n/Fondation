@@ -31,7 +31,7 @@ public sealed partial class ShellViewModel : ObservableObject
         this.session = session;
         Prefs = prefs;
         Sidebar = new SidebarViewModel(prefs, id => Open(id), () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-        Thread = new ThreadPageViewModel(core, log);
+        Thread = new ThreadPageViewModel(core, prefs, post, log);
         ShowShell();
         UpdateLink();
         session.LinkChanged += () => post(UpdateLink);

@@ -46,7 +46,14 @@ public sealed record OverlaySpec(string Id, OverlayFrame Frame, Func<AppServices
 
 /// <summary>What draws one item of a thread.</summary>
 /// <param name="Item">As the core gives it now; <see cref="ITimelineRow.Update"/> brings the next ones.</param>
-public sealed record RowContext(AppServices Services, string ThreadId, TimelineEntry Item);
+public sealed record RowContext(AppServices Services, string ThreadId, TimelineEntry Item)
+{
+    /// <summary>The panel of the sub-agents shows a thread that takes no answer: no buttons.</summary>
+    public bool ReadOnly { get; init; }
+
+    /// <summary>The page the row is in: the open thread, or that of a sub-agent.</summary>
+    internal ThreadPageViewModel? Page { get; init; }
+}
 
 /// <summary>A row that can take a new state of its item in place, while a text is being written.</summary>
 public interface ITimelineRow

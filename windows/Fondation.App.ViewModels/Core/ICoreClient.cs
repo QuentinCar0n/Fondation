@@ -59,6 +59,12 @@ public sealed record TimelineEntry(string Id, ulong Ordinal, TimelineRole Role, 
 
     /// <summary>The fields of its type, typed by the core; null for a type without any.</summary>
     internal ItemDetails? Details { get; init; }
+
+    /// <summary>What the core made of the item to draw it; null outside a timeline.</summary>
+    internal TimelineCard? Card { get; init; }
+
+    public long CreatedAtMs { get; init; }
+    public long UpdatedAtMs { get; init; }
 }
 
 public abstract record CoreEvent
@@ -67,6 +73,9 @@ public abstract record CoreEvent
     public sealed record ShellChanged : CoreEvent;
     public sealed record TimelineChanged(string ThreadId) : CoreEvent;
     public sealed record Notice(string Message) : CoreEvent;
+
+    /// <summary>An event of the daemon the app asked for, with its JSON. No name: some were missed, read again what they change.</summary>
+    public sealed record Stream(string Name, string Json) : CoreEvent;
 }
 
 /// <summary>

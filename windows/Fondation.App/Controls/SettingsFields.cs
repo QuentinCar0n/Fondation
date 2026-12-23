@@ -282,14 +282,22 @@ public sealed partial class WrapRow(double spacing) : Panel
     protected override Windows.Foundation.Size ArrangeOverride(Windows.Foundation.Size final)
     {
         double x = 0, y = 0, line = 0;
+        var row = new List<(UIElement Child, double X)>();
+        // Each in the middle of its line, once its height is known.
+        void Place()
+        {
+            foreach (var (c, left) in row) c.Arrange(new(left, y + (line - c.DesiredSize.Height) / 2, c.DesiredSize.Width, c.DesiredSize.Height));
+            row.Clear();
+        }
         foreach (var c in Children)
         {
             var d = c.DesiredSize;
-            if (x > 0 && x + d.Width > final.Width) { y += line + spacing; x = line = 0; }
-            c.Arrange(new(x, y, d.Width, d.Height));
+            if (x > 0 && x + d.Width > final.Width) { Place(); y += line + spacing; x = line = 0; }
+            row.Add((c, x));
             x += d.Width + spacing;
             line = Math.Max(line, d.Height);
         }
+        Place();
         return final;
     }
 }

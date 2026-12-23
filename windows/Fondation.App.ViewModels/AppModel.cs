@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Fondation.App.Commands;
+using Fondation.App.Conversation;
 using Fondation.App.Core;
 using Fondation.App.Palette;
 using Fondation.App.Settings;
@@ -42,6 +43,8 @@ public class AppModel
         Settings = settings;
         Prefs = prefs;
         Log = log;
+        Post = post;
+        Clock = new Clock(prefs);
         Daemon = new DaemonSettings(core, settings);
         Keys = new KeyMap(prefs, keybindingsFile, log);
         Commands = new CommandCenter(log);
@@ -54,6 +57,7 @@ public class AppModel
         Reader = new ReaderSupport(this);
         Launch = new LaunchMemory(this);
         ShellCommands.Register(this);
+        Conversation = new ConversationModel(this);
         Facts.Changed += Banners.Refresh;
         Shell.ThreadChanged += (_, _) => Banners.Refresh();
         core.Event += e =>
@@ -80,6 +84,13 @@ public class AppModel
     public ReaderSupport Reader { get; }
     public LaunchMemory Launch { get; }
     public Action<string> Log { get; }
+
+    /// <summary>Runs on the UI thread.</summary>
+    public Action<Action> Post { get; }
+    public Clock Clock { get; }
+
+    /// <summary>What the rows and the menus of a conversation do; the composer registers itself there.</summary>
+    public ConversationModel Conversation { get; }
 
     /// <summary>The theme of the daemon was taken over ours: several keys changed at once.</summary>
     public const string ThemeKv = "settings.appTheme";

@@ -1,10 +1,22 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Json.Nodes;
 using Fondation.App.Core;
 using Fondation.App.Daemon;
+using Fondation.App.Shell;
+using uniffi.fondation_client_core;
+using TimelineEntry = Fondation.App.Core.TimelineEntry;
 
 namespace Fondation.App.Tests;
+
+internal static class Setup
+{
+    /// <summary>The timelines are read at once: a test sees them without waiting.</summary>
+    [ModuleInitializer]
+    internal static void Inline() => ThreadPageViewModel.Inline = true;
+}
 
 /// <summary>A folder that goes with the test.</summary>
 internal sealed class TempFolder : IDisposable
@@ -122,7 +134,7 @@ internal sealed class FakeHost : IDaemonHost
     }
 }
 
-internal sealed class FakeCore : ICoreClient
+internal sealed class FakeCore : ICoreClient, ITimelineSource
 {
     public event Action<CoreEvent>? Event;
     public CoreConnection Connection { get; private set; }
@@ -215,6 +227,53 @@ internal sealed class FakeCore : ICoreClient
         Fails ? Task.FromException(new InvalidOperationException("refused")) : Task.CompletedTask;
 
     public IReadOnlyList<TimelineEntry> Timeline(string threadId) => Timelines.GetValueOrDefault(threadId) ?? [];
+
+    /// <summary>The page of a thread as the daemon writes it, where a test needs more than <see cref="Timelines"/>.</summary>
+    public Dictionary<string, JsonObject> Pages { get; } = [];
+    public List<string> Asked { get; } = [];
+    public Dictionary<string, (int, byte[], string)> Files { get; } = [];
+
+    private readonly ConditionalWeakTable<TimelineModel, string> fed = [];
+
+    public TimelineFeed Feed(string threadId, TimelineModel model)
+    {
+        var page = Pages.GetValueOrDefault(threadId);
+        if (page is null && !Timelines.ContainsKey(threadId)) return new(false, false);
+        page ??= Page(threadId, [.. Timeline(threadId).OrderBy(i => i.Ordinal).Select(i => Item(threadId, i.Id, i.Ordinal, new JsonObject { ["type"] = i.Type, ["text"] = i.Text, ["streaming"] = i.Streaming }))]);
+        // As the core does: what did not change is not read again.
+        var text = page.ToJsonString();
+        if (fed.TryGetValue(model, out var before) && before == text) return new(true, false);
+        fed.AddOrUpdate(model, text);
+        model.Load(text, new TimelineLoad.Recent(), false);
+        return new(true, false);
+    }
+
+    public static JsonObject Page(string thread, JsonNode[] items, string state = "idle", string? run = null) => new()
+    {
+        ["thread"] = new JsonObject { ["id"] = thread, ["title"] = "T", ["project_id"] = "p1", ["run_state"] = new JsonObject { ["kind"] = state, ["run_id"] = run } },
+        ["items"] = new JsonArray(items), ["has_earlier"] = false, ["total_items"] = items.Length,
+    };
+
+    public static JsonObject Item(string thread, string id, ulong ordinal, JsonObject kind, string run = "r1") => new()
+    {
+        ["id"] = id, ["thread_id"] = thread, ["run_id"] = run, ["ordinal"] = ordinal, ["created_at_ms"] = 1_000 * (long)ordinal, ["updated_at_ms"] = 1_000 * (long)ordinal, ["kind"] = kind,
+    };
+
+    public ItemDetails? Details(string threadId, string itemId) => null;
+    public ThreadView? Thread(string threadId) => Shell?.Threads.FirstOrDefault(t => t.Id == threadId)?.Full;
+    public Task LoadEarlierAsync(string threadId) => Ask($"earlier {threadId}");
+    public Task LoadAroundAsync(string threadId, ulong ordinal) => Ask($"around {threadId} {ordinal}");
+    public Task LoadGapAsync(string threadId, string itemId) => Ask($"gap {threadId} {itemId}");
+    public Task<(int Status, byte[] Body, string Mime)> BytesAsync(string path, Action<ulong, ulong?>? progress = null, CancellationToken stop = default) =>
+        Task.FromResult(Files.TryGetValue(path, out var f) ? f : (404, [], ""));
+    public void Listen(params string[] names) => Asked.AddRange(names);
+    public void Say(string name, string json) => Event?.Invoke(new CoreEvent.Stream(name, json));
+
+    private Task Ask(string what)
+    {
+        Asked.Add(what);
+        return Task.CompletedTask;
+    }
 
     public void Dispose() { }
 }

@@ -733,6 +733,168 @@ New thread in current project: Shift+click</value></data>
   <data name="Account_Label" xml:space="preserve"><value>Account: {label}</value></data>
 
   <!-- area: markdown -->
+  <data name="Markdown_ResponseText" xml:space="preserve"><value>Response text</value></data>
+  <data name="Markdown_Formatting" xml:space="preserve"><value>Formatting the full message</value></data>
+  <data name="Markdown_Bullet" xml:space="preserve"><value>Bullet point</value></data>
+  <data name="Markdown_NestedBullet" xml:space="preserve"><value>Nested bullet point</value></data>
+  <data name="Markdown_Item" xml:space="preserve"><value>List item {n}</value></data>
+  <data name="Markdown_NestedItem" xml:space="preserve"><value>Nested list item {n}</value></data>
+  <data name="Markdown_ToggleTask" xml:space="preserve"><value>Toggle task</value></data>
+  <data name="Markdown_Checked" xml:space="preserve"><value>checked</value></data>
+  <data name="Markdown_Unchecked" xml:space="preserve"><value>unchecked</value></data>
+  <data name="Markdown_Selected" xml:space="preserve"><value>selected</value></data>
+  <data name="Markdown_Quote" xml:space="preserve"><value>Blockquote</value></data>
+  <data name="Markdown_NestedQuote" xml:space="preserve"><value>Nested blockquote</value></data>
+  <data name="Markdown_Math" xml:space="preserve"><value>Math: {tex}</value></data>
+  <data name="Markdown_Wrap" xml:space="preserve"><value>Wrap lines</value></data>
+  <data name="Markdown_NoWrap" xml:space="preserve"><value>Disable line wrap</value></data>
+  <data name="Markdown_CopyCode" xml:space="preserve"><value>Copy code</value></data>
+  <data name="Markdown_RunInTerminal" xml:space="preserve"><value>Run in terminal</value></data>
+  <data name="Markdown_ShowRendered" xml:space="preserve"><value>Show rendered markdown</value></data>
+  <data name="Markdown_ShowSource" xml:space="preserve"><value>Show markdown source</value></data>
+  <data name="Markdown_ShowCode" xml:space="preserve"><value>Show code</value></data>
+  <data name="Markdown_ShowDiagram" xml:space="preserve"><value>Show diagram</value></data>
+  <data name="Markdown_ExpandDiagram" xml:space="preserve"><value>Expand diagram</value></data>
+  <data name="Markdown_NoDiagram" xml:space="preserve"><value>Unable to render diagram: {reason}</value></data>
+  <data name="Markdown_Diagram" xml:space="preserve"><value>Mermaid diagram</value></data>
+  <data name="Markdown_ZoomOut" xml:space="preserve"><value>Zoom out</value></data>
+  <data name="Markdown_ZoomReset" xml:space="preserve"><value>Reset zoom</value></data>
+  <data name="Markdown_ZoomIn" xml:space="preserve"><value>Zoom in</value></data>
+  <data name="Markdown_CopyTable" xml:space="preserve"><value>Copy table</value></data>
+  <data name="Markdown_CopyMarkdown" xml:space="preserve"><value>Copy as Markdown</value></data>
+  <data name="Markdown_CopyTsv" xml:space="preserve"><value>Copy as TSV</value></data>
+  <data name="Markdown_CopyCsv" xml:space="preserve"><value>Copy as CSV</value></data>
+  <data name="Markdown_CopyHtml" xml:space="preserve"><value>Copy as HTML</value></data>
+  <data name="Markdown_CopyChat" xml:space="preserve"><value>Copy for chat apps</value></data>
+  <data name="Markdown_CopyPng" xml:space="preserve"><value>Copy as PNG</value></data>
+  <data name="Markdown_Reveal" xml:space="preserve"><value>Reveal in File Explorer</value></data>
+  <data name="Markdown_SaveFailed" xml:space="preserve"><value>Could not save the file</value></data>
+  <data name="Markdown_NoFile" xml:space="preserve"><value>The file is not on this PC</value></data>
+  <data name="Markdown_Image" xml:space="preserve"><value>Markdown image</value></data>
+  <data name="Markdown_ImageUnavailable" xml:space="preserve"><value>Image unavailable</value></data>
+  <data name="Markdown_ImageTip" xml:space="preserve"><value>Click to zoom in or return to fit. Pinch or Ctrl+scroll to zoom, scroll or drag to pan. Use Enter to toggle zoom, plus or minus to zoom, and 0 to fit.</value></data>
+  <data name="Markdown_ZoomableImage" xml:space="preserve"><value>{label}, zoomable image</value></data>
+  <data name="Markdown_LoadingImage" xml:space="preserve"><value>{label}, loading</value></data>
+  <data name="Markdown_ImageFailed" xml:space="preserve"><value>{label}, image unavailable. {message}</value></data>
+  <data name="Markdown_Downloading" xml:space="preserve"><value>Downloading image</value></data>
+  <data name="Markdown_OpenOnPc" xml:space="preserve"><value>Open on PC</value></data>
+  <data name="Markdown_Opening" xml:space="preserve"><value>Opening…</value></data>
+  <data name="Markdown_UseTemplate" xml:space="preserve"><value>Use template</value></data>
+  <data name="Markdown_UseTemplateOf" xml:space="preserve"><value>Use {name} template</value></data>
+  <data name="Markdown_TemplateOf" xml:space="preserve"><value>{name} template</value></data>
+  <data name="Media_Preview" xml:space="preserve"><value>Preview</value></data>
+  <data name="Media_Place" xml:space="preserve"><value>{n} of {total}</value></data>
+  <data name="Media_Previous" xml:space="preserve"><value>Previous media</value></data>
+  <data name="Media_Next" xml:space="preserve"><value>Next media</value></data>
+  <data name="Media_DrawOn" xml:space="preserve"><value>Draw on image</value></data>
+  <data name="Media_AddToChat" xml:space="preserve"><value>Add to chat</value></data>
+  <data name="Media_Close" xml:space="preserve"><value>Close image preview</value></data>
+  <data name="Media_Stage" xml:space="preserve"><value>Expanded image preview</value></data>
+  <data name="Media_Loading" xml:space="preserve"><value>Loading image</value></data>
+  <data name="Media_Failed" xml:space="preserve"><value>This image could not be loaded.</value></data>
+  <data name="Media_Tools" xml:space="preserve"><value>Drawing tool</value></data>
+  <data name="Media_Draw" xml:space="preserve"><value>Draw</value></data>
+  <data name="Media_Arrow" xml:space="preserve"><value>Arrow</value></data>
+  <data name="Media_Text" xml:space="preserve"><value>Text</value></data>
+  <data name="Media_Erase" xml:space="preserve"><value>Erase</value></data>
+  <data name="Media_DrawTip" xml:space="preserve"><value>Draw freehand (D)</value></data>
+  <data name="Media_ArrowTip" xml:space="preserve"><value>Draw an arrow (A)</value></data>
+  <data name="Media_TextTip" xml:space="preserve"><value>Add a text label (T)</value></data>
+  <data name="Media_EraseTip" xml:space="preserve"><value>Erase a stroke (E)</value></data>
+  <data name="Media_Colors" xml:space="preserve"><value>Stroke color</value></data>
+  <data name="Media_Red" xml:space="preserve"><value>Red</value></data>
+  <data name="Media_Orange" xml:space="preserve"><value>Orange</value></data>
+  <data name="Media_Green" xml:space="preserve"><value>Green</value></data>
+  <data name="Media_Black" xml:space="preserve"><value>Black</value></data>
+  <data name="Media_White" xml:space="preserve"><value>White</value></data>
+  <data name="Media_Undo" xml:space="preserve"><value>Undo</value></data>
+  <data name="Media_CancelDrawing" xml:space="preserve"><value>Cancel drawing</value></data>
+  <data name="Media_Done" xml:space="preserve"><value>Done</value></data>
+  <data name="Media_Label" xml:space="preserve"><value>Text label</value></data>
+  <data name="Html_FullScreen" xml:space="preserve"><value>Open full screen</value></data>
+  <data name="Html_ExitFullScreen" xml:space="preserve"><value>Exit full screen</value></data>
+  <data name="Html_Visual" xml:space="preserve"><value>Visual</value></data>
+  <data name="Html_Unavailable" xml:space="preserve"><value>This visual needs the WebView2 runtime of Windows.</value></data>
+  <data name="Mcp_SignInTo" xml:space="preserve"><value>Sign in to {server}</value></data>
+  <data name="Mcp_SignIn" xml:space="preserve"><value>Sign in</value></data>
+  <data name="Mcp_Why" xml:space="preserve"><value>The agent needs this sign-in to use the server. You'll finish it in your browser.</value></data>
+  <data name="Mcp_DontAsk" xml:space="preserve"><value>Don't ask again</value></data>
+  <data name="Mcp_TurnOff" xml:space="preserve"><value>Turn off {server}</value></data>
+  <data name="Mcp_SignedIn" xml:space="preserve"><value>Signed in to {server}</value></data>
+  <data name="Mcp_IsOff" xml:space="preserve"><value>{server} is turned off</value></data>
+  <data name="Mcp_Needs" xml:space="preserve"><value>{server} needs a sign-in in Fondation</value></data>
+  <data name="Mcp_Approve" xml:space="preserve"><value>Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.</value></data>
+  <data name="Mcp_Starting" xml:space="preserve"><value>Starting the sign-in…</value></data>
+  <data name="Mcp_OpenPage" xml:space="preserve"><value>Open sign-in page</value></data>
+  <data name="Mcp_CopyLink" xml:space="preserve"><value>Copy link</value></data>
+  <data name="Mcp_Address" xml:space="preserve"><value>Address of the page your browser opened</value></data>
+  <data name="Mcp_Finish" xml:space="preserve"><value>Finish sign-in</value></data>
+  <data name="Mcp_TryAgain" xml:space="preserve"><value>Try again</value></data>
+  <data name="Mcp_NotReached" xml:space="preserve"><value>Couldn't reach this environment.</value></data>
+  <data name="Mcp_NoWay" xml:space="preserve"><value>Couldn't find how to sign in to {server}.</value></data>
+  <data name="Mcp_Wrong" xml:space="preserve"><value>Something went wrong. Try again.</value></data>
+  <data name="Mcp_App" xml:space="preserve"><value>{server} app</value></data>
+  <data name="Mcp_AppOld" xml:space="preserve"><value>The {server} app needs a newer Fondation server on this environment. Update the server to use it.</value></data>
+  <data name="Mcp_AppLeft" xml:space="preserve"><value>The {server} app left its page and was stopped</value></data>
+  <data name="Mcp_AppFailed" xml:space="preserve"><value>Unable to load the {server} app</value></data>
+  <data name="Mcp_AppClosed" xml:space="preserve"><value>The {server} app was closed</value></data>
+  <data name="Mcp_ShowApp" xml:space="preserve"><value>Show app</value></data>
+  <data name="Mcp_AppFull" xml:space="preserve"><value>{server} app is open in full screen</value></data>
+  <data name="Mcp_AllowTool" xml:space="preserve"><value>Allow {server} to run {tool}?</value></data>
+  <data name="Mcp_AllowMessage" xml:space="preserve"><value>Send this message from {server}?</value></data>
+  <data name="Mcp_AllowLink" xml:space="preserve"><value>Open a link from {server}?</value></data>
+  <data name="Mcp_AllowFile" xml:space="preserve"><value>Save a file from {server}?</value></data>
+  <data name="Mcp_DontAllow" xml:space="preserve"><value>Don't allow</value></data>
+  <data name="Mcp_Allow" xml:space="preserve"><value>Allow</value></data>
+  <data name="Mcp_Open" xml:space="preserve"><value>Open</value></data>
+  <data name="Mcp_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Machine_Handoff" xml:space="preserve"><value>Move this thread to another machine?</value></data>
+  <data name="Machine_HandoffDetail" xml:space="preserve"><value>It moves with its conversation and its code, uncommitted changes included. This copy becomes read-only.</value></data>
+  <data name="Machine_ContinueOn" xml:space="preserve"><value>Machine to continue on</value></data>
+  <data name="Machine_ContinueOnIs" xml:space="preserve"><value>Machine to continue on: {label}</value></data>
+  <data name="Machine_Choose" xml:space="preserve"><value>Choose a machine</value></data>
+  <data name="Machine_NoProject" xml:space="preserve"><value>No project is available on this machine.</value></data>
+  <data name="Machine_NotLinked" xml:space="preserve"><value>This machine is not linked to {label} yet. Moving the thread links them first, with a code this device creates there. Choose what agents here may do there.</value></data>
+  <data name="Machine_WhoCan" xml:space="preserve"><value>Only someone who can run agents on this machine can move it or decline.</value></data>
+  <data name="Machine_NotNow" xml:space="preserve"><value>Not now</value></data>
+  <data name="Machine_Move" xml:space="preserve"><value>Move</value></data>
+  <data name="Machine_Access" xml:space="preserve"><value>What agents here may do there</value></data>
+  <data name="Machine_AccessIs" xml:space="preserve"><value>What agents here may do there: {label}</value></data>
+  <data name="Machine_LinkAsk" xml:space="preserve"><value>Link a machine?</value></data>
+  <data name="Machine_Linked" xml:space="preserve"><value>Linked</value></data>
+  <data name="Machine_Declined" xml:space="preserve"><value>Declined</value></data>
+  <data name="Machine_Decline" xml:space="preserve"><value>Decline</value></data>
+  <data name="Machine_Review" xml:space="preserve"><value>Review link…</value></data>
+  <data name="Machine_LinkDetail" xml:space="preserve"><value>Agents here can then launch, message and wait on threads there. Revoke it in that machine's Sharing &amp; access.</value></data>
+  <data name="Machine_Machine" xml:space="preserve"><value>Machine</value></data>
+  <data name="Machine_NotConnected" xml:space="preserve"><value>Not connected</value></data>
+  <data name="Machine_Another" xml:space="preserve"><value>Another address…</value></data>
+  <data name="Machine_Address" xml:space="preserve"><value>Address</value></data>
+  <data name="Machine_NoAddress" xml:space="preserve"><value>This app has no address for a machine that another machine can reach. Enter its https or Tailscale address.</value></data>
+  <data name="Machine_Already" xml:space="preserve"><value>This environment is already linked to {label}. The agent can use that link as it is; change its access in Settings → Environments.</value></data>
+  <data name="Machine_Code" xml:space="preserve"><value>Pairing code</value></data>
+  <data name="Machine_Paste" xml:space="preserve"><value>Paste the code</value></data>
+  <data name="Machine_CreateLink" xml:space="preserve"><value>Create a link on {name}: Settings → Sharing &amp; access → Authorized clients → Create link, then paste its code here.</value></data>
+  <data name="Machine_TheMachine" xml:space="preserve"><value>the machine</value></data>
+  <data name="Machine_Back" xml:space="preserve"><value>Back</value></data>
+  <data name="Machine_UseLink" xml:space="preserve"><value>Use this link</value></data>
+  <data name="Machine_Continue" xml:space="preserve"><value>Continue</value></data>
+  <data name="Machine_Link" xml:space="preserve"><value>Link</value></data>
+  <data name="Machine_AnswerFailed" xml:space="preserve"><value>Couldn't send your answer</value></data>
+  <data name="Setup_Name" xml:space="preserve"><value>Worktree setup</value></data>
+  <data name="Setup_Details" xml:space="preserve"><value>Details</value></data>
+  <data name="Setup_Terminal" xml:space="preserve"><value>Open terminal</value></data>
+  <data name="Setup_Local" xml:space="preserve"><value>Work locally</value></data>
+  <data name="Setup_Cancel" xml:space="preserve"><value>Cancel setup</value></data>
+  <data name="Setup_CancelLabel" xml:space="preserve"><value>Cancel worktree setup</value></data>
+  <data name="Setup_Branch" xml:space="preserve"><value>Branch</value></data>
+  <data name="Setup_Base" xml:space="preserve"><value>Base</value></data>
+  <data name="Setup_Path" xml:space="preserve"><value>Path</value></data>
+  <data name="Setup_Script" xml:space="preserve"><value>Setup</value></data>
+  <data name="Setup_Skipped" xml:space="preserve"><value>skipped</value></data>
+  <data name="Setup_Background" xml:space="preserve"><value>Background setup</value></data>
+  <data name="Setup_BackgroundLabel" xml:space="preserve"><value>Background setup is still running: {name}. Show setup progress.</value></data>
+  <data name="Setup_AScript" xml:space="preserve"><value>Setup script</value></data>
 
   <!-- area: composer -->
   <data name="Attach_Failed" xml:space="preserve"><value>Attachment '{name}' failed to upload.</value></data>
@@ -760,6 +922,214 @@ New thread in current project: Shift+click</value></data>
 
   <!-- area: thread -->
   <data name="Thread_Messages" xml:space="preserve"><value>Messages</value></data>
+  <data name="Conversation_ForkFailed" xml:space="preserve"><value>Couldn't fork the chat</value></data>
+  <data name="Conversation_SendFailed" xml:space="preserve"><value>Couldn't send the message</value></data>
+  <data name="Conversation_EditFailed" xml:space="preserve"><value>Couldn't edit from here</value></data>
+  <data name="Conversation_RestoreFailed" xml:space="preserve"><value>Couldn't restore the checkpoint</value></data>
+  <data name="Conversation_RetryStopped" xml:space="preserve"><value>Retry stopped</value></data>
+  <data name="Conversation_PlanSaved" xml:space="preserve"><value>Plan saved</value></data>
+  <data name="Conversation_PlanFailed" xml:space="preserve"><value>Could not save plan</value></data>
+  <data name="Conversation_PlanFailedDetail" xml:space="preserve"><value>An error occurred while saving.</value></data>
+  <data name="Agents_Title" xml:space="preserve"><value>Subagents</value></data>
+  <data name="Agents_Stopped" xml:space="preserve"><value>Stopped</value></data>
+  <data name="Agents_Failed" xml:space="preserve"><value>Failed</value></data>
+  <data name="Agents_Starting" xml:space="preserve"><value>Starting</value></data>
+  <data name="Agents_Running" xml:space="preserve"><value>Running</value></data>
+  <data name="Agents_Waiting" xml:space="preserve"><value>Waiting</value></data>
+  <data name="Agents_Done" xml:space="preserve"><value>Done</value></data>
+  <data name="Agents_None" xml:space="preserve"><value>No agents yet</value></data>
+  <data name="Agents_RunningCount" xml:space="preserve"><value>{n} running</value></data>
+  <data name="Agents_Collapse" xml:space="preserve"><value>Collapse {name}</value></data>
+  <data name="Agents_Expand" xml:space="preserve"><value>Expand {name}</value></data>
+  <data name="Agents_StopWorkflow" xml:space="preserve"><value>Stop entire workflow</value></data>
+  <data name="Agents_StopWorkflowOf" xml:space="preserve"><value>Stop workflow {name}</value></data>
+  <data name="Agents_OpenAgent" xml:space="preserve"><value>Open subagent {title}</value></data>
+  <data name="Agents_OpenMain" xml:space="preserve"><value>Open in main view</value></data>
+  <data name="Agents_Stop" xml:space="preserve"><value>Stop subagent</value></data>
+  <data name="Agents_StopOf" xml:space="preserve"><value>Stop subagent {title}</value></data>
+  <data name="Agents_Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="Agents_RetryOf" xml:space="preserve"><value>Retry {title}</value></data>
+  <data name="Agents_Back" xml:space="preserve"><value>Back to subagents</value></data>
+  <data name="Agents_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Agents_ClosePanel" xml:space="preserve"><value>Close subagents panel</value></data>
+  <data name="Agents_ReadOnly" xml:space="preserve"><value>Read only. These subagents cannot take messages.</value></data>
+  <data name="Goal_Objective" xml:space="preserve"><value>Goal objective</value></data>
+  <data name="Goal_ObjectiveIs" xml:space="preserve"><value>Goal objective: {objective}</value></data>
+  <data name="Goal_Resume" xml:space="preserve"><value>Resume</value></data>
+  <data name="Goal_Clear" xml:space="preserve"><value>Clear</value></data>
+  <data name="Goal_ResumeFailed" xml:space="preserve"><value>Failed to resume goal.</value></data>
+  <data name="Goal_ClearFailed" xml:space="preserve"><value>Failed to clear goal.</value></data>
+  <data name="Merge_Into" xml:space="preserve"><value>Merge this conversation back into {parent}</value></data>
+  <data name="Merge_IntoSource" xml:space="preserve"><value>Merge this conversation back into its source</value></data>
+  <data name="Merge_NotReady" xml:space="preserve"><value>Complete a run in this fork before merging it back</value></data>
+  <data name="Merge_BackTo" xml:space="preserve"><value>Merge back to {parent}</value></data>
+  <data name="Merge_BackToSource" xml:space="preserve"><value>Merge back to source conversation</value></data>
+  <data name="Merge_Ask" xml:space="preserve"><value>Merge back to {parent}?</value></data>
+  <data name="Merge_AskSource" xml:space="preserve"><value>Merge back to source?</value></data>
+  <data name="Merge_Detail" xml:space="preserve"><value>Its latest turn goes to the source thread with its next message. Files and branches stay as they are.</value></data>
+  <data name="Merge_Button" xml:space="preserve"><value>Merge back</value></data>
+  <data name="Merge_Failed" xml:space="preserve"><value>Couldn't merge back</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Folder_Missing" xml:space="preserve"><value>Workspace folder missing</value></data>
+  <data name="Folder_ChangeProject" xml:space="preserve"><value>Change project folder</value></data>
+  <data name="Folder_Choose" xml:space="preserve"><value>Choose folder</value></data>
+  <data name="Folder_ChooseTitle" xml:space="preserve"><value>Choose a workspace folder</value></data>
+  <data name="Folder_NoProject" xml:space="preserve"><value>Continue without project</value></data>
+  <data name="Folder_Check" xml:space="preserve"><value>Check again</value></data>
+  <data name="Folder_Checking" xml:space="preserve"><value>Checking…</value></data>
+  <data name="Folder_Failed" xml:space="preserve"><value>Could not change the workspace.</value></data>
+  <data name="Folder_Environment" xml:space="preserve"><value>Environment</value></data>
+  <data name="Folder_Placeholder" xml:space="preserve"><value>~/projects/my-app</value></data>
+  <data name="Folder_Path" xml:space="preserve"><value>Folder path</value></data>
+  <data name="Folder_Browse" xml:space="preserve"><value>Browse folders</value></data>
+  <data name="Folder_NotThere" xml:space="preserve"><value>This folder does not exist.</value></data>
+  <data name="Folder_Use" xml:space="preserve"><value>Use folder</value></data>
+  <data name="Folder_Saving" xml:space="preserve"><value>Saving…</value></data>
+  <data name="Thread_LoadFailed" xml:space="preserve"><value>Couldn't load this chat</value></data>
+  <data name="Thread_Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="Thread_ProjectSettings" xml:space="preserve"><value>Project settings</value></data>
+  <data name="Thread_ProjectSettingsFor" xml:space="preserve"><value>Project settings for {name}</value></data>
+  <data name="Thread_NewIn" xml:space="preserve"><value>New thread in {name}</value></data>
+  <data name="Thread_OpenParent" xml:space="preserve"><value>Open parent thread: {title}</value></data>
+  <data name="Thread_More" xml:space="preserve"><value>More thread actions</value></data>
+  <data name="Thread_Rename" xml:space="preserve"><value>Rename thread</value></data>
+  <data name="Thread_RenameField" xml:space="preserve"><value>Thread title</value></data>
+  <data name="Thread_RenameFailed" xml:space="preserve"><value>Couldn't rename the chat</value></data>
+  <data name="Thread_Details" xml:space="preserve"><value>Toggle thread details panel</value></data>
+  <data name="Find_Placeholder" xml:space="preserve"><value>Find in thread</value></data>
+  <data name="Find_Previous" xml:space="preserve"><value>Previous match</value></data>
+  <data name="Find_Next" xml:space="preserve"><value>Next match</value></data>
+  <data name="Find_Close" xml:space="preserve"><value>Close find</value></data>
+  <data name="Timeline_LoadEarlier" xml:space="preserve"><value>Load earlier turns</value></data>
+  <data name="Timeline_LoadSkipped" xml:space="preserve"><value>Load skipped turns</value></data>
+  <data name="Timeline_LoadingSkipped" xml:space="preserve"><value>Loading skipped turns…</value></data>
+  <data name="Timeline_ScrollToEnd" xml:space="preserve"><value>Scroll to end</value></data>
+  <data name="Timeline_SubagentOf" xml:space="preserve"><value>Subagent of</value></data>
+  <data name="Timeline_OnMachine" xml:space="preserve"><value>{title} on {machine}</value></data>
+  <data name="Timeline_MovedFrom" xml:space="preserve"><value>Thread moved from</value></data>
+  <data name="Timeline_Moved" xml:space="preserve"><value>Thread moved</value></data>
+  <data name="Timeline_OtherMachine" xml:space="preserve"><value>from another machine</value></data>
+  <data name="Timeline_CompactingContext" xml:space="preserve"><value>Compacting context</value></data>
+  <data name="Timeline_Compacting" xml:space="preserve"><value>Compacting…</value></data>
+  <data name="Timeline_NewSession" xml:space="preserve"><value>New session</value></data>
+  <data name="Timeline_Proactive" xml:space="preserve"><value>Proactive</value></data>
+  <data name="Minimap_Name" xml:space="preserve"><value>Thread minimap</value></data>
+  <data name="Minimap_Previous" xml:space="preserve"><value>Previous message</value></data>
+  <data name="Minimap_Next" xml:space="preserve"><value>Next message</value></data>
+  <data name="Minimap_Hint" xml:space="preserve"><value>Scrolls the conversation to this message</value></data>
+  <data name="Minimap_Untitled" xml:space="preserve"><value>Untitled</value></data>
+  <data name="Message_Copy" xml:space="preserve"><value>Copy</value></data>
+  <data name="Message_Copied" xml:space="preserve"><value>Copied</value></data>
+  <data name="Message_CopyLink" xml:space="preserve"><value>Copy prompt link</value></data>
+  <data name="Message_Edit" xml:space="preserve"><value>Edit from here</value></data>
+  <data name="Message_EditMenu" xml:space="preserve"><value>Edit from here…</value></data>
+  <data name="Message_CopyReply" xml:space="preserve"><value>Copy message</value></data>
+  <data name="Message_ReadAloud" xml:space="preserve"><value>Read aloud</value></data>
+  <data name="Message_Fork" xml:space="preserve"><value>Fork from this response</value></data>
+  <data name="Message_Reply" xml:space="preserve"><value>Reply to this response</value></data>
+  <data name="Message_ShowFull" xml:space="preserve"><value>Show full message</value></data>
+  <data name="Message_ShowLess" xml:space="preserve"><value>Show less</value></data>
+  <data name="Message_OpenThread" xml:space="preserve"><value>Open thread</value></data>
+  <data name="Message_OpenAutomation" xml:space="preserve"><value>Open automation</value></data>
+  <data name="Message_EditAsk" xml:space="preserve"><value>Edit from here?</value></data>
+  <data name="Message_EditDetail" xml:space="preserve"><value>Rewind chat to before this message. Your prompt and attachments return to the composer. “Revert files too” also undoes your own edits.</value></data>
+  <data name="Message_EditFiles" xml:space="preserve"><value>Revert files too</value></data>
+  <data name="Message_EditKeep" xml:space="preserve"><value>Revert and keep changes</value></data>
+  <data name="Message_Preview" xml:space="preserve"><value>Preview {name}</value></data>
+  <data name="Message_Download" xml:space="preserve"><value>Download</value></data>
+  <data name="Message_Downloaded" xml:space="preserve"><value>Downloaded</value></data>
+  <data name="Message_DownloadName" xml:space="preserve"><value>Download {name}</value></data>
+  <data name="Message_DownloadedName" xml:space="preserve"><value>Downloaded {name}</value></data>
+  <data name="Message_DownloadFailed" xml:space="preserve"><value>Could not download {name}</value></data>
+  <data name="Skill_Chip" xml:space="preserve"><value>Skill {name}. Show details</value></data>
+  <data name="Skill_Card" xml:space="preserve"><value>Skill {name}</value></data>
+  <data name="Skill_None" xml:space="preserve"><value>No description is available for this skill.</value></data>
+  <data name="Skill_View" xml:space="preserve"><value>View instructions</value></data>
+  <data name="Read_Stop" xml:space="preserve"><value>Stop reading</value></data>
+  <data name="Read_Resume" xml:space="preserve"><value>Resume reading</value></data>
+  <data name="Read_Pause" xml:space="preserve"><value>Pause reading</value></data>
+  <data name="Read_Cancel" xml:space="preserve"><value>Cancel speech generation</value></data>
+  <data name="Read_Failed" xml:space="preserve"><value>Could not read aloud</value></data>
+  <data name="Read_Nothing" xml:space="preserve"><value>There is nothing to read in this reply.</value></data>
+  <data name="Read_Ok" xml:space="preserve"><value>OK</value></data>
+  <data name="Read_Reading" xml:space="preserve"><value>Reading aloud</value></data>
+  <data name="Read_Paused" xml:space="preserve"><value>Paused</value></data>
+  <data name="Read_Jump" xml:space="preserve"><value>Jump to current</value></data>
+  <data name="Read_Speed" xml:space="preserve"><value>Read-aloud speed</value></data>
+  <data name="Selection_Cite" xml:space="preserve"><value>Cite</value></data>
+  <data name="Selection_Shorten" xml:space="preserve"><value>Shorten selection</value></data>
+  <data name="Selection_TooLong" xml:space="preserve"><value>Selection is too long to cite</value></data>
+  <data name="Selection_CiteTip" xml:space="preserve"><value>Cite selection in composer</value></data>
+  <data name="Selection_SideChat" xml:space="preserve"><value>Ask in side chat</value></data>
+  <data name="Selection_Read" xml:space="preserve"><value>Read from here</value></data>
+  <data name="Selection_Actions" xml:space="preserve"><value>Selection actions</value></data>
+  <data name="Row_Exit" xml:space="preserve"><value>exit {code}</value></data>
+  <data name="Row_ExitCode" xml:space="preserve"><value>Exit code: {code}</value></data>
+  <data name="Row_File" xml:space="preserve"><value>file</value></data>
+  <data name="Row_OpenDiff" xml:space="preserve"><value>Open diff</value></data>
+  <data name="Row_FileLabel" xml:space="preserve"><value>{path}, +{added} -{removed}</value></data>
+  <data name="Row_Checkpoint" xml:space="preserve"><value>Checkpoint · {ref}</value></data>
+  <data name="Row_Rollback" xml:space="preserve"><value>Rollback</value></data>
+  <data name="Row_Interrupted" xml:space="preserve"><value>Run interrupted</value></data>
+  <data name="Row_Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="Row_CreatedThread" xml:space="preserve"><value>Created thread</value></data>
+  <data name="Row_OpenChat" xml:space="preserve"><value>Open chat</value></data>
+  <data name="Row_WorkflowStarted" xml:space="preserve"><value>Workflow started</value></data>
+  <data name="Row_WorkflowStartedName" xml:space="preserve"><value>Workflow started: {title}</value></data>
+  <data name="Row_Phase" xml:space="preserve"><value>{title} phase</value></data>
+  <data name="Row_OpenName" xml:space="preserve"><value>Open {title}</value></data>
+  <data name="Row_ShowScript" xml:space="preserve"><value>Show full script</value></data>
+  <data name="Row_Subagent" xml:space="preserve"><value>Subagent, {title}</value></data>
+  <data name="Row_SubagentCopy" xml:space="preserve"><value>Subagent · {title}</value></data>
+  <data name="Row_SubagentOpen" xml:space="preserve"><value>Opens this agent's thread. Right click for more.</value></data>
+  <data name="Row_SubagentCopyHint" xml:space="preserve"><value>Right click to copy.</value></data>
+  <data name="Row_OpenAsChat" xml:space="preserve"><value>Open as Chat</value></data>
+  <data name="Row_CopyResult" xml:space="preserve"><value>Copy Result</value></data>
+  <data name="Row_AgentResult" xml:space="preserve"><value>Agent result, {title}, {outcome}. {summary}</value></data>
+  <data name="Row_AgentResultOpen" xml:space="preserve"><value>Opens this agent's thread.</value></data>
+  <data name="Row_Commands" xml:space="preserve"><value>{n} commands</value></data>
+  <data name="Row_Command" xml:space="preserve"><value>{n} command</value></data>
+  <data name="Row_Tools" xml:space="preserve"><value>{n} tools</value></data>
+  <data name="Row_Tool" xml:space="preserve"><value>{n} tool</value></data>
+  <data name="Row_Files" xml:space="preserve"><value>{n} files, {a} added, {r} removed</value></data>
+  <data name="Row_FileOne" xml:space="preserve"><value>{n} file, {a} added, {r} removed</value></data>
+  <data name="Row_FailedCount" xml:space="preserve"><value>{n} failed</value></data>
+  <data name="Row_ModelChanged" xml:space="preserve"><value>Model changed: {from} to {to}</value></data>
+  <data name="Row_ToBeBuilt" xml:space="preserve"><value>Answer this request on another device for now.</value></data>
+  <data name="Failure_Times" xml:space="preserve"><value>{n} times</value></data>
+  <data name="Failure_Resets" xml:space="preserve"><value>Resets {time}.</value></data>
+  <data name="Failure_Switch" xml:space="preserve"><value>Switch account</value></data>
+  <data name="Failure_Verify" xml:space="preserve"><value>Verify account</value></data>
+  <data name="Failure_Time" xml:space="preserve"><value>Time: {time}</value></data>
+  <data name="Provider_NotSetUp" xml:space="preserve"><value>{label} is not set up on this computer</value></data>
+  <data name="Provider_NotSetUpDetail" xml:space="preserve"><value>Install it and sign in. It takes about a minute.</value></data>
+  <data name="Provider_SetUp" xml:space="preserve"><value>Set up {label}</value></data>
+  <data name="Provider_Unavailable" xml:space="preserve"><value>{label} is unavailable</value></data>
+  <data name="Provider_UnavailableDetail" xml:space="preserve"><value>It stopped answering its status check. Open its settings to see why.</value></data>
+  <data name="Provider_Open" xml:space="preserve"><value>Open provider setup</value></data>
+  <data name="Provider_Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Provider_Refreshing" xml:space="preserve"><value>Refreshing…</value></data>
+  <data name="Provider_NotNow" xml:space="preserve"><value>Not now</value></data>
+  <data name="Provider_Dismiss" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="Provider_RefreshLabel" xml:space="preserve"><value>Refresh {label} provider status</value></data>
+  <data name="Provider_DismissError" xml:space="preserve"><value>Dismiss {label} provider error</value></data>
+  <data name="Provider_DismissSetup" xml:space="preserve"><value>Dismiss {label} setup</value></data>
+  <data name="Provider_CloseNotice" xml:space="preserve"><value>Close {label} notice</value></data>
+  <data name="Provider_Ready" xml:space="preserve"><value>{label} is ready</value></data>
+  <data name="Provider_ReadyVersion" xml:space="preserve"><value>Version {version}. New messages use it.</value></data>
+  <data name="Provider_ReadyDetail" xml:space="preserve"><value>New messages use it.</value></data>
+  <data name="Provider_DismissReady" xml:space="preserve"><value>Dismiss {label} provider ready</value></data>
+  <data name="Message_Health" xml:space="preserve"><value>Health summary</value></data>
+  <data name="Message_OpenFailed" xml:space="preserve"><value>Could not open attachment</value></data>
+  <data name="Message_OpenFailedDetail" xml:space="preserve"><value>The attachment is unavailable.</value></data>
+  <data name="Thread_MenuPin" xml:space="preserve"><value>Pin or Unpin</value></data>
+  <data name="Thread_MenuRename" xml:space="preserve"><value>Rename…</value></data>
+  <data name="Thread_MenuRegenerate" xml:space="preserve"><value>Regenerate Title</value></data>
+  <data name="Thread_MenuCopy" xml:space="preserve"><value>Copy Thread Reference</value></data>
+  <data name="Thread_MenuSettle" xml:space="preserve"><value>Settle</value></data>
+  <data name="Thread_MenuArchive" xml:space="preserve"><value>Archive</value></data>
+  <data name="Plan_Title" xml:space="preserve"><value>Plan</value></data>
+  <data name="Plan_Carried" xml:space="preserve"><value>Plan from before your last message</value></data>
 
   <!-- area: approvals -->
 

@@ -94,8 +94,11 @@ public sealed class AppDriver : IDisposable
         base_branch = (string?)null,
     });
 
+    /// <summary>Seconds a test waits for an element.</summary>
+    public static int Patience { get; set; } = 60;
+
     public AutomationElement Find(string id, Window? inside = null) =>
-        Until($"the element {id}", () => (inside ?? Window).FindFirstDescendant(id) is { IsOffscreen: false } e ? e : null);
+        Until($"the element {id}", () => (inside ?? Window).FindFirstDescendant(id) is { IsOffscreen: false } e ? e : null, Patience);
 
     public bool Shows(string id) => Window.FindFirstDescendant(id) is { IsOffscreen: false };
 
@@ -141,6 +144,26 @@ public sealed class AppDriver : IDisposable
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int index);
+
+    /// <summary>Presses, goes to another point in small steps, releases.</summary>
+    public static void DragTo(System.Drawing.Point from, System.Drawing.Point to)
+    {
+        const uint move = 1, down = 2, up = 4;
+        Mouse.Position = from;
+        mouse_event(move, 1, 0, 0, 0);
+        mouse_event(move, -1, 0, 0, 0);
+        mouse_event(down, 0, 0, 0, 0);
+        const int steps = 30;
+        for (var i = 1; i <= steps; i++)
+        {
+            Mouse.Position = new(from.X + (to.X - from.X) * i / steps, from.Y + (to.Y - from.Y) * i / steps);
+            mouse_event(move, 1, 0, 0, 0);
+            mouse_event(move, -1, 0, 0, 0);
+            Thread.Sleep(15);
+        }
+        mouse_event(up, 0, 0, 0, 0);
+        Thread.Sleep(300);
+    }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern void mouse_event(uint flags, int x, int y, uint data, nint extra);

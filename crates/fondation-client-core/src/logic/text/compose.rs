@@ -151,7 +151,8 @@ pub fn thread_error_text(error: String) -> ThreadErrorText {
 pub fn draft_preview(prompt: String, attachment_count: u32) -> String {
     let first = swift::split_line_feed(swift::trim(&prompt))
         .next()
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .trim_end_matches('\r');
     match (first, attachment_count) {
         ("", 0) => "New thread".into(),
         ("", 1) => "1 attachment".into(),

@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 
 use regex::{Regex, RegexBuilder};
 
+use super::windows_risk;
 use crate::logic::swift;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -148,7 +149,7 @@ static DESTRUCTIVE_RULES: LazyLock<Vec<Regex>> =
 static OUTSIDE_RULES: LazyLock<Vec<Regex>> =
     LazyLock::new(|| OUTSIDE.iter().map(|p| regex(p, true)).collect());
 
-/// Destructive wins over outside the project.
+/// Destructive wins over outside the project. The Unix and the Windows lists are both read.
 #[uniffi::export]
 pub fn approval_risk(command: Option<String>, path: Option<String>) -> Option<ApprovalRisk> {
     let text = [command, path]
@@ -156,9 +157,9 @@ pub fn approval_risk(command: Option<String>, path: Option<String>) -> Option<Ap
         .flatten()
         .collect::<Vec<_>>()
         .join("\n");
-    if DESTRUCTIVE_RULES.iter().any(|r| r.is_match(&text)) {
+    if DESTRUCTIVE_RULES.iter().any(|r| r.is_match(&text)) || windows_risk::is_destructive(&text) {
         Some(ApprovalRisk::Destructive)
-    } else if OUTSIDE_RULES.iter().any(|r| r.is_match(&text)) {
+    } else if OUTSIDE_RULES.iter().any(|r| r.is_match(&text)) || windows_risk::is_outside(&text) {
         Some(ApprovalRisk::OutsideWorkspace)
     } else {
         None

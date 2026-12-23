@@ -7,27 +7,21 @@ pub(crate) use super::swift_text::{
     count, is_newline, is_number, prefix, trim as trim_spaces, trim_lines as trim, utf16_len,
 };
 
-/// Whether the text has the character "\n" on its own ("\r\n" is another character).
+/// `contains("\n")`: whether the text has the character "\n" on its own ("\r\n" is another one).
 pub(crate) fn has_line_feed(s: &str) -> bool {
-    s.contains('\n') && split_line_feed(s).nth(1).is_some()
+    let bytes = s.as_bytes();
+    bytes
+        .iter()
+        .enumerate()
+        .any(|(i, b)| *b == b'\n' && (i == 0 || bytes[i - 1] != b'\r'))
 }
 
-/// `components(separatedBy: "\n")` over characters: "\r\n" does not split, empty parts stay.
-pub(crate) fn split_line_feed(s: &str) -> impl Iterator<Item = &str> {
-    let bytes = s.as_bytes();
+/// The one way to cut a text at its line feeds, empty parts kept: `components(separatedBy: "\n")`.
+/// Foundation finds "\n" inside "\r\n" too, and the "\r" stays at the end of the line
+/// (`MarkdownIncrementalTests`, the sample with Windows line ends: the whole parse uses
+/// `components`, the incremental one cuts at the bytes, and both give the same blocks).
+pub(crate) fn split_line_feed(s: &str) -> std::str::Split<'_, char> {
     s.split('\n')
-        // A "\n" preceded by "\r" belongs to one character: such parts are joined again below.
-        .scan((0usize, 0usize), move |(start, at), part| {
-            let end = *at + part.len();
-            *at = end + 1;
-            if end < bytes.len() && end > 0 && bytes[end - 1] == b'\r' {
-                return Some(None);
-            }
-            let whole = &s[*start..end];
-            *start = end + 1;
-            Some(Some(whole))
-        })
-        .flatten()
 }
 
 /// `split(whereSeparator: \.isNewline)`: non-empty lines, any line break.
@@ -107,12 +101,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn carriage_return_line_feed_is_one_character() {
+    fn lines_are_cut_at_every_line_feed() {
         assert!(!has_line_feed("a\r\nb"));
         assert!(has_line_feed("a\r\nb\nc"));
         assert_eq!(
             split_line_feed("a\r\nb\nc\n").collect::<Vec<_>>(),
-            ["a\r\nb", "c", ""]
+            ["a\r", "b", "c", ""]
         );
         assert_eq!(
             split_line_feed("a\n\nb").collect::<Vec<_>>(),

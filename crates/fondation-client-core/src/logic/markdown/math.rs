@@ -4,6 +4,7 @@
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::math_tables::{SCRIPTS, double_struck, subscript, superscript, symbol, vulgar};
+use crate::logic::swift::split_line_feed;
 use crate::logic::swift_text::{count, is_number, trim, trim_lines};
 
 /// Commands inside commands deeper than this are read as nothing: the text comes from an agent and
@@ -18,7 +19,7 @@ pub(crate) fn render(tex: &str) -> String {
         depth: 0,
     };
     let out = parser.sequence(None);
-    let lines: Vec<String> = out.split('\n').map(collapse_spaces).collect();
+    let lines: Vec<String> = split_line_feed(&out).map(collapse_spaces).collect();
     trim_lines(&lines.join("\n")).to_string()
 }
 

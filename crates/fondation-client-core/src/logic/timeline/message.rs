@@ -8,6 +8,7 @@ use crate::logic::citations::{
     collect_composer_contexts,
 };
 use crate::logic::markdown::file_size;
+use crate::logic::swift::split_line_feed;
 use crate::logic::swift_text::{
     count, is_newline, longer_than, path_extension, trim, trim_lines, utf16_len,
 };
@@ -133,7 +134,7 @@ pub(crate) fn user_message(item: &Item, cx: &MessageContext) -> TimelineUserMess
     let cited = collect_assistant_citations(shown.clone());
     let contexts = collect_composer_contexts(cited.rest);
     let text = contexts.rest;
-    let is_long = longer_than(&shown, 900) || shown.split('\n').count() > COLLAPSED_LINES + 2;
+    let is_long = longer_than(&shown, 900) || split_line_feed(&shown).count() > COLLAPSED_LINES + 2;
     let sender = item
         .kind
         .sender

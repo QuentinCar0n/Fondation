@@ -3,6 +3,7 @@
 
 use super::table::{TableAlign, is_separator, table_cells};
 use super::template::{MarkdownTemplate, parse_directive};
+use crate::logic::swift::split_line_feed;
 use crate::logic::swift_text::{
     count, has_prefix, has_suffix, is_number, is_space, leading_run, trim,
 };
@@ -73,7 +74,7 @@ pub(crate) struct BlockParser {
 /// `MarkdownView.parse`.
 pub(crate) fn parse(text: &str) -> Vec<Block> {
     let mut parser = BlockParser::default();
-    for line in text.split('\n') {
+    for line in split_line_feed(text) {
         parser.feed(line);
     }
     parser.finish()

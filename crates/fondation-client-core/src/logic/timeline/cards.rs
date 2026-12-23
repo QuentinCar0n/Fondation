@@ -9,6 +9,7 @@ use super::message::TimelineUserMessage;
 use super::plans::TimelinePlan;
 use super::tools;
 use crate::logic::notices::display::{TimelineNotice, timeline_notice};
+use crate::logic::swift::split_line_feed;
 use crate::logic::swift_text::{collapse, longer_than, trim, trim_lines};
 
 /// An item ready to draw.
@@ -312,7 +313,7 @@ pub(crate) fn plain_card(item: &Item) -> Option<TimelineCard> {
             html: k.app_html.clone().unwrap_or_default(),
         },
         Type::SystemNotice if item.is_mcp_card() => {
-            let mut lines = k.message.as_deref().unwrap_or("").split('\n');
+            let mut lines = split_line_feed(k.message.as_deref().unwrap_or(""));
             TimelineCard::McpSignIn {
                 server: lines.next().unwrap_or("").into(),
                 summary: lines.next().map(Into::into),
@@ -528,7 +529,7 @@ fn proposed_plan(k: &Kind) -> TimelineProposedPlan {
         .approved
         .map(|yes| if yes { "Approved" } else { "Revision asked" });
     TimelineProposedPlan {
-        is_long: longer_than(&markdown, 900) || markdown.split('\n').count() > 14,
+        is_long: longer_than(&markdown, 900) || split_line_feed(&markdown).count() > 14,
         approved: k.approved,
         decision_label: decision.map(Into::into),
         heading: plan_heading(&markdown).unwrap_or_else(|| title.clone()),
@@ -541,8 +542,7 @@ fn proposed_plan(k: &Kind) -> TimelineProposedPlan {
 
 /// `MobilePlanText.title`: the first Markdown title that is not empty.
 fn plan_heading(markdown: &str) -> Option<String> {
-    let titles = markdown
-        .split('\n')
+    let titles = split_line_feed(markdown)
         .map(trim)
         .filter(|l| l.starts_with('#'));
     let mut texts = titles.map(|l| trim(l.trim_start_matches('#')));
@@ -551,7 +551,7 @@ fn plan_heading(markdown: &str) -> Option<String> {
 
 /// `stripTitle`: without the title line, when nothing stands before it.
 fn plan_body(markdown: &str) -> String {
-    let mut lines: Vec<&str> = markdown.split('\n').collect();
+    let mut lines: Vec<&str> = split_line_feed(markdown).collect();
     let first = lines.iter().position(|l| !trim(l).is_empty());
     if let Some(at) = first.filter(|at| trim(lines[*at]).starts_with('#')) {
         lines.remove(at);

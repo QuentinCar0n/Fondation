@@ -12,6 +12,7 @@ pub mod question;
 pub mod request;
 pub mod summary;
 pub mod verbs;
+mod windows_risk;
 
 use serde_json::{Map, Value};
 

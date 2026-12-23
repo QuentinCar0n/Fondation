@@ -14,6 +14,7 @@ mod observer_queue;
 mod pairing;
 mod platform;
 mod request;
+mod socket;
 mod stream;
 mod timeline;
 mod transfer;
@@ -27,6 +28,9 @@ pub use ffi_types::{ProjectView, ShellView, ThreadView, TimelineItemView, Timeli
 pub use pairing::PairOutcome;
 pub use platform::{ClientObserver, LogLevel, Logger, SecureStore};
 pub use request::{HttpHeader, HttpMethod, JsonResponse, QueryItem, RequestOptions};
+pub use socket::{
+    FondationSocket, SlowRule, SocketMessage, SocketObserver, SocketOptions, SocketState,
+};
 pub use transfer::{
     BytesOptions, BytesResponse, FilePart, RequestBody, Transfer, TransferObserver, TransferPhase,
 };

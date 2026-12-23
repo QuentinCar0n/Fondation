@@ -12,8 +12,8 @@ use crate::request::{HttpMethod, JsonCall, JsonResponse, QueryItem, RequestOptio
 use crate::transfer::{ByteCall, BytesOptions, BytesResponse, RequestBody, Transfer};
 use crate::transport::net;
 
-/// Account routes the generic calls may reach. `/v1/auth/*` gives out or ends sessions (the
-/// typed calls do that, with the device key), `/v1/relay/*` is the tunnel's.
+/// Account routes the generic calls may reach. `/v1/auth/` gives out or ends sessions (the
+/// typed calls do that, with the device key), `/v1/relay/` is the tunnel's.
 fn check_route(path: &str) -> Result<(), ClientError> {
     let plain = path.to_ascii_lowercase();
     let closed = ["/v1/auth", "/v1/relay"]
@@ -68,7 +68,7 @@ impl AccountAuth {
 #[uniffi::export]
 impl FondationClient {
     /// `request` for the account service, as the signed-in account: `/v1/...` routes except
-    /// `/v1/auth/*` and `/v1/relay/*`. The core adds and refreshes the token.
+    /// those under `/v1/auth/` and `/v1/relay/`. The core adds and refreshes the token.
     ///
     /// `Unauthorized`: not signed in, or the session ended (sign in again). `RootChanged`: as for
     /// the typed calls. A device that waits for approval gets the service's 403. The session of

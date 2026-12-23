@@ -308,7 +308,13 @@ impl Drop for DataDirLock {
         self.remove_sidecar();
         let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
         // Close (and unlock) before another `acquire` of this file can run.
-        drop(self.file.take());
+        if let Some(file) = self.file.take() {
+            // Linux: a child between its fork and its exec still has a copy of the descriptor, so
+            // closing ours alone would leave the lock held for that long.
+            #[cfg(not(target_os = "macos"))]
+            let _ = file.unlock();
+            drop(file);
+        }
         held.retain(|k| *k != self.key);
     }
 }
@@ -316,6 +322,18 @@ impl Drop for DataDirLock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A child between its fork and its exec holds a copy of the descriptor: the lock goes anyway.
+    #[cfg(unix)]
+    #[test]
+    fn an_inherited_descriptor_does_not_keep_the_lock() {
+        let tmp = tempfile::tempdir().unwrap();
+        let first = DataDirLock::acquire(tmp.path()).expect("first acquire");
+        let inherited = first.file.as_ref().unwrap().try_clone().unwrap();
+        drop(first);
+        DataDirLock::acquire(tmp.path()).expect("acquire while a copy is open");
+        drop(inherited);
+    }
 
     #[cfg(unix)]
     #[test]

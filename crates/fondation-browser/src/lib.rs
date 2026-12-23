@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use parking_lot::Mutex;
@@ -386,84 +386,113 @@ pub struct Browser {
 }
 
 /// The browser process and its two folders. Dropping it, also when a launch fails, stops the
-/// process, takes its pid off the list of live browsers and removes the folders.
+/// process and removes the folders, on a thread of its own: the drop does not wait.
 struct Process {
-    pid: Option<u32>,
+    /// Its entry in [`browsers`].
+    id: u64,
     child: Child,
     /// Windows: the browser with its renderer, GPU and network processes.
     #[cfg(windows)]
     tree: Option<fondation_platform::process::ProcessTree>,
-    /// The profile and the downloads.
-    folders: Vec<tempfile::TempDir>,
 }
+
+/// A browser this process started: listed from its start until its folders are gone.
+#[derive(Debug, Clone)]
+struct Started {
+    /// `None` once it is stopped: the pid may go to another program.
+    pid: Option<u32>,
+    /// The profile and the downloads.
+    folders: Vec<PathBuf>,
+}
+
+/// How long the folders of a stopped browser are tried.
+const REMOVAL_LIMIT: Duration = Duration::from_secs(15);
+/// How long they must stay away to count as removed. macOS and Linux: the browser's helper
+/// processes end a moment after it, and may still write.
+const REMOVAL_SETTLE: Duration = Duration::from_secs(1);
+/// The same two at the end of the program, which waits for them.
+const EXIT_REMOVAL_LIMIT: Duration = Duration::from_secs(2);
+const EXIT_REMOVAL_SETTLE: Duration = Duration::from_millis(200);
 
 impl Process {
     fn spawn(cmd: &mut Command, folders: Vec<tempfile::TempDir>) -> std::io::Result<Self> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
         #[cfg(windows)]
         let (child, tree) = fondation_platform::process::spawn_tree(cmd)?;
         #[cfg(not(windows))]
         let child = cmd.spawn()?;
-        let pid = child.id();
-        if let Some(pid) = pid {
-            let paths = folders.iter().map(|d| d.path().to_path_buf()).collect();
-            live_browsers().lock().insert(pid, paths);
-        }
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let started = Started {
+            pid: child.id(),
+            folders: folders.into_iter().map(tempfile::TempDir::keep).collect(),
+        };
+        browsers().lock().insert(id, started);
         Ok(Self {
-            pid,
+            id,
             child,
             #[cfg(windows)]
             tree: Some(tree),
-            folders,
         })
     }
 
     fn stop(&mut self) {
-        if let Some(pid) = self.pid.take() {
-            live_browsers().lock().remove(&pid);
-            #[cfg(windows)]
-            if let Some(tree) = &self.tree {
-                let _ = tree.kill();
-            }
-            let _ = self.child.start_kill();
+        if let Some(started) = browsers().lock().get_mut(&self.id) {
+            started.pid = None;
         }
+        #[cfg(windows)]
+        if let Some(tree) = &self.tree {
+            let _ = tree.kill();
+        }
+        let _ = self.child.start_kill();
     }
 }
 
 impl Drop for Process {
     fn drop(&mut self) {
         self.stop();
-        // Windows keeps a file that is still open: the folders go once every process has ended.
+        let id = self.id;
+        let Some(folders) = browsers().lock().get(&id).map(|b| b.folders.clone()) else {
+            return;
+        };
         #[cfg(windows)]
-        {
-            let tree = self.tree.take();
-            let folders = std::mem::take(&mut self.folders);
-            std::thread::spawn(move || {
-                let until = std::time::Instant::now() + Duration::from_secs(15);
-                while tree.as_ref().is_some_and(|t| t.is_alive())
-                    && std::time::Instant::now() < until
-                {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                let paths: Vec<PathBuf> = folders.iter().map(|d| d.path().to_path_buf()).collect();
-                remove_folders(&paths, until);
-            });
-        }
-        #[cfg(not(windows))]
-        self.folders.clear();
+        let tree = self.tree.take();
+        let remove = move || {
+            let until = Instant::now() + REMOVAL_LIMIT;
+            // Windows keeps a file that is still open: nothing goes before the last process.
+            #[cfg(windows)]
+            while tree.as_ref().is_some_and(|t| t.is_alive()) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            remove_folders(&folders, until, REMOVAL_SETTLE);
+            // Until here `stop_all_browsers` finishes the removal if the program ends meanwhile.
+            browsers().lock().remove(&id);
+        };
+        // Without a thread the folders stay listed, for `stop_all_browsers`.
+        let _ = std::thread::Builder::new()
+            .name("browser-folders".into())
+            .spawn(remove);
     }
 }
 
-/// Removes the folders of a browser that has ended, trying again until `until`: a process that
-/// ends lets go of its files a moment later.
-#[cfg(windows)]
-pub fn remove_folders(folders: &[PathBuf], until: std::time::Instant) {
-    for dir in folders {
-        while dir.exists() && std::fs::remove_dir_all(dir).is_err() {
-            if std::time::Instant::now() >= until {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(50));
+/// Removes `folders`, again and again until they have all been away for `settle` or `until`
+/// comes: a process that is ending keeps its files open, or writes a last one. Whether they are
+/// gone.
+pub fn remove_folders(folders: &[PathBuf], until: Instant, settle: Duration) -> bool {
+    let there = |dir: &PathBuf| dir.symlink_metadata().is_ok();
+    let mut away_since: Option<Instant> = None;
+    loop {
+        for dir in folders.iter().filter(|dir| there(dir)) {
+            away_since = None;
+            let _ = std::fs::remove_dir_all(dir);
         }
+        let away = !folders.iter().any(there);
+        if away && away_since.get_or_insert_with(Instant::now).elapsed() >= settle {
+            return true;
+        }
+        if Instant::now() >= until {
+            return away;
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -596,10 +625,10 @@ impl Browser {
     }
 }
 
-/// Pids of the browsers this process started and has not stopped yet, with their folders.
-fn live_browsers() -> &'static Mutex<HashMap<u32, Vec<PathBuf>>> {
-    static LIVE: OnceLock<Mutex<HashMap<u32, Vec<PathBuf>>>> = OnceLock::new();
-    LIVE.get_or_init(|| Mutex::new(HashMap::new()))
+/// The browsers this process started, until their folders are gone.
+fn browsers() -> &'static Mutex<HashMap<u64, Started>> {
+    static BROWSERS: OnceLock<Mutex<HashMap<u64, Started>>> = OnceLock::new();
+    BROWSERS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 /// Set by a host process that handles SIGTERM and SIGINT itself (`fondationd up` runs its clean
@@ -615,25 +644,30 @@ pub fn host_handles_exit_signals() {
     HOST_HANDLES_EXIT_SIGNALS.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// Stops every browser this process started (SIGKILL). Safe to call more than once. On Windows
-/// it also removes their folders, within 2 seconds: the process that calls it is about to end.
+/// Stops every browser this process started (SIGKILL) and removes their folders, those of a
+/// browser dropped a moment ago included: the program is about to end, and the thread of that drop
+/// with it. Returns at once when there is nothing left, else within 2 seconds. Safe to call more
+/// than once, also from two threads.
 pub fn stop_all_browsers() {
-    let live: Vec<(u32, Vec<PathBuf>)> = live_browsers().lock().drain().collect();
-    for (pid, _) in &live {
-        let pid = *pid;
-        #[cfg(windows)]
-        let _ = fondation_platform::process::signal_pid(pid, false);
-        #[cfg(not(windows))]
-        let _ = std::process::Command::new("/bin/kill")
-            .arg("-9")
-            .arg(pid.to_string())
-            .status();
+    let left: Vec<(u64, Vec<PathBuf>)> = {
+        let mut browsers = browsers().lock();
+        for pid in browsers.values_mut().filter_map(|b| b.pid.take()) {
+            let _ = fondation_platform::process::signal_pid(pid, false);
+        }
+        browsers
+            .iter()
+            .map(|(id, b)| (*id, b.folders.clone()))
+            .collect()
+    };
+    if left.is_empty() {
+        return;
     }
-    #[cfg(windows)]
-    {
-        let until = std::time::Instant::now() + Duration::from_secs(2);
-        for (_, folders) in &live {
-            remove_folders(folders, until);
+    let folders: Vec<PathBuf> = left.iter().flat_map(|(_, f)| f.clone()).collect();
+    let until = Instant::now() + EXIT_REMOVAL_LIMIT;
+    if remove_folders(&folders, until, EXIT_REMOVAL_SETTLE) {
+        let mut browsers = browsers().lock();
+        for (id, _) in &left {
+            browsers.remove(id);
         }
     }
 }
@@ -841,28 +875,168 @@ mod tests {
             .err()
             .expect("not a browser");
         assert_eq!(err, "browser exited before it was ready");
-        let live = live_browsers().lock().clone();
-        assert!(live.is_empty(), "{live:?}");
+        assert!(browsers().lock().values().all(|b| b.pid.is_none()));
+        // Its folders go behind the drop, and nothing stays on the list.
+        wait_for("an empty list", || browsers().lock().is_empty());
     }
 
-    /// Windows has no `/bin/kill`: a registered browser is ended through the platform.
-    #[cfg(windows)]
+    fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
+        let start = Instant::now();
+        while !ok() {
+            assert!(start.elapsed() < Duration::from_secs(20), "no {what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    const FAKE: &str = "FONDATION_TEST_FAKE_BROWSER";
+
+    /// The fake browser and its helper process: this test binary again. The browser waits to be
+    /// killed; the helper writes in the profile as long as it can, or until `stop` is there.
     #[test]
-    fn stop_all_browsers_kills_on_windows() {
+    #[ignore = "child process of the tests below"]
+    fn fake_browser() {
+        let Ok(role) = std::env::var(FAKE) else {
+            return;
+        };
+        let var = |name: &str| PathBuf::from(std::env::var_os(name).unwrap());
+        let (profile, outside) = (var("FAKE_PROFILE"), var("FAKE_OUTSIDE"));
+        if role == "browser" {
+            let mut helper = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(std::env::args_os().skip(1))
+                .env(FAKE, "helper")
+                .spawn()
+                .unwrap();
+            let _ = helper.wait();
+            return;
+        }
+        let remakes = std::env::var_os("FAKE_REMAKES").is_some();
+        let cache = profile.join("Default").join("Cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        let start = Instant::now();
+        for n in 0u64.. {
+            if remakes {
+                let _ = std::fs::create_dir_all(&cache);
+            }
+            let written = std::fs::write(cache.join(format!("{n}")), "x").is_ok();
+            if n == 5 {
+                std::fs::write(outside.join("writing"), "").unwrap();
+            }
+            if (!written && !remakes)
+                || outside.join("stop").exists()
+                || start.elapsed() > Duration::from_secs(30)
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::fs::write(outside.join("ended"), "").unwrap();
+    }
+
+    /// Starts the fake browser, its helper already writing. `remakes`: the helper makes the
+    /// folder again when it is gone. Returns the profile and the downloads too.
+    fn start_fake(outside: &Path, remakes: bool) -> (Process, Vec<PathBuf>) {
+        let folders = vec![tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+        let paths: Vec<PathBuf> = folders.iter().map(|d| d.path().to_path_buf()).collect();
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "tests::fake_browser", "--ignored"])
+            .env(FAKE, "browser")
+            .env("FAKE_PROFILE", &paths[0])
+            .env("FAKE_OUTSIDE", outside)
+            .env_remove("FAKE_REMAKES")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        if remakes {
+            cmd.env("FAKE_REMAKES", "1");
+        }
+        let process = Process::spawn(&mut cmd, folders).unwrap();
+        wait_for("file of the helper", || outside.join("writing").exists());
+        (process, paths)
+    }
+
+    /// The helper of a killed browser goes on writing, and even makes the profile again: the drop
+    /// does not wait for it, and the folders are gone for good once it has ended. (Windows ends
+    /// it with the browser.)
+    #[tokio::test]
+    async fn the_folders_of_a_dropped_browser_go_after_its_helpers() {
         let _one = ONE_AT_A_TIME.lock();
-        let mut child = std::process::Command::new("ping.exe")
-            .args(["-n", "60", "127.0.0.1"])
+        let outside = tempfile::tempdir().unwrap();
+        let (process, folders) = start_fake(outside.path(), true);
+        let start = Instant::now();
+        drop(process);
+        let took = start.elapsed();
+        assert!(took < Duration::from_millis(500), "the drop took {took:?}");
+        std::thread::sleep(Duration::from_millis(400));
+        std::fs::write(outside.path().join("stop"), "").unwrap();
+        if cfg!(unix) {
+            wait_for("end of the helper", || {
+                outside.path().join("ended").exists()
+            });
+        }
+        wait_for("empty list", || browsers().lock().is_empty());
+        assert!(folders.iter().all(|f| !f.exists()), "{folders:?}");
+    }
+
+    /// The end of the program right after a drop: the removal under way is finished, not lost.
+    #[tokio::test]
+    async fn stop_all_browsers_finishes_the_removal_of_a_dropped_browser() {
+        let _one = ONE_AT_A_TIME.lock();
+        let outside = tempfile::tempdir().unwrap();
+        let (dropped, folders) = start_fake(outside.path(), false);
+        drop(dropped);
+        stop_all_browsers();
+        assert!(folders.iter().all(|f| !f.exists()), "{folders:?}");
+        assert!(browsers().lock().is_empty());
+    }
+
+    /// The end of the program with a browser that runs.
+    #[tokio::test]
+    async fn stop_all_browsers_leaves_no_browser_and_no_folder() {
+        let _one = ONE_AT_A_TIME.lock();
+        let outside = tempfile::tempdir().unwrap();
+        let (mut running, folders) = start_fake(outside.path(), false);
+        let start = Instant::now();
+        stop_all_browsers();
+        let took = start.elapsed();
+        assert!(folders.iter().all(|f| !f.exists()), "{folders:?}");
+        assert!(took < Duration::from_secs(3), "{took:?}");
+        assert!(browsers().lock().is_empty());
+        // Nothing left: no wait.
+        let start = Instant::now();
+        stop_all_browsers();
+        assert!(start.elapsed() < EXIT_REMOVAL_SETTLE);
+        wait_for("end of the browser", || {
+            running.child.try_wait().unwrap().is_some()
+        });
+    }
+
+    /// The helper alone, which nothing kills on any system: gone once is not gone for good.
+    #[test]
+    fn folders_are_removed_until_nothing_writes_them_again() {
+        let outside = tempfile::tempdir().unwrap();
+        let profile = tempfile::tempdir().unwrap().keep();
+        let mut helper = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::fake_browser", "--ignored"])
+            .env(FAKE, "helper")
+            .env("FAKE_PROFILE", &profile)
+            .env("FAKE_OUTSIDE", outside.path())
+            .env("FAKE_REMAKES", "1")
             .stdout(Stdio::null())
             .spawn()
             .unwrap();
-        let folder = tempfile::tempdir().unwrap().keep();
-        std::fs::write(folder.join("Cookies"), b"x").unwrap();
-        live_browsers()
-            .lock()
-            .insert(child.id(), vec![folder.clone()]);
-        stop_all_browsers();
-        assert!(!child.wait().unwrap().success());
-        assert!(!live_browsers().lock().contains_key(&child.id()));
-        assert!(!folder.exists());
+        wait_for("file of the helper", || {
+            outside.path().join("writing").exists()
+        });
+        let stop = outside.path().join("stop");
+        let stops = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(600));
+            std::fs::write(stop, "").unwrap();
+        });
+        let until = Instant::now() + REMOVAL_LIMIT;
+        let gone = remove_folders(std::slice::from_ref(&profile), until, REMOVAL_SETTLE);
+        stops.join().unwrap();
+        helper.wait().unwrap();
+        assert!(gone && !profile.exists());
     }
 }

@@ -940,6 +940,15 @@ mod tests {
     }
 
     async fn sh(command: &str, cwd: &Path, timeout: Duration) -> ShellResult {
+        sh_with(command, cwd, timeout, test_env(cwd, &[])).await
+    }
+
+    async fn sh_with(
+        command: &str,
+        cwd: &Path,
+        timeout: Duration,
+        env: Vec<(OsString, OsString)>,
+    ) -> ShellResult {
         let r = Redactor::new([KEY]);
         run_shell_with_env(
             command,
@@ -948,7 +957,7 @@ mod tests {
             &CancellationToken::new(),
             &r,
             &mut |_| {},
-            test_env(cwd, &[]),
+            env,
         )
         .await
         .unwrap()
@@ -991,17 +1000,7 @@ mod tests {
                 ("LANG", "en_US.UTF-8"),
             ],
         );
-        let r = run_shell_with_env(
-            "env",
-            &dir,
-            SHELL_DEFAULT_TIMEOUT,
-            &CancellationToken::new(),
-            &Redactor::new([KEY]),
-            &mut |_| {},
-            env,
-        )
-        .await
-        .unwrap();
+        let r = sh_with("env", &dir, SHELL_DEFAULT_TIMEOUT, env).await;
         assert!(!r.output.contains("env-leak"), "{}", r.output);
         assert!(r.output.contains("LANG=en_US.UTF-8"));
         assert!(r.output.contains("PATH="));
@@ -1313,17 +1312,12 @@ mod tests {
     #[tokio::test]
     async fn shell_ignoring_sigterm_gets_sigkill() {
         let (_d, dir) = canon_dir();
-        let r = run_shell_with_env(
+        let r = sh(
             "trap '' TERM; sleep 30 & echo $! > child.pid; wait; sleep 30",
             &dir,
             Duration::from_millis(200),
-            &CancellationToken::new(),
-            &Redactor::default(),
-            &mut |_| {},
-            test_env(&dir, &[]),
         )
-        .await
-        .unwrap();
+        .await;
         assert!(r.timed_out, "{r:?}");
         // 200 ms, then 1.5 s of grace before SIGKILL, then a short drain.
         assert!(r.duration_ms >= 1_600, "{r:?}");
@@ -1445,17 +1439,8 @@ mod tests {
         let named = dir.join("named.sh");
         fs::write(&named, &leak).unwrap();
         let named = named.to_str().unwrap();
-        let r = run_shell_with_env(
-            "env",
-            &dir,
-            SHELL_DEFAULT_TIMEOUT,
-            &CancellationToken::new(),
-            &Redactor::default(),
-            &mut |_| {},
-            test_env(&dir, &[("BASH_ENV", named), ("ENV", named)]),
-        )
-        .await
-        .unwrap();
+        let env = test_env(&dir, &[("BASH_ENV", named), ("ENV", named)]);
+        let r = sh_with("env", &dir, SHELL_DEFAULT_TIMEOUT, env).await;
         assert_eq!(r.exit_code, Some(0), "{r:?}");
         assert!(r.output.contains("HOME="), "{}", r.output);
         assert!(!r.output.contains("LEAKED_FROM"), "{}", r.output);

@@ -9,7 +9,7 @@ manifest.
 | What | Where |
 | --- | --- |
 | Programs | `fondationd.exe` and `fondationd-launcher.exe`, from `fondationd-x86_64-pc-windows-msvc.zip`, in the folder you unpack them to (for example `%LOCALAPPDATA%\Fondation\bin`). Keep both in the same folder: the logon task runs the launcher, which starts the daemon next to it. |
-| Data | `%LOCALAPPDATA%\Fondation\data`, or the folder given with `--data-dir`. The API token and keys in it are readable by your account only. |
+| Data | `%LOCALAPPDATA%\Fondation\data`, or the folder given with `--data-dir`. A folder the daemon makes is yours alone. The API token and the keys are readable by your account only, in any folder; see [Your own data folder](#your-own-data-folder) for one that exists already. |
 | Logs | `%LOCALAPPDATA%\Fondation\logs\fondationd.err.log` (with `--data-dir`: `<data-dir>\logs`). Rotated above 10 MiB, three older generations kept. |
 | Logon task | `\Fondation\fondationd` in Task Scheduler, run at your logon, hidden, with your own rights (never a Windows service). |
 | Update files | In the programs folder: `<name>.exe.previous` and `fondationd.exe.previous.schema` (the rollback point), `<name>.old.exe` (removed at the next start). |
@@ -30,21 +30,44 @@ Run these in a terminal of your own session (not as SYSTEM or another service ac
 `service install` refuses), from the programs folder:
 
 ```powershell
-.\fondationd.exe service install            # port 7433; --port N, --share, --data-dir DIR
+.\fondationd.exe service install            # --port N, --share, --no-share, --data-dir DIR
 .\fondationd.exe service status
 .\fondationd.exe service uninstall
 ```
 
-`service install` registers the task and starts it now; it says when the daemon answers, and on
-which port. `--share` makes the daemon listen on every network interface instead of this PC
-only, so other devices of your network (or your Tailscale network) can reach it; they still
-need to be paired, or to send the API token of the data folder. Running it again replaces the task and restarts the daemon. `service status` says
-whether the task is installed and running. `service uninstall` stops the daemon and removes the
-task; the data and the programs stay, delete them by hand if you want them gone.
+`service install` registers the task and starts it now; it prints the data folder, the port and
+whether the daemon is shared, and says when it answers. A first install takes the default folder,
+port 7433 and this PC only. Running it again replaces the task and restarts the daemon; an option
+you do not give keeps what the installed task has. `--share` makes the daemon listen on every
+network interface instead of this PC only, so other devices of your network (or your Tailscale network) can reach it; they still
+need to be paired, or to send the API token of the data folder; `--no-share` turns it off again.
+`service status` says whether the task is installed and running, which data folder it uses and
+whether that folder is missing, and how the last run ended when it did not end well.
+`service uninstall` stops the daemon and removes the task; the data and the programs stay, delete
+them by hand if you want them gone.
 
-The launcher starts the daemon again when it stops on its own: after 1 s, then up to 60 s
-between tries if it keeps failing. When the task ends (or you sign out) the daemon and
+The task of another account of the PC is never replaced nor removed: both commands name that
+account and stop.
+
+The launcher makes the data folder again (empty) when it is gone, and starts the daemon in it. It
+starts the daemon again when it stops on its own: after 1 s, then up to 60 s between tries if it
+keeps failing. When the task ends (or you sign out) the daemon and
 everything it started stop with it.
+
+### Your own data folder
+
+With `--data-dir`, prefer a folder that does not exist yet: it is made private. A folder made
+below `C:\` or on another drive can usually be read and changed by every account of the PC:
+
+- when other accounts can write to it, or it belongs to another account, `service install` and
+  `fondationd up` refuse it (exit code 77) and print the `icacls` command that makes it yours alone;
+- when they can only read it, a warning is printed at install and written to the log.
+
+An `api-token` file that belongs to another account is refused too.
+
+A folder on a network share (`\\server\share\project`) can be a project once you add it yourself.
+Any other path on a share, asked by a client, a web page or an agent, or reached through a link in
+a project, is refused before Windows contacts the server.
 
 ## Restart
 
@@ -117,5 +140,9 @@ process exclusion stops the scan of every file the agents read and write.
 - Bots cannot control the computer on Windows. The Mac-only features (computer control, remote
   desktop, simulators, Apple Mail) are not offered, and clients show them as unavailable on this
   machine. A bot's iMessage channel cannot be turned on.
+- A native bot recognizes a protected or allowed folder by its identity on the disk. A volume
+  copied block by block and attached beside its source has the same identities: a folder of the
+  copy is then taken for the one it copies. On a network share an allowed folder written in
+  another case asks for a card.
 - Tested on Windows 11 only; Windows 10 22H2 is not tested.
 - ARM64 is not built.

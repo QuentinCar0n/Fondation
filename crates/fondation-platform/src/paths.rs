@@ -37,6 +37,42 @@ pub fn default_data_dir() -> io::Result<PathBuf> {
     }
 }
 
+/// Every folder that is, or may be, the user's Roaming application folder: `%APPDATA%`, the
+/// system's own answer (a folder moved by a policy, a daemon with another environment) and the
+/// usual place under `home`. For what must be protected wherever it is; nothing is created.
+#[cfg(windows)]
+pub fn roaming_app_folders(home: &Path) -> Vec<PathBuf> {
+    use windows_sys::Win32::UI::Shell::FOLDERID_RoamingAppData;
+    app_folders("APPDATA", &FOLDERID_RoamingAppData, home, "Roaming")
+}
+
+/// The same for the Local application folder (`%LOCALAPPDATA%`).
+#[cfg(windows)]
+pub fn local_app_folders(home: &Path) -> Vec<PathBuf> {
+    use windows_sys::Win32::UI::Shell::FOLDERID_LocalAppData;
+    app_folders("LOCALAPPDATA", &FOLDERID_LocalAppData, home, "Local")
+}
+
+#[cfg(windows)]
+fn app_folders(var: &str, id: &windows_sys::core::GUID, home: &Path, name: &str) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for dir in [
+        std::env::var_os(var).map(PathBuf::from),
+        crate::windows::known_folder(id).ok(),
+        Some(home.join("AppData").join(name)),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|d| d.is_absolute())
+    {
+        let same = |o: &PathBuf| crate::fs_identity::same_name(o.as_os_str(), dir.as_os_str());
+        if !out.iter().any(same) {
+            out.push(dir);
+        }
+    }
+    out
+}
+
 /// Where logs go for a given data dir. Windows: `%LOCALAPPDATA%\Fondation\logs` (the sibling of
 /// the default data dir) for the default data dir only, `<data_dir>\logs` for any other dir.
 /// Unix: `<data_dir>/logs`.

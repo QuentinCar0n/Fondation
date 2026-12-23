@@ -7,16 +7,17 @@
 //! 2. A path the policy cannot resolve (relative, link loop, unreadable folder): `AskCard`.
 //! 3. Fondation secrets, read or write, in every mode, Full access included:
 //!    `Refuse(ProtectedPath)`. Anything under the daemon's data dir (`store.data_dir()`),
-//!    `~/.fondation/`, `~/Library/Application Support/Fondation/` or the vault deliveries
-//!    (`<temp dir>/fondation-secrets/`), except the bot's own folder (minus its `journal/`,
+//!    `~/.fondation/`, `~/Library/Application Support/Fondation/`, on Windows
+//!    `%LOCALAPPDATA%\Fondation\` (data and logs of the default daemon, whichever one runs), or the
+//!    vault deliveries (`<temp dir>/fondation-secrets/`), except the bot's own folder (minus its `journal/`,
 //!    where the card ids live). Anything under `/.vol` (files addressed by inode). Files named
 //!    `api-token`, `computer.token` or `agent-browser.token` anywhere.
 //! 4. `read_file` outside Full access of a regular file with more than one hard link:
 //!    `Refuse(ProtectedPath)`, wherever it is (a hard link carries no trace of the secret it
 //!    may point to, and an Auto shell can create one in `work/`).
 //! 5. Full access: `Execute`.
-//! 6. Credential and private-data locations ([`CREDENTIAL_PATHS`], shell histories
-//!    `~/.*_history`): `AskCard` for any call, even inside an allowed folder.
+//! 6. Credential and private-data locations ([`CREDENTIAL_PATHS`], on Windows also those of the
+//!    Roaming and Local application folders, shell histories `~/.*_history`): `AskCard` for any call, even inside an allowed folder.
 //! 7. The matrix:
 //!
 //! | Call | Supervised | Auto |
@@ -32,7 +33,7 @@
 //! | `Shell` elsewhere | AskCard | AskCard |
 //!
 //! Paths are judged after links and `..` are resolved ([`super::paths`]). The protected
-//! locations (steps 3 and 6) are compared by file identity: [`ProtectedRoots::load`] keeps the
+//! locations (steps 3 and 6) are compared by file identity: each decision reads the
 //! identity of each one that exists (`(dev, ino)` on Unix, volume serial number and file id on
 //! Windows, `fondation_platform::fs_identity`), and a path is protected when it or one of its
 //! existing ancestors has one of those identities. That holds through the
@@ -47,6 +48,8 @@
 //! These lists guard the `read_file` and `write_file` tools only. A shell the policy lets run
 //! (Auto in its folders, Full access, or a card the user approves) can still read any of them.
 
+#[cfg(windows)]
+use super::paths::missing;
 use super::paths::{Ancestry, canonical};
 #[cfg(unix)]
 use super::paths::{is_within, rooted_ancestors};
@@ -111,6 +114,61 @@ pub const CREDENTIAL_PATHS: [&str; 36] = [
     "Library/Application Support/Firefox",
 ];
 
+/// Windows: more locations under the home.
+#[cfg(windows)]
+const WINDOWS_HOME_CREDENTIALS: [&str; 3] = ["_netrc", r".config\git\credentials", ".nuget"];
+
+/// Windows: credential and private-data locations under `%APPDATA%` (Roaming), the places of the
+/// tools [`CREDENTIAL_PATHS`] names for macOS and of the system.
+#[cfg(windows)]
+const ROAMING_CREDENTIALS: [&str; 20] = [
+    // Every PowerShell keeps its history here, whatever the host (`ConsoleHost_history.txt`).
+    r"Microsoft\Windows\PowerShell\PSReadLine",
+    r"Microsoft\Credentials",
+    r"Microsoft\Protect",
+    r"Microsoft\Vault",
+    r"Microsoft\Crypto",
+    r"Microsoft\SystemCertificates",
+    "gcloud",
+    "GitHub CLI",
+    "gnupg",
+    "NuGet",
+    r"npm\etc",
+    "pip",
+    "Docker",
+    "terraform.d",
+    "terraform.rc",
+    "1Password",
+    "Claude",
+    "Mozilla",
+    "Thunderbird",
+    "Opera Software",
+];
+
+/// Windows: the same under `%LOCALAPPDATA%` (Local).
+#[cfg(windows)]
+const LOCAL_CREDENTIALS: [&str; 19] = [
+    r"Microsoft\Credentials",
+    r"Microsoft\Protect",
+    r"Microsoft\Vault",
+    r"Microsoft\TokenBroker",
+    r"Microsoft\IdentityCache",
+    ".IdentityService",
+    r"Microsoft\Edge",
+    r"Microsoft\Windows\INetCookies",
+    r"Microsoft\Windows\WebCache",
+    r"Microsoft\Outlook",
+    r"Microsoft\Olk",
+    "Comms",
+    "Google",
+    "Chromium",
+    "BraveSoftware",
+    "Vivaldi",
+    "Mozilla",
+    "Docker",
+    "1Password",
+];
+
 /// A native tool call, with the path it acts on. Pass the path returned by
 /// [`super::paths::resolve`] and act on that same path, so the target judged is the one used.
 ///
@@ -172,7 +230,24 @@ impl Root {
         }
         #[cfg(windows)]
         {
-            let norm = canonical(&path).unwrap_or(path);
+            // `home` is resolved: unless a link stands on the way below it, the location is where
+            // its text says, and the walk of the whole path is spared.
+            let mut dir = home.to_path_buf();
+            let mut linked = false;
+            for name in Path::new(rel).components() {
+                dir.push(name);
+                match std::fs::symlink_metadata(&dir) {
+                    Ok(m) if m.is_symlink() => linked = true,
+                    Ok(_) => continue,
+                    Err(e) => linked = !missing(&e),
+                }
+                break;
+            }
+            let norm = if linked {
+                canonical(&path).unwrap_or(path)
+            } else {
+                path
+            };
             Self {
                 place: self.place.as_ref().and_then(|p| p.below(&norm)),
             }
@@ -276,25 +351,42 @@ pub fn usable_home(home: &Path, data_dir: &Path) -> bool {
     !inside(data_dir) && !inside(&vault)
 }
 
-/// The protected locations of one daemon and user. [`ProtectedRoots::load`] stats every
-/// location; [`decide_native`] stats them again at each call (about 40 locations, well under a
-/// millisecond), so a location created during the turn is matched by identity too.
+/// What names the protected locations of one daemon and user: only folders, nothing opened.
+/// [`decide_native`] stats the locations at each call, so one created during the turn is matched
+/// by identity too, and lets go of them before it returns: on Windows an identity holds the
+/// object open, and a credential file held for a whole turn could not be replaced by the program
+/// it belongs to. Cost of one decision: about 40 locations, well under a millisecond on macOS and
+/// Linux; on Windows about 80 and as many for each other application folder, one or two opens each,
+/// about 10 ms.
 #[derive(Debug, Clone)]
 pub struct ProtectedRoots {
-    home_path: PathBuf,
+    home: PathBuf,
     data_dir: PathBuf,
-    home: Root,
-    secret: Vec<Root>,
-    credential: Vec<Root>,
 }
 
 impl ProtectedRoots {
     /// `home` is the user's home folder; `data_dir` is the daemon's `store.data_dir()` (a daemon
     /// started with `--data-dir` elsewhere is covered too).
     pub fn load(home: &Path, data_dir: &Path) -> Self {
+        Self {
+            home: home.to_path_buf(),
+            data_dir: data_dir.to_path_buf(),
+        }
+    }
+}
+
+/// The protected locations, statted for one decision.
+struct LoadedRoots {
+    home: Root,
+    secret: Vec<Root>,
+    credential: Vec<Root>,
+}
+
+impl LoadedRoots {
+    fn stat(roots: &ProtectedRoots) -> Self {
+        let ProtectedRoots { home, data_dir } = roots;
         // Resolved once: every location below starts from the home's long form, so a short
         // name in it (`C:\Users\RUNNER~1`) is looked up once, not once per location.
-        let home_path = home;
         let home = &canonical(home).unwrap_or_else(|| home.to_path_buf());
         let home_root = Root::new(home);
         let mut secret: Vec<Root> = SECRET_HOME_DIRS
@@ -303,22 +395,33 @@ impl ProtectedRoots {
             .collect();
         secret.push(Root::new(data_dir));
         secret.push(Root::new(&std::env::temp_dir().join(VAULT_DELIVERY_FOLDER)));
-        let credential = CREDENTIAL_PATHS
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut credential: Vec<Root> = CREDENTIAL_PATHS
             .iter()
             .map(|p| home_root.below(home, p))
             .collect();
+        #[cfg(windows)]
+        {
+            use fondation_platform::paths::{local_app_folders, roaming_app_folders};
+            let below = |dir: &Path, rels: &[&str]| -> Vec<Root> {
+                let dir = canonical(dir).unwrap_or_else(|| dir.to_path_buf());
+                let root = Root::new(&dir);
+                rels.iter().map(|r| root.below(&dir, r)).collect()
+            };
+            credential.extend(below(home, &WINDOWS_HOME_CREDENTIALS));
+            for dir in roaming_app_folders(home) {
+                credential.extend(below(&dir, &ROAMING_CREDENTIALS));
+            }
+            for dir in local_app_folders(home) {
+                credential.extend(below(&dir, &LOCAL_CREDENTIALS));
+                secret.extend(below(&dir, &["Fondation"]));
+            }
+        }
         Self {
-            home_path: home_path.to_path_buf(),
-            data_dir: data_dir.to_path_buf(),
             home: home_root,
             secret,
             credential,
         }
-    }
-
-    /// The same locations, statted again now.
-    pub fn reload(&self) -> Self {
-        Self::load(&self.home_path, &self.data_dir)
     }
 
     /// Fondation secret, judged by the nearest location: inside the bot's folder (and not in
@@ -381,7 +484,7 @@ pub fn decide_native(
     };
     // The path's ancestors are read once for every folder tested below.
     let judged = Judged::new(real);
-    let roots = &roots.reload();
+    let roots = &LoadedRoots::stat(roots);
     // The shell's cwd is not a file it reads: secrets are judged on the file tools only.
     let is_file_call = !matches!(call, NativeToolCall::Shell { .. });
     if is_file_call && roots.is_secret(&judged, bot_dir) {
@@ -903,7 +1006,7 @@ mod tests {
         let (Some(fondation), Some(ssh_short), Some(wide_short)) =
             (short(&f.home.join(".fondation")), short(&ssh), short(&wide))
         else {
-            eprintln!("skipped: no 8.3 names on this volume");
+            crate::engine_native::paths::tests::skip("no 8.3 names on this volume");
             return;
         };
         for p in [
@@ -1158,12 +1261,14 @@ mod tests {
         let roots = f.roots();
         let started = std::time::Instant::now();
         for _ in 0..200 {
-            std::hint::black_box(roots.reload());
+            std::hint::black_box(LoadedRoots::stat(&roots));
         }
         let per_call = started.elapsed() / 200;
-        eprintln!("ProtectedRoots::reload: {per_call:?} per call");
+        eprintln!("LoadedRoots::stat: {per_call:?} per call");
+        // Windows opens each location to read its identity: about 10 ms in a debug build.
+        let limit = if cfg!(windows) { 100 } else { 20 };
         assert!(
-            per_call < std::time::Duration::from_millis(20),
+            per_call < std::time::Duration::from_millis(limit),
             "{per_call:?}"
         );
     }

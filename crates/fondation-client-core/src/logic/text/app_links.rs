@@ -75,6 +75,16 @@ pub fn parse_app_link(link: String) -> Option<AppLink> {
     })
 }
 
+/// Whether the remote of a project is the repository of a prompt link (`owner/name`): same end,
+/// without case and without `.git`.
+#[uniffi::export]
+pub fn remote_is_repository(remote_url: String, repository: String) -> bool {
+    let clean = |s: &str| s.trim().to_lowercase().replace(".git", "");
+    let want = clean(&repository);
+    let remote = clean(&remote_url).replace(':', "/");
+    !want.is_empty() && (remote == want || remote.ends_with(&format!("/{want}")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,5 +151,17 @@ mod tests {
             parse("fondation://auth/email?token=x"),
             Some(AppLink::SignIn)
         );
+    }
+
+    #[test]
+    fn a_remote_is_found_by_its_end() {
+        let is = |remote: &str, repo: &str| remote_is_repository(remote.into(), repo.into());
+        assert!(is("git@github.com:Acme/App.git", "acme/app"));
+        assert!(is("https://github.com/acme/app", "Acme/App.git"));
+        assert!(is("acme/app", "acme/app"));
+        assert!(!is("https://github.com/acme/my-app", "app2"));
+        assert!(!is("https://github.com/notacme/app", "acme/app"));
+        assert!(!is("", "acme/app"));
+        assert!(!is("https://github.com/acme/app", ""));
     }
 }

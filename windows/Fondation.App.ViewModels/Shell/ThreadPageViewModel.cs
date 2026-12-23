@@ -55,7 +55,7 @@ public sealed partial class ThreadPageViewModel(ICoreClient core, Action<string>
     {
         if (ThreadId != threadId) return;
         var rows = new List<TimelineRow>();
-        foreach (var i in core.Timeline(threadId).Where(i => i.Text.Length > 0).OrderBy(i => i.Ordinal))
+        foreach (var i in core.Timeline(threadId).Where(i => i.Text.Length > 0 && i.Type != "thread_created").OrderBy(i => i.Ordinal))
         {
             if (!known.TryGetValue(i.Id, out var row)) known[i.Id] = row = new TimelineRow(i);
             row.Entry = i;

@@ -78,9 +78,13 @@ public sealed partial class SidebarViewModel : ObservableObject
 
     partial void OnSearchChanged(string value) => Refresh();
 
+    /// <summary>Not those of the bots; the pinned ones first.</summary>
+    private List<ThreadInfo> Listed() =>
+        [.. (shell?.Threads ?? []).Where(t => !ProjectInfo.IsBotProject(t.ProjectId)).OrderByDescending(t => t.Full.pinned)];
+
     private IReadOnlyList<string> Order()
     {
-        var threads = shell?.Threads.Where(t => !ProjectInfo.IsBotProject(t.ProjectId)).ToList() ?? [];
+        var threads = Listed();
         if (!prefs.Bool(FoldersKey)) return [.. threads.Select(t => t.Id)];
         var known = (shell?.Projects ?? []).Where(p => p.Id != ProjectInfo.NoProjectId).Select(p => p.Id).ToHashSet();
         bool InFolder(ThreadInfo t) => t.ProjectId is { } id && known.Contains(id);
@@ -91,7 +95,7 @@ public sealed partial class SidebarViewModel : ObservableObject
     private IEnumerable<SidebarRow> Build()
     {
         if (shell is null) return [Known("message:Connecting to fondationd…", () => new MessageRow("Connecting to fondationd…"))];
-        var threads = shell.Threads.Where(t => !ProjectInfo.IsBotProject(t.ProjectId)).ToList();
+        var threads = Listed();
         var projects = shell.Projects
             .Where(p => p.Id != ProjectInfo.NoProjectId && !ProjectInfo.IsBotProject(p.Id)).ToDictionary(p => p.Id);
 

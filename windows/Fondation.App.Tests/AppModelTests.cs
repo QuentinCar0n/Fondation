@@ -165,9 +165,7 @@ public sealed class CommandTests
     public async Task Thread_commands_go_to_the_daemon_and_a_refusal_is_told()
     {
         using var t = new TestApp();
-        t.Core.Routes["GET /api/shell"] = _ => new(200, """{"active_threads":[{"id":"a","title":"A","pinned":true,"project_id":"p1","run_state":{"kind":"idle"}}]}""");
-        t.Give(TestApp.T("a"));
-        await t.Model.Facts.RefreshAsync();
+        t.Give(TestApp.T("a") with { Full = new("a", "p1", "Thread a", "idle", 0) { pinned = true } });
         t.Model.Shell.Open("a");
         t.Model.Commands.Run("thread.pin");
         Assert.Contains(t.Core.Requests, r => r.StartsWith("POST /api/dispatch") && r.Contains("\"pinned\":false"));
@@ -516,14 +514,10 @@ public sealed class WindowStateTests
     {
         using var t = new TestApp();
         var until = DateTimeOffset.UtcNow.AddMinutes(90).ToUnixTimeMilliseconds();
-        t.Core.Routes["GET /api/shell"] = _ => new(200, """
-            {"environment":{"environment_id":"e","name":"Desk","daemon_version":"0.9","protocol_version":3,"min_protocol_version":1},
-             "active_threads":[{"id":"a","title":"A","snoozed_until_ms":UNTIL,"run_state":{"kind":"running","run_id":"r"}},
-              {"id":"k","title":"Kid","parent_thread_id":"a","pending_approvals":1,"run_state":{"kind":"running"}}]}
-            """.Replace("UNTIL", until.ToString()));
-        t.Give(TestApp.T("a"));
+        t.Core.Give(new ShellInfo("Desk", [], [
+            TestApp.T("a") with { Full = new("a", null, "A", "running", 0) { runId = "r", snoozedUntilMs = until } },
+            TestApp.T("k") with { Full = new("k", null, "Kid", "running", 0) { parentThreadId = "a", pendingApprovals = 1 } }], 0) { Machine = new("e", "Desk", "0.9", 3, 1) });
         t.Model.Shell.Open("a");
-        await t.Model.Facts.RefreshAsync();
         var banners = t.Model.Banners;
         Assert.Equal(["Desk runs a different version", "Snoozed, 1h 29m left", "Subagent waiting"], banners.Banners.Select(b => b.title));
         Assert.Equal(TimeSpan.FromSeconds(1), banners.Clock);

@@ -15,14 +15,14 @@ public sealed class ThreadActions(ICoreClient core, MachineFacts facts, ToastCen
     };
 
     /// <summary>The home thread of a bot is not settled nor archived by a key.</summary>
-    public bool IsBotHome(string id) => ProjectInfo.IsBotProject(facts.Thread(id)?.ProjectId);
+    public bool IsBotHome(string id) => ProjectInfo.IsBotProject(facts.Thread(id)?.projectId);
 
-    public bool IsSideChat(string id) => facts.Thread(id)?.IsSideChat == true;
+    public bool IsSideChat(string id) => facts.Thread(id)?.isSideChat == true;
 
     public Task<bool> TogglePinAsync(string id) => Do(Texts.Thread_PinFailed, new
     {
         type = "update_thread", thread_id = id, title = (string?)null, provider_instance_id = (string?)null, model_id = (string?)null,
-        runtime_mode = (string?)null, interaction_mode = (string?)null, pinned = facts.Thread(id)?.Pinned != true, group_name = (string?)null,
+        runtime_mode = (string?)null, interaction_mode = (string?)null, pinned = facts.Thread(id)?.pinned != true, group_name = (string?)null,
     });
 
     public Task<bool> SettleAsync(string id, bool settled = true) => Do(Texts.Thread_PinFailed, new { type = "settle_thread", thread_id = id, settled });

@@ -1,3 +1,5 @@
+using uniffi.fondation_client_core;
+
 namespace Fondation.App.Core;
 
 /// <summary>Where the client stands with its daemon (the core's ConnectionState).</summary>
@@ -12,19 +14,27 @@ public sealed record ProjectInfo(string Id, string Name, string RootPath)
     public static bool IsBotProject(string? id) => id?.StartsWith("prj_bot_", StringComparison.Ordinal) == true;
 }
 
-public sealed record ThreadInfo(string Id, string? ProjectId, string Title, string Status, long UpdatedAtMs);
+public sealed record ThreadInfo(string Id, string? ProjectId, string Title, string Status, long UpdatedAtMs)
+{
+    /// <summary>All that the core knows of the thread: pin, snooze, branch, run, waiting requests...</summary>
+    internal ThreadView Full { get => field ?? new ThreadView(Id, ProjectId, Title, Status, UpdatedAtMs); init; }
+}
+
+/// <summary>Who answers, and which protocol it speaks.</summary>
+public sealed record MachineInfo(string Id, string Name, string Version, ushort Protocol, ushort MinProtocol);
 
 public sealed record ShellInfo(
-    string EnvironmentName, IReadOnlyList<ProjectInfo> Projects, IReadOnlyList<ThreadInfo> Threads, ulong SettledCount);
+    string EnvironmentName, IReadOnlyList<ProjectInfo> Projects, IReadOnlyList<ThreadInfo> Threads, ulong SettledCount)
+{
+    /// <summary>Null from a daemon that has not answered yet.</summary>
+    public MachineInfo? Machine { get; init; }
+}
 
 public enum TimelineRole { User, Assistant, Tool, Approval, Question, Other }
 
 public sealed record TimelineEntry(string Id, ulong Ordinal, TimelineRole Role, string Text, bool Streaming)
 {
-    /// <summary>
-    /// The item type the timeline rows are registered under. The core gives a role only: until it gives the
-    /// type of the item, these are the types that can be told.
-    /// </summary>
+    /// <summary>The type of the item on the wire: the timeline rows are registered under it.</summary>
     public string Type { get; init; } = Role switch
     {
         TimelineRole.User => "user_message",
@@ -34,6 +44,12 @@ public sealed record TimelineEntry(string Id, ulong Ordinal, TimelineRole Role, 
         TimelineRole.Question => "user_input_request",
         _ => "other",
     };
+
+    /// <summary>The run it belongs to, or "".</summary>
+    public string RunId { get; init; } = "";
+
+    /// <summary>The fields of its type, typed by the core; null for a type without any.</summary>
+    internal ItemDetails? Details { get; init; }
 }
 
 public abstract record CoreEvent
@@ -63,6 +79,9 @@ public interface ICoreClient : IDisposable
     /// when the first load fails; the client stays attached and retries by itself.
     /// </summary>
     Task ConnectLocalAsync(Uri baseUrl, string? apiToken);
+
+    /// <summary>Reads the shell again now.</summary>
+    Task RefreshAsync();
 
     /// <summary>Stops following the daemon; the client stays usable from its cache.</summary>
     void Disconnect();

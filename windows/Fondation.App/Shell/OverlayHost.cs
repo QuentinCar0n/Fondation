@@ -161,8 +161,12 @@ public sealed partial class QuitHint : UserControl
         var text = Kit.Text("", 14, "Canvas", FontWeights.Medium).Id("fd.quit.hint");
         AutomationProperties.SetLiveSetting(text, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Assertive);
         Content = new Border { CornerRadius = new CornerRadius(22), Background = Tokens.Brush("Fg", 0.95), Padding = new Thickness(32, 12, 32, 12), Child = text };
+        this.While(() => { XamlRoot.Changed += Sized; Fit(); }, () => { });
+        void Sized(XamlRoot _, XamlRootChangedEventArgs __) => Fit();
+        void Fit() => Margin = new Thickness(0, Math.Round((XamlRoot?.Size.Height ?? 0) * 0.22), 0, 0);
         void Show()
         {
+            Fit();
             this.Shown(guard.Hint is not null);
             if (guard.Hint is { } hint) text.Text = hint;
         }

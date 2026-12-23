@@ -7,11 +7,6 @@ public sealed class CoreClient : ICoreClient
 {
     private readonly FondationClient client;
 
-    // The core has no generic request yet (asked for in the report): this one goes to the daemon of this
-    // PC only, with its token, never through a proxy, never to an address a redirect names.
-    private readonly HttpClient http = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
-    private string? token;
-
     /// <summary>Reads the disk (cache, secure store): call it off the UI thread.</summary>
     public CoreClient(string dataDirectory, string secretsDirectory, Action<string> log)
     {
@@ -28,30 +23,40 @@ public sealed class CoreClient : ICoreClient
         ? new ShellInfo(
             s.environmentName,
             s.projects.ConvertAll(p => new ProjectInfo(p.id, p.name, p.rootPath)),
-            s.activeThreads.ConvertAll(t => new ThreadInfo(t.id, t.projectId, t.title, t.status, t.updatedAtMs)),
+            s.activeThreads.ConvertAll(t => new ThreadInfo(t.id, t.projectId, t.title, t.status, t.updatedAtMs) { Full = t }),
             s.settledCount)
+        {
+            Machine = s.environment is { } e ? new MachineInfo(e.environmentId, e.name, e.daemonVersion, (ushort)e.protocolVersion, (ushort)e.minProtocolVersion) : null,
+        }
         : null;
 
     public Uri? BaseUrl { get; private set; }
 
     public async Task<CoreAnswer> RequestAsync(string method, string path, string? json = null, CancellationToken stop = default)
     {
-        if (BaseUrl is not { } url) return CoreAnswer.None;
-        using var request = new HttpRequestMessage(new HttpMethod(method), new Uri(url, path));
-        if (json is not null) request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
-        if (token is not null && url.IsLoopback) request.Headers.Authorization = new("Bearer", token);
+        // The core takes the query apart from the path.
+        var cut = path.IndexOf('?');
+        List<QueryItem> query = cut < 0 ? [] : [.. path[(cut + 1)..].Split('&').Select(p => p.Split('=', 2))
+            .Select(p => new QueryItem(Uri.UnescapeDataString(p[0]), p.Length > 1 ? Uri.UnescapeDataString(p[1]) : ""))];
         try
         {
-            using var answer = await http.SendAsync(request, stop).ConfigureAwait(false);
-            return new CoreAnswer((int)answer.StatusCode, await answer.Content.ReadAsStringAsync(stop).ConfigureAwait(false));
+            var verb = Enum.Parse<RequestMethod>(method, true);
+            var answer = await client.Request(verb, cut < 0 ? path : path[..cut], query, json, new RequestOptions(anyStatus: true)).WaitAsync(stop).ConfigureAwait(false);
+            return new CoreAnswer(answer.status, answer.bodyJson ?? answer.bodyText ?? "");
         }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException) { return CoreAnswer.None; }
+        catch (ClientException.Unauthorized) { return new CoreAnswer(401, ""); }
+        catch (Exception e) when (e is ClientException or OperationCanceledException) { return CoreAnswer.None; }
+    }
+
+    public async Task RefreshAsync()
+    {
+        try { await client.RefreshShell().ConfigureAwait(false); }
+        catch (ClientException) { }
     }
 
     public async Task ConnectLocalAsync(Uri baseUrl, string? apiToken)
     {
         BaseUrl = new Uri(baseUrl.GetLeftPart(UriPartial.Authority));
-        token = apiToken;
         try
         {
             await client.Attach(baseUrl.GetLeftPart(UriPartial.Authority), apiToken).ConfigureAwait(false);
@@ -68,13 +73,18 @@ public sealed class CoreClient : ICoreClient
     public Task OpenThreadAsync(string threadId) => client.OpenThread(threadId);
 
     public IReadOnlyList<TimelineEntry> Timeline(string threadId) =>
-        client.Timeline(threadId).ConvertAll(i => new TimelineEntry(i.id, i.ordinal, Map(i.kind), i.text, i.streaming));
+        client.Timeline(threadId).ConvertAll(i => Map(i));
 
     public void Dispose()
     {
         client.Stop();
         client.Dispose();
-        http.Dispose();
+    }
+
+    private static TimelineEntry Map(TimelineItemView i)
+    {
+        var entry = new TimelineEntry(i.id, i.ordinal, Map(i.kind), i.text, i.streaming) { RunId = i.runId, Details = i.details };
+        return i.itemType.Length == 0 ? entry : entry with { Type = i.itemType };
     }
 
     private static TimelineRole Map(TimelineKind kind) => kind switch

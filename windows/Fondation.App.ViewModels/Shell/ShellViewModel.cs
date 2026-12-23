@@ -165,8 +165,7 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     /// <summary>
-    /// The order of Previous, Next and Jump: the one of the sidebar. (The core does not say yet which
-    /// threads are pinned: they come in its own order.)
+    /// The order of Previous, Next and Jump: the one of the sidebar.
     /// </summary>
     public IReadOnlyList<string> NavigationOrder => Sidebar.ThreadOrder;
 

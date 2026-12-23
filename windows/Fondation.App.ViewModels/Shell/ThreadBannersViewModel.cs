@@ -46,7 +46,7 @@ public sealed class ThreadBannersViewModel(
         Clock = TimeSpan.Zero;
         if (facts.Thread(shell.ThreadId) is { } t)
         {
-            if (stopAsked.ContainsKey(t.Id) && !ThreadStatuses.IsWorking(t.RunKind) && !forcing.Contains(t.Id)) stopAsked.Remove(t.Id);
+            if (stopAsked.ContainsKey(t.id) && !ThreadStatuses.IsWorking(t.status) && !forcing.Contains(t.id)) stopAsked.Remove(t.id);
             var f = Facts(t);
             next.AddRange(Rust.ThreadBanners(f));
             Clock = TimeSpan.FromSeconds(Rust.BannerClockSeconds(f));
@@ -87,7 +87,7 @@ public sealed class ThreadBannersViewModel(
                 }
                 break;
             case BannerVerb.CopyLimitRequest:
-                var message = facts.Thread(id)?.RunText("message") ?? "";
+                var message = facts.Thread(id)?.runErrorMessage ?? "";
                 if (copy(Rust.LimitRequestText(shell.MachineName, id, message)))
                 {
                     toasts.Show(ToastKind.Success, Texts.Banner_RequestCopied, Texts.Banner_RequestCopiedDetail);
@@ -121,18 +121,18 @@ public sealed class ThreadBannersViewModel(
         if (!answer.Ok) toasts.Show(ToastKind.Error, Texts.Thread_PinFailed, Rust.ActionFailureText((ushort)answer.Status, answer.Body));
     }
 
-    private BannerFacts Facts(ThreadFacts t)
+    private BannerFacts Facts(ThreadView t)
     {
-        var reset = t.RunNumber("reset_at_ms") is > 0 and var r ? r : (long?)null;
-        var failure = SendFailure is { } s && s.ThreadId == t.Id ? SendFailure : null;
+        var reset = t.limitResetAtMs is > 0 and var r ? r : (long?)null;
+        var failure = SendFailure is { } s && s.ThreadId == t.id ? SendFailure : null;
         return new BannerFacts(
-            nowMs: Now, threadId: t.Id, runKind: t.RunKind, runId: t.RunText("run_id") ?? "", runCode: t.RunText("code"), runMessage: t.RunText("message"),
-            errorInTimeline: t.RunText("message") is { } said && core.Timeline(t.Id).Any(i => i.Text == said),
-            agent: facts.ProviderLabel(t.Provider), snoozedUntilMs: t.SnoozedUntilMs, settledAtMs: t.SettledAtMs, linkOrigin: t.LinkOrigin,
-            stopRequestedMs: stopAsked.TryGetValue(t.Id, out var asked) ? asked : null, forceStopping: forcing.Contains(t.Id),
-            resetAtMs: reset, resetText: reset is { } at ? ResetText(at) : "", autoResume: t.RunIs("auto_resume"), accounts: [],
-            children: [.. facts.Threads.Where(c => c.ParentId == t.Id && (c.PendingApprovals > 0 || c.RunKind == "awaiting_input") && !ShownInline.Contains(c.Id))
-                .Select(c => new WaitingChild(c.Id, c.Title, c.IsSideChat, c.PendingApprovals > 0))],
+            nowMs: Now, threadId: t.id, runKind: t.status, runId: t.runId ?? "", runCode: t.runErrorCode, runMessage: t.runErrorMessage,
+            errorInTimeline: core.Timeline(t.id).Any(i => i.Type == "error" && i.RunId == t.runId),
+            agent: facts.ProviderLabel(t.providerInstanceId), snoozedUntilMs: t.snoozedUntilMs, settledAtMs: t.settledAtMs, linkOrigin: t.linkOrigin,
+            stopRequestedMs: stopAsked.TryGetValue(t.id, out var asked) ? asked : null, forceStopping: forcing.Contains(t.id),
+            resetAtMs: reset, resetText: reset is { } at ? ResetText(at) : "", autoResume: t.limitAutoResume == true, accounts: [],
+            children: [.. facts.Threads.Where(c => c.parentThreadId == t.id && (c.pendingApprovals > 0 || c.status == "awaiting_input") && !ShownInline.Contains(c.id))
+                .Select(c => new WaitingChild(c.id, c.title, c.isSideChat, c.pendingApprovals > 0))],
             sendFailure: failure?.Message, sendBlocked: failure?.Blocked == true);
     }
 

@@ -162,6 +162,12 @@ internal sealed class FakeCore : ICoreClient
         return Task.FromResult(Routes.TryGetValue($"{method} {path}", out var answer) ? answer(json) : new CoreAnswer(404, ""));
     }
 
+    public Task RefreshAsync()
+    {
+        lock (Requests) Requests.Add("refresh");
+        return Task.CompletedTask;
+    }
+
     public void Disconnect() => Go(CoreConnection.Offline);
 
     public Task OpenThreadAsync(string threadId) =>

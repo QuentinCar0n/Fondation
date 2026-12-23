@@ -37,7 +37,7 @@ public sealed class ReaderSupport
     {
         var id = app.Shell.ThreadId;
         var f = app.Facts.Thread(id);
-        var now = f is null ? null : Rust.ThreadSpokenStatus(f.RunKind, f.PendingApprovals, f.PendingKind);
+        var now = f is null ? null : Rust.ThreadSpokenStatus(f.status, f.pendingApprovals, f.pendingRequestKind);
         var title = id is not null && app.Prefs.Bool(TitleKey) ? Rust.ThreadWindowTitle(now, app.Shell.Title) : Texts.Reader_Fondation;
         if (title != WindowTitle)
         {

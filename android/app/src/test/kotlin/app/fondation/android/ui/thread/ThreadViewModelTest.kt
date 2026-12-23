@@ -95,7 +95,8 @@ class ThreadViewModelTest {
     @Test fun restoresThreadIdFromSavedState() = runTest(dispatcher) {
         fake.timelines["t9"] = listOf(item(TimelineKind.Assistant))
         val vm = newVm("t9")
-        settle("items") { vm.state.value.items.size == 1 }
+        // The items can come from the cache before the open reaches the core.
+        settle("items and open") { vm.state.value.items.size == 1 && fake.openedThreads.isNotEmpty() }
         assertEquals(listOf("t9"), fake.openedThreads.toList())
         assertEquals(listOf("t9"), fake.timelineReads.distinct())
     }

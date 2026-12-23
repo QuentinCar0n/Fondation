@@ -239,4 +239,5 @@ pub(super) const APPS: &[Entry] = &[
     e("APP-228", "fondation.worktreeRepos.*", Kind::Json, Absent, Preferences, Device, Desktop, "Repositories chosen for the worktrees of a project"),
     e("APP-229", "fondation.worktreeBaseBranch.*", Kind::Text, Text(""), Preferences, Device, Desktop, "Branch the worktrees of a project start from"),
     e("APP-230", "providerBannerDismissed.*", Kind::Text, Text(""), Preferences, Device, Desktop, "State of an account whose card was closed: available, version, sign-in, program"),
+    e("APP-231", "fondation.mobile.openThreadsAtLastUserMessage", Kind::Bool, Bool(false), Preferences, Device, Mobile, "Settings > Chat: a thread opens at the last message of the user"),
 ];

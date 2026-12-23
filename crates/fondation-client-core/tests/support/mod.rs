@@ -154,6 +154,26 @@ impl TestDaemon {
         self.server_rt = Some(server_rt);
     }
 
+    /// Writes what `fondationd up` keeps in its data folder for the programs of this machine:
+    /// `identity.json` and the `daemon.json` that names the port.
+    pub fn publish(&self) {
+        let dir = self.dir.path();
+        std::fs::copy(dir.join("id.json"), dir.join("identity.json")).unwrap();
+        let sidecar = serde_json::json!({"pid": std::process::id(), "port": self.addr.port()});
+        std::fs::write(dir.join("daemon.json"), sidecar.to_string()).unwrap();
+    }
+
+    /// `restart` on another port, with another API token.
+    pub async fn restart_elsewhere(&mut self) {
+        self.stop().await;
+        self.close_hole();
+        self.port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        self.addr = self.port.local_addr().unwrap();
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        std::fs::write(self.dir.path().join("api-token"), token).unwrap();
+        self.restart().await;
+    }
+
     fn close_hole(&mut self) {
         if let Some((stop, thread)) = self.hole.take() {
             stop.store(true, Ordering::SeqCst);

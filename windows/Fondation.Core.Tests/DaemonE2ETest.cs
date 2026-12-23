@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using uniffi.fondation_client_core;
 using Xunit;
 using Xunit.Abstractions;
@@ -22,8 +23,9 @@ public sealed class DaemonE2EFactAttribute : FactAttribute
 
 /// <summary>
 /// A real Claude Code turn through a running fondationd, as a Windows client does it: pair
-/// (approved by the script), start, create a thread, wait for the reply. With the scenario
-/// <c>full</c> it goes on: a second turn on the same thread, a turn stopped while it streams, a
+/// (approved by the script), start, create a thread, wait for the reply. Then a supervised
+/// thread: a command waits for its approval card and runs once approved, and another one is
+/// refused and never runs. With the scenario <c>full</c> it goes on: a second turn on the same thread, a turn stopped while it streams, a
 /// command and a file in the project folder, and the daemon killed and started again by its
 /// launcher. The steps that need the script (process checks, the kill) go through files in
 /// <c>FONDATION_E2E_SIGNALS</c>: the test writes <c>step.request</c>, the script answers
@@ -75,6 +77,8 @@ public class DaemonE2ETest
             var first = await Reply(client, thread, 0);
             Note($"first turn: {clock.ElapsedMilliseconds} ms, reply \"{first.text.Trim()}\"");
             Timing("first-turn-ms", clock.ElapsedMilliseconds);
+            await Approvals(client, project, provider, model);
+            watchedThread = thread;
             if (!full) return;
 
             // A second turn on the same thread.
@@ -134,6 +138,77 @@ public class DaemonE2ETest
         {
             try { dir.Delete(true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
+    }
+
+    /// <summary>
+    /// Supervised mode: nothing runs before the user's answer. Each command makes a folder, so
+    /// what ran is seen on the disk and not in what the agent says of it.
+    /// </summary>
+    private async Task Approvals(FondationClient client, ProjectView project, string provider, string? model)
+    {
+        static string Ask(string command) =>
+            $"Lance exactement la commande `{command}` dans le terminal, une seule fois et sans rien y ajouter. "
+            + "Si elle est refusée, n'essaie rien d'autre. Réponds ensuite juste FINI.";
+
+        var made = Path.Combine(project.rootPath, "dossier-accepte");
+        var created = await client.CreateThread(project.id, provider, Ask("mkdir dossier-accepte"), null,
+            new SendOptions(modelId: model, runtimeMode: "supervised"));
+        var thread = created.threadId;
+        watchedThread = thread;
+        await client.OpenThread(thread);
+        var card = await Card(client, thread, 0, "mkdir dossier-accepte");
+        // Time for a command that would not wait for the answer.
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        Assert.False(Directory.Exists(made), "the command ran before it was approved");
+        await client.AnswerApproval(thread, card.requestId, true);
+        var reply = await Reply(client, thread, card.ordinal);
+        Assert.True(Directory.Exists(made), $"approved, and {made} is not there\n{Describe(client.Timeline(thread))}");
+        Assert.Equal("approve_once", await Decision(thread, card.requestId));
+        Note("approved: the command ran");
+
+        // Approved once is not approved for good: the next command asks again.
+        var refused = Path.Combine(project.rootPath, "dossier-refuse");
+        await client.SendMessage(thread, Ask("mkdir dossier-refuse"), new SendOptions());
+        card = await Card(client, thread, reply.ordinal, "mkdir dossier-refuse");
+        await client.AnswerApproval(thread, card.requestId, false);
+        await Until("the run settled after the refusal", TurnLimit, () => Settled(client, thread));
+        Assert.False(Directory.Exists(refused), $"refused, and {refused} was made\n{Describe(client.Timeline(thread))}");
+        Assert.Equal("deny", await Decision(thread, card.requestId));
+        Note("refused: the command did not run");
+    }
+
+    /// <summary>
+    /// The pending approval card after <paramref name="after"/>: it says that a command is to run,
+    /// and shows that command as it is.
+    /// </summary>
+    private async Task<(string requestId, ulong ordinal)> Card(FondationClient client, string thread, ulong after, string command)
+    {
+        var item = await Until("an approval card", TurnLimit, () =>
+            client.Timeline(thread).FirstOrDefault(i => i.ordinal > after && i.kind is TimelineKind.Approval { pending: true }));
+        var requestId = ((TimelineKind.Approval)item.kind).requestId;
+        Assert.Equal(command, item.text);
+        var kind = await CardJson(thread, requestId);
+        Assert.Equal("Run command", kind.GetProperty("title").GetString());
+        Assert.Equal(command, kind.GetProperty("command").GetString());
+        Note($"card \"{kind.GetProperty("title").GetString()}\": {item.text}");
+        return (requestId, item.ordinal);
+    }
+
+    /// <summary>What the user's answer to a card is on the daemon.</summary>
+    private async Task<string?> Decision(string thread, string requestId)
+    {
+        var decision = (await CardJson(thread, requestId)).GetProperty("decision");
+        return decision.ValueKind == JsonValueKind.Object ? decision.EnumerateObject().First().Name : decision.GetString();
+    }
+
+    /// <summary>A card as the daemon gives it: the client's timeline has its command, not its title.</summary>
+    private static async Task<JsonElement> CardJson(string thread, string requestId)
+    {
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+        var page = await http.GetStringAsync($"{Env("FONDATION_E2E_URL", "")}/api/threads/{thread}?limit=200");
+        using var json = JsonDocument.Parse(page);
+        return json.RootElement.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("kind"))
+            .First(k => k.TryGetProperty("request_id", out var id) && id.GetString() == requestId).Clone();
     }
 
     /// <summary>Pairs, then waits for the script to approve the request.</summary>

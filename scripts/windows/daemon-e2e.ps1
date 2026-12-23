@@ -14,14 +14,16 @@ folders in PATH (the run stops if any is left). The sign-in token goes to the la
 For each way of installing Claude Code it makes a pairing link (GET /api/pair/scoped), runs
 `dotnet test --filter DaemonE2E` on windows/Fondation.Core.Tests with FONDATION_E2E_PAIR_LINK,
 approves the pairing request (/api/pair/requests/{id}/approve), and answers the test's steps.
+In both, a command of a supervised thread waits for its approval card, then runs once approved;
+another one is refused and must not run.
 - native: the claude.exe found on this PC, the full scenario. After the turn stopped while its
   reply is written, every agent process seen in the pass (claude, node, cmd, powershell, bash;
   orphans included) must be gone within 10 s of the stop. The daemon is killed by its process
   id and started again by the launcher.
 - npm: the current Node LTS from nodejs.org (SHA-256 checked) and @anthropic-ai/claude-code in a
   throwaway prefix, found as a user without the native install finds it: no program path in
-  the provider, a profile of its own (no ~\.local\bin), the prefix and node first in PATH. One
-  turn, run by a program of that package.
+  the provider, a profile of its own (no ~\.local\bin), the prefix and node first in PATH. The
+  first turn and the two commands, run by a program of that package.
 The program of a turn is the process with the turn's arguments (stream-json). At the end of a
 pass the launcher is stopped and no process of the pass may remain.
 
@@ -558,6 +560,7 @@ function Invoke-Pass([string]$Name, [string]$Scenario, [string[]]$PathFirst, [st
     $testVars = @{
         FONDATION_E2E_PAIR_LINK = $link; FONDATION_E2E_PROVIDER = $claude.instance_id
         FONDATION_E2E_MODEL = $model; FONDATION_E2E_SCENARIO = $Scenario; FONDATION_E2E_SIGNALS = $signals
+        FONDATION_E2E_URL = $state.Base
     }
     foreach ($k in $testVars.Keys) { Set-Item "env:$k" -Value $testVars[$k]; $state.EnvSet += $k }
     $testLog = Join-Path $pass 'dotnet-test.log'

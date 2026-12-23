@@ -494,6 +494,7 @@ struct SnapshotsSettingsPage: View {
         removedNote = false
         saveError = nil
         recording = true
+        EscapeMonitor.recordingShortcut = true
         service.suppressed = true
         var heldShift: Set<UInt16> = []
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { e in
@@ -524,6 +525,7 @@ struct SnapshotsSettingsPage: View {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         recording = false
+        EscapeMonitor.recordingShortcut = false
         service.suppressed = false
     }
 

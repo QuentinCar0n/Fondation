@@ -254,7 +254,7 @@ final class ComposerExtras {
     func sendLabel(store: FondationStoreViewModel, editingQueued: Bool, followUp: String) -> String {
         let working = store.selectedThread?.runState.isWorking == true
         if !store.isConnected { return heldText != nil ? "Sending when ready" : "Environment disconnected" }
-        if isPaused(store) && !editingQueued { return "Resume thread" }
+        if isPaused(store) && !editingQueued { return "Resume chat" }
         if editingQueued { return "Update queued message" }
         if compactsBeforeSend(store) { return "Compact and send" }
         if working { return followUp == "queue" ? "Queue message" : followUp == "steer" ? "Steer message" : "Send follow-up" }
@@ -545,7 +545,7 @@ struct ComposerBannerStack: View {
             out.append(ComposerNotice(
                 id: "fresh-session", icon: "arrow.counterclockwise",
                 title: "Your next message starts a fresh session",
-                description: "The agent won't see earlier messages in this thread.",
+                description: "The agent won't see earlier messages in this chat.",
                 dismissLabel: "Keep the current session", onDismiss: { cx.freshSessionThreads.remove(tid) }))
         }
         if let q = cx.replyQuote {
@@ -1269,18 +1269,18 @@ struct GroupedRowHoverActions<Choices: View>: View {
             Menu { snooze() } label: {
                 Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
                     .frame(width: 22, height: 18).contentShape(Rectangle())
-                    .accessibilityLabel("Snooze thread")
+                    .accessibilityLabel("Snooze chat")
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .help("Snooze thread")
-            .accessibilityLabel("Snooze thread")
+            .help("Snooze chat")
+            .accessibilityLabel("Snooze chat")
             Button(action: settle) {
                 Image(systemName: "checkmark.circle").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
                     .frame(width: 22, height: 18).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Settle thread")
-            .accessibilityLabel("Settle thread")
+            .help("Settle chat")
+            .accessibilityLabel("Settle chat")
         }
     }
 }
@@ -1806,7 +1806,7 @@ struct WorktreeRepositoriesButton: View {
                     TextField("Filter repositories", text: $filter).textFieldStyle(.roundedBorder).font(.system(size: 12))
                         .accessibilityLabel("Filter repositories").padding(.bottom, 4)
                 }
-                sectionLabel(st.needsChoice ? "Choose the repositories this thread works on" : "Each gets its own worktree on the thread's branch")
+                sectionLabel(st.needsChoice ? "Choose the repositories this chat works on" : "Each gets its own worktree on the chat's branch")
                 if shown.isEmpty {
                     Text("No repositories match").font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme)).padding(.horizontal, 8).frame(height: 28)
                 }

@@ -82,7 +82,7 @@ final class MSTurnActivity {
             // observation after the app comes back starts it.
             guard UIApplication.shared.applicationState != .background else { return }
             endCurrent(phase: threads.first { $0.id == threadID }?.runState.kind ?? "completed", startedAt: started)
-            let attrs = FondationTurnAttributes(threadID: t.id, threadTitle: t.title.isEmpty ? "Untitled thread" : t.title,
+            let attrs = FondationTurnAttributes(threadID: t.id, threadTitle: t.title.isEmpty ? "Untitled chat" : t.title,
                                                 environment: msHostLabel(store))
             do {
                 let content = ActivityContent(state: state, staleDate: .now.addingTimeInterval(30 * 60))

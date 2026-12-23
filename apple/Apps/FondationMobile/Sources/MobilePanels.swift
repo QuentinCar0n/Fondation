@@ -67,14 +67,14 @@ struct MobileSidebar: View {
                     .foregroundStyle(FStyle.fg(scheme))
                     .focused($searchFocused)
                     .submitLabel(.search)
-                    .accessibilityLabel("Search threads")
+                    .accessibilityLabel("Search chats")
                     .onChange(of: searchQuery) { _, q in Task { await store.search(q) } }
                 if !searchQuery.isEmpty {
                     Button { searchQuery = "" } label: {
                         FIcon(name: .x, size: 14, color: FStyle.fgMuted(scheme)).frame(width: 24, height: 24)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Clear thread search")
+                    .accessibilityLabel("Clear chat search")
                 }
             }
             .padding(.leading, 8)
@@ -133,13 +133,13 @@ struct MobileSidebar: View {
                 }
             }
             if hits.isEmpty && messageHits.isEmpty {
-                Text("No matching threads").font(FStyle.small).foregroundStyle(FStyle.textMuted(scheme)).padding(17)
+                Text("No matching chats").font(FStyle.small).foregroundStyle(FStyle.textMuted(scheme)).padding(17)
             }
         } else {
             let pinned = visibleThreads.filter { $0.pinned == true }
             let active = visibleThreads.filter { $0.pinned != true }
             if pinned.isEmpty && active.isEmpty {
-                Text(scope == "all" ? "No threads yet" : "No threads in this project")
+                Text(scope == "all" ? "No chats yet" : "No chats in this project")
                     .font(.scaled(12)).foregroundStyle(FStyle.textMuted(scheme))
                     .frame(maxWidth: .infinity).frame(height: 64)
                 if scope != "all" {
@@ -155,7 +155,7 @@ struct MobileSidebar: View {
             if showSettled {
                 let settled = store.settledThreads.filter { scope == "all" || $0.projectId == scope }
                 if settled.isEmpty {
-                    Text("No settled threads").font(FStyle.small).foregroundStyle(FStyle.textMuted(scheme))
+                    Text("No settled chats").font(FStyle.small).foregroundStyle(FStyle.textMuted(scheme))
                         .padding(.horizontal, 18).frame(height: 30)
                 }
                 ForEach(settled) { threadRow($0, settled: true) }
@@ -207,8 +207,8 @@ struct MobileSidebar: View {
         .accessibilityLabel("\(t.title), \(project?.name ?? "No project")")
         .contextMenu {
             Button(t.pinned == true ? "Unpin" : "Pin") { Task { await store.updateThread(threadId: t.id, pinned: !(t.pinned == true)) } }
-            Button(settled ? "Un-settle thread" : "Settle thread") { Task { await store.settleThread(t.id, settled: !settled) } }
-            Button("Copy thread ID") { MobileCopy.copy(t.id) }
+            Button(settled ? "Un-settle chat" : "Settle chat") { Task { await store.settleThread(t.id, settled: !settled) } }
+            Button("Copy chat ID") { MobileCopy.copy(t.id) }
         }
     }
 
@@ -319,7 +319,7 @@ struct MobileRightPanel: View {
                 Spacer(minLength: 4)
                 if UIDevice.current.userInterfaceIdiom == .pad {
                     MobileIconButton(icon: .maximize, label: maximized ? "Restore panel" : "Maximize panel", active: maximized) { maximized.toggle() }
-                    MobileIconButton(icon: .panelList, label: "Toggle thread details panel", active: detailsActive, action: onToggleDetails)
+                    MobileIconButton(icon: .panelList, label: "Toggle chat details panel", active: detailsActive, action: onToggleDetails)
                     MobileIconButton(icon: .panelBottom, label: "Toggle terminal drawer", active: terminalActive, action: onToggleTerminal)
                     MobileIconButton(icon: .panelRight, label: docked ? "Close inspector" : "Toggle right panel", active: true, action: onClose)
                 } else {
@@ -397,7 +397,7 @@ struct MobileThreadDetails: View {
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(FStyle.hairline(scheme), lineWidth: 1))
         .shadow(color: .black.opacity(0.4), radius: 16, y: 8)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Thread details")
+        .accessibilityLabel("Chat details")
     }
 
     private func detailRow(icon: FIconName, text: String, muted: Bool, trailing: FIconName?) -> some View {
@@ -461,10 +461,10 @@ struct MobilePageSheet: View {
     }
 
     private var usageView: some View {
-        List {
+        FGroupedList {
             if let u = usage {
                 Section("Last 30 days") {
-                    LabeledContent("Threads", value: "\(u.totals.threads)")
+                    LabeledContent("Chats", value: "\(u.totals.threads)")
                     LabeledContent("Messages", value: "\(u.totals.messages)")
                     LabeledContent("Input tokens", value: "\(u.totals.inputTokens)")
                     LabeledContent("Output tokens", value: "\(u.totals.outputTokens)")
@@ -502,7 +502,7 @@ struct MobileSettingsSheet: View {
     }
 
     private var form: some View {
-            Form {
+            FGroupedList {
                 Section("Computers") {
                     Button { showQRScanner = true } label: {
                         Label("Scan pairing QR code", systemImage: "qrcode.viewfinder")

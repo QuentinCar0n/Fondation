@@ -253,7 +253,7 @@ public struct TimelineMinimapView: View {
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Thread minimap")
+        .accessibilityLabel("Chat minimap")
     }
 
     private static func index(at y: CGFloat, pitch: CGFloat, count: Int) -> Int? {

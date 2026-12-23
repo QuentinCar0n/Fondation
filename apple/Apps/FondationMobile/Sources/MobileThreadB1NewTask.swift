@@ -243,7 +243,7 @@ enum MobileThreadB1Projects {
         guard http.statusCode == 200, let np = try? JSONDecoder().decode(NoProject.self, from: data) else {
             let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return .failure(.init(title: title, message: text.isEmpty
-                ? "The folder for threads without a project could not be created (HTTP \(http.statusCode))." : text))
+                ? "The folder for chats without a project could not be created (HTTP \(http.statusCode))." : text))
         }
         await store.refreshShell()
         return .success(np.project_id)
@@ -320,12 +320,12 @@ enum MobileThreadB1Draft {
         }
         if let env = environmentId,
            let t = context.compactMap(\.record).first(where: { $0.kind == "thread" && ($0.environmentId ?? env) != env }) {
-            let title = t.title ?? "Thread"
+            let title = t.title ?? "Chat"
             if let owner = t.environmentId.flatMap(environmentLabel) {
-                return .init(title: "Attached thread unavailable",
+                return .init(title: "Attached chat unavailable",
                              message: "\"\(title)\" is on another machine. Switch back to \(owner) or remove it from the draft.")
             }
-            return .init(title: "Attached thread unavailable",
+            return .init(title: "Attached chat unavailable",
                          message: "\"\(title)\" is on another machine. Switch back to its machine or remove it from the draft.")
         }
         return nil
@@ -336,7 +336,7 @@ enum MobileThreadB1Draft {
     static func setupBlockReason(store: FondationStoreViewModel, projectId: String?, submitting: Bool) -> String? {
         if MobileThreadB1ShareInbox.shared.importing { return "Wait for shared content to finish importing." }
         if let pid = projectId, MobileThreadB1Clone.shared.blocks(pid) { return "Wait for the project clone to finish." }
-        if submitting { return "Starting the thread…" }
+        if submitting { return "Starting the chat…" }
         let ctx = MobileDraftContext.shared
         if ctx.worktree, projectId != nil, store.gitStatus != nil,
            ctx.branch == nil, !store.gitRefs.contains(where: { $0.isCurrent && !$0.isRemote }) {

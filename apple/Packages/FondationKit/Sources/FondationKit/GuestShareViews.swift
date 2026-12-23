@@ -181,7 +181,7 @@ public struct GuestShareCreateView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Share with guest").font(FStyle.heading(15))
                 .foregroundStyle(FStyle.textStrong(scheme))
-            Text("The guest sees the thread as you do, including command output and the agent's reasoning. Each message they send waits for you.")
+            Text("The guest sees the chat as you do, including command output and the agent's reasoning. Each message they send waits for you.")
                 .font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             if let url {

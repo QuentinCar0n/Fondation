@@ -11,10 +11,8 @@ struct MobileUndoNotice: Identifiable {
     let kind: Kind
     let threads: [(String, Int64?)]
 
-    /// Simple mode says "chat", like the rest of its list; advanced mode keeps "thread".
-    func text(simple: Bool) -> String {
+    var text: String {
         let n = threads.count
-        let one = simple ? "chat" : "thread", many = simple ? "chats" : "threads"
         let verb: String
         switch kind {
         case .settled: verb = "Settled"
@@ -22,17 +20,16 @@ struct MobileUndoNotice: Identifiable {
         case .unpinned: verb = "Unpinned"
         case .archived: verb = "Archived"
         }
-        return n == 1 ? "\(verb) \(one)" : "\(verb) \(n) \(many)"
+        return n == 1 ? "\(verb) chat" : "\(verb) \(n) chats"
     }
 }
 
 struct MobileUndoNoticeView: View {
     let notice: MobileUndoNotice
     let onUndo: () -> Void
-    @UIModeSetting private var uiMode
     var body: some View {
         HStack(spacing: 12) {
-            Text(notice.text(simple: uiMode == .simple)).font(.scaled(15)).foregroundStyle(MStyle.fg)
+            Text(notice.text).font(.scaled(15)).foregroundStyle(MStyle.fg)
             Spacer(minLength: 8)
             Button("Undo", action: onUndo).font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.primary)
         }
@@ -114,7 +111,7 @@ struct MobileThreadSelectionBar: View {
                 }
                 .foregroundStyle(MStyle.fg)
                 .accessibilityLabel("Cancel selection")
-                Text(count == 0 ? "Select threads" : "\(count) selected")
+                Text(count == 0 ? "Select chats" : "\(count) selected")
                     .font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.fg).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.updatesFrequently)

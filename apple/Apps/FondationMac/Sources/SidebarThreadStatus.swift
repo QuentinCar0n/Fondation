@@ -4,10 +4,11 @@ import SwiftUI
 /// Status of a thread row (design review NAV-1, CORE-2 words): "Needs you" in amber with a dot,
 /// "Working" with the spinner, "Failed" in red, "Done" in discreet green for a chat that just finished
 /// and that the person has not opened since, else the age. A finished chat they have read says nothing,
-/// as on the iPhone: "Needs you" and "Failed" stand out.
+/// as on the iPhone. "Expired": the turn ended before an answer to its request, until the chat is opened.
+/// So "Needs you" and "Failed" stand out.
 /// Words, symbols and tones come from the shared `FStatus` (FondationKit); "Working" keeps the Mac spinner.
 enum SidebarThreadStatus: Equatable {
-    case needsYou, working, failed, done, age
+    case needsYou, working, failed, expired, done, age
 
     init(_ thread: ThreadSummary, seen: Bool = false, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
         if thread.pendingApprovals > 0 || thread.runState.isAwaitingInput {
@@ -16,6 +17,8 @@ enum SidebarThreadStatus: Equatable {
             self = .working
         } else if thread.runState.kind == "failed" {
             self = .failed
+        } else if !seen && thread.requestExpired == true {
+            self = .expired
         } else if !seen && thread.runState.kind == "completed" && nowMs - thread.updatedAtMs < 120_000 {
             self = .done
         } else {
@@ -28,6 +31,7 @@ enum SidebarThreadStatus: Equatable {
         case .needsYou: FStatus.needsYou.label
         case .working: FStatus.working.label
         case .failed: FStatus.failed.label
+        case .expired: ApprovalWords.expired
         case .done: FStatus.done.label
         case .age: nil
         }
@@ -79,6 +83,12 @@ struct ThreadStatusLabel: View {
                     Text(FStatus.failed.label).fontWeight(.medium)
                 }
                 .foregroundStyle(FStatus.failed.fTone.color)
+            case .expired:
+                HStack(spacing: 4) {
+                    Image(systemName: "clock").font(.callout)
+                    Text(ApprovalWords.expired)
+                }
+                .foregroundStyle(FStyle.textMuted(scheme))
             case .done:
                 HStack(spacing: 4) {
                     Image(systemName: FStatus.done.symbol).font(.system(size: 11))

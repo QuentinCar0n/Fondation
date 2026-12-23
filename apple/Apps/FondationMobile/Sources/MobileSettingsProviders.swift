@@ -135,7 +135,7 @@ struct MobileSettingsProviders: View {
                     await reload()
                 }
             }
-        } message: { _ in Text("Running threads sharing this sign-in on \(host) will stop. Thread history is kept.") }
+        } message: { _ in Text("Running chats sharing this sign-in on \(host) will stop. Chat history is kept.") }
         .task { await reload() }
     }
 

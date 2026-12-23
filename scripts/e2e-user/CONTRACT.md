@@ -30,6 +30,7 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.approval.card` | Pending approval card | request id |
 | `fd.approval.approve` | Approve (once) button | |
 | `fd.approval.decline` | Decline button | |
+| `fd.approval.askAgain` | "Ask again" under an approval that expired (`thread.request_expired`) | |
 | `fd.approval.decision` | Resolved approval label (after decision) | `approve_once` \| `approve_always` \| `decline` ... |
 | `fd.question.card` | Pending question card, one question at a time | request id |
 | `fd.question.back` / `fd.question.skip` / `fd.question.next` | Question card with several questions: previous, skip, next | |
@@ -43,6 +44,8 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.empty.addProject` | Primary action of the empty state (no project) | |
 | `fd.connection.banner` | Reconnecting / offline banner | |
 | `fd.settings.pairing.uri` | Mac Settings > About > Mobile app: pairing URI text (or its copy button) | the `fondation://pair?...` URI |
+| `fd.pair.approvalCode` | iOS: the code to check on the Mac (sheet, or pairing steps) | |
+| `fd.model.close` | iOS model sheet: Close | |
 | `fd.pair.manualField` | iOS pairing screen: manual URI field | |
 | `fd.pair.manualSubmit` | iOS pairing screen: connect button for the manual URI | |
 | `fd.pair.error` | iOS pairing screen: error message | |
@@ -51,7 +54,9 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.settings.accounts.add` | Mac Settings > Accounts: Add account button | |
 | `fd.settings.accounts.row.<id>` | Settings > Accounts row (Mac) or Providers > Accounts row (iOS) of one account | `signed_in` \| `signed_out` |
 | `fd.settings.accounts.limitAction` | Mac Settings > Accounts: "When an account reaches its limit" picker | `offer` \| `switch` \| `wait` |
-| `fd.limit.continueWith.<accountId>` | Usage-limit banner: "Continue with <name>" action, one per other account | |
+| `fd.limit.card` | Usage-limit card above the composer (the feed shows no failure row for the limit meanwhile) | |
+| `fd.limit.continueWith.<accountId>` | Its "Continue with <name>" action: the first account is the main button, the others are in `fd.limit.more` | |
+| `fd.limit.more` | Its "..." menu | |
 | `fd.thread.account` | Mac thread header: account of the open thread (shown with several accounts of its provider) | provider instance id |
 | `fd.whatsnew.sheet` | What's New sheet (iOS and Mac), container | edition version (`0.1.0`) |
 | `fd.whatsnew.title` / `.highlight` | Its title, its highlight card | |
@@ -60,11 +65,14 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.whatsnew.continue` / `.close` | Continue button, round close button | |
 | `fd.whatsnew.reopen` | Settings > About: "What's New in <version>" (reopens the sheet) | |
 | `fd.onboarding.checklist` | Mac first-run guide: the setup checklist (WelcomeSetupChecklist) | |
-| `fd.onboarding.step.<step>` | One checklist row; `<step>` = `service`, `agent`, `project`, `phone`, `firstChat`. Its label is `<title>, <state>` with state `done`, `to do now`, `later` or `skipped` (an AX group has no value on macOS: scenarios match the label, e.g. `Fondation service, done`) | |
+| `fd.onboarding.step.<step>` | One checklist row; `<step>` = `service`, `agent`, `project`, `firstChat`, `account`, `phone`. Its label is `<title>, <state>` with state `done`, `to do now`, `later` or `optional` (an AX group has no value on macOS: scenarios match the label, e.g. `Fondation service, done`) | |
 | `fd.onboarding.skip` | "Skip setup" button of the checklist | |
 | `fd.onboarding.skipConfirm` | "Skip setup" button of the confirmation that follows | |
-| `fd.onboarding.recheck` | "Re-check" button of the checklist | |
-| `fd.onboarding.phoneSkip` | "Skip" on the phone step (shown while it is the current step) | |
+| `fd.onboarding.recheck` | "Check again" on the agent step (shown while it is the current step) | |
+| `fd.onboarding.open.<step>` | Opens or closes the detail under a row (`agent`, `account`, `phone`) | |
+| `fd.onboarding.startChat` | "Start a chat" on the first chat step, once the steps before are done | |
+| `fd.onboarding.import` | Imports the ticked projects found on this Mac | |
+| `fd.onboarding.close` | "Close", instead of "Skip setup" when every step is done | |
 | `fd.help.topic.<id>` | One help topic, Mac Help window (window title "Fondation Help", matched as `AXWindow\|Fondation Help`) and iOS Help page (FondationKit HelpTopics ids) | |
 | `fd.help.topicTitle` | Mac Help window: title of the open topic | |
 | `fd.help.report` | Report a problem (Mac Help window footer, iOS Help page) | |

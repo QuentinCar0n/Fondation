@@ -168,7 +168,7 @@ struct MobileEmptyThreadState: View {
                 .font(.headline)
                 .foregroundStyle(.secondary)
             Text(working ? "The agent is getting ready. Its first reply will appear here."
-                         : "Send a message below to start this thread.")
+                         : "Send a message below to start this chat.")
                 .font(.subheadline)
                 .foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)

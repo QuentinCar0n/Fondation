@@ -180,7 +180,7 @@ struct TextGeneratorsSection: View {
         SSection("Text generators", accessory: {
             SSmallButton("Add generator", icon: "plus") { adding = true }
         }) {
-            if generators.isEmpty { SRow("No text generators yet", "Add a model API to write thread titles, commit messages, and other short text without starting a coding agent.") }
+            if generators.isEmpty { SRow("No text generators yet", "Add a model API to write chat titles, commit messages, and other short text without starting a coding agent.") }
             ForEach(generators) { g in
                 SRow(g.enabled ? g.name : "\(g.name) · Disabled", g.baseUrl) {
                     HStack(spacing: 6) {
@@ -243,7 +243,7 @@ struct AddTextGeneratorSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Add a text generator").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-            SMuted("Writes thread titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this environment.")
+            SMuted("Writes chat titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this environment.")
             if let (g, count) = connected {
                 SMuted("\(g.name) is connected and lists \(count) models. Switch any of these to it, or keep what they use now.")
                 HStack { Spacer(); SButton("Done", prominent: true) { onDone(g) } }

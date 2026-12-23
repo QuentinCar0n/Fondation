@@ -114,7 +114,7 @@ struct MobileThreadSkeleton: View {
             withAnimation(.linear(duration: 2.2).repeatForever(autoreverses: false)) { sweep = true }
         }
         .accessibilityElement()
-        .accessibilityLabel("Opening thread")
+        .accessibilityLabel("Opening chat")
         .accessibilityValue("Loading conversation")
     }
 

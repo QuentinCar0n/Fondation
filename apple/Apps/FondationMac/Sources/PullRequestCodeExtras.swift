@@ -311,7 +311,7 @@ struct PrCommentActions: View {
             }
             if let onFixInThread {
                 Button(action: onFixInThread) { Image(systemName: "wrench.and.screwdriver").font(.system(size: 11)).frame(width: 20, height: 20) }
-                    .buttonStyle(.plain).help("Fix in a thread").accessibilityLabel("Fix in a thread")
+                    .buttonStyle(.plain).help("Fix in a chat").accessibilityLabel("Fix in a chat")
             }
         }
         .foregroundStyle(FStyle.fgMuted(scheme))

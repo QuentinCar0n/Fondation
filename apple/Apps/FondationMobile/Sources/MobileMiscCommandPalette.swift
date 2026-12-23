@@ -69,11 +69,11 @@ struct MobileCommandPalette: View {
 
     private var items: [Item] {
         var actions: [Item] = [
-            Item(id: "newTask", kind: .action, title: uiMode == .advanced ? "New thread in…" : "New chat in…", icon: "square.and.pencil", terms: ["new task", "chat", "create", "project"], action: .compose),
+            Item(id: "newTask", kind: .action, title: "New chat in…", icon: "square.and.pencil", terms: ["new task", "chat", "create", "project"], action: .compose),
             Item(id: "addProject", kind: .action, title: "Add project", icon: "folder.badge.plus", terms: ["folder", "clone", "repository", "git"], action: .addProject),
             Item(id: "settings", kind: .action, title: "Open settings", icon: "gearshape", terms: ["preferences", "configuration"], action: .tab("settings")),
             Item(id: "appearance", kind: .action, title: "Appearance", icon: "paintbrush.pointed", terms: ["theme", "colors", "dark", "light"], action: .settings("Appearance")),
-            Item(id: "threadRows", kind: .action, title: "Thread rows", icon: "text.alignleft", terms: ["customize", "layout", "sidebar", "card", "branch", "worktree", "environment", "row height"], action: .settings("Thread rows")),
+            Item(id: "threadRows", kind: .action, title: "Chat rows", icon: "text.alignleft", terms: ["customize", "layout", "sidebar", "card", "branch", "worktree", "environment", "row height"], action: .settings("Chat rows")),
             Item(id: "environments", kind: .action, title: "Computers", icon: "desktopcomputer", terms: ["connections", "server", "remote"], action: .settings("Environments")),
             Item(id: "scheduledTasks", kind: .action, title: "Scheduled tasks", icon: "clock", terms: ["schedule", "automations", "recurring"], action: .settings("Scheduled tasks")),
             Item(id: "usage", kind: .action, title: "Usage", icon: "chart.bar.xaxis", terms: ["limits", "accounts", "quota"], action: .tab("usage")),
@@ -91,7 +91,7 @@ struct MobileCommandPalette: View {
                                 terms: ["triage", "bug", "issue", "report", "broken", "debug", "help", "support"], action: .triage))
         }
         if let t = activeThread, let p = projects.first(where: { $0.id == t.projectId }) {
-            actions.insert(Item(id: "newThread", kind: .action, title: "New thread in \(p.name)", icon: "square.and.pencil", terms: ["new task", "chat", "create"], action: .newThread(projectId: p.id)), at: 0)
+            actions.insert(Item(id: "newThread", kind: .action, title: "New chat in \(p.name)", icon: "square.and.pencil", terms: ["new task", "chat", "create"], action: .newThread(projectId: p.id)), at: 0)
         }
         if activeThread != nil {
             let threadActions: [(String, String, String, [String])] = [
@@ -99,7 +99,7 @@ struct MobileCommandPalette: View {
                 ("agents", "Agents", "person.2", ["subagents", "agents", "workers"]),
                 ("terminal", "Open terminal", "terminal", ["shell", "console"]),
                 ("review", "Review changes", "plusminus", ["diff", "git", "pull request"]),
-                ("copyThreadReference", "Copy PR link or thread", "link", ["reference", "clipboard"]),
+                ("copyThreadReference", "Copy PR link or chat", "link", ["reference", "clipboard"]),
             ]
             actions += threadActions.map { Item(id: $0.0, kind: .action, title: $0.1, icon: $0.2, terms: $0.3, action: .threadCommand($0.0)) }
             // [ios-screens] CommandPalette.tsx 455-492 : lien invité, puis passation si le fil ne tourne pas.
@@ -111,12 +111,12 @@ struct MobileCommandPalette: View {
             }
         }
         let projectItems = projects.map { p in
-            Item(id: "project:\(p.id)", kind: .project, title: p.name, detail: "New thread · \(envLabel)", monogram: p.monogram,
+            Item(id: "project:\(p.id)", kind: .project, title: p.name, detail: "New chat · \(envLabel)", monogram: p.monogram,
                  terms: [p.rootPath, "new thread", "project"], action: .newThread(projectId: p.id))
         }
         let threadItems = threads.sorted { $0.updatedAtMs > $1.updatedAtMs }.map { t in
             let pname = projects.first { $0.id == t.projectId }?.name
-            return Item(id: "thread:\(t.id)", kind: .thread, title: t.title.isEmpty ? "Untitled thread" : t.title,
+            return Item(id: "thread:\(t.id)", kind: .thread, title: t.title.isEmpty ? "Untitled chat" : t.title,
                         detail: [pname, envLabel].compactMap { $0 }.joined(separator: " · "), icon: "text.bubble",
                         action: .openThread(t.id))
         }
@@ -143,7 +143,7 @@ struct MobileCommandPalette: View {
             guard !shown.contains(key), seen.insert(key).inserted,
                   let t = (store.shell?.activeThreads ?? []).first(where: { $0.id == hit.threadId }) else { return nil }
             let pname = projects.first { $0.id == t.projectId }?.name
-            return Item(id: key, kind: .thread, title: t.title.isEmpty ? "Untitled thread" : t.title,
+            return Item(id: key, kind: .thread, title: t.title.isEmpty ? "Untitled chat" : t.title,
                         detail: [pname, envLabel].compactMap { $0 }.joined(separator: " · "), icon: "text.bubble",
                         fromMessages: true, snippet: hit.snippet, snippetSource: hit.source, action: .openThread(t.id))
         }
@@ -164,12 +164,12 @@ struct MobileCommandPalette: View {
                 VStack(spacing: 0) {
                     HStack(spacing: 6) {
                         Image(systemName: "magnifyingglass").font(.scaled(15)).foregroundStyle(MStyle.muted)
-                        TextField("Search commands, projects, and threads…", text: $query)
+                        TextField("Search commands, projects, and chats…", text: $query)
                             .font(.scaled(16)).foregroundStyle(MStyle.fg)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .submitLabel(.go)
                             .focused($focused)
-                            .accessibilityLabel("Search commands, projects, and threads")
+                            .accessibilityLabel("Search commands, projects, and chats")
                             .onSubmit { if results.indices.contains(sel) { run(results[sel]) } }
                             .onChange(of: query) { _, _ in selection = 0 }
                     }
@@ -328,7 +328,7 @@ extension View {
 enum MobileThreadReference {
     static func copy(store: FondationStoreViewModel, threadId: String) {
         let t = store.shell?.activeThreads.first { $0.id == threadId }
-        MobileCopy.copy("\(t?.title ?? "Untitled thread") (\(threadId))")
+        MobileCopy.copy("\(t?.title ?? "Untitled chat") (\(threadId))")
     }
 }
 

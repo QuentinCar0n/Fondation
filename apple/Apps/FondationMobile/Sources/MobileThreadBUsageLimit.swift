@@ -5,7 +5,7 @@ import UIKit
 // [threads-B] UsageLimitRecoveryCard.tsx, ChatGPT plan sharing variants: a failed run with code
 // `subscription_sharing_usage_limit_exceeded` ("ChatGPT usage limit reached", "Manage usage") or
 // `subscription_sharing_workplace_individual_usage_limit_exceeded` (workspace admin request,
-// "Copy request for admin"). The paused-run variant stays MobileUsageLimitCard (MobileBanners.swift).
+// "Copy request for admin"). The paused-run variant stays UsageLimitCard (FondationKit).
 enum MobileThreadBChatGptLimit {
     static let usageCode = "subscription_sharing_usage_limit_exceeded"
     static let workspaceCode = "subscription_sharing_workplace_individual_usage_limit_exceeded"

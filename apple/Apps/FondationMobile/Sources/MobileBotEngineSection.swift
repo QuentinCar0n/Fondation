@@ -78,7 +78,7 @@ struct MobileBotEngineSection: View {
     // MARK: Engine
 
     private var engineSection: some View {
-        MSSection("Engine", footer: quiet ? nil : showsNative ? "The daemon on \(host) calls the vendor's API with your key and counts what it costs." : "The agent that runs the bot's turns on \(host), as for a thread.") {
+        MSSection("Engine", footer: quiet ? nil : showsNative ? "The daemon on \(host) calls the vendor's API with your key and counts what it costs." : "The agent that runs the bot's turns on \(host), as for a chat.") {
             VStack(alignment: .leading, spacing: 6) {
                 // Same solid control as the bot page tabs.
                 BotSegmentedTabs([BotSegment(id: "provider", title: "Provider"), BotSegment(id: "native", title: "Native API")],

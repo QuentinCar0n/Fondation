@@ -153,7 +153,7 @@ struct MobileThreadFilesScreen: View {
                 }
                 .tint(MStyle.fg)
             } else {
-                MobileFilesMessage(title: "Files unavailable", detail: "This thread does not have an active workspace path.")
+                MobileFilesMessage(title: "Files unavailable", detail: "This chat does not have an active workspace path.")
             }
         }
         .overlay(alignment: .bottom) { if let toast { MobileFilesToast(text: toast) { withAnimation { self.toast = nil } } } }

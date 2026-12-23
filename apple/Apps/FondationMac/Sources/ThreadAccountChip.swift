@@ -27,7 +27,7 @@ struct ThreadAccountChip: View {
         .foregroundStyle(FStyle.fgMuted(scheme))
         .padding(.horizontal, 8).frame(height: 20)
         .overlay(Capsule().strokeBorder(FStyle.fg(scheme).opacity(0.12)))
-        .help("This thread runs on \(label)")
+        .help("This chat runs on \(label)")
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Account: \(label)")
         .e2eMarker("fd.thread.account", value: instanceId)

@@ -107,7 +107,7 @@ public struct SupportDiagnosticsReport: Sendable, Equatable {
             out += [
                 "memory: \(r.rssKb / 1024) MiB resident",
                 "database: \(r.dbSizeBytes / 1024) KiB, \(r.totalEvents) events",
-                "threads: \(r.totalThreads) total, \(r.activeThreads) active, \(r.settledThreads) settled",
+                "chats: \(r.totalThreads) total, \(r.activeThreads) active, \(r.settledThreads) settled",
                 "terminals: \(r.openTerminals)",
                 "schedules: \(r.activeSchedules)",
                 "uptime: \(r.uptimeSecs / 60) min",

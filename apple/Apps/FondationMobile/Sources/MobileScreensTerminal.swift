@@ -137,10 +137,10 @@ struct MobileScreensTerminalScreen: View {
             // EnvironmentConnectionNotice si l'environnement n'est pas prêt.
             MobileScreensConnectionNotice(store: store, resource: .terminal) { store.retryConnectionNow() }
         } else if workspaceRoot == nil && thread == nil {
-            MobileScreensEmptyState(title: "Thread unavailable", detail: "This terminal route needs an active thread and workspace.")
+            MobileScreensEmptyState(title: "Chat unavailable", detail: "This terminal route needs an active chat and workspace.")
         } else if workspaceRoot == nil {
             MobileScreensEmptyState(title: "Terminal unavailable",
-                                    detail: "This thread does not have a workspace root yet, so there is nowhere to open a shell.")
+                                    detail: "This chat does not have a workspace root yet, so there is nowhere to open a shell.")
         } else if case .checking = access {
             MobileScreensEmptyState(title: "Checking terminal access", detail: "Waiting for this connection's permissions.")
         } else if !access.canRead {

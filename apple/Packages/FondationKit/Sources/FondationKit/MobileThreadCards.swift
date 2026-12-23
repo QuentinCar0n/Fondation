@@ -133,8 +133,8 @@ struct MobileApprovalCard: View {
     private var detail: String? { item.kind.command ?? item.kind.body }
 
     private var trace: some View {
-        ApprovalTraceLine(decision: item.kind.decision, action: detail.map { MobileApprovalCard.firstLine($0) } ?? title,
-                          detail: [title, detail ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"), fontSize: 13)
+        ApprovalTraceWithRetry(item: item, action: detail.map { MobileApprovalCard.firstLine($0) } ?? title,
+                               detail: [title, detail ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"), fontSize: 13)
     }
 
     static func firstLine(_ s: String) -> String {
@@ -253,7 +253,7 @@ struct MobileProposedPlanCard: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { Task { await save(path) } }
         } message: {
-            Text("Enter a path relative to the thread's workspace. A file already at that path is replaced.")
+            Text("Enter a path relative to the chat's workspace. A file already at that path is replaced.")
         }
         .alert(result?.title ?? "", isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } })) {
             Button("OK", role: .cancel) {}

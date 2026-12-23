@@ -83,7 +83,7 @@ struct MobileLinkedThreadView: View {
                 }
                 composer
             }
-            .navigationTitle(page?.thread.title.isEmpty == false ? page!.thread.title : (target.title ?? "Thread on \(label)"))
+            .navigationTitle(page?.thread.title.isEmpty == false ? page!.thread.title : (target.title ?? "Chat on \(label)"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -124,7 +124,7 @@ struct MobileLinkedThreadView: View {
             }
             let shown = items.filter(Self.isReadingRow)
             if shown.isEmpty {
-                Text("Nothing in this thread yet.").font(.subheadline).foregroundStyle(.secondary)
+                Text("Nothing in this chat yet.").font(.subheadline).foregroundStyle(.secondary)
             }
             ForEach(shown) { item in row(item) }
             if let failure { failureCard(failure, stale: true) }
@@ -276,15 +276,15 @@ struct MobileLinkedThreadView: View {
     private func fetch(before: UInt64?) async -> Result<TimelinePage, LinkedFailure> {
         guard let (data, resp) = try? await DaemonClient.shared.data(from: url(before: before)),
               let http = resp as? HTTPURLResponse else {
-            return .failure(LinkedFailure(("Could not read this thread through \(via)", "\(via) may need an update before it can read linked threads.", true)))
+            return .failure(LinkedFailure(("Could not read this chat through \(via)", "\(via) may need an update before it can read linked chats.", true)))
         }
         if http.statusCode == 200, let p = try? JSONDecoder().decode(TimelinePage.self, from: data) { return .success(p) }
         let code = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
         switch code {
         case "not_linked":
-            return .failure(LinkedFailure(("\(via) is no longer linked to \(label)", "Link it again in \(via)'s Settings → Connections to read its threads from here.", false)))
+            return .failure(LinkedFailure(("\(via) is no longer linked to \(label)", "Link it again in \(via)'s Settings → Connections to read its chats from here.", false)))
         case "thread_not_found":
-            return .failure(LinkedFailure(("This thread is no longer on \(label)", "It may have been deleted there.", true)))
+            return .failure(LinkedFailure(("This chat is no longer on \(label)", "It may have been deleted there.", true)))
         default:
             return .failure(LinkedFailure(("\(label) is not answering \(via)", nil, true)))
         }

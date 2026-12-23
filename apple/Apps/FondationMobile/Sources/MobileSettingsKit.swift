@@ -702,7 +702,7 @@ struct MSIndexList: View {
                              Item(title: "Environments", icon: "desktopcomputer", value: store.shell == nil ? "0" : "1"),
                              Item(title: "Notifications", icon: "bell.badge")]),
             (nil, [Item(title: "General", icon: "gearshape"), Item(title: "Appearance", icon: "paintbrush"),
-                   Item(title: "Thread rows", icon: "text.alignleft"), Item(title: "Chat", icon: "bubble.left.and.bubble.right"),
+                   Item(title: "Chat rows", icon: "text.alignleft"), Item(title: "Chat", icon: "bubble.left.and.bubble.right"),
                    Item(title: "Navigation tabs", icon: "line.3.horizontal"), Item(title: "Keyboard", icon: "keyboard"),
                    Item(title: "Voice", icon: "mic")]),
             ("Agents", [Item(title: "Providers", icon: "person.crop.circle", enabled: live), Item(title: "Threads", icon: "text.bubble", enabled: live),

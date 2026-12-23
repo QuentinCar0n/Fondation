@@ -157,7 +157,7 @@ struct MobileLinkRequestSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Agents here can then launch, message and wait on threads there. It appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
+                        Text("Agents here can then launch, message and wait on chats there. It appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
                             .font(.subheadline).foregroundStyle(.secondary)
                         if let url, machine != nil {
                             Text(url).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -206,7 +206,7 @@ struct MobileLinkRequestSheet: View {
                             }
                         }
                         accessSection
-                        Text("An agent here never gets more there than its own mode here either. Threads it starts there cannot change that environment's own threads, projects or settings.")
+                        Text("An agent here never gets more there than its own mode here either. Chats it starts there cannot change that environment's own chats, projects or settings.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if let error {

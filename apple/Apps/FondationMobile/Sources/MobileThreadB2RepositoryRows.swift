@@ -81,8 +81,8 @@ struct MobileThreadB2RepositoryRows: View {
             if taskLoaded && (!rows.isEmpty || explainsEmpty || offersPicker) {
                 Section("Repositories") {
                     if explainsEmpty {
-                        Text(taskFolder == nil ? "Repositories appear here once this thread changes them."
-                             : "This thread has no repository worktrees yet.")
+                        Text(taskFolder == nil ? "Repositories appear here once this chat changes them."
+                             : "This chat has no repository worktrees yet.")
                             .font(.scaled(13)).foregroundStyle(MStyle.muted)
                     }
                     let all = rows
@@ -111,7 +111,7 @@ struct MobileThreadB2RepositoryRows: View {
                                     Text(addingName.map { "Adding a worktree of \($0)…" } ?? "Other repositories…")
                                         .font(.scaled(15)).foregroundStyle(MStyle.fg)
                                     if !pickerOpen && addingName == nil {
-                                        Text(taskFolder == nil ? "Add a tracked repository to this thread"
+                                        Text(taskFolder == nil ? "Add a tracked repository to this chat"
                                              : "Add a worktree of a tracked repository")
                                             .font(.scaled(12)).foregroundStyle(MStyle.muted)
                                     }

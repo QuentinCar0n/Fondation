@@ -1,0 +1,23 @@
+id: ST1
+title: Mac Settings close with one Esc, and the cursor is inside Settings
+persona: P1
+lane: [quick, nightly]
+devices: [mac]
+steps:
+  # The focus is outside Settings before they open.
+  - mac: { tap: "fd.sidebar.thread.${seed.pinned}" }
+  - mac: { tap: "fd.composer.field" }
+  - mac: { key: "cmd+," }
+  - mac: { visible: "fd.settings.view", timeout_ms: 5000 }
+  - sleep: 500
+  - mac: { screenshot: "ST1-open" }
+  - mac: { key: "esc" }
+  - mac: { gone: "fd.settings.view", timeout_ms: 2000 }
+  # Text in the search: the first Esc clears it, the second closes.
+  - mac: { key: "cmd+," }
+  - mac: { visible: "fd.settings.view", timeout_ms: 5000 }
+  - mac: { type: "Search settings", text: "voice" }
+  - mac: { key: "esc" }
+  - mac: { visible: "fd.settings.view" }
+  - mac: { key: "esc" }
+  - mac: { gone: "fd.settings.view", timeout_ms: 2000 }

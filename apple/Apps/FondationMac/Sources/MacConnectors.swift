@@ -138,7 +138,7 @@ struct MacConnectorDetail: View {
         .confirmationDialog("Disconnect \(kind.title)?", isPresented: $confirmDisconnect) {
             Button("Disconnect", role: .destructive) { Task { await service.disconnect(kind) } }
         } message: {
-            Text("Agents lose access and every \"Always for this thread\" is forgotten. To remove the system permission too, open System Settings > Privacy & Security.")
+            Text("Agents lose access and every \"Always for this chat\" is forgotten. To remove the system permission too, open System Settings > Privacy & Security.")
         }
         .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button("Delete", role: .destructive) {
@@ -219,7 +219,7 @@ struct MacConnectorDetail: View {
             sources("Lists", service.providers.reminderLists(), settings.reminderListIDs) { ids in service.update(.reminders) { $0.reminderListIDs = ids } }
         case .location:
             SSection("Precision") {
-                SRow("Precise location", settings.precise ? "" : "Off: rounded to about 1 km.", info: "On: exact position, and each read asks you first unless you allow it for a thread.") {
+                SRow("Precise location", settings.precise ? "" : "Off: rounded to about 1 km.", info: "On: exact position, and each read asks you first unless you allow it for a chat.") {
                     SSwitch(isOn: Binding(get: { settings.precise }, set: { v in service.update(.location) { $0.precise = v } }), label: "Precise location")
                 }
             }

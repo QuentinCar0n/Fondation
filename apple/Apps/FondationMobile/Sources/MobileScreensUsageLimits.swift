@@ -592,7 +592,7 @@ struct MobileLimitBar: View {
                         }
                         .foregroundStyle(MStyle.fg.opacity(0.85))
                         .padding(.horizontal, 6).frame(height: 20)
-                        .background(Capsule().fill(Color.black.opacity(0.5)))
+                        .background(Capsule().fill(MStyle.groupedCard.opacity(0.85)))
                     }
                     Image(systemName: "chevron.right").font(.scaled(11, weight: .semibold)).foregroundStyle(MStyle.chevron)
                 }

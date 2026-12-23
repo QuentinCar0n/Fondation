@@ -72,7 +72,7 @@ struct MobileThreadARepositoriesSection: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Other repositories…").font(.scaled(15)).foregroundStyle(MStyle.fg)
                                     if !pickerOpen {
-                                        Text("Add a tracked repository to this thread").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                                        Text("Add a tracked repository to this chat").font(.scaled(12)).foregroundStyle(MStyle.muted)
                                     }
                                 }
                             } icon: { Image(systemName: "folder.badge.plus").foregroundStyle(MStyle.fg) }
@@ -104,7 +104,7 @@ struct MobileThreadAPinnedRepositorySheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        List {
+        FGroupedList {
             Section {
                 Button {
                     MobileThreadARepositoryPins.shared.unpin(threadId, repo.repositoryPath)
@@ -112,14 +112,13 @@ struct MobileThreadAPinnedRepositorySheet: View {
                 } label: {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Remove from this thread").font(.scaled(15)).foregroundStyle(MStyle.fg)
+                            Text("Remove from this chat").font(.scaled(15)).foregroundStyle(MStyle.fg)
                             Text("The repository stays tracked by the project").font(.scaled(12)).foregroundStyle(MStyle.muted)
                         }
                     } icon: { Image(systemName: "pin.slash").foregroundStyle(MStyle.fg) }
                 }
             }
         }
-        .listStyle(.insetGrouped)
         .navigationTitle(repo.name)
         .navigationBarTitleDisplayMode(.inline)
     }

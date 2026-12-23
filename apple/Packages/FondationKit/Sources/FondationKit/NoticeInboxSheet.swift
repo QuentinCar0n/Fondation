@@ -26,7 +26,7 @@ public struct NoticeInboxSheet: View {
         let needsYou = !pending.isEmpty || !approvals.isEmpty
         let hasRecent = !recent.isEmpty || !history.isEmpty
         NavigationStack {
-            List {
+            FGroupedList {
                 if needsYou {
                     Section {
                         ForEach(pending) { NoticeRequestRow(notice: $0, center: center) }
@@ -91,7 +91,6 @@ public struct NoticeInboxSheet: View {
                     sectionTitle("Recent")
                 }
             }
-            .listStyle(.insetGrouped)
             .animation(FMotion.snappy, value: pending.map(\.id) + approvals.map(\.key))
             .navigationTitle("Notifications")
             .navigationBarTitleDisplayMode(.inline)
@@ -127,12 +126,12 @@ public struct NoticeInboxSheet: View {
         // Full height: the list reads at once and nothing sits under a half-sheet edge.
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
-        .presentationBackground(Color(uiColor: .systemGroupedBackground))
+        .presentationBackground(FStyle.canvas(scheme))
     }
 
     private func close() { center.inboxPresented = false }
 
-    /// Section title in sentence case, muted at 5.9:1 (light) and 7:1 (dark) on the grouped background.
+    /// Section title in sentence case, muted at 5.9:1 (light) and 7:1 (dark) on the page.
     private func sectionTitle(_ text: String) -> some View {
         Text(text)
             .font(.subheadline.weight(.semibold))
@@ -181,7 +180,7 @@ struct NoticeRecentRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: typeSize.isAccessibilitySize ? .top : .center, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
                 NoticeSymbolTile(symbol: symbol, tint: tint)
                 VStack(alignment: .leading, spacing: 2) {
                     // Time on the title line; at accessibility sizes it moves under the full title.
@@ -206,6 +205,7 @@ struct NoticeRecentRow: View {
                 Circle()
                     .fill(unread ? FStyle.accent(scheme) : Color.clear)
                     .frame(width: 9, height: 9)
+                    .padding(.top, 6) // on the title line, like the icon
                     .accessibilityHidden(true)
             }
             .padding(.vertical, 2)
@@ -214,7 +214,7 @@ struct NoticeRecentRow: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityValue(unread ? "Unread" : "")
-        .accessibilityHint(opens ? "Opens the thread." : "")
+        .accessibilityHint(opens ? "Opens the chat." : "")
     }
 
     private var titleText: some View {

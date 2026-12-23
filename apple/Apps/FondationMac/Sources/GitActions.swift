@@ -135,7 +135,7 @@ struct EnvGitActions: View {
                             row("Commit, push & create PR", .gitPullRequest, st.commitReason ?? st.createPRReason) { run(.commitPushPR, st) }
                             row("Create PR", .gitPullRequest, st.createPRReason) { run(.createPR, st) }
                             row("Checkout pull request", .gitPullRequest, nil) { prSheet = .checkout }
-                            row("Link pull request to thread", .link, store.selectedThreadId == nil ? "Open a thread first." : nil) { prSheet = .link }
+                            row("Link pull request to chat", .link, store.selectedThreadId == nil ? "Open a chat first." : nil) { prSheet = .link }
                         }
                         if st.worktreePath != nil {
                             row("Remove checkout", .x, nil) { confirmRemoveCheckout = true }
@@ -176,7 +176,7 @@ struct EnvGitActions: View {
             Button("Remove checkout", role: .destructive) { removeCheckout(st) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The threads are deleted from Fondation. Files on disk are kept.")
+            Text("The chats are deleted from Fondation. Files on disk are kept.")
         }
         .sheet(isPresented: $showPublish) {
             PublishDialog(store: store) { showPublish = false }
@@ -237,7 +237,7 @@ struct EnvGitActions: View {
     private func removeCheckoutTitle(_ st: GitActionsState) -> String {
         let label = st.threadBranch.flatMap { $0.isEmpty ? nil : $0 } ?? (st.worktreePath as NSString?)?.lastPathComponent ?? st.branch
         let count = checkoutThreads(st).count
-        return "Remove checkout \"\(label)\" and delete its \(count) thread\(count == 1 ? "" : "s")?"
+        return "Remove checkout \"\(label)\" and delete its \(count) chat\(count == 1 ? "" : "s")?"
     }
 
     private func removeCheckout(_ st: GitActionsState) {

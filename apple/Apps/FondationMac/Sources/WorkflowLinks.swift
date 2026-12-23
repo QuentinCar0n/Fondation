@@ -55,7 +55,7 @@ struct WorkflowThreadLinkChip: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help("Open the workflow run that started this thread")
+        .help("Open the workflow run that started this chat")
         .accessibilityLabel("Open workflow run")
     }
 }
@@ -94,12 +94,12 @@ struct WorkflowLinkedItemPane: View {
                     .font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).lineLimit(1)
             }
             if let tid = question.thread_id {
-                Text(thread?.title ?? "Agent thread").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                Text(thread?.title ?? "Agent chat").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
                 if let t = thread {
                     Text(t.runState.isWorking ? "Working" : t.runState.isAwaitingInput ? "Waiting" : FStyle.relative(t.updatedAtMs))
                         .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
                 }
-                Button("Open thread") { Task { await store.loadThread(tid) } }
+                Button("Open chat") { Task { await store.loadThread(tid) } }
             } else if let s = run.subject {
                 let noun = s.kind == "pull_request" ? "Pull request" : "Issue"
                 Text("\(noun) #\(s.number)\(s.title.map { " \($0)" } ?? "")")

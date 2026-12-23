@@ -29,7 +29,7 @@ struct MachineLinkRecord: Decodable, Identifiable, Equatable, Sendable {
 /// Niveaux d'accès d'un lien, du plus faible au plus fort.
 enum MachineLinkAccess {
     static let levels: [(value: String, label: String, detail: String)] = [
-        ("read-only", "Read only", "Reads threads and files. Changes nothing."),
+        ("read-only", "Read only", "Reads chats and files. Changes nothing."),
         ("approval-required", "Ask first", "Asks before running commands or editing files."),
         ("auto-accept-edits", "Accept edits", "Edits files on its own, asks before commands."),
         ("auto", "Auto", "Works on its own within its sandbox."),
@@ -616,7 +616,7 @@ struct LinkSeveralSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(preset.count == 1 && candidates.count == 1 ? "Link \(sourceName) to \(candidates[0].name)" : "Link several machines from \(sourceName)")
                     .font(.system(size: 16, weight: .semibold))
-                Text("Agents here can then launch, message and wait on threads on each machine you pick. Each appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
+                Text("Agents here can then launch, message and wait on chats on each machine you pick. Each appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
                     .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
             }
             if candidates.isEmpty {
@@ -752,7 +752,7 @@ struct LinkSeveralSheet: View {
             }
             .labelsHidden().pickerStyle(.menu).frame(width: 200).disabled(busy)
             Text(MachineLinkAccess.levels.first { $0.value == access }?.detail ?? "").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
-            Text("An agent never gets more access there than its own mode here. Below full access, it can change only threads this link started, not that machine's own threads, projects or settings.")
+            Text("An agent never gets more access there than its own mode here. Below full access, it can change only chats this link started, not that machine's own chats, projects or settings.")
                 .font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
         }
     }

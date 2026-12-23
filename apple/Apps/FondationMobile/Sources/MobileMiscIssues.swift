@@ -700,25 +700,25 @@ struct MobileIssueDetailScreen: View {
     }
 
     private var linkedThreadsSection: some View {
-        section("Linked threads") {
+        section("Linked chats") {
             ForEach(linkedThreads) { t in linkedThreadRow(t) }
         }
     }
 
     private func linkedThreadRow(_ t: ThreadSummary) -> some View {
-        let title: String = t.title.isEmpty ? "Untitled thread" : t.title
+        let title: String = t.title.isEmpty ? "Untitled chat" : t.title
         let icon: String = t.settledAtMs != nil ? "archivebox" : "text.bubble"
         return Button { NotificationCenter.default.post(name: .mobileOpenThreadFromIssue, object: t.id) } label: {
             HStack(spacing: 8) {
                 Image(systemName: icon).foregroundStyle(MStyle.muted)
                 Text(title).font(.scaled(14)).lineLimit(1)
-                if t.settledAtMs != nil { Text("Archived thread").font(.scaled(12)).foregroundStyle(MStyle.muted) }
+                if t.settledAtMs != nil { Text("Archived chat").font(.scaled(12)).foregroundStyle(MStyle.muted) }
                 Spacer()
                 Image(systemName: "chevron.right").font(.scaled(11)).foregroundStyle(MStyle.muted)
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Open thread \(title)")
+        .accessibilityLabel("Open chat \(title)")
     }
 
     private func activityTitle(_ total: Int) -> String {

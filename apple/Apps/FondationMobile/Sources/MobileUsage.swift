@@ -205,9 +205,11 @@ struct MobileUsageScreen: View {
                 summary(r)
                 chartCard(r)
                 providers(r)
-                totals(r)
-                byType(r)
-                byModel(r)
+                if Self.processed(r.totals) > 0 { // else rows of zeros
+                    totals(r)
+                    byType(r)
+                    byModel(r)
+                }
                 byConversation(r)
             } else if let error {
                 errorCard(error)
@@ -330,8 +332,9 @@ struct MobileUsageScreen: View {
                               : (metric == "cost" ? "Daily cost" : "Daily processed tokens")
         return VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
-            if pts.isEmpty {
-                Text("No activity in this window.").font(.scaled(14)).foregroundStyle(MStyle.muted)
+            // All zeros drew a flat line at mid-height, like a real expense.
+            if pts.allSatisfy({ $0.value <= 0 }) {
+                Text(metric == "cost" && Self.processed(r.totals) > 0 ? "No priced usage in this period." : "No usage in this period.").font(.scaled(14)).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity, minHeight: 140)
             } else {
                 Chart(pts) { p in
@@ -568,15 +571,15 @@ struct MobileUsageScreen: View {
         }
     }
 
-    // MARK: By conversation
+    // MARK: By chat
 
     /// Conversations de la période (registre d'usage du daemon) : un fil supprimé garde ses
     /// chiffres et s'affiche "Deleted conversation".
     @ViewBuilder
     private func byConversation(_ r: UsageReport) -> some View {
-        let threads = Array((r.byThread ?? []).prefix(20))
+        let threads = Array((r.byThread ?? []).filter { $0.totalTokens > 0 || $0.costUsd > 0 }.prefix(20))
         if !threads.isEmpty {
-            section("By conversation") {
+            section("By chat") {
                 VStack(spacing: 0) {
                     ForEach(Array(threads.enumerated()), id: \.element.id) { i, t in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {

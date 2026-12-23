@@ -314,7 +314,7 @@ struct MobileHandoffRequestCard: View {
     private var pending: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Move this thread to another machine?")
+                Text("Move this chat to another machine?")
                     .font(.system(size: 16, weight: .bold)).foregroundStyle(MThread.fg(scheme))
                 Text(candidates.isEmpty
                      ? "This machine has no linked machines."
@@ -343,7 +343,7 @@ struct MobileHandoffRequestCard: View {
                 }
             }
             if let t = target, !t.linked {
-                Text("This machine is not linked to \(t.label) yet. Moving the thread links them first, with a code this device creates there. Choose what agents here may do there.")
+                Text("This machine is not linked to \(t.label) yet. Moving the chat links them first, with a code this device creates there. Choose what agents here may do there.")
                     .font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                 MobileChoiceSection(title: "What agents here may do there") {
@@ -380,7 +380,7 @@ struct MobileHandoffRequestCard: View {
         Task { @MainActor in
             if let checked = callbacks.onRequestActionChecked {
                 let failure = await checked(action)
-                if let failure { error = failure.isEmpty ? "The thread could not be moved." : failure }
+                if let failure { error = failure.isEmpty ? "The chat could not be moved." : failure }
             } else {
                 callbacks.onRequestAction(action)
             }

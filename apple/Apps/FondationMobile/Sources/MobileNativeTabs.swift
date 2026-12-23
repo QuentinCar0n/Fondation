@@ -63,7 +63,7 @@ struct MobileChooseProjectScreen: View {
                 } else {
                     if share.current == nil {
                         group {
-                            projectRow(title: "No project", subtitle: "Start a task without a project", icon: AnyView(
+                            projectRow(title: "No project", subtitle: "Start a chat without a project", icon: AnyView(
                                 Image(systemName: "text.bubble").font(.scaled(18)).foregroundStyle(MStyle.muted))) { startScratch() }
                                 .mobileZoomSource(.project(MobileThreadB1Projects.noProjectId), background: MStyle.groupedCard) // [motion]
                         }
@@ -96,7 +96,7 @@ struct MobileChooseProjectScreen: View {
             ToolbarItem(placement: .topBarLeading) {
                 // [threads-B1] « Start a task » + sous-titre pour un partage entrant.
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(share.current == nil ? "Choose project" : "Start a task").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
+                    Text(share.current == nil ? "Choose project" : "Start a chat").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
                         .accessibilityAddTraits(.isHeader)
                     if let sub = share.current?.subtitle {
                         Text(sub).font(.scaled(12)).foregroundStyle(MStyle.muted)
@@ -432,7 +432,7 @@ struct MobileUsageTab: View {
         } else if let u = usage {
             if mode == "Cost" {
                 stat("Last 30 days", String(format: "$%.2f", u.totals.costUsd))
-                stat("Threads", "\(u.totals.threads)")
+                stat("Chats", "\(u.totals.threads)")
                 stat("Messages", "\(u.totals.messages)")
             } else {
                 stat("Input tokens", "\(u.totals.inputTokens)")
@@ -488,7 +488,7 @@ struct MobileSettingsTab: View {
             ("Computers", [Item(title: "Environments", icon: "desktopcomputer", enabled: true)]),
             (nil, [Item(title: "General", icon: "gearshape", enabled: true),
                    Item(title: "Appearance", icon: "paintbrush.pointed", enabled: true),
-                   Item(title: "Thread rows", icon: "text.alignleft", enabled: true),
+                   Item(title: "Chat rows", icon: "text.alignleft", enabled: true),
                    Item(title: "Chat", icon: "bubble.left.and.text.bubble.right", enabled: true),
                    Item(title: "Navigation tabs", icon: "line.3.horizontal", enabled: true),
                    Item(title: "Keyboard", icon: "keyboard", enabled: true),

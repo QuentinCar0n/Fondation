@@ -21,7 +21,7 @@ enum MobileNoticeEvent: String, Codable, CaseIterable, Sendable {
     init(_ c: NoticeCategory) {
         switch c {
         case .turnFinished: self = .finished
-        case .approval: self = .approval
+        case .approval, .expired: self = .approval
         case .question: self = .question
         case .failed: self = .failed
         case .error: self = .error
@@ -244,7 +244,7 @@ struct MobileNotificationInbox: View {
     var body: some View {
         let today = center.inbox.filter { Calendar.current.isDateInToday($0.date) }
         let earlier = center.inbox.filter { !Calendar.current.isDateInToday($0.date) }
-        List {
+        FGroupedList {
             if !today.isEmpty { Section("Today") { ForEach(today) { row($0) } } }
             if !earlier.isEmpty { Section("Earlier") { ForEach(earlier) { row($0) } } }
         }
@@ -312,7 +312,7 @@ struct MobileNotificationInbox: View {
             Button(role: .destructive) { withAnimation { center.remove(e.id) } } label: { Label("Delete", systemImage: "trash") }
             if let tid = e.threadId {
                 Button { center.setMuted(thread: tid, !muted) } label: {
-                    Label(muted ? "Unmute thread" : "Mute thread", systemImage: muted ? "bell" : "bell.slash")
+                    Label(muted ? "Unmute chat" : "Mute chat", systemImage: muted ? "bell" : "bell.slash")
                 }
                 .tint(.indigo)
             }
@@ -322,7 +322,7 @@ struct MobileNotificationInbox: View {
                 center.setRead(e.id, !e.read)
             }
             if let tid = e.threadId {
-                Button(muted ? "Unmute thread" : "Mute thread", systemImage: muted ? "bell" : "bell.slash") {
+                Button(muted ? "Unmute chat" : "Mute chat", systemImage: muted ? "bell" : "bell.slash") {
                     center.setMuted(thread: tid, !muted)
                 }
             }
@@ -330,7 +330,7 @@ struct MobileNotificationInbox: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(e.read ? "" : "Unread")
-        .accessibilityHint(e.threadId == nil ? "" : "Opens the thread.")
+        .accessibilityHint(e.threadId == nil ? "" : "Opens the chat.")
     }
 
     private func open(_ tid: String) {

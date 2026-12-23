@@ -20,7 +20,7 @@ struct BotsRoomSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Team room").font(.system(size: 16, weight: .semibold))
-                Text("Member bots post the report of each finished turn in one shared thread. You read it, they write it.")
+                Text("Member bots post the report of each finished turn in one shared chat. You read it, they write it.")
                     .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }

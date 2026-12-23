@@ -1274,7 +1274,7 @@ struct MobileThreadSettingsSheet: View {
             .scrollContentBackground(.hidden)
             .background(MStyle.screen)
             .tint(MStyle.primary)
-            .navigationTitle("Thread settings")
+            .navigationTitle("Model")
             .navigationBarTitleDisplayMode(.inline)
             .refreshable {
                 if let onRefresh, let err = await onRefresh() { b2Alert = ("Could not refresh models", err) }
@@ -1287,7 +1287,7 @@ struct MobileThreadSettingsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark").foregroundStyle(MStyle.fg) }
-                        .accessibilityLabel("Cancel thread settings")
+                        .accessibilityLabel("Close").accessibilityIdentifier("fd.model.close")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {

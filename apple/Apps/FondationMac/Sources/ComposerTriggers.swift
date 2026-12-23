@@ -144,13 +144,13 @@ enum ComposerBuiltinCommand: String, CaseIterable, Identifiable, Sendable {
 
     var summary: String {
         switch self {
-        case .model: return "Switch response model for this thread"
+        case .model: return "Switch response model for this chat"
         case .side: return "Ask a side question in a new side chat"
         case .btw: return "Same as /side"
         case .clear: return "Start a fresh session"
         case .compact: return "Compact the conversation to free context"
-        case .fork: return "Fork this thread into a new one"
-        case .settle: return "Settle this thread"
+        case .fork: return "Fork this chat into a new one"
+        case .settle: return "Settle this chat"
         }
     }
 

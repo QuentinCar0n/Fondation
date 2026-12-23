@@ -174,7 +174,7 @@ struct AcpNativeSessionsSection: View {
     private var isLocal: Bool { ["localhost", "127.0.0.1", "::1"].contains(store.baseURL.host ?? "") }
 
     var body: some View {
-        SSection("Native sessions", info: "Resume agent-owned conversations as Fondation threads.", gap: 24, accessory: {
+        SSection("Native sessions", info: "Resume agent-owned conversations as Fondation chats.", gap: 24, accessory: {
             HStack(spacing: 6) {
                 if projects.count > 1 {
                     SPicker(value: Binding(get: { project?.id ?? "" }, set: { projectId = $0; sessions = []; cursor = nil; loaded = false }),

@@ -1773,7 +1773,7 @@ struct IssuesPage: View {
                             .contextMenu {
                                 Button("Open on GitHub") { if let u = URL(string: i.issue.url) { openURL(u) } }
                                 Button("Copy link") { forgeCopy(i.issue.url) }
-                                if let onStartThread { Button("Start thread from issue") { onStartThread(i) } }
+                                if let onStartThread { Button("Start chat from issue") { onStartThread(i) } }
                                 Divider()
                                 Button("Hide \(i.projectName)") { hide(i.projectId) }
                             }
@@ -2298,7 +2298,7 @@ struct UsagePage: View {
                         typeBars(r)
                         breakdownTable(r)
                         if !r.byProject.isEmpty && provider == "all" { projectsTable(r) }
-                        if let threads = r.byThread, !threads.isEmpty, provider == "all" { threadsTable(threads) }
+                        if let threads = r.byThread?.filter({ $0.totalTokens > 0 || $0.costUsd > 0 }), !threads.isEmpty, provider == "all" { threadsTable(threads) }
                         if let s = r.agentScan {
                             Text("Scanned \(s.filesScanned) log files (\(ByteCountFormatter.string(fromByteCount: Int64(s.bytesScanned), countStyle: .file))), \(s.filesCached) from cache. Costs are estimates from public list prices.")
                                 .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
@@ -2647,14 +2647,14 @@ struct UsagePage: View {
     }
 
     private var emptyRow: some View {
-        Text("No activity in this window.").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).padding(12)
+        Text("No usage in this period.").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).padding(12)
     }
 
     private func projectsTable(_ r: UsageReport) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("By project").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
             VStack(spacing: 0) {
-                tableRow(["Project", "Threads", "Messages"], header: true, numericFrom: 1)
+                tableRow(["Project", "Chats", "Messages"], header: true, numericFrom: 1)
                 ForEach(r.byProject) { p in
                     Rectangle().fill(AU.hairline(scheme)).frame(height: 1)
                     tableRow([p.name, "\(p.threads)", "\(p.messages)"], numericFrom: 1)
@@ -2668,9 +2668,9 @@ struct UsagePage: View {
     /// chiffres et s'affiche "Deleted conversation".
     private func threadsTable(_ threads: [ThreadUsage]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("By conversation").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+            Text("By chat").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
             VStack(spacing: 0) {
-                tableRow(["Conversation", "Turns", "Tokens", "Cost"], header: true, numericFrom: 1)
+                tableRow(["Chat", "Turns", "Tokens", "Cost"], header: true, numericFrom: 1)
                 ForEach(threads.prefix(20)) { t in
                     Rectangle().fill(AU.hairline(scheme)).frame(height: 1)
                     tableRow([t.title, "\(t.runs)", Self.compact(t.totalTokens), Self.usd(t.costUsd)], numericFrom: 1)

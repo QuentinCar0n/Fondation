@@ -51,7 +51,7 @@ struct ProjectWorktreeLayoutSection: View {
                     }
                 }
             } else if !commands.isEmpty {
-                SSection("Worktree layout", info: policyDenial == nil ? "This project's fondation.json sets up worktree threads with its own commands. They run on this environment's machine with your permissions, and only as approved here: a command whose text changes needs approval again." : "") {
+                SSection("Worktree layout", info: policyDenial == nil ? "This project's fondation.json sets up worktree chats with its own commands. They run on this environment's machine with your permissions, and only as approved here: a command whose text changes needs approval again." : "") {
                     Text(policyDenial ?? "Approved commands run on this environment's machine with your permissions.")
                         .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -87,7 +87,7 @@ struct ProjectWorktreeLayoutSection: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .pageInfoNote(c.kind == "create" ? "Create command" : "Remove command",
-                      c.kind == "create" ? "Runs in the project folder to lay out a new worktree thread's folder." : "Runs to take a worktree thread's folder down again.")
+                      c.kind == "create" ? "Runs in the project folder to lay out a new worktree chat's folder." : "Runs to take a worktree chat's folder down again.")
     }
 
     private func badge(_ text: String, tint: Color) -> some View {

@@ -149,6 +149,7 @@ pub(crate) fn delegate(
         last_seq: 0,
         pending_approvals: 0,
         pending_request_kind: None,
+        request_expired: false,
         mode: ThreadMode::Normal,
         diff_added: 0,
         diff_removed: 0,

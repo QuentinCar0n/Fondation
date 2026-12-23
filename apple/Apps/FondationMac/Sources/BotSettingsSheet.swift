@@ -20,7 +20,7 @@ enum BotSheetDest: Hashable {
         case .access: "Can use"
         case .proactive: "Checks in"
         case .engine: "Engine"
-        case .approvals: "Autonomy"
+        case .approvals: "Permissions"
         case .workspace: "Workspace"
         case .channels: "Channels"
         case .limits: "Limits"

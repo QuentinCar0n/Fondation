@@ -45,7 +45,7 @@ struct NoProjectSubtitle: View {
                         .foregroundStyle(hover ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 }
                 .buttonStyle(.plain)
-                .help(shortcut.isEmpty ? "New thread without a project" : shortcut)
+                .help(shortcut.isEmpty ? "New chat without a project" : shortcut)
                 .accessibilityLabel("or start without a project")
             }
         }

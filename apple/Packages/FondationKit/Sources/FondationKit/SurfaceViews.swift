@@ -1908,7 +1908,7 @@ public struct LiveTerminalView: View {
 
     private var emptyState: some View {
         VStack(spacing: 12) {
-            Text("No terminal sessions for this thread yet.")
+            Text("No terminal sessions for this chat yet.")
                 .font(.system(size: 13))
                 .foregroundStyle(FStyle.textMuted(scheme))
             Button { newTerminal() } label: {
@@ -2639,9 +2639,9 @@ public struct PullRequestsSurfaceView: View {
                             } else {
                                 Button("Watch for changes") { setWatched(pr, true) }
                             }
-                            Button("Dismiss from thread") { dismiss(pr.number) }
+                            Button("Dismiss from chat") { dismiss(pr.number) }
                             if manual {
-                                Button("Unlink from thread") { unlink(pr.number) }
+                                Button("Unlink from chat") { unlink(pr.number) }
                             }
                         }
                     }
@@ -2684,10 +2684,10 @@ public struct PullRequestsSurfaceView: View {
                                 Button("Open on GitHub") { open(issue.url) }
                                 Button("Copy link") { fondationCopyToPasteboard(issue.url) }
                                 if linkedIssueNumbers.contains(issue.number) {
-                                    Button("Unlink from thread") { unlinkIssue(issue.number) }
+                                    Button("Unlink from chat") { unlinkIssue(issue.number) }
                                 }
                                 Divider()
-                                Button("Start thread from issue") { onStartThreadFromIssue(issue) }
+                                Button("Start chat from issue") { onStartThreadFromIssue(issue) }
                             }
                         }
                     }
@@ -3867,7 +3867,7 @@ public struct BrowserPreviewView: View {
             VStack(spacing: 8) {
                 Image(systemName: "globe").font(.system(size: 18)).foregroundStyle(FStyle.textMuted(scheme))
                 Text("No preview yet").font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme))
-                Text("Type a URL above, or run a dev script. Local servers this thread starts will show up here automatically.")
+                Text("Type a URL above, or run a dev script. Local servers this chat starts will show up here automatically.")
                     .font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 320)
@@ -4103,7 +4103,7 @@ public struct SideChatView: View {
                 .buttonStyle(.plain)
                 .disabled(!hasMessages || onAddToChat == nil)
                 .opacity(hasMessages && onAddToChat != nil ? 1 : 0.5)
-                .help(hasMessages ? "Adds this side chat to the main thread's next message." : "Available after the first message.")
+                .help(hasMessages ? "Adds this side chat to the main chat's next message." : "Available after the first message.")
                 if let open = onOpenInMainView {
                     headerIcon("arrow.up.left.and.arrow.down.right", help: "Open in main view") {
                         if let t = sideThread { open(t) }

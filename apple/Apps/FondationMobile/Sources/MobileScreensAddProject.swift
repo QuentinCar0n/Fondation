@@ -444,7 +444,7 @@ struct MobileScreensAddProjectLocal: View {
             if let error { MobileAddError(message: error) }
             // Portée orchestration:operate absente (créer un projet ou changer le dossier d'un fil).
             if !MobileThreadB2Scopes.shared.canOperateThread {
-                MobileAddError(message: workspaceThreadId != nil ? "This connection cannot change threads." : "This connection cannot add projects.")
+                MobileAddError(message: workspaceThreadId != nil ? "This connection cannot change chats." : "This connection cannot add projects.")
             }
             if workspaceThreadId != nil {
                 Text(store.environmentLabel).font(.scaled(14)).foregroundStyle(MStyle.muted)
@@ -639,10 +639,10 @@ enum MobileScreensThreadMove {
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["project_id": projectId])
         req.timeoutInterval = 20
         guard let (d, r) = try? await DaemonClient.shared.data(for: req), let http = r as? HTTPURLResponse else {
-            return "Could not move the thread."
+            return "Could not move the chat."
         }
         if (200..<300).contains(http.statusCode) { return nil }
         let text = String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return text.isEmpty ? "Could not move the thread." : text
+        return text.isEmpty ? "Could not move the chat." : text
     }
 }

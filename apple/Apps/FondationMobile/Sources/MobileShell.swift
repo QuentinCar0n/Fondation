@@ -103,7 +103,7 @@ struct MobileShellView: View {
         return account?.label ?? ProviderAccountLookup.label(instanceId: id, providers: store.providers)
     }
 
-    private var voiceLabel: String { store.selectedThread?.title ?? "New thread" }
+    private var voiceLabel: String { store.selectedThread?.title ?? "New chat" }
     @State private var showModelPicker = false
     /// iPhone new chat: the branch sheet, opened from the + menu (the context row left the bar).
     @State private var showDraftBranches = false
@@ -191,7 +191,7 @@ struct MobileShellView: View {
                         .overlay(alignment: .trailing) { Rectangle().fill(FStyle.hairline(scheme)).frame(width: 1).ignoresSafeArea() }
                         .transition(.move(edge: .leading))
                         .accessibilityElement(children: .contain)
-                        .accessibilityLabel("Threads")
+                        .accessibilityLabel("Chats")
                 }
 
                 // Panneau droit.
@@ -262,6 +262,11 @@ struct MobileShellView: View {
                              onToggleTerminal: { showRightPanel = false; showTerminal.toggle() },
                              onClose: { showRightPanel = false },
                              onQuote: { promptText += $0 })
+                .onChange(of: rightSurface, initial: true) { _, s in
+                    // One Changes screen on the iPhone: the panel hands over to it.
+                    // Files is what the next opening shows, or the panel would hand over every time.
+                    if s == .diff, embeddedThreadId != nil { showRightPanel = false; rightSurface = .files; openReview() }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(FStyle.canvas(scheme).ignoresSafeArea())
                 .accessibilityElement(children: .contain)
@@ -327,7 +332,7 @@ struct MobileShellView: View {
                                            if let tid = embeddedThreadId { MobileScreens.push(.terminal(threadId: tid, terminalId: nil)) } else { showTerminal.toggle() }
                                        },
                                        onFiles: { rightSurface = .files; withAnimation(.easeOut(duration: 0.2)) { showRightPanel.toggle() } },
-                                       onGit: { rightSurface = .diff; withAnimation(.easeOut(duration: 0.2)) { showRightPanel = true } },
+                                       onGit: openReview,
                                        branch: store.selectedThread?.branch ?? "",
                                        gitItems: AnyView(MobileThreadGitMenuItems(store: store, onReview: openReview, isDraft: embeddedThreadId == nil,
                                                                                   draftProjectId: embeddedThreadId == nil ? (draftProjectId ?? embeddedProjectId) : nil)),
@@ -603,7 +608,7 @@ struct MobileShellView: View {
             breadcrumb
             Spacer(minLength: 8)
             HStack(spacing: 4) {
-                MobileIconButton(icon: .panelList, label: "Toggle thread details panel", active: showDetails) { showDetails.toggle() }
+                MobileIconButton(icon: .panelList, label: "Toggle chat details panel", active: showDetails) { showDetails.toggle() }
                 MobileIconButton(icon: .panelBottom, label: "Toggle terminal drawer", active: showTerminal) { showTerminal.toggle() }
                 MobileIconButton(icon: .panelRight, label: "Toggle right panel", active: showRightPanel) {
                     withAnimation(.easeOut(duration: 0.2)) { showRightPanel.toggle() }
@@ -616,7 +621,7 @@ struct MobileShellView: View {
 
     private var embeddedTitle: String {
         // [threads-B1] ThreadScreenFallback « New thread » (Switching branch..., brouillon sans modèle).
-        if embeddedThreadId == nil, b1DraftFallback != nil { return "New thread" }
+        if embeddedThreadId == nil, b1DraftFallback != nil { return "New chat" }
         if embeddedThreadId == nil { return "New chat" }
         // Offline-first: the cached page or the Settled list name the thread before the daemon answers.
         if let t = (openThread ?? openPageThread)?.title { return t }
@@ -657,7 +662,7 @@ struct MobileShellView: View {
                 .fixedSize()
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("New thread in \(currentProject?.name ?? "No project")")
+            .accessibilityLabel("New chat in \(currentProject?.name ?? "No project")")
             Text("/").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.6))
             if let t = store.selectedThread ?? store.currentPage?.thread {
                 Menu {
@@ -667,7 +672,7 @@ struct MobileShellView: View {
                     Button(t.settledAtMs == nil ? "Settle" : "Un-settle") {
                         Task { await store.settleThread(t.id, settled: t.settledAtMs == nil) }
                     }
-                    Button("Copy thread ID") { UIPasteboard.general.string = t.id }
+                    Button("Copy chat ID") { UIPasteboard.general.string = t.id }
                 } label: {
                     Text(t.title)
                         .font(.system(size: 14, weight: .medium))
@@ -675,10 +680,10 @@ struct MobileShellView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
-                .accessibilityLabel("Thread actions for \(t.title)")
+                .accessibilityLabel("Chat actions for \(t.title)")
                 .accessibilityIdentifier("fd.thread.menu") // E2E contract
             } else {
-                Text("New thread")
+                Text("New chat")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(FStyle.fg(scheme))
                     .lineLimit(1)
@@ -793,7 +798,7 @@ struct MobileShellView: View {
             MobileThreadB2CloneBanner(store: store, projectId: currentProject?.id, projectName: currentProject?.name)
                 .frame(width: colWidth)
             if MobileThreadB1ShareInbox.shared.unavailableFor == pid, pid != nil {
-                Text("The shared content is no longer in the inbox. You can continue editing this task draft.") // [threads-B1]
+                Text("The shared content is no longer in the inbox. You can continue editing this draft.") // [threads-B1]
                     .font(.system(size: 13)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     .frame(width: colWidth).padding(.top, 8)
             }
@@ -887,7 +892,7 @@ struct MobileShellView: View {
             MobileThreadB2CloneBanner(store: store, projectId: currentProject?.id, projectName: currentProject?.name)
                 .frame(width: colWidth)
             if MobileThreadB1ShareInbox.shared.unavailableFor == (draftProjectId ?? embeddedProjectId), draftProjectId ?? embeddedProjectId != nil {
-                Text("The shared content is no longer in the inbox. You can continue editing this task draft.") // [threads-B1]
+                Text("The shared content is no longer in the inbox. You can continue editing this draft.") // [threads-B1]
                     .font(.system(size: 13)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     .frame(width: colWidth).padding(.bottom, 8)
             }
@@ -1188,7 +1193,7 @@ struct MobileShellView: View {
                 // [bots] A bot's home thread cannot be settled: the daemon's refusal is shown.
                 if MobileBotsData.homeThreadIds(store).contains(tid) {
                     Task {
-                        if let msg = await store.settleThreadReporting(tid, settled: true) { MobileThreadPRLinks.alert("Could not settle the thread", msg) }
+                        if let msg = await store.settleThreadReporting(tid, settled: true) { MobileThreadPRLinks.alert("Could not settle the chat", msg) }
                     }
                 } else {
                     Task { await store.settleThread(tid, settled: true) }
@@ -1223,7 +1228,7 @@ struct MobileShellView: View {
             attachmentChips
             MobileComposerPromptField(
                 placeholder: b1Suggestion ?? composerPlaceholder, text: $promptText, focused: $composerFocused, isPad: isPad,
-                label: "Message \(openThread?.title ?? "New thread")",
+                label: "Message \(openThread?.title ?? "New chat")",
                 hint: promptText.isEmpty && b1Suggestion != nil ? "Space to use" : "", // [threads-B1] placeholderHint
                 onTextChange: { old, new in b1HandleTextChange(old: old, new: new) },
                 onReturnSend: { guard canSend else { return false }; submit(); return true })
@@ -1467,7 +1472,7 @@ struct MobileShellView: View {
                       store.currentPage?.items.contains(where: { $0.kind.type == "user_message" }) == false {
                 // [w4] Sans session fournisseur (aucun message envoyé), le retour n'a rien à joindre.
                 promptText = text // brouillon gardé
-                MobileThreadPRLinks.alert("Start a \("Codex") thread first", "Send a message before you submit feedback.")
+                MobileThreadPRLinks.alert("Start a \("Codex") chat first", "Send a message before you submit feedback.")
             } else {
                 MobileThreadAComposerState.shared.sendFeedback(store: store, threadId: tid, command: text, reason: parsed.argument)
             }
@@ -1582,7 +1587,7 @@ struct MobileShellView: View {
             if !store.isConnected && files.isEmpty {
                 if MobileThreadB1Test.on("FONDATION_TEST_OUTBOX_SAVE_FAIL") { // [threads-B1] « Could not queue task »
                     promptText = text
-                    b1DraftFailure = .init(title: "Could not queue task", message: "The task could not be saved to the outbox.")
+                    b1DraftFailure = .init(title: "Could not save chat", message: "The chat could not be saved to the outbox.")
                     return
                 }
                 let draft = MobileDraftContext.shared
@@ -1925,7 +1930,7 @@ struct MobileShellView: View {
     private func editFailedCreation() {
         let draft = MobileThreadB2Test.on("restore-draft-fail") ? nil : creationDraft
         guard let draft else {
-            MobileThreadPRLinks.alert("Could not restore draft", "The prompt of the failed task is no longer available.")
+            MobileThreadPRLinks.alert("Could not restore draft", "The prompt of the failed chat is no longer available.")
             return
         }
         if promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { promptText = draft }
@@ -2210,7 +2215,7 @@ struct MobileShellView: View {
             }
         } bottom: { // [chat-ui] tout ce qui suit flotte au-dessus du bas du fil
             NoticeBannerHost(placement: .composer, insets: EdgeInsets(top: 0, leading: 0, bottom: 8, trailing: 0)).frame(width: colWidth) // [notices] other threads, one at a time + "+N"
-            if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), t.runState.isPausedLimit { MobileUsageLimitCard(store: store, thread: t).frame(width: colWidth).padding(.bottom, 8) }
+            if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), t.runState.isPausedLimit { UsageLimitCard(store: store, thread: t).frame(width: colWidth).padding(.bottom, 8) }
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), MobileThreadBChatGptLimit.applies(t) { MobileThreadBChatGptLimitCard(thread: t).frame(width: colWidth).padding(.bottom, 8) } // [threads-B]
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }) {
                 MobileThreadStatusStack(store: store, thread: t, colWidth: colWidth, awayFromEnd: showScrollToEnd)
@@ -2301,7 +2306,7 @@ struct MobileShellView: View {
     /// Une approbation en attente fait du message un refus ; « Starting the task… »
     /// pendant la création du fil.
     private var composerPlaceholder: String {
-        if b1Submitting { return "Starting the task…" }
+        if b1Submitting { return "Starting the chat…" }
         // The home keeps its own words while a chat over it holds the store: the composer the chat
         // grows out of and shrinks into never turns into "Reply" (MobileComposerZoom).
         if homeDraft { return "Ask anything" }
@@ -2401,7 +2406,7 @@ struct MobileShellView: View {
                 onRollbackCheckpoint: { cpId in Task { await store.rollbackCheckpoint(threadId: threadId, checkpointId: cpId) } },
                 // Pile de navigation au lieu d'un changement de sélection sur place, et pas pendant le défilement.
                 onOpenChildThread: { cid in MobileSubagents.open(cid, store: store, embedded: embedded) },
-                onOpenDiffFile: { _ in rightSurface = .diff; withAnimation { showRightPanel = true } },
+                onOpenDiffFile: { _ in openReview() },
                 onFetchCommandOutput: { cid in Task { await store.fetchCommandOutput(commandId: cid) } },
                 onSpeakText: { txt in voice.speak(txt) },
                 onEditFromHere: { req in promptText = req.text; Task { _ = await store.editFromHere(req) } },
@@ -2497,9 +2502,12 @@ struct MobileShellView: View {
         if env["FONDATION_OPEN_MENU"] == "attach" {
             Task { try? await Task.sleep(for: .seconds(1)); showImporter = true }
         }
+        // The home draft under the opened chat reads the same variables: the panel is the chat's.
+        if embedded, let t = env["FONDATION_THREAD"], embeddedThreadId != t { return }
         if let s = env["FONDATION_SURFACE"], let surf = MobileSurface.allCases.first(where: { $0.key == s }) { rightSurface = surf }
         switch env["FONDATION_PANEL"] {
-        case "right": showRightPanel = true
+        case "right": // a cover asked for while the chat is still being pushed is dropped
+            Task { try? await Task.sleep(for: .seconds(1)); showRightPanel = true }
         case "terminal": showTerminal = true
         case "details": showDetails = true
         default: break

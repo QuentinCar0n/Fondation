@@ -44,8 +44,8 @@ struct SourceControlSettingsPage: View {
         .init(id: "forgejo", name: "Forgejo / Gitea", probe: "fj --version || tea --version", hint: "Install `fj` 0.6 or later from https://codeberg.org/forgejo-contrib/forgejo-cli and run `fj --host <server-url> auth add-token`.", issues: false),
         .init(id: "bitbucket", name: "Bitbucket", probe: "bb --version", hint: "Install a Bitbucket CLI and sign in, or set an app password on the server.", issues: false),
         .init(id: "azure", name: "Azure DevOps", probe: "az --version | head -1", hint: "Install the Azure CLI (`brew install azure-cli`) and the azure-devops extension, then run `az login`.", issues: false),
-        .init(id: "linear", name: "Linear", probe: nil, hint: "Link Linear issues to threads by pasting an issue URL in a thread. An API key on the server enables search.", issues: true),
-        .init(id: "jira", name: "Jira", probe: nil, hint: "Link Jira issues to threads by pasting an issue URL in a thread. A Jira API token on the server enables search.", issues: true),
+        .init(id: "linear", name: "Linear", probe: nil, hint: "Link Linear issues to chats by pasting an issue URL in a chat. An API key on the server enables search.", issues: true),
+        .init(id: "jira", name: "Jira", probe: nil, hint: "Link Jira issues to chats by pasting an issue URL in a chat. A Jira API token on the server enables search.", issues: true),
     ]
 
     var body: some View {
@@ -95,7 +95,7 @@ struct SourceControlSettingsPage: View {
         }) {
             ForEach(Self.hosts.filter { !$0.issues }) { h in hostRow(h) }
         }
-        SSection("Issue trackers", info: "Links issues to threads.") {
+        SSection("Issue trackers", info: "Links issues to chats.") {
             ForEach(Self.hosts.filter(\.issues)) { h in hostRow(h) }
         }
         SSection("Commits & pull requests") {
@@ -285,12 +285,12 @@ struct WorktreesSettingsPage: View {
                 SPicker(value: Binding(get: { naming == "generated" ? "semantic" : naming }, set: { naming = $0 }),
                         options: [("static", "Static prefix"), ("semantic", "Semantic prefix"), ("custom", "Custom instructions")], width: 176, label: "Worktree branch naming")
             }
-            .unwiredSetting("The daemon names new branches with the prefix and the thread id; it generates no name from the first message.")
+            .unwiredSetting("The daemon names new branches with the prefix and the chat id; it generates no name from the first message.")
             if naming == "custom" {
                 SStackRow("Branch naming instructions", info: "Appended to the naming prompt. The model returns the complete branch name; no prefix or suffix is added.") {
                     STextArea(placeholder: "Use julius/ followed by the issue ID and a short description.", text: $branchInstructions, height: 88, label: "Branch naming instructions")
                 }
-                .unwiredSetting("The daemon names new branches with the prefix and the thread id; it generates no name from the first message.")
+                .unwiredSetting("The daemon names new branches with the prefix and the chat id; it generates no name from the first message.")
             }
             SRow("Branch prefix", info: "For example, fd or fd/ produces fd/add-search. Leave empty for no prefix.") {
                 STextField(placeholder: "No prefix", text: $prefix, width: 176).accessibilityLabel("Branch prefix")
@@ -313,15 +313,15 @@ struct WorktreesSettingsPage: View {
                 .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
             }
             if scopeProject.isEmpty || cleanupMode == "custom" {
-            SRow("Delete worktrees with deleted threads", info: "Remove unused worktrees when active or archived threads are deleted. Worktrees with local changes are kept.") {
-                SSwitch(isOn: $deleteWithThreads, label: "Delete worktrees with deleted threads")
+            SRow("Delete worktrees with deleted chats", info: "Remove unused worktrees when active or archived chats are deleted. Worktrees with local changes are kept.") {
+                SSwitch(isOn: $deleteWithThreads, label: "Delete worktrees with deleted chats")
             }
             .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
             SRow("Delete merged worktrees", info: "Remove worktrees whose pull request is merged and whose commits are included in the default branch.") {
                 SSwitch(isOn: $deleteMerged, label: "Delete merged worktrees")
             }
             .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
-            SRow("Delete inactive worktrees", info: "Remove worktrees after their threads have been inactive for this many days. Branches and thread history are kept.") {
+            SRow("Delete inactive worktrees", info: "Remove worktrees after their chats have been inactive for this many days. Branches and chat history are kept.") {
                 HStack(spacing: 8) {
                     if days.wrappedValue > 0 {
                         SStepper(value: Binding(get: { Int(days.wrappedValue) }, set: { days.wrappedValue = UInt32(max(1, $0)) }), range: 1...365, label: "days")
@@ -332,7 +332,7 @@ struct WorktreesSettingsPage: View {
                 }
             }
             SAdvanced {
-                SRow("Delete settled worktrees", info: "Remove worktrees this many days after their thread settles. Set 0 days to remove them at the next cleanup. Branches and thread history are kept.") {
+                SRow("Delete settled worktrees", info: "Remove worktrees this many days after their chat settles. Set 0 days to remove them at the next cleanup. Branches and chat history are kept.") {
                     HStack(spacing: 8) {
                         if settledDays >= 0 {
                             SStepper(value: $settledDays, range: 0...365, label: "Delete settled worktrees", unit: "days")
@@ -662,7 +662,7 @@ struct EnvironmentsSettingsPage: View {
 
     private var loadBalancingSection: some View {
         SSection("Load balancing") {
-            SRow("Automatically balance load", loadSummary, info: "New threads start on the machine with the most free resources.") {
+            SRow("Automatically balance load", loadSummary, info: "New chats start on the machine with the most free resources.") {
                 SSwitch(isOn: $loadBalancing, label: "Automatically balance load")
             }
             ForEach(machines, id: \.id) { m in
@@ -946,7 +946,7 @@ struct MaintenanceSettingsPage: View {
                     LabeledContent("Environment", value: d.environmentId)
                     LabeledContent("Memory", value: String(format: "%.1f MiB resident", Double(d.rssKb) / 1024))
                     LabeledContent("Database", value: String(format: "%.1f KiB · %d events", Double(d.dbSizeBytes) / 1024, d.totalEvents))
-                    LabeledContent("Threads", value: "\(d.activeThreads) active · \(d.settledThreads) settled")
+                    LabeledContent("Chats", value: "\(d.activeThreads) active · \(d.settledThreads) settled")
                     LabeledContent("Terminals", value: "\(d.openTerminals)")
                     LabeledContent("Schedules", value: "\(d.activeSchedules)")
                     LabeledContent("Uptime", value: "\(d.uptimeSecs / 60) min")
@@ -1039,11 +1039,11 @@ struct LabsSettingsPage: View {
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
         SSection("Beta") {
-            SRow("Boring sidebar (group by project)", info: "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.") {
+            SRow("Boring sidebar (group by project)", info: "Group sidebar chats into project folders. Pinned chats stay on top, and Snoozed and Settled stay below the folders.") {
                 SSwitch(isOn: $boringSidebar, label: "Boring sidebar (group by project)")
             }
             if boringSidebar { BoringSidebarMultilineRow().disabled(!scopeProject.isEmpty) }
-            SRow("Guest links", "Turning it off stops every guest link.", info: "Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs Fondation Connect: sign in and link this machine in Sharing & access.") {
+            SRow("Guest links", "Turning it off stops every guest link.", info: "Share a chat with a guest who watches it live in a browser and sends messages you approve. Needs Fondation Connect: sign in and link this machine in Sharing & access.") {
                 SSwitch(isOn: Binding(get: { guestLinks }, set: { setGuestLinks($0) }), label: "Guest links")
             }
             // Le démon fait foi (guest_share.rs) : couper le réglage met fin à tous les liens invités.
@@ -1235,8 +1235,8 @@ struct ArchiveSettingsPage: View {
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
         HStack(spacing: 8) {
-            STextField(placeholder: "Search archived threads", text: $query, width: nil)
-                .accessibilityLabel("Search archived threads")
+            STextField(placeholder: "Search archived chats", text: $query, width: nil)
+                .accessibilityLabel("Search archived chats")
             // A bot's threads stay archived: their bot is gone or owns them (Task 23). Delete only.
             let restorable = threads.filter { !isBotProject($0.projectId) }
             if !restorable.isEmpty {
@@ -1248,13 +1248,13 @@ struct ArchiveSettingsPage: View {
         if groups.isEmpty {
             SSection("Archived chats") {
                 if loading {
-                    SRow("Loading archived threads")
+                    SRow("Loading archived chats")
                         .titleIcon("archive")
                 } else if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    SRow("No matching archived threads", "Try another title or project name.")
+                    SRow("No matching archived chats", "Try another title or project name.")
                         .titleIcon("archive")
                 } else {
-                    SRow("No archived threads")
+                    SRow("No archived chats")
                         .titleIcon("archive")
                 }
             }
@@ -1270,7 +1270,7 @@ struct ArchiveSettingsPage: View {
                     if let t = toDelete { delete(t) }
                     toDelete = nil
                 }
-            } message: { Text("The thread and its chat history are deleted. This cannot be undone.") }
+            } message: { Text("The chat and its history are deleted. This cannot be undone.") }
             .task { await store.refreshArchivedThreads(); loading = false }
             // Archivé ou restauré ailleurs (barre latérale, iOS) : la liste suit.
             .task(id: store.archivedThreadIds) { await store.refreshArchivedThreads() }
@@ -1317,9 +1317,9 @@ struct ArchiveSettingsPage: View {
             busy.subtract(ids)
             await store.refreshArchivedThreads()
             if let first = r.failures.values.first {
-                ToastCenter.shared.show(.error, "Could not unarchive \(r.failures.count == 1 ? "thread" : "\(r.failures.count) threads")", description: first)
+                ToastCenter.shared.show(.error, "Could not unarchive \(r.failures.count == 1 ? "chat" : "\(r.failures.count) chats")", description: first)
             } else if !r.done.isEmpty {
-                ToastCenter.shared.show(.success, r.done.count == 1 ? "Thread unarchived" : "Unarchived \(r.done.count) threads")
+                ToastCenter.shared.show(.success, r.done.count == 1 ? "Chat unarchived" : "Unarchived \(r.done.count) chats")
             }
         }
     }
@@ -1330,7 +1330,7 @@ struct ArchiveSettingsPage: View {
             let err = await store.deleteThreadPermanently(t.id)
             busy.remove(t.id)
             await store.refreshArchivedThreads()
-            if let err { ToastCenter.shared.show(.error, "Archived thread action failed", description: err) }
+            if let err { ToastCenter.shared.show(.error, "Archived chat action failed", description: err) }
         }
     }
 }
@@ -1361,7 +1361,7 @@ struct ArchiveShelfButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
-        .accessibilityLabel(count.map { "\(title), \($0) threads" } ?? title)
+        .accessibilityLabel(count.map { "\(title), \($0) chats" } ?? title)
     }
 }
 
@@ -1372,8 +1372,8 @@ enum ArchiveFeedback {
         guard let first = r.failures.values.first else { return }
         let n = r.failures.count
         let title = r.done.isEmpty && n == total
-            ? (n == 1 ? "Could not archive thread" : "Could not archive threads")
-            : "Could not archive \(n) \(n == 1 ? "thread" : "threads")"
+            ? (n == 1 ? "Could not archive chat" : "Could not archive chats")
+            : "Could not archive \(n) \(n == 1 ? "chat" : "chats")"
         ToastCenter.shared.show(.error, title, description: first)
     }
 }

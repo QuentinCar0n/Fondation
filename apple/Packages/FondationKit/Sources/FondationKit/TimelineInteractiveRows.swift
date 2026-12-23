@@ -151,9 +151,9 @@ public struct TimelineApprovalRow: View {
 
     private var resolvedRow: some View {
         let full = [item.kind.title, item.kind.command].compactMap { $0 }.filter { !$0.isEmpty }
-        return ApprovalTraceLine(decision: item.kind.decision,
-                                 action: detail.split(whereSeparator: \.isNewline).first.map(String.init) ?? detail,
-                                 detail: full.joined(separator: "\n"))
+        return ApprovalTraceWithRetry(item: item,
+                                      action: detail.split(whereSeparator: \.isNewline).first.map(String.init) ?? detail,
+                                      detail: full.joined(separator: "\n"))
             .padding(.leading, 26)
     }
 }

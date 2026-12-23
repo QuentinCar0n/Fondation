@@ -64,13 +64,13 @@ public enum DeviceConnectorKind: String, CaseIterable, Identifiable, Codable, Se
         case .calendar:
             "Let agents see your events to plan work, find free time or prepare a meeting. Only the calendars you choose are shared."
         case .contacts:
-            "Let agents look up a person by name, email or phone. Each search asks you first, unless you allow it for a thread."
+            "Let agents look up a person by name, email or phone. Each search asks you first, unless you allow it for a chat."
         case .reminders:
             "Let agents read your reminders and lists to plan tasks."
         case .passwords:
             "Let agents use credentials from the Fondation vault, OnePass and 1Password. Each source has its own switch, and every secret value asks you first. Your iCloud Keychain passwords are never shared."
         case .health:
-            "Let agents read a daily summary of the health types you choose. Each read asks you first, unless you allow it for a thread."
+            "Let agents read a daily summary of the health types you choose. Each read asks you first, unless you allow it for a chat."
         case .finances:
             "Let agents read account balances and transactions from Apple Wallet with FinanceKit."
         case .location:
@@ -942,7 +942,7 @@ public struct DeviceConnectorsHost: ViewModifier {
             ) { r in
                 Button("Allow once") { service.resolveApproval(r.id, .allowOnce) }
                 if r.choices.contains("always_thread") {
-                    Button("Always for this thread") { service.resolveApproval(r.id, .alwaysThread) }
+                    Button("Always for this chat") { service.resolveApproval(r.id, .alwaysThread) }
                 }
                 Button(ApprovalVerb.notNow.title(), role: .cancel) { service.resolveApproval(r.id, .deny) }
             } message: { r in

@@ -33,7 +33,7 @@ struct W4LabsWarning: View {
                     }
                     VStack(alignment: .leading, spacing: 24) {
                         point("hammer", "Still being built", "Features here can change or go away in any update.")
-                        point("exclamationmark.triangle", "Things can break", "Some act on your threads and machines, so expect rough edges.")
+                        point("exclamationmark.triangle", "Things can break", "Some act on your chats and machines, so expect rough edges.")
                         point("slider.horizontal.3", "You stay in control", "Turn on only what you want to try. You can turn any of them off here later.")
                     }
                 }
@@ -83,7 +83,7 @@ enum W4ThreadSwipe: String, CaseIterable, Identifiable {
         switch self {
         case .settle: "Settle"
         case .pin: "Pin"
-        case .copyThread: "Copy thread"
+        case .copyThread: "Copy chat"
         case .markUnread: "Mark unread"
         case .snooze: "Snooze"
         }

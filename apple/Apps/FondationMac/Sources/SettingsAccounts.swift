@@ -19,7 +19,7 @@ struct AccountsSettingsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SSection("Accounts", info: "Each new thread runs on the account you pick in the composer.") {
+            SSection("Accounts", info: "Each new chat runs on the account you pick in the composer.") {
                 Button { adding = true } label: { Label("Add account", systemImage: "plus") }
                     .fAccentProminentButton(glass: false)
                     .controlSize(.small)
@@ -31,7 +31,7 @@ struct AccountsSettingsPage: View {
                 ForEach(store.providerAccounts) { a in row(a) }
             }
             SSection("Usage limits") {
-                SRow("When an account reaches its limit", info: "Applies to threads you started. Bots wait for their own account.") {
+                SRow("When an account reaches its limit", info: "Applies to chats you started. Bots wait for their own account.") {
                     SPicker(value: limitAction, options: [("offer", "Offer another account"), ("switch", "Switch automatically"), ("wait", "Wait")], segmented: false)
                         .accessibilityIdentifier("fd.settings.accounts.limitAction")
                         .accessibilityValue(limitAction.wrappedValue)
@@ -59,7 +59,7 @@ struct AccountsSettingsPage: View {
         } message: {
             Text("Opens Terminal and runs:\n\n\(signIn?.command ?? "")")
         }
-        .confirmationDialog("Delete \(deleting?.label ?? "")? Its folder is removed. Threads keep their history.",
+        .confirmationDialog("Delete \(deleting?.label ?? "")? Its folder is removed. Chats keep their history.",
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
                 if let a = deleting { Task { await run(a) { try await store.deleteProviderAccount(id: a.id) } } }

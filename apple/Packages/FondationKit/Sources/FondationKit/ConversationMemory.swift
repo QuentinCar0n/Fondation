@@ -333,7 +333,7 @@ public struct ConversationMemorySettingsView: View {
         }
     }
 
-    private static let about = "Every thread, as Markdown, in a private git repository your agents can search."
+    private static let about = "Every chat, as Markdown, in a private git repository your agents can search."
 
     private func statusCard(_ s: MemoryBackupStatus) -> some View {
         card(nil) {
@@ -375,7 +375,7 @@ public struct ConversationMemorySettingsView: View {
                 }
                 divider
                 row {
-                    Text("Threads in backup").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text("Chats in backup").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                     Spacer()
                     Text("\(s.state.threadsInBackup)").font(FStyle.status(13)).foregroundStyle(FStyle.text(scheme))
                 }
@@ -384,7 +384,7 @@ public struct ConversationMemorySettingsView: View {
                     row {
                         Text("Waiting").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                         Spacer()
-                        Text("\(s.dirtyThreads) thread\(s.dirtyThreads == 1 ? "" : "s"), \(s.state.pendingCommits) commit\(s.state.pendingCommits == 1 ? "" : "s")")
+                        Text("\(s.dirtyThreads) chat\(s.dirtyThreads == 1 ? "" : "s"), \(s.state.pendingCommits) commit\(s.state.pendingCommits == 1 ? "" : "s")")
                             .font(FStyle.status(13)).foregroundStyle(FStyle.text(scheme))
                     }
                 }
@@ -554,7 +554,7 @@ public struct ConversationMemorySettingsView: View {
                 }
             }
             divider
-            toggleRow("Full JSON export", "One .json per thread next to its Markdown, for a future re-import.", binding({ $0.includeJson }, "includeJson"), id: "memory-include-json")
+            toggleRow("Full JSON export", "One .json per chat next to its Markdown, for a future re-import.", binding({ $0.includeJson }, "includeJson"), id: "memory-include-json")
         }
     }
 
@@ -585,7 +585,7 @@ public struct ConversationMemorySettingsView: View {
             if !s.config.excludedThreads.isEmpty {
                 divider
                 row {
-                    Text("\(s.config.excludedThreads.count) thread\(s.config.excludedThreads.count == 1 ? "" : "s") excluded").font(.system(size: 13)).foregroundStyle(FStyle.text(scheme))
+                    Text("\(s.config.excludedThreads.count) chat\(s.config.excludedThreads.count == 1 ? "" : "s") excluded").font(.system(size: 13)).foregroundStyle(FStyle.text(scheme))
                     Spacer()
                     pill("Include all", icon: "arrow.uturn.backward") { Task { await model.update(["excludedThreads": [String]()]) } }
                 }
@@ -594,10 +594,10 @@ public struct ConversationMemorySettingsView: View {
     }
 
     private func memoryCard(_ s: MemoryBackupStatus) -> some View {
-        card("Memory", info: "Agents get the fondation-memory tools (search, get, recent, note). MEMORY.md holds the durable facts of a project; with “Use memory in new threads”, it is given to the agent at the start of each turn.") {
+        card("Memory", info: "Agents get the fondation-memory tools (search, get, recent, note). MEMORY.md holds the durable facts of a project; with “Use memory in new chats”, it is given to the agent at the start of each turn.") {
             toggleRow("Memory for agents", "Claude, Codex and ACP agents can search past conversations.", binding({ $0.agentMemory }, "agentMemory"), id: "memory-agent-toggle")
             divider
-            toggleRow("Use memory in new threads", "Adds the project's MEMORY.md as a short note to each turn. Off by default.", binding({ $0.injectMemory }, "injectMemory"), id: "memory-inject-toggle")
+            toggleRow("Use memory in new chats", "Adds the project's MEMORY.md as a short note to each turn. Off by default.", binding({ $0.injectMemory }, "injectMemory"), id: "memory-inject-toggle")
             if !projects.isEmpty {
                 divider
                 row {

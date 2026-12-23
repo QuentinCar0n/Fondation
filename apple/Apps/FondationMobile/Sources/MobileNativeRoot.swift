@@ -207,7 +207,7 @@ struct MobileNativeRoot: View {
                     Task { @MainActor in
                         // usePullRequestThreads.ts : un fil qui ne s'ouvre pas donne l'alerte "Couldn't open a thread".
                         if let tid, let failure = await MobileThreadPRLinks.threadOpenFailure(store: store, threadId: tid) {
-                            MobileThreadPRLinks.alert("Couldn't open a thread", failure)
+                            MobileThreadPRLinks.alert("Couldn't open a chat", failure)
                             return
                         }
                         // The text waits for the screen (thread or new-thread draft) instead of a timed post
@@ -625,7 +625,7 @@ struct MobileAccountBubble: View {
 /// Titre de marque (CompactBrandTitle.tsx) : mot-symbole, suffixe 21 pt moyen, badge de stade.
 struct MobileBrandTitle: View {
     /// [w4] "<product>, <tab>": the tab shown follows the navigation.
-    var tabTitle = "Threads"
+    var tabTitle = "Chats"
     var body: some View {
         HStack(spacing: 5) {
             // Wordmark in full weight, the tab name lighter beside it; no stage badge in production.
@@ -684,7 +684,7 @@ struct MobileEmbeddedChrome: ViewModifier {
     var runStateKind = ""
     /// Account of the thread, when its provider has more than one (ProviderAccountLookup.showsBadge).
     var account: String? = nil
-    /// [menus] iPhone "…" menu (design review NAV-6): Rename / Pin / Share, Model, Autonomy on top,
+    /// [menus] iPhone "…" menu (design review NAV-6): Rename / Pin / Share, Model, Permissions on top,
     /// Copy Link, Archive, Delete at the bottom (MobileThreadMenu.swift). nil on a draft.
     var menuTop: AnyView? = nil
     var menuBottom: AnyView? = nil
@@ -721,7 +721,7 @@ struct MobileEmbeddedChrome: ViewModifier {
             content
                 .alert("Available after the first message", isPresented: $draftNeedsThread) {
                     Button("OK", role: .cancel) {}
-                } message: { Text("This action needs a saved thread.") }
+                } message: { Text("This action needs a saved chat.") }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(.hidden, for: .tabBar)
                 .modifier(MobileGlassNavBar(translucent: !minimal)) // thread: clear header, the chat scrolls under it
@@ -775,7 +775,7 @@ struct MobileEmbeddedChrome: ViewModifier {
                                     // One true circle, the same as the compose button beside it (MobileRoundBarButton.swift).
                                     MobileRoundGlyph(symbol: "ellipsis")
                                 }
-                                    .accessibilityLabel("Thread actions")
+                                    .accessibilityLabel("Chat actions")
                                     .accessibilityIdentifier("fd.thread.menu") // E2E contract
                                     .accessibilityHint("Rename, pin, share, model, files, terminal, Git, archive and delete")
                             }.withoutGlass()
@@ -1069,7 +1069,7 @@ struct MobileThreadHeaderTitle: View {
         VStack(alignment: .leading, spacing: 2) {
             if title.isEmpty && titleLoading {
                 Capsule().fill(MStyle.fg.opacity(0.1)).frame(width: 140, height: 12).padding(.vertical, 4)
-                    .accessibilityLabel("Loading thread title")
+                    .accessibilityLabel("Loading chat title")
             } else {
             Text(title.isEmpty ? "New chat" : title)
                 .font(.scaled(16, weight: .semibold))

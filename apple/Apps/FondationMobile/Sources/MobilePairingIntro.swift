@@ -95,13 +95,7 @@ struct MobilePairingIntro: View {
             EmptyView()
         case .pairing:
             VStack(spacing: 10) {
-                if let code = store.pairingApprovalCode {
-                    Text("Approve on your Mac").font(.headline)
-                    Text(code).font(.system(size: 34, weight: .semibold, design: .monospaced)).tracking(8)
-                        .accessibilityLabel("Code \(code.map(String.init).joined(separator: " "))")
-                        .accessibilityIdentifier("fd.pair.approvalCode")
-                    Text("The same code shows on your Mac.").font(.subheadline).foregroundStyle(.secondary)
-                }
+                if let code = store.pairingApprovalCode { PairingCodeView(code: code) }
                 HStack(spacing: 8) {
                     ProgressView()
                     Text("Connecting to your Mac…").font(.subheadline).foregroundStyle(.secondary)

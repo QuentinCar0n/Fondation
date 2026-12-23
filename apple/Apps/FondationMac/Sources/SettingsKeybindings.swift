@@ -464,6 +464,7 @@ struct KeybindingsSettingsPage: View {
     private func startRecording(_ id: String) {
         stopRecording()
         recordingId = id
+        EscapeMonitor.recordingShortcut = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if event.keyCode == 53 { // Esc annule
                 Task { @MainActor in stopRecording() }
@@ -485,6 +486,7 @@ struct KeybindingsSettingsPage: View {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         recordingId = nil
+        EscapeMonitor.recordingShortcut = false
     }
 }
 

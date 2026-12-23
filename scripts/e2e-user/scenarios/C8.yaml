@@ -1,0 +1,24 @@
+id: C8
+title: An approval nobody answered in time shows Expired in the lists and Ask again in the chat
+persona: P3
+lane: [nightly]
+steps:
+  - daemon: { create_thread: { title: "C8 other" } }
+  - daemon: { create_thread: { title: "C8 expired", mode: "supervised" } }
+  # Replay `/approve expire`: the request times out after 5 s.
+  - daemon: { send: "/approve expire" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - check: { daemon: "thread.request_expired == true" }
+  - mac: { visible: "Expired", timeout_ms: 5000 }
+  - mac: { screenshot: "C8-list" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - ios: { visible: "fd.approval.askAgain", timeout_ms: 10000 }
+  - ios: { screenshot: "C8-ask-again" }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { visible: "fd.approval.askAgain", timeout_ms: 5000 }
+  - mac: { screenshot: "C8-ask-again" }
+  - mac: { press: "fd.approval.askAgain" }
+  - mac: { gone: "fd.approval.askAgain", timeout_ms: 5000 }
+  - ios: { gone: "fd.approval.askAgain", timeout_ms: 5000 }
+  - daemon: { settle: true }
+  - check: { daemon: "!thread.request_expired" }

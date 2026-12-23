@@ -174,7 +174,7 @@ final class ShellKeyRouter {
 /// Menus de l'app (barre de menus macOS), libellés. Les raccourcis passent par `ShellKeyRouter`
 /// (ils suivent Settings › Keybindings) ; seuls ⌘, et ⌘Q restent des équivalents de menu natifs.
 /// [menus] Design review NAV-3: "Chat" as the UI says, Find in Edit, Health in Go, Model and
-/// Autonomy in Chat, Welcome and Keyboard Shortcuts in Help. The Bots menu is `BotsCommands`.
+/// Permissions in Chat, Welcome and Keyboard Shortcuts in Help. The Bots menu is `BotsCommands`.
 struct FondationCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     private func post(_ c: String) { NotificationCenter.default.post(name: .fondationCommand, object: c) }
@@ -222,7 +222,7 @@ struct FondationCommands: Commands {
             Button("Stop") { post("thread.stop") }
             Divider()
             Button("Model…" + glyph("modelPicker.toggle")) { post("modelPicker.toggle") }
-            Menu("Autonomy") {
+            Menu("Permissions") {
                 ForEach(PermissionMode.allCases) { m in
                     Button(m.title) { post("permission:" + m.rawValue) }
                 }

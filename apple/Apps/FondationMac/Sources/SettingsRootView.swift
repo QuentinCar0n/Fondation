@@ -26,7 +26,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
             case .environments: return "Computers"
             case .connect: return "Account"
             case .providers: return "AI providers"
-            case .threads: return "Defaults"
+            case .threads: return "Chat defaults"
             case .sourceControl: return "GitHub"
             case .archive: return "Archived chats"
             default: break
@@ -40,6 +40,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .archive: return "Archived chats"
         case .connect: return "Account"
         case .tools: return "MCP servers"
+        case .threads: return "Chat defaults"
         default: return rawValue
         }
     }
@@ -200,7 +201,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var keywords: [String] {
         switch self {
         case .general: ["Navigation entries", "Project grouping", "Boring sidebar", "Project order", "Working section", "Unpin confirmation", "Archive confirmation", "Delete confirmation", "Terminal close confirmation", "Quit shortcut", "Language", "Time format", "Ask before deleting or archiving"]
-        case .appearance: ["Color scheme", "Theme", "Text size", "Themes", "Working indicator", "Contrast", "Glass opacity", "Chat width", "HTML preview width", "Thread details", "Sidebar thread rows", "Effort display", "Render math", "Interface font", "Monospace font", "Word wrap", "Translucent sidebar"]
+        case .appearance: ["Color scheme", "Theme", "Text size", "Themes", "Working indicator", "Contrast", "Glass opacity", "Chat width", "HTML preview width", "Chat details", "Sidebar chat rows", "Effort display", "Render math", "Interface font", "Monospace font", "Word wrap", "Translucent sidebar"]
         case .chat: ["Rich text composer", "Send with", "Send shortcut", "Follow-up behavior", "Subagents", "Side chats", "Tool calls in chat", "Screen reader"]
         case .diffs: ["Diff layout", "Hide whitespace changes", "Default diff file state", "Diff colors", "Pull requests"]
         case .keybindings: ["Shortcuts", "Keyboard", "keybindings.json"]
@@ -208,25 +209,25 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .snapshots: ["Capture a window"]
         case .bots: ["New bot", "Computer helper", "Permissions", "Stop shortcut", "Stop all bots", "Never captured", "Journal retention"]
         case .tools: ["MCP servers", "Add server", "Found in your agents", "Show servers from"]
-        case .providers: ["AI providers", "Update all", "Add provider", "Binary path", "Launch arguments", "CODEX_HOME", "Models", "Sign in", "Install", "Usage providers", "Text generators", "Provider health check interval", "Compact idle threads"]
+        case .providers: ["AI providers", "Update all", "Add provider", "Binary path", "Launch arguments", "CODEX_HOME", "Models", "Sign in", "Install", "Usage providers", "Text generators", "Provider health check interval", "Compact idle chats"]
         case .accounts: ["Accounts", "Add account", "Sign in", "Instructions", "Memory and history", "MCP servers", "Skills, agents and commands", "Settings and hooks", "When an account reaches its limit"]
         case .threads: ["Add project starts in", "Clone into host folders", "Default model", "Model", "Fallback model", "Permissions", "Workspace", "Snooze options", "Resume after usage limits", "Auto-settle", "Stream reasoning", "Automatic checkpoints"]
         case .browser: ["Agent browser access", "Browser profiles", "Open links in", "Floating preview", "Search engine", "Recording frame rate", "Key presses", "Mouse presses"]
         case .devices: ["Use devices", "Agents can use devices", "Device sources", "Local simulators", "Remote desktop", "Allow remote control", "Ask on connect"]
-        case .scheduled: ["New task", "Run now"]
+        case .scheduled: ["New chat", "Run now"]
         case .projects: ["Add project", "Pin", "Remove project", "Import projects", "Actions", "Add action", "Default branch", "Setup script"]
         case .sourceControl: ["GitHub account", "GitHub App", "Automatically pull", "Remove agent credits", "Default merge method", "Git", "Jujutsu", "GitHub", "GitLab", "Bitbucket", "Azure DevOps", "Linear", "Jira", "Review guides"]
         case .worktrees: ["Worktree location", "Start from remote", "Branch naming", "Branch prefix", "Delete merged worktrees", "Delete inactive worktrees"]
         case .environments: ["Computers", "Add computer", "Map", "List", "Add environment", "Machines"]
         case .connect: ["Fondation Connect", "Enable Fondation Connect", "Sign in", "Relay online", "Require approval for new Fondation Connect devices", "Fondation Connect devices", "Allow", "Revoke", "Machines waiting to join", "Add machine", "Registered servers", "Deregister", "Passkey", "GitHub", "Apple"]
         case .sharing: ["MCP URL", "Preview tunnel", "Approve new devices", "Authorized clients", "Create link", "Pairing", "QR"]
-        case .maintenance: ["Provider update checks", "Continue threads after restarts", "Background activity", "Keep awake", "Delete old browser artifacts", "Delete old rotated logs", "Diagnostics"]
+        case .maintenance: ["Provider update checks", "Continue chats after restarts", "Background activity", "Keep awake", "Delete old browser artifacts", "Delete old rotated logs", "Diagnostics"]
         case .labs: ["Boring sidebar", "Guest links", "Linked environments", "Workflows", "Suggest next prompt", "MCP gateway", "Simlock", "Fast worktree checkout", "Agent feedback"]
         case .about: ["Version", "Mobile app", "Paired devices", "Welcome page", "Privacy policy", "Open source licenses", UIMode.toggleTitle]
-        case .archive: ["Archived chats", "Archived threads", "Restore", "Data controls"]
+        case .archive: ["Archived chats", "Archived chats", "Restore", "Data controls"]
         case .customize: ["Customize Fondation", "Providers", "MCP servers", "Skills", "Connectors", "Personality", "Memory"]
         case .connectors: ["Email", "Calendar", "Contacts", "Reminders", "Passwords", "Health", "Finances", "Location"]
-        case .memory: ["Conversation backup", "Back up now", "GitHub", "Repository", "Private repository", "fondation-memory", "MEMORY.md", "Use memory in new threads", "Exclude from backup"]
+        case .memory: ["Conversation backup", "Back up now", "GitHub", "Repository", "Private repository", "fondation-memory", "MEMORY.md", "Use memory in new chats", "Exclude from backup"]
         case .secrets: ["Secret providers", "1Password", "Add provider", "op", "Provider variables"]
         case .extensions: ["Extensions", "Automations", "Jumpspace", "Turn off", "Permissions"]
         case .jumpspace: ["Jumpspace", "Remote desktop", "Allow remote control", "Ask on connect", "Allowed devices", "Stop all"]
@@ -245,7 +246,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .providers: ["AI providers", "Sign in", "Install"]
         case .accounts: ["Accounts", "Add account", "Sign in", "When an account reaches its limit"]
         case .threads: ["Default model", "Model", "Permissions"]
-        case .memory: ["Back up now", "Use memory in new threads", "Conversation backup"]
+        case .memory: ["Back up now", "Use memory in new chats", "Conversation backup"]
         case .projects: ["Add project", "Pin", "Remove project"]
         case .sourceControl: ["GitHub account", "GitHub App", "GitHub"]
         case .connect: ["Sign in", "Passkey", "GitHub", "Apple"]
@@ -553,7 +554,7 @@ struct SettingsRootView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             // Liste les réglages modifiés ; « New thread mode » quand le Workspace par défaut n'est plus « Current checkout ».
-            let mixed = ThemeMix.changedLabels() + ((UserDefaults.standard.string(forKey: Pref.defaultWorkspace) ?? "local") != "local" ? ["New thread mode"] : [])
+            let mixed = ThemeMix.changedLabels() + ((UserDefaults.standard.string(forKey: Pref.defaultWorkspace) ?? "local") != "local" ? ["New chat mode"] : [])
             Text("Resets every preference saved on this device: notifications, sidebar and navigation entries, confirmations, appearance, chat, diffs, keybindings, voice, browser and Labs. Server defaults also reset theme, permissions, checkpoints, reasoning and keep awake for every device." + (mixed.isEmpty ? "" : " Changed: " + mixed.joined(separator: ", ") + "."))
         }
         .task {

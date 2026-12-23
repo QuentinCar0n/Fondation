@@ -19,7 +19,7 @@ struct SidebarRowLayout: Codable, Equatable {
 
     /// Jetons (`jL`) et libellés exacts.
     static let tokens: [(id: String, label: String)] = [
-        ("title", "Thread title"), ("projectIcon", "Project icon"), ("projectName", "Project name"),
+        ("title", "Chat title"), ("projectIcon", "Project icon"), ("projectName", "Project name"),
         ("environment", "Environment"), ("branch", "Branch and worktree"), ("terminals", "Running terminals"),
         ("pullRequest", "Pull request"), ("issues", "Linked issues"), ("agents", "Provider"),
         ("subagents", "Running subagents"), ("time", "Time and status"), ("spacer", "Spacer"),

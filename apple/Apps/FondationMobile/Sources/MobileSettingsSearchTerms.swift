@@ -13,7 +13,7 @@ enum MSSettingsSearchTerms {
         // SettingsAppearance
         "Appearance": ["show usage consumed", "usage limits", "usage bars", "bar direction", "used", "remaining", "quota", "percent", "theme", "dark mode", "light mode", "colors", "font size", "text size", "code", "diffs", "terminal", "word break", "math", "tool calls in chat", "hide tool calls", "commands edits searches", "work log", "zen", "final answers only"],
         // SettingsThreadRows
-        "Thread rows": ["thread list", "customize", "layout", "sidebar", "card", "branch", "worktree", "project name", "environment", "machine", "pull request", "issues", "provider", "agents", "subagents", "spacer", "hide", "row height"],
+        "Chat rows": ["thread rows", "thread list", "customize", "layout", "sidebar", "card", "branch", "worktree", "project name", "environment", "machine", "pull request", "issues", "provider", "agents", "subagents", "spacer", "hide", "row height"],
         // SettingsNavigation
         "Navigation tabs": ["tabs", "tab order", "reorder", "hide tabs"],
         // SettingsKeyboard

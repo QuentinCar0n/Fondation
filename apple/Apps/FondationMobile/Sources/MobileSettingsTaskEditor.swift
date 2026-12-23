@@ -80,7 +80,7 @@ extension MSTaskOptions.Filter {
 
 /// Libellés (THREAD_MODE_LABELS, WEBHOOK_FILTER_OPS, jours).
 enum MSTaskText {
-    static let threadModes: [(String, String)] = [("new_thread", "New thread each run"), ("continue", "One thread, same conversation"), ("fresh_session", "One thread, fresh session")]
+    static let threadModes: [(String, String)] = [("new_thread", "New chat each run"), ("continue", "One chat, same conversation"), ("fresh_session", "One chat, fresh session")]
     /// « Runs go to » : les modes de thread, plus la boîte de réception d'un bot.
     static let destinations: [(String, String)] = threadModes + [(ScheduleDestinationDTO.botKind, "A bot")]
     static let filterOps: [(String, String)] = [("equals", "equals"), ("notEquals", "does not equal"), ("in", "is one of"), ("startsWith", "starts with"), ("exists", "exists")]
@@ -153,7 +153,7 @@ struct MobileSettingsTaskEditor: View {
     private var threadLabel: String {
         guard let id = o.threadId else { return "First run starts it" }
         let t = store.shell?.activeThreads.first { $0.id == id }
-        return t.map { $0.title.isEmpty ? "Untitled thread" : $0.title } ?? "Untitled thread"
+        return t.map { $0.title.isEmpty ? "Untitled chat" : $0.title } ?? "Untitled chat"
     }
 
     /// L'environnement annonce `oneTimeSchedules`, ou la tâche est déjà ponctuelle.
@@ -244,7 +244,7 @@ struct MobileSettingsTaskEditor: View {
         let botId: String = o.destination?.botId ?? ""
         let botValue: String = bots?.first { $0.0 == botId }?.1
             ?? (botsFailed ? "Could not load bots" : bots == nil ? "Loading bots…" : bots?.isEmpty == true ? "No bots yet" : "Choose bot")
-        let botInfo: String = "Each run goes to the bot's inbox. The bot works on it in its own thread."
+        let botInfo: String = "Each run goes to the bot's inbox. The bot works on it in its own chat."
             + (o.mode == "webhook" ? " Requests to this URL become tasks for the bot. Each action needs your approval." : "")
         return MSSection("Destination", info: toBot ? botInfo : destinationInfo) {
             msSelect("Runs go to", value: modeValue, options: MSTaskText.destinations, selected: choice) { v in
@@ -261,7 +261,7 @@ struct MobileSettingsTaskEditor: View {
                 msSelect("Bot", value: botValue, options: bots ?? [], selected: botId) { o.destination = .bot($0) }
             } else if o.threadMode != "new_thread" {
                 MSSeparator()
-                MSActionRow(label: "Thread", value: threadLabel, disabled: projectId.isEmpty || saving) { pickingThread = true }
+                MSActionRow(label: "Chat", value: threadLabel, disabled: projectId.isEmpty || saving) { pickingThread = true }
             }
         }
     }
@@ -357,8 +357,8 @@ struct MobileSettingsTaskEditor: View {
     private var destinationInfo: String? {
         switch o.threadMode {
         case "new_thread": return nil
-        case "continue": return o.threadId == nil ? "Runs continue one conversation. The first run starts the thread. Deleting it also deletes this task." : "Runs continue one conversation. Deleting it also deletes this task."
-        default: return o.threadId == nil ? "Runs share one thread, each in a fresh session without earlier runs' context. The first run starts the thread. Deleting it also deletes this task." : "Runs share one thread, each in a fresh session without earlier runs' context. Deleting it also deletes this task."
+        case "continue": return o.threadId == nil ? "Runs continue one conversation. The first run starts the chat. Deleting it also deletes this task." : "Runs continue one conversation. Deleting it also deletes this task."
+        default: return o.threadId == nil ? "Runs share one chat, each in a fresh session without earlier runs' context. The first run starts the chat. Deleting it also deletes this task." : "Runs share one chat, each in a fresh session without earlier runs' context. Deleting it also deletes this task."
         }
     }
 
@@ -757,19 +757,19 @@ struct MobileSettingsTaskThreadPicker: View {
                 MSSection {
                     MSChoice(label: "First run starts it", selected: selected == nil) { onPick(nil); dismiss() }
                     ForEach(threads) { t in
-                        MSChoice(label: t.title.isEmpty ? "Untitled thread" : t.title, description: t.branch, selected: selected == t.id, separated: true) { onPick(t.id); dismiss() }
+                        MSChoice(label: t.title.isEmpty ? "Untitled chat" : t.title, description: t.branch, selected: selected == t.id, separated: true) { onPick(t.id); dismiss() }
                     }
                 }
-                if threads.isEmpty && !query.isEmpty { MSNote("No matching threads") }
+                if threads.isEmpty && !query.isEmpty { MSNote("No matching chats") }
             }
         }
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(MStyle.muted)
-                TextField("Search threads", text: $query).accessibilityLabel("Search threads")
+                TextField("Search chats", text: $query).accessibilityLabel("Search chats")
                 if !query.isEmpty {
                     Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(MStyle.muted) }
-                        .accessibilityLabel("Clear thread search")
+                        .accessibilityLabel("Clear chat search")
                 }
             }
             .padding(.horizontal, 16).frame(height: 48)

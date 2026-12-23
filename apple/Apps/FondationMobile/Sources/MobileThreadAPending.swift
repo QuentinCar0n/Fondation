@@ -31,7 +31,7 @@ struct MobilePendingTask: Codable, Identifiable, Equatable {
     /// Première ligne non vide du texte.
     var title: String {
         let line = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
-        return line.isEmpty ? "New task" : String(line.prefix(80))
+        return line.isEmpty ? "New chat" : String(line.prefix(80))
     }
 }
 

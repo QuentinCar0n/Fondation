@@ -44,9 +44,9 @@ public struct BotRoom: Codable, Equatable, Sendable {
     /// Code of the daemon's 409 when a human writes in the room (`docs/bots/error-codes.json`).
     public static let readOnlyCode = "room_read_only"
     /// What the apps show for that refusal.
-    public static let readOnlyMessage = "The team room is read-only. Write to a bot in its own thread."
+    public static let readOnlyMessage = "The team room is read-only. Write to a bot in its own chat."
     /// The read-only composer bar of the room thread, on Mac and iOS.
-    public static let readOnlyBarText = "Team room: bots post their reports here. Write to a bot in its own thread."
+    public static let readOnlyBarText = "Team room: bots post their reports here. Write to a bot in its own chat."
 
     /// True when `threadId` is the room's thread. The daemon refuses human turns there even
     /// while the room is off, so `enabled` plays no part.

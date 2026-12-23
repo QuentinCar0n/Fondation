@@ -72,7 +72,7 @@ struct FeedbackRequestCard: View {
                 Toggle(isOn: $include) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Include the conversation").font(.system(size: 13))
-                        Text(include ? "The messages of this thread are attached." : "Only the report is sent.")
+                        Text(include ? "The messages of this chat are attached." : "Only the report is sent.")
                             .font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                 }

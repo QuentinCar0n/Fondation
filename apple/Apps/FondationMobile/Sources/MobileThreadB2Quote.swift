@@ -74,7 +74,7 @@ struct MobileThreadB2QuoteSourceSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            FGroupedList {
                 Section {
                     ForEach(choices.choices) { c in
                         Button {
@@ -93,7 +93,6 @@ struct MobileThreadB2QuoteSourceSheet: View {
                         .textCase(nil)
                 }
             }
-            .listStyle(.insetGrouped)
             .navigationTitle("Choose quote source")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

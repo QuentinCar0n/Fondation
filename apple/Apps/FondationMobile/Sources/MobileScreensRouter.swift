@@ -242,7 +242,7 @@ struct MobileScreensThreadMovedScreen: View {
         let project = store.shell?.projects.first { $0.id == t?.projectId }
         VStack(spacing: 12) {
             Image(systemName: "checkmark.circle").font(.scaled(34)).foregroundStyle(MStyle.emerald)
-            Text(t?.title ?? "Thread").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
+            Text(t?.title ?? "Chat").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
             Text("Moved to \(project?.name ?? "the new project")").font(.scaled(14)).foregroundStyle(MStyle.muted)
             Button("Back to chat") { dismiss() }.buttonStyle(.bordered).padding(.top, 6)
         }

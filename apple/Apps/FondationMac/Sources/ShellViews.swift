@@ -184,7 +184,7 @@ struct ThreadBannerStack: View {
         if let t { MacChildRequestsInline(store: store, threadId: t.id) }
         NoticeStackLimit(spacing: 6) {
             systemBanners.noticeStackPriority(1)
-            NoticeBannerHost(placement: .embedded)
+            NoticeBannerHost(placement: .embedded, urgentOnly: t?.runState.isAwaitingInput == true)
             if let t {
                 lifecycleBanner(t)
                 delegatedBanner(t)
@@ -219,7 +219,7 @@ struct ThreadBannerStack: View {
     /// usage limit reset, "Settled <time>"); nil when none can show.
     private func clockPeriod(_ t: ThreadSummary?) -> Int? {
         guard let t else { return nil }
-        if t.snoozedUntilMs != nil || state.stopRequestedAt[t.id] != nil || t.runState.isPausedLimit { return 1 }
+        if t.snoozedUntilMs != nil || state.stopRequestedAt[t.id] != nil { return 1 }
         return t.settledAtMs != nil ? 30 : nil
     }
 
@@ -265,8 +265,8 @@ struct ThreadBannerStack: View {
     /// thread_remote_agents.rs). Son thread parent vit sur cette machine-là, que le démon ne nomme pas.
     @ViewBuilder private func delegatedBanner(_ t: ThreadSummary) -> some View {
         if t.linkOrigin == "delegate-remote", !state.dismissed.contains("delegated:\(t.id)") {
-            ShellBanner(tone: .neutral, icon: "arrow.turn.down.right", title: "Delegated thread",
-                        detail: "Delegated from another machine. Connect to it to open the parent thread.",
+            ShellBanner(tone: .neutral, icon: "arrow.turn.down.right", title: "Delegated chat",
+                        detail: "Delegated from another machine. Connect to it to open the parent chat.",
                         actions: [("Open Environments", { onOpenSettings(.environments) })],
                         onDismiss: { state.dismissed.insert("delegated:\(t.id)") }, dismissLabel: "Dismiss")
         }
@@ -336,7 +336,7 @@ struct ThreadBannerStack: View {
                             state.dismissed.insert("branch:\(t.id):\(start):\(now)")
                         },
                         dismissLabel: "Dismiss branch change notice",
-                        help: "This thread last ran on \(start). Sending will continue on \(now).")
+                        help: "This chat last ran on \(start). Sending will continue on \(now).")
         }
         // Pas de bannière pour l'approbation ou la question du thread lui-même
         // (rangée de la timeline et tiroir du composer) ; seulement pour les fils enfants, ci-dessous.
@@ -353,80 +353,11 @@ struct ThreadBannerStack: View {
         }
     }
 
-    /// Bannière "Usage limit reached" : Resume at reset / Cancel auto-resume / Resume now,
-    /// puis Snooze until reset / Wake now. Description : "Resets …", "Resumes …" ou "Reset …".
+    /// Paused on a usage limit: the shared card (FondationKit UsageLimitCard).
     @ViewBuilder private func usageLimitBanner(_ t: ThreadSummary) -> some View {
         if t.runState.isPausedLimit {
-            let now = Int64(state.tick.timeIntervalSince1970 * 1000)
-            let others = continueOptions(t)
-            ShellBanner(tone: .warning, icon: "gauge.with.dots.needle.100percent", title: "Usage limit reached",
-                        detail: usageLimitDetail(t, now: now),
-                        actions: others.map { a -> (String, () -> Void) in ("Continue with \(a.label)", { continueWith(t.id, a) }) } + usageLimitActions(t, now: now),
-                        actionIds: others.map { "fd.limit.continueWith.\($0.id)" })
-                // Accounts added since launch (another device, Settings) are offered too.
-                .task(id: t.id) { await store.refreshProviderAccounts() }
+            UsageLimitCard(store: store, thread: t) { onOpenSettings(.providers) }
         }
-    }
-
-    private func usageLimitDetail(_ t: ThreadSummary, now: Int64) -> String {
-        guard let reset = t.runState.resetAtMs else { return "Reset time unavailable; retry manually" }
-        let when = Self.resetTime(Date(timeIntervalSince1970: Double(reset) / 1000))
-        if reset <= now { return "Reset \(when)" }
-        return t.runState.autoResume == true ? "Resumes \(when)" : "Resets \(when)"
-    }
-
-    private func usageLimitActions(_ t: ThreadSummary, now: Int64) -> [(String, () -> Void)] {
-        let tid = t.id
-        let reset = t.runState.resetAtMs
-        let passed = reset.map { $0 <= now } ?? true
-        var actions: [(String, () -> Void)] = []
-        if t.runState.autoResume == true && !passed {
-            actions.append(("Cancel auto-resume", { setAutoResume(tid, false) }))
-        } else if passed {
-            actions.append(("Resume now", { Task { @MainActor in await store.sendTurn(text: "Continue", threadId: tid) } }))
-        } else {
-            actions.append(("Resume at reset", { setAutoResume(tid, true) }))
-        }
-        if !passed, let reset {
-            if (t.snoozedUntilMs ?? 0) > now {
-                actions.append(("Wake now", { Task { @MainActor in await SidebarAPI.snooze(store.baseURL, tid, until: nil); await store.refreshShell() } }))
-            } else {
-                let until = Date(timeIntervalSince1970: Double(reset) / 1000)
-                actions.append(("Snooze until reset", { Task { @MainActor in await SidebarAPI.snooze(store.baseURL, tid, until: until); await store.refreshShell() } }))
-            }
-        }
-        return actions
-    }
-
-    /// Other accounts of the thread's provider, unless the limit setting is "Wait".
-    private func continueOptions(_ t: ThreadSummary) -> [ProviderAccount] {
-        guard ContinueOptions.showsOffers(limitAction: store.settings?.limitAction ?? "offer") else { return [] }
-        return ContinueOptions.accounts(threadInstance: t.providerInstanceId, accounts: store.providerAccounts, now: state.tick)
-    }
-
-    private func continueWith(_ id: String, _ a: ProviderAccount) {
-        Task { @MainActor in
-            do {
-                try await store.continueThread(threadId: id, accountId: a.id)
-                await store.refreshShell()
-            } catch {
-                ToastCenter.shared.show(.error, "Could not continue with \(a.label)")
-            }
-        }
-    }
-
-    private func setAutoResume(_ id: String, _ on: Bool) {
-        Task { @MainActor in
-            let ok = await store.setAutoResume(threadId: id, on)
-            if !ok { ToastCenter.shared.show(.error, "Could not change auto-resume") }
-        }
-    }
-
-    /// "at 3:45 PM" aujourd'hui, sinon "Dec 13 at 3:45 PM".
-    static func resetTime(_ d: Date) -> String {
-        let time = TimestampFormat.current.time(d)
-        if Calendar.current.isDateInToday(d) { return "at \(time)" }
-        return "\(d.formatted(.dateTime.month(.abbreviated).day())) at \(time)"
     }
 
     /// Refus ou perte de connexion à l'envoi (`sendTurnFailure`, remis à nil au prochain envoi).
@@ -454,7 +385,7 @@ struct ThreadBannerStack: View {
             let agent = store.providers.first { $0.instanceId == t.providerInstanceId }?.label
             ShellBanner(tone: .error, icon: "exclamationmark.triangle", title: HumanErrors.title(code: t.runState.code, agent: agent), expandableDetail: msg,
                         actions: workspaceLimit ? [("Copy request for admin", {
-                            let req = "Please check Fondation on \(store.shell?.environment.name ?? "this Mac"): thread \(t.id) failed with \"\(msg)\"."
+                            let req = "Please check Fondation on \(store.shell?.environment.name ?? "this Mac"): chat \(t.id) failed with \"\(msg)\"."
                             if shellCopy(req, what: "the request") {
                                 ToastCenter.shared.show(.success, "Request copied", description: "Send it to your workspace admin.")
                             }
@@ -482,8 +413,8 @@ struct ThreadUnavailableView: View {
     var body: some View {
         VStack(spacing: 10) {
             Image(systemName: "bubble.left.and.exclamationmark.bubble.right").font(.system(size: 26)).foregroundStyle(FStyle.fgMuted(scheme))
-            Text("Thread unavailable").font(.system(size: 16, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
-            Text("This thread is on an environment this app is not connected to.")
+            Text("Chat unavailable").font(.system(size: 16, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
+            Text("This chat is on an environment this app is not connected to.")
                 .font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme)).multilineTextAlignment(.center)
             SidebarDialogButton(title: "Open Environments", primary: true, action: onOpenEnvironments)
         }
@@ -509,7 +440,7 @@ struct MoveThreadDialog: View {
 
     var body: some View {
         let list = projects.filter { $0.id != thread.projectId && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
-        SidebarDialog(title: "Move thread to project", subtitle: "\"\(thread.title)\" keeps its history and runs in the new project's folder.", onClose: onClose) {
+        SidebarDialog(title: "Move chat to project", subtitle: "\"\(thread.title)\" keeps its history and runs in the new project's folder.", onClose: onClose) {
             TextField("Search projects...", text: $query)
                 .textFieldStyle(.plain).font(.system(size: 14))
                 .padding(.horizontal, 10).frame(height: 32)
@@ -546,7 +477,7 @@ struct MoveThreadDialog: View {
                 Button("Check again", action: onCheckAgain).buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
                 Spacer()
                 SidebarDialogButton(title: "Cancel", action: onClose)
-                SidebarDialogButton(title: "Move thread", primary: true) { if let s = selected { onMove(s) } }
+                SidebarDialogButton(title: "Move chat", primary: true) { if let s = selected { onMove(s) } }
                     .disabled(selected == nil).opacity(selected == nil ? 0.5 : 1)
             }
         }
@@ -566,7 +497,7 @@ struct ContinueElsewhereDialog: View {
     @State private var selected: String?
 
     var body: some View {
-        SidebarDialog(title: "Move thread to another machine", subtitle: "The conversation continues on the machine you pick.", onClose: onClose) {
+        SidebarDialog(title: "Move chat to another machine", subtitle: "The conversation continues on the machine you pick.", onClose: onClose) {
             if machines.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
@@ -574,7 +505,7 @@ struct ContinueElsewhereDialog: View {
                         Button("Link one in Settings", action: onLinkMachine).buttonStyle(.plain)
                             .font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
                     }
-                    Text("Link another machine running Fondation, such as a VPS, so agents here can launch and drive threads there.")
+                    Text("Link another machine running Fondation, such as a VPS, so agents here can launch and drive chats there.")
                         .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
                 }
             } else {
@@ -593,7 +524,7 @@ struct ContinueElsewhereDialog: View {
                 SidebarDialogButton(title: "Cancel", action: onClose)
                 if let m = machines.first(where: { $0.environmentId == selected }) {
                     SidebarDialogButton(title: "Add project and move") { onMove(m, true) }
-                    SidebarDialogButton(title: "Move thread", primary: true) { onMove(m, false) }
+                    SidebarDialogButton(title: "Move chat", primary: true) { onMove(m, false) }
                 }
             }
         }
@@ -961,7 +892,7 @@ struct ThreadHoverCard: View {
         .frame(width: 300, alignment: .leading)
         .fPopoverChrome(radius: 10)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Thread preview: \(thread.title)")
+        .accessibilityLabel("Chat preview: \(thread.title)")
         .task(id: thread.id) {
             guard let page = await SidebarAPI.page(base, thread.id) else { return }
             let msgs = page.items.filter { $0.kind.type == "user_message" || $0.kind.type == "assistant_message" || $0.kind.type == "agent_message" }
@@ -1115,7 +1046,7 @@ struct SettledMoreRow: View {
     private func label(_ remaining: Int) -> String {
         switch state.settledLoad {
         case .loading: return "Loading"
-        case .failed: return "Could not load older threads. Retry"
+        case .failed: return "Could not load older chats. Retry"
         case .idle: return "Show \(min(remaining, SidebarSectionState.settledPage)) more"
         }
     }

@@ -72,7 +72,7 @@ struct MobileAppearanceSettings: View {
                 MSSeparator()
                 MSSliderRow(icon: "textformat.size", label: "Text size", value: $baseFontSize, range: MobilePref.baseFontSizeRange,
                             step: 1, valueLabel: "\(Int(baseFontSize)) pt")
-                    .pageInfoNote(PageInfoText.localized("Text size"), PageInfoText.localized("Size of the agent's replies in threads."))
+                    .pageInfoNote(PageInfoText.localized("Text size"), PageInfoText.localized("Size of the agent's replies in chats."))
                 if uiMode == .advanced {
                     MSSeparator(icon: true)
                     MSMenuRow(icon: "textformat", label: "Font", options: MobilePref.fonts.map { ($0.id, $0.label, $0.detail) },
@@ -114,7 +114,7 @@ struct MobileAppearanceSettings: View {
                 }
                 MSSection {
                     MSSwitch(icon: "chart.bar", label: "Show usage consumed", hint: "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.", isOn: $showUsed)
-                    MSLinkRow(icon: "text.alignleft", label: "Thread rows", separated: true) { MobileThreadRowsSettings().navigationTitle("Thread rows").navigationBarTitleDisplayMode(.inline) }
+                    MSLinkRow(icon: "text.alignleft", label: "Chat rows", separated: true) { MobileThreadRowsSettings().navigationTitle("Chat rows").navigationBarTitleDisplayMode(.inline) }
                 }
             }
         }

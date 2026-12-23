@@ -1,0 +1,26 @@
+id: C7
+title: On the Mac, a message sent during an approval declines it with these words, and Stop works
+persona: P3
+lane: [quick, nightly]
+devices: [mac]
+steps:
+  - daemon: { create_thread: { title: "C7 redirect", mode: "supervised" } }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - daemon: { send: "/approve push" }
+  - mac: { visible: "fd.approval.card", timeout_ms: 5000 }
+  # Empty field: Stop is there while the approval waits.
+  - mac: { visible: "fd.composer.stop", timeout_ms: 3000 }
+  - mac: { screenshot: "C7-waiting" }
+  - mac: { type: "fd.composer.field", text: "Do not push, open a PR instead" }
+  - mac: { key: "return" }
+  - wait: { daemon: "approval.decision?.deny?.feedback === 'Do not push, open a PR instead'", timeout_ms: 5000 }
+  - mac: { count: "thread is busy", equals: 0 }
+  - daemon: { settle: true }
+  - mac: { screenshot: "C7-redirected" }
+  - daemon: { create_thread: { title: "C7 stop", mode: "supervised" } }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - daemon: { send: "/approve deploy" }
+  - mac: { visible: "fd.composer.stop", timeout_ms: 5000 }
+  - mac: { press: "fd.composer.stop" }
+  - wait: { daemon: "run.state != 'awaiting_input'", timeout_ms: 5000 }
+  - mac: { gone: "fd.approval.card", timeout_ms: 3000 }

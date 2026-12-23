@@ -115,7 +115,7 @@ public enum LinkAccessLevel: String, CaseIterable, Sendable, Identifiable {
     }
     public var detail: String {
         switch self {
-        case .readOnly: "Read projects and threads. Cannot start, message or change anything."
+        case .readOnly: "Read projects and chats. Cannot start, message or change anything."
         case .supervised: "Ask before commands and file changes."
         case .autoAcceptEdits: "Auto-approve edits, ask before other actions."
         case .auto: "Supported providers approve routine actions; others still ask."
@@ -175,7 +175,7 @@ struct HandoffRequestCard: View {
 
     var body: some View {
         TimelineCardChrome {
-            Text("Move this thread to another machine?")
+            Text("Move this chat to another machine?")
                 .font(.system(size: 13, weight: .semibold))
             Text("It moves with its conversation and its code, uncommitted changes included. This copy becomes read-only.")
                 .font(.system(size: 12))
@@ -199,7 +199,7 @@ struct HandoffRequestCard: View {
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 if let s = selected, !s.linked {
-                    Text("This machine is not linked to \(s.label) yet. Moving the thread links them first, with a code this device creates there. Choose what agents here may do there.")
+                    Text("This machine is not linked to \(s.label) yet. Moving the chat links them first, with a code this device creates there. Choose what agents here may do there.")
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     LinkAccessPicker(value: $access, forWriting: true)
@@ -294,7 +294,7 @@ struct LinkReviewSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(chosen.map { "Link \($0.label)" } ?? "Link a machine")
                 .font(.system(size: 15, weight: .semibold))
-            Text("Agents here can then launch, message and wait on threads there. Revoke it in that machine's Sharing & access.")
+            Text("Agents here can then launch, message and wait on chats there. Revoke it in that machine's Sharing & access.")
                 .font(.system(size: 12)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if step == "machine" {

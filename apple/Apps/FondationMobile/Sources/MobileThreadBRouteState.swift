@@ -94,7 +94,7 @@ struct MobileThreadBUnavailableScreen: View {
         Group {
             switch reason {
             case .unknownEnvironment:
-                message(title: "Environment not added", detail: "Add it to open this thread.") {
+                message(title: "Environment not added", detail: "Add it to open this chat.") {
                     button("Add computer", primary: true) { MobileScreens.push(.environments) }
                 }
             case .unsupported:
@@ -103,12 +103,12 @@ struct MobileThreadBUnavailableScreen: View {
                 }
             case .switchedOff(let env, let url):
                 // Design review IOS-1: "switched off" reads as "Paused in Fondation", Turn on as Resume.
-                message(title: "\(Self.machineName(env, url: url)) is paused in Fondation", detail: "Resume it to open this thread.") {
+                message(title: "\(Self.machineName(env, url: url)) is paused in Fondation", detail: "Resume it to open this chat.") {
                     button("Resume", primary: true) { if let u = URL(string: url) { store.reconnect(to: u) } }
                     button("Computers", primary: false) { MobileScreens.push(.environments) }
                 }
             case .notFound(let env):
-                message(title: "Thread not found", detail: "It may be deleted or not on \(env).") {
+                message(title: "Chat not found", detail: "It may be deleted or not on \(env).") {
                     button("Reconnect", primary: true, busy: busy) {
                         busy = true
                         MobileThreadBRouteState.shared.notFound.remove(threadId)
@@ -124,7 +124,7 @@ struct MobileThreadBUnavailableScreen: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
-                    Text("Thread").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                    Text("Chat").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
                     if let sub = subtitle {
                         Text(sub).font(.scaled(12)).foregroundStyle(MStyle.muted)
                     }
@@ -189,9 +189,9 @@ struct MobileThreadBCreationFailedCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Could not start task".uppercased()).font(.scaled(11, weight: .bold)).kerning(1.1)
+            Text("Could not start chat".uppercased()).font(.scaled(11, weight: .bold)).kerning(1.1)
                 .foregroundStyle(MStyle.danger)
-                .accessibilityLabel("Could not start task")
+                .accessibilityLabel("Could not start chat")
             Text(reason).font(.scaled(14)).foregroundStyle(MStyle.fg.opacity(0.8))
             Text("Your prompt was kept in the project draft.").font(.scaled(12)).foregroundStyle(MStyle.fg.opacity(0.8))
             Button(action: onEditTask) {

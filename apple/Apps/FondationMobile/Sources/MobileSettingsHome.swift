@@ -51,7 +51,7 @@ enum MSHomeIndex {
         .init(title: "General", icon: "gearshape", keywords: ["Language", "Appearance", "Send with", "Voice", "Dictation", "Read aloud", "Open on launch"]),
         .init(title: "Chats & projects", icon: "folder", route: "Projects", keywords: ["Projects", "Add project", "Project settings"]),
         .init(title: "Extensions", icon: "square.grid.2x2", keywords: ["Automations", "Jumpspace", "Turn off", "Permissions"]),
-        .init(title: "Archived chats", icon: "archivebox", route: "Archive", keywords: ["Archive", "Archived", "Archived threads", "Restore"]),
+        .init(title: "Archived chats", icon: "archivebox", route: "Archive", keywords: ["Archive", "Archived", "Archived chats", "Restore"]),
     ]
     /// More: the rest.
     static let more: [MSHomeEntry] = [
@@ -80,7 +80,7 @@ enum MSHomeIndex {
         .init(title: "MCP servers", icon: "puzzlepiece.extension", advanced: true),
         .init(title: "Widgets", icon: "square.grid.2x2", keywords: ["Home Screen", "Templates", "Make your own widgets"], advanced: true),
         .init(title: "Chat", icon: "bubble.left.and.bubble.right", advanced: true),
-        .init(title: "Thread rows", icon: "text.alignleft", advanced: true),
+        .init(title: "Chat rows", icon: "text.alignleft", advanced: true),
         .init(title: "Navigation tabs", icon: "line.3.horizontal", advanced: true),
         .init(title: "Keyboard", icon: "keyboard", advanced: true),
         .init(title: "Chat defaults", icon: "text.bubble", route: "Threads", keywords: ["Threads", "Auto-settle", "Workspace", "Response streaming"], advanced: true),

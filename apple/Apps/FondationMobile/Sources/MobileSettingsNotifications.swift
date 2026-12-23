@@ -93,7 +93,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
             case .approval:
                 return r.occurrence?.hasPrefix(FondationBotNotice.cardOccurrence("")) == true ? Category.botApproval : Category.approval
             case .question: return Category.question
-            case .turnFinished: return Category.finished
+            case .turnFinished, .expired: return Category.finished
             case .failed, .error: return Category.failed
             case .hostHealth: return Category.host
             case .pullRequest, .info: return Category.info
@@ -553,11 +553,11 @@ struct MobileSettingsNotifications: View {
                 MSActionRow(icon: "gearshape", label: "Open Settings", hint: "Opens Fondation's notification settings in the Settings app.",
                             separated: true, chevron: false) { openSettings() }
             }
-            MSSection("Agent activity", info: "While you use Fondation on another device, this device stays quiet. Reading a thread anywhere clears its notifications here. Repeats of the same event are grouped into one notification.") {
+            MSSection("Agent activity", info: "While you use Fondation on another device, this device stays quiet. Reading a chat anywhere clears its notifications here. Repeats of the same event are grouped into one notification.") {
                 MSSwitch(icon: "bell.badge", label: "Device Notifications", subtitle: subtitle, hint: "Agent activity updates for eligible environments.",
                          isOn: Binding(get: { device && status == .authorized }, set: { v in Task { await change(v) } }),
                          disabled: status == nil)
-                MSSwitch(icon: "person.badge.clock", label: "Only when a thread needs you", hint: "Approvals, questions and failures. Finished turns stay quiet.",
+                MSSwitch(icon: "person.badge.clock", label: "Only when a chat needs you", hint: "Approvals, questions and failures. Finished turns stay quiet.",
                          isOn: Binding(get: { onlyNeeded }, set: { v in onlyNeeded = v; Task { await updateRegistration() } }), separated: true, disabled: status == nil)
                 MSSwitch(icon: "bolt.circle", label: "Live Activity Updates", subtitle: liveSubtitle, hint: "The running turn on the Lock Screen and in the Dynamic Island.",
                          isOn: Binding(get: { live && MSTurnActivity.available }, set: { v in live = v; MSTurnActivity.shared.sync(store) }),
@@ -572,12 +572,12 @@ struct MobileSettingsNotifications: View {
                 eventSwitch("exclamationmark.triangle", "Machine health", $hostHealth)
                 eventSwitch("arrow.triangle.pull", "Pull request and CI updates", $pullRequest)
             }
-            MSSection("Delivery", info: "In-app banners show above the composer for other threads while Fondation is open. The thread on screen never notifies. When the machine is linked to your Fondation account, alerts also reach this iPhone by push while the app is closed.") {
+            MSSection("Delivery", info: "In-app banners show above the composer for other chats while Fondation is open. The chat on screen never notifies. When the machine is linked to your Fondation account, alerts also reach this iPhone by push while the app is closed.") {
                 MSSwitch(icon: "speaker.wave.2", label: "Sound", isOn: $sound)
                 MSSwitch(icon: "rectangle.topthird.inset.filled", label: "In-app banners", isOn: $inApp, separated: true)
                 // [push] Privacy of notifications that reach this iPhone by push through Fondation Connect.
-                MSSwitch(icon: "text.bubble", label: "Show thread titles",
-                         hint: "Notifications sent while Fondation is closed show the thread title. Off: \"Turn finished in <project>\".",
+                MSSwitch(icon: "text.bubble", label: "Show chat titles",
+                         hint: "Notifications sent while Fondation is closed show the chat title. Off: \"Turn finished in <project>\".",
                          isOn: Binding(get: { pushTitles }, set: { v in pushTitles = v; Task { await updateRegistration() } }),
                          separated: true)
             }
@@ -608,7 +608,7 @@ struct MobileSettingsNotifications: View {
                     MobileNotificationInbox()
                 }
                 if !center.mutedThreads.isEmpty {
-                    MSActionRow(icon: "bell.slash", label: "Unmute all threads", value: "\(center.mutedThreads.count)",
+                    MSActionRow(icon: "bell.slash", label: "Unmute all chats", value: "\(center.mutedThreads.count)",
                                 separated: true, chevron: false) {
                         for t in center.mutedThreads { center.setMuted(thread: t, false) }
                     }

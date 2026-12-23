@@ -48,30 +48,12 @@ enum SettingsColors {
     static func themeCard(_ s: ColorScheme) -> Color { FStyle.themed(s, \.cardBg) ?? (s == .dark ? FStyle.hex(0x242424) : FStyle.hex(0xF7F7F7)) }
     static func themeCardBorder(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.09 : 0.1) }
     static func kbd(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.08 : 0.06) }
-    /// Interrupteurs, curseurs et boutons principaux : bleu des réglages, ou accent du thème
-    /// Claude / Codex quand l'un d'eux est actif. Couleur dynamique AppKit (apparence dessinée).
-    static var switchOn: Color {
-        _ = FStyle.theme
-        return Color(nsColor: NSColor(name: nil) { appearance in
-            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let v = FondationThemeStore.shared.palette(dark ? .dark : .light)?.accent ?? (dark ? 0x2B71D6 : 0x2A6FDB)
-            return NSColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255,
-                           blue: CGFloat(v & 0xFF) / 255, alpha: 1)
-        })
-    }
+    /// Interrupteurs, curseurs et boutons principaux : l'accent de l'app, le même que partout ailleurs.
+    static var switchOn: Color { FStyle.accentAuto }
     static func switchOff(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.2 : 0.14) }
     static func switchThumbOff(_ s: ColorScheme) -> Color { FStyle.hex(0xFFFFFF) }
-    /// Pastille d'un interrupteur activé : couleur « sur accent » du thème, pour rester visible
-    /// quand l'accent est clair (Codex sombre : accent blanc, pastille quasi noire).
-    static var switchThumbOn: Color {
-        _ = FStyle.theme
-        return Color(nsColor: NSColor(name: nil) { appearance in
-            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let v = FondationThemeStore.shared.palette(dark ? .dark : .light)?.onAccent ?? 0xFFFFFF
-            return NSColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255,
-                           blue: CGFloat(v & 0xFF) / 255, alpha: 1)
-        })
-    }
+    /// Texte ou pastille posés sur `switchOn`.
+    static var switchThumbOn: Color { FStyle.onAccentAuto }
 }
 
 /// Bordure intérieure 1 px (comme `border` CSS) : évite le trait à cheval sur deux pixels.

@@ -246,8 +246,8 @@ struct CreateLinkSheet: View {
     @State private var copied = ""
 
     static let permissions: [(String, String, String)] = [
-        ("read-only", "Read only", "View threads, files, terminals, and diagnostics."),
-        ("threads", "Threads", "Start, steer, and review threads."),
+        ("read-only", "Read only", "View chats, files, terminals, and diagnostics."),
+        ("threads", "Chats", "Start, steer, and review chats."),
         ("terminals", "Terminals", "Open and type in terminals."),
         ("files", "Files", "Read and change files."),
         ("source-control", "Source control", "Commit, push, and manage pull requests."),

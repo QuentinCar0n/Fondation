@@ -27,7 +27,7 @@ struct MobileThreadAFeedbackSubmission: Identifiable, Equatable {
     var description: String? {
         switch status {
         case .uploading: nil
-        case let .sent(id): "Thread ID: \(id)"
+        case let .sent(id): "Chat ID: \(id)"
         case let .failed(msg): msg
         }
     }
@@ -325,7 +325,7 @@ struct MobileThreadAManagedModeNotice: View {
             if let target = limits.target(for: permission), let org = limits.organization {
                 let label = MobileThreadAManagedLimits.label(target)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("\(org) limits threads to \(label). Switch this thread's mode to continue.")
+                    Text("\(org) limits chats to \(label). Switch this chat's mode to continue.")
                         .font(.footnote)
                         .foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)

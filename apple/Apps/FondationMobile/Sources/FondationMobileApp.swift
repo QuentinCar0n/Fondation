@@ -164,7 +164,7 @@ struct FondationMobileRootView: View {
                     if let tid = store.selectedThreadId {
                         mobileThreadView(threadId: tid)
                     } else {
-                        ContentUnavailableView("Sélectionnez un thread", systemImage: "bubble.left.and.bubble.right")
+                        ContentUnavailableView("Sélectionnez un chat", systemImage: "bubble.left.and.bubble.right")
                     }
                 } detail: {
                     inspectorContainer
@@ -185,7 +185,7 @@ struct FondationMobileRootView: View {
                                             Task {
                                                 _ = await store.createThread(
                                                     projectId: pid,
-                                                    title: "Nouveau thread",
+                                                    title: "Nouveau chat",
                                                     provider: selectedProvider
                                                 )
                                             }
@@ -246,7 +246,7 @@ struct FondationMobileRootView: View {
                 )
             }
         }
-        .searchable(text: $searchQuery, prompt: "Rechercher dans tous les threads…")
+        .searchable(text: $searchQuery, prompt: "Rechercher dans tous les chats…")
         .onChange(of: searchQuery) { _, val in
             Task { await store.search(val) }
         }
@@ -482,7 +482,7 @@ struct FondationMobileRootView: View {
             .padding(12)
             .background(FondationPalette.rightPanelBg(scheme))
         }
-        .navigationTitle(store.currentPage?.thread.title ?? "Thread")
+        .navigationTitle(store.currentPage?.thread.title ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: threadId) {
             await store.loadThread(threadId)

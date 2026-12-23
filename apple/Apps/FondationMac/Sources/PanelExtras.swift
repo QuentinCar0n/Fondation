@@ -157,7 +157,7 @@ struct ThreadDetailsChooseMenu: View {
     @Binding var itemsCSV: String
     @Binding var orderCSV: String
     var body: some View {
-        Section("Show in thread details") {
+        Section("Show in chat details") {
             ForEach(ThreadDetailsItem.allCases) { item in
                 Toggle(item.label, isOn: Binding(get: { ThreadDetailsLayout.isVisible(item, csv: itemsCSV) },
                                                  set: { _ in itemsCSV = ThreadDetailsLayout.toggled(item, csv: itemsCSV) }))
@@ -487,7 +487,7 @@ struct EnvLineageBlock: View {
             VStack(spacing: 0) {
                 EnvSectionHeader(title: "Lineage") { EmptyView() }
                 if showParent, let p = parent {
-                    EnvCardRow(title: p.title, detail: "Parent", axLabel: "Open parent thread in this chat") {
+                    EnvCardRow(title: p.title, detail: "Parent", axLabel: "Open parent chat here") {
                         EnvGlyph(system: "arrow.turn.left.up")
                     } trailing: { EmptyView() } action: { onOpen(p) }
                 }
@@ -757,7 +757,7 @@ struct EnvRepositoriesBlock: View {
                     FIcon(name: .folderGit, size: 15, color: FStyle.fgMuted(scheme))
                 } trailing: { EmptyView() } action: { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
                 .contextMenu {
-                    Button("Remove from this thread") { ThreadRepositories.set(threadId, extras.filter { $0 != path }); revision += 1 }
+                    Button("Remove from this chat") { ThreadRepositories.set(threadId, extras.filter { $0 != path }); revision += 1 }
                 }
             }
             if extras.count > Self.cap {
@@ -799,7 +799,7 @@ struct EnvPullRequestRow: View {
                 FIcon(name: .gitPullRequest, size: 15, color: pr.isDraft ? FStyle.fgMuted(scheme) : Color.green)
             } trailing: { EmptyView() } action: { onOpen() }
             Menu {
-                if pr.reviewDecision == "CHANGES_REQUESTED" { Button("Fix in this thread") { onFix() } }
+                if pr.reviewDecision == "CHANGES_REQUESTED" { Button("Fix in this chat") { onFix() } }
                 Button("Resolve") { if let u = URL(string: pr.url + "/conflicts") { NSWorkspace.shared.open(u) } }
                 if pr.isDraft { Button("Ready") { onReady() } } else { Button("Merge") { Task { shownHead = await loadHead(); confirmMerge = true } } }
                 Divider()

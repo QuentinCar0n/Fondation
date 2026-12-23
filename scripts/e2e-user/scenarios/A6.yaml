@@ -1,5 +1,5 @@
 id: A6
-title: Premier lancement Mac, le guide de démarrage montre ses 5 étapes
+title: Premier lancement Mac, le guide de démarrage montre une seule liste, 4 étapes et 2 facultatives
 persona: P1
 lane: [quick, nightly]
 devices: [mac]
@@ -8,16 +8,30 @@ steps:
   # Fresh first launch: the guide's saved progress is cleared (lib/mac.mjs, E2E_FIRST_RUN=1).
   - mac: { launch: true, env: { E2E_FIRST_RUN: "1", FONDATION_DAEMON_URL: "${empty.base}", FONDATION_DAEMON_TOKEN_FILE: "${empty.tokenFile}" } }
   - mac: { visible: "fd.onboarding.checklist", timeout_ms: 10000 }
-  - mac: { count: "fd.onboarding.step.", equals: 5 }
+  - mac: { count: "fd.onboarding.step.", equals: 6 }
   - mac: { visible: "fd.onboarding.step.service" }
   - mac: { visible: "fd.onboarding.step.agent" }
   - mac: { visible: "fd.onboarding.step.project" }
-  - mac: { visible: "fd.onboarding.step.phone" }
   - mac: { visible: "fd.onboarding.step.firstChat" }
+  - mac: { visible: "fd.onboarding.step.account" }
+  - mac: { visible: "fd.onboarding.step.phone" }
   # The service answers (the empty daemon); nothing to chat in yet: the first chat waits.
   - mac: { visible: "Fondation service, done", timeout_ms: 8000 }
-  - mac: { visible: "Your first chat, later" }
+  - mac: { visible: "First chat, later" }
   - mac: { visible: "fd.onboarding.skip" }
+  # One guide on the page: the old numbered steps are gone.
+  - mac: { count: "2  AI provider", equals: 0 }
   - mac: { screenshot: "A6-checklist" }
+  # The phone is optional: its code opens under its row at any time.
+  - mac: { press: "fd.onboarding.open.phone" }
+  - mac: { visible: "Pairing QR code", timeout_ms: 8000 }
+  - mac: { screenshot: "A6-phone" }
+  - mac: { press: "fd.onboarding.open.phone" }
+  - mac: { gone: "Pairing QR code", timeout_ms: 3000 }
+  # A project added: its step is done, the next one is the first chat, the optional ones do not block.
+  - daemon: { on: empty, dispatch: { type: create_project, project_id: "prj_guide", name: "guide", root_path: "${repos.notes}" } }
+  - mac: { visible: "Project folder, done", timeout_ms: 8000 }
+  - mac: { visible: "iPhone, optional" }
+  - mac: { screenshot: "A6-project-done" }
 teardown:
   - mac: { launch: true, env: {} }

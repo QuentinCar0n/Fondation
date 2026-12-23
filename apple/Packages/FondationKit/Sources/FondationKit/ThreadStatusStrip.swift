@@ -73,7 +73,7 @@ public struct ThreadStatusStrip: View {
             }
             .buttonStyle(.plain)
             .disabled(line.kind == .readOnly)
-            .accessibilityHint(line.kind == .readOnly ? "" : "Shows the end of the thread")
+            .accessibilityHint(line.kind == .readOnly ? "" : "Shows the end of the chat")
             #if os(macOS)
             if line.kind == .failed, let retry = retryAction() {
                 Button("Retry", action: retry)

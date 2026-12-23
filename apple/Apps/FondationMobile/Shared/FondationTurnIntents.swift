@@ -10,7 +10,7 @@ struct TurnStopIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Stop the turn"
     static let isDiscoverable = false
 
-    @Parameter(title: "Thread") var threadId: String
+    @Parameter(title: "Chat") var threadId: String
 
     init() {}
     init(threadId: String) { self.threadId = threadId }
@@ -27,7 +27,7 @@ struct TurnApprovalIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Answer the approval"
     static let isDiscoverable = false
 
-    @Parameter(title: "Thread") var threadId: String
+    @Parameter(title: "Chat") var threadId: String
     @Parameter(title: "Request") var requestId: String
     @Parameter(title: "Allow") var allow: Bool
 

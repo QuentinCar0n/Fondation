@@ -80,13 +80,13 @@ struct MobileScreensGuestShareSheet: View {
                     .background(MStyle.card, in: Circle())
                     .overlay(Circle().stroke(MStyle.borderSubtle))
                     .accessibilityHidden(true)
-                Text("The guest sees the thread as you do, including command output and the agent's reasoning. Each message they send waits for you.")
+                Text("The guest sees the chat as you do, including command output and the agent's reasoning. Each message they send waits for you.")
                     .font(.scaled(14)).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             VStack(alignment: .leading, spacing: 6) {
                 if !loaded {
-                    Text(deleted ? "This thread was deleted." : "Checking for an active link…").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                    Text(deleted ? "This chat was deleted." : "Checking for an active link…").font(.scaled(14)).foregroundStyle(MStyle.muted)
                 } else if let active {
                     Text(active.guestName.map { "\($0) is a guest. A new link ends their access." } ?? "A guest link is active. A new link ends the current one.")
                         .font(.scaled(14)).foregroundStyle(MStyle.fg)
@@ -94,7 +94,7 @@ struct MobileScreensGuestShareSheet: View {
                     Text("The link works once and expires in 24 hours.").font(.scaled(14)).foregroundStyle(MStyle.fg)
                 }
                 if pending {
-                    Text("Send or dismiss pending guest messages in the thread before creating a new link.")
+                    Text("Send or dismiss pending guest messages in the chat before creating a new link.")
                         .font(.scaled(14)).foregroundStyle(MStyle.muted)
                 }
                 if let failed {
@@ -158,7 +158,7 @@ struct MobileScreensGuestShareSheet: View {
 
     private func create() async {
         if pending {
-            alert = ("Guest messages are waiting", "Send or dismiss pending guest messages in the thread before creating a new link.")
+            alert = ("Guest messages are waiting", "Send or dismiss pending guest messages in the chat before creating a new link.")
             return
         }
         creating = true

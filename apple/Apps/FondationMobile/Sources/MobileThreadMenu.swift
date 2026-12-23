@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 // [menus] Design review NAV-6: the thread's "…" menu on iPhone. Top: a row of three actions
-// (Rename, Pin, Share), Model and Autonomy. Middle: Files, Terminal, Git (MobileEmbeddedChrome).
+// (Rename, Pin, Share), Model and Permissions. Middle: Files, Terminal, Git (MobileEmbeddedChrome).
 // Bottom: Copy Link, Archive, Delete. Every entry calls a path that already exists: the store's
 // thread update, archive and delete calls, the guest share sheet, the composer's model sheet and
 // permission mode.
@@ -18,7 +18,7 @@ final class MobileThreadMenuModel {
     private init() {}
 }
 
-/// Top of the menu: the action row, Model and Autonomy.
+/// Top of the menu: the action row, Model and Permissions.
 struct MobileThreadMenuTop: View {
     var store: FondationStoreViewModel
     let threadId: String
@@ -54,7 +54,7 @@ struct MobileThreadMenuTop: View {
                 Label(m.title, systemImage: m.symbol).tag(m.raw)
             }
         } label: {
-            Label("Autonomy", systemImage: "checkmark.shield")
+            Label("Permissions", systemImage: "checkmark.shield")
             Text(Self.modes.first { $0.raw == permission }?.title ?? "Auto")
         }
         .pickerStyle(.menu)
@@ -109,8 +109,8 @@ struct MobileThreadMenuBottom: View {
                     if r.failures.isEmpty {
                         MobileToastCenter.shared.success("Chat archived")
                     } else {
-                        MobileChatsListScreen.reportFailures(r, single: "Could not archive thread",
-                                                             plural: { n in "Could not archive \(n) threads" })
+                        MobileChatsListScreen.reportFailures(r, single: "Could not archive chat",
+                                                             plural: { n in "Could not archive \(n) chats" })
                     }
                 }
             } label: { Label("Archive", systemImage: "archivebox") }
@@ -158,7 +158,7 @@ struct MobileThreadMenuDialogs: ViewModifier {
     private func delete(_ id: String) {
         Task {
             if let e = await store.deleteThreadPermanently(id) {
-                MobileThreadPRLinks.alert("Could not delete thread", e, retry: { delete(id) })
+                MobileThreadPRLinks.alert("Could not delete chat", e, retry: { delete(id) })
                 return
             }
             if store.selectedThreadId == id {

@@ -10,10 +10,10 @@ import SwiftUI
 // feuille "Add Comment" (ReviewCommentComposerSheet.tsx) et toast "Quoted in draft".
 
 enum MobileReviewSection: String, CaseIterable, Identifiable {
-    case changes, uncommitted, turn
+    case changes, uncommitted, turn, commits
     var id: String { rawValue }
     var title: String {
-        switch self { case .changes: "Changes"; case .uncommitted: "Uncommitted"; case .turn: "Latest turn" }
+        switch self { case .changes: "Changes"; case .uncommitted: "Uncommitted"; case .turn: "Latest turn"; case .commits: "Commits" }
     }
 }
 
@@ -54,9 +54,16 @@ struct MobileScreensReviewScreen: View {
     @Bindable var store: FondationStoreViewModel
     let threadId: String
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("fondation.mobile.review.hideTests") private var hideTests = false
+    @AppStorage("fondation.mobile.review.hideTests") var hideTests = false
+    /// The options the workspace panel's own diff had: this screen is the only one on the iPhone.
+    @State var base = "auto"
+    @State var baseLabel: String?
+    @State var collapsed: Set<String> = []
+    @State var split = SharedPrefs.diffIsSplit()
+    @State var wrap = SharedPrefs.wrapsLines()
+    @State var ignoreWhitespace = SharedPrefs.diffHidesWhitespace()
     @State private var section: MobileReviewSection = .changes
-    @State private var files: [DiffFile] = []
+    @State var files: [DiffFile] = []
     @State private var loading = true
     @State private var error: String?
     @State private var showFiles = false
@@ -80,6 +87,7 @@ struct MobileScreensReviewScreen: View {
         var out: [MobileReviewRow] = []
         for f in visibleFiles {
             out.append(.init(id: out.count, file: f.path, line: nil, header: f.path))
+            if collapsed.contains(f.path) { continue }
             for h in f.hunks {
                 out.append(.init(id: out.count, file: f.path, line: nil, header: h.header))
                 for l in h.lines { out.append(.init(id: out.count, file: f.path, line: l, header: nil)) }
@@ -168,20 +176,27 @@ struct MobileScreensReviewScreen: View {
                             }
                         }
                     }
-                    Section {
-                        Button { hideTests.toggle() } label: {
-                            Label("Hide test files", systemImage: hideTests ? "checkmark" : "line.3.horizontal.decrease")
-                        }
-                    }
+                    if section == .changes || section == .commits { compareMenu }
+                    layoutMenu
+                    filesMenu
                     Section {
                         Button { Task { await load() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                        if let pid = store.activeProject?.id {
+                            Button { Task { await store.gitPush(projectId: pid) } } label: { Label("Push branch", systemImage: "arrow.up") }
+                        }
                     }
                 } label: { Image(systemName: "arrow.left.arrow.right").foregroundStyle(MStyle.fg) }
                     .accessibilityLabel("Select diff")
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                MobileReviewHookApproval(store: store)
+                MergeConflictBanner(store: store) // a merge or a rebase stopped on conflicts
+            }
+        }
         .sheet(isPresented: $showFiles) {
-            MobileReviewChangedFiles(files: visibleFiles) { path in showFiles = false; jumpTo = path }
+            MobileReviewChangedFiles(files: visibleFiles) { path in showFiles = false; collapsed.remove(path); jumpTo = path }
                 .presentationDetents([.medium, .large])
         }
         .sheet(item: Binding(get: { commentRows.map { MobileReviewCommentTarget(rows: $0) } }, set: { commentRows = $0?.rows })) { t in
@@ -192,8 +207,13 @@ struct MobileScreensReviewScreen: View {
                 clearSelection()
             }
         }
-        .task(id: "\(section.rawValue)|\(repo ?? "*")|\(MobileConnectionPhase.of(store) == .connected)") { await load() }
+        .task(id: "\(section.rawValue)|\(base)|\(ignoreWhitespace)|\(repo ?? "*")|\(MobileConnectionPhase.of(store) == .connected)") { await load() }
         .task { await loadRepositories() }
+        .task { await store.refreshViewedFiles(threadId: threadId) }
+        .task {
+            // The branches to compare with.
+            if let pid = store.activeProject?.id { await store.refreshProjectContext(projectId: pid) }
+        }
     }
 
     @ViewBuilder
@@ -238,14 +258,19 @@ struct MobileScreensReviewScreen: View {
                         }
                         .frame(maxWidth: .infinity).padding(.top, 160)
                     } else if files.isEmpty && error == nil {
-                        VStack(spacing: 8) {
-                            Text(section == .changes ? "No review diffs" : "No changes").font(.system(size: 17, weight: .bold)).foregroundStyle(MStyle.fg)
-                            Text(section == .changes ? "This thread has no ready turn diffs and the worktree diff is empty." : "This diff is empty.")
-                                .font(.system(size: 14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
-                        }
+                        Text("No changes").font(.system(size: 17, weight: .bold)).foregroundStyle(MStyle.fg)
                         .padding(.horizontal, 40).frame(maxWidth: .infinity).padding(.top, 160)
                     } else {
-                        ForEach(rows) { r in rowView(r).id(r.header == r.file ? "file:\(r.file)" : "row:\(r.id)") }
+                        if split {
+                            ForEach(MobileReviewPair.pairs(rows)) { p in
+                                if let l = p.left, l.line == nil { rowView(l).id(l.header == l.file ? "file:\(l.file)" : "row:\(l.id)") }
+                                else {
+                                    HStack(alignment: .top, spacing: 1) { half(p.left); half(p.right) }
+                                }
+                            }
+                        } else {
+                            ForEach(rows) { r in rowView(r).id(r.header == r.file ? "file:\(r.file)" : "row:\(r.id)") }
+                        }
                         Color.clear.frame(height: 140)
                     }
                 }
@@ -260,13 +285,19 @@ struct MobileScreensReviewScreen: View {
     }
 
     @ViewBuilder
-    private func rowView(_ r: MobileReviewRow) -> some View {
+    func rowView(_ r: MobileReviewRow) -> some View {
         if let h = r.header {
             if h == r.file {
                 let f = files.first { $0.path == r.file }
+                let closed = collapsed.contains(r.file)
                 HStack(spacing: 8) {
+                    Image(systemName: closed ? "chevron.right" : "chevron.down").font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(MStyle.muted).frame(width: 12).accessibilityHidden(true)
                     Text(r.file).font(.system(size: 13, weight: .semibold, design: .monospaced)).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.head)
                     Spacer()
+                    if store.viewedFiles.contains(r.file) {
+                        Image(systemName: "eye").font(.system(size: 11)).foregroundStyle(MStyle.muted).accessibilityLabel("Viewed")
+                    }
                     if let f {
                         Text("+\(f.added)").font(.system(size: 12, design: .monospaced)).foregroundStyle(MStyle.emerald)
                         Text("-\(f.removed)").font(.system(size: 12, design: .monospaced)).foregroundStyle(MStyle.danger)
@@ -275,6 +306,17 @@ struct MobileScreensReviewScreen: View {
                 .padding(.horizontal, 14).frame(height: 40)
                 .background(MStyle.card)
                 .overlay(alignment: .bottom) { Rectangle().fill(MStyle.border).frame(height: 1) }
+                .contentShape(Rectangle())
+                .onTapGesture { if closed { collapsed.remove(r.file) } else { collapsed.insert(r.file) } }
+                .contextMenu {
+                    Button(store.viewedFiles.contains(r.file) ? "Mark as not viewed" : "Mark as viewed", systemImage: "eye") {
+                        Task { await store.toggleFileViewed(filePath: r.file) }
+                    }
+                    Button("Copy file path", systemImage: "doc.on.doc") { UIPasteboard.general.string = r.file }
+                }
+                .accessibilityAction(named: closed ? "Expand diff" : "Collapse diff") {
+                    if closed { collapsed.remove(r.file) } else { collapsed.insert(r.file) }
+                }
                 // E2E contract: one element per diff file, value = path.
                 .accessibilityElement(children: .contain)
                 .e2eMarker("fd.diff.file", value: r.file)
@@ -293,6 +335,7 @@ struct MobileScreensReviewScreen: View {
                     Text(l.kind == "add" ? "+" : l.kind == "del" ? "-" : " ").font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(l.kind == "add" ? MStyle.emerald : l.kind == "del" ? MStyle.danger : MStyle.muted)
                     Text(l.content.isEmpty ? " " : l.content).font(.system(size: 12, design: .monospaced)).foregroundStyle(MStyle.fg)
+                        .lineLimit(wrap ? nil : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.vertical, 1).padding(.trailing, 10)
@@ -413,14 +456,18 @@ struct MobileScreensReviewScreen: View {
         loading = true
         defer { loading = false }
         var comps = URLComponents(url: store.baseURL.appendingPathComponent("api/threads/\(threadId)/diff"), resolvingAgainstBaseURL: false)
-        comps?.queryItems = [URLQueryItem(name: "scope", value: section.rawValue == "changes" ? "changes" : section.rawValue), URLQueryItem(name: "base", value: "auto")]
+        comps?.queryItems = [URLQueryItem(name: "scope", value: section.rawValue == "changes" ? "changes" : section.rawValue), URLQueryItem(name: "base", value: base),
+                             URLQueryItem(name: "ignore_ws", value: ignoreWhitespace ? "true" : "false")]
         if let repo { comps?.queryItems?.append(URLQueryItem(name: "repo", value: repo)) }
         guard let url = comps?.url else { return }
         do {
             let (d, r) = try await DaemonClient.shared.data(from: url)
             let code = (r as? HTTPURLResponse)?.statusCode ?? 0
             guard code == 200 else { error = String(data: d, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "HTTP \(code)"; files = []; return }
+            let first = files.isEmpty
             files = try JSONDecoder().decode([DiffFile].self, from: d)
+            if first, !SharedPrefs.diffFilesExpanded() { collapsed = Set(files.map(\.path)) }
+            baseLabel = (r as? HTTPURLResponse)?.value(forHTTPHeaderField: "x-fondation-diff-base")
             error = nil
             clearSelection()
         } catch {

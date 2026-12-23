@@ -30,7 +30,7 @@ struct MobileThreadHandoffSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("The thread moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.")
+                    Text("The chat moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.")
                         .font(.scaled(14)).foregroundStyle(MStyle.muted).padding(.bottom, 8)
                     if outboxWaiting {
                         Text("A message is still waiting to send from this device. Send or discard it first.")
@@ -123,7 +123,7 @@ struct MobileThreadHandoffSheet: View {
         var body: [String: Any] = ["environment_id": env, "add_project": addProject]
         if let projectId { body["project_id"] = projectId }
         Task {
-            let err = await MobileThreadBMoveModel.shared.post(store.baseURL, "api/threads/\(thread.id)/handoff", body, fallback: "Could not move the thread.")
+            let err = await MobileThreadBMoveModel.shared.post(store.baseURL, "api/threads/\(thread.id)/handoff", body, fallback: "Could not move the chat.")
             starting = nil
             if let err { error = err; return }
             await MobileThreadBMoveModel.shared.refresh(store.baseURL, threadId: thread.id)

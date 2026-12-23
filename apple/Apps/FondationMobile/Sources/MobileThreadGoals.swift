@@ -152,7 +152,7 @@ struct MobileThreadGoalSheet: View {
         let v = goals.views[threadId]
         let disabled = goals.pending.contains(threadId)
         NavigationStack {
-            List {
+            FGroupedList {
                 if let v, let goal = v.goal {
                     Section("Goal objective") {
                         Text(goal.objective).font(.scaled(16)).foregroundStyle(MStyle.fg).textSelection(.enabled)

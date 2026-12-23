@@ -58,6 +58,8 @@ pub enum PushKind {
     Question,
     Failed,
     Limit,
+    /// A request ended with nobody answering it.
+    Expired,
     Finished,
 }
 
@@ -69,6 +71,7 @@ impl PushKind {
             Self::Question => "question",
             Self::Failed => "failed",
             Self::Limit => "error",
+            Self::Expired => "finished",
             Self::Finished => "finished",
         }
     }
@@ -76,7 +79,7 @@ impl PushKind {
     /// The phone's event toggle (`MobileNoticeEvent` raw value) that governs this kind.
     pub fn event(self) -> &'static str {
         match self {
-            Self::Approval => "approval",
+            Self::Approval | Self::Expired => "approval",
             Self::Question => "question",
             Self::Failed | Self::Limit => "failed",
             Self::Finished => "finished",
@@ -89,7 +92,7 @@ impl PushKind {
             Self::Approval | Self::Question => format!("attention:{thread}"),
             Self::Failed => format!("failed:{thread}"),
             Self::Limit => format!("limit:{thread}"),
-            Self::Finished => format!("finished:{thread}"),
+            Self::Finished | Self::Expired => format!("finished:{thread}"),
         }
     }
 
@@ -101,6 +104,7 @@ impl PushKind {
             Self::Question => ("Question", "Needs your answer"),
             Self::Failed => ("Turn failed", "Failed"),
             Self::Limit => ("Usage limit reached", "Usage limit reached"),
+            Self::Expired => ("Request expired", "Request expired"),
             Self::Finished => ("Turn finished", "Finished"),
         };
         let place = if project.trim().is_empty() {
@@ -314,7 +318,12 @@ pub fn classify_for(before: &str, t: &ThreadSummary, coordinator_child: bool) ->
         "paused_usage_limit" => Some(PushKind::Limit),
         "failed" => Some(PushKind::Failed),
         "completed" | "idle" if is_working(before) || before == "awaiting_input" => {
-            Some(PushKind::Finished)
+            // The lists say "Expired" for this chat: the push does not call it finished.
+            Some(if t.request_expired {
+                PushKind::Expired
+            } else {
+                PushKind::Finished
+            })
         }
         _ => None,
     }
@@ -855,6 +864,9 @@ mod tests {
         assert_eq!(classify("running", &t), Some(PushKind::Finished));
         assert_eq!(classify("awaiting_input", &t), Some(PushKind::Finished));
         assert_eq!(classify("idle", &t), None);
+        t.request_expired = true;
+        assert_eq!(classify("awaiting_input", &t), Some(PushKind::Expired));
+        t.request_expired = false;
         t.run_state = RunState::Cancelled {
             run_id: "run_1".into(),
         };

@@ -85,7 +85,7 @@ enum MacSchedule {
     static let weekdayOrder = [1, 2, 3, 4, 5, 6, 0]
     static let weekdayShort = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
     static let threadModes: [(String, String)] = [
-        ("new_thread", "New thread each run"), ("continue", "One thread, same conversation"), ("fresh_session", "One thread, fresh session"),
+        ("new_thread", "New chat each run"), ("continue", "One chat, same conversation"), ("fresh_session", "One chat, fresh session"),
     ]
     /// Liste « Destination » : les modes de thread, plus la boîte de réception d'un bot.
     static let destinations: [(String, String)] = threadModes + [(ScheduleDestinationDTO.botKind, "A bot")]
@@ -364,15 +364,15 @@ struct ScheduledTaskEditorSheet: View {
         let matches = threads.filter { threadQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(threadQuery) }
         let current = o.threadId.flatMap { id in threads.first { $0.id == id } }
         let detail: String = {
-            if o.threadMode == "new_thread" { return "Each run starts a new thread with the workspace and model below." }
+            if o.threadMode == "new_thread" { return "Each run starts a new chat with the workspace and model below." }
             if o.threadId == nil {
                 return o.threadMode == "continue"
-                    ? "The first run starts a thread with the workspace and model below. Later runs continue that conversation."
-                    : "The first run starts a thread with the workspace and model below. Later runs post there, each in a fresh session without earlier runs' context."
+                    ? "The first run starts a chat with the workspace and model below. Later runs continue that conversation."
+                    : "The first run starts a chat with the workspace and model below. Later runs post there, each in a fresh session without earlier runs' context."
             }
             return o.threadMode == "continue"
                 ? "Each run continues this conversation, in its workspace and with its current model."
-                : "Each run starts a fresh session in this thread, without earlier runs' context."
+                : "Each run starts a fresh session in this chat, without earlier runs' context."
         }()
         return SchedField(label: "Destination") {
             SPicker(value: destinationChoice, options: MacSchedule.destinations, width: 320, label: "Destination")
@@ -380,25 +380,25 @@ struct ScheduledTaskEditorSheet: View {
                 SPicker(value: Binding(get: { o.destination?.botId ?? "" }, set: { o.destination = .bot($0) }),
                         options: botOptions,
                         width: 320, label: "Bot")
-                SMuted("Each run goes to the bot's inbox. The bot works on it in its own thread.")
+                SMuted("Each run goes to the bot's inbox. The bot works on it in its own chat.")
                 if o.mode == "webhook" { SMuted("Requests to this URL become tasks for the bot. Each action needs your approval.") }
             } else if o.threadMode != "new_thread" {
                 Button { threadOpen.toggle() } label: {
-                    SDropdownLabel(text: current.map { $0.title.isEmpty ? "Untitled thread" : $0.title } ?? "First run starts it", width: 320, icon: "message-square-text")
+                    SDropdownLabel(text: current.map { $0.title.isEmpty ? "Untitled chat" : $0.title } ?? "First run starts it", width: 320, icon: "message-square-text")
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Destination thread")
+                .accessibilityLabel("Destination chat")
                 .popover(isPresented: $threadOpen, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: 6) {
-                        STextField(placeholder: "Search all threads...", text: $threadQuery, width: 280).accessibilityLabel("Search threads")
+                        STextField(placeholder: "Search all chats...", text: $threadQuery, width: 280).accessibilityLabel("Search chats")
                         if matches.isEmpty {
-                            Text("No threads found.").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme)).padding(6)
+                            Text("No chats found.").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme)).padding(6)
                         }
                         ScrollView {
                             VStack(alignment: .leading, spacing: 0) {
                                 ForEach(matches) { t in
                                     Button { o.threadId = t.id; threadOpen = false; threadQuery = "" } label: {
-                                        Text(t.title.isEmpty ? "Untitled thread" : t.title).font(SFont.ui(13)).lineLimit(1)
+                                        Text(t.title.isEmpty ? "Untitled chat" : t.title).font(SFont.ui(13)).lineLimit(1)
                                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 5)
                                             .contentShape(Rectangle())
                                     }
@@ -413,7 +413,7 @@ struct ScheduledTaskEditorSheet: View {
             }
             if !toBot {
                 SMuted(detail)
-                if o.threadMode != "new_thread" { SMuted("Deleting the thread also deletes this task.") }
+                if o.threadMode != "new_thread" { SMuted("Deleting the chat also deletes this task.") }
             }
         }
     }

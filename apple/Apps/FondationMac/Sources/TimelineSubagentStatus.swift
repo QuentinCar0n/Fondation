@@ -140,7 +140,7 @@ struct ThreadMovedDivider: View {
 
     var body: some View {
         let label = arrival.fromLabel.trimmingCharacters(in: .whitespaces)
-        TimelineDividerRow(label: label.isEmpty ? "Thread moved" : "Thread moved from",
+        TimelineDividerRow(label: label.isEmpty ? "Chat moved" : "Chat moved from",
                            detail: label.isEmpty ? "from another machine" : label,
                            icon: "arrow.right.arrow.left")
     }

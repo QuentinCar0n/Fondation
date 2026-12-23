@@ -96,7 +96,7 @@ struct GlyphIcon: View {
         switch kind {
         case .bottom: return "Toggle terminal drawer (⌘J)"
         case .right: return "Toggle right panel (⌘⌥B)"
-        case .envList: return "Toggle thread details panel (⌘⇧B)"
+        case .envList: return "Toggle chat details panel (⌘⇧B)"
         }
     }
 }
@@ -909,7 +909,7 @@ struct SidebarUndo: Identifiable {
     var action = ""
     var count = 1
 
-    private var noun: String { count == 1 ? "1 thread" : "\(count) threads" }
+    private var noun: String { count == 1 ? "1 chat" : "\(count) chats" }
     /// « Archived 2 threads », « Unpinned 1 thread ».
     var spoken: String { "\(action) \(noun)" }
     /// « Undid snooze of 2 threads », « Undid unpin of 1 thread ».
@@ -1148,7 +1148,7 @@ struct CustomSnoozeDialog: View {
     }
 
     var body: some View {
-        SidebarDialog(title: "Custom snooze", subtitle: "Choose when snoozed threads return to your inbox.", onClose: onClose) {
+        SidebarDialog(title: "Custom snooze", subtitle: "Choose when snoozed chats return to your inbox.", onClose: onClose) {
             Picker("Schedule type", selection: $mode) {
                 Text("Date and time").tag("date")
                 Text("Duration").tag("duration")

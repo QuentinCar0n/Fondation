@@ -19,7 +19,7 @@ extension FondationStoreViewModel {
     public func unarchiveFromThread(_ threadId: String) async -> String? {
         let r = await archiveThreads([threadId], archived: false)
         guard r.done.contains(threadId) else {
-            return r.failures[threadId] ?? "The thread could not be unarchived. Try again."
+            return r.failures[threadId] ?? "The chat could not be unarchived. Try again."
         }
         archivedThreadIds.remove(threadId)
         await loadThread(threadId, includeDiff: false, select: false)
@@ -49,7 +49,7 @@ public struct ArchivedThreadComposerBar: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Archived")
                         .font(.system(size: fontSize, weight: .semibold))
-                    Text("Unarchive this thread to send a message.")
+                    Text("Unarchive this chat to send a message.")
                         .font(.system(size: fontSize - 1))
                         .foregroundStyle(.secondary)
                 }

@@ -126,7 +126,7 @@ struct IssueDetailPage: View {
                 Text("opened \(activityRelative(detail?.createdAt ?? item.issue.updatedAt)) ago").font(FStyle.small).foregroundStyle(AU.muted(scheme))
                 Spacer(minLength: 8)
                 if let onStartThread {
-                    ForgeHeaderButton(icon: "plus.bubble", title: "Start thread from issue", active: true) { onStartThread(item) }
+                    ForgeHeaderButton(icon: "plus.bubble", title: "Start chat from issue", active: true) { onStartThread(item) }
                 }
                 ForgeHeaderButton(icon: "arrow.clockwise", title: "Refresh issue") { Task { await load() } }
                 ForgeHeaderButton(icon: "arrow.up.right.square", title: "Open on GitHub") {
@@ -402,32 +402,32 @@ struct IssueDetailPage: View {
         let threads = (store.shell?.activeThreads ?? []).filter { $0.projectId == item.projectId }
         let linked = threads.filter { linkTick >= 0 && ThreadLinkedIssues.numbers($0.id).contains(number) }
         let current = store.selectedThreadId
-        return ForgeSection(title: "Threads", trailing: linked.isEmpty ? nil : "\(linked.count)") {
+        return ForgeSection(title: "Chats", trailing: linked.isEmpty ? nil : "\(linked.count)") {
             if linked.count > 1 {
-                Text("Linked from \(linked.count) threads").font(.system(size: 11)).foregroundStyle(FStyle.textDim(scheme))
+                Text("Linked from \(linked.count) chats").font(.system(size: 11)).foregroundStyle(FStyle.textDim(scheme))
             }
             ForEach(linked, id: \.id) { t in
                 HStack(spacing: 6) {
                     Image(systemName: "bubble.left").font(.system(size: 10)).foregroundStyle(AU.muted(scheme))
-                    Text(t.title.isEmpty ? "Untitled thread" : t.title).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
+                    Text(t.title.isEmpty ? "Untitled chat" : t.title).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
                     Spacer()
                     Button { setIssueLinked(t.id, false) } label: { Image(systemName: "link").symbolVariant(.slash).font(.system(size: 10)) }
                         .buttonStyle(.plain).foregroundStyle(AU.muted(scheme))
-                        .help("Unlink from thread").accessibilityLabel("Unlink from thread")
+                        .help("Unlink from chat").accessibilityLabel("Unlink from chat")
                 }
             }
             if let current, threads.contains(where: { $0.id == current }), !linked.contains(where: { $0.id == current }) {
-                Button("Link to this thread") { setIssueLinked(current, true) }
+                Button("Link to this chat") { setIssueLinked(current, true) }
                     .buttonStyle(.link).font(.system(size: 12))
             }
-            Menu("Link to thread") {
+            Menu("Link to chat") {
                 ForEach(threads.filter { !ThreadLinkedIssues.numbers($0.id).contains(number) }, id: \.id) { t in
-                    Button(t.title.isEmpty ? "Untitled thread" : t.title) { setIssueLinked(t.id, true) }
+                    Button(t.title.isEmpty ? "Untitled chat" : t.title) { setIssueLinked(t.id, true) }
                 }
             }
             .menuStyle(.borderlessButton).fixedSize().font(.system(size: 11))
             .disabled(threads.isEmpty)
-            .help("Link issue to a thread").accessibilityLabel("Link issue to a thread")
+            .help("Link issue to a chat").accessibilityLabel("Link issue to a chat")
         }
     }
 

@@ -169,7 +169,7 @@ struct MobileThreadBWorkflowCard: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(m.title), \(label)")
-        .accessibilityHint(m.threadExists ? "Opens this agent's thread" : "Its thread is not available yet")
+        .accessibilityHint(m.threadExists ? "Opens this agent's chat" : "Its chat is not available yet")
     }
 
     private func stopButton(_ label: String, members: [MobileThreadBWorkflowMember]) -> some View {

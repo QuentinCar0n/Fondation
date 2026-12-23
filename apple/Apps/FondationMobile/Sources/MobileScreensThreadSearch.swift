@@ -84,9 +84,9 @@ struct MobileThreadSearchEmptyState: View {
 
     var body: some View {
         let (title, detail): (String, String) = switch phase {
-        case .pending, .idle: ("Searching thread messages…", "Looking for \"\(query)\" in messages.")
+        case .pending, .idle: ("Searching chat messages…", "Looking for \"\(query)\" in messages.")
         case .failed: ("Search failed", "Couldn't search messages for \"\(query)\". Change the search to try again.")
-        case .done: ("No results", "No threads matching \"\(query)\".")
+        case .done: ("No results", "No chats matching \"\(query)\".")
         }
         // [ui-mode] Shared empty state (FondationUI).
         FEmptyState(title, systemImage: phase == .failed ? "exclamationmark.triangle" : "magnifyingglass", message: detail)

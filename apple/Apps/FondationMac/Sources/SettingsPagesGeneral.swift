@@ -50,12 +50,12 @@ struct GeneralSettingsPage: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .accessibilityLabel("Navigation entries: \([navPRs, navIssues].filter { $0 }.count) of 2 on")
             }
-            SRow("Project grouping", info: "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders. Same setting as Boring sidebar in Labs.") { SSwitch(isOn: $projectGrouping, label: "Project grouping") }
+            SRow("Project grouping", info: "Group sidebar chats into project folders. Pinned chats stay on top, and Snoozed and Settled stay below the folders. Same setting as Boring sidebar in Labs.") { SSwitch(isOn: $projectGrouping, label: "Project grouping") }
                 .titleExtra { SResetIcon(projectGrouping != false, label: "Reset project grouping to default") { projectGrouping = false } }
             SRow("Project order", info: "Order of projects in the sidebar project picker and command palette.") {
                 SPicker(value: $projectOrder, options: [("updated_at", "Last user message"), ("created_at", "Created at"), ("manual", "Manual")], label: "Project order")
             }
-            SRow("Working section", info: "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. The boring sidebar in Labs has no Working section.") {
+            SRow("Working section", info: "Fold working and monitoring chats into a Working section. They return to the top of the inbox when they need you. The boring sidebar in Labs has no Working section.") {
                 SSwitch(isOn: $workingSection, label: "Working section")
             }
             .titleExtra { SResetIcon(workingSection != true, label: "Reset working section to default") { workingSection = true } }
@@ -70,9 +70,9 @@ struct GeneralSettingsPage: View {
             }
             .simpleOnly()
             Group {
-                SRow("Unpin confirmation") { SSwitch(isOn: $confirmUnpin, label: "Confirm thread unpinning") }
-                SRow("Archive confirmation", info: "Require a second click on the inline archive action before a thread is archived.") { SSwitch(isOn: $confirmArchive, label: "Confirm thread archiving") }
-                SRow("Delete confirmation") { SSwitch(isOn: $confirmDelete, label: "Confirm thread deletion") }
+                SRow("Unpin confirmation") { SSwitch(isOn: $confirmUnpin, label: "Confirm chat unpinning") }
+                SRow("Archive confirmation", info: "Require a second click on the inline archive action before a chat is archived.") { SSwitch(isOn: $confirmArchive, label: "Confirm chat archiving") }
+                SRow("Delete confirmation") { SSwitch(isOn: $confirmDelete, label: "Confirm chat deletion") }
                 SRow("Terminal close confirmation", info: "Ask before closing terminals and stopping their running processes.") { SSwitch(isOn: $confirmTerminalClose, label: "Confirm terminal closing") }
                 SRow("Quit shortcut", info: "Hold mode also quits on two quick presses.") { SPicker(value: $confirmQuit, options: QuitShortcutPref.options, width: 160, label: "Quit shortcut behavior") }
                     .titleExtra { SResetIcon(confirmQuit != QuitShortcutPref.defaultValue, label: "Reset quit shortcut behavior to default") { confirmQuit = QuitShortcutPref.defaultValue } }
@@ -272,7 +272,7 @@ struct AppearanceSettingsPage: View {
                 SPicker(value: $htmlPreviewWidth, options: [("chat", "Match chat (default)"), ("wide", "Wide"), ("full", "Full width")], width: 160, label: "HTML preview width")
             }
             .unwiredSetting("Chats have no inline HTML preview yet.")
-            SRow("Thread details", info: "Choose what the thread details card shows. On the card, right-click for this list or drag an item to move it.") {
+            SRow("Chat details", info: "Choose what the chat details card shows. On the card, right-click for this list or drag an item to move it.") {
                 let shown = ThreadDetailsItem.allCases.filter { ThreadDetailsLayout.isVisible($0, csv: threadDetailsItems) }.count
                 Menu {
                     ThreadDetailsChooseMenu(itemsCSV: $threadDetailsItems, orderCSV: $threadDetailsOrder)
@@ -280,9 +280,9 @@ struct AppearanceSettingsPage: View {
                     SDropdownLabel(text: "\(shown) of \(ThreadDetailsItem.allCases.count) on", width: 160)
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("Thread details: \(shown) of \(ThreadDetailsItem.allCases.count) on")
+                .accessibilityLabel("Chat details: \(shown) of \(ThreadDetailsItem.allCases.count) on")
             }
-            SRow("Sidebar thread rows") {
+            SRow("Sidebar chat rows") {
                 SButton("Customize") { customizingRows = true }
                     .sheet(isPresented: $customizingRows) {
                         SidebarRowLayoutSheet { customizingRows = false }
@@ -311,8 +311,8 @@ struct AppearanceSettingsPage: View {
                     SPicker(value: $envIdentification, options: [("artwork", "Artwork"), ("nightly-artwork", "Nightly artwork"), ("dev-artwork", "Dev artwork"), ("pill", "Version pill"), ("none", "None")], width: 110, label: "Environment identification")
                 }
                 .unwiredSetting("The sidebar header has no Dev or Nightly artwork yet.")
-                SRow("Composer context", info: "Keep branch and worktree controls below the composer after a thread starts.") {
-                    SSwitch(isOn: $composerContext, label: "Keep composer context visible in active threads")
+                SRow("Composer context", info: "Keep branch and worktree controls below the composer after a chat starts.") {
+                    SSwitch(isOn: $composerContext, label: "Keep composer context visible in active chats")
                 }
                 .titleExtra { resetIcon(composerContext != false, label: "Reset composer context to default") { composerContext = false } }
                 SRow("Translucent sidebar") {
@@ -616,7 +616,7 @@ struct ChatSettingsPage: View {
         }
         .task { await store.migrateFollowUpSettingIfNeeded(oldKey: Pref.followUpBehavior) }
         SSection("Subagents and side chats") {
-            SRow("Open subagents and side chats in", info: "Where a click opens a subagent, a side chat, or a thread on a linked environment. ⌘-click or middle-click opens it in the main view instead.") {
+            SRow("Open subagents and side chats in", info: "Where a click opens a subagent, a side chat, or a chat on a linked environment. ⌘-click or middle-click opens it in the main view instead.") {
                 SPicker(value: $openSubagents, options: [("panel", "Side panel"), ("main", "Main view")], width: 160, label: "Open subagents and side chats in")
             }
         }
@@ -627,10 +627,10 @@ struct ChatSettingsPage: View {
             .titleExtra { SResetIcon(toolCalls != "showAll", label: "Reset tool calls in chat to default") { toolCalls = "showAll" } }
         }
         SSection("Screen reader") {
-            SRow("Screen reader announcements", info: "What a screen reader hears from the open thread: a turn starting, needing you, and ending. Status and messages adds what the agent writes before its last message. Everything adds each step.") {
+            SRow("Screen reader announcements", info: "What a screen reader hears from the open chat: a turn starting, needing you, and ending. Status and messages adds what the agent writes before its last message. Everything adds each step.") {
                 SPicker(value: $srAnnouncements, options: [("off", "Off"), ("status", "Status only"), ("statusAndMessages", "Status and messages"), ("everything", "Everything")], width: 192, label: "Screen reader announcements")
             }
-            SRow("Screen reader window title", "Taskbars, shared screens, and time trackers see it too.", info: "Start the window title with the thread's status, like Needs approval, and its name, so screen readers read them first when you switch apps.") {
+            SRow("Screen reader window title", "Taskbars, shared screens, and time trackers see it too.", info: "Start the window title with the chat's status, like Needs approval, and its name, so screen readers read them first when you switch apps.") {
                 SSwitch(isOn: $srWindowTitle, label: "Screen reader window title")
             }
             .titleExtra { SResetIcon(srWindowTitle != false, label: "Reset screen reader window title to default") { srWindowTitle = false } }

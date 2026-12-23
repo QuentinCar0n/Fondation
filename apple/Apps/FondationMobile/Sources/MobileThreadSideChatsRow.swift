@@ -43,7 +43,7 @@ struct MobileThreadSideChatsRow: View {
                 }
             }
             .padding(.leading, 16).padding(.vertical, 8)
-            .alert("Delete thread?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), presenting: confirmDelete) { t in
+            .alert("Delete chat?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), presenting: confirmDelete) { t in
                 Button("Cancel", role: .cancel) {}
                 Button("Delete", role: .destructive) { Task { await store.deleteThread(t.id) } }
             } message: { t in Text(t.title) }

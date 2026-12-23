@@ -21,14 +21,14 @@ import Foundation
 
 /// What a notice is about. Each category belongs to one user-facing setting.
 public enum NoticeCategory: String, Codable, CaseIterable, Sendable, Identifiable {
-    case turnFinished, approval, question, failed, error, pullRequest, hostHealth, info
+    case turnFinished, approval, question, expired, failed, error, pullRequest, hostHealth, info
 
     public var id: String { rawValue }
 
     public var setting: NoticeSetting? {
         switch self {
         case .turnFinished: return .turnFinished
-        case .approval, .question: return .needsApproval
+        case .approval, .question, .expired: return .needsApproval
         case .failed, .error: return .errors
         case .pullRequest: return .pullRequests
         case .hostHealth: return .hostHealth
@@ -40,7 +40,7 @@ public enum NoticeCategory: String, Codable, CaseIterable, Sendable, Identifiabl
         switch self {
         case .approval, .question: return .high
         case .failed: return .high
-        case .turnFinished, .error, .pullRequest, .hostHealth: return .normal
+        case .turnFinished, .expired, .error, .pullRequest, .hostHealth: return .normal
         case .info: return .low
         }
     }
@@ -50,6 +50,7 @@ public enum NoticeCategory: String, Codable, CaseIterable, Sendable, Identifiabl
         case .turnFinished: return "checkmark.circle.fill"
         case .approval: return "hand.raised.fill"
         case .question: return "questionmark.bubble.fill"
+        case .expired: return "clock.fill"
         case .failed: return "xmark.octagon.fill"
         case .error: return "exclamationmark.circle.fill"
         case .pullRequest: return "arrow.triangle.pull"
@@ -64,6 +65,7 @@ public enum NoticeCategory: String, Codable, CaseIterable, Sendable, Identifiabl
         case .turnFinished: return "Turn finished"
         case .approval: return "Approval needed"
         case .question: return "Question"
+        case .expired: return "Request expired"
         case .failed: return "Turn failed"
         case .error: return "Error"
         case .pullRequest: return "Pull request"
@@ -94,8 +96,8 @@ public enum NoticeSetting: String, Codable, CaseIterable, Sendable, Identifiable
 
     public var detail: String {
         switch self {
-        case .turnFinished: return "A thread finished its turn."
-        case .needsApproval: return "A thread waits for an approval or for your answer."
+        case .turnFinished: return "A chat finished its turn."
+        case .needsApproval: return "A chat waits for an approval or for your answer."
         case .errors: return "A turn failed, or a usage limit paused it."
         case .pullRequests: return "Checks failed or passed, or a review came in on your pull requests."
         case .hostHealth: return "The machine is low on memory or disk."
@@ -331,7 +333,7 @@ public struct NoticePolicy: Equatable, Sendable {
     /// A repeat of the same key inside this window coalesces into the existing notice.
     public func coalesceWindow(_ c: NoticeCategory) -> TimeInterval {
         switch c {
-        case .turnFinished: return 60
+        case .turnFinished, .expired: return 60
         case .approval, .question: return 0 // coalesces while open instead
         case .failed: return 10 * 60
         case .error: return 5 * 60
@@ -346,7 +348,7 @@ public struct NoticePolicy: Equatable, Sendable {
         switch c {
         case .approval, .question: return nil
         case .failed: return 20
-        case .error: return 12
+        case .error, .expired: return 12
         case .hostHealth: return 12
         case .turnFinished, .pullRequest: return 8
         case .info: return 4

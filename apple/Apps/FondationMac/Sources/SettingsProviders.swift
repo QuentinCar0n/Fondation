@@ -238,11 +238,11 @@ struct ProvidersSettingsPage: View {
             SRow("Health check interval", info: "Refresh provider status, versions, and models in the background. Set to 0 to disable. The shared Background activity policy decides whether a check may run when the timer fires. A custom interval shows as Advanced in Background activity.") {
                 SStepper(value: $healthInterval, range: 0...3600, step: 30, label: "provider health check interval", unit: "seconds")
             }
-            SRow("Compact idle threads", info: "When to compact an idle Claude thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.") {
-                SPicker(value: $compactIdle, options: [("onReturn", "When you return"), ("afterHour", "After 1 hour idle"), ("never", "Never")], label: "Compact idle threads")
+            SRow("Compact idle chats", info: "When to compact an idle Claude chat over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.") {
+                SPicker(value: $compactIdle, options: [("onReturn", "When you return"), ("afterHour", "After 1 hour idle"), ("never", "Never")], label: "Compact idle chats")
             }
-            .titleExtra { SResetIcon(compactIdle != "onReturn", label: "Reset compact idle threads to default") { compactIdle = "onReturn" } }
-            .unwiredSetting("The daemon does not compact idle threads on a schedule yet.")
+            .titleExtra { SResetIcon(compactIdle != "onReturn", label: "Reset compact idle chats to default") { compactIdle = "onReturn" } }
+            .unwiredSetting("The daemon does not compact idle chats on a schedule yet.")
         }
         }
         .advancedOnly()

@@ -112,8 +112,8 @@ struct AccountConnectSettingsPage: View {
     @ViewBuilder private var accountSection: some View {
         let signedOut = !account.isSignedIn && account.unavailable == nil
         SSection(uiMode == .advanced ? "Fondation Connect" : "Account",
-                 subtitle: signedOut ? "Threads stay end-to-end encrypted: the relay only sees sealed traffic." : "",
-                 info: signedOut ? "Reach this Mac and your other machines from anywhere. Threads stay end-to-end encrypted: the relay only sees sealed traffic." : "") {
+                 subtitle: signedOut ? "Chats stay end-to-end encrypted: the relay only sees sealed traffic." : "",
+                 info: signedOut ? "Reach this Mac and your other machines from anywhere. Chats stay end-to-end encrypted: the relay only sees sealed traffic." : "") {
             if let error = account.errorMessage, account.unavailable == nil {
                 SRow("Something went wrong", error) {
                     SSmallButton("Dismiss") { account.errorMessage = nil }

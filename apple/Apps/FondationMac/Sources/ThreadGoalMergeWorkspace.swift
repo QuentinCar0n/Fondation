@@ -135,7 +135,7 @@ struct MacMergeBackButton: View {
             Button("Merge back") { Task { await merge() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Its latest turn goes to the source thread with its next message. Files and branches stay as they are.")
+            Text("Its latest turn goes to the source chat with its next message. Files and branches stay as they are.")
         }
     }
 

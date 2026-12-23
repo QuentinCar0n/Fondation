@@ -63,7 +63,7 @@ extension MSTurnActivity {
         let wasNeedsYou = FStatus(turnPhase: last.phase).isNeedsYou
         guard FStatus(turnPhase: state.phase).isNeedsYou, !wasNeedsYou else { return UpdateDecision() }
         let body = state.target.map { "Needs your OK · \($0)" } ?? FStatus.needsYou.label
-        let name = title.isEmpty ? "Untitled thread" : title
+        let name = title.isEmpty ? "Untitled chat" : title
         return UpdateDecision(config: AlertConfiguration(title: "\(name)", body: "\(body)", sound: .default))
     }
 

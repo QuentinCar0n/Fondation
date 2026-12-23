@@ -110,7 +110,7 @@ struct SubagentReportCard: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Agent result, \(title), \(outcome). \(summary)")
-        .accessibilityHint(item.kind.childThreadId != nil ? "Opens this agent's thread." : "")
+        .accessibilityHint(item.kind.childThreadId != nil ? "Opens this agent's chat." : "")
         .e2eMarker("fd.subagent.report", value: item.kind.outcome ?? "")
         .contextMenu {
             Button("Copy Result") { copy("\(title) · \(outcome)\n\(summary)") }

@@ -38,7 +38,7 @@ steps:
   - sleep: 1500
   - ios: { screenshot: "BK1-sheet" }
   - ios: { count: "#BackButton", equals: 1, timeout_ms: 3000 }
-  - ios: { tap: "Cancel thread settings", timeout_ms: 5000 }
+  - ios: { tap: "fd.model.close", timeout_ms: 5000 }
   - sleep: 1200
   - ios: { count: "#BackButton", equals: 1, timeout_ms: 3000 }
   - ios: { screenshot: "BK1-after-sheet" }

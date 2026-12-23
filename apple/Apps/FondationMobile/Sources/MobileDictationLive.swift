@@ -65,7 +65,7 @@ final class MSDictationLive {
     /// A take ended in a thread's draft: offer to turn it into issues. A new-chat draft has no thread yet.
     func offerIssues(marked: String, key: String, label: String?) {
         guard !key.hasPrefix("draft:"), !marked.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        issuesOffer = IssuesOffer(threadId: key, label: label ?? "this thread", marked: marked)
+        issuesOffer = IssuesOffer(threadId: key, label: label ?? "this chat", marked: marked)
     }
 
     /// Sends the take, with its markers, to the current thread as a normal message. The agent shows issue
@@ -318,7 +318,7 @@ struct MSSavedDictationsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            FGroupedList {
                 ForEach(live.saved) { r in
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {

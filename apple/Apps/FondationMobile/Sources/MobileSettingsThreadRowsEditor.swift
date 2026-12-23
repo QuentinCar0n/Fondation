@@ -10,7 +10,7 @@ typealias MSRowLayoutModel = ThreadRowLayout
 
 extension ThreadRowLayout {
     static let labels: [String: String] = [
-        "projectIcon": "Project icon", "title": "Thread title", "time": "Time and status", "environment": "Environment",
+        "projectIcon": "Project icon", "title": "Chat title", "time": "Time and status", "environment": "Environment",
         "pullRequest": "Pull request", "provider": "Provider", "projectName": "Project name", "branch": "Branch and worktree",
         "subagents": "Running subagents", "issues": "Linked issues",
     ]
@@ -29,7 +29,7 @@ struct MSThreadRowsEditor: View {
 
     var body: some View {
         MSSection("Layout", footer: "Touch and hold an item to move it.",
-                  info: "Touch and hold an item to drag it to another line, or to Hidden to hide it. Tap the title or the provider to change how it shows. A thread's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line. Environment shows when this device knows several machines.") {
+                  info: "Touch and hold an item to drag it to another line, or to Hidden to hide it. Tap the title or the provider to change how it shows. A chat's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line. Environment shows when this device knows several machines.") {
             Button { edit { $0.addSpacer() } } label: {
                 Label("Spacer", systemImage: "plus").font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.primary)
             }
@@ -43,7 +43,7 @@ struct MSThreadRowsEditor: View {
         VStack(alignment: .leading, spacing: 8) {
             MSHeader("Row height")
             HStack(spacing: 10) {
-                MSPictureChoice(label: "Fit each thread", sameHeight: false, selected: !sameHeight) { sameHeight = false }
+                MSPictureChoice(label: "Fit each chat", sameHeight: false, selected: !sameHeight) { sameHeight = false }
                 MSPictureChoice(label: "Same height", sameHeight: true, selected: sameHeight) { sameHeight = true }
             }
         }

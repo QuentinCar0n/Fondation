@@ -10,7 +10,7 @@ import FondationKit
 /// Portées (AuthScope) affichées sous « Your permissions ».
 enum MSScopes {
     static let all: [(String, String)] = [
-        ("orchestration:read", "View threads"), ("orchestration:operate", "Run agents"), ("settings:write", "Change settings"),
+        ("orchestration:read", "View chats"), ("orchestration:operate", "Run agents"), ("settings:write", "Change settings"),
         ("providers:manage", "Manage providers"), ("environment:maintain", "Update the environment"), ("terminal:operate", "Use terminals"),
         ("filesystem:write", "Edit files"), ("source-control:write", "Push and open pull requests"), ("diagnostics:read", "Read diagnostics"),
     ]

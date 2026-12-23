@@ -177,7 +177,7 @@ struct MobileThreadAOrganizeMenu: View {
                     .disabled(thread.runState.isWorking)
             }
             if showsArrange {
-                Button { onArrange() } label: { Label("Arrange threads…", systemImage: "line.3.horizontal") }
+                Button { onArrange() } label: { Label("Arrange chats…", systemImage: "line.3.horizontal") }
             }
             if let order = pinnedOrder {
                 let up = MobileThreadArrange.step(thread.id, up: true, in: order)
@@ -321,7 +321,7 @@ struct MobileThreadAFolderHeader: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("New thread in \(project.name)")
+            .accessibilityLabel("New chat in \(project.name)")
         }
         .padding(.leading, 20).padding(.trailing, 12)
         .padding(.top, 8)
@@ -467,7 +467,7 @@ struct MobileThreadArrangementSheet: View {
         }
         .background(MStyle.screen.ignoresSafeArea())
         .mobileColorScheme()
-        .alert("Could not move thread", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+        .alert("Could not move chat", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(failure ?? "") }
         .task(id: expandedSettled) { if expandedSettled { await growOlder() } }
@@ -475,7 +475,7 @@ struct MobileThreadArrangementSheet: View {
 
     private var header: some View {
         HStack {
-            Text("Arrange threads").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Text("Arrange chats").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             Button(action: onClose) {
@@ -484,7 +484,7 @@ struct MobileThreadArrangementSheet: View {
                     .background(MStyle.card, in: Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Close arrange threads")
+            .accessibilityLabel("Close arrange chats")
         }
         .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 8)
     }
@@ -516,7 +516,7 @@ struct MobileThreadArrangementSheet: View {
         case .more:
             let hidden = settledCount - min(settledVisible, sections.settled.count)
             Button { Task { await showMore() } } label: {
-                Text(olderLoading ? "Loading" : olderFailed ? "Could not load older threads. Retry"
+                Text(olderLoading ? "Loading" : olderFailed ? "Could not load older chats. Retry"
                      : "Show more (\(hidden) settled hidden)")
                     .font(.scaled(14)).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

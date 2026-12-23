@@ -244,11 +244,11 @@ struct ExpoHostSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             field("Expo project") {
                 SPicker(value: Binding(get: { host.appId ?? Self.threadProject }, set: { host.appId = $0 == Self.threadProject ? nil : $0 }),
-                        options: [(Self.threadProject, "From the thread's project")] + apps.map { ($0.id, $0.name) },
+                        options: [(Self.threadProject, "From the chat's project")] + apps.map { ($0.id, $0.name) },
                         width: 300, label: "Expo project")
                     .disabled(!signedIn)
             }
-            SMuted("Sessions bill the project's Expo account. \"From the thread's project\" reads extra.eas.projectId from the project's app config.")
+            SMuted("Sessions bill the project's Expo account. \"From the chat's project\" reads extra.eas.projectId from the project's app config.")
             HStack(spacing: 16) {
                 HostLimitField(title: "Sessions at once", value: $host.maxConcurrentSessions, range: 1...20)
                 HostLimitField(title: "Session minutes", value: $host.maxSessionMinutes, range: 5...115)

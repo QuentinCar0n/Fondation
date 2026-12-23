@@ -3,7 +3,7 @@ import SwiftUI
 
 /// [bots] "New bot" sheet on iPhone and iPad ([BOT-8], docs/bots/SPEC.md 8.1 and 8.2), the same
 /// steps as the Mac in a `NavigationStack`: 1 Choose a starting point, 2 Make it yours (name,
-/// emoji, engine, autonomy, apps, checks in, persona), then 3 Reach it from (Telegram, iMessage;
+/// emoji, engine, permissions, apps, checks in, persona), then 3 Reach it from (Telegram, iMessage;
 /// optional). A template prefills persona, mode, allowed apps and proactive settings on the
 /// daemon; what changed here is saved right after `POST /api/bots`. The helper's permissions are
 /// granted on the Mac, so there is no permissions step here.
@@ -81,7 +81,7 @@ struct MobileNewBotSheet: View {
             // The same drawn mark as the empty Bots page, smaller: one calm header for the flow.
             VStack(spacing: 10) {
                 BotsHeroMark(size: 92).tint(MStyle.primary)
-                Text("A bot works on your Mac with its own thread, memory and journal.")
+                Text("A bot works on your Mac with its own chat, memory and journal.")
                     .font(MSType.footnote).foregroundStyle(MStyle.muted)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -177,7 +177,7 @@ struct MobileNewBotSheet: View {
                 .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 58)
             }
             engineSection
-            MSSection("Autonomy", footer: Self.modeDetail(mode)) {
+            MSSection("Permissions", footer: Self.modeDetail(mode)) {
                 ForEach(Array(BotMode.allCases.enumerated()), id: \.offset) { i, m in
                     MSChoice(label: MobileBotSettingsTab.modeSentence(m), description: m.title, selected: mode == m, separated: i > 0) {
                         mode = m

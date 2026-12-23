@@ -114,7 +114,7 @@ struct MobileLifecycleLine: View {
                         pending = false
                         // [ios-parity2] Échec du réveil / un-settle.
                         if let failure = failure ?? (MobileThreadB2Test.on("thread-update-fail") ? "Try again." : nil) {
-                            MobileThreadPRLinks.alert("Could not update thread", failure)
+                            MobileThreadPRLinks.alert("Could not update chat", failure)
                         }
                     }
                 } label: {

@@ -78,7 +78,7 @@ public struct ComposerContextRecord: Codable, Equatable, Identifiable, Sendable 
             if let a = lineStart, let b = lineEnd { return "\(base) \(a)–\(b)" }
             return base
         case "review-comment": return path.map { ($0 as NSString).lastPathComponent } ?? (prNumber.map { "#\($0)" } ?? "Review comment")
-        case "thread": return title ?? "Thread"
+        case "thread": return title ?? "Chat"
         case "skill": return "$" + (name ?? "skill")
         case "mention": return path.map { ($0 as NSString).lastPathComponent } ?? "File"
         case "environment": return label ?? "Machine"
@@ -98,7 +98,7 @@ public struct ComposerContextRecord: Codable, Equatable, Identifiable, Sendable 
         add("Kind", kind)
         add("Terminal", terminalLabel)
         if let a = lineStart, let b = lineEnd { lines.append("Lines: \(a)-\(b)") }
-        add("Thread", title)
+        add("Chat", title)
         add("Skill", kind == "skill" ? name : nil)
         add("Description", skillDescription)
         add("Path", path)

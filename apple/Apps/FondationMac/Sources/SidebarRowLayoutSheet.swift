@@ -24,8 +24,8 @@ struct SidebarRowLayoutSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Sidebar thread rows").font(.system(size: 16, weight: .semibold))
-                Text("Choose what each thread row shows, and where.").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Sidebar chat rows").font(.system(size: 16, weight: .semibold))
+                Text("Choose what each chat row shows, and where.").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
             }
             HStack {
                 Text("Preview").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
@@ -44,7 +44,7 @@ struct SidebarRowLayoutSheet: View {
                 spacerSource
             }
             ForEach(SidebarRowLayout.lines, id: \.self) { lineRow($0) }
-            Text("A thread’s status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.")
+            Text("A chat’s status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.")
                 .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
             rowHeight
             HStack {
@@ -197,7 +197,7 @@ struct SidebarRowLayoutSheet: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Row height").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
             HStack(spacing: 8) {
-                heightOption("Fit each thread", same: false)
+                heightOption("Fit each chat", same: false)
                 heightOption("Same height", same: true)
             }
         }

@@ -104,7 +104,7 @@ struct NewBotSheet: View {
     private var startStep: some View {
         VStack(alignment: .leading, spacing: 16) {
             header(BotCreationText.startTitle,
-                   "A bot works on this Mac with its own thread, memory and journal.")
+                   "A bot works on this Mac with its own chat, memory and journal.")
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 ForEach(BotTemplate.allCases, id: \.self) { t in
                     Button { template = t } label: { NewBotTemplateCard(template: t, selected: t == template) }
@@ -143,7 +143,7 @@ struct NewBotSheet: View {
                         }
                     }
                     engineField
-                    field("Autonomy") {
+                    field("Permissions") {
                         VStack(spacing: 6) {
                             ForEach(BotMode.allCases, id: \.wire) { m in
                                 NewBotRadioCard(title: BotMode.sentence(m), detail: m.settingsDetail, selected: mode == m) { mode = m }

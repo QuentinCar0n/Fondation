@@ -44,8 +44,8 @@ struct ThreadsSettingsPage: View {
         }
         .disabled(!scopeProject.isEmpty)
         .advancedOnly()
-        SSection(uiMode == .advanced ? "New threads" : "New chats") {
-            SRow(uiMode == .advanced ? "Model" : "Default model", info: defaultModel.isEmpty ? "Default model for new threads, selected automatically. Projects can override it." : "Default model for new threads. Projects can override it.") {
+        SSection("New chats") {
+            SRow(uiMode == .advanced ? "Model" : "Default model", info: defaultModel.isEmpty ? "Default model for new chats, selected automatically. Projects can override it." : "Default model for new chats. Projects can override it.") {
                 HStack(spacing: 6) {
                     modelMenu(selection: defaultSelection, allowNone: false) { inst, model in
                         store.serverBinding(\.defaultProviderInstanceId, fallback: "claude-default").wrappedValue = inst
@@ -65,7 +65,7 @@ struct ThreadsSettingsPage: View {
                 }
             }
             .titleExtra { SResetIcon(!defaultModel.isEmpty, label: "Reset default model to default") { defaultModel = "" } }
-            SRow("Fallback model", info: "Used for new threads when the default model's provider is out of usage.") {
+            SRow("Fallback model", info: "Used for new chats when the default model's provider is out of usage.") {
                 modelMenu(selection: fallbackModel, allowNone: true) { inst, model in
                     fallbackModel = inst.isEmpty ? "" : "\(inst)/\(model)"
                     // Copie dans le KV du daemon (partagée avec iOS) ; un refus du serveur est signalé.
@@ -73,7 +73,7 @@ struct ThreadsSettingsPage: View {
                 }
             }
             .advancedOnly()
-            SRow("Permissions", info: "Default permissions for new threads. Projects can override them.") {
+            SRow("Permissions", info: "Default permissions for new chats. Projects can override them.") {
                 SPicker(value: store.serverBinding(\.defaultRuntimeMode, fallback: "auto"), options: Self.runtimeModes, width: 160, label: "Default permissions",
                         icon: ["full_access": "shield-off", "auto": "shield-check", "auto_accept_edits": "file-pen", "supervised": "shield"][store.settings?.defaultRuntimeMode ?? "auto"], details: Self.runtimeModeDetails)
             }
@@ -82,7 +82,7 @@ struct ThreadsSettingsPage: View {
                     store.serverBinding(\.defaultRuntimeMode, fallback: "auto").wrappedValue = "auto"
                 }
             }
-            SRow("Workspace", info: "Where new threads start. Projects and their fondation.json can override it.") {
+            SRow("Workspace", info: "Where new chats start. Projects and their fondation.json can override it.") {
                 SPicker(value: $defaultWorkspace, options: [("local", "Current checkout"), ("worktree", "New worktree")], width: 160, label: "Default workspace")
             }
             .advancedOnly()
@@ -119,29 +119,29 @@ struct ThreadsSettingsPage: View {
             .padding(.vertical, 12)
         }
         SSection("Usage limits") {
-            SRow("Resume after usage limits", info: "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.") {
+            SRow("Resume after usage limits", info: "Automatically resume chats when their usage limits reset. You can cancel auto-resume in each chat.") {
                 SSwitch(isOn: $resumeAfterLimits, label: "Resume after usage limits")
             }
-            SRow("Snooze until limits reset", info: "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.") {
+            SRow("Snooze until limits reset", info: "Snooze chats until their usage limits reset. Enable auto-resume to continue the agent after the reset.") {
                 SSwitch(isOn: $snoozeUntilLimits, label: "Snooze until limits reset")
             }
         }
-        .unwiredSetting("The daemon does not resume or snooze threads on usage limits from these switches yet.")
+        .unwiredSetting("The daemon does not resume or snooze chats on usage limits from these switches yet.")
         SSection("Auto-settle") {
-            SRow("Auto-settle merged threads", info: "Settle a thread when its pull request merges. Closed pull requests still settle automatically.") {
+            SRow("Auto-settle merged chats", info: "Settle a chat when its pull request merges. Closed pull requests still settle automatically.") {
                 SSwitch(isOn: Binding(get: { autoSettle.merged }, set: { v in
                     ProjectOverrideIndex.shared.noteWrite(["autoSettleMerged"], scopeProject)
                     Task { await autoSettle.setMerged(store, scopeProject, v) }
-                }), label: "Auto-settle merged threads")
+                }), label: "Auto-settle merged chats")
             }
             .titleExtra { SInheritance(store: store, scopeProject: scopeProject, names: ["autoSettleMerged"]) { Task { await autoSettle.load(store, scopeProject) } } }
-            SRow("Auto-settle inactive threads", info: "Sidebar threads with no activity for this long settle automatically.") {
+            SRow("Auto-settle inactive chats", info: "Sidebar chats with no activity for this long settle automatically.") {
                 SSwitch(isOn: Binding(get: { autoSettle.days != nil },
                                       set: { v in
                                           ProjectOverrideIndex.shared.noteWrite(["autoSettleAfterDays"], scopeProject)
                                           Task { await autoSettle.setDays(store, scopeProject, v ? AutoSettleSettings.defaultDays : nil) }
                                       }),
-                        label: "Auto-settle inactive threads")
+                        label: "Auto-settle inactive chats")
             }
             .titleExtra {
                 HStack(spacing: 2) {
@@ -152,18 +152,18 @@ struct ThreadsSettingsPage: View {
                 }
             }
             if let days = autoSettle.days {
-                SRow("Days of inactivity before auto-settle", info: "Any new activity un-settles a thread automatically.") {
+                SRow("Days of inactivity before auto-settle", info: "Any new activity un-settles a chat automatically.") {
                     SStepper(value: Binding(get: { days }, set: { v in Task { await autoSettle.setDays(store, scopeProject, v) } }),
                              range: 1...90, label: "days of inactivity before auto-settle")
                 }
             }
-            SRow("Keep threads with a PR", info: "Inactivity does not settle threads with a pull request. Merge and close still do.") {
+            SRow("Keep chats with a PR", info: "Inactivity does not settle chats with a pull request. Merge and close still do.") {
                 SSwitch(isOn: Binding(get: { autoSettle.keepPullRequests },
                                       set: { v in
                                           ProjectOverrideIndex.shared.noteWrite(["autoSettleKeepPullRequests"], scopeProject)
                                           Task { await autoSettle.setKeepPullRequests(store, scopeProject, v) }
                                       }),
-                        label: "Keep threads with a PR")
+                        label: "Keep chats with a PR")
             }
             .titleExtra { SInheritance(store: store, scopeProject: scopeProject, names: ["autoSettleKeepPullRequests"]) { Task { await autoSettle.load(store, scopeProject) } } }
             SAdvanced {
@@ -173,7 +173,7 @@ struct ThreadsSettingsPage: View {
                 SRow("Automatic checkpoints", info: "Capture a hidden Git checkpoint after every turn so it can be rolled back.") {
                     SSwitch(isOn: store.serverBinding(\.autoCaptureCheckpoints, fallback: true), label: "Automatic checkpoints")
                 }
-                SRow("Permission ceiling", info: "Highest permission any thread may use, whatever the project or thread asks for.") {
+                SRow("Permission ceiling", info: "Highest permission any chat may use, whatever the project or chat asks for.") {
                     SPicker(value: Binding(
                         get: { store.settings?.maxRuntimeModeCeiling ?? "" },
                         set: { v in store.serverBinding(\.maxRuntimeModeCeiling, fallback: nil).wrappedValue = v.isEmpty ? nil : v }
@@ -202,7 +202,7 @@ struct ThreadsSettingsPage: View {
                     s.setSelection(textGenModel)
                     await store.saveTitleGenerationSetting(s)
                 }
-            SRow("Text generation model", info: "For thread titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.") {
+            SRow("Text generation model", info: "For chat titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.") {
                 HStack(spacing: 6) {
                     titleModelMenu
                     SPicker(value: $textGenEffort, options: [("low", "low"), ("medium", "medium"), ("high", "high")], width: 80, label: textGenEffort)
@@ -210,10 +210,10 @@ struct ThreadsSettingsPage: View {
                 }
             }
             SAdvanced {
-                SStackRow(title: "Thread title instructions", info: "Appended to the prompt for new and regenerated thread titles.", accessory: {
-                    SResetIcon(!titleInstructions.isEmpty, label: "Reset thread title instructions to default") { titleInstructions = "" }
+                SStackRow(title: "Chat title instructions", info: "Appended to the prompt for new and regenerated chat titles.", accessory: {
+                    SResetIcon(!titleInstructions.isEmpty, label: "Reset chat title instructions to default") { titleInstructions = "" }
                 }) {
-                    STextArea(placeholder: "Keep titles to a few words. Lead with the main subject.", text: $titleInstructions, height: 80, label: "Thread title instructions")
+                    STextArea(placeholder: "Keep titles to a few words. Lead with the main subject.", text: $titleInstructions, height: 80, label: "Chat title instructions")
                 }
                 SRow("Response streaming") {
                     SPicker(value: $responseStreaming, options: [("live", "Show text as it arrives"), ("paragraph", "Show finished paragraphs"), ("turn", "Wait for the full response")], width: 224, label: "Response streaming")
@@ -261,7 +261,7 @@ struct ThreadsSettingsPage: View {
     private var titleModelMenu: some View {
         let label: String = {
             switch textGenModel {
-            case "": return "Same as the thread"
+            case "": return "Same as the chat"
             case "off": return "Off"
             default:
                 let parts = textGenModel.split(separator: "/", maxSplits: 1).map(String.init)
@@ -271,7 +271,7 @@ struct ThreadsSettingsPage: View {
             }
         }()
         return Menu {
-            Button("Same as the thread") { textGenModel = "" }
+            Button("Same as the chat") { textGenModel = "" }
             Button("Off") { textGenModel = "off" }
             ForEach(store.providers.filter { ["claude", "codex"].contains($0.driverKind) }) { p in
                 Section(p.label) {
@@ -776,7 +776,7 @@ struct ScheduledSettingsPage: View {
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
         SSection("Scheduled tasks", accessory: {
-            SGhostButton("New task", icon: "plus") {
+            SGhostButton("New chat", icon: "plus") {
                 editing = nil
                 creating = true
             }
@@ -798,7 +798,7 @@ struct ScheduledSettingsPage: View {
                         // Lien vers le thread de destination (titre du thread, sinon « Open thread »).
                         if let tid = t.lastThreadId {
                             Button { NotificationCenter.default.post(name: Self.openThreadNotification, object: tid) } label: {
-                                Text(((store.shell?.activeThreads ?? []) + store.settledThreads).first { $0.id == tid }?.title ?? "Open thread")
+                                Text(((store.shell?.activeThreads ?? []) + store.settledThreads).first { $0.id == tid }?.title ?? "Open chat")
                                     .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).underline().lineLimit(1)
                             }
                             .buttonStyle(.plain).frame(maxWidth: 160)
@@ -938,7 +938,7 @@ struct ProjectsSettingsPage: View {
     var body: some View {
         // [ui-mode] Simple: Add project, the project list, and per project Name, Pin and Remove project.
         SSection("Import", gap: 28) {
-            SRow("Import projects and their threads", store.shell?.environment.name ?? "") {
+            SRow("Import projects and their chats", store.shell?.environment.name ?? "") {
                 SButton("Open") { importProject() }
             }
         }
@@ -953,7 +953,7 @@ struct ProjectsSettingsPage: View {
             .padding(.bottom, -8)
         if let p = project {
             SSection("Project", info: uiMode == .advanced ? "Can't find a setting? Keep this project picked above and hop to any other settings page." : "") {
-                SRow("Name", info: "The shared name for this project group in the sidebar and thread lists.") {
+                SRow("Name", info: "The shared name for this project group in the sidebar and chat lists.") {
                     SCommitField(placeholder: p.name, value: p.name, width: 240) { v in
                         let title = v.trimmingCharacters(in: .whitespaces)
                         guard title != p.name else { return }
@@ -991,7 +991,7 @@ struct ProjectsSettingsPage: View {
                 .advancedOnly()
             }
             Group {
-            SSection("New threads") {
+            SSection("New chats") {
                 SRow("Model") {
                     SPicker(value: Binding(get: { p.defaultProviderInstanceId }, set: { v in Task { await store.updateProject(p.id, defaultProviderInstanceId: v) } }),
                             options: store.providers.map { pr in (pr.instanceId, pr.models.first { m in m.id == pr.defaultModel }?.label ?? pr.label) },
@@ -1011,12 +1011,12 @@ struct ProjectsSettingsPage: View {
             }
             .advancedOnly()
             SSection("Danger") {
-                SRow("Remove checkout", "Deletes the selected machine's checkout entries and their threads.",
+                SRow("Remove checkout", "Deletes the selected machine's checkout entries and their chats.",
                      info: "Other machines and files on disk are not touched.") {
                     SButton("Remove checkout", destructive: true) { deleting = true }
                 }
                 .advancedOnly()
-                SRow("Remove project", "Deletes the project entry and its threads. Files on disk are not touched.") {
+                SRow("Remove project", "Deletes the project entry and its chats. Files on disk are not touched.") {
                     SButton("Remove project", destructive: true) { deleting = true }
                 }
             }
@@ -1029,7 +1029,7 @@ struct ProjectsSettingsPage: View {
                         if code == 0 || code >= 400 { ToastCenter.shared.show(.error, "Failed to remove project", description: Self.failure(code)) }
                     }
                 }
-            } message: { Text("Its threads are removed from Fondation. Files on disk are kept.") }
+            } message: { Text("Its chats are removed from Fondation. Files on disk are kept.") }
         }
         Group {
         SSection("Actions") {

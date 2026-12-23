@@ -285,7 +285,7 @@ public extension ProviderInstanceStatus {
         case "unresponsive":
             return "\(label) did not answer the model check within 25 seconds. It may be waiting for a sign-in in the browser: run \(bin) in a terminal once, then refresh models."
         case "default":
-            return "\(label) does not publish a model list over ACP. Threads use its default model."
+            return "\(label) does not publish a model list over ACP. Chats use its default model."
         default:
             return nil
         }

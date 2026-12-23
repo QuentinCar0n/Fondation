@@ -223,7 +223,7 @@ struct MobileProjectOverview: View {
             checkoutsSection(host)
             repositoriesSection(host)
             MSSection("Remove this project everywhere", footer: "Files on disk are not touched.") {
-                MSActionRow(icon: "trash", label: "Remove project", hint: "Deletes the project entry and its threads. Files on disk are not touched.", danger: true, chevron: false) {
+                MSActionRow(icon: "trash", label: "Remove project", hint: "Deletes the project entry and its chats. Files on disk are not touched.", danger: true, chevron: false) {
                     // Vérifie l'accès avant toute confirmation. Réglage de test `project-fail` : accès refusé.
                     if MSTest.on("project-fail") { error = ("Failed to remove project", msRemovalDeniedMessage(store)) } else { confirmRemove = true }
                 }
@@ -274,7 +274,7 @@ struct MobileProjectOverview: View {
     private var organizeSection: some View {
         let archived: Bool = prefs.values["project.\(project.id).archived"] ?? false
         let archiveLabel: String = archived ? "Unarchive project" : "Archive project"
-        let archiveText: String = archived ? "Hidden from project pickers. Threads and files are kept." : "Hides the project from project pickers. Threads and files are kept."
+        let archiveText: String = archived ? "Hidden from project pickers. Chats and files are kept." : "Hides the project from project pickers. Chats and files are kept."
         let organizeFooter: String? = store.isConnected ? nil : "Connect every machine with this project to change Pin."
         return MSSection("Organize", footer: organizeFooter) {
             // L'épingle vit sur chaque machine du projet ; hors connexion, elle ne peut pas changer.
@@ -292,7 +292,7 @@ struct MobileProjectOverview: View {
                 Text(project.rootPath).font(MSType.footnote).foregroundStyle(MStyle.muted).textSelection(.enabled)
             }
             .padding(.horizontal, 16).padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading)
-            MSActionRow(icon: "minus.circle", label: "Remove checkout", hint: "Deletes the selected machine's checkout entries and their threads. Other machines and files on disk are not touched.",
+            MSActionRow(icon: "minus.circle", label: "Remove checkout", hint: "Deletes the selected machine's checkout entries and their chats. Other machines and files on disk are not touched.",
                         separated: true, danger: true, chevron: false) { confirmRemoveCheckout = true }
                 .accessibilityLabel("Remove checkout \(project.rootPath)")
         }
@@ -313,11 +313,11 @@ struct MobileProjectOverview: View {
             .alert("Remove project", isPresented: $confirmRemove) {
                 Button("Cancel", role: .cancel) {}
                 Button("Remove project", role: .destructive) { remove() }
-            } message: { Text("Remove “\(project.name)” and its threads from \(environments)? Files on disk are not touched.") }
+            } message: { Text("Remove “\(project.name)” and its chats from \(environments)? Files on disk are not touched.") }
             .alert("Remove checkout", isPresented: $confirmRemoveCheckout) {
                 Button("Cancel", role: .cancel) {}
                 Button("Remove checkout", role: .destructive) { remove() }
-            } message: { Text("Remove the checkout \(project.rootPath) on \(host) and its threads? Files on disk are not touched.") }
+            } message: { Text("Remove the checkout \(project.rootPath) on \(host) and its chats? Files on disk are not touched.") }
             .alert("Remove folder", isPresented: removingFolderShown, presenting: removingFolder) { f in
                 Button("Cancel", role: .cancel) {}
                 Button("Remove", role: .destructive) { Task { await setTracked(tracked.filter { $0 != f.repositoryPath }) } }

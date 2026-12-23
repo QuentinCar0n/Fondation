@@ -728,6 +728,10 @@ pub struct ThreadSummary {
     /// and "Approval" otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_request_kind: Option<String>,
+    /// The last turn ended while a request still waited for the user: the lists show "Expired"
+    /// until the next turn starts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub request_expired: bool,
     /// `normal` or `coordinator` (#12): a coordinator chat starts sub-agents for real work.
     #[serde(default, skip_serializing_if = "ThreadMode::is_normal")]
     pub mode: ThreadMode,

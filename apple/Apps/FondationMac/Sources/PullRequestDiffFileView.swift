@@ -167,7 +167,7 @@ struct PrDiffFileView: View {
         let ref = "\(file.path):\(l.newLine ?? l.oldLine ?? 0)"
         if let onAddToReview { Button("Add to review") { onAddToReview(ref, l) } }
         if let onAddToAgent { Button("Add to agent") { onAddToAgent(ref, l.content) } }
-        if let onFixInThread { Button("Fix in a thread") { onFixInThread(ref, l.content) } }
+        if let onFixInThread { Button("Fix in a chat") { onFixInThread(ref, l.content) } }
         Button("Copy line") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(l.content, forType: .string) }
     }
 

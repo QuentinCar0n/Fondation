@@ -501,7 +501,7 @@ struct PullRequestDetailPage: View {
                 // Menu "Check out this pull request" : deux lieux, chacun avec sa ligne d'aide.
                 Button { confirmWorktreeCheckout() } label: {
                     Text("In a separate worktree")
-                    Text("Its own folder and thread. Nothing you have open moves.")
+                    Text("Its own folder and chat. Nothing you have open moves.")
                 }
                 Button { confirmCheckout() } label: {
                     Text("In this repository")
@@ -571,7 +571,7 @@ struct PullRequestDetailPage: View {
                 // "Ask a question" : "Opens a thread that knows which pull request you mean." (brouillon, rien n'est envoyé).
                 Button { askAQuestion(url: url) } label: {
                     Text("Ask a question")
-                    Text("Opens a thread that knows which pull request you mean.")
+                    Text("Opens a chat that knows which pull request you mean.")
                 }
                 .accessibilityLabel("Ask a question")
                 Button("Explain this PR") { explainPullRequest(url: url) }
@@ -1582,7 +1582,7 @@ struct PullRequestDetailPage: View {
         Task {
             let tid = await store.createThread(projectId: pid, title: "Resolve conflicts (PR #\(n))")
             await store.sendTurn(text: prompt, threadId: tid)
-            banner = ("Conflict resolution handed to a new thread", false)
+            banner = ("Conflict resolution handed to a new chat", false)
         }
     }
 
@@ -1650,20 +1650,20 @@ struct PullRequestDetailPage: View {
     private var linkedThreadsSection: some View {
         let threads = (store.shell?.activeThreads ?? []).filter { $0.projectId == item.projectId }
         let linked = threads.filter { linkedNumbers($0.id).contains(number) }
-        return ForgeSection(title: "Linked threads", trailing: linkTick >= 0 && !linked.isEmpty ? "\(linked.count)" : nil) {
+        return ForgeSection(title: "Linked chats", trailing: linkTick >= 0 && !linked.isEmpty ? "\(linked.count)" : nil) {
             ForEach(linked, id: \.id) { t in
                 HStack(spacing: 6) {
                     Image(systemName: "bubble.left").font(.system(size: 10)).foregroundStyle(AU.muted(scheme))
-                    Text(t.title.isEmpty ? "Untitled thread" : t.title).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
+                    Text(t.title.isEmpty ? "Untitled chat" : t.title).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
                     Spacer()
                     Button { setLinked(t.id, false) } label: { Image(systemName: "link.badge.plus").symbolVariant(.slash).font(.system(size: 10)) }
                         .buttonStyle(.plain).foregroundStyle(AU.muted(scheme))
-                        .help("Unlink from this thread").accessibilityLabel("Unlink from this thread")
+                        .help("Unlink from this chat").accessibilityLabel("Unlink from this chat")
                 }
             }
-            Menu("Link to thread") {
+            Menu("Link to chat") {
                 ForEach(threads.filter { !linkedNumbers($0.id).contains(number) }, id: \.id) { t in
-                    Button(t.title.isEmpty ? "Untitled thread" : t.title) { setLinked(t.id, true) }
+                    Button(t.title.isEmpty ? "Untitled chat" : t.title) { setLinked(t.id, true) }
                 }
             }
             .menuStyle(.borderlessButton).fixedSize().font(.system(size: 11))
@@ -1736,7 +1736,7 @@ struct PullRequestDetailPage: View {
         let head = item.pr.headRef
         pending = ForgeConfirmation(
             title: "Check out #\(number) in a separate worktree?",
-            message: "Starts a new thread in its own worktree on \(head) (\(item.projectName)). Nothing you have open moves.",
+            message: "Starts a new chat in its own worktree on \(head) (\(item.projectName)). Nothing you have open moves.",
             confirmLabel: "Check out"
         ) { _ in
             Task {

@@ -43,7 +43,7 @@ struct PanelSurfaceAvailability {
         // The Device panel shows this Mac's simulators: it does not depend on a thread.
         case .device: return nil
         case .sideChat: return hasMessages ? nil : "Available after the first message."
-        case .subagents: return hasThread ? nil : "Available from a thread."
+        case .subagents: return hasThread ? nil : "Available from a chat."
         default: return nil // an extension's surface does not depend on the project
         }
     }

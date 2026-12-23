@@ -18,7 +18,7 @@ struct MobileWorkingIndicatorPicker: View {
             }
         }
         .pageInfoSection(PageInfoText.localized("Working indicator"),
-                         PageInfoText.localized("Shown at the end of a thread while the agent works. Synced with your Mac."))
+                         PageInfoText.localized("Shown at the end of a chat while the agent works. Synced with your Mac."))
         .accessibilityIdentifier("working-indicator-picker")
     }
 

@@ -2,83 +2,89 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// First-run guide on the Mac (launch work: install to a first working chat). A checklist at the
-// top of WelcomeView: Fondation service, Claude Code or Codex, a project folder, the iPhone
-// (optional), the first chat. Each state is read live from the store (FondationKit
-// SetupProgress), so quitting half way resumes at the same step; the agent rows, project
-// discovery and phone QR of WelcomeView below stay the detailed tools. "Skip setup" ends the
-// guide for good; Help > Welcome opens it again.
+// First-run guide on the Mac, install to a first working chat: the only list of WelcomeView.
+// Required steps first (Fondation service, Claude Code or Codex, a project folder, the first
+// chat), then the two optional ones (account, iPhone), which never hold up the first chat. Each
+// state is read live from the store (FondationKit SetupProgress), so quitting half way resumes at
+// the same step. A row is one line; what a step needs opens under it when it is the current one
+// or when its button is pressed. "Skip setup" ends the guide for good; Help > Welcome opens it again.
 
-struct WelcomeSetupChecklist: View {
+struct WelcomeSetupChecklist<AgentRows: View, FoundProjects: View>: View {
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.openURL) private var openURL
     @Bindable var store: FondationStoreViewModel
-    /// Core agents of the catalog (Claude Code, Codex), for install commands and docs links.
+    /// Core agents of the catalog (Claude Code, Codex).
     let agents: [AgentEntry]
     let isReady: (AgentEntry) -> Bool
+    let findingProjects: Bool
     /// Reloads the agent catalog and provider statuses (WelcomeView owns the catalog).
     let onRecheck: () async -> Void
+    let onFindProjects: () -> Void
     /// Ends the guide: finished or skipped.
     let onFinish: () -> Void
+    /// Set up and sign in rows of the agents, and the projects found on this Mac.
+    @ViewBuilder let agentRows: () -> AgentRows
+    @ViewBuilder let foundProjects: () -> FoundProjects
 
+    @State private var account: AccountStore?
     @State private var pairedDevices = 0
-    @State private var skipped = SetupGuideFlags.skipped()
+    /// Rows opened by their button; the current step is open on its own.
+    @State private var opened: Set<SetupStep> = ProcessInfo.processInfo.environment["FONDATION_WELCOME_PHONE"] == "1" ? [.phone] : []
     @State private var rechecking = false
     @State private var restarting = false
     @State private var addingFolder = false
-    @State private var showQR = false
-    @State private var copiedAgent: String?
     @State private var confirmSkip = false
 
-    private var facts: SetupFacts {
-        SetupFacts(serviceRunning: store.isConnected,
-                   agentsReady: agents.filter(isReady).count,
-                   projectCount: store.shell?.projects.count ?? 0,
-                   pairedDevices: pairedDevices,
-                   threadCount: (store.shell?.activeThreads.count ?? 0) + Int(store.shell?.settledCount ?? 0))
+    private var progress: SetupProgress {
+        SetupProgress(facts: SetupFacts(
+            serviceRunning: store.isConnected,
+            agentsReady: agents.filter(isReady).count,
+            projectCount: store.shell?.projects.count ?? 0,
+            pairedDevices: pairedDevices,
+            threadCount: (store.shell?.activeThreads.count ?? 0) + Int(store.shell?.settledCount ?? 0),
+            signedIn: account?.isSignedIn ?? false))
     }
-    private var progress: SetupProgress { SetupProgress(facts: facts, skipped: skipped) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Setup").font(.system(size: 14, weight: OnbColor.semibold)).foregroundStyle(OnbColor.strong(scheme))
-                Text("\(progress.doneCount) of \(SetupStep.allCases.count) done").font(.system(size: 12))
-                    .foregroundStyle(OnbColor.muted(scheme)).monospacedDigit()
-                Spacer()
-                OnbButton("Re-check", kind: .ghost, size: .sm, busy: rechecking) { Task { await recheck() } }
-                    .disabled(rechecking)
-                    .help("Look again for the service, agents, projects and paired devices")
-                    .accessibilityIdentifier("fd.onboarding.recheck")
-                OnbButton("Skip setup", kind: .ghost, size: .sm) { confirmSkip = true }
-                    .help("Close the guide. Help > Welcome opens it again.")
-                    .accessibilityIdentifier("fd.onboarding.skip")
+                Text("Welcome to Fondation").font(.title.weight(.medium)).foregroundStyle(OnbColor.strong(scheme))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 12)
+                if progress.current == nil {
+                    OnbButton("Close", kind: .ghost, size: .sm) { finish(openChat: false) }
+                        .accessibilityIdentifier("fd.onboarding.close")
+                } else {
+                    OnbButton("Skip setup", kind: .ghost, size: .sm) { confirmSkip = true }
+                        .help("Close the guide. Help > Welcome opens it again.")
+                        .accessibilityIdentifier("fd.onboarding.skip")
+                }
             }
-            .padding(.bottom, 10)
-            ForEach(SetupStep.allCases) { step in
-                row(step)
-                if step != SetupStep.allCases.last { OnbSeparator().padding(.leading, 32) }
-            }
+            .padding(.bottom, 24)
+            card(SetupStep.required)
+            Text("Optional").font(.callout).foregroundStyle(OnbColor.muted(scheme))
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, 24).padding(.bottom, 8).padding(.leading, 16)
+            card(SetupStep.optional)
         }
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(OnbColor.buttonBg(scheme)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(OnbColor.buttonBorder(scheme), lineWidth: 1))
-        .padding(.bottom, 32)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Setup checklist")
         .accessibilityIdentifier("fd.onboarding.checklist")
         .task {
             SetupGuideFlags.markShown()
-            await refreshPaired()
+            account = await AccountStore.loadShared()
         }
+        .task(id: store.isConnected) { await refreshPaired() }
         // While the code is on screen, notice the phone as soon as it pairs.
-        .task(id: showQR) {
-            guard showQR else { return }
+        .task(id: opened.contains(.phone)) {
+            guard opened.contains(.phone) else { return }
+            if store.pairingInfo == nil { await store.refreshAdminData() }
             while !Task.isCancelled && pairedDevices == 0 {
                 try? await Task.sleep(for: .seconds(3))
                 await refreshPaired()
             }
-            if pairedDevices > 0 { showQR = false }
+        }
+        .onChange(of: pairedDevices) { old, new in
+            if old == 0 && new > 0 { opened.remove(.phone) }
         }
         .confirmationDialog("Skip setup?", isPresented: $confirmSkip) {
             Button("Skip setup") { finish(openChat: false) }
@@ -91,24 +97,36 @@ struct WelcomeSetupChecklist: View {
 
     // MARK: Rows
 
-    @ViewBuilder private func row(_ step: SetupStep) -> some View {
-        let state = progress.state(step)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 0) {
-                mark(state).frame(width: 32, alignment: .leading)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(step.title).font(.system(size: 13, weight: OnbColor.medium))
-                        .foregroundStyle(state == .waiting ? OnbColor.muted(scheme) : OnbColor.strong(scheme))
-                    Text(detail(step, state)).font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 12)
-                if state == .current || (state == .skipped && step == .phone) { actions(step) }
+    private func card(_ steps: [SetupStep]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(steps) { step in
+                row(step)
+                if step != steps.last { OnbSeparator().padding(.leading, 28) }
             }
-            .frame(minHeight: 40)
-            if state == .current { expanded(step).padding(.leading, 32) }
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, 16)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(OnbColor.buttonBg(scheme)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(OnbColor.buttonBorder(scheme), lineWidth: 1))
+    }
+
+    private func row(_ step: SetupStep) -> some View {
+        let state = progress.state(step)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                mark(state).frame(width: 20, alignment: .leading)
+                Text(step.title).font(.body)
+                    .foregroundStyle(state == .waiting ? OnbColor.muted(scheme) : OnbColor.strong(scheme))
+                Spacer(minLength: 12)
+                if state == .done, let value = value(step) {
+                    Text(value).font(.callout).foregroundStyle(OnbColor.muted(scheme)).lineLimit(1).monospacedDigit()
+                }
+                actions(step, state)
+            }
+            .frame(minHeight: 48)
+            if state == .current || opened.contains(step) {
+                detail(step).padding(.leading, 28)
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(step.title), \(label(state))")
         // E2E contract: one row per step; its label ends with the state (", done", ", to do now"...).
@@ -120,11 +138,10 @@ struct WelcomeSetupChecklist: View {
             switch state {
             case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(OnbColor.ready)
             case .current: Image(systemName: "circle.dotted").foregroundStyle(OnbColor.accent(scheme))
-            case .skipped: Image(systemName: "minus.circle").foregroundStyle(OnbColor.muted(scheme))
-            case .waiting: Image(systemName: "circle").foregroundStyle(OnbColor.muted(scheme).opacity(0.6))
+            case .waiting, .optional: Image(systemName: "circle").foregroundStyle(OnbColor.muted(scheme))
             }
         }
-        .font(.system(size: 14))
+        .font(.body)
         .accessibilityHidden(true)
     }
 
@@ -132,105 +149,91 @@ struct WelcomeSetupChecklist: View {
         switch state {
         case .done: "done"
         case .current: "to do now"
-        case .skipped: "skipped"
         case .waiting: "later"
+        case .optional: "optional"
         }
     }
 
-    private func detail(_ step: SetupStep, _ state: SetupStepState) -> String {
-        switch (step, state) {
-        case (.service, .done): return "Running on this Mac."
-        case (.service, _): return "Not running. Fondation needs it to run agents."
-        case (.agent, .done):
-            let names = agents.filter(isReady).map(\.label)
-            return names.isEmpty ? "Ready." : names.joined(separator: ", ") + " ready."
-        case (.project, .done):
-            let n = facts.projectCount
-            return "\(n) project\(n == 1 ? "" : "s") added."
-        case (.phone, .done):
-            return pairedDevices == 1 ? "1 device paired." : "\(pairedDevices) devices paired."
-        case (.phone, .skipped): return "Skipped. You can pair later from Settings > About > Mobile app."
-        case (.firstChat, .done): return "You're ready."
-        default: return step.hint
+    /// What is set up, on the right of a done row.
+    private func value(_ step: SetupStep) -> String? {
+        switch step {
+        case .service, .firstChat: nil
+        case .agent: agents.filter(isReady).map(\.label).joined(separator: ", ")
+        case .project: "\(progress.facts.projectCount)"
+        case .account: account?.profile?.email
+        case .phone: "\(pairedDevices)"
         }
     }
 
-    @ViewBuilder private func actions(_ step: SetupStep) -> some View {
-        HStack(spacing: 6) {
-            switch step {
-            case .service:
-                OnbButton("Restart", kind: .primary, size: .sm, busy: restarting) { Task { await restartService() } }
-                    .disabled(restarting)
-            case .agent:
+    @ViewBuilder private func actions(_ step: SetupStep, _ state: SetupStepState) -> some View {
+        switch step {
+        case .service:
+            // The error under the row carries Retry.
+            EmptyView()
+        case .agent:
+            if state == .current {
                 OnbButton("Check again", kind: .outline, size: .sm, busy: rechecking) { Task { await recheck() } }
                     .disabled(rechecking)
-            case .project:
-                OnbButton("Choose folder…", kind: .primary, size: .sm, busy: addingFolder) { chooseFolder() }
-                    .disabled(addingFolder || !store.isConnected)
-            case .phone:
-                if skipped.contains(.phone) {
-                    OnbButton("Pair now", kind: .ghost, size: .sm) { setSkipped(.phone, false); openQR() }
-                } else {
-                    OnbButton(showQR ? "Hide code" : "Show code", kind: .outline, size: .sm) {
-                        if showQR { showQR = false } else { openQR() }
-                    }
-                    OnbButton("Skip", kind: .ghost, size: .sm) { showQR = false; setSkipped(.phone, true) }
-                        .accessibilityIdentifier("fd.onboarding.phoneSkip")
-                }
-            case .firstChat:
-                OnbButton("Start a chat", kind: .primary, size: .sm) { finish(openChat: true) }
-                    .disabled(!progress.isReadyToChat)
-                    .help(progress.isReadyToChat ? "Open a new chat in your project" : "Finish the steps above first")
+                    .accessibilityIdentifier("fd.onboarding.recheck")
+            } else if agents.contains(where: { !isReady($0) }) {
+                toggle(step, open: "Add", close: "Hide").accessibilityLabel(opened.contains(step) ? "Hide agents" : "Add an agent")
             }
+        case .project:
+            if state == .current {
+                OnbButton("Find my projects", kind: .outline, size: .sm, busy: findingProjects) { findProjects() }
+                    .disabled(findingProjects)
+                    .help("Looks for folders in your Claude Code and Codex history, on this Mac.")
+                OnbButton("Choose folder…", kind: .primary, size: .sm, busy: addingFolder) { chooseFolder() }
+                    .disabled(addingFolder)
+            } else if store.isConnected {
+                Menu("Add") {
+                    Button("Choose folder…") { chooseFolder() }
+                    Button("Find my projects") { findProjects() }
+                }
+                .menuStyle(.borderlessButton).fixedSize().font(.callout)
+                .disabled(addingFolder || findingProjects)
+                .accessibilityLabel("Add a project")
+            }
+        case .firstChat:
+            if progress.isReadyToChat {
+                OnbButton("Start a chat", kind: .primary, size: .sm) { finish(openChat: true) }
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("fd.onboarding.startChat")
+            }
+        case .account:
+            if state != .done { toggle(step, open: "Sign in", close: "Hide") }
+            else if account?.isApproved == false { toggle(step, open: "Approve", close: "Hide") }
+        case .phone:
+            toggle(step, open: "Show code", close: "Hide code").disabled(!store.isConnected)
         }
     }
 
-    /// Detail under the current step: what to do when something is missing.
-    @ViewBuilder private func expanded(_ step: SetupStep) -> some View {
+    private func toggle(_ step: SetupStep, open: String, close: String) -> some View {
+        OnbButton(opened.contains(step) ? close : open, kind: .outline, size: .sm) {
+            if opened.contains(step) { opened.remove(step) } else { opened.insert(step) }
+        }
+        .accessibilityIdentifier("fd.onboarding.open.\(step.rawValue)")
+    }
+
+    /// Under a row: what to do when something is missing.
+    @ViewBuilder private func detail(_ step: SetupStep) -> some View {
         switch step {
         case .service:
             FInlineError("Fondation service is not running",
-                         detail: "If Restart does not help, use Help > Report a Problem. The report includes the service log, with secrets removed.",
+                         detail: "If Retry does not help, use Help > Report a Problem. The report includes the service log, with secrets removed.",
                          retry: { Task { await restartService() } })
+                .disabled(restarting)
+                .padding(.bottom, 12)
         case .agent:
-            VStack(alignment: .leading, spacing: 6) {
-                if agents.isEmpty && store.isConnected {
-                    Text("Loading the list of agents…").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
-                }
-                ForEach(agents.filter { !isReady($0) }) { a in agentHelp(a) }
-                Text("Installed in Terminal? Choose Check again. Signing in opens your browser.")
-                    .font(.system(size: 11)).foregroundStyle(OnbColor.footer(scheme))
-            }
-        case .phone:
-            if showQR { qr }
-        default:
+            agentRows().padding(.bottom, 12)
+        case .project:
+            foundProjects()
+        case .firstChat:
             EmptyView()
-        }
-    }
-
-    private func agentHelp(_ a: AgentEntry) -> some View {
-        HStack(spacing: 8) {
-            Text(a.label).font(.system(size: 12, weight: .medium)).foregroundStyle(OnbColor.strong(scheme))
-                .frame(width: 96, alignment: .leading)
-            if a.installed {
-                Text("Installed, not signed in. Use Sign in below.").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
-            } else if let cmd = a.installCommandLine {
-                Text(cmd).font(.system(size: 11, design: .monospaced)).foregroundStyle(OnbColor.muted(scheme))
-                    .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                OnbButton(copiedAgent == a.id ? "Copied" : "Copy", kind: .ghost, size: .sm) {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(cmd, forType: .string)
-                    copiedAgent = a.id
-                }
-                .accessibilityLabel("Copy install command for \(a.label)")
-            } else {
-                Text("Not installed.").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
-            }
-            Spacer(minLength: 4)
-            if let d = a.docsUrl, let u = URL(string: d) {
-                OnbButton("Docs", kind: .ghost, size: .sm) { openURL(u) }
-                    .accessibilityLabel("Open \(a.label) documentation")
-            }
+        case .account:
+            WelcomeConnectSection().padding(.bottom, 16)
+        case .phone:
+            qr.padding(.bottom, 16)
         }
     }
 
@@ -245,15 +248,17 @@ struct WelcomeSetupChecklist: View {
                     ProgressView().controlSize(.small).frame(width: 140, height: 140)
                 }
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("1. Install Fondation on your iPhone or iPad.").font(.system(size: 12)).foregroundStyle(OnbColor.strong(scheme))
-                Text("2. Open it, tap Pair this iPhone, then scan this code.").font(.system(size: 12)).foregroundStyle(OnbColor.strong(scheme))
-                Text("3. If asked, check that both screens show the same code.").font(.system(size: 12)).foregroundStyle(OnbColor.strong(scheme))
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.mini)
-                    Text("Waiting for your phone…").font(.system(size: 11)).foregroundStyle(OnbColor.muted(scheme))
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Open Fondation on your iPhone or iPad, then scan this code.").font(.body).foregroundStyle(OnbColor.strong(scheme))
+                    .fixedSize(horizontal: false, vertical: true)
+                if let p = store.pairingInfo {
+                    Text("Fingerprint \(p.fingerprint)").font(.callout.monospaced()).foregroundStyle(OnbColor.muted(scheme))
+                        .textSelection(.enabled)
+                    OnbButton("Copy link", kind: .outline, size: .sm) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(p.uri, forType: .string)
+                    }
                 }
-                .padding(.top, 4)
             }
         }
     }
@@ -279,14 +284,9 @@ struct WelcomeSetupChecklist: View {
         if let clients = await store.fetchPairedClients() { pairedDevices = clients.count }
     }
 
-    private func openQR() {
-        showQR = true
-        if store.pairingInfo == nil { Task { await store.refreshAdminData() } }
-    }
-
-    private func setSkipped(_ step: SetupStep, _ on: Bool) {
-        if on { skipped.insert(step) } else { skipped.remove(step) }
-        SetupGuideFlags.setSkipped(skipped)
+    private func findProjects() {
+        opened.insert(.project) // the results stay in view once the step is done
+        onFindProjects()
     }
 
     private func chooseFolder() {

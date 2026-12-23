@@ -233,7 +233,7 @@ struct W4SettledShowMore: View {
 
     static func accessibilityText(_ hidden: Int) -> String {
         let n = min(hidden, page)
-        return n == 1 ? "Show 1 more settled thread" : "Show \(n) more settled threads"
+        return n == 1 ? "Show 1 more settled chat" : "Show \(n) more settled chats"
     }
 
     var body: some View {
@@ -279,7 +279,7 @@ struct W4ResumeThreadButton: View {
         }
         .buttonStyle(.plain)
         .disabled(resuming)
-        .accessibilityLabel("Resume thread")
+        .accessibilityLabel("Resume chat")
         .alert("Could not resume queue", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(failure ?? "") }
@@ -399,7 +399,7 @@ enum W4PromptLinks {
         var lines = ["This prompt came from a link. Read it before you send."]
         if let n = r.pullRequest, let pid = projectId,
            (try? await store.fetchMobilePullRequestDetail(projectId: pid, number: n)) == nil {
-            lines.append("Pull request #\(n) could not be loaded, so this task starts from your default branch.")
+            lines.append("Pull request #\(n) could not be loaded, so this chat starts from your default branch.")
         }
         deliver(r.prompt, notice: lines.joined(separator: "\n\n"), projectId: projectId, openDraft: openDraft)
     }

@@ -63,11 +63,11 @@ struct CustomizeSettingsPage: View {
                 SRow("Accounts", info: "Claude and Codex accounts, what they share, and what happens at a limit.") {
                     trailing(store.providerAccounts.count > 1 ? "\(store.providerAccounts.count) accounts" : nil) { open(.accounts) }
                 }
-                SRow("MCP servers", info: "Tools agents can call during a thread.") {
+                SRow("MCP servers", info: "Tools agents can call during a chat.") {
                     trailing("\(store.mcpServers.count) added") { open(.tools) }
                 }
                 // Fondation : sauvegarde des conversations et mémoire des agents (SettingsMemory.swift).
-                SRow("Memory", info: "Conversation backup and the notes agents keep between threads.") {
+                SRow("Memory", info: "Conversation backup and the notes agents keep between chats.") {
                     trailing(ConversationMemoryModel.shared.status.map { $0.config.enabled ? "On" : "Off" }) { open(.memory) }
                 }
                 SRow("Connectors", info: "Email, Calendar, Contacts, Reminders, Passwords, Health, Finances and Location. Agents read only the data you allow.") {
@@ -176,6 +176,8 @@ struct SettingsNavSearchField: View {
         .animation(.easeOut(duration: 0.12), value: focused)
         .animation(.easeOut(duration: 0.12), value: hover)
         .onAppear {
+            // The cursor leaves the window behind (sidebar search, composer) for Settings.
+            DispatchQueue.main.async { focused = true }
             guard monitor == nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard event.charactersIgnoringModifiers == "/",

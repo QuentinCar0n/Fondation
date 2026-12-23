@@ -25,7 +25,7 @@ struct MobileSettingsDetail: View {
             MobileSettingsAdvancedSection(store: store, title: title)
         // Pages existantes, joignables par leur titre (recherche, palette, liens profonds).
         case "Appearance": MobileAppearanceSettings(store: store)
-        case "Thread rows": MobileThreadRowsSettings()
+        case "Chat rows": MobileThreadRowsSettings()
         case "Chat": MobileChatSettings(store: store)
         case "Navigation tabs": MobileNavigationTabsSettings()
         case "Keyboard": MobileKeyboardSettings()
@@ -112,16 +112,16 @@ struct MobileGeneralSettings: View {
                 MSSection("Project grouping", info: "Applies when chats are grouped by project.") {
                     MSChoiceGroup(options: ProjectGrouping.options.map { ($0.id, $0.label, $0.detail) }, selection: grouping) { grouping = $0 }
                 }
-                MSSection("Sidebar", info: "Applies when chats are not grouped by project. Grouped, a working thread stays in its project.") {
-                    MSSwitch(icon: "bolt.circle", label: "Working section", hint: "Fold working threads into a Working section. They return to the list when they need you. Off, they stay in the list with their status.", isOn: $workingSection)
+                MSSection("Sidebar", info: "Applies when chats are not grouped by project. Grouped, a working chat stays in its project.") {
+                    MSSwitch(icon: "bolt.circle", label: "Working section", hint: "Fold working chats into a Working section. They return to the list when they need you. Off, they stay in the list with their status.", isOn: $workingSection)
                 }
-                MSSection("New threads") {
-                    MSSwitch(icon: "square.and.pencil", label: "Use last project", hint: "Start new threads in the last project you used on this device.", isOn: $useLastProject)
+                MSSection("New chats") {
+                    MSSwitch(icon: "square.and.pencil", label: "Use last project", hint: "Start new chats in the last project you used on this device.", isOn: $useLastProject)
                 }
                 MobileOpenOnLaunchSection()
                 MSSection {
                     MSLinkRow(icon: "bubble.left.and.bubble.right", label: "Chat") { MobileChatSettings(store: store).msPageChrome("Chat") }
-                    MSLinkRow(icon: "text.alignleft", label: "Thread rows", separated: true) { MobileThreadRowsSettings().msPageChrome("Thread rows") }
+                    MSLinkRow(icon: "text.alignleft", label: "Chat rows", separated: true) { MobileThreadRowsSettings().msPageChrome("Chat rows") }
                     MSLinkRow(icon: "line.3.horizontal", label: "Navigation tabs", separated: true) { MobileNavigationTabsSettings().msPageChrome("Navigation tabs") }
                 }
             }
@@ -144,8 +144,8 @@ struct MobileChatSettings: View {
         MSPage {
             MobileFollowUpSection(store: store, localFollowUp: $followUp)
             // [w4] SettingsFollowUpRouteScreen « Opening threads », lu par le fil à son ouverture.
-            MSSection("Opening threads") {
-                MSSwitch(label: "Open threads at your last message",
+            MSSection("Opening chats") {
+                MSSwitch(label: "Open chats at your last message",
                          hint: "Show your last message at the top with the reply below it, instead of jumping to the end.",
                          isOn: $openAtLastMessage)
             }
@@ -161,7 +161,7 @@ struct MobileChatSettings: View {
                               selection: MobileModelPickerPrefs.resolvedChipLabel(chipLabel)) { chipLabel = $0 }
             }
             MSSection("Attachments") {
-                MSSwitch(label: "Resize image attachments", hint: "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long threads.", isOn: $resize)
+                MSSwitch(label: "Resize image attachments", hint: "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long chats.", isOn: $resize)
             }
         }
     }
@@ -280,8 +280,8 @@ struct MobileThreadsSettings: View {
 
     private static let workspaces: [(String, String, String?)] = [
         ("inherit", "Inherit", "Use the repository's fondation.json, or the current checkout."),
-        ("local", "Current checkout", "Start new threads in the existing workspace."),
-        ("worktree", "New worktree", "Give each new thread a separate checkout."),
+        ("local", "Current checkout", "Start new chats in the existing workspace."),
+        ("worktree", "New worktree", "Give each new chat a separate checkout."),
     ]
     static let modes: [(String, String, String?)] = [
         ("supervised", "Supervised", "Ask before commands and file changes."),
@@ -337,8 +337,8 @@ struct MobileThreadsSettings: View {
                 if filter.projectId == nil {
                     MSSection("Usage limits") {
                         // [ios-screens] ListToggleRow + uniformMobileSetting : « Mixed » quand les environnements diffèrent.
-                        ForEach([("resumeAfterLimits", "Resume after usage limits", "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread."),
-                                 ("snoozeUntilReset", "Snooze until limits reset", "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.")], id: \.0) { k, label, sub in
+                        ForEach([("resumeAfterLimits", "Resume after usage limits", "Automatically resume chats when their usage limits reset. You can cancel auto-resume in each chat."),
+                                 ("snoozeUntilReset", "Snooze until limits reset", "Snooze chats until their usage limits reset. Enable auto-resume to continue the agent after the reset.")], id: \.0) { k, label, sub in
                             let local = prefs.bool(store, k)
                             let mixed = targets.remotes.contains { targets.kvBool($0, k, default: false) != local.wrappedValue }
                             MobileScreensListToggleRow(icon: "clock", label: label, hint: sub, value: mixed ? nil : local.wrappedValue, separated: k != "resumeAfterLimits") { v in
@@ -352,10 +352,10 @@ struct MobileThreadsSettings: View {
                 }
                 MSSection("Auto-settle") {
                     let merged = msScopedKey("autoSettleMerged")
-                    MSSwitch(icon: "arrow.triangle.branch", label: "Auto-settle merged threads", isOn: Binding(
+                    MSSwitch(icon: "arrow.triangle.branch", label: "Auto-settle merged chats", isOn: Binding(
                         get: { prefs.values[merged] ?? true },
                         set: { prefs.bool(store, merged).wrappedValue = $0; writeAll(merged, $0) }))
-                    MSSwitch(icon: "clock", label: "Auto-settle inactive threads", isOn: Binding(
+                    MSSwitch(icon: "clock", label: "Auto-settle inactive chats", isOn: Binding(
                         get: { (prefs.strings[inactive] ?? "") != "" },
                         set: { let v = $0 ? String(msAutoSettleDefaultDays) : ""; prefs.set(store, inactive, v); writeAll(inactive, v) }), separated: true)
                     if let days = Int(prefs.strings[inactive] ?? "") {
@@ -494,7 +494,7 @@ struct MobileScheduledTasksSettings: View {
 
     @ViewBuilder private func taskMenu(_ t: ScheduledTask) -> some View {
         Button("Edit") { editing = t.id }
-        if let tid = t.lastThreadId { Button("Open thread") { store.selectedThreadId = tid } }
+        if let tid = t.lastThreadId { Button("Open chat") { store.selectedThreadId = tid } }
         Button(t.enabled ? "Pause" : "Resume") {
             Task { report("Could not update task", await store.setScheduleEnabledReporting(t, enabled: !t.enabled)) }
         }
@@ -520,7 +520,7 @@ struct MobileScheduledTasksSettings: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     // Le bouton reste actif ; le formulaire dit pourquoi aucune tâche ne peut être créée.
                     Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(MStyle.fg) }
-                        .accessibilityLabel("New task")
+                        .accessibilityLabel("New chat")
                 }
             }
             .navigationDestination(isPresented: $creating) { MobileSettingsTaskEditor(store: store, task: nil).modifier(MobileHidesDock()) }
@@ -918,15 +918,15 @@ struct MobileLabsSettings: View {
         let host = msHostLabel(store)
         MSPage(spacing: 21) {
             MSSection("Sidebar") {
-                MSSwitch(icon: "folder", label: "Group chats by project", hint: "Chats without a project first, then each project with its latest chats. Pinned threads stay on top, and Snoozed and Settled stay below.", isOn: $boringSidebar)
+                MSSwitch(icon: "folder", label: "Group chats by project", hint: "Chats without a project first, then each project with its latest chats. Pinned chats stay on top, and Snoozed and Settled stay below.", isOn: $boringSidebar)
             }
             if store.shell != nil {
-                MSSection("Beta: Thread groups", info: "Long-press a thread. Choose More → Add to group, or More → Group if already grouped. Forks and agent-started threads join automatically. Subagents stay separate.") {
+                MSSection("Beta: Chat groups", info: "Long-press a chat. Choose More → Add to group, or More → Group if already grouped. Forks and agent-started chats join automatically. Subagents stay separate.") {
                     MSSwitch(icon: "square.grid.2x2", label: host, isOn: prefs.bool(store, "threadGroupsEnabled"))
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     MSSection("Beta: Guest links", footer: "Needs Fondation Connect. Turning it off stops every guest link.",
-                              info: "Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs Fondation Connect: sign in and link this machine in Sharing & access. Turning it off stops every guest link.") {
+                              info: "Share a chat with a guest who watches it live in a browser and sends messages you approve. Needs Fondation Connect: sign in and link this machine in Sharing & access. Turning it off stops every guest link.") {
                         MSSwitch(icon: "person.badge.plus", label: host, isOn: Binding(get: { guestLinks }, set: { on in
                             guestLinks = on
                             Task { try? await store.setGuestShareEnabled(on) }
@@ -1033,7 +1033,7 @@ struct MobileClientStorage: View {
         .alert("Clear cache for \(host)?", isPresented: $confirmEnv) {
             Button("Cancel", role: .cancel) {}
             Button("Clear Cache", role: .destructive) { clear() }
-        } message: { Text("This removes offline threads, server metadata, and cached branches for this environment. The saved connection and credentials stay intact.") }
+        } message: { Text("This removes offline chats, server metadata, and cached branches for this environment. The saved connection and credentials stay intact.") }
         .alert("Clear all client caches?", isPresented: $confirmAll) {
             Button("Cancel", role: .cancel) {}
             Button("Clear All Caches", role: .destructive) { clear() }
@@ -1300,7 +1300,7 @@ struct MobileTitleGenerationSection: View {
 
     private var options: [(String, String, String?)] {
         var out: [(String, String, String?)] = [
-            ("", "Same as the thread", "The thread's provider, with a small model."),
+            ("", "Same as the chat", "The chat's provider, with a small model."),
             ("off", "Off", "Titles come from the first message."),
         ]
         for p in store.providers where ["claude", "codex"].contains(p.driverKind) {
@@ -1311,7 +1311,7 @@ struct MobileTitleGenerationSection: View {
     }
 
     var body: some View {
-        MSSection("Text generation", info: "Writes thread titles with your signed-in provider. A title you rename stays.") {
+        MSSection("Text generation", info: "Writes chat titles with your signed-in provider. A title you rename stays.") {
             MSMenuRow(icon: "textformat.abc", label: "Text generation model", options: options, selection: Binding(
                 get: { setting.selection },
                 set: { v in

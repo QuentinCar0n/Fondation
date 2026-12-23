@@ -203,7 +203,7 @@ struct MobileDraftBranchSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            FGroupedList {
                 // Workspace choice (it left the iPhone home row): current checkout or a new worktree.
                 Section {
                     Toggle("New worktree", isOn: $ctx.worktree)

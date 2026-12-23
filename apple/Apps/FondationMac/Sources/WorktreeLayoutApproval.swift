@@ -79,7 +79,7 @@ struct WorktreeLayoutApprovalOverlay: View {
                     Text("Let this project run its worktree commands?")
                         .font(.system(size: 16, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
                     (Text(r.projectTitle).fontWeight(.medium).foregroundStyle(FStyle.fg(scheme))
-                     + Text(" sets up worktree threads with its own commands from ")
+                     + Text(" sets up worktree chats with its own commands from ")
                      + Text("project scripts").font(.system(size: 12.5, design: .monospaced))
                      + Text(". They run on this environment's machine with your permissions, outside any agent sandbox. You are asked again whenever their text changes."))
                         .font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
@@ -87,7 +87,7 @@ struct WorktreeLayoutApprovalOverlay: View {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(Array(r.commands.enumerated()), id: \.offset) { _, cmd in
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("Runs when a worktree thread starts, and when its folder is restored")
+                                Text("Runs when a worktree chat starts, and when its folder is restored")
                                     .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
                                 Text(cmd).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(FStyle.fg(scheme))
                                     .textSelection(.enabled)

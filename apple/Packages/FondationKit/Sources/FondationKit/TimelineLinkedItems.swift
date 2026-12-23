@@ -24,9 +24,9 @@ struct TimelineCreatedThreadRow: View {
     /// iOS thread-work-log : lien "Open thread <title>" ; Mac : "Open <title>".
     static func openLabel(_ title: String?) -> String {
         #if os(iOS)
-        return "Open thread \(title ?? "Created thread")"
+        return "Open chat \(title ?? "Created chat")"
         #else
-        return title.map { "Open \($0)" } ?? "Open created thread"
+        return title.map { "Open \($0)" } ?? "Open created chat"
         #endif
     }
 
@@ -43,9 +43,9 @@ struct TimelineCreatedThreadRow: View {
                 .accessibilityHidden(true)
             Group {
                 if let title {
-                    Text("Created thread · ").foregroundStyle(.secondary) + Text(title).foregroundStyle(.primary)
+                    Text("Created chat · ").foregroundStyle(.secondary) + Text(title).foregroundStyle(.primary)
                 } else {
-                    Text("Created thread").foregroundStyle(.secondary)
+                    Text("Created chat").foregroundStyle(.secondary)
                 }
             }
             .font(.system(size: 12, weight: .medium))
@@ -64,7 +64,7 @@ struct TimelineCreatedThreadRow: View {
                     .buttonStyle(.plain)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(FondationPalette.workingBlue)
-                    .help(title.map { "Open \($0)" } ?? "Open created thread")
+                    .help(title.map { "Open \($0)" } ?? "Open created chat")
                     .accessibilityLabel(Self.openLabel(title))
             }
         }
@@ -285,7 +285,7 @@ struct TimelineMessageSenderLinks: View {
 
     var body: some View {
         if sender.attribution == "agent", let tid = sender.threadId {
-            link("Open thread") { callbacks.onOpenChildThread(tid) }
+            link("Open chat") { callbacks.onOpenChildThread(tid) }
         } else if sender.attribution == "automation", let task = sender.taskId {
             link("Open automation") {
                 _ = task

@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-/// Étape "Fondation Connect" de l'onboarding : se connecter ici au
+/// Étape facultative "Fondation Connect" du guide, sous sa ligne : se connecter ici au
 /// compte Fondation, puis dans l'app iPhone avec le même compte pour atteindre ce Mac de partout.
 /// États : "Connecting to …" pendant le chargement, "… sign-in did not load. Check your connection,
 /// then try again." + "Check …" quand le service ne répond pas, puis la connexion par code envoyé par e-mail.
@@ -12,26 +12,11 @@ struct WelcomeConnectSection: View {
     @State private var account: AccountStore?
     @State private var email = ""
     @State private var code = ""
-    /// Left column title: "Account" or "1 Sign in" (simple welcome).
-    var label = "Account"
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            Text(label).font(.system(size: 14)).foregroundStyle(OnbColor.muted(scheme))
-                .frame(height: 40, alignment: .center).offset(y: -1)
-                .padding(.top, 16)
-                .frame(width: 136, alignment: .topLeading)
-            HStack(alignment: .top, spacing: 0) {
-                Image(systemName: "person.crop.circle").font(.system(size: 13)).foregroundStyle(OnbColor.muted(scheme))
-                    .frame(width: 32, height: 20, alignment: .leading)
-                VStack(alignment: .leading, spacing: 6) {
-                    content
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, 26)
-        }
-        .task { await check() }
+        VStack(alignment: .leading, spacing: 8) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .task { await check() }
     }
 
     @ViewBuilder private var content: some View {
@@ -39,11 +24,11 @@ struct WelcomeConnectSection: View {
         case .loading:
             HStack(spacing: 6) {
                 ProgressView().controlSize(.mini)
-                Text("Connecting to Fondation Connect").font(.system(size: 14)).foregroundStyle(OnbColor.strong(scheme))
+                Text("Connecting to Fondation Connect").font(.body).foregroundStyle(OnbColor.strong(scheme))
             }
         case .unreachable:
             Text("Fondation Connect sign-in did not load. Check your connection, then try again.")
-                .font(.system(size: 14)).foregroundStyle(OnbColor.strong(scheme))
+                .font(.body).foregroundStyle(OnbColor.strong(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             OnbButton("Check Fondation Connect", kind: .outline, size: .sm) { Task { await check() } }
         case .ready:
@@ -53,17 +38,15 @@ struct WelcomeConnectSection: View {
 
     @ViewBuilder private func signIn(_ a: AccountStore) -> some View {
         if a.isSignedIn {
-            Text(a.profile.map { "Signed in as \($0.email)" } ?? "Signed in to Fondation Connect")
-                .font(.system(size: 14)).foregroundStyle(OnbColor.strong(scheme))
             Text(a.isApproved ? "Sign in to the iPhone app with the same account to reach this Mac."
                               : "Approve this Mac from a device already on your account, code \(a.approvalCode).")
-                .font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+                .font(.callout).foregroundStyle(OnbColor.muted(scheme))
         } else {
-            Text("Sign in to Fondation Connect here, then in the app with the same account.")
-                .font(.system(size: 14)).foregroundStyle(OnbColor.strong(scheme))
+            Text("Reach this Mac from anywhere. Use the same account in the iPhone app.")
+                .font(.body).foregroundStyle(OnbColor.strong(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             if let pending = a.emailPendingAddress {
-                Text("Enter the code sent to \(pending).").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+                Text("Enter the code sent to \(pending).").font(.callout).foregroundStyle(OnbColor.muted(scheme))
                 HStack(spacing: 8) {
                     TextField("Sign-in code", text: $code).textFieldStyle(.roundedBorder).frame(width: 160)
                         .accessibilityLabel("Sign-in code")
@@ -82,10 +65,8 @@ struct WelcomeConnectSection: View {
                 }
             }
             if let err = a.errorMessage {
-                Text(err).font(.system(size: 12)).foregroundStyle(FStyle.stop).lineLimit(2)
+                Text(err).font(.callout).foregroundStyle(FStyle.stop).lineLimit(2)
             }
-            Text("Optional. You can sign in later in Settings, Fondation Connect.")
-                .font(.system(size: 11)).foregroundStyle(OnbColor.footer(scheme))
         }
     }
 

@@ -171,7 +171,7 @@ struct MobileEnvironmentsScreen: View {
             }
             Button("Cancel", role: .cancel) { }
         } message: { env in
-            Text("Forget \(env.label) and its cached threads on this device. Switch it off instead to keep it saved. This doesn't change your Fondation Connect account.")
+            Text("Forget \(env.label) and its cached chats on this device. Switch it off instead to keep it saved. This doesn't change your Fondation Connect account.")
         }
     }
 

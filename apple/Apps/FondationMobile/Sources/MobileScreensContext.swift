@@ -117,9 +117,9 @@ struct MobileScreensContextSheet: View {
         case "mention":
             field("Path", r.path, code: true)
         case "thread":
-            field("Thread", r.title)
+            field("Chat", r.title)
             if let onOpenThread, let tid = r.threadId, r.unavailable != true {
-                secondaryButton("Open thread") { dismiss(); onOpenThread(tid) }
+                secondaryButton("Open chat") { dismiss(); onOpenThread(tid) }
             }
         case "environment":
             field("Machine", r.label)
@@ -291,7 +291,7 @@ enum MobileScreensContextPaste {
             }
             if r.kind == "thread", let env = r.environmentId, let here = environmentId, env != here {
                 r.unavailable = true
-                skippedThreads.append(r.title ?? "Thread")
+                skippedThreads.append(r.title ?? "Chat")
             } else if r.isAttachment, let h = r.attachmentHash, !assetExists(h) {
                 r.unavailable = true
                 failures += 1

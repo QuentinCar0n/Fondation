@@ -241,6 +241,15 @@ struct NoticeSourceTests {
                           pendingApprovals: approvals, pendingRequestKind: req, durationMs: 65_000, isChild: child)
     }
 
+    @Test func aRequestNobodyAnsweredIsNotCalledFinished() {
+        var after = st("a", "completed")
+        #expect(NoticeThreadWatcher.draft(before: "awaiting_input", after: after)?.category == .turnFinished)
+        after.requestExpired = true
+        let draft = NoticeThreadWatcher.draft(before: "awaiting_input", after: after)
+        #expect(draft?.category == .expired)
+        #expect(draft?.body == "Request expired")
+    }
+
     @Test func firstListIsBaseline() {
         var w = NoticeThreadWatcher()
         let v9 = w.update([st("a", "failed")])

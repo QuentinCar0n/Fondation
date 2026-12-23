@@ -4,8 +4,9 @@ import Testing
 
 /// First-run guide: step states read from live facts, resume and skip flags.
 struct SetupProgressTests {
-    private func facts(service: Bool = true, agents: Int = 0, projects: Int = 0, paired: Int = 0, threads: Int = 0) -> SetupFacts {
-        SetupFacts(serviceRunning: service, agentsReady: agents, projectCount: projects, pairedDevices: paired, threadCount: threads)
+    private func facts(service: Bool = true, agents: Int = 0, projects: Int = 0, paired: Int = 0, threads: Int = 0, signedIn: Bool = false) -> SetupFacts {
+        SetupFacts(serviceRunning: service, agentsReady: agents, projectCount: projects, pairedDevices: paired, threadCount: threads,
+                   signedIn: signedIn)
     }
 
     @Test func cleanMacStartsWithTheService() {
@@ -14,35 +15,39 @@ struct SetupProgressTests {
         #expect(p.state(.service) == .current)
         #expect(p.state(.agent) == .waiting)
         #expect(!p.isReadyToChat)
-        #expect(p.doneCount == 0)
     }
 
     @Test func stepsFollowInOrder() {
         #expect(SetupProgress(facts: facts()).current == .agent)
         #expect(SetupProgress(facts: facts(agents: 1)).current == .project)
-        #expect(SetupProgress(facts: facts(agents: 1, projects: 2)).current == .phone)
+        #expect(SetupProgress(facts: facts(agents: 1, projects: 2)).current == .firstChat)
         #expect(SetupProgress(facts: facts(agents: 1, projects: 2)).isReadyToChat)
     }
 
-    @Test func skippingThePhoneMovesToTheFirstChat() {
-        let p = SetupProgress(facts: facts(agents: 1, projects: 1), skipped: [.phone])
-        #expect(p.state(.phone) == .skipped)
+    /// The account and the phone never hold up the first chat.
+    @Test func optionalStepsNeverBlock() {
+        let p = SetupProgress(facts: facts(agents: 1, projects: 1))
+        #expect(p.state(.account) == .optional)
+        #expect(p.state(.phone) == .optional)
         #expect(p.current == .firstChat)
+        #expect(SetupProgress(facts: facts(service: false)).state(.phone) == .optional)
     }
 
-    @Test func doneWinsOverSkipped() {
-        let p = SetupProgress(facts: facts(agents: 1, projects: 1, paired: 1), skipped: [.phone])
+    @Test func optionalStepsShowDone() {
+        let p = SetupProgress(facts: facts(paired: 1, signedIn: true))
+        #expect(p.state(.account) == .done)
         #expect(p.state(.phone) == .done)
+        #expect(p.current == .agent)
     }
 
     @Test func completeSetupHasNoCurrentStep() {
-        let p = SetupProgress(facts: facts(agents: 2, projects: 1, paired: 1, threads: 3))
-        #expect(p.current == nil)
-        #expect(p.doneCount == SetupStep.allCases.count)
+        #expect(SetupProgress(facts: facts(agents: 2, projects: 1, threads: 3)).current == nil)
     }
 
-    @Test func onlyThePhoneIsOptional() {
-        #expect(SetupStep.allCases.filter(\.isOptional) == [.phone])
+    @Test func requiredStepsComeFirst() {
+        #expect(SetupStep.required == [.service, .agent, .project, .firstChat])
+        #expect(SetupStep.optional == [.account, .phone])
+        #expect(SetupStep.allCases == SetupStep.required + SetupStep.optional)
     }
 
     @Test func flagsResumeAndFinish() throws {
@@ -61,13 +66,6 @@ struct SetupProgressTests {
         // Opening it again from Help does not put it back in progress.
         SetupGuideFlags.markShown(d)
         #expect(!SetupGuideFlags.inProgress(d))
-    }
-
-    @Test func skippedStepsPersist() throws {
-        let d = try #require(UserDefaults(suiteName: "SetupProgressTests.\(UUID().uuidString)"))
-        #expect(SetupGuideFlags.skipped(d).isEmpty)
-        SetupGuideFlags.setSkipped([.phone], d)
-        #expect(SetupGuideFlags.skipped(d) == [.phone])
     }
 
     @Test func completedKeyIsTheExistingWelcomeKey() {

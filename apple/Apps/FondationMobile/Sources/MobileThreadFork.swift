@@ -16,7 +16,7 @@ enum MobileThreadFork {
     static func fork(store: FondationStoreViewModel, item: TurnItem) async -> String? {
         let newId = "thr_\(UUID().uuidString.prefix(8).lowercased())"
         let source = store.shell?.activeThreads.first { $0.id == item.threadId }?.title
-            ?? store.currentPage?.thread.title ?? "Thread"
+            ?? store.currentPage?.thread.title ?? "Chat"
         let body: [String: Any] = [
             "idempotency_key": "k_\(UUID().uuidString)",
             "command": [
@@ -30,7 +30,7 @@ enum MobileThreadFork {
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         let code = ((try? await DaemonClient.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
-            MobileThreadPRLinks.alert("Could not confirm fork", "Reconnect and check the thread list before trying again.")
+            MobileThreadPRLinks.alert("Could not confirm fork", "Reconnect and check the chat list before trying again.")
             return nil
         }
         // Quelques relectures du shell avant de conclure.
@@ -47,7 +47,7 @@ enum MobileThreadFork {
             try? await Task.sleep(for: .milliseconds(250))
         }
         MobileThreadPRLinks.alert("Fork created",
-                                  "Its thread data did not reach this client. Reconnect and try opening it from the thread list.")
+                                  "Its chat data did not reach this client. Reconnect and try opening it from the chat list.")
         return nil
     }
 }

@@ -146,6 +146,8 @@ public struct ThreadSummary: Codable, Identifiable, Sendable, Equatable, Hashabl
     public let pendingApprovals: UInt32
     /// Type de demande en attente (`approval`, `user_input`, `secret`...), nil si rien n'attend.
     public let pendingRequestKind: String?
+    /// The last turn ended while a request still waited for an answer, and no turn started since.
+    public var requestExpired: Bool? = nil
     /// `coordinator` when the chat hands real work to sub-agents (#12); nil or `normal` otherwise.
     public let mode: String?
     public let diffAdded: UInt32
@@ -180,6 +182,7 @@ public struct ThreadSummary: Codable, Identifiable, Sendable, Equatable, Hashabl
         case lastSeq = "last_seq"
         case pendingApprovals = "pending_approvals"
         case pendingRequestKind = "pending_request_kind"
+        case requestExpired = "request_expired"
         case mode
         case diffAdded = "diff_added"
         case diffRemoved = "diff_removed"

@@ -3,7 +3,8 @@ import Foundation
 // First-run setup on the Mac, from install to a first working chat: the steps, what each one
 // needs, and the flags that make the guide resumable, skippable and shown once. The state of each
 // step is read from the live app (daemon, agents, projects, paired devices), never stored, so the
-// guide picks up where the user left off after a quit. Only "skipped" and "finished" are stored.
+// guide picks up where the user left off after a quit. Only "finished" is stored. The two optional
+// steps (account, phone) come last and never hold up the first chat.
 
 public enum SetupStep: String, CaseIterable, Identifiable, Sendable {
     /// The local Fondation service (`fondationd`) answers.
@@ -12,10 +13,12 @@ public enum SetupStep: String, CaseIterable, Identifiable, Sendable {
     case agent
     /// At least one project folder is added.
     case project
-    /// An iPhone or iPad is paired (optional).
-    case phone
     /// A first chat is open.
     case firstChat
+    /// Signed in to Fondation Connect, to reach this Mac from anywhere (optional).
+    case account
+    /// An iPhone or iPad is paired (optional).
+    case phone
 
     public var id: String { rawValue }
 
@@ -23,35 +26,18 @@ public enum SetupStep: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .service: "Fondation service"
         case .agent: "Claude Code or Codex"
-        case .project: "A project folder"
-        case .phone: "Your iPhone (optional)"
-        case .firstChat: "Your first chat"
+        case .project: "Project folder"
+        case .firstChat: "First chat"
+        case .account: "Fondation Connect"
+        case .phone: "iPhone"
         }
     }
 
-    /// One line under the title while the step is not done.
-    public var hint: String {
-        switch self {
-        case .service: "Fondation runs a small service on this Mac that runs your agents."
-        case .agent: "Install one agent and sign in. Fondation uses your own account."
-        case .project: "Choose the folder your agent works in."
-        case .phone: "Scan a code with the Fondation app to follow chats from your phone."
-        case .firstChat: "Ask your agent something in your project."
-        }
-    }
+    public var isOptional: Bool { self == .account || self == .phone }
 
-    public var isOptional: Bool { self == .phone }
-
-    /// SF Symbol of the step.
-    public var symbol: String {
-        switch self {
-        case .service: "server.rack"
-        case .agent: "sparkles"
-        case .project: "folder"
-        case .phone: "iphone"
-        case .firstChat: "bubble.left.and.bubble.right"
-        }
-    }
+    /// The steps that lead to a first chat, in order.
+    public static var required: [SetupStep] { allCases.filter { !$0.isOptional } }
+    public static var optional: [SetupStep] { allCases.filter(\.isOptional) }
 }
 
 /// What the app knows right now, read from the store.
@@ -61,13 +47,15 @@ public struct SetupFacts: Equatable, Sendable {
     public var projectCount: Int
     public var pairedDevices: Int
     public var threadCount: Int
+    public var signedIn: Bool
 
-    public init(serviceRunning: Bool, agentsReady: Int, projectCount: Int, pairedDevices: Int, threadCount: Int) {
+    public init(serviceRunning: Bool, agentsReady: Int, projectCount: Int, pairedDevices: Int, threadCount: Int, signedIn: Bool = false) {
         self.serviceRunning = serviceRunning
         self.agentsReady = agentsReady
         self.projectCount = projectCount
         self.pairedDevices = pairedDevices
         self.threadCount = threadCount
+        self.signedIn = signedIn
     }
 }
 
@@ -77,17 +65,15 @@ public enum SetupStepState: Equatable, Sendable {
     case current
     /// Needs an earlier step first.
     case waiting
-    /// Optional step the user chose to skip.
-    case skipped
+    /// Not done and not needed: it can be done at any time.
+    case optional
 }
 
 public struct SetupProgress: Equatable, Sendable {
     public let facts: SetupFacts
-    public let skipped: Set<SetupStep>
 
-    public init(facts: SetupFacts, skipped: Set<SetupStep> = []) {
+    public init(facts: SetupFacts) {
         self.facts = facts
-        self.skipped = skipped
     }
 
     public func isDone(_ step: SetupStep) -> Bool {
@@ -95,29 +81,26 @@ public struct SetupProgress: Equatable, Sendable {
         case .service: facts.serviceRunning
         case .agent: facts.agentsReady > 0
         case .project: facts.projectCount > 0
-        case .phone: facts.pairedDevices > 0
         case .firstChat: facts.threadCount > 0
+        case .account: facts.signedIn
+        case .phone: facts.pairedDevices > 0
         }
     }
 
-    /// First step neither done nor skipped; nil when the setup is complete.
-    public var current: SetupStep? {
-        SetupStep.allCases.first { !isDone($0) && !skipped.contains($0) }
-    }
+    /// First required step not done; nil when the setup is complete.
+    public var current: SetupStep? { SetupStep.required.first { !isDone($0) } }
 
     public func state(_ step: SetupStep) -> SetupStepState {
         if isDone(step) { return .done }
-        if skipped.contains(step) { return .skipped }
+        if step.isOptional { return .optional }
         if step == current { return .current }
         return .waiting
     }
 
     /// Required steps done: the user can chat.
     public var isReadyToChat: Bool {
-        SetupStep.allCases.filter { !$0.isOptional && $0 != .firstChat }.allSatisfy(isDone)
+        SetupStep.required.filter { $0 != .firstChat }.allSatisfy(isDone)
     }
-
-    public var doneCount: Int { SetupStep.allCases.filter(isDone).count }
 }
 
 /// Flags of the guide in UserDefaults. `completed` is the existing `onboarding.completed` key, so
@@ -125,7 +108,6 @@ public struct SetupProgress: Equatable, Sendable {
 public enum SetupGuideFlags {
     public static let completedKey = "onboarding.completed"
     public static let inProgressKey = "onboarding.inProgress"
-    public static let skippedKey = "onboarding.skippedSteps"
 
     /// The guide was shown and not finished: show it again at the next launch (resume).
     public static func inProgress(_ d: UserDefaults = .standard) -> Bool { d.bool(forKey: inProgressKey) }
@@ -138,14 +120,6 @@ public enum SetupGuideFlags {
     public static func markFinished(_ d: UserDefaults = .standard) {
         d.set(true, forKey: completedKey)
         d.set(false, forKey: inProgressKey)
-    }
-
-    public static func skipped(_ d: UserDefaults = .standard) -> Set<SetupStep> {
-        Set((d.stringArray(forKey: skippedKey) ?? []).compactMap(SetupStep.init(rawValue:)))
-    }
-
-    public static func setSkipped(_ steps: Set<SetupStep>, _ d: UserDefaults = .standard) {
-        d.set(steps.map(\.rawValue).sorted(), forKey: skippedKey)
     }
 
     /// Whether the app shows the guide at launch: never finished, and either nothing is set up

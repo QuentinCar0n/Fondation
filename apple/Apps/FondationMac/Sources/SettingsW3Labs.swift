@@ -23,7 +23,7 @@ extension SidebarRowLayout {
 struct BoringSidebarMultilineRow: View {
     @AppStorage(LabsW3.boringMultilineKey) private var on = false
     var body: some View {
-        SRow("Two-line folder rows", info: "Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.") {
+        SRow("Two-line folder rows", info: "Show folder chats on two lines: the title, then the items you place on the sidebar chat card in Appearance.") {
             SSwitch(isOn: $on, label: "Two-line folder rows")
         }
     }

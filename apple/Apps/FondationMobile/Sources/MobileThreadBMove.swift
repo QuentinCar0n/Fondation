@@ -139,10 +139,10 @@ struct MobileThreadBHandoffCard: View {
         let s = model.states[threadId]
         if let s, s.handoff == nil, s.awaitsAdoption, let a = s.arrival {
             card {
-                Text("This thread was moved here over a limited link").font(.scaled(14, weight: .bold)).foregroundStyle(MStyle.fg)
-                Text("Its agent can change only what \(a.fromLabel) started here and cannot use this machine's links, until you make it a normal thread.")
+                Text("This chat was moved here over a limited link").font(.scaled(14, weight: .bold)).foregroundStyle(MStyle.fg)
+                Text("Its agent can change only what \(a.fromLabel) started here and cannot use this machine's links, until you make it a normal chat.")
                     .font(.scaled(14)).foregroundStyle(MStyle.muted)
-                button("Make it a normal thread", loading: busy) { adopt() }
+                button("Make it a normal chat", loading: busy) { adopt() }
             }
         } else if let h = s?.handoff, !(h.state == "failed" && model.dismissed.contains(h.handoffId)) {
             card {
@@ -173,7 +173,7 @@ struct MobileThreadBHandoffCard: View {
         case "departing": return "Moving to \(h.label)…"
         case "departed":
             return MobileThreadBMoveModel.shared.states[threadId]?.targetConnecting == true
-                ? "Connecting to \(h.label)…" : "This thread continues on \(h.label)"
+                ? "Connecting to \(h.label)…" : "This chat continues on \(h.label)"
         default: return "Could not move to \(h.label)"
         }
     }
@@ -233,7 +233,7 @@ struct MobileThreadBHandoffCard: View {
         Task {
             let err = await model.post(store.baseURL, "api/threads/\(threadId)/handoff/adopt", [:], fallback: "Try again.")
             busy = false
-            if let err { alert = ("Could not make it a normal thread", err) }
+            if let err { alert = ("Could not make it a normal chat", err) }
             await model.refresh(store.baseURL, threadId: threadId)
         }
     }
@@ -263,7 +263,7 @@ struct MobileThreadBMovedDivider: View {
             HStack(spacing: 8) {
                 Rectangle().fill(MStyle.border).frame(height: 1)
                 Image(systemName: "arrow.up.right").font(.scaled(11)).foregroundStyle(MStyle.muted)
-                Text(known && !arrives ? "Thread moved from" : "Thread moved").font(.scaled(12, weight: .medium))
+                Text(known && !arrives ? "Chat moved from" : "Chat moved").font(.scaled(12, weight: .medium))
                     .foregroundStyle(MStyle.muted).fixedSize()
                 Rectangle().fill(MStyle.border).frame(height: 1)
             }

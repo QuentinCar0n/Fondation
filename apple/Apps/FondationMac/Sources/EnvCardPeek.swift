@@ -62,7 +62,7 @@ struct EnvCardPeek<Card: View>: View {
         }
         .buttonStyle(.plain)
         .help(pinned ? "Unpin: close on a click outside" : "Pin: keep open")
-        .accessibilityLabel(pinned ? "Unpin thread details" : "Pin thread details")
+        .accessibilityLabel(pinned ? "Unpin chat details" : "Pin chat details")
         .accessibilityIdentifier("fd.envcard.pin")
     }
 }
@@ -70,15 +70,22 @@ struct EnvCardPeek<Card: View>: View {
 /// Esc in the window that was key when the card opened: runs `action` and swallows the key.
 @MainActor final class EscapeMonitor {
     private var token: Any?
+    /// A shortcut is being recorded: Esc cancels the recording first.
+    static var recordingShortcut = false
 
-    func install(_ action: @escaping @MainActor () -> Void) {
+    /// `passes`: true when Esc belongs to what has the focus (a field with text clears it first).
+    func install(passes: @escaping @MainActor () -> Bool = { false }, _ action: @escaping @MainActor () -> Void) {
         remove()
         let window = NSApp.keyWindow
         token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard event.keyCode == 53, event.window === window,
                   event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty else { return event }
-            MainActor.assumeIsolated { action() }
-            return nil
+            let taken = MainActor.assumeIsolated { () -> Bool in
+                if Self.recordingShortcut || passes() { return false }
+                action()
+                return true
+            }
+            return taken ? nil : event
         }
     }
 
@@ -86,4 +93,22 @@ struct EnvCardPeek<Card: View>: View {
         if let token { NSEvent.removeMonitor(token) }
         token = nil
     }
+}
+
+private struct OneEscape: ViewModifier {
+    let action: @MainActor () -> Void
+    @State private var monitor = EscapeMonitor()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                monitor.install(passes: { !((NSApp.keyWindow?.firstResponder as? NSTextView)?.string ?? "").isEmpty }, action)
+            }
+            .onDisappear { monitor.remove() }
+    }
+}
+
+extension View {
+    /// One Esc runs `action`, wherever the focus is. A field with text gets the key first.
+    func closesWithOneEscape(_ action: @escaping @MainActor () -> Void) -> some View { modifier(OneEscape(action: action)) }
 }

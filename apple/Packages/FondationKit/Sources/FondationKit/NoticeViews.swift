@@ -26,6 +26,7 @@ public struct NoticeBannerStyle {
         switch c {
         case .turnFinished: return FStyle.done
         case .approval, .question: return FStyle.working
+        case .expired: return FStyle.hex(0xF59E0B)
         case .failed, .error: return FStyle.removed
         case .pullRequest: return FStyle.working
         case .hostHealth: return FStyle.hex(0xF59E0B)
@@ -90,7 +91,7 @@ public struct NoticeBanner: View {
                         .background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Open thread")
+                .accessibilityLabel("Open chat")
             }
             Button(action: onClose) {
                 Image(systemName: "xmark")
@@ -117,7 +118,7 @@ public struct NoticeBanner: View {
                     onSilence(NoticeDismissal(scope: .key, value: record.key, until: Date().addingTimeInterval(3600)))
                 }
                 if let t = record.threadId {
-                    Button("Don't notify for this thread") {
+                    Button("Don't notify for this chat") {
                         onSilence(NoticeDismissal(scope: .thread, value: t, until: nil))
                     }
                 }
@@ -166,10 +167,14 @@ public struct NoticeBannerHost: View {
     var center: NoticeCenter
     /// Space around the banner, applied only while one shows (no empty gap otherwise).
     var insets: EdgeInsets
+    /// The chat on screen waits for an answer: only what also needs the person shows above it.
+    /// The rest ("Finished" in another chat) stays in the chat list and the bell.
+    var urgentOnly: Bool
     @State private var expanded = false
 
-    public init(placement: Placement, center: NoticeCenter = .shared, insets: EdgeInsets = EdgeInsets()) {
+    public init(placement: Placement, center: NoticeCenter = .shared, insets: EdgeInsets = EdgeInsets(), urgentOnly: Bool = false) {
         self.placement = placement
+        self.urgentOnly = urgentOnly
         self.center = center
         self.insets = insets
     }
@@ -178,7 +183,7 @@ public struct NoticeBannerHost: View {
         switch placement {
         case .embedded:
             // Each banner is its own subview; the surrounding NoticeStackLimit folds them.
-            ForEach(center.banners) { b in
+            ForEach(center.banners.filter { !urgentOnly || $0.record.priority >= .high }) { b in
                 banner(b).noticeStackPriority(b.record.priority >= .high ? 1 : b.record.priority == .low ? -1 : 0)
             }
         case .composer:
@@ -381,9 +386,9 @@ public struct NoticeHistoryRow: View {
             Button(record.read ? "Mark as unread" : "Mark as read") { center.setRead(record.key, !record.read) }
             if let t = record.threadId {
                 if center.isDismissed(thread: t) {
-                    Button("Notify for this thread again") { center.removeDismissal(scope: .thread, value: t) }
+                    Button("Notify for this chat again") { center.removeDismissal(scope: .thread, value: t) }
                 } else {
-                    Button("Don't notify for this thread") {
+                    Button("Don't notify for this chat") {
                         center.dismissBanner(record.key, dismissal: NoticeDismissal(scope: .thread, value: t, until: nil))
                     }
                 }
@@ -392,6 +397,6 @@ public struct NoticeHistoryRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(record.read ? "" : "Unread")
-        .accessibilityHint(record.threadId == nil ? "" : "Opens the thread.")
+        .accessibilityHint(record.threadId == nil ? "" : "Opens the chat.")
     }
 }

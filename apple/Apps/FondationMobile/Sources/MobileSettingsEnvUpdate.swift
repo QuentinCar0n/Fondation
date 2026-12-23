@@ -220,7 +220,7 @@ struct MSEnvUpdateSection: View {
         .alert("Update \(host)?", isPresented: $confirm) {
             Button("Cancel", role: .cancel) {}
             Button("Update") { if let t = release?.targetVersion { Task { await updater.update(store, target: t) } } }
-        } message: { Text("Install Fondation \(release?.targetVersion ?? ""). Fondation restarts on that machine and reconnects. Running threads may be interrupted.") }
+        } message: { Text("Install Fondation \(release?.targetVersion ?? ""). Fondation restarts on that machine and reconnects. Running chats may be interrupted.") }
     }
 
     private var statusText: String {
@@ -274,8 +274,8 @@ struct MSEnvVersionSection: View {
         } message: {
             // Desktop-managed : fondationd lancé par l'app Mac (serverSelfUpdate "app").
             Text(updater.status?.serverSelfUpdate == "app"
-                 ? "Install Fondation \(checked?.targetVersion ?? ""). The desktop app will close and relaunch. Running threads may be interrupted."
-                 : "Install Fondation \(checked?.targetVersion ?? ""). The server will restart and reconnect. Running threads may be interrupted.")
+                 ? "Install Fondation \(checked?.targetVersion ?? ""). The desktop app will close and relaunch. Running chats may be interrupted."
+                 : "Install Fondation \(checked?.targetVersion ?? ""). The server will restart and reconnect. Running chats may be interrupted.")
         }
     }
 }

@@ -222,7 +222,7 @@ struct MobileThreadBSubagentGroup: View {
         .disabled(a.childThreadId == nil)
         .accessibilityElement(children: .combine)
         .accessibilityHint(a.childThreadId == nil ? "Provider-managed agent"
-            : a.linkedLabel.map { "Opens a read-only view of this agent's thread on \($0)" } ?? "Opens this agent's thread")
+            : a.linkedLabel.map { "Opens a read-only view of this agent's chat on \($0)" } ?? "Opens this agent's chat")
         .accessibilityAddTraits(a.childThreadId == nil ? [] : .isLink)
     }
 }
@@ -354,7 +354,7 @@ struct MobileThreadBAgentsSheet: View {
             .buttonStyle(.plain)
             .disabled(a.childThreadId == nil)
             .accessibilityElement(children: .combine)
-            .accessibilityHint(a.childThreadId == nil ? "Provider-managed agent. Its work appears in the transcript." : "Opens this agent's thread")
+            .accessibilityHint(a.childThreadId == nil ? "Provider-managed agent. Its work appears in the transcript." : "Opens this agent's chat")
             if a.live, a.childThreadId != nil { MobileThreadBStopButton(store: store, agent: a) }
         }
         .padding(.horizontal, 14)

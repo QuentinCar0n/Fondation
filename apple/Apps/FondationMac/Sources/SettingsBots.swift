@@ -44,7 +44,7 @@ struct BotsSettingsPage: View {
     // MARK: Bots and helper
 
     private var botsSection: some View {
-        SSection("Bots", info: "Bots work on this Mac with their own thread, memory and journal.") {
+        SSection("Bots", info: "Bots work on this Mac with their own chat, memory and journal.") {
             SRow("Bots", store.bots.isEmpty ? "No bots yet." : store.bots.count == 1 ? "1 bot." : "\(store.bots.count) bots.") {
                 SSmallButton("New bot…", icon: "plus") { BotsRouter.shared.request(.newBot, openWindow: openWindow) }
             }

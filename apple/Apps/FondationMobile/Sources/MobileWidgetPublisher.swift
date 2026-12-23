@@ -43,7 +43,7 @@ final class MobileWidgetPublisher {
             } else {
                 return nil
             }
-            return .init(threadId: t.id, title: t.title.isEmpty ? "Thread" : t.title, phase: phase)
+            return .init(threadId: t.id, title: t.title.isEmpty ? "Chat" : t.title, phase: phase)
         }
         return .init(state: "snapshot", environment: env, updatedAt: now, rows: rows)
     }
@@ -109,13 +109,13 @@ enum MobileAppShortcuts {
     @MainActor static func refresh(_ store: FondationStoreViewModel) {
         let all = (store.shell?.activeThreads ?? []) + store.settledThreads
         let recents = (UserDefaults.standard.stringArray(forKey: recentsKey) ?? []).compactMap { id in all.first { $0.id == id } }
-        var items = [UIApplicationShortcutItem(type: "new-task", localizedTitle: "New task", localizedSubtitle: nil,
+        var items = [UIApplicationShortcutItem(type: "new-task", localizedTitle: "New chat", localizedSubtitle: nil,
                                                icon: UIApplicationShortcutIcon(systemImageName: "square.and.pencil"),
                                                userInfo: ["href": "fondation://new" as NSString])]
         for t in recents.prefix(maxRecent) {
             let title = t.title.trimmingCharacters(in: .whitespacesAndNewlines)
             // Un fil sans titre s'appelle « Thread ».
-            items.append(UIApplicationShortcutItem(type: "thread:\(t.id)", localizedTitle: title.isEmpty ? "Thread" : title,
+            items.append(UIApplicationShortcutItem(type: "thread:\(t.id)", localizedTitle: title.isEmpty ? "Chat" : title,
                                                    localizedSubtitle: nil,
                                                    icon: UIApplicationShortcutIcon(systemImageName: "bubble.left"),
                                                    userInfo: ["href": "fondation://thread/\(t.id)" as NSString]))

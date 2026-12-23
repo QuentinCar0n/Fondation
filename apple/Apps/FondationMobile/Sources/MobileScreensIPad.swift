@@ -73,7 +73,6 @@ struct MobileScreensWorkspaceEmptyDetail: View {
     let tab: Tab
     var onNewThread: (() -> Void)?
     var onAddConnection: (() -> Void)?
-    @UIModeSetting private var uiMode // [ui-mode] simple wording: chat, not thread
 
     var body: some View {
         VStack {
@@ -114,7 +113,7 @@ struct MobileScreensWorkspaceEmptyDetail: View {
         // [w4] Barre de titre « Threads » au-dessus du détail vide des fils.
         .overlay(alignment: .topLeading) {
             if tab == .chats {
-                Text(uiMode == .simple ? "Chats" : "Threads").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Text("Chats").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.leading, 64).padding(.top, 14)
             }
@@ -127,7 +126,7 @@ struct MobileScreensWorkspaceEmptyDetail: View {
         case .settings: return "Select a setting"
         case .pullRequests: return "Select a pull request"
         case .issues: return "Select an issue"
-        case .chats: return uiMode == .simple ? "Select a chat" : "Select a thread"
+        case .chats: return "Select a chat"
         }
     }
 
@@ -136,7 +135,7 @@ struct MobileScreensWorkspaceEmptyDetail: View {
         case .settings: return "Choose a page from the sidebar."
         case .pullRequests: return "Choose a pull request from the sidebar to review it."
         case .issues: return "Choose an issue from the sidebar to read it."
-        case .chats: return uiMode == .simple ? "Choose a chat from the sidebar or start a new one." : "Choose a thread from the sidebar or start a new task."
+        case .chats: return "Choose a chat from the sidebar or start a new one."
         }
     }
 }
@@ -327,7 +326,7 @@ struct MobileScreensSidebarHeaderLabel: ViewModifier {
     let on: Bool
     func body(content: Content) -> some View {
         if on {
-            content.accessibilityElement(children: .combine).accessibilityLabel("Fondation, Threads").accessibilityAddTraits(.isHeader)
+            content.accessibilityElement(children: .combine).accessibilityLabel("Fondation, Chats").accessibilityAddTraits(.isHeader)
         } else {
             content
         }
@@ -363,13 +362,13 @@ struct MobileScreensSidebarListEmpty: View {
 
     var text: String {
         switch state {
-        case .loading: return "Loading threads…"
+        case .loading: return "Loading chats…"
         case .noEnvironment: return "No environments connected"
-        case .searching: return "Searching thread messages…"
-        case .searchFailed: return "Couldn't search thread messages"
-        case .noMatch: return "No matching threads"
-        case .noThreadsIn(let p): return "No threads in \(p)"
-        case .noThreads: return "No threads yet"
+        case .searching: return "Searching chat messages…"
+        case .searchFailed: return "Couldn't search chat messages"
+        case .noMatch: return "No matching chats"
+        case .noThreadsIn(let p): return "No chats in \(p)"
+        case .noThreads: return "No chats yet"
         }
     }
 }

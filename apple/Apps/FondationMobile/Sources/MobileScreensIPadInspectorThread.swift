@@ -46,7 +46,7 @@ struct MobileScreensThreadInspectorHeader: View {
                 iconButton("chevron.left", label: "Back", action: onBack)
             }
             VStack(alignment: .leading, spacing: 0) {
-                Text(title.isEmpty ? "Thread" : title).font(.scaled(16, weight: .bold)).foregroundStyle(MStyle.fg).lineLimit(1)
+                Text(title.isEmpty ? "Chat" : title).font(.scaled(16, weight: .bold)).foregroundStyle(MStyle.fg).lineLimit(1)
                 if !subtitle.isEmpty {
                     Text(subtitle).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
                 }
@@ -56,9 +56,9 @@ struct MobileScreensThreadInspectorHeader: View {
             .accessibilityAddTraits(.isHeader)
             switch presentation {
             case .pane(let onMaximize, _):
-                iconButton("arrow.up.left.and.arrow.down.right", label: "Maximize thread", action: onMaximize)
+                iconButton("arrow.up.left.and.arrow.down.right", label: "Maximize chat", action: onMaximize)
             case .fullscreen(let onClose):
-                iconButton("xmark", label: "Close thread", action: onClose)
+                iconButton("xmark", label: "Close chat", action: onClose)
             }
         }
         .padding(.horizontal, 12)
@@ -93,11 +93,11 @@ struct MobileScreensInspectorThreadView: View {
                     if let page {
                         let rows = page.items.filter(MobileLinkedThreadView.isReadingRow)
                         if rows.isEmpty {
-                            Text("Nothing in this thread yet.").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                            Text("Nothing in this chat yet.").font(.scaled(14)).foregroundStyle(MStyle.muted)
                         }
                         ForEach(rows) { row($0) }
                     } else if failed {
-                        Text("Couldn't load this thread.").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                        Text("Couldn't load this chat.").font(.scaled(14)).foregroundStyle(MStyle.muted)
                         Button("Try again") { Task { await load() } }.font(.scaled(14, weight: .semibold))
                     } else {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 24)

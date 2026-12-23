@@ -590,7 +590,7 @@ struct MobileGitOverviewSheet: View {
         let busy = MobileGitRouter.shared.busy != nil
         let thread = store.selectedThread ?? store.currentPage?.thread
         NavigationStack {
-            List {
+            FGroupedList {
                 let items = MobileGitLogic.items(s, busy: busy)
                 if !items.isEmpty || s.behind > 0 {
                     Section {
@@ -643,7 +643,6 @@ struct MobileGitOverviewSheet: View {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
             // [threads-A] tracked repositories for the "Repositories" section (MobileThreadARepositoryPins.swift).
             .task(id: thread?.projectId) {
                 if let pid = thread?.projectId { await MobileThreadARepositoryPins.shared.loadTracked(store: store, projectId: pid) }
@@ -707,7 +706,7 @@ struct MobileGitBranchesSheet: View {
         let locals = Array(allLocals.prefix(shownBranches))
         let worktreeByBranch = Dictionary(store.worktrees.compactMap { w in w.branch.map { ($0, w.path) } }, uniquingKeysWith: { a, _ in a })
         NavigationStack {
-            Form {
+            FGroupedList {
                 Section("New branch") {
                     TextField("feature/mobile-polish", text: $newBranch)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -759,7 +758,7 @@ struct MobileGitBranchesSheet: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(ref.name).foregroundStyle(MStyle.fg)
-                                    Text(wt != nil ? (here ? "Checked out in this thread" : "Checked out in another worktree")
+                                    Text(wt != nil ? (here ? "Checked out in this chat" : "Checked out in another worktree")
                                          : ["main", "master"].contains(ref.name) ? "Default branch" : "Local branch")
                                         .font(.system(size: 13)).foregroundStyle(MStyle.muted)
                                 }

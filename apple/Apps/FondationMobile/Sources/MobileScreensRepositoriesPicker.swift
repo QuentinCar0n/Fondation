@@ -74,7 +74,7 @@ struct MobileScreensRepositoriesPicker: View {
         NavigationStack {
             Group {
                 if let choices = model.choices, !choices.isEmpty {
-                    List {
+                    FGroupedList {
                         Section {
                             ForEach(choices, id: \.repositoryPath) { c in row(c, choices: choices) }
                         } header: { header(choices) }
@@ -98,7 +98,7 @@ struct MobileScreensRepositoriesPicker: View {
 
     private func header(_ choices: [MSProjectRepo]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(model.needsChoice ? "Choose the repositories this thread works on." : "Each gets its own worktree on the thread's branch.")
+            Text(model.needsChoice ? "Choose the repositories this chat works on." : "Each gets its own worktree on the chat's branch.")
                 .font(.scaled(13)).foregroundStyle(MStyle.muted).textCase(nil)
             HStack(spacing: 8) {
                 Button("Select all") { model.set(choices.map(\.repositoryPath), store: store, projectId: projectId) }

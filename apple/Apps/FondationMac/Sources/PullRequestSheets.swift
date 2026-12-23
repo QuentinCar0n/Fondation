@@ -83,7 +83,7 @@ struct W4PullRequestPickerSheet: View {
     @State private var error: String?
     @State private var linked: Set<UInt64> = []
 
-    private var title: String { mode == .link ? "Link pull request to thread" : "Checkout pull request" }
+    private var title: String { mode == .link ? "Link pull request to chat" : "Checkout pull request" }
 
     private var matches: [PullRequestSummary] {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -163,7 +163,7 @@ struct W4PullRequestPickerSheet: View {
         }
         .buttonStyle(.plain)
         .disabled(resolving)
-        .accessibilityLabel(mode == .link ? (isLinked ? "Unlink #\(p.number) from thread" : "Link #\(p.number) to thread") : "Checkout #\(p.number)")
+        .accessibilityLabel(mode == .link ? (isLinked ? "Unlink #\(p.number) from chat" : "Link #\(p.number) to chat") : "Checkout #\(p.number)")
     }
 
     private func load() async {

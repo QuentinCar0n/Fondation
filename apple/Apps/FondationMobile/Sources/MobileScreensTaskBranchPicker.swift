@@ -30,7 +30,7 @@ struct MobileScreensTaskBranchPicker: View {
     private var checked: String? { local ?? project?.defaultBranch ?? refs?.first { $0.isCurrent && !$0.isRemote }?.name }
 
     var body: some View {
-        List {
+        FGroupedList {
             Section {
                 Toggle("Start from remote", isOn: $fromRemote)
                     .onChange(of: fromRemote) { _, v in

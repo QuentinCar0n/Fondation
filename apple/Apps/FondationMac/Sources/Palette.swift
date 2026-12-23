@@ -114,7 +114,7 @@ struct CommandPaletteView: View {
                     .foregroundStyle(FStyle.fg(scheme))
                     .padding(.leading, 7)
                     .focused($focused)
-                    .accessibilityLabel("Search commands, projects, and threads")
+                    .accessibilityLabel("Search commands, projects, and chats")
                     .onChange(of: query) { _, v in paletteDiag("query=\(v) fr=\(String(describing: NSApp.keyWindow?.firstResponder))"); highlight = 0
                         if stack.isEmpty {
                             searchingMessages = !v.trimmingCharacters(in: .whitespaces).isEmpty
@@ -182,7 +182,7 @@ struct CommandPaletteView: View {
         .onDisappear { keys.uninstall() }
     }
 
-    private var placeholder: String { stack.isEmpty ? "Search commands, projects, and threads..." : "Search..." }
+    private var placeholder: String { stack.isEmpty ? "Search commands, projects, and chats..." : "Search..." }
 
     /// Pied : "↑↓ Navigate", "Enter Select", "Backspace Back" (sous-menu), "Esc Close".
     private var footer: some View {
@@ -335,7 +335,7 @@ struct FilePickerView: View {
             .frame(height: 36).padding(.horizontal, 8).padding(.vertical, 6)
         } content: {
             if projectId == nil {
-                Text("Open a thread in a project to search its files.").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text("Open a chat in a project to search its files.").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
             } else if results.isEmpty {
                 Text(query.isEmpty ? "Type to search files" : "No matching files").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
@@ -436,7 +436,7 @@ struct ProjectSearchView: View {
             if let error {
                 Text(error).font(.system(size: 13)).foregroundStyle(FStyle.removed).frame(maxWidth: .infinity).padding(.vertical, 20)
             } else if projectId == nil {
-                Text("Open a thread in a project to search it.").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text("Open a chat in a project to search it.").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
             } else if results.isEmpty {
                 Text(query.isEmpty ? "Type to search across your project." : "No results").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))

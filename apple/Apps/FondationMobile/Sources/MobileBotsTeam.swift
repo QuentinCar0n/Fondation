@@ -96,7 +96,7 @@ struct MobileBotsRoomSheet: View {
                 if !loaded && room == nil {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                 } else {
-                    MSSection(footer: "Member bots post the report of each finished turn in one shared thread. You read it, they write it.") {
+                    MSSection(footer: "Member bots post the report of each finished turn in one shared chat. You read it, they write it.") {
                         MSSwitch(label: "Team room", isOn: Binding(get: { room?.enabled == true }, set: { save(enabled: $0, members: members) }),
                                  disabled: busy)
                         if let tid = room?.threadId, room?.enabled == true {

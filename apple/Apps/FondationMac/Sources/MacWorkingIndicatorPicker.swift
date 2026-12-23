@@ -22,7 +22,7 @@ struct MacWorkingIndicatorPicker: View {
             .padding(.horizontal, 16)
         }
         .padding(.bottom, 28)
-        .pageInfoSection("Working indicator", "Shown at the end of a thread while the agent works. Auto follows the theme and the provider. Synced with your iPhone.")
+        .pageInfoSection("Working indicator", "Shown at the end of a chat while the agent works. Auto follows the theme and the provider. Synced with your iPhone.")
         .accessibilityIdentifier("working-indicator-picker")
     }
 

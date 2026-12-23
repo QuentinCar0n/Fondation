@@ -35,7 +35,7 @@ struct NotificationsSettingsPage: View {
                     set: { on in mode = Self.mode(banner: ThreadNotifier.showsBanner(mode), sound: on) }),
                         label: "Sound")
             }
-            SRow("In-app banners", info: "A compact banner above the composer when another thread needs you, finishes or fails while Fondation is in front. The thread on screen never notifies.") {
+            SRow("In-app banners", info: "A compact banner above the composer when another chat needs you, finishes or fails while Fondation is in front. The chat on screen never notifies.") {
                 SSwitch(isOn: $inApp, label: "In-app banners")
             }
             SRow("Dock badge") {
@@ -52,7 +52,7 @@ struct NotificationsSettingsPage: View {
                 }
             }
         }
-        SSection("Other devices", info: "Repeats of the same event are grouped into one notice with a count. Reading a thread on one device clears its notifications on the others.") {
+        SSection("Other devices", info: "Repeats of the same event are grouped into one notice with a count. Reading a chat on one device clears its notifications on the others.") {
             let peers = center.peers
             if peers.isEmpty {
                 SRow("No other device", "Your iPhone or iPad shows up here while Fondation is open on it.") { EmptyView() }
@@ -63,7 +63,7 @@ struct NotificationsSettingsPage: View {
                 }
             }
         }
-        SSection("History", info: "Recent notices on this Mac. Click one to open its thread.", accessory: {
+        SSection("History", info: "Recent notices on this Mac. Click one to open its chat.", accessory: {
             HStack(spacing: 6) {
                 SSmallButton("Mark all as read") { center.markAllRead() }
                     .disabled(center.unreadCount == 0)

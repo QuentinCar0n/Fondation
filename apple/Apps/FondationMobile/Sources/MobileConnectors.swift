@@ -131,7 +131,7 @@ struct MobileConnectorDetail: View {
         .confirmationDialog("Disconnect \(kind.title)?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
             Button("Disconnect", role: .destructive) { Task { await service.disconnect(kind) } }
         } message: {
-            Text("Agents lose access and every \"Always for this thread\" is forgotten. To remove the system permission too, open the Settings app.")
+            Text("Agents lose access and every \"Always for this chat\" is forgotten. To remove the system permission too, open the Settings app.")
         }
         .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
@@ -226,7 +226,7 @@ struct MobileConnectorDetail: View {
             }
         case .location:
             MSSection("Precision") {
-                MSChoiceGroup(options: [(false, "Approximate", "Rounded to about 1 km"), (true, "Precise", "Exact position. Asks you each time, unless you allow it for a thread.")],
+                MSChoiceGroup(options: [(false, "Approximate", "Rounded to about 1 km"), (true, "Precise", "Exact position. Asks you each time, unless you allow it for a chat.")],
                               selection: settings.precise) { p in service.update(.location) { $0.precise = p } }
             }
         case .contacts:

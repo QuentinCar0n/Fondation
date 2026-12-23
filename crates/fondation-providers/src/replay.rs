@@ -690,7 +690,13 @@ impl ProviderAdapter for ReplayAdapter {
                     },
                 })
                 .await;
-            let outcome = tokio::time::timeout(std::time::Duration::from_secs(300), rrx).await;
+            // `/approve expire`: nobody answers in time (bench C8), without the 5 minute wait.
+            let wait_s = if lower.contains("/approve expire") {
+                5
+            } else {
+                300
+            };
+            let outcome = tokio::time::timeout(std::time::Duration::from_secs(wait_s), rrx).await;
             let note = match outcome {
                 Ok(Ok((true, _))) => "Commande approuvée et exécutée.",
                 Ok(Ok((false, _))) => "Commande refusée par l'utilisateur.",

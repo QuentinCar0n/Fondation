@@ -115,6 +115,8 @@ struct MobileListStatus: Equatable {
         }
         if t.runState.isPausedLimit { return .init(label: "Limited", symbol: "exclamationmark.circle", color: MStyle.warning) }
         if k == "failed" || k == "error" { return .init(label: "Failed", symbol: "exclamationmark.circle", color: MStyle.danger) }
+        // The turn ended before an answer to its request: said until the chat is opened.
+        if unread && t.requestExpired == true { return .init(label: ApprovalWords.expired, symbol: "clock", color: MStyle.muted) }
         if unread && k == "completed" { return .init(label: "Done", symbol: "checkmark.circle", color: MStyle.emerald) }
         // "woke" : snooze échu, pas encore effacé (Dismiss Woke notification).
         if let until = t.snoozedUntilMs, until <= Int64(Date().timeIntervalSince1970 * 1000) {
@@ -557,7 +559,7 @@ struct MobileChatsListScreen: View {
     private func chromeAlerts<V: View>(_ content: V) -> some View {
         let draft: Bool = discarding?.kind == .draft
         return content
-            .alert(draft ? "Discard draft?" : "Delete pending task?", isPresented: discardingShown) {
+            .alert(draft ? "Discard draft?" : "Delete pending chat?", isPresented: discardingShown) {
                 Button("Cancel", role: .cancel) { discarding = nil }
                 Button(draft ? "Discard" : "Delete", role: .destructive) {
                     if let t = discarding { pending.remove(t.key) }
@@ -571,7 +573,7 @@ struct MobileChatsListScreen: View {
             }
             .fullScreenCover(isPresented: $arranging) { MobileThreadArrangementSheet(store: store) { arranging = false } }
             .sheet(item: $issueTarget) { target in issueSheet(target) }
-            .alert("Could not turn thread into project", isPresented: turnFailureShown) {
+            .alert("Could not turn chat into project", isPresented: turnFailureShown) {
                 Button("OK", role: .cancel) {}
             } message: { Text(turnFailure ?? "") }
     }
@@ -644,8 +646,8 @@ struct MobileChatsListScreen: View {
                 .listRowInsets(EdgeInsets()).listRowBackground(MStyle.screen)
                 .listRowSeparator(.visible, edges: .bottom).listRowSeparatorTint(MStyle.border)
                 .accessibilityLabel(task.title)
-                .accessibilityHint(task.kind == .draft ? "Opens the draft in the new task composer. Swipe left to discard."
-                                   : "Sends when the environment reconnects. Opens the task for editing. Swipe left to delete.")
+                .accessibilityHint(task.kind == .draft ? "Opens the draft. Swipe left to discard."
+                                   : "Sends when the environment reconnects. Opens the chat for editing. Swipe left to delete.")
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     Button(role: .destructive) { discarding = task } label: { Label(verb, systemImage: "trash") }
                         .accessibilityLabel("\(verb) \(task.title)")
@@ -778,13 +780,13 @@ struct MobileChatsListScreen: View {
     /// Sans balayage possible, « Opens the thread » ; sinon l'indice de l'action.
     private func rowHint(_ row: MobileListRowData) -> String {
         // selectionHint en mode sélection.
-        if selecting { return selection.contains(row.id) ? "Deselects this thread." : "Selects this thread." }
-        guard store.isConnected else { return "Opens the thread" }
+        if selecting { return selection.contains(row.id) ? "Deselects this chat." : "Selects this chat." }
+        guard store.isConnected else { return "Opens the chat" }
         let snooze = MobileBulkPlan.canSnooze(row.thread)
         switch row.shelf {
-        case .settled: return snooze ? "Opens the thread. Swipe right to un-settle, left to archive or snooze." : "Opens the thread. Swipe right to un-settle, left to archive or delete."
-        case .snoozed: return snooze ? "Opens the thread. Swipe right to wake, left to snooze." : "Opens the thread. Swipe right to wake, left to delete."
-        default: return "Opens the thread. Swipe right for \(W4ThreadSwipe.full.label.lowercased()), left for more actions."
+        case .settled: return snooze ? "Opens the chat. Swipe right to un-settle, left to archive or snooze." : "Opens the chat. Swipe right to un-settle, left to archive or delete."
+        case .snoozed: return snooze ? "Opens the chat. Swipe right to wake, left to snooze." : "Opens the chat. Swipe right to wake, left to delete."
+        default: return "Opens the chat. Swipe right for \(W4ThreadSwipe.full.label.lowercased()), left for more actions."
         }
     }
 
@@ -821,7 +823,7 @@ struct MobileChatsListScreen: View {
                 Button { searchTaps += 1; searching = true } label: {
                     Image(systemName: "magnifyingglass").foregroundStyle(MStyle.fg).symbolEffect(.bounce, value: searchTaps) // [motion]
                 }
-                    .accessibilityLabel("Search threads")
+                    .accessibilityLabel("Search chats")
                     .accessibilityIdentifier("fd.sidebar.search") // E2E contract: the .searchable field has no settable id
                 // [notices] The bell: what waits for an answer, in the same item (no overflow).
                 NoticeInboxButton(size: 16)
@@ -922,11 +924,11 @@ struct MobileChatsListScreen: View {
                 TextField("Group name", text: $newGroupText)
                 Button("Cancel", role: .cancel) { newGroupFor = nil }
                 Button("Create") { createGroup() }
-            } message: { Text("Threads in a group list together, also across projects and machines.") }
+            } message: { Text("Chats in a group list together, also across projects and machines.") }
             .alert(ungroupTitle, isPresented: ungroupingShown) {
                 Button("Cancel", role: .cancel) { ungrouping = nil }
-                Button("Ungroup threads", role: .destructive) { ungroupThreads() }
-            } message: { Text("Threads stay in their current lists.") }
+                Button("Ungroup chats", role: .destructive) { ungroupThreads() }
+            } message: { Text("Chats stay in their current lists.") }
     }
 
     private func renameGroup() {
@@ -959,8 +961,8 @@ struct MobileChatsListScreen: View {
     private func threadDialogs<V: View>(_ content: V) -> some View {
         let deleteTitle: String = deleting.map { "Delete \($0.title)?" } ?? ""
         return content
-            .alert("Rename thread", isPresented: renamingShown) {
-                TextField("Thread title", text: $renameText)
+            .alert("Rename chat", isPresented: renamingShown) {
+                TextField("Chat title", text: $renameText)
                 Button("Cancel", role: .cancel) { renaming = nil }
                 Button("Rename") { renameThread() }
             }
@@ -971,7 +973,7 @@ struct MobileChatsListScreen: View {
                 }
                 Button("Cancel", role: .cancel) { deleting = nil }
             } message: {
-                Text("This deletes the thread and its history.")
+                Text("This deletes the chat and its history.")
             }
             .confirmationDialog(bulkDeleting.map { $0.count == 1 ? "Delete this chat?" : "Delete \($0.count) chats?" } ?? "",
                                 isPresented: bulkDeletingShown, titleVisibility: .visible) {
@@ -987,7 +989,7 @@ struct MobileChatsListScreen: View {
             .sheet(item: $moveWorkspace) { t in moveWorkspaceSheet(t) }
             .confirmationDialog("Snooze until", isPresented: snoozeChooserShown,
                                 titleVisibility: .visible, presenting: snoozeChooser) { t in snoozeChoices(t) }
-            .alert("Could not snooze thread", isPresented: $snoozeExpired) {
+            .alert("Could not snooze chat", isPresented: $snoozeExpired) {
                 Button("OK", role: .cancel) { }
             } message: {
                 Text("That snooze time has passed. Choose another time.")
@@ -1048,9 +1050,9 @@ struct MobileChatsListScreen: View {
     /// No thread of the chosen environment in this list.
     private var environmentEmptyState: some View {
         VStack(spacing: 6) {
-            Text("No threads in \(currentEnvironmentScope.label(environmentOptions))").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Text("No chats in \(currentEnvironmentScope.label(environmentOptions))").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
             Text("Choose another environment.").font(.scaled(14)).foregroundStyle(MStyle.muted)
-            Button("Reset thread filters") { resetThreadFilters() }.font(.scaled(14)).padding(.top, 4)
+            Button("Reset chat filters") { resetThreadFilters() }.font(.scaled(14)).padding(.top, 4)
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity).padding(.top, 80).padding(.horizontal, 40)
@@ -1070,7 +1072,7 @@ struct MobileChatsListScreen: View {
                     }
                     .pickerStyle(.inline)
                 } label: { chip(currentEnvironmentScope.label(environmentOptions), chevron: true) }
-                .accessibilityLabel("Filter threads by environment")
+                .accessibilityLabel("Filter chats by environment")
                 Menu {
                     Picker("Project", selection: $projectScope) {
                         Text("All projects").tag("all")
@@ -1078,7 +1080,7 @@ struct MobileChatsListScreen: View {
                     }
                     .pickerStyle(.inline)
                 } label: { chip(projectName ?? "All projects", chevron: true) }
-                .accessibilityLabel("Filter threads by project")
+                .accessibilityLabel("Filter chats by project")
                 }
                 if projectScope != "all" || !currentEnvironmentScope.isAll {
                     // Simple mode hides the menus: a filter kept from advanced mode shows by name, never a bare x.
@@ -1092,7 +1094,7 @@ struct MobileChatsListScreen: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Clear filter").accessibilityValue(active).accessibilityHint("Shows every thread again")
+                    .accessibilityLabel("Clear filter").accessibilityValue(active).accessibilityHint("Shows every chat again")
                     .accessibilityIdentifier("fd.chats.clearFilter")
                 }
                 if uiMode == .advanced || selecting {
@@ -1100,7 +1102,7 @@ struct MobileChatsListScreen: View {
                     withAnimation(MobileMotion.snappy) { selecting.toggle(); selection = [] }
                 } label: { chip("Select", icon: "checkmark.circle", selected: selecting) }
                 .buttonStyle(.plain)
-                .accessibilityLabel(selecting ? "Cancel selection" : "Select threads")
+                .accessibilityLabel(selecting ? "Cancel selection" : "Select chats")
                 }
                 // ArchivedThreadsScreen. iPhone: in the More menu of the header, not a chip here
                 // (UI reference audit 2026-12-19, item 7). The iPad sidebar has no More menu: it keeps the chip.
@@ -1174,9 +1176,9 @@ struct MobileChatsListScreen: View {
             } else {
                 // HomeScreen v2ScopedProjectGroup : titre au nom du projet, puis la consigne.
                 let name = store.shell?.projects.first { $0.id == projectScope }?.name
-                Text(name.map { "No threads in \($0)" } ?? "No threads in this project").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
-                Text("Choose another project or create a new task.").font(.scaled(14)).foregroundStyle(MStyle.muted)
-                Button("Reset thread filters") { resetThreadFilters() }.font(.scaled(14)).padding(.top, 4)
+                Text(name.map { "No chats in \($0)" } ?? "No chats in this project").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Text("Choose another project or create a new chat.").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Button("Reset chat filters") { resetThreadFilters() }.font(.scaled(14)).padding(.top, 4)
             }
         }
         .multilineTextAlignment(.center)
@@ -1372,10 +1374,10 @@ struct MobileChatsListScreen: View {
             }
         case .copyThread:
             Button {
-                MobileCopy.copy(t.title, failureTitle: "Failed to copy thread", retry: "Try copying this thread again.")
+                MobileCopy.copy(t.title, failureTitle: "Failed to copy chat", retry: "Try copying this chat again.")
             } label: { Label("Copy", systemImage: "doc.on.doc") }
                 .tint(MobileSwipeTint.neutral)
-                .accessibilityLabel("Copy thread \(t.title)")
+                .accessibilityLabel("Copy chat \(t.title)")
         case .markUnread:
             Button { MobileThreadVisits.shared.markUnread(t.id) } label: { Label("Unread", systemImage: "envelope.badge") }
                 .tint(MobileSwipeTint.unread)
@@ -1400,7 +1402,7 @@ struct MobileChatsListScreen: View {
         selecting = false; selection = []
         Task {
             let r = await store.archiveThreads(ids)
-            Self.reportFailures(r, single: "Could not archive thread", plural: { n in "Could not archive \(n) threads" },
+            Self.reportFailures(r, single: "Could not archive chat", plural: { n in "Could not archive \(n) chats" },
                                 retry: { ids in archive(ids) })
             // What was archived comes back from the undo bar.
             guard !r.done.isEmpty else { return }
@@ -1426,8 +1428,8 @@ struct MobileChatsListScreen: View {
             if deleted > 0 {
                 MobileToastCenter.shared.success(deleted == 1 ? "Chat deleted" : "Deleted \(deleted) chats")
             }
-            Self.reportFailures(ThreadBulkResult(failures: failures), single: "Could not delete thread",
-                                plural: { n in "Could not delete \(n) threads" }, retry: { ids in delete(ids) })
+            Self.reportFailures(ThreadBulkResult(failures: failures), single: "Could not delete chat",
+                                plural: { n in "Could not delete \(n) chats" }, retry: { ids in delete(ids) })
         }
     }
 
@@ -1507,15 +1509,15 @@ struct MobileChatsListScreen: View {
                 Button {
                     MobileThreadB1BranchCheckout.shared.pending = (t.projectId, b)
                     NotificationCenter.default.post(name: .mobilePRStartThread, object: nil, userInfo: ["projectId": t.projectId, "text": ""])
-                } label: { Label("New thread on branch", systemImage: "arrow.triangle.branch") }
+                } label: { Label("New chat on branch", systemImage: "arrow.triangle.branch") }
             }
             // "continue-elsewhere" : feuille ThreadHandoff (MobileThreadHandoff.swift).
             Button { handoff = t } label: { Label("Continue on another machine", systemImage: "arrow.up.forward.app") }
             Button {
                 // [ios-parity2] Le presse-papiers est relu, échec signalé.
-                MobileCopy.copy(t.title, failureTitle: "Failed to copy thread", retry: "Try copying this thread again.")
-            } label: { Label("Copy thread", systemImage: "text.bubble") }
-            Button { MobileCopy.copy(t.id) } label: { Label("Copy thread ID", systemImage: "doc.on.doc") }
+                MobileCopy.copy(t.title, failureTitle: "Failed to copy chat", retry: "Try copying this chat again.")
+            } label: { Label("Copy chat", systemImage: "text.bubble") }
+            Button { MobileCopy.copy(t.id) } label: { Label("Copy chat ID", systemImage: "doc.on.doc") }
             MobileThreadAAutoSettleMenu(thread: t) { never in Task { await store.setThreadAutoSettle(t.id, disabled: never) } }
             // Fondation : sauvegarde des conversations (Réglages > Customize > Memory).
             let excluded = ConversationMemoryModel.shared.isThreadExcluded(t.id)
@@ -1547,8 +1549,8 @@ struct MobileChatsListScreen: View {
         .listRowInsets(EdgeInsets())
         .listRowBackground(MStyle.screen)
         .listRowSeparator(.hidden)
-        .accessibilityLabel("\(count) \(label.lowercased()) thread\(count == 1 ? "" : "s")")
-        .accessibilityHint(expanded.wrappedValue ? "Collapses the \(label.lowercased()) threads." : "Expands the \(label.lowercased()) threads.")
+        .accessibilityLabel("\(count) \(label.lowercased()) chat\(count == 1 ? "" : "s")")
+        .accessibilityHint(expanded.wrappedValue ? "Collapses the \(label.lowercased()) chats." : "Expands the \(label.lowercased()) chats.")
     }
 
     // MARK: Actions + undo (ThreadUndoNotice.tsx)
@@ -1576,8 +1578,8 @@ struct MobileChatsListScreen: View {
             if case .settle = action {
                 await store.refreshShell()
                 await store.refreshSettledThreads()
-                Self.reportFailures(ThreadBulkResult(failures: settleFailures), single: "Could not settle thread",
-                                    plural: { n in "Could not settle \(n) threads" }, retry: { ids in act(.settle, ids: ids) })
+                Self.reportFailures(ThreadBulkResult(failures: settleFailures), single: "Could not settle chat",
+                                    plural: { n in "Could not settle \(n) chats" }, retry: { ids in act(.settle, ids: ids) })
             }
         }
         selecting = false
@@ -1640,7 +1642,7 @@ struct MobileChatsListScreen: View {
         }
         if notice.kind == .archived {
             let r = await store.archiveThreads(notice.threads.map(\.0), archived: false)
-            Self.reportFailures(r, single: "Could not restore thread") { n in "Could not restore \(n) threads" }
+            Self.reportFailures(r, single: "Could not restore chat") { n in "Could not restore \(n) chats" }
         }
         await store.refreshSettledThreads()
     }
@@ -1858,7 +1860,7 @@ struct MobileAddProjectSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            FGroupedList {
                 Section {
                     TextField("/Users/me/code/project", text: $path)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()

@@ -53,7 +53,7 @@ struct PadEntryBridge: ViewModifier {
                 Task { @MainActor in
                     // usePullRequestThreads.ts : un fil qui ne s'ouvre pas donne l'alerte "Couldn't open a thread".
                     if let tid, let failure = await MobileThreadPRLinks.threadOpenFailure(store: store, threadId: tid) {
-                        MobileThreadPRLinks.alert("Couldn't open a thread", failure)
+                        MobileThreadPRLinks.alert("Couldn't open a chat", failure)
                         return
                     }
                     nav.route(.prStartThread(projectId: pid, threadId: tid, text: text))

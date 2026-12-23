@@ -91,7 +91,7 @@ enum SidebarFileDrop {
         guard Date().timeIntervalSince(lastToast) > 1 else { return }
         lastToast = Date()
         _ = ToastCenter.shared.show(.info, "Only folders can be added as projects",
-                                    description: "Drop files on a thread to attach them.")
+                                    description: "Drop files on a chat to attach them.")
     }
 
     static func hasFiles(_ providers: [NSItemProvider]) -> Bool {

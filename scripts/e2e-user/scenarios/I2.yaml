@@ -11,9 +11,13 @@ steps:
   - wait: { daemon: "run.state == 'paused_usage_limit'", timeout_ms: 20000 }
   - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
   - ios: { visible: "fd.limit.continueWith.${backup.json.id}", timeout_ms: 10000 }
+  # One message, not two: the feed's failure row stays out while the card shows.
+  - ios: { count: "fd.limit.card", equals: 1 }
+  - ios: { count: "fd.error.card", equals: 0 }
   - ios: { screenshot: "I2-ios-offer" }
   - mac: { tap: "fd.sidebar.thread.${thread}" }
   - mac: { visible: "fd.limit.continueWith.${backup.json.id}", timeout_ms: 8000 }
+  - mac: { count: "fd.error.card", equals: 0 }
   - mac: { screenshot: "I2-mac-offer" }
   - ios: { tap: "fd.limit.continueWith.${backup.json.id}" }
   - wait: { daemon: "thread.provider_instance_id == vars.backup.json.instance_id", timeout_ms: 10000 }

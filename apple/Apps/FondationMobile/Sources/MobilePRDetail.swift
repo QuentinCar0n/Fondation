@@ -548,19 +548,19 @@ struct MobilePRDetailScreen: View {
             } else {
                 // pullRequestAgentThreadActions : « Start a new thread », threads actifs, puis « Settled threads ».
                 Menu {
-                    Section("Open thread") {
-                        Button { if let d = detail { startThread(d, "Work on #\(d.base.number): \(d.base.title)") } } label: { Label("Start a new thread", systemImage: "plus") }
+                    Section("Open chat") {
+                        Button { if let d = detail { startThread(d, "Work on #\(d.base.number): \(d.base.title)") } } label: { Label("Start a new chat", systemImage: "plus") }
                         ForEach(linked.filter { $0.settledAtMs == nil }) { t in
                             Button { if let d = detail { startThread(d, "Work on #\(d.base.number): \(d.base.title)", threadId: t.id) } } label: {
-                                Label { Text(t.title.isEmpty ? "Untitled thread" : t.title); Text("Continue thread") } icon: { Image(systemName: "bubble.left.and.bubble.right") }
+                                Label { Text(t.title.isEmpty ? "Untitled chat" : t.title); Text("Continue chat") } icon: { Image(systemName: "bubble.left.and.bubble.right") }
                             }
                         }
                         let settled = linked.filter { $0.settledAtMs != nil }
                         if !settled.isEmpty {
-                            Menu("Settled threads") {
+                            Menu("Settled chats") {
                                 ForEach(settled) { t in
                                     Button { if let d = detail { startThread(d, "Work on #\(d.base.number): \(d.base.title)", threadId: t.id) } } label: {
-                                        Label { Text(t.title.isEmpty ? "Untitled thread" : t.title); Text("Settled thread") } icon: { Image(systemName: "bubble.left.and.bubble.right") }
+                                        Label { Text(t.title.isEmpty ? "Untitled chat" : t.title); Text("Settled chat") } icon: { Image(systemName: "bubble.left.and.bubble.right") }
                                     }
                                 }
                             }

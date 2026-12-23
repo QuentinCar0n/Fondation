@@ -262,6 +262,12 @@ pub fn decide(
         {
             t.pending_request_kind = None;
         }
+        // A new turn: the request that expired before it is history.
+        if let DomainEvent::ThreadUpserted(t) = e
+            && matches!(t.run_state, RunState::Starting { .. })
+        {
+            t.request_expired = false;
+        }
     }
     Ok(d)
 }
@@ -400,6 +406,7 @@ fn decide_inner(
                 last_seq: 0,
                 pending_approvals: 0,
                 pending_request_kind: None,
+                request_expired: false,
                 mode: Default::default(),
                 diff_added: 0,
                 diff_removed: 0,
@@ -582,6 +589,7 @@ fn decide_inner(
                 last_seq: 0,
                 pending_approvals: 0,
                 pending_request_kind: None,
+                request_expired: false,
                 mode: Default::default(),
                 diff_added: source.diff_added,
                 diff_removed: source.diff_removed,
@@ -1230,7 +1238,7 @@ fn decide_inner(
 
             thread.updated_at_ms = now_ms;
             d.events.push(DomainEvent::ThreadUpserted(thread));
-            close_run_requests(state, &thread_id, &run_id, now_ms, &mut d);
+            close_run_requests(state, &thread_id, &run_id, REQUEST_STOPPED, now_ms, &mut d);
             d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
                 id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
                 thread_id,
@@ -1939,6 +1947,7 @@ fn decide_inner(
                 | RunState::AwaitingCheckpoint { started_at_ms, .. } => started_at_ms,
                 _ => now_ms,
             };
+            thread.request_expired = matches!(thread.run_state, RunState::AwaitingInput { .. });
             thread.pending_approvals = 0;
             thread.run_state = RunState::AwaitingCheckpoint {
                 run_id: run_id.clone(),
@@ -1950,8 +1959,9 @@ fn decide_inner(
 
             let mut d = Decision::new(Some(thread_id.clone()));
             d.events.push(DomainEvent::ThreadUpserted(thread));
-            // A request the provider never got an answer to cannot be answered any more.
-            close_run_requests(state, &thread_id, &run_id, now_ms, &mut d);
+            // A request the provider never got an answer to cannot be answered any more: nobody
+            // stopped the run, the card reads "Expired".
+            close_run_requests(state, &thread_id, &run_id, REQUEST_EXPIRED, now_ms, &mut d);
             d.effects
                 .push(OutboxEffect::CaptureCheckpoint { thread_id, run_id });
             Ok(d)
@@ -2117,7 +2127,7 @@ fn decide_inner(
 
             let mut d = Decision::new(Some(thread_id.clone()));
             d.events.push(DomainEvent::ThreadUpserted(thread));
-            close_run_requests(state, &thread_id, &run_id, now_ms, &mut d);
+            close_run_requests(state, &thread_id, &run_id, REQUEST_STOPPED, now_ms, &mut d);
             d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
                 id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
                 thread_id,
@@ -2406,16 +2416,22 @@ fn open_request<'a>(
         .ok_or_else(|| OrchestratorError::PendingRequestNotFound(request_id.to_string()))
 }
 
+/// Notes of an approval closed without an answer: the run was stopped or failed, or it finished
+/// without waiting any longer (as a bot card that timed out). The apps read them as "Stopped" and
+/// "Expired".
+const REQUEST_STOPPED: &str = "stopped";
+const REQUEST_EXPIRED: &str = "timeout";
+
 /// `item` closed because its run ended before an answer, in the state each card shows as ended:
-/// an approval is denied with `stopped` (as bot cards closed by a stop), a question gets
+/// an approval is denied with `note` ([`REQUEST_STOPPED`], [`REQUEST_EXPIRED`]), a question gets
 /// [`fondation_protocol::USER_INPUT_CLOSED`], a secret `cancelled` ("Request ended"), a feedback
 /// `decline` ("Not sent"). `None` for anything that is not an open request card.
-fn closed_request(item: &TurnItem, now_ms: i64) -> Option<TurnItem> {
+fn closed_request(item: &TurnItem, note: &str, now_ms: i64) -> Option<TurnItem> {
     let mut item = item.clone();
     match &mut item.kind {
         TurnItemKind::ApprovalRequest { decision, .. } if decision.is_none() => {
             *decision = Some(ApprovalDecision::Deny {
-                feedback: Some("stopped".into()),
+                feedback: Some(note.into()),
             });
         }
         TurnItemKind::UserInputRequest { answer, .. } if answer.is_none() => {
@@ -2442,11 +2458,12 @@ fn close_run_requests(
     state: &OrchestratorState,
     thread_id: &str,
     run_id: &str,
+    note: &str,
     now_ms: i64,
     d: &mut Decision,
 ) {
     for item in open_run_requests(state, thread_id, run_id) {
-        let Some(closed) = closed_request(item, now_ms) else {
+        let Some(closed) = closed_request(item, note, now_ms) else {
             continue;
         };
         if let Some(request_id) = request_id_of(&closed.kind) {
@@ -4764,11 +4781,42 @@ mod tests {
         );
     }
 
+    /// A turn that ends while its request still waits leaves the thread marked, until the next turn.
+    /// An answered request leaves no mark.
+    #[test]
+    fn a_request_the_turn_did_not_wait_for_marks_the_thread_until_the_next_turn() {
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 1000);
+        run(&mut s, open_req("r1", 5, approval_kind("a1")), 1010);
+        assert!(!s.threads["t1"].request_expired);
+        run(&mut s, completed("r1"), 1100);
+        run(&mut s, captured("r1"), 1110);
+        assert!(s.threads["t1"].request_expired);
+        send_and_start(&mut s, "r2", 1200);
+        assert!(!s.threads["t1"].request_expired);
+        run(&mut s, open_req("r2", 20, approval_kind("a2")), 1210);
+        run(
+            &mut s,
+            OrchestrationCommand::RespondApproval {
+                thread_id: "t1".into(),
+                request_id: "a2".into(),
+                decision: ApprovalDecision::ApproveOnce,
+            },
+            1220,
+        );
+        run(&mut s, completed("r2"), 1300);
+        assert!(!s.threads["t1"].request_expired);
+    }
+
     /// B9: Stop and failure close every open card of the run; a closed or unknown card takes no
     /// answer, and a card takes one answer only.
     #[test]
     fn stop_and_failure_close_open_cards_and_closed_cards_take_no_answer() {
-        for end in [cancel(), failed("r1"), completed("r1")] {
+        for (end, note) in [
+            (cancel(), "stopped"),
+            (failed("r1"), "stopped"),
+            (completed("r1"), "timeout"),
+        ] {
             let mut s = base_state();
             send_and_start(&mut s, "r1", 1000);
             run(&mut s, open_req("r1", 5, approval_kind("a1")), 1010);
@@ -4778,8 +4826,13 @@ mod tests {
             assert_eq!(s.threads["t1"].pending_approvals, 4);
             let d = run(&mut s, end, 1100);
             let kinds = upserted(&d);
-            assert!(kinds.iter().any(|k| matches!(k, TurnItemKind::ApprovalRequest {
-                decision: Some(ApprovalDecision::Deny { feedback: Some(f) }), .. } if f == "stopped")));
+            assert!(
+                kinds
+                    .iter()
+                    .any(|k| matches!(k, TurnItemKind::ApprovalRequest {
+                decision: Some(ApprovalDecision::Deny { feedback: Some(f) }), .. } if f == note))
+            );
+            assert_eq!(s.threads["t1"].request_expired, note == "timeout");
             assert!(
                 kinds
                     .iter()

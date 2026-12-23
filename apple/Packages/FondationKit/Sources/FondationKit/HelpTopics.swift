@@ -25,7 +25,7 @@ public enum HelpTopics {
             "**1. Install an agent.** In the welcome guide, choose **Set up** next to Claude Code or Codex. You can also run the install command in Terminal, for example `npm install -g @anthropic-ai/claude-code` or `npm install -g @openai/codex`.",
             "**2. Sign in.** Choose **Sign in** next to the agent. Fondation uses your own Claude or ChatGPT account; it never sees your password.",
             "**3. Add a project.** Choose the folder the agent should work in.",
-            "**4. Start a chat.** Type what you want done and press Return. Fondation asks before the agent does anything risky, unless you change the autonomy level.",
+            "**4. Start a chat.** Type what you want done and press Return. Fondation asks before the agent does anything risky, unless you change its permissions.",
             "You can open the guide again at any time from **Help > Welcome** on the Mac.",
         ],
         page: "getting-started")

@@ -132,8 +132,8 @@ struct ProjectArchiveRow: View {
     @State private var archived = false
 
     var body: some View {
-        SRow("Archive", archived ? "Hidden from project pickers. Threads and files are kept." : "",
-             info: "Hides the project from project pickers. Threads and files are kept.") {
+        SRow("Archive", archived ? "Hidden from project pickers. Chats and files are kept." : "",
+             info: "Hides the project from project pickers. Chats and files are kept.") {
             SButton(archived ? "Unarchive" : "Archive") {
                 archived.toggle()
                 UserDefaults.standard.set(archived, forKey: ProjectLocalPrefs.archivedKey(project.id))

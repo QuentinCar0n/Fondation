@@ -76,7 +76,7 @@ struct MobileStopPill: View {
                 Button("Force stop", role: .destructive) { forceStop() }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("It has not answered Stop. Force stop ends the turn and kills the agent's processes, unless other working threads share them.")
+                Text("It has not answered Stop. Force stop ends the turn and kills the agent's processes, unless other working chats share them.")
             }
         }
         }

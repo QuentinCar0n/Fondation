@@ -259,7 +259,7 @@ enum MobileScreensLinkAccess: String, CaseIterable, Identifiable {
     }
     var description: String {
         switch self {
-        case .readOnly: "Read projects and threads. Cannot start, message or change anything."
+        case .readOnly: "Read projects and chats. Cannot start, message or change anything."
         case .supervised: "Ask before commands and file changes."
         case .autoEdits: "Auto-approve edits, ask before other actions."
         case .auto: "Supported providers approve routine actions; others still ask."
@@ -410,7 +410,7 @@ struct MobileScreensLinkSeveralSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text("Agents here can then launch, message and wait on threads on each machine you pick. Each appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
+                    Text("Agents here can then launch, message and wait on chats on each machine you pick. Each appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
                         .font(.system(size: 14)).foregroundStyle(MStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     if machines.isEmpty {

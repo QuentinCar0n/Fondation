@@ -169,7 +169,7 @@ struct MobileScreensThreadPullRequestsSheet: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Paste a \(model.noun) URL, or enter 123 / #123 for this thread's repository.")
+                Text("Paste a \(model.noun) URL, or enter 123 / #123 for this chat's repository.")
             }
             .alert(failure?.title ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -200,7 +200,7 @@ struct MobileScreensThreadPullRequestsSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(MStyle.card)
+        .listRowBackground(MStyle.groupedCard)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(model.nounTitle) \(line.number), \(line.pr?.title ?? "waiting for host state")") // [threads-B] Row label
         .contextMenu { menu(line) } // [threads-B] useLinkedPullRequestActions menuActions
@@ -220,7 +220,7 @@ struct MobileScreensThreadPullRequestsSheet: View {
         }
         Button(role: .destructive) {
             act(line, "Couldn't unlink this \(model.noun)", "api/threads/\(threadId)/links", "DELETE", ["kind": "pr", "url": line.url])
-        } label: { Label(line.explicit ? "Unlink from thread" : "Dismiss from thread", systemImage: "xmark") }
+        } label: { Label(line.explicit ? "Unlink from chat" : "Dismiss from chat", systemImage: "xmark") }
     }
 
     private func act(_ line: MobileScreensThreadPRModel.Line, _ title: String, _ path: String, _ method: String, _ body: [String: Any]) {

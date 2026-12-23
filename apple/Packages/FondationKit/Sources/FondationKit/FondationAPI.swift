@@ -1034,10 +1034,7 @@ public final class FondationStoreViewModel {
             }
         }
         if baseRef == nil { diffLoading = false; diffLoadFailed = !loaded }
-        if let (vData, _) = try? await session.data(from: baseURL.appendingPathComponent("api/threads/\(threadId)/viewed")),
-           let vList = try? JSONDecoder().decode([String].self, from: vData) {
-            self.viewedFiles = Set(vList)
-        }
+        await refreshViewedFiles(threadId: threadId)
     }
 
     public func toggleFileViewed(filePath: String) async {

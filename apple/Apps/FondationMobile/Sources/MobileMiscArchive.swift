@@ -95,9 +95,9 @@ struct MobileArchivedThreadsScreen: View {
         .refreshable { await reload() }
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) { bottomBar }
-        .alert("Delete thread?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), presenting: confirmDelete) { t in
+        .alert("Delete chat?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), presenting: confirmDelete) { t in
             Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) { Task { if let e = await store.deleteThreadPermanently(t.id) { MobileThreadPRLinks.alert("Could not delete thread", e) }; await reload() } }
+            Button("Delete", role: .destructive) { Task { if let e = await store.deleteThreadPermanently(t.id) { MobileThreadPRLinks.alert("Could not delete chat", e) }; await reload() } }
         } message: { t in Text(t.title) }
         .task { await reload() }
     }
@@ -183,16 +183,16 @@ struct MobileArchivedThreadsScreen: View {
                     MSMenuCheck(title: "Newest first", on: newestFirst) { newestFirst = true }
                     MSMenuCheck(title: "Oldest first", on: !newestFirst) { newestFirst = false }
                 }
-                Button("Refresh archived threads") { Task { await reload() } }
+                Button("Refresh archived chats") { Task { await reload() } }
             } label: {
                 Image(systemName: hasCustomFilter ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     .font(.scaled(22)).foregroundStyle(MStyle.fg)
                     .frame(width: 48, height: 48).mobileGlassCapsule()
             }
-            .accessibilityLabel("Archived thread options")
+            .accessibilityLabel("Archived chat options")
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(MStyle.muted)
-                TextField("Search", text: $query).font(.scaled(17)).accessibilityLabel("Search archived threads")
+                TextField("Search", text: $query).font(.scaled(17)).accessibilityLabel("Search archived chats")
             }
             .padding(.horizontal, 16).frame(height: 48).mobileGlassCapsule()
         }
@@ -202,7 +202,7 @@ struct MobileArchivedThreadsScreen: View {
     private func unarchive(_ t: ThreadSummary) async {
         // Retire `archived_at_ms` (POST /api/threads/archive, archived: false) : le fil revient dans sa liste.
         let r = await store.archiveThreads([t.id], archived: false)
-        if let message = r.failures[t.id] { MobileThreadPRLinks.alert("Could not unarchive thread", message) }
+        if let message = r.failures[t.id] { MobileThreadPRLinks.alert("Could not unarchive chat", message) }
         await reload()
     }
 

@@ -18,10 +18,12 @@ public struct NoticeThreadState: Equatable, Sendable {
     public var durationMs: UInt64?
     /// Side chats and subagents notify through their parent's banners, not on their own.
     public var isChild: Bool
+    /// The last request ended with nobody answering it.
+    public var requestExpired: Bool
 
     public init(id: String, projectId: String? = nil, title: String, kind: String, runId: String? = nil,
                 pendingApprovals: UInt32 = 0, pendingRequestKind: String? = nil, message: String? = nil,
-                durationMs: UInt64? = nil, isChild: Bool = false) {
+                durationMs: UInt64? = nil, isChild: Bool = false, requestExpired: Bool = false) {
         self.id = id
         self.projectId = projectId
         self.title = title
@@ -32,13 +34,14 @@ public struct NoticeThreadState: Equatable, Sendable {
         self.message = message
         self.durationMs = durationMs
         self.isChild = isChild
+        self.requestExpired = requestExpired
     }
 
     public init(_ t: ThreadSummary) {
         self.init(id: t.id, projectId: t.projectId, title: t.title, kind: t.runState.kind, runId: t.runState.runId,
                   pendingApprovals: t.pendingApprovals, pendingRequestKind: t.pendingRequestKind,
                   message: t.runState.message, durationMs: t.runState.durationMs,
-                  isChild: t.parentThreadId != nil && t.isSideChat != true)
+                  isChild: t.parentThreadId != nil && t.isSideChat != true, requestExpired: t.requestExpired == true)
     }
 
     static let workingKinds: Set<String> = ["starting", "running", "compacting", "awaiting_checkpoint"]
@@ -127,7 +130,7 @@ public struct NoticeThreadWatcher: Equatable, Sendable {
         }
     }
 
-    static func title(_ t: NoticeThreadState) -> String { t.title.isEmpty ? "Untitled thread" : t.title }
+    static func title(_ t: NoticeThreadState) -> String { t.title.isEmpty ? "Untitled chat" : t.title }
 
     /// `notifications` statuses: approval or input needed, usage limit, failed, completed.
     public static func draft(before: String, after t: NoticeThreadState) -> NoticeDraft? {
@@ -155,6 +158,11 @@ public struct NoticeThreadWatcher: Equatable, Sendable {
         let wasWorking = NoticeThreadState.workingKinds.contains(before) || before == "awaiting_input" || before == "awaiting_approval"
         if wasWorking, ["idle", "completed", "settled", "interrupted"].contains(t.kind) {
             if t.kind == "interrupted" { return nil } // the user stopped it: nothing to tell
+            // The lists say "Expired" for this chat: the notice does not call it finished.
+            if t.requestExpired {
+                return NoticeDraft(key: NoticeKeys.finished(t.id), occurrence: occurrence, category: .expired,
+                                   title: title, body: "Request expired", threadId: t.id, projectId: t.projectId)
+            }
             return NoticeDraft(key: NoticeKeys.finished(t.id), occurrence: occurrence, category: .turnFinished,
                                title: title, body: t.durationMs.map { "Finished in \(duration($0))" } ?? "Finished",
                                threadId: t.id, projectId: t.projectId)

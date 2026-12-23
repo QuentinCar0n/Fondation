@@ -270,7 +270,7 @@ public struct QRCodeView: View {
 
     public var body: some View {
         if let cgImage = generateQR(from: payload) {
-            Image(decorative: cgImage, scale: 1.0)
+            Image(cgImage, scale: 1.0, label: Text("QR code"))
                 .interpolation(.none)
                 .resizable()
                 .scaledToFit()

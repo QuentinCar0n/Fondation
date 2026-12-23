@@ -78,13 +78,13 @@ struct MobileThreadSurfacesMenuItems: View {
                     Button { MobileScreens.push(.device(deviceId: d.id)) } label: {
                         Label(devices.count == 1 ? "View device" : "View \(devices.count) devices", systemImage: "iphone")
                     }
-                    .accessibilityHint("Watch and control devices open in this thread")
+                    .accessibilityHint("Watch and control devices open in this chat")
                 }
                 if !tabs.isEmpty {
                     Button { MobileScreens.push(.browser(tabId: nil)) } label: {
                         Label(tabs.count == 1 ? "View browser" : "View \(tabs.count) browser tabs", systemImage: "globe")
                     }
-                    .accessibilityHint("Watch and control browser tabs open in this thread")
+                    .accessibilityHint("Watch and control browser tabs open in this chat")
                 }
             }
         }
@@ -603,7 +603,7 @@ struct MobileScreensBrowserScreen: View {
     /// PreviewStreamWebView.tsx 507-535 : feuille "Choose an option", une ligne par option, coche sur l'actuelle.
     private func selectSheet(_ menu: MobileScreensBrowserModel.SelectMenu) -> some View {
         NavigationStack {
-            List {
+            FGroupedList {
                 ForEach(Array(menu.options.enumerated()), id: \.offset) { i, o in
                     Button { model.chooseOption(i) } label: {
                         HStack {

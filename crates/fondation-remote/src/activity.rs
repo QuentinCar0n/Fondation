@@ -1233,8 +1233,7 @@ async fn api_agent_install(
             c.args(&args);
             // npm a besoin de node dans PATH : on ajoute le dossier du binaire.
             if let Some(dir) = program.parent() {
-                let path = std::env::var("PATH").unwrap_or_default();
-                c.env("PATH", format!("{}:{path}", dir.display()));
+                c.env("PATH", fondation_platform::path_list::path_with(dir));
             }
             c.output()
         }),

@@ -17,6 +17,7 @@ mod registry_shared;
 pub mod row_layout;
 pub mod search_terms;
 pub mod server_settings;
+pub mod sidebar_rows;
 pub mod theme;
 pub mod title_model;
 pub mod tool_calls;

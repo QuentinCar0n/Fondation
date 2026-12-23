@@ -230,4 +230,12 @@ pub(super) const APPS: &[Entry] = &[
     e("APP-219", "fondation.mobile.lastProjectId", Kind::Text, Absent, Preferences, Device, Mobile, "Last project used, empty for a chat without project"),
     e("APP-220", "fondation.mobile.shortcuts.recentThreads", Kind::Json, Json("[]"), Preferences, Device, Mobile, "Threads of the app icon menu, newest first"),
     e("APP-221", "FondationMobile.reviewSection", Kind::Choice(&["prs", "issues"]), Text("prs"), Preferences, Device, Mobile, "List shown by the PR / Issues tab"),
+    e("APP-222", "pref.appearance.sidebarRowLayout", Kind::Text, Text(""), Preferences, Device, Desktop, "JSON of the sidebar thread card; empty: the standard one"),
+    e("APP-223", "pref.projectOrderManual", Kind::Text, Text(""), Preferences, Device, Desktop, "Project ids of the manual order, with commas"),
+    e("APP-224", "pref.labs.boringSidebarMultilineRows", Kind::Bool, Bool(false), Preferences, Device, Desktop, "Two-line folder rows"),
+    e("APP-225", "pref.project.iconByName.*", Kind::Text, Text(""), Preferences, Device, Desktop, "Icon chosen for a project, by its name"),
+    e("APP-226", "pref.project.icon.*", Kind::Text, Text(""), Preferences, Device, Desktop, "Icon chosen for a project, by its id"),
+    e("APP-227", "fondation.projectScripts.*", Kind::Json, Json("[]"), Preferences, Device, Desktop, "Actions of a project on this device"),
+    e("APP-228", "fondation.worktreeRepos.*", Kind::Json, Absent, Preferences, Device, Desktop, "Repositories chosen for the worktrees of a project"),
+    e("APP-229", "fondation.worktreeBaseBranch.*", Kind::Text, Text(""), Preferences, Device, Desktop, "Branch the worktrees of a project start from"),
 ];

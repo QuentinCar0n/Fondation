@@ -2,7 +2,10 @@
 //! screen reader says of a thread.
 
 pub mod bulk;
+pub mod copy;
 pub mod grouping;
 pub mod lists;
 pub mod load;
 pub mod screen_reader;
+pub mod sidebar;
+pub mod snooze;

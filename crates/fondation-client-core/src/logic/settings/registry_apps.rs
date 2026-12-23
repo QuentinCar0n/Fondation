@@ -256,4 +256,7 @@ pub(super) const APPS: &[Entry] = &[
     e("APP-242", "activity.pr.viewed", Kind::Json, Json("{}"), Preferences, Device, Desktop, "Files ticked as viewed: <project>#<number> to path to +/- of the file"),
     e("APP-230", "providerBannerDismissed.*", Kind::Text, Text(""), Preferences, Device, Desktop, "State of an account whose card was closed: available, version, sign-in, program"),
     e("APP-231", "fondation.mobile.openThreadsAtLastUserMessage", Kind::Bool, Bool(false), Preferences, Device, Mobile, "Settings > Chat: a thread opens at the last message of the user"),
+    e("APP-240", "fondation.mobile.modelPicker", Kind::Open(&["full", "minimal"]), Text("full"), Preferences, Device, Mobile, "Settings > Chat > Model picker"),
+    e("APP-241", "fondation.mobile.modelChipLabel", Kind::Open(&["full", "compact", "icon"]), Text(""), Preferences, Device, Mobile, "Label of the model in the composer; empty: full on a tablet, compact on a phone"),
+    e("APP-242", "fondation.mobile.modelSelects", Kind::Text, Text(""), Preferences, Device, Mobile, "JSON of the options chosen for the models, option id to choice id"),
 ];

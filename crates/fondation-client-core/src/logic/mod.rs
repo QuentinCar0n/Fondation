@@ -13,6 +13,7 @@ pub mod composer;
 pub mod diff;
 pub mod error;
 pub mod failures;
+pub mod keybindings;
 pub mod markdown;
 pub mod models;
 pub mod ordering;

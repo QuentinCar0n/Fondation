@@ -506,9 +506,12 @@ fn default_shell() -> String {
     }
 }
 
+/// Shell for new terminals: `SHELL`, else the one of this system (a Linux service has no `SHELL`,
+/// and often no zsh).
 #[cfg(not(windows))]
 fn default_shell() -> String {
-    std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into())
+    std::env::var("SHELL")
+        .unwrap_or_else(|_| fondation_platform::shell::posix_shell().program.into())
 }
 
 pub struct PtyManager {

@@ -5,6 +5,7 @@
 //! What keeps something on the device goes through [`state::DeviceState`]; what needs the daemon
 //! goes through [`calls::DaemonCalls`].
 
+pub mod account;
 pub mod approvals;
 pub mod calls;
 pub mod charts;
@@ -21,9 +22,11 @@ pub mod git;
 pub mod keybindings;
 pub mod markdown;
 pub mod models;
+pub mod network;
 pub mod notices;
 pub mod ordering;
 pub mod outbox;
+pub mod pairing;
 pub(crate) mod percent;
 pub mod plan;
 pub mod search;

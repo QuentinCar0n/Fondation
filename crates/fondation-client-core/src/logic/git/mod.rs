@@ -1,6 +1,7 @@
 //! GIT: the state of a repository, pull requests, review guides, conflicts, clones.
 
 mod actions;
+mod activity;
 mod changed_files;
 mod clone;
 mod conflicts;
@@ -11,6 +12,7 @@ mod pull_requests;
 mod review_guide;
 
 pub use actions::*;
+pub use activity::*;
 pub use changed_files::*;
 pub use clone::*;
 pub use conflicts::*;

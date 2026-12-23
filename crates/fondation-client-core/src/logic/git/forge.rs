@@ -22,7 +22,7 @@ fn text_or_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Er
 }
 
 /// A value of another type than expected reads as absent (`try?`).
-fn lenient<'de, D, T>(d: D) -> Result<T, D::Error>
+pub(super) fn lenient<'de, D, T>(d: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: serde::de::DeserializeOwned + Default,

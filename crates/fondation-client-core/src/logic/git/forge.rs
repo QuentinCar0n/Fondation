@@ -838,7 +838,8 @@ pub enum SourceCall {
         name: String,
     },
     /// The name comes from the address when it is left out.
-    Clone {
+    // Not `Clone`: C# refuses a record of that name.
+    CloneRepository {
         url: String,
         parent: String,
         name: Option<String>,
@@ -881,7 +882,7 @@ pub fn source_plan(call: SourceCall) -> CallPlan {
             "/api/sources/new-project",
             json!({ "parent": parent, "name": name }),
         ),
-        Clone { url, parent, name } => {
+        CloneRepository { url, parent, name } => {
             let body = named(json!({ "url": url, "parent": parent }), name);
             return CallPlan::post("/api/sources/clone", body).seconds(900);
         }
@@ -1240,7 +1241,7 @@ mod tests {
     #[test]
     fn sources_and_agents() {
         let clone = |name: Option<&str>| {
-            source_plan(SourceCall::Clone {
+            source_plan(SourceCall::CloneRepository {
                 url: "u".into(),
                 parent: "/p".into(),
                 name: name.map(Into::into),

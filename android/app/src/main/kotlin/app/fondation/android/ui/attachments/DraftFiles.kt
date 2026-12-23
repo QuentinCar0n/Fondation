@@ -17,6 +17,7 @@ import uniffi.fondation_client_core.IntakeWarning
 import uniffi.fondation_client_core.TurnAttachment
 import uniffi.fondation_client_core.attachmentLimits
 import uniffi.fondation_client_core.checkAttachments
+import uniffi.fondation_client_core.checkSharedFiles
 import uniffi.fondation_client_core.intakeWarningText
 
 /** Where a file of the draft stands. */
@@ -80,6 +81,24 @@ class DraftFiles(
         (odd + (sendable - accepted.toSet())).forEach { it.file.delete() }
         show((warnings + listOfNotNull(verdict.message)).joinToString("\n").ifEmpty { null })
         accepted.forEach(::add)
+    }
+
+    /**
+     * What another app shared. Its rules are stricter than those of a pick, and a draft that is
+     * full says how many files it left out.
+     */
+    fun takeShared(serverTakesFiles: Boolean, read: suspend () -> ReadFiles): Job = scope.launch {
+        val got = read()
+        val verdict = checkSharedFiles(got.files.map { IncomingFile(it.name, it.mime, it.bytes.toULong()) }, serverTakesFiles)
+        val taken = normalize(verdict.accepted.map { got.files[it.toInt()] }, resize())
+        val fit = taken.take(_state.value.room)
+        val over = taken.size - fit.size
+        val lines = got.warnings + listOfNotNull(
+            verdict.message,
+            when (over) { 0 -> null; 1 -> "1 shared file was skipped because this draft reached the attachment limit."; else -> "$over shared files were skipped because this draft reached the attachment limit." },
+        )
+        show(lines.joinToString("\n").ifEmpty { null })
+        fit.forEach(::add)
     }
 
     fun add(file: LocalFile) {

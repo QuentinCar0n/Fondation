@@ -84,6 +84,19 @@ class DraftFilesTest {
         assertEquals(listOf("slow.txt"), files.state.value.files.map { it.name })
     }
 
+    @Test fun sharedFilesFollowTheirOwnRules() = runTest {
+        val files = DraftFiles(TestUploads, backgroundScope)
+        files.restore((1..98).map { TurnAttachment("h$it", "f$it.txt", "text/plain", 1uL) })
+        files.takeShared(serverTakesFiles = true) { ReadFiles(listOf("a.txt", "b.txt", "c.txt", "d.txt").map { tempFile(it, "text/plain") } + tempFile("empty.txt", "text/plain", 0)) }
+        runCurrent()
+        assertEquals(100, files.state.value.files.size)
+        assertEquals("'empty.txt' is empty or could not be read.\n2 shared files were skipped because this draft reached the attachment limit.", files.state.value.notice)
+        val old = DraftFiles(TestUploads, backgroundScope)
+        old.takeShared(serverTakesFiles = false) { ReadFiles(listOf(tempFile("a.txt", "text/plain"), tempFile("b.png", "image/png"))) }
+        runCurrent()
+        assertEquals(listOf("b.png"), old.state.value.files.map { it.name })
+    }
+
     @Test fun aStreamStopsAtItsLimit() {
         val target = File.createTempFile("cap", null)
         assertTrue(copyUpTo(ByteArrayInputStream(ByteArray(300_000)), target, 100_000) > 100_000)

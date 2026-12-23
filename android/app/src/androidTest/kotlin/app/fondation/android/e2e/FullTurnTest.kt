@@ -27,6 +27,10 @@ import java.util.UUID
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import androidx.compose.ui.test.hasTestTag
+import app.fondation.android.FondationApp
+import app.fondation.android.ui.attachments.ReadFiles
+import app.fondation.android.ui.composer.DraftKey
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -85,8 +89,21 @@ class FullTurnTest {
         sendUntilAccepted { hasText("Allow") and hasClickAction() }
         compose.onNode(hasText("Allow") and hasClickAction()).performClick()
         compose.waitFor("approval answered", REPLY_TIMEOUT_MS) { hasText(APPROVED_NOTE) }
-        compose.waitFor("card settled") { hasText("Answer sent") }
+        compose.waitFor("card settled") { hasText("Allowed ·", substring = true) }
+
+        // A file goes to the machine at once, then leaves with a message that names it.
+        val drafts = (compose.activity.applicationContext as FondationApp).graph.drafts
+        val draft = drafts.of(DraftKey(threadId()))
+        draft.files.take { ReadFiles(listOf(drafts.intake.text(ATTACHED, "from the phone"))) }
+        compose.waitFor("file on the machine", REPLY_TIMEOUT_MS) { hasContentDescription("Open $ATTACHED") }
+        compose.onNode(hasTestTag("fd.composer.field")).performTextInput("Read this file")
+        sendUntilAccepted { hasText("Read this file") and !hasTestTag("fd.composer.field") }
+        compose.waitUntil(REPLY_TIMEOUT_MS) { draft.files.state.value.files.isEmpty() }
+        compose.waitFor("file in the message", REPLY_TIMEOUT_MS) { hasText(ATTACHED, substring = true) }
     }
+
+    /** The thread on screen: the one the machine made for the first message. */
+    private fun threadId(): String = (compose.activity.applicationContext as FondationApp).graph.repository.shell.value!!.activeThreads.first().id
 
     /**
      * Run after [pairSendAndSeeLiveThenFinalReply] in a new process, same install (the script
@@ -96,7 +113,7 @@ class FullTurnTest {
     @Test
     fun relaunchReattachesWithoutPairing() {
         // The script killed the app on the thread: the thread comes back, whatever "Open on launch" says.
-        compose.waitFor("last thread", PAIRING_TIMEOUT_MS) { hasContentDescription("Message") and hasSetTextAction() }
+        compose.waitFor("last thread", PAIRING_TIMEOUT_MS) { hasTestTag("fd.composer.field") }
         assertTrue(
             "pairing screen shown after relaunch",
             compose.onAllNodes(hasText("Or paste the pairing link")).fetchSemanticsNodes().isEmpty(),
@@ -212,6 +229,7 @@ class FullTurnTest {
     companion object {
         /** Same values as scripts/android/e2e.sh (project and replay fixture). */
         const val PROJECT_NAME = "android-e2e"
+        private const val ATTACHED = "e2e.txt"
         const val PROMPT = "Réponds juste OK"
         const val REPLY_END = "rejoué en direct."
         const val STREAM_CURSOR = "\u258C"

@@ -34,6 +34,18 @@ async fn spawn_test_server() -> (String, tempfile::TempDir, Arc<FondationRuntime
     (format!("127.0.0.1:{port}"), dir, rt)
 }
 
+/// Waits for a state instead of a fixed pause: a loaded machine can need seconds.
+async fn until(what: &str, mut ready: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while !ready() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{what}: not reached in 30s"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 #[tokio::test]
 async fn full_e2e_over_ws_mcp_pty_git_and_assets() {
     let (host_port, dir, rt) = spawn_test_server().await;
@@ -143,7 +155,15 @@ async fn full_e2e_over_ws_mcp_pty_git_and_assets() {
     })
     .unwrap();
 
-    tokio::time::sleep(Duration::from_millis(120)).await;
+    until("the first turn's cards", || {
+        rt.store
+            .get_thread_page("t_e2e", None, 50)
+            .unwrap()
+            .items
+            .len()
+            >= 7
+    })
+    .await;
     let page = rt.store.get_thread_page("t_e2e", None, 50).unwrap();
     assert!(
         page.items.len() >= 7,
@@ -153,7 +173,7 @@ async fn full_e2e_over_ws_mcp_pty_git_and_assets() {
 
     // 4. Interactive Approval flow (`/approve`) -> AwaitingInput -> RespondApproval -> Completed
     // Le tour précédent peut encore capturer son checkpoint git : on réessaie tant que le thread est occupé.
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
     loop {
         match rt.dispatch(CommandEnvelope {
             idempotency_key: "e2e_turn_apr".into(),
@@ -180,7 +200,11 @@ async fn full_e2e_over_ws_mcp_pty_git_and_assets() {
             Err(e) => panic!("send /approve turn: {e}"),
         }
     }
-    tokio::time::sleep(Duration::from_millis(80)).await;
+    until("the approval request", || {
+        let st = rt.store.load_orchestrator_state().unwrap();
+        !st.open_requests.is_empty() && st.threads["t_e2e"].pending_approvals == 1
+    })
+    .await;
 
     let st = rt.store.load_orchestrator_state().unwrap();
     let req_id = st
@@ -200,7 +224,11 @@ async fn full_e2e_over_ws_mcp_pty_git_and_assets() {
         },
     })
     .unwrap();
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    until("the approval to close", || {
+        let st = rt.store.load_orchestrator_state().unwrap();
+        st.threads["t_e2e"].pending_approvals == 0
+    })
+    .await;
     let st_after = rt.store.load_orchestrator_state().unwrap();
     assert_eq!(st_after.threads["t_e2e"].pending_approvals, 0);
 
@@ -211,7 +239,11 @@ async fn full_e2e_over_ws_mcp_pty_git_and_assets() {
     rt.pty
         .write("term_e2e", b"echo FONDATION_PTY_OK\n")
         .unwrap();
-    tokio::time::sleep(Duration::from_millis(250)).await;
+    until("the shell output", || {
+        let snap = rt.pty.snapshot("term_e2e").unwrap();
+        snap.lines.iter().any(|l| l.contains("FONDATION_PTY_OK"))
+    })
+    .await;
     let snap = rt.pty.snapshot("term_e2e").unwrap();
     assert!(
         snap.lines.iter().any(|l| l.contains("FONDATION_PTY_OK")),

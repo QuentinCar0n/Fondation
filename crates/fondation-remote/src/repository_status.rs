@@ -74,8 +74,12 @@ pub fn read(dir: &Path) -> RepositoryStatus {
     }
 }
 
-/// `path` lies inside one of `roots` (after resolving links).
+/// `path` lies inside one of `roots` (after resolving links). Windows: a share outside the
+/// roots, given or reached through a link, is refused without opening it.
 pub fn allowed(path: &Path, roots: &[PathBuf]) -> bool {
+    if fondation_platform::drive_path::check(path, roots).is_err() {
+        return false;
+    }
     let Ok(p) = path.canonicalize() else {
         return false;
     };

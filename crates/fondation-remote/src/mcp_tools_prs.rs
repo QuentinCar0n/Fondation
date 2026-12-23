@@ -222,7 +222,7 @@ fn url_list(args: &Value) -> Vec<String> {
 /// rather than guessing.
 fn project_root(rt: &FondationRuntime, args: &Value) -> Result<PathBuf, String> {
     if let Some(p) = str_arg(args, &["root_path"]) {
-        return Ok(PathBuf::from(p));
+        return crate::mcp_bridge::given_root(rt, p);
     }
     if let Some(pid) = str_arg(args, &["project_id"]) {
         return rt

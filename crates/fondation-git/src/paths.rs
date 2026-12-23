@@ -23,6 +23,11 @@ pub fn resolve_safe_path(root: &Path, rel: &str) -> Result<PathBuf, GitError> {
         return Ok(root.to_path_buf());
     }
     let joined = root.join(rel_path);
+    // Before `stays_inside` follows any link: a link to a share would make Windows sign in there.
+    #[cfg(windows)]
+    if fondation_platform::drive_path::check(&joined, &[root.to_path_buf()]).is_err() {
+        return Err(GitError::PathEscape(rel.to_string()));
+    }
     if !stays_inside(root, &joined) {
         return Err(GitError::PathEscape(rel.to_string()));
     }
@@ -46,6 +51,44 @@ fn stays_inside(root: &Path, path: &Path) -> bool {
                 _ => return true,
             },
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+    use fondation_platform::fs_link::link_or_copy;
+
+    /// The junction form of `links_out_of_the_project_are_refused`, and a link to a share, which
+    /// is refused without opening it.
+    #[test]
+    fn junctions_and_share_links_out_of_the_project_are_refused_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("proj");
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("secret"), "x").unwrap();
+        link_or_copy(&outside, &root.join("docs")).unwrap();
+        link_or_copy(&root.join("src"), &root.join("alias")).unwrap();
+        assert!(resolve_safe_path(&root, "docs/secret").is_err());
+        assert!(resolve_safe_path(&root, "docs/new.txt").is_err());
+        assert!(resolve_safe_path(&root, "../outside/secret").is_err());
+        assert!(resolve_safe_path(&root, "src/a.rs:stream").is_err());
+        assert!(resolve_safe_path(&root, "alias/a.rs").is_ok());
+        assert!(resolve_safe_path(&root, "src/new/deep.rs").is_ok());
+        let share = r"\\fondation-no-such-host\s";
+        if std::os::windows::fs::symlink_dir(share, root.join("net")).is_err() {
+            // Developer Mode or an administrator is needed; the CI account is one.
+            assert!(std::env::var_os("CI").is_none(), "no symlink in CI");
+            eprintln!("skipped: this account may not make a symlink");
+            return;
+        }
+        // Looking the host up takes seconds; the refusal comes from the link's text.
+        let t0 = std::time::Instant::now();
+        assert!(resolve_safe_path(&root, "net/x.png").is_err());
+        assert!(resolve_safe_path(&root, "net").is_err());
+        assert!(t0.elapsed() < std::time::Duration::from_millis(500));
     }
 }
 

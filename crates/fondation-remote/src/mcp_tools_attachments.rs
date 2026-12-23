@@ -164,6 +164,8 @@ async fn prepare_upload(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Valu
             if !p.is_absolute() {
                 return Err("path must be absolute".into());
             }
+            fondation_platform::drive_path::check(&p, &rt.known_folders())
+                .map_err(|e| format!("cannot read path: {e}"))?;
             let name = p
                 .file_name()
                 .and_then(|n| n.to_str())

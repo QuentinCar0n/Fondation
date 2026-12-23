@@ -272,6 +272,9 @@ pub fn resolve_model_path(raw: &str) -> Result<PathBuf, String> {
     if !expanded.is_absolute() {
         return Err("Use an absolute path.".into());
     }
+    let home: Vec<PathBuf> = fondation_platform::paths::home_dir().into_iter().collect();
+    fondation_platform::drive_path::check(&expanded, &home)
+        .map_err(|e| format!("This path cannot be used: {e}."))?;
     let meta =
         std::fs::metadata(&expanded).map_err(|_| "Nothing exists at that path.".to_string())?;
     if meta.is_file() {

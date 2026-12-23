@@ -250,9 +250,12 @@ fn expand_assistant_citations(prompt: &str) -> String {
 
 /// First favicon candidate present under `root`.
 pub fn find_favicon(root: &Path) -> Option<PathBuf> {
+    // Windows: no link of the project to a share is followed (this route takes no token).
+    let known = [root.to_path_buf()];
     FAVICON_CANDIDATES
         .iter()
         .map(|rel| root.join(rel))
+        .filter(|p| fondation_platform::drive_path::check(p, &known).is_ok())
         .find(|p| {
             std::fs::metadata(p)
                 .map(|m| m.is_file() && m.len() > 0 && m.len() <= MAX_FAVICON_BYTES)

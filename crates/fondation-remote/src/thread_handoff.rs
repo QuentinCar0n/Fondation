@@ -606,21 +606,25 @@ fn refuse(msg: &str) -> (StatusCode, Json<Value>) {
     (StatusCode::CONFLICT, Json(json!({ "message": msg })))
 }
 
+/// One folder name under `~/Fondation`, from the URL or else the project's name: never a path that
+/// leaves that folder (`..`, a `\\` or a drive on Windows).
+pub(crate) fn clone_folder_name(url: &str, name: &str) -> Result<String, String> {
+    use fondation_git::sources::{repo_name_from_url, validate_folder_name};
+    match repo_name_from_url(url) {
+        Some(n) => Ok(n),
+        None => validate_folder_name(name)
+            .map(String::from)
+            .map_err(|_| format!("Cannot name a folder for {name}.")),
+    }
+}
+
 /// "Add project and move": clones the repository under `~/Fondation/<name>` and adds the project.
 fn clone_project(rt: &Arc<FondationRuntime>, url: &str, name: &str) -> Result<(), String> {
     let home = std::env::var("HOME")
         .map(std::path::PathBuf::from)
         .map_err(|_| "No home folder.".to_string())?;
-    let dir_name = url
-        .trim_end_matches('/')
-        .rsplit('/')
-        .next()
-        .unwrap_or(name)
-        .trim_end_matches(".git")
-        .to_string();
-    let dest = home
-        .join("Fondation")
-        .join(if dir_name.is_empty() { name } else { &dir_name });
+    let dir_name = clone_folder_name(url, name)?;
+    let dest = home.join("Fondation").join(dir_name);
     if !dest.exists() {
         std::fs::create_dir_all(dest.parent().unwrap_or(&home)).map_err(|e| e.to_string())?;
         let out = fondation_git::git_command(std::path::Path::new("."))

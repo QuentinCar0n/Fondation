@@ -30,6 +30,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use fondation_platform::drive_path;
 use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -161,11 +162,14 @@ fn hex_val(b: u8) -> Option<u8> {
 }
 
 /// Turns what a message cites into a canonical file path: `file://` URLs, `~/`, absolute
-/// paths, and paths relative to `cwd` (the thread folder). The file must exist.
+/// paths, and paths relative to `cwd` (the thread folder). The file must exist. Windows: a
+/// share or a device outside `known` is refused before anything is opened: this route takes no
+/// token, and Windows signs in to the server a path names.
 pub fn resolve_media_path(
     raw: &str,
     cwd: Option<&Path>,
     home: &Path,
+    known: &[PathBuf],
 ) -> Result<PathBuf, MediaError> {
     let raw = raw.trim();
     if raw.is_empty() || raw.contains('\0') {
@@ -189,6 +193,7 @@ pub fn resolve_media_path(
     } else {
         cwd.ok_or(MediaError::BadPath)?.join(text)
     };
+    drive_path::check(&path, known).map_err(|_| MediaError::OutsideRoots)?;
     let canon = path.canonicalize().map_err(|_| MediaError::NotFound)?;
     if !canon.is_file() {
         return Err(MediaError::NotFound);
@@ -260,7 +265,7 @@ fn checked_path(
     thread: Option<&str>,
 ) -> Result<PathBuf, MediaError> {
     let cwd = thread.and_then(|t| rt.resolve_thread_cwd(t));
-    let path = resolve_media_path(raw, cwd.as_deref(), &home_dir())?;
+    let path = resolve_media_path(raw, cwd.as_deref(), &home_dir(), &rt.known_folders())?;
     if !inside_roots(&path, &allowed_roots(rt, TEMP_ROOTS)) {
         return Err(MediaError::OutsideRoots);
     }
@@ -848,7 +853,7 @@ mod tests {
     fn a_windows_home_prefix_resolves_under_home() {
         let home = tempfile::tempdir().unwrap();
         std::fs::write(home.path().join("pic.png"), b"x").unwrap();
-        let got = resolve_media_path(r"~\pic.png", None, home.path()).unwrap();
+        let got = resolve_media_path(r"~\pic.png", None, home.path(), &[]).unwrap();
         assert_eq!(got, home.path().join("pic.png").canonicalize().unwrap());
     }
     use axum::body::Body;
@@ -1098,38 +1103,38 @@ mod tests {
         let file = base.join("a b/img/x.png");
         let cwd = base.join("a b");
         assert_eq!(
-            resolve_media_path("img/x.png", Some(&cwd), &base).unwrap(),
+            resolve_media_path("img/x.png", Some(&cwd), &base, &[]).unwrap(),
             file
         );
         assert_eq!(
-            resolve_media_path("./img/../img/x.png", Some(&cwd), &base).unwrap(),
+            resolve_media_path("./img/../img/x.png", Some(&cwd), &base, &[]).unwrap(),
             file
         );
         assert_eq!(
-            resolve_media_path(&file.to_string_lossy(), None, &base).unwrap(),
+            resolve_media_path(&file.to_string_lossy(), None, &base, &[]).unwrap(),
             file
         );
         assert_eq!(
-            resolve_media_path("~/a b/img/x.png", None, &base).unwrap(),
+            resolve_media_path("~/a b/img/x.png", None, &base, &[]).unwrap(),
             file
         );
         let url = format!("file://{}", file.to_string_lossy().replace(' ', "%20"));
-        assert_eq!(resolve_media_path(&url, None, &base).unwrap(), file);
+        assert_eq!(resolve_media_path(&url, None, &base, &[]).unwrap(), file);
         assert_eq!(
-            resolve_media_path("img/x.png", None, &base),
+            resolve_media_path("img/x.png", None, &base, &[]),
             Err(MediaError::BadPath)
         );
         assert_eq!(
-            resolve_media_path("img/nope.png", Some(&cwd), &base),
+            resolve_media_path("img/nope.png", Some(&cwd), &base, &[]),
             Err(MediaError::NotFound)
         );
         assert_eq!(
-            resolve_media_path("img", Some(&cwd), &base),
+            resolve_media_path("img", Some(&cwd), &base, &[]),
             Err(MediaError::NotFound),
             "a folder"
         );
         assert_eq!(
-            resolve_media_path("", Some(&cwd), &base),
+            resolve_media_path("", Some(&cwd), &base, &[]),
             Err(MediaError::BadPath)
         );
         assert!(inside_roots(&file, std::slice::from_ref(&cwd)));

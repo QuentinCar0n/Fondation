@@ -832,10 +832,19 @@ pub(crate) fn caller_runtime_mode(
     crate::managed_policy::clamp_runtime_mode(mode.unwrap_or(RuntimeMode::Supervised))
 }
 
+/// The `root_path` an agent gives a tool. Windows: refused when it names a share or a device
+/// outside the projects, before git or `gh` starts there.
+pub(crate) fn given_root(rt: &FondationRuntime, raw: &str) -> Result<PathBuf, String> {
+    let p = PathBuf::from(raw);
+    fondation_platform::drive_path::check(&p, &rt.known_folders())
+        .map_err(|e| format!("root_path {raw}: {e}"))?;
+    Ok(p)
+}
+
 impl RuntimeMcpBridge {
     fn resolve_project_root(&self, args: &Value) -> Result<PathBuf, String> {
         if let Some(p) = args.get("root_path").and_then(Value::as_str) {
-            return Ok(PathBuf::from(p));
+            return given_root(&self.rt, p);
         }
         let st = self
             .rt

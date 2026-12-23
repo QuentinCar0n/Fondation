@@ -479,9 +479,11 @@ async fn a_tunnel_the_relay_keeps_refusing_ends_as_sign_in_required() {
     })
     .await;
     r.fake.refuse_logins(true);
-    r.fake.kill_links();
+    // `notify_waiters` is lost when the link task is not waiting yet, here and in the two tests
+    // below: each kills again until it works, as `a_dropped_link_is_replaced...` does.
     // Five refused logins with the reconnect backoff (0.3, 1, 2, 4, 8 s).
     until("sign-in required", 40, || {
+        r.fake.kill_links();
         r.client.connection_state() == ConnectionState::SignInRequired
     })
     .await;
@@ -702,8 +704,8 @@ async fn a_root_change_found_by_the_tunnels_token_refresh_is_terminal() {
     session["obtained_at_ms"] = serde_json::json!(0);
     r.store.set("account_session".into(), session.to_string());
     r.fake.switch_root();
-    r.fake.kill_links();
     until("account root changed", 15, || {
+        r.fake.kill_links();
         r.client.connection_state() == ConnectionState::AccountRootChanged
     })
     .await;
@@ -890,7 +892,6 @@ async fn a_machine_that_wants_approval_on_redial_stops_the_tunnel_with_one_notic
     })
     .await;
     r.fake.require_approval(true);
-    r.fake.kill_links();
     let notices = || {
         r.events
             .0
@@ -900,7 +901,11 @@ async fn a_machine_that_wants_approval_on_redial_stops_the_tunnel_with_one_notic
             .filter(|e| matches!(e, ClientEvent::NoticePosted { message } if message.contains("approved")))
             .count()
     };
-    until("notice", 10, || notices() == 1).await;
+    until("notice", 10, || {
+        r.fake.kill_links();
+        notices() == 1
+    })
+    .await;
     until("stream stopped", 5, || {
         r.client.connection_state() == ConnectionState::Offline
     })

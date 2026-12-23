@@ -12,6 +12,7 @@ pub mod composer;
 pub mod diff;
 pub mod error;
 pub mod failures;
+pub mod markdown;
 pub mod models;
 pub mod ordering;
 pub mod outbox;
@@ -20,7 +21,6 @@ pub mod search;
 pub mod settings;
 pub mod state;
 pub(crate) mod swift;
-#[allow(dead_code)] // used by the markdown port
 pub(crate) mod swift_text;
 pub mod text;
 pub mod threads;

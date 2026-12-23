@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.fondation.android.data.LocalSettings
 import app.fondation.android.ui.areaViewModel
+import app.fondation.android.ui.composer.DraftKey
 import app.fondation.android.ui.registry.Area
 import app.fondation.android.ui.shell.LocalTablet
 import app.fondation.android.ui.shell.Route
@@ -19,7 +20,7 @@ val ThreadArea = Area("thread") {
         val back = if (alone) null else navigator::back
         if (route.threadId in state.unavailable) ThreadNotFoundScreen(graph, route.threadId, navigator, back)
         else {
-            val vm = areaViewModel { ThreadViewModel(it.repository, SavedStateHandle(mapOf(THREAD_ID_KEY to route.threadId)), settings, it.daemon) }
+            val vm = areaViewModel { ThreadViewModel(it.repository, SavedStateHandle(mapOf(THREAD_ID_KEY to route.threadId)), settings, it.daemon, it.drafts.of(DraftKey(route.threadId)), it.outbox, it.machineCatalog) }
             ThreadScreen(vm, navigator, graph, onBack = back)
         }
     }

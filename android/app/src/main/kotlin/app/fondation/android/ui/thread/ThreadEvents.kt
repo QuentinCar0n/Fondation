@@ -34,6 +34,8 @@ sealed interface ThreadEvent {
     data class Done(val text: UiText) : ThreadEvent
     /** The fork takes the place of this thread. */
     data class Replace(val threadId: String) : ThreadEvent
+    /** A side chat that just started: beside this thread on a tablet. */
+    data class OpenThread(val threadId: String) : ThreadEvent
     data class Feel(val moment: HapticMoment) : ThreadEvent
     data object ScrollToEnd : ThreadEvent
     /** Shows the message, in the middle of the screen. */

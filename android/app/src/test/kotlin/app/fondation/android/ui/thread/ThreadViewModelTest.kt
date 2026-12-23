@@ -1,6 +1,8 @@
 package app.fondation.android.ui.thread
 
 import androidx.lifecycle.SavedStateHandle
+import app.fondation.android.data.MessageQueue
+import app.fondation.android.support.testDraft
 import app.fondation.android.data.FakeCoreClient
 import app.fondation.android.data.FondationRepository
 import app.fondation.android.R
@@ -65,7 +67,11 @@ class ThreadViewModelTest {
     private fun item(kind: TimelineKind, cached: Boolean = false) =
         TimelineItemView("i1", 1uL, kind, "text", false, cached)
 
-    private fun newVm(id: String = "t1") = ThreadViewModel(repo, SavedStateHandle(mapOf("threadId" to id)), testSettings()).also(opened::add)
+    private fun newVm(id: String = "t1") = testSettings().let { settings ->
+        ThreadViewModel(repo, SavedStateHandle(mapOf("threadId" to id)), settings, draft = testDraft(scope, settings, id), queue = MessageQueue(repo, { settings.state }, scope)).also(opened::add)
+    }
+    private val ThreadViewModel.busy get() = composer.state.value.sending
+    private val ThreadViewModel.written get() = draft.text.value
 
     private fun TestScope.settle(what: String = "condition", cond: () -> Boolean) {
         val end = System.nanoTime() + 5_000_000_000L
@@ -131,47 +137,65 @@ class ThreadViewModelTest {
         assertEquals(listOf(Triple("t1", "r1", true)), fake.approvalCalls.toList())
     }
 
-    @Test fun retryReusesIdempotencyKey() = runTest(dispatcher) {
-        val vm = newVm()
-        fake.sendFailure = ClientException.Network("down")
-        vm.onDraft("hello")
-        vm.send()
-        settle("error") { vm.state.value.error != null && !vm.state.value.sending }
-        assertEquals(UiError.Network, vm.state.value.error)
-        assertEquals("hello", vm.state.value.draft)
-        fake.sendFailure = null
-        vm.send()
-        settle("sent") { fake.sendCalls.size == 2 && !vm.state.value.sending }
-        val keys = fake.sendCalls.map { it.options.idempotencyKey }
-        assertNotNull(keys[0])
-        assertEquals(keys[0], keys[1])
-        assertEquals("", vm.state.value.draft)
-    }
+    private val box get() = fake.box
+    private fun online() { fake.state = ConnectionState.ONLINE }
+    private suspend fun attached() { online(); repo.call { connectionState() } }
 
-    @Test fun editedDraftGetsNewKeyAndIsKeptWhenEditedDuringSend() = runTest(dispatcher) {
+    @Test fun aSentMessageLeavesTheFieldAtOnceAndKeepsWhatIsTypedMeanwhile() = runTest(dispatcher) {
+        attached()
         val vm = newVm()
         val gate = CompletableDeferred<Unit>()
-        fake.gate = gate
-        vm.onDraft("hello")
+        box.gate = gate
+        vm.draft.set("hello")
+        settle("online") { vm.connection.value == ConnectionState.ONLINE }
         vm.send()
-        settle("call") { fake.sendCalls.isNotEmpty() }
-        vm.onDraft("hello and more")
+        settle("on its way") { box.sent.size == 1 && vm.written.isEmpty() }
+        vm.draft.set("and more")
         gate.complete(Unit)
-        settle("done") { !vm.state.value.sending }
-        assertEquals("hello and more", vm.state.value.draft)
-        vm.send()
-        settle("second") { fake.sendCalls.size == 2 && !vm.state.value.sending }
-        assertTrue(fake.sendCalls[0].options.idempotencyKey != fake.sendCalls[1].options.idempotencyKey)
+        settle("done") { !vm.busy }
+        assertEquals("and more", vm.written)
+        assertEquals("supervised", box.sent.single().runtimeMode)
+        assertEquals(null, box.sent.single().followUp)
     }
 
-    @Test fun busyThreadKeepsDraft() = runTest(dispatcher) {
+    @Test fun aRefusedMessageComesBackWithItsReason() = runTest(dispatcher) {
+        attached()
         val vm = newVm()
-        fake.sendFailure = ClientException.Server(400u, "thread is busy")
-        vm.onDraft("hello")
+        settle("online") { vm.connection.value == ConnectionState.ONLINE }
+        box.status = 409
+        box.reason = "The thread is busy"
+        vm.draft.set("hello")
         vm.send()
-        settle("busy") { vm.state.value.error == UiError.Busy && !vm.state.value.sending }
-        assertEquals("hello", vm.state.value.draft)
-        assertEquals("This thread is busy. Try again when the turn ends.", BUSY_MESSAGE)
+        settle("refused") { vm.commands.alert.value != null && !vm.busy }
+        assertEquals("hello", vm.written)
+        assertEquals(ThreadAlert(UiText.of(R.string.message_not_sent), UiText.Raw("The thread is busy")), vm.commands.alert.value)
+        assertTrue(box.list.isEmpty())
+    }
+
+    @Test fun aMessageWrittenOfflineWaitsInTheOutbox() = runTest(dispatcher) {
+        val vm = newVm()
+        vm.draft.set("hello")
+        vm.send()
+        settle("queued") { box.list.size == 1 && vm.written.isEmpty() && !vm.busy }
+        assertTrue(box.sent.isEmpty())
+        // "Edit" takes it back, before what was typed since.
+        vm.draft.set("later")
+        vm.composer.edit(box.list.single())
+        settle("back") { vm.written == "hello\nlater" && box.list.isEmpty() }
+    }
+
+    @Test fun aLostMessageFailsWithItsFilesAndGoesAgain() = runTest(dispatcher) {
+        attached()
+        val vm = newVm()
+        settle("online") { vm.connection.value == ConnectionState.ONLINE }
+        vm.draft.files.restore(listOf(uniffi.fondation_client_core.TurnAttachment("h", "a.png", "image/png", 3uL)))
+        box.status = 0
+        vm.send()
+        settle("failed") { box.list.singleOrNull()?.state == uniffi.fondation_client_core.MessageSendState.FAILED }
+        assertTrue(vm.draft.files.state.value.files.isEmpty())
+        box.status = 200
+        vm.composer.retry(box.list.single())
+        settle("sent") { box.sent.size == 2 && box.list.isEmpty() }
     }
 
     @Test fun stopCallsInterrupt() = runTest(dispatcher) {
@@ -250,13 +274,14 @@ class ThreadViewModelTest {
         settle("items") { vm.feed.state.value.ready }
         vm.quote("first-reply", "the next request then goes out without it")
         settle("quote") { vm.state.value.quote != null }
-        vm.onDraft("Why?")
+        vm.draft.set("Why?")
         vm.send()
-        settle("sent") { fake.sendCalls.isNotEmpty() && !vm.state.value.sending }
-        val text = fake.sendCalls.single().text
+        settle("sent") { fake.box.sent.isNotEmpty() || fake.box.list.isNotEmpty() }
+        val text = (fake.box.sent + fake.box.list.map { it.turn }).first().text
+        settle("cleared") { vm.state.value.quote == null }
         assertTrue(text.startsWith("[Assistant quote](fondation-citation://v1/") && text.endsWith(")\n\nWhy?"), text)
         assertEquals(null, vm.state.value.quote)
-        assertEquals("", vm.state.value.draft)
+        assertEquals("", vm.written)
     }
 
     @Test fun aQuoteNobodyWroteIsRefusedAloud() = runTest(dispatcher) {
@@ -275,11 +300,11 @@ class ThreadViewModelTest {
         settle("items") { vm.feed.state.value.ready }
         val row = vm.feed.state.value.items.filterIsInstance<RowItem>().first { it.key == "t1-7" }
         val entry = (row.row.content as TimelineRowContent.Item).entry
-        vm.onDraft("half a thought")
+        vm.draft.set("half a thought")
         vm.editFromHere(entry.ordinal, (entry.card as TimelineCard.User).message, revertFiles = true)
-        settle("asked") { asked.isNotEmpty() && vm.state.value.draft != "half a thought" }
+        settle("asked") { asked.isNotEmpty() && vm.written != "half a thought" }
         assertTrue("\"revert_files\":true" in asked.single(), asked.single())
-        assertEquals("Yes, please. Then write what you did in the changelog, with the numbers.\n\nhalf a thought", vm.state.value.draft)
+        assertEquals("Yes, please. Then write what you did in the changelog, with the numbers.\nhalf a thought", vm.written)
     }
 
     @Test fun aRefusalOfTheMachineIsShownWithItsWords() = runTest(dispatcher) {
@@ -297,11 +322,11 @@ class ThreadViewModelTest {
         val vm = newVm()
         assertEquals("supervised", vm.state.value.runtimeMode)
         vm.setRuntimeMode("full_access")
-        vm.onDraft("go")
+        vm.draft.set("go")
         settle("mode") { vm.state.value.runtimeMode == "full_access" }
         vm.send()
-        settle("sent") { fake.sendCalls.isNotEmpty() }
-        assertEquals("full_access", fake.sendCalls.single().options.runtimeMode)
+        settle("queued") { box.list.isNotEmpty() }
+        assertEquals("full_access", box.list.single().turn.runtimeMode)
         vm.setRuntimeMode("root")
         settle("unknown") { vm.state.value.runtimeMode == "supervised" }
     }

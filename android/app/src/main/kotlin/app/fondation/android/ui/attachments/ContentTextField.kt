@@ -31,7 +31,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import app.fondation.android.R
 import app.fondation.android.ui.theme.Fondation
 import app.fondation.android.ui.theme.Type
-import kotlinx.coroutines.flow.drop
 import uniffi.fondation_client_core.attachmentLimits
 
 /**
@@ -56,11 +55,27 @@ class TextEchoes {
 fun ContentTextField(
     value: String, onValue: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, enabled: Boolean = true, maxLines: Int = Int.MAX_VALUE, label: String = placeholder,
     style: TextStyle = Type.dynamic(17), state: TextFieldState = rememberTextFieldState(value), scroll: ScrollState = rememberScrollState(), onContent: ((List<Uri>) -> Unit)? = null,
+    /** Reads each change and answers the text the field must have: a paste may become something else. */
+    accept: ((String) -> String)? = null,
 ) {
     val c = Fondation.colors
     val echoes = remember(state) { TextEchoes() }
     val tell by rememberUpdatedState(onValue)
-    LaunchedEffect(state) { snapshotFlow { state.text.toString() }.drop(1).collect { echoes.told(it); tell(it) } }
+    val reads by rememberUpdatedState(accept)
+    LaunchedEffect(state) {
+        var first = true
+        snapshotFlow { state.text.toString() }.collect { text ->
+            // What was typed between the first drawing and here is told too.
+            if (first) { first = false; if (text == value) return@collect }
+            val read = reads
+            if (read == null) { echoes.told(text); tell(text) }
+            else {
+                val kept = read(text)
+                echoes.told(kept)
+                if (kept != text) state.setTextAndPlaceCursorAtEnd(kept)
+            }
+        }
+    }
     LaunchedEffect(state, value) { if (echoes.isNew(value) && state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value) }
     val take by rememberUpdatedState(onContent)
     val receiver = remember {

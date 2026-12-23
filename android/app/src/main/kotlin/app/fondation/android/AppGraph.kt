@@ -9,11 +9,14 @@ import app.fondation.android.data.DaemonApi
 import app.fondation.android.data.FondationRepository
 import app.fondation.android.data.KeystoreSecureStore
 import app.fondation.android.data.MachineSync
+import app.fondation.android.data.MessageQueue
 import app.fondation.android.data.SettingsStore
 import app.fondation.android.data.MediaLoader
 import app.fondation.android.data.ReadAloud
 import app.fondation.android.data.UniffiCoreClient
 import app.fondation.android.push.PushRegistrar
+import app.fondation.android.ui.composer.DraftStore
+import app.fondation.android.ui.composer.MachineCatalog
 import app.fondation.android.ui.shell.AppShortcuts
 import app.fondation.android.ui.thread.list.ScrollMemory
 import app.fondation.android.ui.shell.MachineGate
@@ -88,6 +91,11 @@ class AppGraph(
 
     val gate = MachineGate(repository, scope)
 
+    /** The unsent messages, the messages that wait, and what the machine offers to write one. */
+    val drafts by lazy { DraftStore(repository, scope, settings::await, appContext) }
+    val outbox by lazy { MessageQueue(repository, { settings.await().state }, scope) }
+    val machineCatalog by lazy { MachineCatalog(daemon) }
+
     /** What the user shared with the app and has not put in a chat yet. */
     val share = ShareInbox()
 
@@ -107,6 +115,7 @@ class AppGraph(
     }
 
     init {
+        outbox.start()
         scope.launch { MachineSync(repository, daemon, settings.await()).run() }
         if (BuildConfig.PUSH_ENABLED) {
             scope.launch {

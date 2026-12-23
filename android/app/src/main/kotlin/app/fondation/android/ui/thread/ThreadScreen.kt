@@ -53,7 +53,6 @@ import app.fondation.android.ui.thread.feed.feedSettings
 import app.fondation.android.ui.thread.list.rememberFeedScroll
 import kotlinx.coroutines.launch
 import uniffi.fondation_client_core.ConnectionState
-import uniffi.fondation_client_core.TimelineAsset
 
 /**
  * A thread: its header, the timeline drawn by the registered rows, the composer with its slots,
@@ -104,7 +103,7 @@ fun ThreadScreen(viewModel: ThreadViewModel, navigator: Navigator, graph: AppGra
             }
             override fun setRuntimeMode(mode: String) = viewModel.setRuntimeMode(mode)
             override fun setQuote(quote: QuoteDraft?) = viewModel.setQuote(quote)
-            override fun removeAttachment(asset: TimelineAsset) = viewModel.removeAttachment(asset)
+            override val composer = viewModel.composer
             override fun openQuoteSheet() { quoteOpen = true }
             override fun reload() = viewModel.retryLoad()
             override fun dismissError() = viewModel.dismissError()
@@ -151,6 +150,7 @@ private fun ThreadEvents(vm: ThreadViewModel, scope: ThreadScope, navigator: Nav
                 when (e) {
                     is ThreadEvent.Done -> toasts.success(e.text.text(context))
                     is ThreadEvent.Replace -> navigator.replace(Route.Thread(e.threadId))
+                    is ThreadEvent.OpenThread -> scope.actions.openThread(e.threadId)
                     is ThreadEvent.Feel -> haptics.play(e.moment)
                     ThreadEvent.ScrollToEnd -> scope.scrollToEnd()
                     is ThreadEvent.JumpTo -> scope.jumpTo(e.itemId)

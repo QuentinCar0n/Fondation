@@ -27,6 +27,7 @@ class UniffiCoreClient(private val client: FondationClient) : CoreClient, Thread
         client.answerApproval(threadId, requestId, approve)
     override suspend fun answerQuestion(threadId: String, requestId: String, text: String) =
         client.answerQuestion(threadId, requestId, text)
+    override fun outbox(state: DeviceState): TurnOutbox = CoreTurnOutbox(client, state)
     override suspend fun interrupt(threadId: String) = client.interrupt(threadId)
     override suspend fun accountRequestCode(serviceUrl: String, email: String) =
         client.accountRequestCode(serviceUrl, email)

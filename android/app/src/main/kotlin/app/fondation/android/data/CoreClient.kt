@@ -34,6 +34,8 @@ interface CoreClient : ThreadCalls {
     fun accountDeviceId(): String?
     fun accountDevicePending(): Boolean
     fun accountApprovalCode(): String?
+    /** The messages that wait, kept in the state of the phone. */
+    fun outbox(state: DeviceState): TurnOutbox
     suspend fun putKv(key: String, valueJson: String)
     /** Any route of the daemon. An answer outside 2xx comes back with its status. */
     suspend fun request(method: RequestMethod, path: String, query: List<QueryItem>, bodyJson: String?, options: RequestOptions): JsonResponse

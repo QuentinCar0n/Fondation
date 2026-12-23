@@ -8,6 +8,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import app.fondation.android.data.CommandOutput
 import app.fondation.android.ui.approvals.ThreadRequests
+import app.fondation.android.ui.composer.ThreadComposer
 import app.fondation.android.ui.thread.feed.SkillInfo
 import app.fondation.android.ui.thread.feed.ThreadCatalog
 import app.fondation.android.ui.thread.feed.ThreadFeed
@@ -16,7 +17,6 @@ import kotlinx.coroutines.flow.StateFlow
 import uniffi.fondation_client_core.AssistantCitation
 import uniffi.fondation_client_core.FollowUpLabel
 import uniffi.fondation_client_core.RequestAction
-import uniffi.fondation_client_core.TimelineAsset
 import uniffi.fondation_client_core.TimelineEntry
 import uniffi.fondation_client_core.TimelineFailure
 import uniffi.fondation_client_core.TimelineUserMessage
@@ -126,7 +126,7 @@ interface ThreadScope {
     /** The mode the next message runs with, until the reader leaves the thread. */
     fun setRuntimeMode(mode: String)
     fun setQuote(quote: QuoteDraft?)
-    fun removeAttachment(asset: TimelineAsset)
+    val composer: ThreadComposer
     fun openQuoteSheet()
     fun reload()
     fun dismissError()

@@ -214,3 +214,15 @@ FileTextFilled	description	1	doc.text.fill
 TableFilled	table	1	tablecells.fill
 BubbleCheck	mark_chat_read	0	checkmark.bubble
 Note	chat_info	0	text.bubble
+Permissions	admin_panel_settings	0	shield
+QueueNumbered	format_list_numbered	0	list.number
+SteerUp	turn_left	0	arrow.turn.left.up
+Star	star	0	star
+StarFilled	star	1	star.fill
+Paste	content_paste	0	doc.on.clipboard
+PasteFilled	content_paste	1	doc.on.clipboard.fill
+PhotoStack	photo_library	0	photo.on.rectangle.angled
+Wand	wand_shine	0	wand.and.stars
+Pointer	ads_click	0	cursorarrow.rays
+UnknownKind	indeterminate_question_box	0	questionmark.square.dashed
+Compact	compress	0	arrow.down.right.and.arrow.up.left.circle

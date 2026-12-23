@@ -220,6 +220,18 @@ enum class Sym(@param:DrawableRes val res: Int, val sf: String) {
     TableFilled(R.drawable.sym_table_fill, "tablecells.fill"),
     BubbleCheck(R.drawable.sym_mark_chat_read, "checkmark.bubble"),
     Note(R.drawable.sym_chat_info, "text.bubble"),
+    Permissions(R.drawable.sym_admin_panel_settings, "shield"),
+    QueueNumbered(R.drawable.sym_format_list_numbered, "list.number"),
+    SteerUp(R.drawable.sym_turn_left, "arrow.turn.left.up"),
+    Star(R.drawable.sym_star, "star"),
+    StarFilled(R.drawable.sym_star_fill, "star.fill"),
+    Paste(R.drawable.sym_content_paste, "doc.on.clipboard"),
+    PasteFilled(R.drawable.sym_content_paste_fill, "doc.on.clipboard.fill"),
+    PhotoStack(R.drawable.sym_photo_library, "photo.on.rectangle.angled"),
+    Wand(R.drawable.sym_wand_shine, "wand.and.stars"),
+    Pointer(R.drawable.sym_ads_click, "cursorarrow.rays"),
+    UnknownKind(R.drawable.sym_indeterminate_question_box, "questionmark.square.dashed"),
+    Compact(R.drawable.sym_compress, "arrow.down.right.and.arrow.up.left.circle"),
     ;
 
     companion object {

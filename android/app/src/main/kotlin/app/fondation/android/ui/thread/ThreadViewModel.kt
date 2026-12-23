@@ -13,6 +13,12 @@ import app.fondation.android.data.parseObject
 import app.fondation.android.data.string
 import app.fondation.android.data.uiError
 import app.fondation.android.ui.approvals.ThreadRequests
+import app.fondation.android.ui.composer.MachineCatalog
+import app.fondation.android.ui.composer.MessageDraft
+import app.fondation.android.ui.composer.ThreadComposer
+import app.fondation.android.ui.composer.modelPrefs
+import app.fondation.android.data.MessageQueue
+import uniffi.fondation_client_core.TurnAttachment
 import app.fondation.android.data.userText
 import app.fondation.android.ui.thread.feed.CatalogLoader
 import app.fondation.android.ui.thread.feed.ThreadCatalog
@@ -60,8 +66,6 @@ fun isRunningStatus(status: String?): Boolean = status in RUNNING_STATUSES
 /** What the header, the composer and the slots of a thread show. The rows are in [ThreadFeed.state]. */
 data class ThreadState(
     val running: Boolean = false,
-    val draft: String = "",
-    val sending: Boolean = false,
     val error: UiError? = null,
     val title: String = "",
     /** Request ids whose answer is being sent. */
@@ -77,8 +81,6 @@ data class ThreadState(
     val quote: QuoteDraft? = null,
     /** The places to choose from, while the sheet asks. */
     val quoteChoices: QuoteChoices? = null,
-    /** Files that came back with "Edit from here": they go with the next message. */
-    val attachments: List<TimelineAsset> = emptyList(),
     /** The first page keeps failing: what the machine said. */
     val loadFailure: String? = null,
     val pickedMode: String? = null,
@@ -90,17 +92,14 @@ data class ThreadState(
 
 class ThreadViewModel(
     private val repo: FondationRepository, savedState: SavedStateHandle, private val settings: SettingsStore, private val api: DaemonApi = CoreDaemonApi(repo),
+    val draft: MessageDraft, queue: MessageQueue, machine: MachineCatalog = MachineCatalog(api),
 ) : ViewModel() {
     private data class Local(
-        val draft: String = "",
-        val sending: Boolean = false,
         val error: UiError? = null,
         val answering: Set<String> = emptySet(),
         val quote: QuoteDraft? = null,
         val quoteChoices: QuoteChoices? = null,
-        val attachments: List<TimelineAsset> = emptyList(),
         val loadFailure: String? = null,
-        val pickedMode: String? = null,
     )
 
     val connection: StateFlow<ConnectionState> = repo.connection
@@ -120,32 +119,34 @@ class ThreadViewModel(
     val requests = ThreadRequests(threadId, api, repo, viewModelScope, project = { state.value.thread?.projectId }) { repo.call { refreshShell() } }
     private var setup: Job? = null
 
-    // Kept while the draft is unchanged, so a retry or a double tap is one message on the daemon.
-    private var idempotencyKey: String? = null
+    val composer = ThreadComposer(threadId, draft, queue, machine, settings::modelPrefs, api, repo, remote, commands, viewModelScope, { state.value })
     private val loads = ThreadLoadRetry()
     private var reload: Job? = null
 
-    val state: StateFlow<ThreadState> = combine(feed.state.map { it.page?.thread }.distinctUntilChanged(), repo.shell, local) { page, shell, l ->
+    val state: StateFlow<ThreadState> = combine(feed.state.map { it.page?.thread }.distinctUntilChanged(), repo.shell, local, draft.mode) { page, shell, l, mode ->
         val listed = shell?.activeThreads?.firstOrNull { it.id == threadId }
         val thread = page ?: listed
         ThreadState(
-            running = isRunningStatus((listed ?: thread)?.status), draft = l.draft, sending = l.sending, error = l.error,
+            running = isRunningStatus((listed ?: thread)?.status), error = l.error,
             title = thread?.title.orEmpty(), answering = l.answering,
             project = shell?.projects?.firstOrNull { it.id == thread?.projectId && !it.isNoProject }?.name,
             machine = shell?.environmentName?.ifBlank { null },
-            titleLoading = thread == null, thread = thread, quote = l.quote, quoteChoices = l.quoteChoices, attachments = l.attachments,
-            loadFailure = l.loadFailure, pickedMode = l.pickedMode,
+            titleLoading = thread == null, thread = thread, quote = l.quote, quoteChoices = l.quoteChoices,
+            loadFailure = l.loadFailure, pickedMode = mode,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ThreadState())
 
     init {
+        composer.onQuoteSent = { local.update { it.copy(quote = null) } }
+        composer.onRouted = { followUps.load() }
+        composer.forkAll = { commands.fork(feed.lastMessageOrdinal()) }
         // Opened now, and again each time the connection comes back online: a cold start from a
         // notification opens the screen before the attach ends, and a reconnect may need it too.
         viewModelScope.launch {
             var first = true
             repo.connection.collect { c ->
                 if (first || c == ConnectionState.ONLINE) { reload?.cancel(); loads.reset(threadId); open(reportFailure = c == ConnectionState.ONLINE) }
-                if (c == ConnectionState.ONLINE) { followSetup(); followUps.load(); readCatalog() }
+                if (c == ConnectionState.ONLINE) { followSetup(); followUps.load(); readCatalog(); machine.load(); composer.takeRejected() }
                 first = false
             }
         }
@@ -163,7 +164,7 @@ class ThreadViewModel(
         }
     }
 
-    fun setRuntimeMode(mode: String) = local.update { it.copy(pickedMode = validatedRuntimeMode(mode)) }
+    fun setRuntimeMode(mode: String) = run { draft.mode.value = validatedRuntimeMode(mode) }
 
     private suspend fun readCatalog() { _catalog.value = catalogLoader.load(_catalog.value, state.value.thread?.projectId) }
 
@@ -212,54 +213,21 @@ class ThreadViewModel(
 
     // The composer.
 
-    fun onDraft(text: String) {
-        if (text != local.value.draft) idempotencyKey = null
-        local.update { it.copy(draft = text, error = null) }
-    }
-
     /** Adds a text that comes from elsewhere (a link, a quote) after the draft. Nothing is sent. */
-    fun insert(text: String) {
-        val draft = local.value.draft
-        onDraft(if (draft.isBlank()) text else draft.trimEnd() + "\n\n" + text)
-    }
+    fun insert(text: String) = draft.append(text)
 
     /** "Use template": its prompt joins the draft, once. */
-    fun useTemplate(prompt: String) = onDraft(markdownTemplateAppend(prompt, local.value.draft))
+    fun useTemplate(prompt: String) = draft.set(markdownTemplateAppend(prompt, draft.text.value))
 
-    fun removeAttachment(asset: TimelineAsset) = local.update { it.copy(attachments = it.attachments - asset) }
-
-    fun send() {
-        val l = local.value
-        val typed = l.draft.trim()
-        if ((typed.isEmpty() && l.attachments.isEmpty()) || l.sending) return
-        val text = l.quote?.takeIf { typed.isNotEmpty() }?.let { it.link(environmentId(), threadId) + "\n\n" + typed } ?: typed
-        val key = idempotencyKey ?: UUID.randomUUID().toString().also { idempotencyKey = it }
-        local.value = l.copy(sending = true, error = null)
-        viewModelScope.launch {
-            val failure = deliver(text, l.attachments, key)
-            if (failure == null) {
-                idempotencyKey = null
-                commands.tell(ThreadEvent.ScrollToEnd)
-                // Keep what was typed or picked while the request was in flight.
-                local.update { now ->
-                    now.copy(
-                        draft = now.draft.takeIf { it != l.draft }.orEmpty(), sending = false, error = null,
-                        quote = now.quote.takeIf { it != l.quote }, attachments = now.attachments - l.attachments.toSet(),
-                    )
-                }
-            } else {
-                local.update { it.copy(sending = false, error = failure) }
-            }
-        }
-    }
+    fun send(mode: String? = null) = composer.send(mode)
 
     private suspend fun deliver(text: String, files: List<TimelineAsset>, key: String): UiError? {
-        if (files.isEmpty()) return repo.call { sendMessage(threadId, text, SendOptions(idempotencyKey = key, runtimeMode = local.value.pickedMode)) }.exceptionOrNull()?.uiError
+        if (files.isEmpty()) return repo.call { sendMessage(threadId, text, SendOptions(idempotencyKey = key, runtimeMode = draft.mode.value)) }.exceptionOrNull()?.uiError
         val refusal = remote.dispatch("send_turn") {
             put("thread_id", threadId)
             put("run_id", "run_$key")
             put("text", text)
-            local.value.pickedMode?.let { put("runtime_mode", it) }
+            draft.mode.value?.let { put("runtime_mode", it) }
             put("attachments", JsonArray(files.map { f -> buildJsonObject { put("hash_blake3", f.hashBlake3); put("filename", f.filename); put("mime", f.mime); put("size_bytes", f.sizeBytes.toLong()) } }))
         }
         return refusal?.let { UiError.Other(it) }
@@ -294,7 +262,7 @@ class ThreadViewModel(
     /** "Reply to this response" quotes the whole reply; "Cite" a passage of it. */
     fun quote(itemId: String, text: String) = viewModelScope.launch {
         val probe = QuoteDraft(itemId, text)
-        if (probe.link(environmentId(), threadId).length + 2 + local.value.draft.length > QuoteDraft.MAX_INPUT) {
+        if (probe.link(environmentId(), threadId).length + 2 + draft.text.value.length > QuoteDraft.MAX_INPUT) {
             commands.show(ThreadAlert(UiText.of(app.fondation.android.R.string.quote_too_long_to_send), UiText.of(app.fondation.android.R.string.quote_too_long_to_send_detail)))
             return@launch
         }
@@ -307,7 +275,6 @@ class ThreadViewModel(
     }
 
     fun setQuote(quote: QuoteDraft?) {
-        idempotencyKey = null
         local.update { it.copy(quote = quote, quoteChoices = null) }
         if (quote != null) commands.tell(ThreadEvent.FocusComposer)
     }
@@ -316,9 +283,7 @@ class ThreadViewModel(
 
     fun editFromHere(ordinal: ULong, message: TimelineUserMessage, revertFiles: Boolean) = commands.editFromHere(ordinal, message, revertFiles) { m ->
         // What the user was writing is not lost: the message comes before it.
-        val draft = local.value.draft
-        onDraft(if (draft.isBlank()) m.fullText else m.fullText + "\n\n" + draft)
-        local.update { it.copy(attachments = (m.attachments.map { a -> a.asset } + it.attachments).distinct()) }
+        draft.giveBack(m.fullText, m.attachments.map { it.asset.let { a -> TurnAttachment(a.hashBlake3, a.filename, a.mime, a.sizeBytes) } })
         commands.tell(ThreadEvent.FocusComposer)
     }
 

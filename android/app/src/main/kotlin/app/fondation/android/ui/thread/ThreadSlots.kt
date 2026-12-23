@@ -1,15 +1,12 @@
 package app.fondation.android.ui.thread
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,7 +45,6 @@ internal fun AreaBuilder.threadSlots() {
     threadSlot(ThreadSlot.AboveComposer, "status", order = 300) { StatusStack() }
     threadSlot(ThreadSlot.AboveComposer, "error", order = 1300) { ErrorRow() }
     threadSlot(ThreadSlot.ComposerTop, "quote", order = 100) { QuoteChip() }
-    threadSlot(ThreadSlot.ComposerTop, "restored-files", order = 200) { RestoredFiles() }
     composerBar("archived", 400, { it.state.archived }) { ArchivedBar(commands::unarchive) }
     // The question is answered in its card. The draft waits.
     composerBar("question", 500, { it.feed.state.value.status?.answerItemId != null }) {}
@@ -99,21 +95,5 @@ private fun ThreadScope.QuoteChip() {
             Text(quote.text.replace('\n', ' '), style = Type.scaled(12), color = c.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         SymbolButton(Sym.Close, stringResource(R.string.cancel_reply), { setQuote(null) }, size = 12, box = 36, tint = c.fgMuted)
-    }
-}
-
-/** Files that came back with "Edit from here". The attachments area replaces them with its own chips. */
-@Composable
-private fun ThreadScope.RestoredFiles() {
-    if (state.attachments.isEmpty()) return
-    val c = Fondation.colors.panel
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 6.dp, end = 6.dp, top = 6.dp), Arrangement.spacedBy(6.dp)) {
-        state.attachments.forEach { file ->
-            Row(Modifier.background(c.pill, Shapes.inner).padding(start = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-                Symbol(Sym.Attach, 12, tint = c.fgMuted)
-                Text(file.filename, Modifier.widthIn(max = 180.dp), style = Type.scaled(12), color = c.fg, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                SymbolButton(Sym.Close, stringResource(R.string.remove_named, file.filename), { removeAttachment(file) }, size = 12, box = 36, tint = c.fgMuted)
-            }
-        }
     }
 }

@@ -74,6 +74,8 @@ class FakeCoreClient private constructor(
     override fun timeline(threadId: String): List<TimelineItemView> {
         guard("timeline"); timelineReads.add(threadId); return timelines[threadId].orEmpty()
     }
+    val box = FakeOutbox()
+    override fun outbox(state: DeviceState): TurnOutbox = box
     override suspend fun sendMessage(threadId: String, text: String, options: SendOptions): SendReceipt {
         sendCalls.add(SendCall(threadId, text, options))
         gate?.await()

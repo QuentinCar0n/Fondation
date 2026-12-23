@@ -59,7 +59,7 @@ fun ThreadDialogs(scope: ThreadScope, actions: ScreenActions, quoteOpen: Boolean
     state.quoteChoices?.let { QuoteSourceSheet(it, scope::setQuote) { scope.setQuote(state.quote) } }
     val quote = state.quote
     if (quoteOpen && quote != null) {
-        val room = QuoteDraft.MAX_INPUT - state.draft.length - quote.copy(comment = "").link("", scope.threadId).length
+        val room = QuoteDraft.MAX_INPUT - scope.composer.draft.text.value.length - quote.copy(comment = "").link("", scope.threadId).length
         QuoteSheet(
             quote.text, quote.place?.before.orEmpty(), quote.place?.after.orEmpty(), quote.comment, { scope.jumpTo(quote.itemId) }, onQuoteClosed,
             room = room, onComment = { scope.setQuote(quote.copy(comment = it)) }, onRemove = { scope.setQuote(null) },

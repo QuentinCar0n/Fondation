@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.fondation.android.R
 import app.fondation.android.ui.components.FondationPage
+import app.fondation.android.ui.composer.ThreadComposerBox
 import app.fondation.android.ui.registry.LocalAreas
 import app.fondation.android.ui.registry.ThreadSlot
 import app.fondation.android.ui.symbols.Sym
@@ -148,14 +149,7 @@ private fun BottomStack(vm: ThreadViewModel, state: ThreadState, scope: ThreadSc
         val bar = LocalAreas.current.composerBar(scope)
         Box(Modifier.widthIn(max = FeedColumn).fillMaxWidth()) {
             if (bar != null) bar.content(scope)
-            else Composer(
-                state.draft, state.sending, state.running && scope.catalog.canOperate, vm::onDraft, vm::send, vm::stop,
-                placeholder = feed.status?.placeholder ?: stringResource(R.string.reply_placeholder),
-                canSend = scope.catalog.canOperate, hasFiles = state.attachments.isNotEmpty(), focus = focus,
-                top = { Slot(scope, ThreadSlot.ComposerTop) },
-                leading = { SlotRow(scope, ThreadSlot.ComposerLeading) },
-                trailing = { SlotRow(scope, ThreadSlot.ComposerTrailing) },
-            )
+            else scope.ThreadComposerBox(vm::stop, focus)
         }
     }
 }

@@ -81,8 +81,6 @@ sealed interface Route : NavKey {
     @Serializable data class ThreadSettings(val threadId: String? = null) : FullSheet
     @Serializable data class AttachmentTray(val threadId: String? = null) : MediumSheet
     @Serializable data class AttachmentPreview(val attachmentId: String) : Cover
-    @Serializable data class AttachmentDocument(val attachmentId: String) : FullSheet
-    @Serializable data class ThreadContext(val threadId: String? = null) : FullSheet
     @Serializable data class McpSignIn(val threadId: String, val requestId: String) : FullSheet
     @Serializable data class LinkRequest(val threadId: String, val requestId: String) : FullSheet
 

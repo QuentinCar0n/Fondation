@@ -131,7 +131,8 @@ pub enum MarkdownBlock {
 /// How a text is read.
 #[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
 pub struct MarkdownOptions {
-    /// "Render math": TeX as Unicode text. Off by default, always off on the Mac.
+    /// "Render math": TeX as Unicode text. The setting is off by default on the iPhone and on by
+    /// default on the Mac.
     pub render_math: bool,
     /// Skills whose `$name` becomes a link (iPhone; empty on the Mac).
     pub skills: Vec<MarkdownSkill>,

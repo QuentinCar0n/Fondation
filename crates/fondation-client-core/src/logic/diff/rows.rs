@@ -48,9 +48,7 @@ impl DiffDocument {
     /// `json` is the answer of `GET /api/threads/<id>/diff`.
     #[uniffi::constructor]
     pub fn parse(json: String) -> Result<Self, LogicError> {
-        let files = serde_json::from_str(&json).map_err(|e| LogicError::Json {
-            detail: format!("diff: {e}"),
-        })?;
+        let files = serde_json::from_str(&json).map_err(LogicError::json)?;
         Ok(Self { files })
     }
 

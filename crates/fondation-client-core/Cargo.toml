@@ -22,7 +22,7 @@ fondation-auth = { path = "../fondation-auth" }
 uniffi.workspace = true
 rusqlite.workspace = true
 tokio.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

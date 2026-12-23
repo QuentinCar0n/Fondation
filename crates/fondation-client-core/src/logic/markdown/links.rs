@@ -124,6 +124,11 @@ fn split_url(url: &str) -> Url<'_> {
     }
 }
 
+/// Host of an address (`URL.host`).
+pub(crate) fn url_host(url: &str) -> Option<&str> {
+    split_url(url).host
+}
+
 /// `filePath(for:)`: a `file:` address or an address without a scheme.
 fn file_path(url: &str) -> Option<String> {
     let parts = split_url(url);

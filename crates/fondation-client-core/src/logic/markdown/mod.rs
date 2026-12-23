@@ -21,6 +21,8 @@ mod template;
 pub use annotation::*;
 pub use document::*;
 pub use large::MarkdownLargePreview;
+pub(crate) use large::file_size;
+pub(crate) use links::url_host;
 pub use links::*;
 pub use media::*;
 pub use mermaid::*;

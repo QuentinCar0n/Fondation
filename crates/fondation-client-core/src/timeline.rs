@@ -34,6 +34,7 @@ use crate::client::{ClientEvent, FondationClient, lock};
 use crate::error::ClientError;
 use crate::ffi_types::{Described, ThreadView, TimelineItemView, TimelineKind, describe};
 use crate::item_details::{self, ItemDetails};
+use crate::logic::timeline::FeedItem;
 use crate::paging::Window;
 
 /// Timelines kept in memory.
@@ -118,6 +119,15 @@ pub(crate) struct Entry {
     pub details: Arc<ItemDetails>,
     /// The item as it came. The text streamed since is in `shown`.
     raw: Option<Arc<str>>,
+    /// Another number for each snapshot of the item; the text streamed since does not count.
+    version: u64,
+    /// `updated_at_ms` of an item of the offline cache, for the time its turn took.
+    cached_at_ms: i64,
+}
+
+fn next_version() -> u64 {
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl Entry {
@@ -136,7 +146,45 @@ impl Entry {
             item_type: item_details::type_name(&kind),
             details: Arc::new(ItemDetails::from_kind(kind)),
             raw: Some(raw),
+            version: next_version(),
+            cached_at_ms: 0,
         }
+    }
+
+    /// What a `TimelineModel` reads of the item.
+    pub fn feed<'a>(&'a self, id: &'a str) -> FeedItem<'a> {
+        FeedItem {
+            id,
+            version: self.version,
+            text: &self.shown.text,
+            updated_at_ms: if self.is_cached() {
+                self.cached_at_ms
+            } else {
+                self.updated_at_ms
+            },
+        }
+    }
+
+    pub fn is_cached(&self) -> bool {
+        self.updated_at_ms == SEEDED
+    }
+
+    /// The JSON of an item of the offline cache, written again from its fields, without what the
+    /// cache leaves out (the pages of the tools).
+    fn json(&self, thread_id: &str, id: &str) -> String {
+        let mut kind = self.details.to_kind();
+        kind["type"] = self.item_type.clone().into();
+        if matches!(
+            self.item_type.as_str(),
+            "user_message" | "assistant_message" | "reasoning"
+        ) {
+            kind["text"] = self.shown.text.clone().into();
+        }
+        serde_json::json!({
+            "id": id, "thread_id": thread_id, "run_id": self.run_id, "ordinal": self.ordinal,
+            "created_at_ms": self.created_at_ms, "updated_at_ms": self.cached_at_ms, "kind": kind,
+        })
+        .to_string()
     }
 
     fn same(&self, other: &Self) -> bool {
@@ -169,6 +217,8 @@ pub(crate) struct Thread {
     pub items: HashMap<String, Entry>,
     /// The thread itself, from its page or a `thread_upserted`.
     pub summary: Option<ThreadView>,
+    /// The same as JSON, for a `TimelineModel`.
+    pub summary_json: Option<Arc<str>>,
     pub has_earlier: bool,
     pub total_items: u64,
     /// Items with a hole before them (see `paging.rs`).
@@ -252,9 +302,13 @@ impl Thread {
         {
             return;
         }
-        let entry = Entry::new(incoming);
+        let mut entry = Entry::new(incoming);
         self.total_items = self.total_items.max(item.ordinal);
-        let same = self.items.get(&item.id).is_some_and(|e| e.same(&entry));
+        let held = self.items.get(&item.id);
+        let same = held.is_some_and(|e| e.same(&entry));
+        if let Some(e) = held.filter(|e| same && e.updated_at_ms == entry.updated_at_ms) {
+            entry.version = e.version;
+        }
         self.items.insert(item.id.clone(), entry);
         if !same {
             out.changed = true;
@@ -295,6 +349,8 @@ impl Timelines {
                     item_type: i.item_type,
                     details: Arc::new(i.details.unwrap_or_default()),
                     raw: None,
+                    version: next_version(),
+                    cached_at_ms: i.updated_at_ms,
                     // No spinner from a snapshot taken at some earlier time.
                     shown: Described {
                         kind: i.kind,
@@ -410,6 +466,15 @@ impl Timelines {
         v["kind"]["text"] = entry.shown.text.clone().into();
         v["updated_at_ms"] = entry.updated_at_ms.into();
         Some(v.to_string())
+    }
+
+    /// `item_json`, or the item written again when it comes from the offline cache.
+    pub fn model_json(&self, thread_id: &str, item_id: &str) -> Option<String> {
+        let written = || {
+            let entry = self.threads.get(thread_id)?.items.get(item_id)?;
+            Some(entry.json(thread_id, item_id))
+        };
+        self.item_json(thread_id, item_id).or_else(written)
     }
 
     /// A whole `turn_item_upserted`. The item is dropped when the thread is not open, but a
@@ -549,6 +614,7 @@ impl Timelines {
     pub fn note_page(&mut self, thread_id: &str, page: &Page) {
         if let Some(t) = self.threads.get_mut(thread_id) {
             t.summary = page.thread.clone().or(t.summary.take());
+            t.summary_json = page.thread_json.clone().or(t.summary_json.take());
             let held = t.items.values().map(|e| e.ordinal).max().unwrap_or(0);
             t.total_items = page.total_items.max(held);
         }
@@ -611,6 +677,7 @@ impl Timelines {
 #[derive(Default)]
 pub(crate) struct Page {
     pub thread: Option<ThreadView>,
+    pub thread_json: Option<Arc<str>>,
     pub items: Vec<Received>,
     pub has_earlier: bool,
     pub total_items: u64,
@@ -644,11 +711,16 @@ impl From<WirePage> for Page {
         let items: Vec<Received> = p.items.into_iter().flatten().filter_map(read).collect();
         Self {
             thread: Some(ThreadView::from(&p.thread)),
+            thread_json: summary_json(&p.thread),
             has_earlier: p.has_earlier.unwrap_or(false),
             total_items: p.total_items.unwrap_or(items.len() as u64),
             items,
         }
     }
+}
+
+pub(crate) fn summary_json(thread: &ThreadSummary) -> Option<Arc<str>> {
+    serde_json::to_string(thread).ok().map(Into::into)
 }
 
 /// The item of a `turn_item_upserted` event, which is the item with a `type`.

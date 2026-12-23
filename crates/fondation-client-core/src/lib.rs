@@ -7,6 +7,7 @@ mod commands;
 mod connect;
 mod error;
 mod events;
+mod feed;
 mod ffi_types;
 mod item_details;
 mod local;
@@ -29,6 +30,7 @@ pub use client::{ClientEvent, ConnectionState, FondationClient};
 pub use commands::{CreatedThread, SendOptions, SendReceipt};
 pub use connect::account::{MachineView, PushPlatform};
 pub use error::ClientError;
+pub use feed::TimelineFeed;
 pub use ffi_types::{
     EnvironmentView, ExtensionView, ProjectView, ShellView, ThreadView, TimelineItemView,
     TimelineKind,

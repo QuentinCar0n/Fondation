@@ -36,6 +36,7 @@ pub use machines::*;
 pub use message::*;
 pub use minimap::*;
 pub use model::*;
+pub(crate) use model::{FeedItem, FeedThread};
 pub use page::*;
 pub use plans::{PlanPlace, PlanStep, PlanStepState, TimelinePlan};
 pub use scroll::*;

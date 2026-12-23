@@ -362,6 +362,21 @@ impl ItemDetails {
         serde_json::from_value(kind).unwrap_or_default()
     }
 
+    /// The `kind` these fields came from, without its type, its text and its pages.
+    pub(crate) fn to_kind(&self) -> Value {
+        let mut kind = serde_json::to_value(self).unwrap_or_default();
+        for name in ["preview", "trace", "workflow"] {
+            let object = kind[name]
+                .as_str()
+                .and_then(|s| serde_json::from_str(s).ok());
+            kind[name] = object.unwrap_or(Value::Null);
+        }
+        if let Some(fields) = kind.as_object_mut() {
+            fields.retain(|name, v| !v.is_null() && name != "app_html");
+        }
+        kind
+    }
+
     #[cfg(test)]
     fn of(kind: &fondation_protocol::TurnItemKind) -> Self {
         Self::from_kind(serde_json::to_value(kind).unwrap_or_default())

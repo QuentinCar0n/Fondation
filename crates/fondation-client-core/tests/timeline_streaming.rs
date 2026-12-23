@@ -7,6 +7,9 @@ mod support;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use fondation_client_core::logic::timeline::{
+    TimelineCard, TimelineFolds, TimelineModel, TimelineOptions, TimelineRow, TimelineRowContent,
+};
 use fondation_client_core::{
     ClientEvent, ClientObserver, ConnectionState, FondationClient, LogLevel, Logger, SecureStore,
     TimelineKind,
@@ -110,7 +113,32 @@ async fn chunked_reply_ends_complete() {
     )
     .await;
     let end = Instant::now() + Duration::from_secs(30);
+    let model = Arc::new(TimelineModel::new(
+        TimelineOptions::default(),
+        Arc::new(TimelineFolds::new()),
+    ));
+    let mut rows: Vec<TimelineRow> = Vec::new();
+    // Updates that gave one row alone: a piece of the reply.
+    let mut alone = 0;
+    let mut follow = || {
+        c.feed_timeline("thr_1".into(), model.clone());
+        let u = model.update();
+        alone += usize::from(u.rows.len() == 1 && u.removed == 1);
+        let from = u.from as usize;
+        rows.splice(from..from + u.removed as usize, u.rows);
+        assert_eq!(rows.len(), u.total as usize);
+        rows.iter()
+            .filter_map(|r| match &r.content {
+                TimelineRowContent::Item { entry } => match &entry.card {
+                    TimelineCard::Assistant { reply } => Some(reply.text.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .next_back()
+    };
     loop {
+        follow();
         let items = c.timeline("thr_1".into());
         if items
             .iter()
@@ -125,6 +153,8 @@ async fn chunked_reply_ends_complete() {
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    assert_eq!(follow().as_deref(), Some(reply.as_str()));
+    assert!(alone > 5, "{alone} pieces came alone");
     assert!(*obs.0.lock().unwrap() >= 1);
     c.stop();
 }

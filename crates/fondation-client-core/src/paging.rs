@@ -14,7 +14,7 @@ use serde_json::Value;
 use crate::client::{ClientEvent, FondationClient, lock};
 use crate::error::ClientError;
 use crate::ffi_types::{ThreadView, TimelineItemView};
-use crate::timeline::{Page, Thread, Timelines, Update, page_path};
+use crate::timeline::{Page, Thread, Timelines, Update, page_path, summary_json};
 
 /// Items of an earlier window (`load_earlier`).
 const EARLIER: u64 = 80;
@@ -206,6 +206,10 @@ impl Timelines {
         let next = Some(ThreadView::from(thread));
         let changed = t.summary != next;
         t.summary = next;
+        let json = summary_json(thread);
+        // The model reads fields the view does not have.
+        let changed = changed || t.summary_json != json;
+        t.summary_json = json;
         changed
     }
 }

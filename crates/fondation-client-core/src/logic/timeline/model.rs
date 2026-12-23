@@ -156,6 +156,9 @@ pub struct TimelineStatus {
     pub approval_item_id: Option<String>,
 }
 
+mod feed;
+pub(crate) use feed::{FeedItem, FeedThread};
+
 #[derive(Default)]
 struct State {
     options: TimelineOptions,
@@ -176,6 +179,7 @@ struct State {
     dirty: Dirty,
     /// Keys of the rows the app has.
     shown: Vec<u64>,
+    fed: feed::Fed,
 }
 
 /// What changed since the last build.
@@ -293,28 +297,7 @@ impl TimelineModel {
         text: String,
         updated_at_ms: i64,
     ) -> bool {
-        self.with(|s| {
-            let held = s.window.items.iter_mut().rfind(|i| i.id == item_id);
-            let Some(item) = held else { return false };
-            if item.text().len() as u64 != offset {
-                return false;
-            }
-            let item = Arc::make_mut(item);
-            item.kind
-                .text
-                .get_or_insert_with(String::new)
-                .push_str(&text);
-            item.updated_at_ms = item.updated_at_ms.max(updated_at_ms);
-            item.revision = next_revision();
-            // Outside the working run, the reply stands beside its fold, whose duration it sets.
-            let in_place = item.is_streaming() && s.thread.working_run() == Some(&item.run_id);
-            s.dirty = match std::mem::replace(&mut s.dirty, Dirty::All) {
-                Dirty::Nothing if in_place => Dirty::Text(item_id),
-                Dirty::Text(id) if id == item_id => Dirty::Text(id),
-                _ => Dirty::All,
-            };
-            true
-        })
+        self.with(|s| s.append(&item_id, offset, &text, updated_at_ms))
     }
 
     /// "Edit from here" went through: the message at `ordinal` and what follows leave now.
@@ -434,6 +417,29 @@ struct Rows<'a> {
 }
 
 impl State {
+    fn append(&mut self, item_id: &str, offset: u64, text: &str, updated_at_ms: i64) -> bool {
+        let held = self.window.items.iter_mut().rfind(|i| i.id == item_id);
+        let Some(item) = held else { return false };
+        if item.text().len() as u64 != offset {
+            return false;
+        }
+        let item = Arc::make_mut(item);
+        item.kind
+            .text
+            .get_or_insert_with(String::new)
+            .push_str(text);
+        item.updated_at_ms = item.updated_at_ms.max(updated_at_ms);
+        item.revision = next_revision();
+        // Outside the working run, the reply stands beside its fold, whose duration it sets.
+        let in_place = item.is_streaming() && self.thread.working_run() == Some(&item.run_id);
+        self.dirty = match std::mem::replace(&mut self.dirty, Dirty::All) {
+            Dirty::Nothing if in_place => Dirty::Text(item_id.into()),
+            Dirty::Text(id) if id == item_id => Dirty::Text(id),
+            _ => Dirty::All,
+        };
+        true
+    }
+
     fn load(&mut self, page: Page, load: TimelineLoad, from_cache: bool) -> u32 {
         let skipped = page.skipped;
         self.dirty = Dirty::All;

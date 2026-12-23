@@ -191,6 +191,22 @@ Up to 32 threads are open at once; past that the least recently used closes (`ti
 `threadPage` also has the thread itself (settled ones too), the steers not read yet and the checkpoints that
 can be restored.
 
+## A timeline ready to draw: `feedTimeline`
+
+`TimelineModel` (`logic/timeline`) turns items into rows: grouping, folds, texts, actions. `feedTimeline` brings a
+model up to date with an open thread, and reads again only what changed. `update()` then gives the rows that moved.
+
+```kotlin
+val model = TimelineModel(options, TimelineFolds())
+client.openThread(id)
+// after openThread, then at each TimelineDelta of this thread, 25 times a second at most, off the main thread
+val feed = client.feedTimeline(id, model)      // open: false when the thread was closed; cached: offline copy
+val u = model.update()
+rows.subList(u.from.toInt(), (u.from + u.removed).toInt()).run { clear(); addAll(u.rows) }
+```
+
+An item of the offline copy gives the same row, without the pages of the tools (`html`).
+
 ## Read state
 
 Kept on the device, as in the Apple apps:

@@ -4,9 +4,12 @@
 //! once at startup and merge it with the common install directories.
 //!
 //! Windows: a daemon started by the logon task or by an older session can miss PATH changes
-//! made since (npm and the Claude installer edit the user PATH). Merge in the user PATH of
-//! `HKCU\Environment` and the usual install directories (`%APPDATA%\npm`,
+//! made since (npm and the Claude installer edit the user PATH, Node and Git the one of the
+//! machine). Merge in the machine PATH and the user PATH of the registry and the usual install directories (`%APPDATA%\npm`,
 //! `%LOCALAPPDATA%\Programs\claude`, `%USERPROFILE%\.local\bin`).
+
+#[cfg(windows)]
+use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
 #[cfg(unix)]
 use std::path::Path;
@@ -148,7 +151,10 @@ pub fn enrich_process_path() {
         var("APPDATA").as_deref(),
         var("LOCALAPPDATA").as_deref(),
         var("USERPROFILE").as_deref(),
-        user_registry_path(USER_ENV_KEY).as_deref(),
+        &[
+            registry_path(HKEY_LOCAL_MACHINE, MACHINE_ENV_KEY),
+            registry_path(HKEY_CURRENT_USER, USER_ENV_KEY),
+        ],
     );
     if merged != current {
         // SAFETY: called first thing in `main`, before the tokio runtime or any thread exists.
@@ -187,15 +193,16 @@ fn home_to_set(
     windows_home_from(None, profile).map(Into::into)
 }
 
-/// The current PATH, then the user PATH of the registry, then the usual install directories
-/// of the provider CLIs; each directory once.
+/// The current PATH, then those of the registry (`registry`: the machine's, the user's, the order
+/// Windows gives a new session), then the usual install directories of the provider CLIs; each
+/// directory once.
 #[cfg(windows)]
 fn windows_path(
     current: &str,
     appdata: Option<&str>,
     local_appdata: Option<&str>,
     userprofile: Option<&str>,
-    user_path: Option<&str>,
+    registry: &[Option<String>],
 ) -> String {
     let mut common = Vec::new();
     if let Some(d) = appdata {
@@ -207,23 +214,30 @@ fn windows_path(
     if let Some(d) = userprofile {
         common.push(format!(r"{d}\.local\bin"));
     }
-    merge_paths(&[current, user_path.unwrap_or(""), &common.join(";")])
+    let common = common.join(";");
+    let mut parts = vec![current];
+    parts.extend(registry.iter().flatten().map(String::as_str));
+    parts.push(&common);
+    merge_paths(&parts)
 }
 
 /// The user PATH: `Path` of `HKCU\Environment`.
 #[cfg(windows)]
 const USER_ENV_KEY: &str = "Environment";
 
-/// `Path` of `HKCU\<key>`, cut at the first NUL, `%VAR%` references of a `REG_EXPAND_SZ`
+/// The machine PATH: `Path` of this key of `HKLM`, readable by every account.
+#[cfg(windows)]
+const MACHINE_ENV_KEY: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+
+/// `Path` of `<hive>\<key>`, cut at the first NUL, `%VAR%` references of a `REG_EXPAND_SZ`
 /// expanded. RegGetValueW refuses `RRF_RT_REG_EXPAND_SZ` without `RRF_NOEXPAND`, so the raw
 /// value is read and expanded here (ExpandEnvironmentStringsW).
 #[cfg(windows)]
-fn user_registry_path(key: &str) -> Option<String> {
+fn registry_path(hive: HKEY, key: &str) -> Option<String> {
     use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
     use windows_sys::Win32::System::Environment::ExpandEnvironmentStringsW;
     use windows_sys::Win32::System::Registry::{
-        HKEY_CURRENT_USER, REG_EXPAND_SZ, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
-        RegGetValueW,
+        REG_EXPAND_SZ, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW,
     };
     let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
     let (key, name) = (wide(key), wide("Path"));
@@ -235,7 +249,7 @@ fn user_registry_path(key: &str) -> Option<String> {
         // SAFETY: valid NUL-terminated strings; `buf` holds `len` bytes.
         let rc = unsafe {
             RegGetValueW(
-                HKEY_CURRENT_USER,
+                hive,
                 key.as_ptr(),
                 name.as_ptr(),
                 flags,
@@ -350,18 +364,22 @@ mod tests {
         let profile = r"C:\Users\Jean Dupont";
         let current = r"C:\Windows\system32;C:\Windows";
         let user = r"C:\Users\Jean Dupont\AppData\Roaming\npm;C:\Tools";
+        // Node installed for everyone after the session began.
+        let machine = r"C:\Windows\system32;C:\Program Files\nodejs\";
+        let registry = [Some(machine.to_string()), Some(user.to_string())];
         let merged = windows_path(
             current,
             Some(appdata),
             Some(local),
             Some(profile),
-            Some(user),
+            &registry,
         );
         assert_eq!(
             merged,
             [
                 r"C:\Windows\system32",
                 r"C:\Windows",
+                r"C:\Program Files\nodejs\",
                 r"C:\Users\Jean Dupont\AppData\Roaming\npm",
                 r"C:\Tools",
                 r"C:\Users\Jean Dupont\AppData\Local\Programs\claude",
@@ -375,7 +393,7 @@ mod tests {
             Some(appdata),
             None,
             None,
-            None,
+            &[None, None],
         );
         assert_eq!(
             again,
@@ -388,11 +406,20 @@ mod tests {
                 Some(appdata),
                 Some(local),
                 Some(profile),
-                Some(user)
+                &registry
             ),
             merged
         );
         assert_eq!(merged.matches(r"\npm").count(), 1);
+    }
+
+    /// The real machine PATH is read as an ordinary account and is not empty.
+    #[cfg(windows)]
+    #[test]
+    fn the_machine_path_is_read_from_the_registry_windows() {
+        let path = registry_path(HKEY_LOCAL_MACHINE, MACHINE_ENV_KEY).unwrap();
+        assert!(path.to_lowercase().contains("system32"), "{path}");
+        assert!(!path.contains('%'), "expanded: {path}");
     }
 
     /// A throwaway `HKCU\Software\...` key, deleted with everything under it when dropped.
@@ -471,12 +498,16 @@ mod tests {
         use windows_sys::Win32::System::Registry::{REG_EXPAND_SZ, REG_SZ};
         let env = |k: &str| std::env::var(k).unwrap();
         let key = TestKey::new();
-        assert_eq!(user_registry_path(&key.0), None, "no value yet");
+        assert_eq!(
+            registry_path(HKEY_CURRENT_USER, &key.0),
+            None,
+            "no value yet"
+        );
 
         // REG_SZ, with bytes after a NUL (and no NUL at the end): cut at the first NUL.
         key.set_path(REG_SZ, "C:\\Tools;C:\\Zoé bin\0garbage");
         assert_eq!(
-            user_registry_path(&key.0).as_deref(),
+            registry_path(HKEY_CURRENT_USER, &key.0).as_deref(),
             Some(r"C:\Tools;C:\Zoé bin")
         );
 
@@ -484,22 +515,29 @@ mod tests {
         let grows = r"%ProgramFiles%\a;%ProgramFiles%\b";
         key.set_path(REG_EXPAND_SZ, &format!("{grows}\0"));
         let pf = env("ProgramFiles");
-        assert_eq!(user_registry_path(&key.0), Some(format!(r"{pf}\a;{pf}\b")));
+        assert_eq!(
+            registry_path(HKEY_CURRENT_USER, &key.0),
+            Some(format!(r"{pf}\a;{pf}\b"))
+        );
 
         // REG_EXPAND_SZ that shrinks: `%SystemDrive%` is `C:`.
         key.set_path(REG_EXPAND_SZ, "%SystemDrive%\\tools\0");
         assert_eq!(
-            user_registry_path(&key.0),
+            registry_path(HKEY_CURRENT_USER, &key.0),
             Some(format!(r"{}\tools", env("SystemDrive")))
         );
 
         // Longer than the first buffer.
         let long = vec![r"C:\x\long folder"; 200].join(";");
         key.set_path(REG_SZ, &long);
-        assert_eq!(user_registry_path(&key.0), Some(long));
+        assert_eq!(registry_path(HKEY_CURRENT_USER, &key.0), Some(long));
         let name = key.0.clone();
         drop(key);
-        assert_eq!(user_registry_path(&name), None, "the key is deleted");
+        assert_eq!(
+            registry_path(HKEY_CURRENT_USER, &name),
+            None,
+            "the key is deleted"
+        );
     }
 
     #[cfg(unix)]

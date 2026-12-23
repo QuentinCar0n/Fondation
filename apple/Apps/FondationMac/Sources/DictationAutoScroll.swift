@@ -2,33 +2,144 @@ import AppKit
 
 // Dictée (#20) sur le Mac : le texte dicté remplace le contenu du composer, qui ne grandit que jusqu'à
 // 8 lignes puis défile. Posé par le code, ce texte laissait l'éditeur là où il était : les derniers mots
-// restaient sous le bord. Avant chaque mise à jour, on note si l'éditeur montre la fin ; après, s'il la
-// montrait, il y revient. L'utilisateur qui remonte pour relire n'est donc plus suivi, et le suivi
-// reprend dès qu'il revient en bas.
+// restaient sous le bord. Le champ qui reçoit la dictée est gardé en mémoire : il est suivi même si une
+// autre fenêtre ou une autre app passe devant. Après chaque mise à jour, il glisse jusqu'à la fin (sans
+// animation sous Réduire les animations). L'utilisateur qui remonte pour relire n'est plus suivi, et le
+// suivi reprend dès qu'il revient en bas.
 @MainActor
 enum DictationAutoScroll {
-    /// Éditeur du composer (libellé d'accessibilité « Message … ») quand il a le focus.
-    private static func composerEditor() -> NSTextView? {
-        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isEditable,
-              (editor.delegate as? NSTextField)?.accessibilityLabel()?.hasPrefix("Message") == true else { return nil }
-        return editor
+    /// Field the dictation writes into. The editor (NSTextView) is shared by all the fields of a window, so
+    /// the field is the one to keep: `currentEditor()` is nil when another field has taken the editor.
+    private static weak var field: NSTextField?
+    /// End of the text at the last glide. The view that still shows it is followed: the text that came since,
+    /// below it, is new and was never scrolled away by the user.
+    private static var followedEnd: CGFloat = .infinity
+    /// Running animation: the view is not at the end yet, but it is still followed. Stepped here rather than
+    /// by `animator()`, so that a new text or the user's wheel takes over at once from the real position.
+    private static var animation: Timer?
+    private static var wheelMonitor: Any?
+    private static let duration = 0.22
+
+    /// A dictation starts in the composer of the front window: remember its field, and give it the focus when
+    /// no other text has it (only a field being edited can scroll). The caret goes to the end.
+    static func begin(in window: NSWindow? = NSApp.keyWindow ?? NSApp.mainWindow) {
+        guard let window else { return }
+        followedEnd = .infinity
+        stopAnimation()
+        if let f = composerField(in: window) { field = f; return }
+        guard !(window.firstResponder is NSText), let root = window.contentView, let f = composer(under: root) else { return }
+        field = f
+        window.makeFirstResponder(f)
+        f.currentEditor()?.selectedRange = NSRange(location: (f.stringValue as NSString).length, length: 0)
     }
 
     /// Applique `update` (nouveau texte dicté) puis ramène l'éditeur à la fin s'il y était.
     static func follow(_ update: () -> Void) {
-        let editor = composerEditor()
-        let atEnd = editor.map(showsEnd) ?? false
+        let candidate = target()
+        let before = candidate?.stringValue
+        let atEnd = candidate.map(follows) ?? false
         update()
-        guard atEnd else { return }
-        // Après la mise à jour du champ par SwiftUI et la mise en page du nouveau texte.
-        DispatchQueue.main.async {
-            guard let tv = composerEditor() else { return }
-            tv.scrollRangeToVisible(NSRange(location: (tv.string as NSString).length, length: 0))
+        guard let candidate, let before, atEnd else { return }
+        settle(candidate, before: before, tries: 8)
+    }
+
+    /// SwiftUI writes the new text a little later: wait for it, a few frames at most. A field whose text does
+    /// not change is not the one being dictated into.
+    private static func settle(_ f: NSTextField, before: String, tries: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) {
+            guard let editor = f.currentEditor() as? NSTextView else { return }
+            guard editor.string != before else {
+                if tries > 0 { settle(f, before: before, tries: tries - 1) } else if field === f { field = nil }
+                return
+            }
+            if field !== f { field = f }
+            watchWheel()
+            glide(editor)
+            // The editor gets its new height, and the composer its new lines, just after the text.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                if follows(f), let editor = f.currentEditor() as? NSTextView { glide(editor) }
+            }
         }
     }
 
-    private static func showsEnd(_ tv: NSTextView) -> Bool {
-        guard let clip = tv.enclosingScrollView?.contentView else { return true }
-        return clip.documentVisibleRect.maxY >= tv.bounds.maxY - 4
+    // MARK: Field
+
+    private static func target() -> NSTextField? {
+        if let f = field, f.window != nil, f.currentEditor() != nil { return f }
+        let front = [NSApp.keyWindow, NSApp.mainWindow].compactMap { $0 }
+        return (front + NSApp.windows).lazy.compactMap(composerField).first
+    }
+
+    /// The composer being edited in `window`.
+    private static func composerField(in window: NSWindow) -> NSTextField? {
+        guard let editor = window.firstResponder as? NSTextView, editor.isEditable,
+              let f = editor.delegate as? NSTextField, isComposer(f) else { return nil }
+        return f
+    }
+
+    /// Label « Message … », or a field on several lines that is not a search: SwiftUI does not always give
+    /// its label to the AppKit field (same rule as ComposerAutocomplete).
+    private static func isComposer(_ f: NSTextField) -> Bool {
+        if f.accessibilityLabel()?.hasPrefix("Message") == true { return true }
+        guard f.isEditable, !(f is NSSearchField), let cell = f.cell else { return false }
+        return cell.wraps && !cell.usesSingleLineMode
+    }
+
+    private static func composer(under view: NSView) -> NSTextField? {
+        if let f = view as? NSTextField, isComposer(f), !f.isHiddenOrHasHiddenAncestor { return f }
+        for sub in view.subviews { if let f = composer(under: sub) { return f } }
+        return nil
+    }
+
+    // MARK: Position
+
+    private static func follows(_ f: NSTextField) -> Bool {
+        guard let editor = f.currentEditor() as? NSTextView, let clip = clip(editor) else { return false }
+        return animation != nil || clip.documentVisibleRect.maxY >= min(followedEnd, editor.frame.maxY) - 4
+    }
+
+    /// The editor of a field sits in a bare clip view, with no scroll view around it.
+    private static func clip(_ editor: NSTextView) -> NSClipView? { editor.superview as? NSClipView }
+
+    private static func glide(_ editor: NSTextView) {
+        guard let clip = clip(editor) else { return }
+        followedEnd = editor.frame.maxY
+        var bounds = clip.bounds
+        bounds.origin.y = max(0, editor.frame.maxY - bounds.height)
+        let end = clip.constrainBoundsRect(bounds).origin
+        guard abs(end.y - clip.bounds.origin.y) > 0.5 else { stopAnimation(); return }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            clip.setBoundsOrigin(end)
+            return
+        }
+        let start = clip.bounds.origin.y, began = Date()
+        animation?.invalidate()
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak clip] _ in
+            MainActor.assumeIsolated {
+                guard let clip else { stopAnimation(); return }
+                let t = min(1, Date().timeIntervalSince(began) / duration)
+                let eased = 1 - pow(1 - t, 3)
+                clip.setBoundsOrigin(NSPoint(x: end.x, y: start + (end.y - start) * eased))
+                if t >= 1 { stopAnimation() }
+            }
+        }
+        animation = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private static func stopAnimation() { animation?.invalidate(); animation = nil }
+
+    /// The user scrolls the field: the animation stops where it is, and the position decides again.
+    private static func watchWheel() {
+        guard wheelMonitor == nil else { return }
+        wheelMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+            MainActor.assumeIsolated {
+                guard animation != nil, event.scrollingDeltaY > 0, let f = field, event.window === f.window,
+                      let editor = f.currentEditor() as? NSTextView, let clip = clip(editor),
+                      clip.bounds.contains(clip.convert(event.locationInWindow, from: nil)) else { return }
+                stopAnimation()
+            }
+            return event
+        }
     }
 }

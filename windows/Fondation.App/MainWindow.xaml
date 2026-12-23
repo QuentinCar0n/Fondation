@@ -1,0 +1,23 @@
+<Window
+    x:Class="Fondation.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Fondation.App.Controls"
+    Title="Fondation">
+  <Window.SystemBackdrop><MicaBackdrop /></Window.SystemBackdrop>
+  <Grid x:Name="Root">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition x:Name="SidebarColumn" Width="255" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+      <ColumnDefinition Width="Auto" /><ColumnDefinition x:Name="PanelColumn" Width="0" />
+    </Grid.ColumnDefinitions>
+    <!-- The band the window is dragged by; what can be clicked in it is cut out in code. -->
+    <Grid x:Name="DragBand" Grid.ColumnSpan="5" Height="52" VerticalAlignment="Top" Background="Transparent" />
+    <!-- The sidebar has no color of its own: Mica shows, as the material of the Mac sidebar does. -->
+    <ContentPresenter x:Name="SidebarHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+    <Border x:Name="SidebarLine" Grid.Column="1" Width="1" Background="{ThemeResource PanelDividerBrush}" />
+    <ContentPresenter x:Name="ContentHost" Grid.Column="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+    <Border x:Name="PanelLine" Grid.Column="3" Width="1" Background="{ThemeResource PanelDividerBrush}" Visibility="Collapsed" />
+    <ContentPresenter x:Name="PanelHost" Grid.Column="4" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+    <controls:ResizeGrip x:Name="Grip" AutomationProperties.AutomationId="fd.sidebar.grip" Grid.Column="1" Width="8" Margin="-4,52,-4,0" HorizontalAlignment="Center" />
+  </Grid>
+</Window>

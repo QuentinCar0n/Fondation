@@ -1,0 +1,46 @@
+<Window
+    x:Class="Fondation.App.SettingsWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Fondation.App.Controls"
+    xmlns:navigation="using:Fondation.App.Navigation"
+    Title="Fondation settings">
+  <!-- SettingsRootView: a title bar of 46, a list of 232, a column of 880 at most. -->
+  <Grid x:Name="Root" Background="{ThemeResource SettingsWindowBrush}">
+    <Grid.RowDefinitions><RowDefinition Height="46" /><RowDefinition Height="1" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="232" /><ColumnDefinition Width="1" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+    <Grid x:Name="TitleBand" Grid.ColumnSpan="3" Padding="16,0" Background="Transparent">
+      <TextBlock Text="Settings" FontSize="15" FontWeight="Medium" VerticalAlignment="Center" Foreground="{ThemeResource SettingsStrongBrush}" />
+    </Grid>
+    <Border Grid.Row="1" Grid.ColumnSpan="3" Background="{ThemeResource SettingsHairlineBrush}" />
+    <Grid Grid.Row="2" Background="{ThemeResource SettingsSidebarBrush}">
+      <ListView x:Name="Nav" Padding="8,12" SelectionMode="Single" SelectionChanged="OnSelected"
+                AutomationProperties.Name="Settings" AutomationProperties.AutomationId="fd.settings.nav">
+        <ListView.Resources>
+          <x:Boolean x:Key="ListViewItemSelectionIndicatorVisualEnabled">False</x:Boolean>
+          <CornerRadius x:Key="ListViewItemCornerRadius">8</CornerRadius>
+        </ListView.Resources>
+        <ListView.ItemContainerStyle>
+          <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+            <Setter Property="MinHeight" Value="33" />
+            <Setter Property="Height" Value="33" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Margin" Value="0" />
+          </Style>
+        </ListView.ItemContainerStyle>
+        <ListView.ItemTemplate>
+          <DataTemplate x:DataType="navigation:PageInfo">
+            <StackPanel Orientation="Horizontal" Spacing="10" AutomationProperties.Name="{x:Bind Title}">
+              <controls:RoleIcon Role="{x:Bind Icon}" FontSize="18" Foreground="{ThemeResource SettingsNavIconBrush}" />
+              <TextBlock Text="{x:Bind Title}" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource SettingsStrongBrush}" />
+            </StackPanel>
+          </DataTemplate>
+        </ListView.ItemTemplate>
+      </ListView>
+    </Grid>
+    <Border Grid.Row="2" Grid.Column="1" Background="{ThemeResource SettingsHairlineBrush}" />
+    <ScrollViewer x:Name="Scroller" Grid.Row="2" Grid.Column="2">
+      <Grid Padding="20,18,20,32"><ContentPresenter x:Name="PageHost" MaxWidth="880" HorizontalContentAlignment="Stretch" /></Grid>
+    </ScrollViewer>
+  </Grid>
+</Window>

@@ -11,6 +11,7 @@ mod ffi_types;
 mod item_details;
 mod local;
 mod logging;
+pub mod logic;
 mod observer_queue;
 mod paging;
 mod pairing;
@@ -39,7 +40,7 @@ pub use item_details::{
 pub use paging::{ThreadGap, ThreadPageView};
 pub use pairing::PairOutcome;
 pub use platform::{ClientObserver, LogLevel, Logger, SecureStore};
-pub use request::{HttpHeader, HttpMethod, JsonResponse, QueryItem, RequestOptions};
+pub use request::{HttpHeader, JsonResponse, QueryItem, RequestMethod, RequestOptions};
 pub use socket::{
     FondationSocket, SlowRule, SocketMessage, SocketObserver, SocketOptions, SocketState,
 };

@@ -17,8 +17,8 @@ use tokio_util::sync::CancellationToken;
 use crate::client::{FondationClient, lock};
 use crate::error::{ClientError, error_from_bytes};
 use crate::request::{
-    HttpHeader, HttpMethod, QueryItem, accepted, answer_headers, build_url, check_json, check_path,
-    request_headers,
+    HttpHeader, QueryItem, RequestMethod, accepted, answer_headers, build_url, check_json,
+    check_path, request_headers,
 };
 use crate::transport::{net, read_capped};
 
@@ -341,7 +341,7 @@ impl Drop for PartFile {
 
 /// A checked byte call, ready to be sent (again after a refused credential).
 pub(crate) struct ByteCall {
-    method: HttpMethod,
+    method: RequestMethod,
     path: String,
     query: Vec<QueryItem>,
     body: Option<RequestBody>,
@@ -356,7 +356,7 @@ pub(crate) struct ByteCall {
 
 impl ByteCall {
     pub fn new(
-        method: HttpMethod,
+        method: RequestMethod,
         path: String,
         query: Vec<QueryItem>,
         body: Option<RequestBody>,
@@ -537,7 +537,7 @@ impl FondationClient {
     /// (`folder`) and uploads (`RequestBody::File`). `transfer` reports progress and cancels.
     pub async fn request_bytes(
         &self,
-        method: HttpMethod,
+        method: RequestMethod,
         path: String,
         query: Vec<QueryItem>,
         body: Option<RequestBody>,

@@ -85,14 +85,14 @@ async fn chosen_events_come_in_order_and_the_others_not_at_all() {
 /// The terminal's screen is pushed as frames that are no events.
 #[tokio::test(flavor = "multi_thread")]
 async fn terminal_frames_come_by_their_frame_name() {
-    use fondation_client_core::{HttpMethod, RequestOptions};
+    use fondation_client_core::{RequestMethod, RequestOptions};
     for via in BOTH {
         let r = rig(via).await;
         r.client.subscribe_events(vec!["terminal_grid_diff".into()]);
         r.online().await;
         let post = |path: &str, body: Value| {
             r.client.request(
-                HttpMethod::Post,
+                RequestMethod::Post,
                 path.into(),
                 vec![],
                 Some(body.to_string()),

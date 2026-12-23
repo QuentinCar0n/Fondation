@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Windows app: WinUI 3, unpackaged and self-contained (no installer, no runtime to install). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows10.0.22621.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Platforms>x64</Platforms>
+    <Platform Condition="'$(Platform)' == '' or '$(Platform)' == 'AnyCPU'">x64</Platform>
+    <RootNamespace>Fondation.App</RootNamespace>
+    <AssemblyName>Fondation</AssemblyName>
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\..\VERSION').Trim())</Version>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Observable partial properties, as in the view models. -->
+    <LangVersion>preview</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <PublishTrimmed>false</PublishTrimmed>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="FluentIcons.WinUI" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
+    <!-- WinUI and what it needs only: the whole SDK adds its AI, ML and widgets parts to the app. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Fondation.App.ViewModels\Fondation.App.ViewModels.csproj" />
+  </ItemGroup>
+  <!-- The daemon goes beside the app, where DaemonSupervisor looks first. -->
+  <PropertyGroup>
+    <DaemonDir Condition="'$(DaemonDir)' == '' and '$(CARGO_TARGET_DIR)' != ''">$(CARGO_TARGET_DIR)\debug</DaemonDir>
+    <DaemonDir Condition="'$(DaemonDir)' == ''">$(MSBuildThisFileDirectory)..\..\target\debug</DaemonDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(DaemonDir)\fondationd.exe;$(DaemonDir)\fondationd-launcher.exe" Condition="Exists('$(DaemonDir)\fondationd.exe')"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+</Project>

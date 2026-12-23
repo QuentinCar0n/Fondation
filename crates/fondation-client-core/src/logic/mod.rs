@@ -1,0 +1,31 @@
+//! Logic of the Apple package `FondationKit` that is not UI, ported once for Android and Windows.
+//! Pure functions: input records in, output records out. Clock, locale and files are passed in.
+//! Text offsets that cross the FFI are UTF-16 units.
+//!
+//! What keeps something on the device goes through [`state::DeviceState`]; what needs the daemon
+//! goes through [`calls::DaemonCalls`].
+
+pub mod approvals;
+pub mod calls;
+pub mod charts;
+pub mod citations;
+pub mod composer;
+pub mod diff;
+pub mod error;
+pub mod failures;
+pub mod keybindings;
+pub mod markdown;
+pub mod models;
+pub mod notices;
+pub mod ordering;
+pub mod outbox;
+pub(crate) mod percent;
+pub mod search;
+pub mod settings;
+pub mod shell;
+pub mod state;
+pub(crate) mod swift;
+pub(crate) mod swift_text;
+pub mod text;
+pub mod threads;
+pub mod usage;

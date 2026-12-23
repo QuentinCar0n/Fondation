@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::account::{AccountAuth, account_error, require_secure_url};
 use crate::client::FondationClient;
 use crate::error::ClientError;
-use crate::request::{HttpMethod, JsonCall, JsonResponse, QueryItem, RequestOptions};
+use crate::request::{JsonCall, JsonResponse, QueryItem, RequestMethod, RequestOptions};
 use crate::transfer::{ByteCall, BytesOptions, BytesResponse, RequestBody, Transfer};
 use crate::transport::net;
 
@@ -75,7 +75,7 @@ impl FondationClient {
     /// the attached daemon is not involved: this works without `attach`.
     pub async fn account_request(
         &self,
-        method: HttpMethod,
+        method: RequestMethod,
         path: String,
         query: Vec<QueryItem>,
         body_json: Option<String>,
@@ -94,7 +94,7 @@ impl FondationClient {
     /// `request_bytes` for the account service (the account picture).
     pub async fn account_request_bytes(
         &self,
-        method: HttpMethod,
+        method: RequestMethod,
         path: String,
         query: Vec<QueryItem>,
         body: Option<RequestBody>,

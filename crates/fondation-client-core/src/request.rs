@@ -11,6 +11,7 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 
 use crate::client::{ConnectionState, FondationClient, lock};
 use crate::error::{ClientError, error_from_bytes};
+use crate::logic::calls::{Answer, CallFuture, DaemonCalls};
 use crate::transport::{HttpTransport, MAX_JSON_BODY, read_capped};
 
 /// Default time of a generic call, answer included (the Apple store's request timeout).
@@ -18,7 +19,7 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_TIMEOUT: Duration = Duration::from_secs(3600);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum HttpMethod {
+pub enum RequestMethod {
     Get,
     Post,
     Put,
@@ -27,15 +28,27 @@ pub enum HttpMethod {
     Head,
 }
 
-impl HttpMethod {
+impl RequestMethod {
+    fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "GET" => RequestMethod::Get,
+            "POST" => RequestMethod::Post,
+            "PUT" => RequestMethod::Put,
+            "PATCH" => RequestMethod::Patch,
+            "DELETE" => RequestMethod::Delete,
+            "HEAD" => RequestMethod::Head,
+            _ => return None,
+        })
+    }
+
     pub(crate) fn wire(self) -> reqwest::Method {
         match self {
-            HttpMethod::Get => reqwest::Method::GET,
-            HttpMethod::Post => reqwest::Method::POST,
-            HttpMethod::Put => reqwest::Method::PUT,
-            HttpMethod::Patch => reqwest::Method::PATCH,
-            HttpMethod::Delete => reqwest::Method::DELETE,
-            HttpMethod::Head => reqwest::Method::HEAD,
+            RequestMethod::Get => reqwest::Method::GET,
+            RequestMethod::Post => reqwest::Method::POST,
+            RequestMethod::Put => reqwest::Method::PUT,
+            RequestMethod::Patch => reqwest::Method::PATCH,
+            RequestMethod::Delete => reqwest::Method::DELETE,
+            RequestMethod::Head => reqwest::Method::HEAD,
         }
     }
 }
@@ -203,7 +216,7 @@ pub(crate) fn check_json(text: &str) -> Result<(), ClientError> {
 
 /// A checked JSON call, ready to be sent to a base URL (again after a refused credential).
 pub(crate) struct JsonCall {
-    method: HttpMethod,
+    method: RequestMethod,
     path: String,
     query: Vec<QueryItem>,
     body: Option<String>,
@@ -214,7 +227,7 @@ pub(crate) struct JsonCall {
 
 impl JsonCall {
     pub fn new(
-        method: HttpMethod,
+        method: RequestMethod,
         path: String,
         query: Vec<QueryItem>,
         body: Option<String>,
@@ -306,7 +319,7 @@ impl FondationClient {
     /// answer that comes after the client moved to another daemon is a `Network` error.
     pub async fn request(
         &self,
-        method: HttpMethod,
+        method: RequestMethod,
         path: String,
         query: Vec<QueryItem>,
         body_json: Option<String>,
@@ -321,6 +334,54 @@ impl FondationClient {
         })
         .await
     }
+}
+
+/// The daemon as the ported logic (`logic::calls`) sees it: the generic call with every status
+/// handed back, and status 0 when no answer came.
+impl DaemonCalls for FondationClient {
+    fn call<'a>(
+        &'a self,
+        method: &'static str,
+        path: String,
+        body: Option<String>,
+        timeout_ms: u64,
+    ) -> CallFuture<'a> {
+        Box::pin(async move {
+            let Some(method) = RequestMethod::named(method) else {
+                return Answer::none();
+            };
+            let (path, query) = split_query(&path);
+            let options = RequestOptions {
+                timeout_ms: Some(timeout_ms),
+                any_status: true,
+                ..Default::default()
+            };
+            match self.request(method, path, query, body, options).await {
+                Ok(r) => Answer::new(r.status, r.body_json.or(r.body_text).unwrap_or_default()),
+                Err(ClientError::Unauthorized | ClientError::Revoked) => Answer::new(401, ""),
+                Err(ClientError::Server { code, detail }) => Answer::new(code, detail),
+                Err(_) => Answer::none(),
+            }
+        })
+    }
+}
+
+/// `/path?a=b` as the path and its decoded pairs.
+fn split_query(path: &str) -> (String, Vec<QueryItem>) {
+    let Some((path, query)) = path.split_once('?') else {
+        return (path.to_string(), Vec::new());
+    };
+    let pairs = Url::parse(&format!("http://daemon/?{query}"))
+        .map(|u| {
+            u.query_pairs()
+                .map(|(name, value)| QueryItem {
+                    name: name.into_owned(),
+                    value: value.into_owned(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    (path.to_string(), pairs)
 }
 
 impl FondationClient {
@@ -439,6 +500,14 @@ mod tests {
         // A path cannot turn into a user name or a port.
         let at = build_url("http://h:1", "/@evil.example/x", &[]).unwrap();
         assert_eq!(at.host_str(), Some("h"));
+    }
+
+    #[test]
+    fn a_query_in_a_path_is_split_and_decoded() {
+        assert_eq!(split_query("/api/x"), ("/api/x".into(), vec![]));
+        let (path, query) = split_query("/api/x?q=a%20b%26&limit=2");
+        assert_eq!(path, "/api/x");
+        assert_eq!(query, [q("q", "a b&"), q("limit", "2")]);
     }
 
     #[test]

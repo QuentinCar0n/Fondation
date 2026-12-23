@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use fondation_client_core::{
-    BytesOptions, ClientError, ConnectionState, FilePart, HttpHeader, HttpMethod, QueryItem,
-    RequestBody, RequestOptions, Transfer, TransferObserver, TransferPhase,
+    BytesOptions, ClientError, ConnectionState, FilePart, HttpHeader, QueryItem, RequestBody,
+    RequestMethod, RequestOptions, Transfer, TransferObserver, TransferPhase,
 };
 use serde_json::{Value, json};
 use support::rig::{BOTH, Rig, Via, new_client, rig, sign_in};
@@ -22,7 +22,7 @@ fn q(name: &str, value: &str) -> QueryItem {
 
 async fn call(
     r: &Rig,
-    method: HttpMethod,
+    method: RequestMethod,
     path: &str,
     body: Option<Value>,
 ) -> Result<fondation_client_core::JsonResponse, ClientError> {
@@ -41,7 +41,9 @@ async fn call(
 async fn json_calls_read_write_and_refuse_alike_on_both_transports() {
     for via in BOTH {
         let r = rig(via).await;
-        let shell = call(&r, HttpMethod::Get, "/api/shell", None).await.unwrap();
+        let shell = call(&r, RequestMethod::Get, "/api/shell", None)
+            .await
+            .unwrap();
         assert_eq!(shell.status, 200, "{via:?}");
         let v: Value = serde_json::from_str(shell.body_json.as_deref().unwrap()).unwrap();
         assert_eq!(v["projects"][0]["name"], "demo");
@@ -56,13 +58,13 @@ async fn json_calls_read_write_and_refuse_alike_on_both_transports() {
         // Written, read back.
         let put = call(
             &r,
-            HttpMethod::Put,
+            RequestMethod::Put,
             "/api/kv/core1.test",
             Some(json!({"a": [1, "é"]})),
         )
         .await;
         assert!(put.is_ok(), "{via:?} {put:?}");
-        let got = call(&r, HttpMethod::Get, "/api/kv/core1.test", None)
+        let got = call(&r, RequestMethod::Get, "/api/kv/core1.test", None)
             .await
             .unwrap();
         let v: Value = serde_json::from_str(got.body_json.as_deref().unwrap()).unwrap();
@@ -72,7 +74,7 @@ async fn json_calls_read_write_and_refuse_alike_on_both_transports() {
         let found = r
             .client
             .request(
-                HttpMethod::Get,
+                RequestMethod::Get,
                 "/api/shell/active".into(),
                 vec![q("offset", "0"), q("limit", "2")],
                 None,
@@ -83,7 +85,7 @@ async fn json_calls_read_write_and_refuse_alike_on_both_transports() {
         assert!(found.body_json.unwrap().contains("threads"));
 
         // An unknown thread: `Server`, or the answer itself when the app asks for it.
-        let gone = call(&r, HttpMethod::Get, "/api/threads/nope", None).await;
+        let gone = call(&r, RequestMethod::Get, "/api/threads/nope", None).await;
         assert!(
             matches!(gone, Err(ClientError::Server { code: 404, .. })),
             "{via:?} {gone:?}"
@@ -91,7 +93,7 @@ async fn json_calls_read_write_and_refuse_alike_on_both_transports() {
         let any = r
             .client
             .request(
-                HttpMethod::Get,
+                RequestMethod::Get,
                 "/api/threads/nope".into(),
                 vec![],
                 None,
@@ -116,13 +118,13 @@ async fn nothing_leaves_for_a_bad_argument_or_without_a_daemon() {
         "/api/../x",
         "/api/%2e%2e/x",
     ] {
-        let e = call(&r, HttpMethod::Get, path, None).await.unwrap_err();
+        let e = call(&r, RequestMethod::Get, path, None).await.unwrap_err();
         assert!(matches!(e, ClientError::Server { code: 400, .. }), "{path}");
     }
     let e = r
         .client
         .request(
-            HttpMethod::Post,
+            RequestMethod::Post,
             "/api/dispatch".into(),
             vec![],
             Some("{\"secret\": oops".into()),
@@ -135,7 +137,7 @@ async fn nothing_leaves_for_a_bad_argument_or_without_a_daemon() {
     let (c, ..) = new_client(d.path());
     let e = c
         .request(
-            HttpMethod::Get,
+            RequestMethod::Get,
             "/api/shell".into(),
             vec![],
             None,
@@ -163,7 +165,7 @@ async fn canned(status: u16, body: &'static str, delay: Duration) -> String {
 async fn refusals_follow_the_rules_of_the_typed_calls() {
     let d = tempfile::tempdir().unwrap();
     let get = |c: Arc<fondation_client_core::FondationClient>, o: RequestOptions| async move {
-        c.request(HttpMethod::Get, "/api/x".into(), vec![], None, o)
+        c.request(RequestMethod::Get, "/api/x".into(), vec![], None, o)
             .await
     };
     // A removed device: the state changes and the event comes, whatever `any_status` says.
@@ -216,7 +218,7 @@ async fn a_call_under_way_ends_when_the_client_moves_to_another_daemon() {
     let c = r.client.clone();
     let pending = tokio::spawn(async move {
         c.request(
-            HttpMethod::Get,
+            RequestMethod::Get,
             "/api/x".into(),
             vec![],
             None,
@@ -261,7 +263,7 @@ async fn an_attachment_goes_up_from_a_file_and_comes_back() {
         let up = r
             .client
             .request_bytes(
-                HttpMethod::Post,
+                RequestMethod::Post,
                 "/api/assets".into(),
                 vec![q("filename", "ph oto&.bin"), q("mime", "image/png")],
                 Some(RequestBody::File {
@@ -287,7 +289,7 @@ async fn an_attachment_goes_up_from_a_file_and_comes_back() {
         let folder = d.path().join("downloads");
         let get = |max: Option<u64>, folder: Option<String>| {
             r.client.request_bytes(
-                HttpMethod::Get,
+                RequestMethod::Get,
                 format!("/api/assets/{hash}"),
                 vec![],
                 None,
@@ -328,7 +330,7 @@ async fn a_large_download_goes_to_a_file_with_progress_and_cancel() {
         let d = tempfile::tempdir().unwrap();
         let get = |t: Arc<Transfer>| {
             r.client.request_bytes(
-                HttpMethod::Get,
+                RequestMethod::Get,
                 format!("/api/assets/{}", asset.hash_blake3),
                 vec![],
                 None,
@@ -374,7 +376,11 @@ async fn a_large_download_goes_to_a_file_with_progress_and_cancel() {
         })
         .await;
         // The connection is fine after a cancel.
-        assert!(call(&r, HttpMethod::Get, "/api/shell", None).await.is_ok());
+        assert!(
+            call(&r, RequestMethod::Get, "/api/shell", None)
+                .await
+                .is_ok()
+        );
     }
 }
 
@@ -407,7 +413,7 @@ async fn a_form_carries_files_and_a_missing_file_sends_nothing() {
     std::fs::write(d.path().join("one"), "ONE").unwrap();
     let send = |parts| {
         c.request_bytes(
-            HttpMethod::Post,
+            RequestMethod::Post,
             "/api/preview-stream/upload".into(),
             vec![],
             Some(RequestBody::Form { parts }),
@@ -436,7 +442,7 @@ async fn a_form_carries_files_and_a_missing_file_sends_nothing() {
 async fn account_calls_use_and_refresh_the_session() {
     let r = rig(Via::Bridge).await;
     let fake = r.fake.as_ref().unwrap();
-    let acct = |m: HttpMethod, path: &str, body: Option<&str>| {
+    let acct = |m: RequestMethod, path: &str, body: Option<&str>| {
         r.client.account_request(
             m,
             path.into(),
@@ -445,17 +451,17 @@ async fn account_calls_use_and_refresh_the_session() {
             RequestOptions::default(),
         )
     };
-    let me = acct(HttpMethod::Get, "/v1/account", None).await.unwrap();
+    let me = acct(RequestMethod::Get, "/v1/account", None).await.unwrap();
     assert!(me.body_json.unwrap().contains("Tester"));
     // An access token refused once is refreshed; refused twice, the call is `Unauthorized`.
     fake.refuse_access(1);
-    assert!(acct(HttpMethod::Get, "/v1/account", None).await.is_ok());
+    assert!(acct(RequestMethod::Get, "/v1/account", None).await.is_ok());
     fake.refuse_access(2);
     assert!(matches!(
-        acct(HttpMethod::Get, "/v1/account", None).await,
+        acct(RequestMethod::Get, "/v1/account", None).await,
         Err(ClientError::Unauthorized)
     ));
-    let e = acct(HttpMethod::Patch, "/v1/account", Some(r#"{"name":""}"#)).await;
+    let e = acct(RequestMethod::Patch, "/v1/account", Some(r#"{"name":""}"#)).await;
     assert!(
         matches!(e, Err(ClientError::Server { code: 400, ref detail }) if detail == "Give a name.")
     );
@@ -465,14 +471,14 @@ async fn account_calls_use_and_refresh_the_session() {
         "/v1/relay/connect",
         "/api/shell",
     ] {
-        let e = acct(HttpMethod::Post, closed, None).await;
+        let e = acct(RequestMethod::Post, closed, None).await;
         assert!(
             matches!(e, Err(ClientError::Server { code: 400, .. })),
             "{closed}"
         );
     }
     // The picture, up and down.
-    let avatar = |m: HttpMethod, body: Option<RequestBody>| {
+    let avatar = |m: RequestMethod, body: Option<RequestBody>| {
         r.client.account_request_bytes(
             m,
             "/v1/account/avatar".into(),
@@ -487,21 +493,25 @@ async fn account_calls_use_and_refresh_the_session() {
         data: noise(5000),
     };
     assert_eq!(
-        avatar(HttpMethod::Put, Some(png)).await.unwrap().status,
+        avatar(RequestMethod::Put, Some(png)).await.unwrap().status,
         204
     );
     assert_eq!(
-        avatar(HttpMethod::Get, None).await.unwrap().data.unwrap(),
+        avatar(RequestMethod::Get, None)
+            .await
+            .unwrap()
+            .data
+            .unwrap(),
         noise(5000)
     );
     // Without an account session nothing is sent.
     r.client.account_sign_out().await.unwrap();
     assert!(matches!(
-        acct(HttpMethod::Get, "/v1/account", None).await,
+        acct(RequestMethod::Get, "/v1/account", None).await,
         Err(ClientError::Unauthorized)
     ));
     sign_in(&r.client, fake).await;
-    assert!(acct(HttpMethod::Get, "/v1/account", None).await.is_ok());
+    assert!(acct(RequestMethod::Get, "/v1/account", None).await.is_ok());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -510,7 +520,7 @@ async fn no_header_of_the_app_can_replace_the_credential() {
     let e = r
         .client
         .request(
-            HttpMethod::Get,
+            RequestMethod::Get,
             "/api/shell".into(),
             vec![],
             None,
@@ -556,4 +566,30 @@ async fn a_slow_reader_behind_the_bridge_gets_every_byte() {
     let body = got.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
     assert_eq!(got.len() - body, bytes.len());
     assert!(got[body..] == bytes);
+}
+
+/// The ported logic calls the daemon through the same door.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_logic_modules_reach_the_daemon() {
+    use fondation_client_core::logic::calls::DaemonCalls;
+    for via in BOTH {
+        let r = rig(via).await;
+        let calls: &dyn DaemonCalls = r.client.as_ref();
+        let a = calls
+            .call(
+                "GET",
+                "/api/shell/active?offset=0&limit=1".into(),
+                None,
+                5000,
+            )
+            .await;
+        assert!(a.ok() && a.body.contains("threads"), "{via:?} {a:?}");
+        let a = calls
+            .call("GET", "/api/threads/nope".into(), None, 5000)
+            .await;
+        assert_eq!(a.status, 404);
+        let _ = r.client.attach("http://127.0.0.1:1".into(), None).await;
+        let a = calls.call("GET", "/api/shell".into(), None, 5000).await;
+        assert_eq!(a.status, 0);
+    }
 }

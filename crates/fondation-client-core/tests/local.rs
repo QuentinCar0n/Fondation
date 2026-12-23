@@ -8,13 +8,13 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use fondation_client_core::{
-    ClientError, ConnectionState, FondationClient, HttpMethod, RequestOptions,
+    ClientError, ConnectionState, FondationClient, RequestMethod, RequestOptions,
 };
 use support::rig::{new_client, until};
 
 async fn shell_status(c: &FondationClient) -> Result<u16, ClientError> {
     c.request(
-        HttpMethod::Get,
+        RequestMethod::Get,
         "/api/shell".into(),
         vec![],
         None,

@@ -4,7 +4,8 @@
 //! cannot start, the client gets a `hostSetup` message `{ need, command }` and the phone shows the
 //! state with a "Copy <command>" row. Fondation checks this dependency on the daemon host:
 //!
-//! - `browser`: no `chrome-headless-shell` in the Playwright cache (or the configured path is missing);
+//! - `browser`: no `chrome-headless-shell` in the Playwright cache, nor on Windows an installed Edge,
+//!   Chrome or Brave (or the configured path is missing);
 //! - `sandbox`: Linux with AppArmor `apparmor_restrict_unprivileged_userns = 1` (Ubuntu 23.10+);
 //! - `libraries`: Linux and `ldd` reports shared libraries that are `not found`.
 //!
@@ -42,11 +43,9 @@ pub struct PreviewHostStatus {
 /// Everything the check reads from the host, so tests can describe a host without touching it.
 pub struct HostProbe {
     pub os: &'static str,
-    pub home: Option<PathBuf>,
+    pub folders: fondation_browser::HostFolders,
     /// `FONDATION_PREVIEW_BROWSER`
     pub browser_override: Option<PathBuf>,
-    /// `PLAYWRIGHT_BROWSERS_PATH`
-    pub browsers_path: Option<PathBuf>,
     /// Contents of `/proc/sys/kernel/apparmor_restrict_unprivileged_userns`, if readable.
     pub userns_restricted: Option<String>,
     /// `ldd <executable>` output.
@@ -57,12 +56,9 @@ impl HostProbe {
     pub fn from_host() -> Self {
         HostProbe {
             os: std::env::consts::OS,
-            home: std::env::var_os("HOME").map(PathBuf::from),
+            folders: fondation_browser::HostFolders::from_host(),
             browser_override: std::env::var_os("FONDATION_PREVIEW_BROWSER")
                 .filter(|v| !v.is_empty())
-                .map(PathBuf::from),
-            browsers_path: std::env::var_os("PLAYWRIGHT_BROWSERS_PATH")
-                .filter(|v| !v.is_empty() && v != "0")
                 .map(PathBuf::from),
             userns_restricted: std::fs::read_to_string(
                 "/proc/sys/kernel/apparmor_restrict_unprivileged_userns",
@@ -84,45 +80,14 @@ impl HostProbe {
     }
 }
 
-fn cache_dir(p: &HostProbe) -> Option<PathBuf> {
-    if let Some(b) = &p.browsers_path {
-        return Some(b.clone());
-    }
-    let home = p.home.as_ref()?;
-    Some(match p.os {
-        "macos" => home.join("Library/Caches/ms-playwright"),
-        _ => home.join(".cache/ms-playwright"),
-    })
-}
-
-/// Newest `chromium_headless_shell-<rev>/chrome-headless-shell-*/chrome-headless-shell` in the cache.
-pub fn find_headless_shell(p: &HostProbe) -> Option<PathBuf> {
-    let dir = cache_dir(p)?;
-    let mut revs: Vec<(u64, PathBuf)> = std::fs::read_dir(&dir)
-        .ok()?
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let rev = name
-                .strip_prefix("chromium_headless_shell-")?
-                .parse::<u64>()
-                .ok()?;
-            Some((rev, e.path()))
-        })
-        .collect();
-    revs.sort_by_key(|r| std::cmp::Reverse(r.0));
-    for (_, rev_dir) in revs {
-        let Ok(platforms) = std::fs::read_dir(&rev_dir) else {
-            continue;
-        };
-        for plat in platforms.flatten() {
-            let exe = plat.path().join("chrome-headless-shell");
-            if exe.is_file() {
-                return Some(exe);
-            }
-        }
-    }
-    None
+/// The browser the previews start: the newest `chrome-headless-shell` in the Playwright cache; on
+/// Windows also an installed Edge, Chrome or Brave.
+pub fn find_preview_browser(p: &HostProbe) -> Option<PathBuf> {
+    fondation_browser::browser_candidates(p.os, &p.folders)
+        .into_iter()
+        .filter(|c| p.os == "windows" || c.kind == "playwright-headless-shell")
+        .map(|c| c.path)
+        .find(|p| p.is_file())
 }
 
 fn missing(need: &str, command: &str, message: &str) -> PreviewHostStatus {
@@ -139,7 +104,7 @@ fn missing(need: &str, command: &str, message: &str) -> PreviewHostStatus {
 pub fn diagnose(p: &HostProbe) -> PreviewHostStatus {
     let exe = match &p.browser_override {
         Some(path) => path.is_file().then(|| path.clone()),
-        None => find_headless_shell(p),
+        None => find_preview_browser(p),
     };
     let Some(exe) = exe else {
         return missing(
@@ -210,9 +175,12 @@ mod tests {
     fn probe(os: &'static str, home: &Path) -> HostProbe {
         HostProbe {
             os,
-            home: Some(home.to_path_buf()),
+            folders: fondation_browser::HostFolders {
+                home: Some(home.to_path_buf()),
+                program_files: vec![home.join("pf")],
+                ..Default::default()
+            },
             browser_override: None,
-            browsers_path: None,
             userns_restricted: None,
             ldd: Box::new(|_| String::new()),
         }
@@ -263,6 +231,23 @@ mod tests {
         assert!(s.ready);
         assert_eq!(s.browser.as_deref(), Some(newest.to_str().unwrap()));
         assert!(s.command.is_none());
+    }
+
+    #[test]
+    fn an_installed_edge_is_enough_on_windows() {
+        let home = tempfile::tempdir().unwrap();
+        let p = probe("windows", home.path());
+        assert_eq!(diagnose(&p).need.as_deref(), Some("browser"));
+        let edge = fondation_browser::browser_candidates("windows", &p.folders)
+            .into_iter()
+            .find(|c| c.kind == "edge")
+            .unwrap()
+            .path;
+        std::fs::create_dir_all(edge.parent().unwrap()).unwrap();
+        std::fs::write(&edge, b"").unwrap();
+        let s = diagnose(&p);
+        assert!(s.ready);
+        assert_eq!(s.browser.as_deref(), Some(edge.to_str().unwrap()));
     }
 
     #[test]

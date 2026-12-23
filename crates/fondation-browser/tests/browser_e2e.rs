@@ -48,6 +48,13 @@ async fn serve_fixtures() -> u16 {
 macro_rules! browser_or_skip {
     () => {
         match find_browser() {
+            #[cfg(windows)]
+            Some(exe)
+                if exe.kind == "edge" && fondation_platform::service::check_account().is_err() =>
+            {
+                eprintln!("skipped: Edge does not start for a service account");
+                return;
+            }
             Some(exe) => Browser::launch(&exe).await.expect("launch"),
             None => {
                 eprintln!("no Chromium on this host; skipping");
@@ -356,6 +363,27 @@ async fn dialogs_select_upload_download_scroll_resize_and_frames() {
         assert!(art["sizeBytes"].as_u64().unwrap() > 0);
     }
     page.close().await.unwrap();
+}
+
+/// A stopped browser leaves no profile behind: on Windows its files stay open until every
+/// process of it has ended.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_dropped_browser_leaves_no_folder() {
+    let browser = browser_or_skip!();
+    let page = browser.new_page("about:blank", 400, 300).await.unwrap();
+    let (profile, downloads) = (browser.profile_dir.clone(), browser.download_dir.clone());
+    assert!(profile.join("DevToolsActivePort").is_file());
+    drop(page);
+    drop(browser);
+    let start = std::time::Instant::now();
+    while profile.exists() || downloads.exists() {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "{} stays",
+            profile.display()
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 /// Pixel size from a JPEG's SOF marker.

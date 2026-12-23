@@ -148,10 +148,28 @@ async fn wait_item(host: &str, pred: impl Fn(&Value) -> bool) -> Value {
     panic!("timeline item never appeared");
 }
 
+/// Stops the server's browser at the end, also after a failure, as the daemon does when it stops:
+/// on Windows a runtime waits for the browser's output to close.
+struct StopBrowsers;
+
+impl Drop for StopBrowsers {
+    fn drop(&mut self) {
+        fondation_browser::stop_all_browsers();
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn agent_browser_intervention_secret_stream_and_handoff() {
-    if fondation_browser::find_browser().is_none() {
+    let _stop = StopBrowsers;
+    let Some(browser) = fondation_browser::find_browser() else {
         eprintln!("no Chromium on this host; skipping");
+        return;
+    };
+    if cfg!(windows)
+        && browser.kind == "edge"
+        && fondation_platform::service::check_account().is_err()
+    {
+        eprintln!("skipped: Edge does not start for a service account");
         return;
     }
     let (host, _dir, _rt) = spawn_server().await;

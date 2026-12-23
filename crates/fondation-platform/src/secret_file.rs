@@ -85,15 +85,13 @@ pub enum FolderAccess {
 /// Windows: [`FolderAccess`] of the existing folder `dir`.
 #[cfg(windows)]
 pub fn folder_access(dir: &Path) -> io::Result<FolderAccess> {
-    let others = os::others_on(dir)?;
     let shown = crate::paths::shown(dir);
-    if let Some(owner) = &others.owner {
-        return Ok(FolderAccess::Writable(format!(
-            "the data folder {shown} belongs to another account ({}), which can read and replace the API token and the keys in it. Use another folder (--data-dir)",
-            os::Others::names(std::slice::from_ref(owner))
-        )));
+    // The owner such a volume gives is Everyone, and no command can change it.
+    if os::keeps_permissions(dir).is_ok_and(|keeps| !keeps) {
+        return Ok(FolderAccess::Writable(needs_ntfs(dir)));
     }
-    if others.write.is_empty() && others.read.is_empty() {
+    let others = os::others_on(dir)?;
+    if others.owner.is_none() && others.write.is_empty() && others.read.is_empty() {
         return Ok(FolderAccess::Private);
     }
     let me = os::current_account()?.name;
@@ -102,10 +100,21 @@ pub fn folder_access(dir: &Path) -> io::Result<FolderAccess> {
         .iter()
         .map(|s| format!(" /remove:g \"*{s}\""))
         .collect();
-    let way_out = format!(
-        "Use another folder (--data-dir), or make this one yours alone: icacls \"{}\" /inheritance:r /grant:r \"{me}:(OI)(CI)F\"{remove}",
-        shown.trim_end_matches('\\')
-    );
+    let quoted = shown.trim_end_matches('\\');
+    let icacls = format!("icacls \"{quoted}\" /inheritance:r /grant:r \"{me}:(OI)(CI)F\"{remove}");
+    if let Some(owner) = &others.owner {
+        let name = os::Others::names(std::slice::from_ref(owner));
+        let gone = if name.starts_with("S-1-") {
+            ", an account this PC no longer knows"
+        } else {
+            ""
+        };
+        return Ok(FolderAccess::Writable(format!(
+            "the data folder {shown} belongs to another account ({name}{gone}), which can read and replace the API token and the keys in it. Use another folder (--data-dir), or, if what is in this one is yours, take it back from an administrator terminal with these two commands:\n  takeown /F \"{quoted}\" /R\n  {icacls}"
+        )));
+    }
+    let way_out =
+        format!("Use another folder (--data-dir), or make this one yours alone: {icacls}");
     Ok(if others.write.is_empty() {
         FolderAccess::Readable(format!(
             "other accounts of this PC can read the data folder {shown} ({}): the conversations in it are not private. {way_out}",
@@ -117,6 +126,22 @@ pub fn folder_access(dir: &Path) -> io::Result<FolderAccess> {
             os::Others::names(&others.write)
         ))
     })
+}
+
+/// Windows: whether the volume of `path` (which may not exist yet) keeps the permissions of its
+/// files: NTFS and ReFS do, FAT and exFAT do not.
+#[cfg(windows)]
+pub fn keeps_permissions(path: &Path) -> io::Result<bool> {
+    os::keeps_permissions(path)
+}
+
+/// Windows: why the data folder `dir` cannot be on a volume without permissions.
+#[cfg(windows)]
+pub fn needs_ntfs(dir: &Path) -> String {
+    format!(
+        "the data folder {} is on a volume that keeps no permissions (FAT or exFAT): every account of this PC can read and replace the API token and the keys in it. Use a folder on an NTFS drive (--data-dir)",
+        crate::paths::shown(dir)
+    )
 }
 
 #[cfg(test)]
@@ -283,10 +308,47 @@ mod tests {
         }
         assert!(foreign_owner(&f).unwrap().is_some());
         let got = folder_access(&f).unwrap();
-        assert!(
-            matches!(&got, FolderAccess::Writable(t) if t.contains("belongs to")),
-            "{got:?}"
-        );
+        let FolderAccess::Writable(text) = got else {
+            panic!("{got:?}");
+        };
+        assert!(text.contains("belongs to"), "{text}");
+        // The way to keep what is in it: the owner first, then the permissions.
+        let takeown = text.find(&format!("takeown /F \"{}\" /R\n", f.display()));
+        let icacls = text.find(&format!("icacls \"{}\" /inheritance:r", f.display()));
+        assert!(takeown.is_some() && takeown < icacls, "{text}");
+        assert!(!text.contains("no longer knows"), "{text}");
+        // An owner whose account was deleted has no name left.
+        let set = std::process::Command::new("icacls")
+            .arg(&f)
+            .args(["/setowner", "*S-1-5-21-1-2-3-1001"])
+            .output()
+            .unwrap();
+        if set.status.success() {
+            let got = format!("{:?}", folder_access(&f).unwrap());
+            assert!(
+                got.contains("(S-1-5-21-1-2-3-1001, an account this PC no longer knows)"),
+                "{got}"
+            );
+        }
+    }
+
+    /// NTFS here. `FONDATION_TEST_FAT_DIR` names a folder of a FAT or exFAT volume, which no
+    /// machine of the CI has: its files belong to Everyone, whatever `icacls` is told.
+    #[cfg(windows)]
+    #[test]
+    fn a_volume_without_permissions_needs_ntfs_windows() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(keeps_permissions(&tmp.path().join("not made yet")).unwrap());
+        let Some(fat) = std::env::var_os("FONDATION_TEST_FAT_DIR") else {
+            return skip(OnCi::MayLack, "no FAT or exFAT volume");
+        };
+        let fat = std::path::PathBuf::from(fat);
+        assert!(!keeps_permissions(&fat).unwrap());
+        assert!(foreign_owner(&fat).unwrap().is_some());
+        let FolderAccess::Writable(text) = folder_access(&fat).unwrap() else {
+            panic!("a FAT folder is not private");
+        };
+        assert!(text.contains("NTFS") && !text.contains("icacls"), "{text}");
     }
 
     #[test]

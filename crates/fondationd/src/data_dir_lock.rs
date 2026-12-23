@@ -10,7 +10,7 @@
 //! process can ask the kernel who holds it (`F_GETLK` gives the pid): the Computer Helper serves
 //! `imessage_*` only to the process that holds it on
 //! `~/Library/Application Support/Fondation/daemon.lock`, so a second signed `fondationd` on
-//! another data directory is refused (final review I2).
+//! another data directory is refused.
 //!
 //! On macOS `flock` and `fcntl` locks on one file conflict, even inside one process (a `flock`
 //! shows to `F_GETLK` with pid -1), so the daemon takes only the POSIX lock there; a daemon of an
@@ -206,23 +206,57 @@ pub fn create_private_if_missing(dir: &Path) -> std::io::Result<bool> {
     Ok(true)
 }
 
+/// Windows: why `up` cannot use a data directory, with the text to print.
+#[cfg(windows)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// It is not there and cannot be made: a drive that is not connected yet, for example. The
+    /// launcher tries again.
+    NotMade(String),
+    /// Other accounts can write to it: only the user can change that.
+    NotPrivate(String),
+}
+
+#[cfg(windows)]
+impl Refusal {
+    /// The exit code of `up`.
+    pub fn exit_code(&self) -> i32 {
+        match self {
+            Refusal::NotMade(_) => 1,
+            Refusal::NotPrivate(_) => fondation_platform::daemon::EXIT_DATA_DIR_NOT_PRIVATE,
+        }
+    }
+}
+
+#[cfg(windows)]
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Refusal::NotMade(why) | Refusal::NotPrivate(why)) = self;
+        f.write_str(why)
+    }
+}
+
 /// Windows: makes the data directory when it is missing (private), and refuses, with the text to
 /// print, an existing one that other accounts can write to or that is another account's: they
 /// could plant an API token in it, or replace the database. `Ok(Some(warning))` when others can
 /// only read it, or its permissions cannot be read.
 #[cfg(windows)]
-pub fn prepare_data_dir(dir: &Path) -> Result<Option<String>, String> {
-    use fondation_platform::secret_file::{FolderAccess, folder_access};
+pub fn prepare_data_dir(dir: &Path) -> Result<Option<String>, Refusal> {
+    use fondation_platform::secret_file::{FolderAccess, folder_access, keeps_permissions};
     let shown = fondation_platform::paths::shown(dir);
+    if !dir.exists() && keeps_permissions(dir).is_ok_and(|keeps| !keeps) {
+        let why = fondation_platform::secret_file::needs_ntfs(dir);
+        return Err(Refusal::NotPrivate(why));
+    }
     if create_private_if_missing(dir)
-        .map_err(|e| format!("cannot create data directory {shown}: {e}"))?
+        .map_err(|e| Refusal::NotMade(format!("cannot create data directory {shown}: {e}")))?
     {
         return Ok(None);
     }
     match folder_access(dir) {
         Ok(FolderAccess::Private) => Ok(None),
         Ok(FolderAccess::Readable(warning)) => Ok(Some(warning)),
-        Ok(FolderAccess::Writable(why)) => Err(why),
+        Ok(FolderAccess::Writable(why)) => Err(Refusal::NotPrivate(why)),
         Err(e) => Ok(Some(format!(
             "cannot read who has access to the data folder {shown} ({e}): other accounts may reach it"
         ))),
@@ -573,7 +607,9 @@ mod tests {
         let warning = prepare_data_dir(&dir).unwrap().unwrap();
         assert!(warning.contains("can read"), "{warning}");
         grant(&dir, "*S-1-5-11:(OI)(CI)(IO)M");
-        let why = prepare_data_dir(&dir).unwrap_err();
+        let refusal = prepare_data_dir(&dir).unwrap_err();
+        assert_eq!(refusal.exit_code(), 77);
+        let why = refusal.to_string();
         assert!(
             why.contains("can write") && why.contains("icacls") && why.contains("--data-dir"),
             "{why}"

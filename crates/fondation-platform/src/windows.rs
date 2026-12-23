@@ -409,6 +409,35 @@ impl Others {
     }
 }
 
+/// Whether the volume of `path` keeps permissions (`FILE_PERSISTENT_ACLS`).
+pub(crate) fn keeps_permissions(path: &Path) -> io::Result<bool> {
+    use windows_sys::Win32::Storage::FileSystem::{GetVolumeInformationW, GetVolumePathNameW};
+    use windows_sys::Win32::System::SystemServices::FILE_PERSISTENT_ACLS;
+    let name = wide(path);
+    // The folder a volume is mounted on is never longer than the path.
+    let mut root = vec![0u16; name.len() + 8];
+    let mut flags = 0u32;
+    // SAFETY: both strings end with a NUL, `root` has the length given, and the answers not asked
+    // for are null.
+    let ok = unsafe {
+        GetVolumePathNameW(name.as_ptr(), root.as_mut_ptr(), root.len() as u32) != 0
+            && GetVolumeInformationW(
+                root.as_ptr(),
+                null_mut(),
+                0,
+                null_mut(),
+                null_mut(),
+                &mut flags,
+                null_mut(),
+                0,
+            ) != 0
+    };
+    if !ok {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(flags & FILE_PERSISTENT_ACLS != 0)
+}
+
 /// Reads owner and DACL of `path`. An entry that only what is created inside inherits counts
 /// too: the files of a folder get it. A deny entry is not weighed (it can only make the answer
 /// too strict).

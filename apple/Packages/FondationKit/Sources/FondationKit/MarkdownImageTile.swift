@@ -176,22 +176,13 @@ struct MarkdownImageTile: View {
 /// Soft moving highlight over a neutral box; a still box with Reduce Motion.
 struct MarkdownImageShimmer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var phase: CGFloat = 0
 
     var body: some View {
         Rectangle()
             .fill(Color.secondary.opacity(0.12))
             .overlay {
                 if !reduceMotion {
-                    GeometryReader { g in
-                        LinearGradient(colors: [.clear, Color.primary.opacity(0.07), .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: g.size.width * 0.55)
-                            .offset(x: -g.size.width * 0.55 + phase * g.size.width * 1.55)
-                    }
-                    .clipped()
-                    .onAppear {
-                        withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { phase = 1 }
-                    }
+                    ShimmerHighlight(Color.primary.opacity(0.07), width: 0.55, from: -0.55, to: 1, seconds: 1.4).clipped()
                 }
             }
             .overlay {

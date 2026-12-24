@@ -340,6 +340,8 @@ struct ActivityIconButton: View {
         Button(action: action) {
             AUIcon(glyph: glyph, size: 14, color: AU.muted(scheme))
                 .rotationEffect(.degrees(angle))
+                // On the icon alone: `withAnimation` gave its loop to every view that changes in the same update.
+                .animation(angle > 0 ? FMotion.looping(.linear(duration: 0.9).repeatForever(autoreverses: false)) : .easeOut(duration: 0.2), value: angle)
                 .frame(width: ALC.control, height: ALC.control)
                 .background(shape.fill(hover ? AU.fg(scheme).opacity(0.07) : AU.controlBg(scheme)))
                 .overlay(shape.strokeBorder(AU.controlBorder(scheme), lineWidth: 1))
@@ -349,11 +351,7 @@ struct ActivityIconButton: View {
         .onHover { hover = $0 }
         .accessibilityLabel(axLabel)
         .onChange(of: spinning, initial: true) { _, on in
-            if on {
-                withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { angle = 360 }
-            } else {
-                withAnimation(.easeOut(duration: 0.2)) { angle = 0 }
-            }
+            angle = on ? 360 : 0
         }
     }
 }

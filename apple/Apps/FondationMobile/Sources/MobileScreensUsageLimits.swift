@@ -763,7 +763,6 @@ struct MobileScreensChatGptUsageSummary: View {
 /// reflet qui balaie, au lieu d'une roue seule dans le coin.
 struct MobileLimitsSkeleton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var phase: CGFloat = -1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -797,19 +796,11 @@ struct MobileLimitsSkeleton: View {
         }
         .foregroundStyle(MStyle.overlay.opacity(0.07))
         .overlay {
-            GeometryReader { geo in
-                LinearGradient(colors: [.clear, MStyle.overlay.opacity(0.07), .clear], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: geo.size.width * 0.6)
-                    .offset(x: phase * geo.size.width * 1.3)
+            if !reduceMotion {
+                ShimmerHighlight(MStyle.overlay.opacity(0.07), width: 0.6, from: -1.3, to: 1.43, seconds: 1.4)
                     .blendMode(.plusLighter)
+                    .mask(RoundedRectangle(cornerRadius: 24, style: .continuous))
             }
-            .allowsHitTesting(false)
-            .mask(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .opacity(reduceMotion ? 0 : 1)
-        }
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { phase = 1.1 }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading limits")

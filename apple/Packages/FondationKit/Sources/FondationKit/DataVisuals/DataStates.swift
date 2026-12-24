@@ -61,7 +61,6 @@ public struct DataEmptyState: View {
 public struct DataSkeleton: View {
     let lines: Int
     let chart: Bool
-    @State private var phase: CGFloat = -1
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dataStill) private var still
@@ -80,18 +79,8 @@ public struct DataSkeleton: View {
         }
         .overlay {
             if !reduceMotion && !still {
-                GeometryReader { geo in
-                    LinearGradient(colors: [.clear, DataSurface.card(scheme).opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: geo.size.width * 0.5)
-                        .offset(x: phase * geo.size.width * 1.5)
-                }
-                .clipped()
-                .allowsHitTesting(false)
+                ShimmerHighlight(DataSurface.card(scheme).opacity(0.55), width: 0.5, from: -1.5, to: 1.5, seconds: 1.4).clipped()
             }
-        }
-        .onAppear {
-            guard !reduceMotion, !still else { return }
-            withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { phase = 1 }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading")

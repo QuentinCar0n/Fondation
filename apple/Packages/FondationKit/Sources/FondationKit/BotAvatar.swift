@@ -171,7 +171,6 @@ struct BotEmojiBadge: View {
 /// Moving highlight over a "Working" word or the current action, as in the mockup.
 public struct BotShimmer: ViewModifier {
     let active: Bool
-    @State private var phase: CGFloat = -1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(active: Bool) { self.active = active }
@@ -180,17 +179,7 @@ public struct BotShimmer: ViewModifier {
         if active && !reduceMotion {
             content
                 .overlay {
-                    GeometryReader { geo in
-                        LinearGradient(colors: [.clear, .white.opacity(0.9), .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: geo.size.width * 0.6)
-                            .offset(x: phase * geo.size.width * 1.3)
-                    }
-                    .mask(content)
-                    .allowsHitTesting(false)
-                }
-                .onAppear {
-                    phase = -0.6
-                    withAnimation(.linear(duration: 2.2).repeatForever(autoreverses: false)) { phase = 1.1 }
+                    ShimmerHighlight(.white.opacity(0.9), width: 0.6, from: -0.78, to: 1.43, seconds: 2.2).mask(content)
                 }
         } else {
             content

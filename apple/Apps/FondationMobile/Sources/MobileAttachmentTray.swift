@@ -592,7 +592,7 @@ struct MobileProgressRing: View {
                 .trim(from: 0, to: known ? min(progress, 1) : 0.28)
                 .stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(known ? -90 : (spin ? 270 : -90)))
-                .animation(known ? .easeOut(duration: 0.3) : .linear(duration: 0.9).repeatForever(autoreverses: false), value: known ? progress : (spin ? 1 : 0))
+                .animation(known ? .easeOut(duration: 0.3) : FMotion.looping(.linear(duration: 0.9).repeatForever(autoreverses: false)), value: known ? progress : (spin ? 1 : 0))
         }
         .onAppear { spin = true }
     }

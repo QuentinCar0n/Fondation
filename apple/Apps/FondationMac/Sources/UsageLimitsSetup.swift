@@ -525,7 +525,6 @@ struct LimitHatch: Shape {
 struct MacLimitsSkeleton: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var phase: CGFloat = -1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
@@ -544,19 +543,9 @@ struct MacLimitsSkeleton: View {
         }
         .foregroundStyle(FStyle.fg(scheme).opacity(0.07))
         .overlay {
-            GeometryReader { geo in
-                LinearGradient(colors: [.clear, FStyle.fg(scheme).opacity(0.06), .clear], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: geo.size.width * 0.5)
-                    .offset(x: phase * geo.size.width * 1.4)
-            }
-            .allowsHitTesting(false)
-            .opacity(reduceMotion ? 0 : 1)
+            if !reduceMotion { ShimmerHighlight(FStyle.fg(scheme).opacity(0.06), width: 0.5, from: -1.4, to: 1.54, seconds: 1.5) }
         }
         .clipped()
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.linear(duration: 1.5).repeatForever(autoreverses: false)) { phase = 1.1 }
-        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading limits")
     }

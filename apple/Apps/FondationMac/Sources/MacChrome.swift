@@ -109,9 +109,9 @@ struct SpinningDots: View {
             .glyphFont(11, weight: .semibold)
             .foregroundStyle(color)
             .rotationEffect(.degrees(angle))
-            .onAppear {
-                withAnimation(.linear(duration: 2.4).repeatForever(autoreverses: false)) { angle = 360 }
-            }
+            // On this view alone: `withAnimation` gave its loop to every view that appears in the same update.
+            .animation(FMotion.looping(.linear(duration: 2.4).repeatForever(autoreverses: false)), value: angle)
+            .onAppear { angle = 360 }
     }
 }
 

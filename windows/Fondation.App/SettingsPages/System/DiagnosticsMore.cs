@@ -78,7 +78,7 @@ public sealed partial class ResourceMonitorPanel : LivePanel
         string Or(string value) => now is null ? "..." : value;
         Border Tile(string title, string value, string detail) => Kit.Box(Kit.Column(3, Kit.Text(title, 11, "SettingsMuted"), Kit.Text(Or(value), 15, "SettingsStrong", FontWeights.SemiBold, mono: true), Kit.Text(now is null ? "" : detail, 11, "SettingsMuted").Tip(detail)), "SettingsFill", radius: 8, padding: new Thickness(12));
         var thermal = Word(Part(now, "power"), "thermalState") is { Length: > 0 } state ? state : Texts.Tele_Unknown;
-        var tiles = new CardGrid(180, 12);
+        var tiles = new CardGrid(240, 12);
         foreach (var t in new[]
         {
             Tile(Texts.Diag_Cpu, DiagnosticsSheet.Percent(Number(all, "currentCpuPercent")), Texts.Tele_CpuTime.Fill(("time", CpuTime(Number(all, "cpuTimeMs"))))),

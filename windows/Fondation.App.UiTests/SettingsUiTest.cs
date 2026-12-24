@@ -235,7 +235,7 @@ public sealed class SettingsUiTest(ITestOutputHelper output)
             Shots(app, "account-dark");
             app.Click("fd.settings.share.create");
             app.Find("fd.settings.link.label").AsTextBox().Text = "Test tablet";
-            app.Click("fd.settings.link.threads");
+            app.Find("fd.settings.link.threads").AsCheckBox().Toggle();
             AppDriver.Shot("link-form-dark", app.Window);
             app.Click("fd.settings.link.create");
             app.Find("fd.settings.link.qr");
@@ -304,4 +304,45 @@ public sealed class SettingsUiTest(ITestOutputHelper output)
         catch { AppDriver.Shot("failure", app.Window); throw; }
         finally { Pages(); }
     }
+
+    [UiFact]
+    public async Task A_window_is_captured_with_the_shortcut()
+    {
+        AppDriver.StartFresh();
+        using var app = new AppDriver();
+        System.Diagnostics.Process? other = null;
+        try
+        {
+            await Start(app);
+            app.SetAdvanced(true);
+            app.OpenSettings("browser-and-devices");
+            app.Click("fd.settings.snap.setup");
+            app.Click("fd.settings.snap.go");
+            AppDriver.Until("the step of the shortcut", () => app.Window.FindFirstDescendant(c => c.ByName("Done")));
+            app.Click("fd.settings.snap.go");
+            app.CloseSettings();
+
+            var file = Path.Combine(Path.GetTempPath(), "captured.txt");
+            File.WriteAllText(file, "A line that another program shows");
+            other = System.Diagnostics.Process.Start("notepad.exe", file);
+            AppDriver.Until("the other program in front", () => GetForegroundWindow() is var w && w != app.Window.Properties.NativeWindowHandle.Value && w != 0, 30);
+            Thread.Sleep(2500);
+            Keyboard.Press(VirtualKeyShort.LSHIFT);
+            Keyboard.Press(VirtualKeyShort.RSHIFT);
+            Keyboard.Release(VirtualKeyShort.RSHIFT);
+            Keyboard.Release(VirtualKeyShort.LSHIFT);
+            var folder = Path.Combine(AppDriver.Home, "app", "SnapShots");
+            var picture = AppDriver.Until("the picture", () => Directory.Exists(folder) ? Directory.GetFiles(folder, "*.png").OrderBy(f => f).FirstOrDefault(f => !Path.GetFileName(f).StartsWith("Fondation")) : null, 20);
+            File.Copy(picture, Path.Combine(Environment.GetEnvironmentVariable("FONDATION_UI_SHOTS")!, "captured-window.png"), true);
+            Thread.Sleep(1500);
+            AppDriver.Shot("captured-in-the-draft", app.Window);
+            Note(string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFileName)));
+            Assert.Contains("A line that another program shows", File.ReadAllText(Path.ChangeExtension(picture, ".txt")));
+            app.Quit();
+        }
+        catch { AppDriver.Shot("failure", app.Window); throw; }
+        finally { other?.Kill(); Pages(); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern nint GetForegroundWindow();
 }

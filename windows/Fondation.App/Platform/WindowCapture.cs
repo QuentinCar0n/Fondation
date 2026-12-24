@@ -80,6 +80,8 @@ internal static class WindowCapture
             if (name.Trim().Length == 0) name = process.ProcessName;
         }
         catch (ArgumentException) { }
+        // Some programs give the name of their file as their name.
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
         name = string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? ' ' : c)).Trim();
         return name.Length == 0 ? Texts.Snap_Window : name[..Math.Min(60, name.Length)];
     }

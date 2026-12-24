@@ -140,17 +140,15 @@ fn schedule(rt: &Arc<FondationRuntime>, thread_id: String) {
             d.last.insert(thread_id.clone(), crate::now_ms());
         }
         for again in [true, false] {
-            let r = match target_for(&rt, &thread_id) {
-                Some(target) => {
-                    let runner = thread_titles::spawn_runner();
-                    run_pass(&rt, &runner, &target, &thread_id).await
-                }
-                None => {
-                    failed(&rt, NO_MODEL);
-                    return;
-                }
+            let targets = targets_for(&rt, &thread_id);
+            if targets.is_empty() {
+                failed(&rt, NO_MODEL);
+                return;
+            }
+            let runner = thread_titles::spawn_runner();
+            let Err(e) = run_pass(&rt, &runner, &targets, &thread_id).await else {
+                return;
             };
-            let Err(e) = r else { return };
             tracing::warn!(error = %e, retry = again, "memory_extraction_failed");
             if again {
                 tokio::time::sleep(RETRY_AFTER).await;
@@ -171,20 +169,65 @@ fn failed(rt: &Arc<FondationRuntime>, reason: &str) {
     }
 }
 
-/// The titles model for this thread (`None`: titles are off or no Claude or Codex instance).
-fn target_for(rt: &Arc<FondationRuntime>, thread_id: &str) -> Option<Target> {
-    let instance = rt
+/// The calls that may read this thread, in the order to try them: those that may write its title.
+/// Empty: titles are off, or there is no Claude or Codex instance.
+pub(super) fn targets_for(rt: &Arc<FondationRuntime>, thread_id: &str) -> Vec<Target> {
+    let Some(instance) = rt
         .store
         .load_orchestrator_state()
-        .ok()?
-        .threads
-        .get(thread_id)?
-        .provider_instance_id
-        .clone();
+        .ok()
+        .and_then(|st| Some(st.threads.get(thread_id)?.provider_instance_id.clone()))
+    else {
+        return Vec::new();
+    };
     let setting = thread_titles::load_setting(rt);
     let configs = rt.store.list_provider_configs().unwrap_or_default();
-    thread_titles::resolve_target(&setting, &instance, &configs, |id| {
+    let known = rt.providers.list_ids();
+    thread_titles::resolve_targets(&setting, &instance, &configs, &known, |id| {
         rt.providers.get(id).map(|a| a.driver_kind().to_string())
+    })
+}
+
+/// The answer of the first target that gives one, as titles do: no new call starts once the time
+/// of one call is spent. The error says why each account did not answer.
+async fn ask(
+    rt: &FondationRuntime,
+    runner: &Runner,
+    targets: &[Target],
+    prompt: &str,
+) -> Result<String, String> {
+    let started = Instant::now();
+    let mut failures: Vec<(&str, String)> = Vec::new();
+    for target in targets {
+        if !failures.is_empty() && started.elapsed() >= thread_titles::TIMEOUT {
+            break;
+        }
+        let (env, _) = crate::secret_providers::provider_env_of(rt, &target.instance_id).await;
+        let scratch = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let mut cmd = thread_titles::command_for(target, prompt.into(), env, scratch.path());
+        if let Some(i) = cmd.args.iter().position(|a| a == "--system-prompt") {
+            cmd.args[i + 1] = SYSTEM.into();
+        }
+        let answer = runner(cmd)
+            .await
+            .and_then(|output| thread_titles::answer_text(target.driver, &output));
+        match answer {
+            Ok(text) => return Ok(text),
+            Err(e) => {
+                // An account asked twice says what its last call said.
+                failures.retain(|(id, _)| *id != target.instance_id);
+                failures.push((&target.instance_id, e));
+            }
+        }
+    }
+    Err(match failures.as_slice() {
+        [] => NO_MODEL.into(),
+        [(_, e)] => e.clone(),
+        many => many
+            .iter()
+            .map(|(id, e)| format!("{id}: {e}"))
+            .collect::<Vec<_>>()
+            .join("; "),
     })
 }
 
@@ -373,7 +416,7 @@ pub fn parse_ops(text: &str) -> Vec<Value> {
 pub async fn run_pass(
     rt: &Arc<FondationRuntime>,
     runner: &Runner,
-    target: &Target,
+    targets: &[Target],
     thread_id: &str,
 ) -> Result<usize, String> {
     // The first message of such a thread is not the words of the person.
@@ -393,14 +436,14 @@ pub async fn run_pass(
     {
         items.retain(|i| i.run_id != run);
     }
-    run_on(rt, runner, target, thread_id, &items).await
+    run_on(rt, runner, targets, thread_id, &items).await
 }
 
 /// [`run_pass`] on items already loaded.
 pub async fn run_on(
     rt: &Arc<FondationRuntime>,
     runner: &Runner,
-    target: &Target,
+    targets: &[Target],
     thread_id: &str,
     items: &[TurnItem],
 ) -> Result<usize, String> {
@@ -427,18 +470,7 @@ pub async fn run_on(
             .await
             .map_err(|e| e.to_string())?
     };
-    let (env, _) = crate::secret_providers::provider_env_of(rt, &target.instance_id).await;
-    let scratch = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let mut cmd =
-        thread_titles::command_for(target, build_prompt(&turns, &existing), env, scratch.path());
-    if let Some(i) = cmd.args.iter().position(|a| a == "--system-prompt") {
-        cmd.args[i + 1] = SYSTEM.into();
-    }
-    let driver = cmd.driver;
-    let answer = runner(cmd)
-        .await
-        .and_then(|output| thread_titles::answer_text(driver, &output));
-    let text = match answer {
+    let text = match ask(rt, runner, targets, &build_prompt(&turns, &existing)).await {
         Ok(text) => text,
         Err(e) => {
             failed(rt, &super::super::redact::redact(&e, &c.known_secrets()));

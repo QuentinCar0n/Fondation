@@ -51,7 +51,7 @@ const FILES_TITLE_PREFIX: &str = "thread_title_files:";
 /// Answer of `dispatch` to an automatic title that arrives too late.
 const LATE_TITLE_REFUSAL: &str = "The chat has another title by now.";
 
-const TIMEOUT: Duration = Duration::from_secs(60);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(60);
 const TITLE_MAX_CHARS: usize = 60;
 const TITLE_MAX_WORDS: usize = 8;
 const MESSAGE_MAX_CHARS: usize = 2000;

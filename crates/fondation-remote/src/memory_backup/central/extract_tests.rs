@@ -157,7 +157,7 @@ async fn proposals_land_in_pending_with_guards_and_dedup() {
     let kept = extract::run_on(
         &rt,
         &fake(&reply, Arc::clone(&seen)),
-        &target(),
+        &[target()],
         "thr_x",
         &items,
     )
@@ -197,7 +197,7 @@ async fn proposals_land_in_pending_with_guards_and_dedup() {
     // Same proposals again: nothing new (a declined one is not proposed again either).
     let fr = pending.iter().find(|m| m.text.contains("French")).unwrap();
     c.store.reject(&fr.id, 11).unwrap();
-    let again = extract::run_on(&rt, &fake(&reply, seen), &target(), "thr_x", &items)
+    let again = extract::run_on(&rt, &fake(&reply, seen), &[target()], "thr_x", &items)
         .await
         .unwrap();
     assert_eq!(again, 0);
@@ -224,7 +224,7 @@ async fn extraction_off_does_nothing() {
         extract::run_on(
             &rt,
             &fake("[]", Arc::clone(&seen)),
-            &target(),
+            &[target()],
             "thr_x",
             &items
         )

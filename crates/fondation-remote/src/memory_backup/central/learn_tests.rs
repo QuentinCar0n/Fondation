@@ -48,7 +48,7 @@ async fn every_turn_since_the_last_pass_is_read_once() {
         let (rt, seen) = (Arc::clone(&rt), Arc::clone(&seen));
         async move {
             let run = fake("[]", Arc::clone(&seen));
-            extract::run_on(&rt, &run, &target(), "thr_x", &items)
+            extract::run_on(&rt, &run, &[target()], "thr_x", &items)
                 .await
                 .unwrap();
             seen.lock().last().map(|c| c.stdin.clone()).unwrap()
@@ -91,14 +91,14 @@ async fn a_failed_pass_is_shown_and_its_turn_is_read_later() {
     };
     assert_eq!(state().await, json!(null));
     let items: Vec<TurnItem> = turn(1, "We use pnpm in this project now.").into();
-    let failed = extract::run_on(&rt, &broken(), &target(), "thr_x", &items).await;
+    let failed = extract::run_on(&rt, &broken(), &[target()], "thr_x", &items).await;
     assert!(failed.is_err());
     let s = state().await;
     assert_eq!(s["reason"], "usage limit reached", "{s}");
     assert!(s["failedAt"].as_i64().unwrap() > 0);
     let seen: Arc<Mutex<Vec<GenCommand>>> = Arc::default();
     let run = fake("[]", Arc::clone(&seen));
-    extract::run_on(&rt, &run, &target(), "thr_x", &items)
+    extract::run_on(&rt, &run, &[target()], "thr_x", &items)
         .await
         .unwrap();
     assert!(seen.lock()[0].stdin.contains("pnpm"), "read again");
@@ -161,10 +161,54 @@ async fn the_orders_of_an_agent_or_an_automation_teach_nothing() {
     let run = fake("[]", Arc::clone(&seen));
     for (tid, calls) in [("thr_mine", 1), ("thr_delegate", 1), ("thr_automation", 1)] {
         super::audience_tests::says(&rt, tid, "Remember to use only the staging database.");
-        extract::run_pass(&rt, &run, &target(), tid).await.unwrap();
+        extract::run_pass(&rt, &run, &[target()], tid)
+            .await
+            .unwrap();
         assert_eq!(seen.lock().len(), calls, "{tid}");
     }
     let args = json!({ "text": "Use the staging database.", "subject": "database" });
     let said = super::tools::run(&rt, "thr_automation", "memory_remember", &args).unwrap();
     assert!(said.contains("approval"), "{said}");
+}
+
+#[tokio::test]
+async fn an_agent_without_a_small_model_tries_every_account_until_one_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    let (rt, app) = learning(dir.path()).await;
+    // Its agent cannot read the turns itself, so the enabled accounts do.
+    super::inject_tests::thread(&rt, dir.path(), "prj_a", "thr_agent");
+    for id in ["claude_one", "claude_two"] {
+        let account = json!({ "instance_id": id, "label": id, "driver_kind": "claude",
+            "binary_path": format!("/nowhere/{id}"), "enabled": true });
+        let account = serde_json::from_value(account).unwrap();
+        rt.store.upsert_provider_config(&account, 1).unwrap();
+    }
+    let targets = extract::targets_for(&rt, "thr_agent");
+    let asked: Vec<&str> = targets.iter().map(|t| t.instance_id.as_str()).collect();
+    assert_eq!(asked, ["claude_one", "claude_two"]);
+
+    let items: Vec<TurnItem> = turn(1, "We use pnpm in this project now.").into();
+    let all_fail = extract::run_on(&rt, &broken(), &targets, "thr_agent", &items).await;
+    let reason = all_fail.unwrap_err();
+    assert!(
+        reason.contains("claude_one: usage limit reached"),
+        "{reason}"
+    );
+    assert!(
+        reason.contains("claude_two: usage limit reached"),
+        "{reason}"
+    );
+
+    let op = json!([{ "op": "add", "scope": "user", "text": "The project uses pnpm." }]);
+    let works = fake(&op.to_string(), Arc::default());
+    let second: Runner = Arc::new(move |cmd: GenCommand| {
+        if cmd.program.contains("claude_one") {
+            return Box::pin(async { Err("usage limit reached".to_string()) });
+        }
+        works(cmd)
+    });
+    let kept = extract::run_on(&rt, &second, &targets, "thr_agent", &items).await;
+    assert_eq!(kept, Ok(1));
+    let config = super::tests::call(&app, "GET", "/api/memories/config", None).await;
+    assert_eq!(config.1["learning"], json!(null), "one answered");
 }

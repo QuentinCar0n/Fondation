@@ -29,6 +29,8 @@ struct MobileNativeRoot: View {
     @State private var homeGeneration = 0
     /// A chat opened from the home: the home owes a fresh draft (issue #13).
     @State private var homeOwesDraft = false
+    /// The home sent the first message of the chat that covers it.
+    @State private var homeSent = false
     /// A chat covers the home, or still closes over it. The home takes the store back only once the
     /// close has settled: taken at the tap on Back, the chat went blank while it was closing.
     @State private var homeHeld = false
@@ -150,6 +152,7 @@ struct MobileNativeRoot: View {
                     // no zoom uses it, so there is nothing to wait for.
                     if path.first == .chatsList || MobileComposerZoom.homeOffscreen {
                         homeOwesDraft = false
+                        homeSent = false
                         homeProjectId = MobileLaunchRoute.homeProjectId // the last project, as on Back
                         homeGeneration += 1
                         break
@@ -165,6 +168,10 @@ struct MobileNativeRoot: View {
             await MobileComposerZoom.waitForTransitions()
             guard homeOwesDraft, path.isEmpty else { return }
             homeOwesDraft = false
+            // Only a look at another chat: this home is still a fresh draft. A new one blinked its
+            // greeting and its project in front of the reader (issue #13).
+            if !homeSent, homeProjectId == MobileLaunchRoute.homeProjectId, case .thread? = old.first { return }
+            homeSent = false
             if !focusHomeComposer { homeProjectId = MobileLaunchRoute.homeProjectId; homeGeneration += 1 }
         }
     }
@@ -469,6 +476,7 @@ struct MobileNativeRoot: View {
         // Premier message envoyé depuis l'accueil : le fil s'ouvre par-dessus (l'accueil reste dessous).
         if instant, path.isEmpty {
             guard tab == .chats else { return }
+            homeSent = true
             path = [.thread(id)] // grows out of the home composer that sent it (MobileComposerZoom)
             return
         }

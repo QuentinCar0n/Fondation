@@ -642,7 +642,8 @@ struct MobileShellView: View {
     private var currentProject: Project? {
         // Offline-first: the cached page knows the thread's project before the daemon answers.
         if let t = openThread ?? openPageThread { return store.shell?.projects.first { $0.id == t.projectId } }
-        if let id = draftProjectId { return store.shell?.projects.first { $0.id == id } }
+        // A covered home has not claimed the store yet: its header already names its project (issue #13).
+        if let id = draftProjectId ?? (covered ? embeddedProjectId : nil) { return store.shell?.projects.first { $0.id == id } }
         return nil
     }
 

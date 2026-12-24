@@ -111,7 +111,7 @@ struct HealthNavChrome<Menu: View>: ViewModifier {
                 .navigationBarTitleDisplayMode(.large)
                 .toolbar {
                     if !notes.notes.isEmpty {
-                        ToolbarItem(placement: .topBarTrailing) { PageInfoNotesButton(pageTitle: title, notes: notes) }
+                        PageInfoToolbarItem(pageTitle: title, notes: notes)
                     }
                     if showsMenu {
                         ToolbarItem(placement: .topBarTrailing) {

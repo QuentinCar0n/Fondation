@@ -236,7 +236,7 @@ struct MobileLinkRequestSheet: View {
             .pageInfoHost(infoNotes)
             .toolbar {
                 if !infoNotes.notes.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) { PageInfoNotesButton(pageTitle: "About this page", notes: infoNotes) }
+                    PageInfoToolbarItem(pageTitle: "About this page", notes: infoNotes)
                 }
             }
             .navigationTitle(pickMachine || targetName == nil ? "Link a machine" : "Link \(targetName!)")

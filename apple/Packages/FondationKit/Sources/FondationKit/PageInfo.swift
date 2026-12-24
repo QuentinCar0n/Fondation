@@ -193,6 +193,28 @@ public struct PageInfoNotesButton: View {
     }
 }
 
+#if os(iOS)
+/// The page's info button in a navigation bar. The bar draws its own glass behind an item: off here,
+/// the button has its circle already and the two made a double ring.
+public struct PageInfoToolbarItem: ToolbarContent {
+    let pageTitle: String
+    let notes: PageInfoNotes
+
+    public init(pageTitle: String, notes: PageInfoNotes) {
+        self.pageTitle = pageTitle
+        self.notes = notes
+    }
+
+    public var body: some ToolbarContent {
+        if #available(iOS 26.0, *) { item.sharedBackgroundVisibility(.hidden) } else { item }
+    }
+
+    private var item: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) { PageInfoNotesButton(pageTitle: pageTitle, notes: notes) }
+    }
+}
+#endif
+
 /// The page's info button: a round circle of Liquid Glass with `info.circle`, 44 pt for a finger and
 /// 28 pt for the Mac pointer. It opens a sheet on iPhone and iPad and a popover on the Mac with
 /// every note of the page.

@@ -71,7 +71,7 @@ struct HealthMetricDetail: View {
         #if os(iOS)
         .toolbar {
             if !showsHeader {
-                ToolbarItem(placement: .topBarTrailing) { PageInfoNotesButton(pageTitle: metric.title, notes: infoNotes) }
+                PageInfoToolbarItem(pageTitle: metric.title, notes: infoNotes)
             }
         }
         #endif

@@ -37,6 +37,8 @@ mod guard_tests;
 #[cfg(test)]
 mod health_tests;
 #[cfg(test)]
+mod reach_tests;
+#[cfg(test)]
 mod review_tests;
 #[cfg(test)]
 mod tests;

@@ -37,6 +37,8 @@ mod inject_tests;
 mod learn_tests;
 pub mod maintain;
 #[cfg(test)]
+mod reach_tests;
+#[cfg(test)]
 mod session_tests;
 #[cfg(test)]
 mod switch_tests;
@@ -55,7 +57,10 @@ use fondation_memory::maintain::DUPLICATE_SIMILARITY;
 use fondation_memory::recall::{self, RecallQuery};
 use fondation_memory::store::AddOutcome;
 use fondation_memory::text::{share_most_words, subject_key};
-use fondation_memory::{ListFilter, Memory, MemoryStore, NewMemory, RecallHit, Status, guard};
+use fondation_memory::{
+    ListFilter, Memory, MemoryStore, NewMemory, RecallHit, Scope, Status, guard,
+};
+use fondation_runtime::thread::no_project::NO_PROJECT_ID;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -144,6 +149,11 @@ pub fn shared(rt: &Arc<FondationRuntime>) -> Option<Arc<Central>> {
         Ok(0) => {}
         Ok(n) => tracing::warn!(memories = n, "memory_secrets_set_aside"),
         Err(e) => tracing::warn!(error = %e, "memory_secrets_check_failed"),
+    }
+    // Saved for the hidden project of the chats without one, where no other chat reads them.
+    let hidden = Scope::Project(NO_PROJECT_ID.into()).key();
+    if let Err(e) = store.move_scope(&hidden, &Scope::User.key()) {
+        tracing::warn!(error = %e, "memory_scope_move_failed");
     }
     let c = Arc::new(Central {
         store,
@@ -379,6 +389,12 @@ impl Central {
             }
             if done > 0 {
                 tracing::info!(memories = done, "memory_backfill_done");
+            }
+            // Every memory has its vector: a first query loads the model, which recall never
+            // waits for.
+            let any = me.store.counts().is_ok_and(|(active, _)| active > 0);
+            if any && me.embedder.phase() == EmbedPhase::Downloaded {
+                let _ = me.embedder.query("memory");
             }
             me.backfilling.store(false, Ordering::SeqCst);
         });

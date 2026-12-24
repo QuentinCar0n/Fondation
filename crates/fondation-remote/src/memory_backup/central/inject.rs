@@ -14,6 +14,7 @@ use std::sync::{Arc, OnceLock};
 
 use fondation_memory::inject::{self, Changes};
 use fondation_memory::{Memory, MemoryError, Status, recall};
+use fondation_runtime::thread::no_project::NO_PROJECT_ID;
 use parking_lot::Mutex;
 
 use super::{Central, audience, shared};
@@ -120,7 +121,9 @@ pub fn turn_scopes(rt: &Arc<FondationRuntime>, thread_id: &str) -> (Option<Strin
         .store
         .load_orchestrator_state()
         .ok()
-        .and_then(|st| st.threads.get(thread_id).map(|t| t.project_id.clone()));
+        .and_then(|st| st.threads.get(thread_id).map(|t| t.project_id.clone()))
+        // Chats without a project share a hidden one: their facts are the person's.
+        .filter(|p| p != NO_PROJECT_ID);
     let agent = agent_of(rt, thread_id);
     let mut scopes = recall::scopes_for(project.as_deref(), agent.as_deref(), thread_id);
     if audience::is_outside_turn(rt, thread_id) {

@@ -649,6 +649,57 @@ impl MemoryStore {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The `want` nearest live active memories of these scopes. The index knows no scope: it is
+    /// asked for more rows until enough of them stay.
+    pub fn nearest_in(
+        &self,
+        embedding: &[f32],
+        want: usize,
+        scopes: &[String],
+    ) -> Result<Vec<(String, f32)>> {
+        if embedding.len() != EMBEDDING_DIMS || scopes.is_empty() {
+            return Ok(Vec::new());
+        }
+        let c = self.conn.lock();
+        let total: i64 = c.query_row("SELECT COUNT(*) FROM memories", [], |r| r.get(0))?;
+        let marks = (0..scopes.len())
+            .map(|i| format!("?{}", i + 3))
+            .collect::<Vec<_>>()
+            .join(",");
+        let mut st = c.prepare(&format!(
+            "SELECT m.id, v.distance FROM (SELECT rowid, distance FROM memories_vec \
+             WHERE embedding MATCH ?1 AND k = ?2) v JOIN memories m ON m.rowid = v.rowid \
+             WHERE m.status = 'active' AND m.valid_to IS NULL AND m.hidden_at IS NULL \
+             AND m.scope IN ({marks}) ORDER BY v.distance"
+        ))?;
+        // The most sqlite-vec returns at once.
+        const MOST: i64 = 4096;
+        let blob = vec_blob(embedding);
+        let mut k = (want.clamp(1, 500) as i64 * 4).min(MOST);
+        loop {
+            let mut args: Vec<&dyn rusqlite::ToSql> = vec![&blob, &k];
+            args.extend(scopes.iter().map(|s| s as &dyn rusqlite::ToSql));
+            let mut rows = st
+                .query_map(args.as_slice(), |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)? as f32))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            if rows.len() >= want || k >= total.min(MOST) {
+                rows.truncate(want);
+                return Ok(rows);
+            }
+            k = (k * 4).min(MOST);
+        }
+    }
+
+    /// Every memory of one scope moves to another. Returns the count.
+    pub fn move_scope(&self, from: &str, to: &str) -> Result<usize> {
+        Ok(self.conn.lock().execute(
+            "UPDATE memories SET scope = ?2 WHERE scope = ?1",
+            params![from, to],
+        )?)
+    }
+
     /// The stored vector of a memory, `None` until it is embedded.
     pub fn embedding(&self, id: &str) -> Result<Option<Vec<f32>>> {
         let c = self.conn.lock();

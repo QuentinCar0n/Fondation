@@ -65,7 +65,11 @@ pub fn recall(
         e.1 = true;
     }
     if let Some(vector) = embedder.and_then(|e| e.query(&q.text)) {
-        for (rank, (id, distance)) in store.nearest(&vector, limit * 6)?.into_iter().enumerate() {
+        for (rank, (id, distance)) in store
+            .nearest_in(&vector, limit * 3, &q.scopes)?
+            .into_iter()
+            .enumerate()
+        {
             if 1.0 - distance < MIN_SIMILARITY {
                 break;
             }
@@ -77,7 +81,6 @@ pub fn recall(
     let mut hits = Vec::new();
     for (id, (score, kw, vec)) in scores {
         let Ok(m) = store.get(&id) else { continue };
-        // The vector index holds every status: keep live active memories of allowed scopes.
         if m.status != Status::Active
             || !m.is_live()
             || m.hidden_at.is_some()

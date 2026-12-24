@@ -43,18 +43,22 @@ pub fn block_with(
         used += estimate_tokens(&gone) + 1;
         lines.push(gone);
     }
-    let all = changes
-        .corrected
+    // Pins never push out what answers the message: the matches keep up to 40% of the room.
+    let matches: usize = hits
         .iter()
-        .chain(pinned)
-        .chain(hits.iter().map(|h| &h.memory));
-    for m in all {
+        .map(|h| estimate_tokens(&line(&h.memory)) + 1)
+        .sum();
+    let for_pins = budget_tokens - matches.min(budget_tokens.saturating_sub(used) * 2 / 5);
+    let all = (changes.corrected.iter().map(|m| (m, budget_tokens)))
+        .chain(pinned.iter().map(|m| (m, for_pins)))
+        .chain(hits.iter().map(|h| (&h.memory, budget_tokens)));
+    for (m, budget) in all {
         if ids.contains(&m.id) {
             continue;
         }
         let line = line(m);
         let cost = estimate_tokens(&line) + 1;
-        if used + cost > budget_tokens {
+        if used + cost > budget {
             continue;
         }
         used += cost;

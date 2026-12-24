@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Media files for MD1, MD2 and MD3 (issue #29), made at run time, never committed. From the repo root:
 #   media.sh make <folder>                six pictures, a film (12 s) and a sound (60 s)
+#   media.sh wide <folder>                a picture of about 1 MB and a film of 6 s, both 16:9
+#   media.sh large <folder>               a film of 110 s and more than 200 MB, large.mp4
+#   media.sh drop-large <root> <folder>   that folder goes, and the copy that the daemon keeps of the film
 #   media.sh transcript <root> <hash>...  the daemon answers this text for those files, without a speech engine
 #   media.sh forget <root> <hash>         the daemon no longer keeps that file
 # <root> is the bench's run folder. The sounds are quiet: the simulator plays through the Mac's speakers.
@@ -31,6 +34,30 @@ make)
     -metadata comment="$tag" -c:a aac -b:a 96k "$dir/note.m4a"
   touch "$dir/done"
   ;;
+wide)
+  dir=$2
+  mkdir -p "$dir"
+  tag=$(printf '%06x' $(((RANDOM << 15 | RANDOM) & 0xffffff)))
+  f -f lavfi -i "testsrc2=size=1280x720:rate=30:duration=6" -metadata comment="$tag" \
+    -c:v libx264 -preset veryfast -pix_fmt yuv420p -movflags +faststart "$dir/fd-bench-film.mp4"
+  f -f lavfi -i "testsrc2=size=1280x720:duration=1:rate=1" -vf "noise=alls=24:allf=t,drawbox=x=0:y=0:w=2:h=2:color=0x${tag}:t=fill" \
+    -frames:v 1 "$dir/fd-bench-picture.png"
+  ;;
+large)
+  dir=$2
+  mkdir -p "$dir"
+  tag=$(printf '%06x' $(((RANDOM << 15 | RANDOM) & 0xffffff)))
+  # A steady 16 Mbit/s, so the rate of the proxy says how long it takes.
+  f -f lavfi -i "testsrc2=size=1280x720:rate=30:duration=110" -vf "noise=alls=40:allf=t" -metadata comment="$tag" \
+    -c:v libx264 -preset ultrafast -b:v 16M -minrate 16M -maxrate 16M -bufsize 16M -x264-params nal-hrd=cbr \
+    -pix_fmt yuv420p -movflags +faststart "$dir/large.mp4"
+  [ "$(stat -f %z "$dir/large.mp4")" -gt 200000000 ] || { echo "large.mp4 is under 200 MB" >&2; exit 2; }
+  ;;
+drop-large)
+  bench "$2"
+  rm -rf "${3:?}"
+  find "$2/data/assets" -type f -size +200000000c -delete
+  ;;
 transcript)
   bench "$2"
   folder="$2/data/media/transcripts"
@@ -45,7 +72,7 @@ forget)
   rm -f "$2/data/assets/${3:0:2}/$3"
   ;;
 *)
-  echo "usage: media.sh make <folder> | transcript <root> <hash>... | forget <root> <hash>" >&2
+  echo "usage: media.sh make|wide|large <folder> | drop-large <root> <folder> | transcript <root> <hash>... | forget <root> <hash>" >&2
   exit 2
   ;;
 esac

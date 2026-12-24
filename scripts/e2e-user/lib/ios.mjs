@@ -111,6 +111,15 @@ export class IOSDriver {
       return fs.readFileSync(`${dir}/Library/Caches/relay-tunnel.log`, "utf8");
     } catch { return null; }
   }
+  /// Memory of the app, in MB: what the system counts against it (`footprint`), files read from the disk left out.
+  async footprint() {
+    if (this.device) return { ok: false, error: "footprint: simulator only" };
+    try {
+      const pid = execFileSync("pgrep", ["-f", `${this.udid}/data/Containers/Bundle/Application/.*/FondationMobile( |$)`], { encoding: "utf8" }).trim().split("\n")[0];
+      const m = /Footprint: ([\d.]+) (KB|MB|GB)/.exec(execFileSync("footprint", [pid], { encoding: "utf8" }));
+      return m ? { ok: true, value: Math.round(Number(m[1]) * { KB: 1 / 1024, MB: 1, GB: 1024 }[m[2]]) } : { ok: false, error: "footprint: no number" };
+    } catch (e) { return { ok: false, error: `footprint: ${String(e.stderr || e.message).trim()}` }; }
+  }
   setAppearance(mode) { if (!this.device) simctl("ui", SIMULATOR, "appearance", mode); }
   setContentSize(size) { if (!this.device) simctl("ui", SIMULATOR, "content_size", size); }
 

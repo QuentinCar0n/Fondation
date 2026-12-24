@@ -45,3 +45,18 @@ test("a cut drops the connection, then lets it through", async () => {
     assert.deepEqual(await send("GET", "/c"), [200, "yes"]);
   });
 });
+
+test("a rate slows the answers and counts their bytes, whole", async () => {
+  await bench(async ({ proxy, send }) => {
+    const before = proxy.sent;
+    proxy.limit(2000);
+    let at = Date.now();
+    for (let i = 0; i < 4; i++) assert.deepEqual(await send("GET", "/api/shell"), [200, "yes"]);
+    const slow = Date.now() - at, bytes = proxy.sent - before;
+    assert.ok(slow >= (1000 * bytes) / 2000 - 50, `${bytes} bytes in ${slow} ms`);
+    proxy.limit(0);
+    at = Date.now();
+    await send("GET", "/api/shell");
+    assert.ok(Date.now() - at < 200);
+  });
+});

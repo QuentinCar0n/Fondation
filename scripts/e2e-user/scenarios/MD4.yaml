@@ -1,0 +1,125 @@
+id: MD4
+title: iPhone media that arrives in an open chat, then is paused, saved and shared
+persona: P2
+lane: [nightly]
+devices: [ios]
+# Issue #29. The bench's proxy sends 40 kB a second while a picture and a film arrive, so the card is on screen
+# before its bytes: what is above it and the line under it must not move when they come. It needs --direct.
+# Saved files are read back from the disk of the simulator and compared byte by byte. The share sheet sends nothing.
+steps:
+  - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "make", "${root}/media"]
+  - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "wide", "${root}/media-wide-${uid}"]
+  - script: ["bash", "scripts/e2e-user/fixtures/ios-saved.sh", "allow"]
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { create_thread: { title: "MD4 picture" } }
+  - daemon: { send: "/echo A picture comes." }
+  - daemon: { settle: true }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.message.assistant", timeout_ms: 15000 }
+  - sleep: 1500
+  - net: { rate: 40000 }
+  - daemon:
+      post: "/mcp"
+      as: picture
+      body:
+        jsonrpc: "2.0"
+        id: 1
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments: { thread_id: "${thread}", path: "${root}/media-wide-${uid}/fd-bench-picture.png", caption: "The wide picture" }
+  - let: { refused: "vars.picture.json && vars.picture.json.error ? vars.picture.json.error.message : ''" }
+  - check: { daemon: "vars.refused === ''", blocking: true }
+  - ios: { visible: "fd.media.image", timeout_ms: 20000 }
+  - sleep: 700
+  - ios: { place: "Ran 1 command", as: above }
+  - ios: { place: "Actions for The wide picture", as: below }
+  - ios: { screenshot: "MD4-picture-coming" }
+  - net: { rate: 0 }
+  - sleep: 5000
+  - ios: { same_place: above }
+  - ios: { same_place: below }
+  - ios: { screenshot: "MD4-picture-here" }
+  - ios: { tap: "Actions for The wide picture" }
+  - ios: { tap: "Save image" }
+  - ios: { visible: "Saved to Photos", timeout_ms: 10000 }
+  - script: ["bash", "scripts/e2e-user/fixtures/ios-saved.sh", "photos", "${root}/media-wide-${uid}/fd-bench-picture.png"]
+  - daemon: { create_thread: { title: "MD4 film" } }
+  - daemon: { send: "/echo A film comes." }
+  - daemon: { settle: true }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.message.assistant", timeout_ms: 15000 }
+  - sleep: 1500
+  - net: { rate: 40000 }
+  - daemon:
+      post: "/mcp"
+      as: film
+      body:
+        jsonrpc: "2.0"
+        id: 2
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments: { thread_id: "${thread}", path: "${root}/media-wide-${uid}/fd-bench-film.mp4", caption: "The wide film" }
+  - let: { refused: "vars.film.json && vars.film.json.error ? vars.film.json.error.message : ''" }
+  - check: { daemon: "vars.refused === ''", blocking: true }
+  - ios: { visible: "fd.media.video.play", timeout_ms: 20000 }
+  - sleep: 700
+  - ios: { place: "Ran 1 command", as: above }
+  - ios: { place: "Actions for The wide film", as: below }
+  - ios: { screenshot: "MD4-film-coming" }
+  - net: { rate: 0 }
+  - sleep: 5000
+  - ios: { same_place: above }
+  - ios: { same_place: below }
+  - ios: { screenshot: "MD4-film-here" }
+  - ios: { tap: "Actions for The wide film" }
+  - ios: { tap: "Save video" }
+  - ios: { visible: "Saved to Photos", timeout_ms: 10000 }
+  - script: ["bash", "scripts/e2e-user/fixtures/ios-saved.sh", "photos", "${root}/media-wide-${uid}/fd-bench-film.mp4"]
+  # A sound stops with its own button, and stays where it is.
+  - daemon:
+      post: "/mcp"
+      as: sound
+      body:
+        jsonrpc: "2.0"
+        id: 3
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments: { thread_id: "${thread}", path: "${root}/media/note.m4a", caption: "Voice note" }
+  - let: { refused: "vars.sound.json && vars.sound.json.error ? vars.sound.json.error.message : ''" }
+  - check: { daemon: "vars.refused === ''", blocking: true }
+  - ios: { visible: "Play Voice note", timeout_ms: 10000 }
+  - sleep: 1200
+  - ios: { tap: "fd.media.audio.play" }
+  - ios: { visible: "Pause Voice note", timeout_ms: 5000 }
+  - ios: { value: "fd.media.audio.play", equals: "Audio", timeout_ms: 5000 }
+  - sleep: 2000
+  - ios: { tap: "fd.media.audio.play" }
+  - ios: { visible: "Play Voice note", timeout_ms: 3000 }
+  - ios: { screenshot: "MD4-sound-paused" }
+  - sleep: 2500
+  - ios: { screenshot: "MD4-sound-paused-later" }
+  # Photos takes no sound: it goes to Files.
+  - ios: { tap: "Actions for Voice note" }
+  - ios: { tap: "Save audio" }
+  - sleep: 3000
+  - ios: { dump: "MD4-files" }
+  - ios: { screenshot: "MD4-files" }
+  - ios: { tap: { label: "Save", exact: true } }
+  - script: ["bash", "scripts/e2e-user/fixtures/ios-saved.sh", "files", "${root}/media/note.m4a"]
+  - ios: { gone: "On My iPhone", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { tap: "Actions for The wide film" }
+  - ios: { tap: { label: "Share", exact: true } }
+  - ios: { visible: "#ActivityListView", timeout_ms: 10000 }
+  - sleep: 2000
+  - ios: { dump: "MD4-share" }
+  - ios: { screenshot: "MD4-share-sheet" }
+  - ios: { visible: "fd-bench-film" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.message.assistant", timeout_ms: 15000 }
+teardown:
+  - net: { rate: 0 }
+  - simulator: { appearance: "dark", content_size: "large" }

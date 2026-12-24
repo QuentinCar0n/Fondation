@@ -411,6 +411,8 @@ async function uiAction(name, drv, a, vars, mark) {
   else if (a.lines !== undefined) r = await linesOnScreen(name, drv, a, { timeoutMs: timeout, sleep });
   // `rows: "apart"`: no row of the chat is drawn over the next one (lib/rows.mjs).
   else if (a.rows !== undefined) r = name === "ios" ? await rowsApart(() => drv.tree(), { timeoutMs: timeout, sleep }) : { ok: false, error: "rows: iOS only" };
+  // `footprint: <name>`: the memory of the app, in MB (MD5).
+  else if (a.footprint !== undefined) { r = name === "ios" ? await drv.footprint() : { ok: false, error: "footprint: iOS only" }; vars[a.footprint] = r.value; }
   else if (a.background) r = await drv.background?.() ?? { ok: false, error: "background: iOS only" };
   else if (a.foreground) r = await drv.foreground?.() ?? { ok: false, error: "foreground: iOS only" };
   else if (a.terminate) r = name === "ios" ? await drv.terminate() : (await drv.quit(), { ok: true });
@@ -689,6 +691,9 @@ async function runStep(step, vars, state) {
         if (!n) throw new StepError("net: no request was refused");
         return { value: n };
       }
+      // `rate: <bytes per second>` slows the host, 0 ends it. `sent: <name>`: bytes that came through so far.
+      if (a.rate !== undefined) { ctx.proxy.limit(a.rate); return {}; }
+      if (a.sent) { vars[a.sent] = ctx.proxy.sent; return { value: ctx.proxy.sent }; }
       ctx.proxy.cut(a.cut_ms);
       return {};
     }
@@ -965,6 +970,7 @@ async function runScenario(s, attempt) {
     if (s.mode === "pairing" && ctx.ios) ctx.iosPaired = s.id === "A2" && passed;
     if (s.id === "A2") ctx.a2Pending = false;
     ctx.proxy?.allow(); // a scenario that stopped between `refuse` and `allow`
+    ctx.proxy?.limit(0);
     for (const step of s.teardown ?? []) {
       try { await runStep(step, vars, state); } catch (e) { journal({ scenario: s.id, teardown: step, error: e.message }); }
     }

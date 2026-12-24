@@ -357,8 +357,18 @@ when a line is missing, doubled or out of order. A hole that closes within `time
 chat is drawn over the next one by more than 2 pt (`lib/rows.mjs`). Rows that open or close have 3 s to come to rest.
 `ios: { rows: "apart" }` runs the same check in the middle of a scenario (WK3).
 
+**Pictures from “Photos…” on the Mac, without the panel.** In a Debug build, each choice of “Photos…” takes the next file of
+`FONDATION_PICK_PHOTOS` ("path|path"), in the `env` of the Mac app (IM2). `fixtures/ios-dictations.sh <thread id> <n>` passes when
+the iPhone app keeps the audio of exactly that many takes of this chat (DV4).
+
 **A host that says no** (net step). `net: { refuse: "/api/dispatch" }` answers 500 (or `status`) to every POST on that path, in
 the daemon's place, until `net: { allow: true }`, which fails when nothing was refused (DR3, DR4).
+
+**A slow host** (net step). `net: { rate: 40000 }` lets that many bytes a second through, all connections together, until
+`rate: 0`. `net: { sent: <name> }` keeps how many came through so far in `vars.<name>` (MD4, MD5).
+
+**What a press did, read from the system.** `ios: { footprint: <name> }` keeps the memory of the app in MB (MD5).
+`fixtures/ios-saved.sh photos|files|cache <file>` finds a file with the same bytes on the disk of the simulator (MD4, MD5).
 
 **Reduce Motion** for one launch, in a Debug build: the argument `-FONDATION_REDUCE_MOTION 1` on iOS, `FONDATION_REDUCE_MOTION: "1"`
 in the `env` of the Mac app. The setting of the simulator or of the Mac does not change.

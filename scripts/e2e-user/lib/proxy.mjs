@@ -2,6 +2,8 @@
 // network, so a real network cut (Network Link Conditioner) would also cut the Mac app and the
 // orchestrator. The iPhone talks to the daemon through this proxy; `cut(ms)` drops every open
 // connection and refuses new ones for that long (scenario E3), then lets them through again.
+// `limit(bytesPerSecond)` slows what the host sends, all connections together, and `sent` counts it: a slow
+// remote connection, as near as the bench comes (MD4, MD5).
 // `refuse(path)` answers in the daemon's place, for this path only: the host is there and says no (DR3, DR4).
 
 import net from "node:net";
@@ -14,6 +16,9 @@ export class CutProxy {
     this.sockets = new Set();
     this.cutUntil = 0;
     this.refusal = null;
+    this.rate = 0; // bytes per second, 0: as fast as it goes
+    this.free = 0; // when the line is free again
+    this.sent = 0;
     this.server = net.createServer((client) => {
       if (Date.now() < this.cutUntil) { client.destroy(); return; }
       const upstream = net.connect(this.targetPort, this.host);
@@ -37,7 +42,16 @@ export class CutProxy {
         if (!upstream.write(chunk)) { client.pause(); upstream.once("drain", () => client.resume()); }
       });
       client.on("end", () => upstream.end());
-      upstream.pipe(client);
+      upstream.on("data", (chunk) => {
+        this.sent += chunk.length;
+        if (!this.rate) { if (!client.write(chunk)) { upstream.pause(); client.once("drain", () => upstream.resume()); } return; }
+        // One chunk of a connection waits for its turn; the next one is not read before it left.
+        const now = Date.now();
+        this.free = Math.max(now, this.free) + (1000 * chunk.length) / this.rate;
+        upstream.pause();
+        setTimeout(() => { if (!client.destroyed) client.write(chunk); upstream.resume(); }, this.free - now);
+      });
+      upstream.on("end", () => client.end());
     });
   }
   get base() { return `http://${this.host}:${this.listenPort}`; }
@@ -47,6 +61,7 @@ export class CutProxy {
     for (const s of this.sockets) s.destroy();
     this.sockets.clear();
   }
+  limit(bytesPerSecond) { this.rate = bytesPerSecond; this.free = 0; }
   /// Every POST to `path` is answered with `status` until `allow()`, which gives how many were refused.
   refuse(path, { status = 500, error = "The host refused this message" } = {}) { this.refusal = { path, status, error, count: 0 }; }
   allow() {

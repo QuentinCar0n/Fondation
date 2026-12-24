@@ -4,11 +4,10 @@ persona: P4
 lane: [nightly]
 devices: [mac]
 # Issue #31. The line for the agent leaves the words when a message comes back to the field and returns when it is sent.
+# The change is the only message, so "Edit from here" is its own.
 steps:
   - daemon: { settings: { theme: "light" } }
   - daemon: { create_thread: { title: "ART4 edit ${uid}" } }
-  - daemon: { send: "/echo The chart of the week." }
-  - daemon: { settle: true }
   - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${thread}", "chart"]
   - let: { artifact: "items.find((i) => i.kind.artifact).kind.artifact.id" }
   - daemon: { dispatch: { type: send_turn, thread_id: "${thread}", run_id: "run_art4_${uid}", text: "/echo Thinner bars\n\n[Artifact ${artifact}, version 1, \"Focus time this week\"]", attachments: [] } }

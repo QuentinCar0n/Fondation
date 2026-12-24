@@ -704,6 +704,7 @@ async function runStep(step, vars, state) {
       return {};
     }
     case "simulator": {
+      if (skipOptional("ios", vars)) return { value: "skipped: no ios driver (optional_devices)" };
       if (O.device) throw new StepError("simulator setting on a real iPhone", { blocked: true });
       if (a.content_size) ctx.ios.setContentSize(a.content_size);
       if (a.appearance) ctx.ios.setAppearance(a.appearance);

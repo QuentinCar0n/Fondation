@@ -2,7 +2,7 @@ id: ART7
 title: Every ready-made block in light, dark and the largest text (iPhone and Mac)
 persona: P2
 lane: [nightly]
-optional_devices: [mac]
+optional_devices: [mac, ios]
 # Issue #32. The 13 blocks of design/artifacts/blocks.html in four pages, each opened in the viewer. The field
 # under the page is in every capture: "Ask for a change" must be whole at the largest text, on the iPhone Duo too.
 steps:
@@ -194,90 +194,102 @@ steps:
   # Mac, light.
   - daemon: { settings: { theme: "light" } }
   - mac: { launch: true, env: { FONDATION_THREAD: "${page1}" } }
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 500
   - mac: { resize: [1120, 700] }
-  - mac: { press: "fd.artifact.card" }
-  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { press: "fd.artifact.card", then: { visible: "fd.artifact.ask" }, timeout_ms: 8000 }
   - mac: { resize: [860, 1000] }
   - sleep: 2000
   - mac: { screenshot: "ART7-light-1" }
   - mac: { launch: true, env: { FONDATION_THREAD: "${page2}" } }
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 500
   - mac: { resize: [1120, 700] }
-  - mac: { press: "fd.artifact.card" }
-  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { press: "fd.artifact.card", then: { visible: "fd.artifact.ask" }, timeout_ms: 8000 }
   - mac: { resize: [860, 1000] }
   - sleep: 2000
   - mac: { screenshot: "ART7-light-2" }
   - mac: { launch: true, env: { FONDATION_THREAD: "${page3}" } }
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 500
   - mac: { resize: [1120, 700] }
-  - mac: { press: "fd.artifact.card" }
-  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { press: "fd.artifact.card", then: { visible: "fd.artifact.ask" }, timeout_ms: 8000 }
   - mac: { resize: [860, 1000] }
   - sleep: 2000
   - mac: { screenshot: "ART7-light-3" }
   - mac: { launch: true, env: { FONDATION_THREAD: "${page4}" } }
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 500
   - mac: { resize: [1120, 700] }
-  - mac: { press: "fd.artifact.card" }
-  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { press: "fd.artifact.card", then: { visible: "fd.artifact.ask" }, timeout_ms: 8000 }
   - mac: { resize: [860, 1000] }
   - sleep: 2000
   - mac: { screenshot: "ART7-light-4" }
   # Mac, dark.
   - daemon: { settings: { theme: "dark" } }
   - mac: { launch: true, env: { FONDATION_THREAD: "${page1}" } }
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 500
   - mac: { resize: [1120, 700] }
-  - mac: { press: "fd.artifact.card" }
-  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { press: "fd.artifact.card", then: { visible: "fd.artifact.ask" }, timeout_ms: 8000 }
   - mac: { resize: [860, 1000] }
   - sleep: 2000
   - mac: { screenshot: "ART7-dark-1" }
   - mac: { launch: true, env: { FONDATION_THREAD: "${page2}" } }
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 500
   - mac: { resize: [1120, 700] }
-  - mac: { press: "fd.artifact.card" }
-  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { press: "fd.artifact.card", then: { visible: "fd.artifact.ask" }, timeout_ms: 8000 }
   - mac: { resize: [860, 1000] }
   - sleep: 2000
   - mac: { screenshot: "ART7-dark-2" }
   - mac: { launch: true, env: { FONDATION_THREAD: "${page3}" } }
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 500
   - mac: { resize: [1120, 700] }
-  - mac: { press: "fd.artifact.card" }
-  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { press: "fd.artifact.card", then: { visible: "fd.artifact.ask" }, timeout_ms: 8000 }
   - mac: { resize: [860, 1000] }
   - sleep: 2000
   - mac: { screenshot: "ART7-dark-3" }
   - mac: { launch: true, env: { FONDATION_THREAD: "${page4}" } }
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 500
   - mac: { resize: [1120, 700] }
-  - mac: { press: "fd.artifact.card" }
-  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { press: "fd.artifact.card", then: { visible: "fd.artifact.ask" }, timeout_ms: 8000 }
   - mac: { resize: [860, 1000] }
   - sleep: 2000
   - mac: { screenshot: "ART7-dark-4" }
   # Mac, largest.
   - daemon: { settings: { theme: "light" } }
   - mac: { launch: true, env: { FONDATION_THREAD: "${page1}", E2E_TEXT_SIZE: "20" } }
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 500
   - mac: { resize: [1120, 700] }
-  - mac: { press: "fd.artifact.card" }
-  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { press: "fd.artifact.card", then: { visible: "fd.artifact.ask" }, timeout_ms: 8000 }
   - mac: { resize: [860, 1000] }
   - sleep: 2000
   - mac: { screenshot: "ART7-largest-1" }
   - mac: { launch: true, env: { FONDATION_THREAD: "${page2}", E2E_TEXT_SIZE: "20" } }
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 500
   - mac: { resize: [1120, 700] }
-  - mac: { press: "fd.artifact.card" }
-  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { press: "fd.artifact.card", then: { visible: "fd.artifact.ask" }, timeout_ms: 8000 }
   - mac: { resize: [860, 1000] }
   - sleep: 2000
   - mac: { screenshot: "ART7-largest-2" }
   - mac: { launch: true, env: { FONDATION_THREAD: "${page3}", E2E_TEXT_SIZE: "20" } }
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 500
   - mac: { resize: [1120, 700] }
-  - mac: { press: "fd.artifact.card" }
-  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { press: "fd.artifact.card", then: { visible: "fd.artifact.ask" }, timeout_ms: 8000 }
   - mac: { resize: [860, 1000] }
   - sleep: 2000
   - mac: { screenshot: "ART7-largest-3" }
   - mac: { launch: true, env: { FONDATION_THREAD: "${page4}", E2E_TEXT_SIZE: "20" } }
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 500
   - mac: { resize: [1120, 700] }
-  - mac: { press: "fd.artifact.card" }
-  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { press: "fd.artifact.card", then: { visible: "fd.artifact.ask" }, timeout_ms: 8000 }
   - mac: { resize: [860, 1000] }
   - sleep: 2000
   - mac: { screenshot: "ART7-largest-4" }

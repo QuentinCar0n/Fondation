@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use super::grants::{AlwaysGrant, Grants, ItemRef, Scope};
 use super::matching::matches;
+use super::site::hosts;
 use super::types::{
     Ask, Destination, FieldKind, Outcome, Release, Requester, SavedItem, SecretSource,
     SourceFailure, WantedField,
@@ -61,6 +62,8 @@ pub struct CardItem {
     pub source_title: String,
     pub vault: Option<String>,
     pub account: Option<String>,
+    /// Hosts of the sites saved with the item.
+    pub site: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +97,41 @@ pub trait Approver: Send + Sync {
     }
 }
 
+/// The cards of one request: all of them together last no longer than the request.
+struct Within<'a> {
+    approver: &'a dyn Approver,
+    end: Instant,
+}
+
+impl Within<'_> {
+    fn left(&self) -> Option<Duration> {
+        let left = self.end.saturating_duration_since(Instant::now());
+        (!left.is_zero()).then_some(left)
+    }
+}
+
+#[async_trait]
+impl Approver for Within<'_> {
+    async fn approve(&self, card: &SecretCard, _: Duration) -> Reply {
+        match self.left() {
+            Some(t) => self.approver.approve(card, t).await,
+            None => Reply::NoAnswer,
+        }
+    }
+    async fn unlock(&self, card: &SecretCard, _: Duration) -> Reply {
+        match self.left() {
+            Some(t) => self.approver.unlock(card, t).await,
+            None => Reply::NoAnswer,
+        }
+    }
+    async fn choose(&self, card: &SecretCard, _: Duration) -> Pick {
+        match self.left() {
+            Some(t) => self.approver.choose(card, t).await,
+            None => Pick::NoAnswer,
+        }
+    }
+}
+
 type IdentityFn = dyn Fn(&str) -> Option<Requester> + Send + Sync;
 type Gate = Arc<tokio::sync::Mutex<()>>;
 
@@ -119,6 +157,11 @@ impl Found {
             id: &self.item.id,
             title: &self.item.title,
         }
+    }
+
+    fn site(&self) -> Option<String> {
+        let sites = self.item.parsed_sites();
+        (!sites.is_empty()).then(|| shown(&hosts(&sites)))
     }
 }
 
@@ -256,9 +299,15 @@ impl SecretBroker {
         if !ask.fields.iter().any(|f| f.secret) {
             return Outcome::NotFound;
         }
+        let approver = &Within {
+            approver,
+            end: Instant::now() + ask.timeout,
+        };
         let gate = self.gate(&ask);
-        let _one_at_a_time = gate.lock().await;
-        let deadline = Instant::now() + ask.timeout;
+        let Ok(_one_at_a_time) = tokio::time::timeout(ask.timeout, gate.lock()).await else {
+            return Outcome::TimedOut;
+        };
+        ask.timeout = approver.left().unwrap_or_default();
         let mut still_locked = None;
         let outcome = loop {
             let locked = match self.settle(&ask, approver).await {
@@ -270,7 +319,7 @@ impl SecretBroker {
             if !self.ask_unlock(&ask, &locked, again, approver).await {
                 break locked.outcome();
             }
-            ask.timeout = deadline.saturating_duration_since(Instant::now());
+            ask.timeout = approver.left().unwrap_or_default();
         };
         tracing::info!(
             requester = ask.requester.key.split(':').next().unwrap_or(""),
@@ -290,7 +339,7 @@ impl SecretBroker {
             .cloned()
             .collect();
         let lists = join_all(sources.iter().map(|s| async move {
-            tokio::time::timeout(LIST_TIMEOUT, s.items())
+            tokio::time::timeout(LIST_TIMEOUT.min(ask.timeout), s.items())
                 .await
                 .unwrap_or_else(|_| Err(SourceFailure::new("locked", "No answer in time.")))
         }))
@@ -399,7 +448,8 @@ impl SecretBroker {
                 false
             }
             Reply::Decision(_) => {
-                source.unlock().await;
+                // What is left of the request, when the manager waits longer than that.
+                let _ = tokio::time::timeout(ask.timeout, source.unlock()).await;
                 true
             }
         }
@@ -425,6 +475,7 @@ impl SecretBroker {
                     return Outcome::Approved {
                         source: found.source.id().into(),
                         item: found.item.title.clone(),
+                        sites: found.item.parsed_sites(),
                         values,
                     };
                 }
@@ -494,12 +545,21 @@ impl SecretBroker {
         if let Some(v) = &found.item.vault {
             lines.push(format!("Vault: {}", shown(v)));
         }
+        // The request names no page: the value is only for the site of the item.
+        let site = match ask.destination {
+            Destination::AnyPage => found.site(),
+            _ => None,
+        };
+        if let Some(s) = &site {
+            lines.push(format!("Site: {s}"));
+        }
         lines.extend(common_lines(ask));
         let mut card = self.card(ask, "approve", title, lines.join("\n"));
         card.source = Some(found.source.id().into());
         card.source_title = Some(found.source.title().into());
         card.item = Some(shown(&found.item.title));
         card.vault = found.item.vault.as_deref().map(shown);
+        card.site = card.site.or(site);
         card.choices = if ask.destination.bound() {
             vec!["once", "session", "always", "deny"]
         } else {
@@ -545,6 +605,7 @@ impl SecretBroker {
                 source_title: f.source.title().into(),
                 vault: f.item.vault.as_deref().map(shown),
                 account: f.item.account.as_deref().map(shown),
+                site: f.site(),
             })
             .collect();
         let shown_card = self.show(&card);

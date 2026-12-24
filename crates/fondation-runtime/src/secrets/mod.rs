@@ -28,7 +28,7 @@ pub(crate) use files::TYPED_TTL;
 pub use files::{SHORT_TTL, SecretFiles, claim_files, close_files, files};
 pub use grants::AlwaysGrant;
 pub use matching::single_value_field;
-pub use site::Site;
+pub use site::{Site, hosts};
 pub use types::{
     Ask, Destination, FieldKind, ItemKind, Outcome, Release, Requester, SavedItem, SecretSource,
     SecretValue, SourceFailure, WantedField,

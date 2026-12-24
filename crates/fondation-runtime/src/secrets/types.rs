@@ -329,6 +329,8 @@ pub enum Outcome {
     Approved {
         source: String,
         item: String,
+        /// The sites saved with the item.
+        sites: Vec<Site>,
         /// By requested field name. A field the item does not have is absent.
         values: BTreeMap<String, SecretValue>,
     },

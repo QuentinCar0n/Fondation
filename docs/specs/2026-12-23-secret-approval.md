@@ -78,7 +78,8 @@ Card texts, in English, written by the daemon:
     the field when it says more: `Customer number (pin)`). Only these names are looked for in the
     item, and an approval covers only the values named here.
   - `Vault: <name>`
-  - `Site: <host>` (only for a command)
+  - `Site: <host>` (for a command, the site of the request; for a page that nobody named, the
+    sites saved with the item)
   - `Asked by: <requester>`
   - `Reason it gave: <text>` (written by the agent: show it as a quote, never as Fondation's word)
 
@@ -114,7 +115,7 @@ It is the existing `user_input_request` item, with a `secapr_` id, one question,
   "header": "Password manager",
   "question": "Which item should Fondation use for app.supabase.com?\n\nAsked by: an agent in Soma",
   "options": [
-    { "label": "Supabase (Soma)", "description": "OnePass, vault Private", "value": "0" },
+    { "label": "Supabase (Soma)", "description": "OnePass, vault Private, supabase.com", "value": "0" },
     { "label": "Supabase (Test)", "description": "Fondation vault", "value": "1" },
     { "label": "None of these", "description": "Type the value instead", "value": "none" }
   ],
@@ -127,6 +128,8 @@ It is the existing `user_input_request` item, with a `secapr_` id, one question,
 - The answer is `{"item": "<value>"}`. Send `value`, not `label`: two items can share a title.
 - `allow_custom_answer` is `false`. The card must not show a free text field, because a password
   typed there would stay in the chat.
+- The description says what tells two items apart: the manager, the vault, the account and the
+  sites, each one when it is known.
 - Picking an item allows one use of it. `none` opens the entry card. Dismiss is a refusal.
 - At most 12 items.
 
@@ -193,7 +196,7 @@ When a source that is on is locked, and no other source has the item, the chat g
 
 - `kind` is `approve`, `unlock` or `choose`. On `unlock`, `choices` is `["unlock", "deny"]` and
   `item` is `null`. On `choose`, `items` holds
-  `{title, source, source_title, vault, account}` and `choices` is empty.
+  `{title, source, source_title, vault, account, site}` and `choices` is empty.
 - `vault`, `site`, `source`, `source_title`, `item` and `account` can be `null`.
 - `destination` of a pending card is `page` or `process`.
 - `DELETE /api/device-connectors/secret-approvals/{id}`: 204, or 404 when the id is unknown.
@@ -230,11 +233,15 @@ zero, the row links to the manager's own sharing page.
 
 An agent reads these states. The apps do not have to show them, but a transcript can.
 
-`request_secret` accepts `item` (title or id) next to its earlier arguments. `status`:
+`request_secret` accepts `item` (title or id) next to its earlier arguments. `timeoutMs` is for
+the whole request: the search, every card and the entry card. A card closes when the call that
+waits for it is gone. `delivery: "env"` gives a file. When several values are asked together and one
+is refused, the values approved before it are still delivered: `missing` names the others,
+`missing_status` and `missing_note` say why. `status`:
 
 | Status | Other fields | Meaning |
 | --- | --- | --- |
-| `approved` | `source`, `item`, `secretRef(s)` or `file(s)`, `missing`, `missing_status` | from a manager |
+| `approved` | `source`, `item`, `secretRef(s)` or `file(s)`, `missing`, `missing_status`, `missing_note` | from a manager |
 | `saved` | as before | the user typed it |
 | `declined` | `note` | refused: not asked again in this turn |
 | `timed_out`, `cancelled` | `note` | no answer |
@@ -249,8 +256,8 @@ An agent reads these states. The apps do not have to show them, but a transcript
 `integration_off`, `setup`, `error`, and so on. A manager that is not installed counts as
 absent, not as unavailable: the search goes on without it.
 
-A reference from a manager is used once, on a secure page of its site. This holds for the
-references of `secret_get` and `onepassword_get` too: the site is the one saved with the item, and
+A reference from a manager is used once, on a secure page of its site: the page of the request, or
+the sites saved with the item when the request names no page. This holds for the references of `secret_get` and `onepassword_get` too: the site is the one saved with the item, and
 any secure page when the item has none. Their card names the item, its vault and the place where
 the value goes.
 

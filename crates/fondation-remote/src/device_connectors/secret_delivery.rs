@@ -10,12 +10,10 @@ pub(super) fn place(delivery: &str, sites: &[Site]) -> String {
     if delivery != "secretRef" {
         return "for a command the agent runs".into();
     }
-    let mut hosts: Vec<&str> = sites.iter().map(|s| s.host.as_str()).collect();
-    hosts.dedup();
-    if hosts.is_empty() {
+    if sites.is_empty() {
         "on a page in the browser".into()
     } else {
-        format!("on {}", hosts.join(", "))
+        format!("on {}", secrets::hosts(sites))
     }
 }
 

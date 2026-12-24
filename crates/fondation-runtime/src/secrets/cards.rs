@@ -164,18 +164,22 @@ impl ThreadApprover {
             return None;
         }
         tracing::info!(request_id = %request_id, kind = card.kind, "secret_card_opened");
+        let mut open = OpenCard {
+            approver: self,
+            card,
+            waits: true,
+        };
         tokio::select! {
             biased;
-            answer = rx => answer.ok(),
-            _ = closed_with_its_turn(events, request_id.clone()) => {
-                WAITING.lock().remove(&request_id);
+            answer = rx => {
+                open.waits = false;
+                answer.ok()
+            }
+            _ = closed_with_its_turn(events, request_id) => {
+                open.waits = false;
                 None
             }
-            _ = tokio::time::sleep(timeout) => {
-                WAITING.lock().remove(&request_id);
-                self.expire(card);
-                None
-            }
+            _ = tokio::time::sleep(timeout) => None,
         }
     }
 
@@ -201,6 +205,23 @@ impl ThreadApprover {
             command,
         }) {
             tracing::warn!(error = %e, "secret_card_close_failed");
+        }
+    }
+}
+
+/// A card on screen. It closes without an answer when its time is over, and also when the caller
+/// is gone: nobody would use the answer.
+struct OpenCard<'a> {
+    approver: &'a ThreadApprover,
+    card: &'a SecretCard,
+    waits: bool,
+}
+
+impl Drop for OpenCard<'_> {
+    fn drop(&mut self) {
+        WAITING.lock().remove(&self.card.request_id);
+        if self.waits {
+            self.approver.expire(self.card);
         }
     }
 }
@@ -245,10 +266,18 @@ fn question(card: &SecretCard) -> UserInputQuestion {
         .enumerate()
         .map(|(i, item)| UserInputOption {
             label: item.title.clone(),
-            description: Some(match &item.vault {
-                Some(v) => format!("{}, vault {v}", item.source_title),
-                None => item.source_title.clone(),
-            }),
+            description: Some(
+                [
+                    Some(item.source_title.clone()),
+                    item.vault.as_ref().map(|v| format!("vault {v}")),
+                    item.account.clone(),
+                    item.site.clone(),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(", "),
+            ),
             value: Some(i.to_string()),
             preview: None,
         })

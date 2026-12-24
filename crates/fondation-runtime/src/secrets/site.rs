@@ -62,6 +62,17 @@ impl Site {
     }
 }
 
+/// The hosts of these sites, each one once, for a card.
+pub fn hosts(sites: &[Site]) -> String {
+    let mut hosts: Vec<&str> = Vec::new();
+    for site in sites {
+        if !hosts.contains(&site.host.as_str()) {
+            hosts.push(&site.host);
+        }
+    }
+    hosts.join(", ")
+}
+
 fn is_local(url: &Url, name: &str) -> bool {
     if name == "localhost" || name.ends_with(".localhost") {
         return true;

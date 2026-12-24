@@ -368,12 +368,13 @@ enum Saved {
     ToType(serde_json::Map<String, Value>),
 }
 
-/// Looks for the request in the password managers, with an approval of the user.
+/// Looks for the request in the password managers until `end`, with an approval of the user.
 async fn from_managers(
     rt: &Arc<CoreRuntime>,
     thread_id: &str,
     wanted: &Wanted,
     delivery: &str,
+    end: Instant,
 ) -> Result<Saved, String> {
     let as_file = delivery == "file";
     let site = wanted.site();
@@ -396,7 +397,7 @@ async fn from_managers(
                 (Some(s), false) => Destination::Page(s.clone()),
                 (None, false) => Destination::AnyPage,
             },
-            wanted.timeout,
+            end.saturating_duration_since(Instant::now()),
         )
     };
     let whole = rt
@@ -429,22 +430,27 @@ async fn from_managers(
     }
     let mut values = BTreeMap::new();
     let mut from = Vec::new();
+    let mut stop = None;
     for outcome in settled {
         if let Some(answer) = secrets::stopped(&outcome) {
-            return Ok(Saved::Settled(answer));
-        }
-        if let Outcome::Approved {
+            stop = Some(answer);
+        } else if let Outcome::Approved {
             source,
             item,
+            sites,
             values: v,
         } = outcome
             && !v.is_empty()
         {
             from.push((source, item));
-            values.extend(v);
+            let sites = site.clone().map_or(sites, |s| vec![s]);
+            values.extend(v.into_iter().map(|(name, v)| (name, (v, sites.clone()))));
         }
     }
     let mut out = serde_json::Map::new();
+    if let Some(answer) = stop.take_if(|_| values.is_empty()) {
+        return Ok(Saved::Settled(answer));
+    }
     if values.is_empty() {
         return Ok(Saved::ToType(out));
     }
@@ -462,7 +468,10 @@ async fn from_managers(
         out.insert("missing".into(), json!(missing));
     }
     let nothing_left = missing.is_empty();
-    out.extend(secrets::deliver(values, as_file, site.as_ref())?);
+    out.extend(secrets::deliver(values, as_file)?);
+    if let Some(answer) = stop {
+        return Ok(Saved::Settled(merge(out, answer)));
+    }
     Ok(if nothing_left {
         Saved::Settled(Value::Object(out))
     } else {
@@ -478,6 +487,7 @@ fn merge(mut saved: serde_json::Map<String, Value>, typed: Value) -> Value {
     if typed["status"] != "saved" {
         // The approved values stay usable; `missing` still names the others.
         saved.insert("missing_status".into(), typed["status"].clone());
+        saved.insert("missing_note".into(), typed["note"].clone());
         return Value::Object(saved);
     }
     saved.remove("missing");
@@ -491,6 +501,26 @@ fn merge(mut saved: serde_json::Map<String, Value>, typed: Value) -> Value {
     Value::Object(saved)
 }
 
+/// An entry card on screen. It closes when the caller is gone: nobody would use the answer.
+struct OpenEntry<'a> {
+    rt: &'a Arc<CoreRuntime>,
+    item: &'a TurnItem,
+    request_id: &'a str,
+    waits: bool,
+}
+
+impl Drop for OpenEntry<'_> {
+    fn drop(&mut self) {
+        waiters().lock().remove(self.request_id);
+        answered()
+            .lock()
+            .insert(self.request_id.to_string(), Instant::now());
+        if self.waits {
+            set_status(self.rt, self.item, "cancelled", "declined");
+        }
+    }
+}
+
 /// The `request_secret` MCP tool. Waits for the answer.
 pub async fn request_secret(rt: &Arc<CoreRuntime>, args: &Value) -> Result<Value, String> {
     let delivery = args
@@ -498,8 +528,9 @@ pub async fn request_secret(rt: &Arc<CoreRuntime>, args: &Value) -> Result<Value
         .and_then(Value::as_str)
         .unwrap_or("secretRef");
     let delivery = match delivery {
-        "file" => "file",
-        "secretRef" | "env" | "" => "secretRef",
+        // An environment variable is read from the file by the command that needs it.
+        "file" | "env" => "file",
+        "secretRef" | "" => "secretRef",
         other => return Err(format!("delivery must be secretRef or file, not {other}")),
     };
     // Pasted in this thread: no card.
@@ -519,7 +550,8 @@ pub async fn request_secret(rt: &Arc<CoreRuntime>, args: &Value) -> Result<Value
     if answered().lock().contains_key(&req_id) {
         return Err(failure_message("already_answered").into());
     }
-    let saved = match from_managers(rt, &tid, &wanted, delivery).await? {
+    let end = Instant::now() + wanted.timeout;
+    let saved = match from_managers(rt, &tid, &wanted, delivery, end).await? {
         Saved::Settled(answer) => return Ok(answer),
         Saved::ToType(saved) => saved,
     };
@@ -528,9 +560,12 @@ pub async fn request_secret(rt: &Arc<CoreRuntime>, args: &Value) -> Result<Value
         reason,
         url,
         mut fields,
-        timeout,
         ..
     } = wanted;
+    let timed_out = || json!({ "status": "timed_out", "note": NOTE_TIMED_OUT });
+    if end <= Instant::now() {
+        return Ok(merge(saved, timed_out()));
+    }
     if let Some(missing) = saved.get("missing").and_then(Value::as_array) {
         fields.retain(|f| missing.iter().any(|m| m == f.name.as_str()));
     }
@@ -578,9 +613,15 @@ pub async fn request_secret(rt: &Arc<CoreRuntime>, args: &Value) -> Result<Value
         return Err(e);
     }
     tracing::info!(request_id = %req_id, "secret_request_opened");
-    let outcome = tokio::time::timeout(timeout, rx).await;
-    waiters().lock().remove(&req_id);
-    answered().lock().insert(req_id.clone(), Instant::now());
+    let mut open = OpenEntry {
+        rt,
+        item: &item,
+        request_id: &req_id,
+        waits: true,
+    };
+    let outcome = tokio::time::timeout_at(end.into(), rx).await;
+    open.waits = false;
+    drop(open);
     match outcome {
         Ok(Ok(answer)) => {
             tracing::info!(request_id = %req_id, answer = answer.describe(), "secret_request_answered");
@@ -613,10 +654,7 @@ pub async fn request_secret(rt: &Arc<CoreRuntime>, args: &Value) -> Result<Value
         }
         Err(_) => {
             set_status(rt, &item, "cancelled", "declined");
-            Ok(merge(
-                saved,
-                json!({ "status": "timed_out", "note": NOTE_TIMED_OUT }),
-            ))
+            Ok(merge(saved, timed_out()))
         }
     }
 }

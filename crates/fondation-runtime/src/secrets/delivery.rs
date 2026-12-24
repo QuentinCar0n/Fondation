@@ -62,18 +62,22 @@ pub(crate) fn stopped(outcome: &Outcome) -> Option<Value> {
     })
 }
 
+/// An approved value and the sites a reference to it is for.
+pub(crate) type SiteValue = (SecretValue, Vec<Site>);
+
 /// Puts approved values where the requester can use them and says where, under the same names as
 /// a typed secret (`secretRef`, `secretRefs`, `file`, `files`).
 pub(crate) fn deliver(
-    values: BTreeMap<String, SecretValue>,
+    values: BTreeMap<String, SiteValue>,
     as_file: bool,
-    site: Option<&Site>,
 ) -> Result<Map<String, Value>, String> {
     let single = values.len() == 1 && values.contains_key(SINGLE);
     let mut out = Map::new();
     if as_file {
         let id = format!("mgr_{}", uuid::Uuid::new_v4().simple());
-        let values = values.iter().map(|(name, v)| (name.as_str(), v.expose()));
+        let values = values
+            .iter()
+            .map(|(name, (v, _))| (name.as_str(), v.expose()));
         let files = typed::write_files(&id, values, SHORT_TTL)?;
         if single {
             out.insert("file".into(), json!(files[SINGLE]));
@@ -84,8 +88,8 @@ pub(crate) fn deliver(
     }
     let refs: Map<String, Value> = values
         .into_iter()
-        .map(|(name, v)| {
-            let to = RefUse::of_item(site.cloned().into_iter().collect());
+        .map(|(name, (v, sites))| {
+            let to = RefUse::of_item(sites);
             (name, json!(typed::store_ref_for(v.into_inner(), to)))
         })
         .collect();
@@ -169,6 +173,7 @@ impl ExtensionSecrets {
                 source,
                 item,
                 values,
+                ..
             } => {
                 let missing: Vec<&str> = ask
                     .fields
@@ -188,7 +193,8 @@ impl ExtensionSecrets {
                 if !missing.is_empty() {
                     out.insert("missing".into(), json!(missing));
                 }
-                out.extend(deliver(values, true, None)?);
+                let values = values.into_iter().map(|(name, v)| (name, (v, vec![])));
+                out.extend(deliver(values.collect(), true)?);
                 Ok(Value::Object(out))
             }
             other => Ok(stopped(&other)

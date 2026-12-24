@@ -1157,6 +1157,146 @@ async fn values_saved_apart_are_found_and_only_the_rest_is_typed() {
     assert_eq!(out["secretRefs"].as_object().unwrap().len(), 2);
 }
 
+fn login_by_name() -> Value {
+    json!({ "label": "Supabase (Soma)", "fields": [{ "name": "password", "label": "Password" }] })
+}
+
+#[tokio::test]
+async fn a_reference_asked_without_a_page_is_for_the_site_of_the_item() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = FakeSource::with("fake", vec![supabase()]);
+    let rt = chat(dir.path(), &[&src]);
+    let mut events = rt.events_tx.subscribe();
+    let call = ask_in_chat(&rt, login_by_name());
+    let card = next_card(&mut events).await;
+    let TurnItemKind::ApprovalRequest { command, .. } = &card else {
+        panic!("{card:?}");
+    };
+    let detail = command.as_deref().unwrap();
+    assert!(detail.contains("\nSite: supabase.com\n"), "{detail}");
+    let site = rt.secrets.pending()[0].site.clone();
+    assert_eq!(site.as_deref(), Some("supabase.com"));
+    respond(&rt, &card, ApprovalDecision::ApproveOnce);
+    let out = call.await.unwrap().unwrap();
+    let r = out["secretRefs"]["password"].as_str().unwrap();
+    let other = Some("https://other.example/");
+    assert_eq!(consume_ref(r, other), Err("wrong_site"));
+    let here = Some("https://app.supabase.com/");
+    assert_eq!(consume_ref(r, here).unwrap(), VALUE);
+}
+
+#[tokio::test]
+async fn the_question_card_tells_two_items_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut second = supabase();
+    second.id = "it_2".into();
+    second.account = Some("work@example.test".into());
+    let src = FakeSource::with("fake", vec![supabase(), second]);
+    let rt = chat(dir.path(), &[&src]);
+    let mut events = rt.events_tx.subscribe();
+    let call = ask_in_chat(
+        &rt,
+        json!({ "label": "Supabase password", "url": "https://supabase.com" }),
+    );
+    let card = next_card(&mut events).await;
+    let TurnItemKind::UserInputRequest { questions, .. } = &card else {
+        panic!("{card:?}");
+    };
+    let told: Vec<_> = questions[0].options[..2]
+        .iter()
+        .map(|o| o.description.clone().unwrap())
+        .collect();
+    assert_eq!(
+        told,
+        [
+            "FakePass, vault Private, supabase.com",
+            "FakePass, vault Private, work@example.test, supabase.com"
+        ]
+    );
+    call.abort();
+}
+
+#[tokio::test]
+async fn a_request_ends_at_the_time_its_caller_gave() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = FakeSource::with("fake", vec![supabase()]);
+    let rt = chat(dir.path(), &[&src]);
+    let mut events = rt.events_tx.subscribe();
+    let args = json!({ "label": "Supabase password", "url": "https://supabase.com" });
+    let first = ask_in_chat(&rt, args.clone());
+    next_card(&mut events).await;
+    // The first card is still open: the second request waits for it, not longer than its own time.
+    let mut second = args;
+    second["timeoutMs"] = json!(1000);
+    let out = tokio::time::timeout(Duration::from_secs(4), ask_in_chat(&rt, second))
+        .await
+        .expect("an answer in time")
+        .unwrap()
+        .unwrap();
+    assert_eq!(out["status"], "timed_out");
+    first.abort();
+}
+
+#[tokio::test]
+async fn a_value_already_approved_is_kept_when_the_next_one_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = FakeSource::with(
+        "fake",
+        vec![
+            item("v1", "SUPABASE_KEY", ItemKind::Single, &[]),
+            item("v2", "STRIPE_KEY", ItemKind::Single, &[]),
+        ],
+    );
+    let rt = chat(dir.path(), &[&src]);
+    let mut events = rt.events_tx.subscribe();
+    // `env` is a file too: the value is for a command.
+    let call = ask_in_chat(
+        &rt,
+        json!({ "label": "Backend", "delivery": "env", "fields": [
+            { "name": "SUPABASE_KEY", "label": "Supabase key" },
+            { "name": "STRIPE_KEY", "label": "Stripe key" }
+        ] }),
+    );
+    let card = next_card(&mut events).await;
+    respond(&rt, &card, ApprovalDecision::ApproveOnce);
+    let card = next_card(&mut events).await;
+    respond(&rt, &card, deny());
+    let out = call.await.unwrap().unwrap();
+    assert_eq!(out["status"], "approved", "{out}");
+    assert_eq!(out["missing"], json!(["STRIPE_KEY"]));
+    assert_eq!(out["missing_status"], "declined");
+    let file = std::path::PathBuf::from(out["files"]["SUPABASE_KEY"].as_str().unwrap());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), VALUE);
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+#[tokio::test]
+async fn a_card_closes_when_nobody_waits_for_its_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = FakeSource::with("fake", vec![supabase()]);
+    let rt = chat(dir.path(), &[&src]);
+    let mut events = rt.events_tx.subscribe();
+    let open = || {
+        rt.store
+            .load_orchestrator_state()
+            .unwrap()
+            .open_requests
+            .len()
+    };
+    for args in [
+        json!({ "label": "Supabase password", "url": "https://supabase.com" }),
+        json!({ "label": "Stripe API key" }),
+    ] {
+        let call = ask_in_chat(&rt, args);
+        next_card(&mut events).await;
+        assert_eq!(open(), 1);
+        call.abort();
+        assert!(call.await.unwrap_err().is_cancelled());
+        assert_eq!(open(), 0);
+    }
+    assert!(rt.secrets.pending().is_empty());
+}
+
 // ── For an extension ──
 
 #[tokio::test]

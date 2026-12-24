@@ -823,23 +823,27 @@ impl Page {
 
     // ── Input (agent and viewer) ──
 
-    /// Input events return only after the page handled them, so one that opens a JS dialog
-    /// would wait for the dialog. A dialog opening counts as done.
-    async fn input_call(&self, method: &str, params: Value) -> Result<(), String> {
-        let cdp = Arc::clone(&self.cdp);
-        let sid = self.session_id.clone();
-        let m = method.to_string();
-        let mut call = tokio::spawn(async move { cdp.call(Some(&sid), &m, params).await });
-        let deadline = Instant::now() + Duration::from_secs(30);
+    /// `call`, or `None` when a JS dialog opens first: the page answers nothing while it is
+    /// open, and a viewer's answer to it waits behind the input in progress.
+    async fn unless_dialog<T>(
+        &self,
+        call: impl Future<Output = Result<T, String>>,
+    ) -> Result<Option<T>, String> {
+        tokio::pin!(call);
         loop {
             tokio::select! {
-                r = &mut call => return r.map_err(|e| e.to_string())?.map(|_| ()),
+                r = &mut call => return r.map(Some),
                 _ = tokio::time::sleep(Duration::from_millis(40)) => {
-                    if self.state.lock().dialog.is_some() { return Ok(()); }
-                    if Instant::now() >= deadline { return Err(format!("{method} timed out")); }
+                    if self.state.lock().dialog.is_some() { return Ok(None); }
                 }
             }
         }
+    }
+
+    /// An input event. It returns once the page handled it, or opened a dialog.
+    async fn input_call(&self, method: &str, params: Value) -> Result<(), String> {
+        let call = self.cdp.call(self.s(), method, params);
+        self.unless_dialog(call).await.map(|_| ())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -868,14 +872,11 @@ impl Page {
         dy: f64,
         modifiers: i64,
     ) -> Result<(), String> {
-        self.cdp
-            .call(
-                self.s(),
-                "Input.dispatchMouseEvent",
-                json!({ "type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy, "modifiers": modifiers }),
-            )
-            .await
-            .map(|_| ())
+        self.input_call(
+            "Input.dispatchMouseEvent",
+            json!({ "type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy, "modifiers": modifiers }),
+        )
+        .await
     }
 
     pub async fn key(
@@ -905,10 +906,8 @@ impl Page {
     }
 
     pub async fn insert_text(&self, text: &str) -> Result<(), String> {
-        self.cdp
-            .call(self.s(), "Input.insertText", json!({ "text": text }))
+        self.input_call("Input.insertText", json!({ "text": text }))
             .await
-            .map(|_| ())
     }
 
     pub async fn click_at(&self, x: f64, y: f64, button: &str, count: i64) -> Result<(), String> {
@@ -1119,17 +1118,18 @@ impl Page {
         );
         self.state.lock().select_menu = None;
         self.notify(Notice::SelectMenu(None));
-        self.evaluate(&expr, false).await.map(|_| ())
+        self.unless_dialog(self.evaluate(&expr, false))
+            .await
+            .map(|_| ())
     }
 
+    /// Whether a viewer's touch at this point is on a text field. False when a dialog opens.
     pub async fn probe(&self, x: f64, y: f64) -> Result<bool, String> {
-        let v = self
-            .evaluate(
-                &format!("(() => {{ const e = document.elementFromPoint({x}, {y}); return !!e && (e.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(e.tagName)); }})()"),
-                false,
-            )
-            .await?;
-        Ok(v == json!(true))
+        let expr = format!(
+            "(() => {{ const e = document.elementFromPoint({x}, {y}); return !!e && (e.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(e.tagName)); }})()"
+        );
+        let v = self.unless_dialog(self.evaluate(&expr, false)).await?;
+        Ok(v == Some(json!(true)))
     }
 
     // ── Dialogs ──

@@ -484,3 +484,38 @@ async fn a_saved_login_is_typed_into_the_sign_in_form_only() {
     assert!(page.fill_login(&form, None, "fake-pass-9").await.is_err());
     browser.kill();
 }
+
+/// The page opens a dialog while it looks at a viewer's touch: that touch ends, so the viewer's
+/// answer to the dialog is read next.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_dialog_ends_the_input_that_waits_for_the_page() {
+    let browser = browser_or_skip!();
+    let port = serve_fixtures().await;
+    let page = browser
+        .new_page(&format!("http://127.0.0.1:{port}/tools.html"), 800, 600)
+        .await
+        .unwrap();
+    // Busy for half a second, then a dialog: what is asked meanwhile waits for both.
+    let late = "setTimeout(() => { const t = Date.now(); while (Date.now() - t < 500); confirm('Late?') }, 0)";
+    let menu = "(() => { const s = document.getElementById('color'); s.onchange = () => confirm('Late?'); window.__fondation = { answerSelect: () => s.onchange() }; })()";
+    for input in ["probe", "wheel", "text", "select"] {
+        page.evaluate(if input == "select" { menu } else { late }, false)
+            .await
+            .unwrap();
+        let began = std::time::Instant::now();
+        match input {
+            "probe" => assert!(!page.probe(5.0, 5.0).await.unwrap_or(false)),
+            "wheel" => drop(page.wheel(5.0, 5.0, 0.0, 10.0, 0).await),
+            "text" => drop(page.insert_text("a").await),
+            _ => drop(page.answer_select("menu", 1).await),
+        }
+        let took = began.elapsed();
+        eprintln!("{input}: {took:?}");
+        assert!(
+            page.state.lock().dialog.is_some(),
+            "{input}: the dialog is open"
+        );
+        assert!(took < Duration::from_secs(3), "{input} held it {took:?}");
+        page.dialog(false, None, None, None).await.unwrap();
+    }
+}

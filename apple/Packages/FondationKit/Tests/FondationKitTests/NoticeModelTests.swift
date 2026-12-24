@@ -104,6 +104,18 @@ struct NoticeEngineTests {
         #expect(e.submit(machine, preferences: .default, context: ctx, now: t0).surfaces.contains(.banner))
     }
 
+    /// A banner that came before the main chat was open leaves with it on screen (#28): nothing is read by that.
+    @Test func openingTheMainChatTakesTheBannersOfTheChatsAway() {
+        var e = NoticeEngine()
+        let list = NoticeContext(appActive: true)
+        #expect(e.submit(finished(), preferences: .default, context: list, now: t0).surfaces.contains(.banner))
+        e.submit(NoticeDraft(key: "host", category: .hostHealth, title: "Mac", body: "Disk almost full"), preferences: .default, context: list, now: t0)
+        let unread = e.unreadCount
+        e.mainChatOpened()
+        #expect(e.orderedBanners.map(\.record.key) == ["host"])
+        #expect(e.unreadCount == unread)
+    }
+
     /// The chat of a coordinator shows the question of its sub-agent with its answers (#12): no banner over it,
     /// and the inbox keeps it for the person who leaves without an answer.
     @Test func aSubAgentsQuestionShowsNoBannerOverItsOwnChat() throws {

@@ -176,6 +176,7 @@ public final class NoticeCenter {
 
     /// The user opened the thread on this device.
     public func markThreadReadLocally(_ threadId: String) {
+        if threadId == MainChat.threadId, MainChatCenter.shared.isOn { engine.mainChatOpened() }
         // Tell the other devices once per new notice, not on every call (iOS checks every 5 s).
         let latest = engine.history.filter { $0.threadId == threadId }.map(\.lastAt).max()
         let keys = engine.markThreadRead(threadId)

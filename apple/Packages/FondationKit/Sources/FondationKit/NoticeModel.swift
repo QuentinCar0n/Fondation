@@ -605,6 +605,9 @@ public struct NoticeEngine: Equatable, Sendable {
         return Array(Set(keys + bannerKeys))
     }
 
+    /// The main chat came on screen: it says what the banners of the other chats say. They stay unread.
+    public mutating func mainChatOpened() { banners.removeAll { $0.record.threadId != nil } }
+
     public mutating func setRead(key: String, _ read: Bool) {
         guard let i = history.firstIndex(where: { $0.key == key }) else { return }
         history[i].read = read

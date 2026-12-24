@@ -4214,16 +4214,20 @@ public struct SideChatView: View {
                 if draft.uploading > 0 { ProgressView().controlSize(.mini) }
                 if draft.waiting != nil { Text("Sending when ready").textFont(12).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1) }
                 Spacer()
-                Button { send() } label: {
-                    Image(systemName: "arrow.up").glyphFont(12, weight: .semibold)
-                        .foregroundStyle(FStyle.textStrong(scheme))
-                        .frame(width: 28, height: 28)
-                        .background(FStyle.pill(scheme), in: Circle())
+                if let side = sideThread, draft.showsStop(side) {
+                    SideChatStopButton(store: store, threadId: side.id)
+                } else {
+                    Button { send() } label: {
+                        Image(systemName: "arrow.up").glyphFont(12, weight: .semibold)
+                            .foregroundStyle(FStyle.textStrong(scheme))
+                            .frame(width: 28, height: 28)
+                            .background(FStyle.pill(scheme), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(draft.text.trimmingCharacters(in: .whitespaces).isEmpty && draft.files.isEmpty && draft.uploading == 0)
+                    .accessibilityLabel("Send message")
+                    .accessibilityIdentifier("fd.sidechat.send")
                 }
-                .buttonStyle(.plain)
-                .disabled(draft.text.trimmingCharacters(in: .whitespaces).isEmpty && draft.files.isEmpty && draft.uploading == 0)
-                .accessibilityLabel("Send message")
-                .accessibilityIdentifier("fd.sidechat.send")
             }
         }
         .padding(12)

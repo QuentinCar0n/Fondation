@@ -18,7 +18,7 @@ final class MSGlobalVoice {
     /// Brouillon qui reçoit la dictée en cours : id de thread ou `draft:<projet>`.
     var ownerKey: String?
     var label: String?
-    var pending: [String: String] = [:]
+    var pending: [String: [Arrival]] = [:]
     /// Texte partiel de la dictée en cours, par brouillon (affiché dans le champ, remplacé par le final).
     var live: [String: String] = [:]
     /// Change à chaque texte partiel ou final : un seul `onChange` dans le brouillon applique les deux dans l'ordre.
@@ -33,12 +33,17 @@ final class MSGlobalVoice {
         d.start(onText: { [weak self] text in self?.deliver(text) }, onPartial: { [weak self] in self?.setLive($0) })
     }
 
-    /// Journal takes whose text waits in `pending`, then sits in the field, by draft. A field lives in
-    /// memory only, so the audio goes once its text leaves the field (sent, or cleared by the user);
-    /// after a kill the take comes back as "text ready" in Saved dictations (issue #18).
-    var pendingTakes: [String: [UUID]] = [:]
-    var fieldTakes: [String: [UUID]] = [:]
-    var inFlightTakes: Set<UUID> { Set(pendingTakes.values.joined()).union(fieldTakes.values.joined()) }
+    /// Words on their way to a draft. A live take goes at the end of the field. A take transcribed again
+    /// (`recovered`) puts the words the draft misses back at their place (DictationMerge, issue #18).
+    struct Arrival: Equatable {
+        var text: String
+        var take: UUID?
+        var recovered: DictationRecording?
+    }
+
+    /// Takes whose words wait in `pending`, or sit in a draft or in a message on its way: their audio stays
+    /// until the message is sent or the draft thrown away (DictationDraftTakes, issue #18).
+    var inFlightTakes: Set<UUID> { DictationDraftTakes.shared.ids.union(pending.values.joined().compactMap(\.take)) }
 
     func deliver(_ text: String) {
         guard let key = ownerKey else {
@@ -48,37 +53,27 @@ final class MSGlobalVoice {
             MSDictationLive.shared.refreshSaved()
             return
         }
-        let prior = pending[key] ?? ""
-        pending[key] = prior.isEmpty ? text : prior + " " + text
-        if let id = MobileDictation.shared.deliveredTakeId { pendingTakes[key, default: []].append(id) }
+        pending[key, default: []].append(Arrival(text: text, take: endedTake()))
         // "Make issues" gets the same words with [mm:ss] markers; the draft never shows them (#19).
         MSDictationLive.shared.offerIssues(marked: MobileDictation.shared.session.lastMarkedText ?? text, key: key, label: label)
         live[key] = nil
         revision += 1
     }
 
-    /// The field of `key` now holds the dictated text.
-    func confirmTaken(_ key: String) {
-        guard let ids = pendingTakes.removeValue(forKey: key), !ids.isEmpty else { return }
-        fieldTakes[key, default: []] += ids
-        let journal = DictationJournal(root: DictationJournal.defaultRoot())
-        for id in ids { journal.update(id) { $0.deliveredAt = .now } }
+    /// The take that just ended gave these words to a draft: whole, or with stretches still to transcribe.
+    private func endedTake() -> UUID? {
+        guard let id = MobileDictation.shared.session.recordingId, let r = DictationDraftTakes.shared.journal.recording(id),
+              r.state == .transcribed || r.lastError == "partial" else { return nil }
+        return id
     }
 
     /// The field of `key` was emptied (the message went to the outbox, or the user cleared it): the audio
     /// of the takes it held can go.
-    func fieldCleared(_ key: String) {
-        guard let ids = fieldTakes.removeValue(forKey: key), !ids.isEmpty else { return }
-        let journal = DictationJournal(root: DictationJournal.defaultRoot())
-        for id in ids { journal.remove(id) }
-    }
+    func fieldCleared(_ key: String) { DictationDraftTakes.shared.confirm(key) }
 
     /// Texte d'une dictée récupérée (journal audio) : va au brouillon d'origine, pas au brouillon courant.
-    /// `take`: its audio stays until the text leaves the field, as for a live take (#18).
-    func deliver(_ text: String, to key: String, take: UUID? = nil) {
-        let prior = pending[key] ?? ""
-        pending[key] = prior.isEmpty ? text : prior + " " + text
-        if let take { pendingTakes[key, default: []].append(take) }
+    func deliver(_ take: DictationRecording, to key: String) {
+        pending[key, default: []].append(Arrival(text: take.text ?? "", take: take.id, recovered: take))
         revision += 1
     }
 
@@ -88,9 +83,16 @@ final class MSGlobalVoice {
         revision += 1
     }
 
-    /// Texte dicté en attente pour `key` (retiré).
-    func take(_ key: String) -> String? {
-        pending.removeValue(forKey: key)
+    /// `text` with the words that waited for the draft `key`, nil when none did.
+    func take(_ key: String, into text: String) -> String? {
+        guard let arrivals = pending.removeValue(forKey: key) else { return nil }
+        var out = text
+        for a in arrivals {
+            if let r = a.recovered { out = DictationMerge.insert(r, into: out) }
+            else { out += (out.isEmpty || out.hasSuffix(" ") ? "" : " ") + a.text }
+            if let id = a.take { DictationDraftTakes.shared.hold(id, in: key) }
+        }
+        return out
     }
 
     /// Dictée activée dans Settings > Voice et reconnaissance Speech disponible.
@@ -123,10 +125,7 @@ struct MSGlobalVoiceOwner: ViewModifier {
 
     private func apply() {
         if let base { text = base }
-        if let t = voice.take(key) {
-            text += (text.isEmpty || text.hasSuffix(" ") ? "" : " ") + t
-            voice.confirmTaken(key)
-        }
+        if let filled = voice.take(key, into: text) { text = filled }
         if let live = voice.live[key], !live.isEmpty {
             base = text
             text += (text.isEmpty || text.hasSuffix(" ") ? "" : " ") + live

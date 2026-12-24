@@ -151,7 +151,7 @@ struct MobileComposerVoiceControl: View {
                     dictation.dismissError()
                     onOpenSettings()
                 } else {
-                    dictation.retry()
+                    MSDictationLive.shared.retryAfterError()
                 }
             }, onDismiss: { dictation.dismissError() })
         } else if rawAudioMic {

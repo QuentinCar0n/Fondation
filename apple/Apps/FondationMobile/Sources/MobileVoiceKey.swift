@@ -11,6 +11,12 @@ enum MobileVoiceKey {
     /// The new chat of a project (nil: no project picked).
     static func draft(_ projectId: String?) -> String { "draft:\(projectId ?? "")" }
 
+    /// The project of a new chat's draft key; nil for "Just chat".
+    static func projectId(ofDraft key: String) -> String? {
+        let pid = String(key.dropFirst("draft:".count))
+        return pid.isEmpty ? nil : pid
+    }
+
     /// The recording bar shows in one place only: the composer the take writes to.
     static func showsBar(key: String, owner: String?, recording: Bool) -> Bool { recording && owner == key }
 }

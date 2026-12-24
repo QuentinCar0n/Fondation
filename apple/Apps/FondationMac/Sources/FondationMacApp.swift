@@ -290,7 +290,7 @@ struct FondationMacRootView: View {
     @State private var dictation = DictationController()
     @State private var dictationBase = ""
     /// Thread où la dictée a commencé (nil = nouveau chat) : le texte y reste même si on change de thread.
-    @State private var dictationThreadId: String?? = .none
+    @State private var dictationKey = ThreadDraftStore.newThreadKey
     @State private var draftProjectId: String?
 
     // Carte env
@@ -2808,6 +2808,8 @@ struct FondationMacRootView: View {
             .padding(.horizontal, 16)
             .padding(.top, pendingAttachments.isEmpty && ComposerDebug.attachments.isEmpty && AttachmentUploads.shared.entries.isEmpty ? 0 : 12)
 
+            SavedDictationLine(draftKey: draftKey)
+            DictationConnectionLine(dictation.session).padding(.horizontal, 16).padding(.top, 10)
             TextField(cx.visibleSuggestion(store: store, text: promptText) == nil ? PendingQuestion.placeholder(store, fallback: ThreadStatusLine.composerPlaceholder(store.selectedThread) ?? (UIMode.isAdvanced ? "Ask anything. @ files, $ skills, / commands" : "Ask anything. @ files, / commands")) : "", text: promptBinding, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(appFonts.prompt(ReadingMetrics.macMessage))
@@ -2827,7 +2829,8 @@ struct FondationMacRootView: View {
                 .accessibilityLabel("Message \(store.selectedThread?.title ?? "New chat")")
                 .accessibilityIdentifier("fd.composer.field") // AXValue is the text itself
                 .onAppear { ComposerAutocomplete.install() } // prédictions en ligne du système
-                .onChange(of: promptText) { _, t in
+                .onChange(of: promptText) { old, t in
+                    if t.isEmpty, !old.isEmpty { DictationDraftTakes.shared.confirm(draftKey) } // sent, or thrown away (#18)
                     triggers.update(text: t, store: store, projectId: store.activeProject?.id ?? draftProjectId)
                 }
                 .frame(minHeight: 43, alignment: .topLeading)
@@ -2877,7 +2880,7 @@ struct FondationMacRootView: View {
                         dictation.baseURL = store.baseURL // moteurs Whisper local et cloud du démon
                         dictation.projectId = store.shell?.activeThreads.first { $0.id == store.selectedThreadId }?.projectId ?? draftProject?.id
                         dictationBase = promptText.isEmpty ? "" : promptText + " "
-                        dictationThreadId = .some(store.selectedThreadId)
+                        dictationKey = draftKey; dictation.originKey = draftKey; dictation.originLabel = store.selectedThread?.title ?? "New chat"
                         // "Esc discards" : le composer revient au texte d'avant la dictée.
                         dictation.onDiscard = { writeDictation(dictationBase.hasSuffix(" ") ? String(dictationBase.dropLast()) : dictationBase) }
                     }) { t in writeDictation(dictationBase + t) }
@@ -3804,7 +3807,7 @@ struct FondationMacRootView: View {
         ShellRightClick.shared.install()
         QuitShortcutGuard.shared.install()
         Task { await ProviderUpdateToasts.run(store: store) }
-        // [notices] Demandes d'appairage : AppNoticeSources (FondationKit) remplace DeviceApprovalToasts.
+        MacDictationTakes.shared.attach(store, holdsText: { ThreadDraftStore.shared.hasDraft($0) }) { take in editDraft(take.originKey ?? draftKey) { DictationMerge.insert(take, into: $0) } }
     }
 
     private func shellThreadChanged(from old: String?, to new: String?) {
@@ -3832,16 +3835,14 @@ struct FondationMacRootView: View {
 
     /// Texte dicté : dans le composer si le thread d'origine est toujours ouvert, sinon dans le
     /// brouillon de ce thread (jamais dans le thread ouvert entre-temps).
-    private func writeDictation(_ text: String) {
-        guard case .some(let origin) = dictationThreadId, origin != store.selectedThreadId else {
-            promptText = text
-            return
-        }
-        if let origin {
-            ThreadDraftStore.shared.save(threadId: origin, text: text, attachments: ThreadDraftStore.shared.attachments(origin))
-        } else {
-            savedDraft = (text: text, projectId: savedDraft?.projectId ?? draftProjectId)
-        }
+    private func writeDictation(_ text: String) { editDraft(dictationKey) { _ in text } }
+    private var draftKey: String { store.selectedThreadId ?? ThreadDraftStore.newThreadKey }
+
+    private func editDraft(_ key: String, _ change: (String) -> String) {
+        if key == draftKey { promptText = change(promptText); return }
+        if key == ThreadDraftStore.newThreadKey { savedDraft = (text: change(savedDraft?.text ?? ""), projectId: savedDraft?.projectId ?? draftProjectId); return }
+        let old = ThreadDraftStore.shared.drafts[key]
+        ThreadDraftStore.shared.save(threadId: key, text: change(old?.text ?? ""), attachments: old?.attachments ?? [])
     }
 
     private func discardDraft() {

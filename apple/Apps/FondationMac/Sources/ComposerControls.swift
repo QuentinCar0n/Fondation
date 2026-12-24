@@ -1890,6 +1890,7 @@ final class DictationController {
     /// État visuel de la pastille : écoute, préparation (autorisations, moteur) ou transcription du dernier segment.
     var voiceState: DictationVoiceState {
         if isRecording { return .listening }
+        if let id = session.recordingId, MacDictationTakes.shared.transcribing.contains(id) { return .transcribing }
         switch session.phase {
         case .preparing: return .preparing
         case .finishing: return .transcribing
@@ -1912,6 +1913,10 @@ final class DictationController {
     @ObservationIgnored var baseURL: URL?
     /// Projet du composer : son dictionnaire s'ajoute au vocabulaire.
     @ObservationIgnored var projectId: String?
+    /// Draft that gets the words of the next take, and its title: kept with the audio (#18).
+    @ObservationIgnored var originKey = ""
+    @ObservationIgnored var originLabel = ""
+    @ObservationIgnored private var lastPartial = ""
     @ObservationIgnored private var onText: ((String) -> Void)?
     @ObservationIgnored private var simulated = false
     @ObservationIgnored private var watcher: Task<Void, Never>?
@@ -1952,8 +1957,19 @@ final class DictationController {
         session.dismissError()
     }
 
-    /// "Record again" / "Retry transcription" : relance une dictée avec le même rappel.
+    /// The audio of a failed transcription is in the journal: "Retry" transcribes that audio (#18).
+    var canRetryTranscription: Bool {
+        errorCode == DictationError.transcriptionFailed.rawValue
+            && session.recordingId.map { MacDictationTakes.shared.journal.recording($0) != nil } == true
+    }
+
+    /// "Retry transcription" transcribes the same audio again; "Record again" starts a new take.
     func retry() {
+        if canRetryTranscription, let id = session.recordingId {
+            dismissError()
+            MacDictationTakes.shared.add(id)
+            return
+        }
         let cb = onText
         dismissError()
         if let cb { start(onText: cb) }
@@ -2010,11 +2026,16 @@ final class DictationController {
             return
         }
         installEscape()
+        DictationAutoScroll.begin() // the composer this take writes to is followed until the end (#20)
+        MacDictationTakes.shared.prepare(session, key: originKey, label: originLabel)
+        lastPartial = ""
         let env = baseURL.map(EnvironmentSpeechClient.init(baseURL:))
         session.start(settings: MacDictation.settings(projectId: projectId), backends: DictationBackends(environment: env, isMac: true)) { [weak self] text, final in
             guard let self else { return }
-            if !text.isEmpty || final { DictationAutoScroll.follow { self.onText?(text) } } // #20
-            if final { self.removeEscape() }
+            // An empty end never wipes the words the composer already shows (#18).
+            if !text.isEmpty || self.lastPartial.isEmpty { DictationAutoScroll.follow { self.onText?(text) } } // #20
+            if !text.isEmpty { self.lastPartial = text }
+            if final { self.removeEscape(); MacDictationTakes.shared.ended(self.session) }
         }
         watcher?.cancel()
         watcher = Task { @MainActor [weak self] in

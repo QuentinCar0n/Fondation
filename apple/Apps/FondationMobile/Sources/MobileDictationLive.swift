@@ -37,12 +37,16 @@ final class MSDictationLive {
     @ObservationIgnored private let finishHold = MSBackgroundHold("dictation-finish")
     @ObservationIgnored private let recoveryHold = MSBackgroundHold("dictation-recovery")
 
-    let journal = DictationJournal(root: DictationJournal.defaultRoot())
+    let journal = DictationDraftTakes.shared.journal
 
     /// Branche les boutons de la Live Activity et le suivi de la dictée. Appelé une fois au lancement.
     func start(_ store: FondationStoreViewModel) {
         self.store = store
         MSDictationLaunch.install() // normally done by the app delegate already
+        // A draft that did not survive the last run no longer holds its takes: they come back as saved.
+        DictationDraftTakes.shared.reconcile { key in
+            key.hasPrefix("draft:") && MobilePendingTasks.shared.draftText(projectId: MobileVoiceKey.projectId(ofDraft: key)) != nil
+        }
         finishHold.onExpire = { [weak self] in self?.lastMessage = "Saved, transcribes when you open Fondation" }
         refreshSaved()
         recoverOnLaunch()
@@ -98,8 +102,10 @@ final class MSDictationLive {
             AudioServicesPlayAlertSound(SystemSoundID(kSystemSoundID_Vibrate))
         }
         lastWarning = s.micWarning
-        // Retour du Mac : nouvel essai des dictées dont la transcription a échoué.
+        // Retour du Mac : nouvel essai des dictées dont la transcription a échoué. The take in progress is
+        // told too: it says so in one calm line, and sends its missed segments again on the return (#18).
         let connected = store?.isConnected ?? false
+        if connected != wasConnected { s.connectionChanged(connected) }
         if connected && !wasConnected { retryFailed() }
         wasConnected = connected
     }
@@ -189,9 +195,9 @@ final class MSDictationLive {
                 let text: String
                 if rec?.state == .transcribed, let ready = rec?.text, !ready.isEmpty { text = ready }
                 else { text = try await DictationRecovery.transcribe(id, journal: journal, settings: DictationSettings.load(), backends: backends) }
-                if let key = rec?.originKey {
-                    // The audio stays until the text leaves the field (sent or cleared), as for a live take (#18).
-                    MSGlobalVoice.shared.deliver(text, to: key, take: id)
+                if let key = rec?.originKey, let done = journal.recording(id) {
+                    // The audio stays until the text leaves the draft (sent or cleared), as for a live take (#18).
+                    MSGlobalVoice.shared.deliver(done, to: key)
                     lastMessage = "Added to \(rec?.originLabel ?? "the draft")"
                 } else {
                     // No draft to receive it: the text stays in Saved dictations, and is on the clipboard.
@@ -202,6 +208,15 @@ final class MSDictationLive {
                 lastMessage = "Couldn\u{2019}t transcribe yet, the audio is kept"
             }
         }
+    }
+
+    /// "Retry" on the error pill. A failed transcription has its audio: that audio is transcribed again,
+    /// never a new recording in its place (#18). Any other error starts a new take.
+    func retryAfterError() {
+        let d = MobileDictation.shared
+        guard d.error == .transcriptionFailed, let id = d.session.recordingId, journal.recording(id) != nil else { d.retry(); return }
+        d.dismissError()
+        transcribe(id)
     }
 
     /// Suppression demandée par l'utilisateur.

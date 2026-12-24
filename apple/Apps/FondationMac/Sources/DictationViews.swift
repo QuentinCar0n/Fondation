@@ -153,7 +153,7 @@ struct DictationMicButton: View {
                     NotificationCenter.default.post(name: .fondationCommand, object: "settings")
                 } else {
                     // "Record again" : nouvelle prise, le texte déjà tapé est repris comme au clic sur le micro.
-                    onWillStart?()
+                    if !controller.canRetryTranscription { onWillStart?() }
                     controller.retry()
                 }
             } label: {

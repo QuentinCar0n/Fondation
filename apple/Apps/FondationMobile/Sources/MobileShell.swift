@@ -1259,6 +1259,7 @@ struct MobileShellView: View {
 
     @ViewBuilder
     private var composerAccessoryRow: some View {
+        if ownsTake { DictationConnectionLine(dictation.session).padding(.horizontal, 16).padding(.bottom, 6) }
         if !isPad && ownsTake {
             dictationRow
                 .padding(.horizontal, 4)

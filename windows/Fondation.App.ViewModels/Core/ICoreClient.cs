@@ -136,6 +136,9 @@ public interface ICoreClient : IDisposable
 
     internal Task<TurnSendResult> SendTurnAsync(OutgoingTurn turn, TargetThread? target);
 
+    /// <summary>The values and the settings the attached machine keeps, with the copy that <paramref name="state"/> holds.</summary>
+    internal IMachineData Data(DeviceState state) => PlainMachineData.Of(this);
+
     /// <summary>Makes a thread; null: the app is closing.</summary>
     internal Task<NewThreadResult?> CreateThreadAsync(NewThread thread);
 }

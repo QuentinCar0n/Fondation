@@ -155,7 +155,7 @@ public sealed class ShellUiTest(ITestOutputHelper output)
 
         app.OpenSettings("general");
         AppDriver.Shot("05-settings-dark", app.Window);
-        app.Find("fd.settings.group").AsToggleButton().Toggle();
+        app.ToggleFolders();
         app.CloseSettings();
         app.Find("prj_ui_1");
         AppDriver.Shot("09-folders-dark", app.Window);

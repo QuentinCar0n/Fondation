@@ -1,4 +1,5 @@
 using Fondation.App.Navigation;
+using Fondation.App.SettingsPages;
 
 namespace Fondation.App.Areas;
 
@@ -7,6 +8,13 @@ internal static class SettingsGeneralArea
 {
     public static void Register(AppRegistry app)
     {
-        _ = app;
+        app.SettingsPage("general", s => new GeneralPage(s));
+        app.SettingsPage("appearance", s => new AppearancePage(s));
+        app.SettingsPage("chat", s => new ChatPage(s));
+        app.SettingsPage("diffs", s => new DiffsPage(s));
+        app.SettingsPage("threads", s => new ThreadsPage(s));
+        app.SettingsPage("tools", s => new ServersPage(s));
+        app.SettingsPage("customize", s => new CustomizePage(s));
+        Sheets.Register(app);
     }
 }

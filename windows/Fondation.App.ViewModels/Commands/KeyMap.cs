@@ -10,7 +10,7 @@ namespace Fondation.App.Commands;
 /// </summary>
 public sealed class KeyMap
 {
-    private const string Key = "pref.keybindings";
+    internal const string Key = "pref.keybindings";
 
     /// <summary>
     /// The list of the Windows apps. The Mac keeps its own under <c>keybindings</c>: the default keys differ
@@ -84,6 +84,18 @@ public sealed class KeyMap
 
     /// <summary>Makes sure the file is there for an editor.</summary>
     public bool EnsureFile() => System.IO.File.Exists(file) || WriteFile(prefs.Text(Key) is { Length: > 0 } saved ? saved : Rust.KeybindingsWrite(list));
+
+    /// <summary>Back to the keys of the app: the file goes, and the list with the setting.</summary>
+    public void Forget()
+    {
+        try
+        {
+            System.IO.File.Delete(file);
+            System.IO.File.Delete(file + ".stamp");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log($"keybindings.json not deleted: {e.GetType().Name}"); }
+        Load();
+    }
 
     private void Load()
     {

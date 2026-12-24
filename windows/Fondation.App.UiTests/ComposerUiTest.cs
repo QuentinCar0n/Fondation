@@ -313,7 +313,7 @@ public sealed class ComposerUiTest(ITestOutputHelper output)
         AppDriver.Shot("composer-12-models-minimal-dark", app.Window);
         Escape();
         app.OpenSettings("general");
-        AppDriver.Until("the switch of the advanced interface", () => app.Window.FindFirstDescendant("fd.settings.advanced")).AsToggleButton().Toggle();
+        app.SetAdvanced(true);
         app.CloseSettings();
         AppDriver.ToFront(app.Window);
         app.Find("fd.home.workspace");

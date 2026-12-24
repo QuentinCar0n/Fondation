@@ -330,7 +330,7 @@ public sealed class ThreadUiTest(ITestOutputHelper output)
 
             // The advanced interface: the tools with their details, the figures beside the fold.
             app.OpenSettings("general");
-            AppDriver.Until("the switch of the advanced interface", () => app.Window.FindFirstDescendant("fd.settings.advanced")).AsToggleButton().Toggle();
+            app.SetAdvanced(true);
             app.CloseSettings();
             app.Find("fd.thread.scroll");
             Thread.Sleep(1200);

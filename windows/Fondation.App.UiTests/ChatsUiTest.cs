@@ -86,7 +86,7 @@ public sealed class ChatsUiTest(ITestOutputHelper output)
     private static void Advanced(AppDriver app)
     {
         app.OpenSettings("general");
-        AppDriver.Until("the switch of the advanced interface", () => app.Window.FindFirstDescendant("fd.settings.advanced")).AsToggleButton().Toggle();
+        app.SetAdvanced(true);
         app.CloseSettings();
         AppDriver.ToFront(app.Window);
     }
@@ -279,7 +279,7 @@ public sealed class ChatsUiTest(ITestOutputHelper output)
     private void Folders(AppDriver app)
     {
         app.OpenSettings("general");
-        app.Find("fd.settings.group").AsToggleButton().Toggle();
+        app.ToggleFolders();
         app.CloseSettings();
         app.Find("prj_c_1");
         AppDriver.Shot("chats-22-folders-light", app.Window);
@@ -289,7 +289,7 @@ public sealed class ChatsUiTest(ITestOutputHelper output)
         AppDriver.Until("the folder closed", () => !app.Shows("thr_1") && app.Find("prj_c_1").ItemStatus == "Collapsed");
         app.Click("prj_c_1");
         app.OpenSettings("general");
-        app.Find("fd.settings.group").AsToggleButton().Toggle();
+        app.ToggleFolders();
         app.CloseSettings();
         Note("folders");
     }

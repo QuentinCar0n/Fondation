@@ -45,7 +45,9 @@ public class AppModel
         Log = log;
         Post = post;
         Clock = new Clock(prefs);
-        Daemon = new DaemonSettings(core, settings);
+        Daemon = new DaemonSettings(core, settings, prefs);
+        Overrides = new ProjectOverrides(this);
+        Policy = new PolicyModel(this);
         Keys = new KeyMap(prefs, keybindingsFile, log);
         Commands = new CommandCenter(log);
         Shell = new ShellViewModel(core, session, settings, prefs, post, log);
@@ -73,6 +75,15 @@ public class AppModel
     public SettingsStore Settings { get; }
     public Prefs Prefs { get; }
     public DaemonSettings Daemon { get; }
+
+    /// <summary>The values the machine keeps for all its devices.</summary>
+    public IMachineData Data => Core.Data(Prefs.State);
+    public ProjectOverrides Overrides { get; }
+
+    public PolicyModel Policy { get; }
+
+    /// <summary>The project the settings speak of.</summary>
+    public SettingsScope Scope { get; } = new();
     public KeyMap Keys { get; }
     public CommandCenter Commands { get; }
     public ShellViewModel Shell { get; }
@@ -157,5 +168,6 @@ public class AppModel
             catch (uniffi.fondation_client_core.StateException e) { Log($"theme of the daemon not kept: {e.GetType().Name}"); }
         }
         await Keys.SyncAsync(Core);
+        await new SettingsImport(this).SyncAsync();
     }
 }

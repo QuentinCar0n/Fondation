@@ -85,6 +85,7 @@ public static class Kit
     {
         "Auto" => GridLength.Auto,
         "*" => new GridLength(1, GridUnitType.Star),
+        [.. var weight, '*'] => new GridLength(double.Parse(weight, System.Globalization.CultureInfo.InvariantCulture), GridUnitType.Star),
         _ => new GridLength(double.Parse(text, System.Globalization.CultureInfo.InvariantCulture)),
     };
 

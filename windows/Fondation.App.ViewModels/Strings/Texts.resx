@@ -1458,6 +1458,531 @@ New thread in current project: Shift+click</value></data>
   <!-- area: git -->
 
   <!-- area: settings-general -->
+  <data name="General_Sidebar" xml:space="preserve"><value>Sidebar</value></data>
+  <data name="General_Navigation" xml:space="preserve"><value>Navigation entries</value></data>
+  <data name="General_NavigationDetail" xml:space="preserve"><value>Choose which links appear in the sidebar. Settings always stays visible, and Usage lives on the account bar ring. Saved on this device.</value></data>
+  <data name="General_NavigationCount" xml:space="preserve"><value>{n} of 2 on</value></data>
+  <data name="General_NavigationName" xml:space="preserve"><value>Navigation entries: {n} of 2 on</value></data>
+  <data name="General_PullRequests" xml:space="preserve"><value>Pull requests</value></data>
+  <data name="General_Issues" xml:space="preserve"><value>Issues</value></data>
+  <data name="General_ShowAll" xml:space="preserve"><value>Show all</value></data>
+  <data name="General_Grouping" xml:space="preserve"><value>Project grouping</value></data>
+  <data name="General_GroupingDetail" xml:space="preserve"><value>Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders. Same setting as Boring sidebar in Labs.</value></data>
+  <data name="General_GroupingReset" xml:space="preserve"><value>Reset project grouping to default</value></data>
+  <data name="General_Order" xml:space="preserve"><value>Project order</value></data>
+  <data name="General_OrderDetail" xml:space="preserve"><value>Order of projects in the sidebar project picker and command palette.</value></data>
+  <data name="General_OrderUpdated" xml:space="preserve"><value>Last user message</value></data>
+  <data name="General_OrderCreated" xml:space="preserve"><value>Created at</value></data>
+  <data name="General_OrderManual" xml:space="preserve"><value>Manual</value></data>
+  <data name="General_Working" xml:space="preserve"><value>Working section</value></data>
+  <data name="General_WorkingDetail" xml:space="preserve"><value>Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. The boring sidebar in Labs has no Working section.</value></data>
+  <data name="General_WorkingReset" xml:space="preserve"><value>Reset working section to default</value></data>
+  <data name="General_Confirmations" xml:space="preserve"><value>Confirmations</value></data>
+  <data name="General_Ask" xml:space="preserve"><value>Ask before deleting or archiving</value></data>
+  <data name="General_AskDetail" xml:space="preserve"><value>Ask before a chat is deleted or archived.</value></data>
+  <data name="General_Unpin" xml:space="preserve"><value>Unpin confirmation</value></data>
+  <data name="General_UnpinDetail" xml:space="preserve"><value>Ask before unpinning a thread from the pinned section.</value></data>
+  <data name="General_UnpinName" xml:space="preserve"><value>Confirm thread unpinning</value></data>
+  <data name="General_Archive" xml:space="preserve"><value>Archive confirmation</value></data>
+  <data name="General_ArchiveDetail" xml:space="preserve"><value>Require a second click on the inline archive action before a thread is archived.</value></data>
+  <data name="General_ArchiveName" xml:space="preserve"><value>Confirm thread archiving</value></data>
+  <data name="General_Delete" xml:space="preserve"><value>Delete confirmation</value></data>
+  <data name="General_DeleteDetail" xml:space="preserve"><value>Ask before deleting a thread and its chat history.</value></data>
+  <data name="General_DeleteName" xml:space="preserve"><value>Confirm thread deletion</value></data>
+  <data name="General_Terminal" xml:space="preserve"><value>Terminal close confirmation</value></data>
+  <data name="General_TerminalDetail" xml:space="preserve"><value>Ask before closing terminals and stopping their running processes.</value></data>
+  <data name="General_TerminalName" xml:space="preserve"><value>Confirm terminal closing</value></data>
+  <data name="General_Quit" xml:space="preserve"><value>Quit shortcut</value></data>
+  <data name="General_QuitDetail" xml:space="preserve"><value>Hold mode also quits on two quick presses.</value></data>
+  <data name="General_QuitDirect" xml:space="preserve"><value>Direct</value></data>
+  <data name="General_QuitHold" xml:space="preserve"><value>Hold</value></data>
+  <data name="General_QuitDouble" xml:space="preserve"><value>Double press</value></data>
+  <data name="General_QuitName" xml:space="preserve"><value>Quit shortcut behavior</value></data>
+  <data name="General_QuitReset" xml:space="preserve"><value>Reset quit shortcut behavior to default</value></data>
+  <data name="General_Display" xml:space="preserve"><value>Display</value></data>
+  <data name="General_Language" xml:space="preserve"><value>Language</value></data>
+  <data name="General_LanguageDetail" xml:space="preserve"><value>System default follows your browser or OS language.</value></data>
+  <data name="General_SystemDefault" xml:space="preserve"><value>System default</value></data>
+  <data name="General_English" xml:space="preserve"><value>English</value></data>
+  <data name="General_French" xml:space="preserve"><value>Français</value></data>
+  <data name="General_Time" xml:space="preserve"><value>Time format</value></data>
+  <data name="General_TimeDetail" xml:space="preserve"><value>System default follows your browser or OS clock preference.</value></data>
+  <data name="General_Time12" xml:space="preserve"><value>12-hour</value></data>
+  <data name="General_Time24" xml:space="preserve"><value>24-hour</value></data>
+  <data name="General_TimeName" xml:space="preserve"><value>Timestamp format</value></data>
+  <data name="Look_ModeName" xml:space="preserve"><value>Appearance mode</value></data>
+  <data name="Look_FollowSystem" xml:space="preserve"><value>Follow the system appearance</value></data>
+  <data name="Look_UseLight" xml:space="preserve"><value>Use light mode</value></data>
+  <data name="Look_UseDark" xml:space="preserve"><value>Use dark mode</value></data>
+  <data name="Look_Palettes" xml:space="preserve"><value>Accent palettes</value></data>
+  <data name="Look_SearchThemes" xml:space="preserve"><value>Search themes...</value></data>
+  <data name="Look_CancelRemove" xml:space="preserve"><value>Cancel and clear the selection</value></data>
+  <data name="Look_RemoveSelected" xml:space="preserve"><value>Remove selected</value></data>
+  <data name="Look_RemoveThemes" xml:space="preserve"><value>Remove themes</value></data>
+  <data name="Look_AddTheme" xml:space="preserve"><value>Add theme</value></data>
+  <data name="Look_PalettesName" xml:space="preserve"><value>Colors &amp; themes</value></data>
+  <data name="Look_Select" xml:space="preserve"><value>Select {name}</value></data>
+  <data name="Look_NowLight" xml:space="preserve"><value>It’s now your light theme.</value></data>
+  <data name="Look_NowDark" xml:space="preserve"><value>It’s now your dark theme.</value></data>
+  <data name="Look_NowActive" xml:space="preserve"><value>It’s now active.</value></data>
+  <data name="Look_NotSelected" xml:space="preserve"><value>Theme added, but it could not be selected. Try again.</value></data>
+  <data name="Look_RemoveMessage" xml:space="preserve"><value>You can bring it back anytime by importing its JSON file.</value></data>
+  <data name="Look_Text" xml:space="preserve"><value>Text</value></data>
+  <data name="Look_TextSize" xml:space="preserve"><value>Text size</value></data>
+  <data name="Look_TextSizeDetail" xml:space="preserve"><value>Size of the text outside code blocks and the terminal.</value></data>
+  <data name="Look_TextSizeReset" xml:space="preserve"><value>Reset text size to default</value></data>
+  <data name="Look_Px" xml:space="preserve"><value>{n} px</value></data>
+  <data name="Look_Interface" xml:space="preserve"><value>Interface</value></data>
+  <data name="Look_Glass" xml:space="preserve"><value>Glass opacity</value></data>
+  <data name="Look_GlassDetail" xml:space="preserve"><value>Higher values make menus, dialogs, and the composer more solid.</value></data>
+  <data name="Look_ChatWidth" xml:space="preserve"><value>Chat width</value></data>
+  <data name="Look_ChatWidthDetail" xml:space="preserve"><value>Set how wide messages and the composer can grow on large screens.</value></data>
+  <data name="Look_Compact" xml:space="preserve"><value>Compact</value></data>
+  <data name="Look_Comfortable" xml:space="preserve"><value>Comfortable</value></data>
+  <data name="Look_Wide" xml:space="preserve"><value>Wide</value></data>
+  <data name="Look_FullWidth" xml:space="preserve"><value>Full width</value></data>
+  <data name="Look_Details" xml:space="preserve"><value>Thread details</value></data>
+  <data name="Look_DetailsDetail" xml:space="preserve"><value>Choose what the thread details card shows. On the card, right-click for this list or drag an item to move it.</value></data>
+  <data name="Look_DetailsCount" xml:space="preserve"><value>{shown} of {total} on</value></data>
+  <data name="Look_DetailsName" xml:space="preserve"><value>Thread details: {shown} of {total} on</value></data>
+  <data name="Look_Rows" xml:space="preserve"><value>Sidebar thread rows</value></data>
+  <data name="Look_RowsDetail" xml:space="preserve"><value>Choose what sidebar thread cards show, and where.</value></data>
+  <data name="Look_Customize" xml:space="preserve"><value>Customize</value></data>
+  <data name="Look_Effort" xml:space="preserve"><value>Effort display</value></data>
+  <data name="Look_EffortDetail" xml:space="preserve"><value>Show reasoning effort in the composer as its name, such as High, or as bars.</value></data>
+  <data name="Look_EffortWord" xml:space="preserve"><value>Word (default)</value></data>
+  <data name="Look_EffortBars" xml:space="preserve"><value>Bars</value></data>
+  <data name="Look_Math" xml:space="preserve"><value>Render math</value></data>
+  <data name="Look_MathDetail" xml:space="preserve"><value>Typeset LaTeX math, such as $x^2$ or \[x^2\], in messages and Markdown previews. The composer keeps TeX source editable.</value></data>
+  <data name="Look_MathReset" xml:space="preserve"><value>Reset math rendering to default</value></data>
+  <data name="Look_Panels" xml:space="preserve"><value>Panel animations</value></data>
+  <data name="Look_PanelsDetail" xml:space="preserve"><value>Set how fast panels open and close.</value></data>
+  <data name="Look_Ms" xml:space="preserve"><value>{n} ms</value></data>
+  <data name="Look_PanelsName" xml:space="preserve"><value>Panel animation duration</value></data>
+  <data name="Look_PanelsReplay" xml:space="preserve"><value>Replay panel animation preview</value></data>
+  <data name="Look_Context" xml:space="preserve"><value>Composer context</value></data>
+  <data name="Look_ContextDetail" xml:space="preserve"><value>Keep branch and worktree controls below the composer after a thread starts.</value></data>
+  <data name="Look_ContextName" xml:space="preserve"><value>Keep composer context visible in active threads</value></data>
+  <data name="Look_ContextReset" xml:space="preserve"><value>Reset composer context to default</value></data>
+  <data name="Look_Translucent" xml:space="preserve"><value>Translucent sidebar</value></data>
+  <data name="Look_TranslucentDetail" xml:space="preserve"><value>Use Mica behind the left sidebar.</value></data>
+  <data name="Look_Typography" xml:space="preserve"><value>Typography</value></data>
+  <data name="Look_Mono" xml:space="preserve"><value>Monospace font</value></data>
+  <data name="Look_MonoDetail" xml:space="preserve"><value>Code blocks, diffs, file previews, and the terminal.</value></data>
+  <data name="Look_MonoFamily" xml:space="preserve"><value>Monospace font family</value></data>
+  <data name="Look_MonoReset" xml:space="preserve"><value>Reset monospace font to default</value></data>
+  <data name="Look_Code" xml:space="preserve"><value>Code font</value></data>
+  <data name="Look_CodeDetail" xml:space="preserve"><value>Code blocks, diffs, and file previews.</value></data>
+  <data name="Look_CodeSize" xml:space="preserve"><value>Code font size</value></data>
+  <data name="Look_CodeReset" xml:space="preserve"><value>Reset code font to default</value></data>
+  <data name="Look_SampleName" xml:space="preserve"><value>Terminal input</value></data>
+  <data name="Look_Sample" xml:space="preserve"><value>$ cargo test --workspace
+   Compiling fondation-remote v0.1.0
+    Finished test [unoptimized] in 4.21s</value></data>
+  <data name="Look_Prompt" xml:space="preserve"><value>Prompt font</value></data>
+  <data name="Look_PromptDetail" xml:space="preserve"><value>The composer and your messages.</value></data>
+  <data name="Look_SameAsMono" xml:space="preserve"><value>Same as monospace</value></data>
+  <data name="Look_PromptFamily" xml:space="preserve"><value>Prompt font family</value></data>
+  <data name="Look_PromptSize" xml:space="preserve"><value>Prompt font size</value></data>
+  <data name="Look_Terminal" xml:space="preserve"><value>Terminal font</value></data>
+  <data name="Look_TerminalDetail" xml:space="preserve"><value>The integrated terminal.</value></data>
+  <data name="Look_TerminalFamily" xml:space="preserve"><value>Terminal font family</value></data>
+  <data name="Look_TerminalSize" xml:space="preserve"><value>Terminal font size</value></data>
+  <data name="Look_Wrap" xml:space="preserve"><value>Word wrap</value></data>
+  <data name="Look_WrapDetail" xml:space="preserve"><value>Wrap long lines in code blocks, diffs, and file previews by default.</value></data>
+  <data name="Look_WrapName" xml:space="preserve"><value>Wrap code, diffs, and file previews by default</value></data>
+  <data name="Look_WrapReset" xml:space="preserve"><value>Reset word wrapping to default</value></data>
+  <data name="Look_Separate" xml:space="preserve"><value>Separate fonts</value></data>
+  <data name="Look_SeparateDetail" xml:space="preserve"><value>Set the prompt, code, and terminal fonts separately instead of one monospace font.</value></data>
+  <data name="Look_Smoothing" xml:space="preserve"><value>Font smoothing</value></data>
+  <data name="Look_SmoothingDetail" xml:space="preserve"><value>Use thinner grayscale text smoothing instead of the Windows default.</value></data>
+  <data name="Look_SearchFonts" xml:space="preserve"><value>Search fonts</value></data>
+  <data name="Look_NoFonts" xml:space="preserve"><value>No fonts found.</value></data>
+  <data name="Look_FixedWidth" xml:space="preserve"><value>Code and terminal need a fixed-width font, so the current font was kept.</value></data>
+  <data name="Import_Title" xml:space="preserve"><value>Add a theme</value></data>
+  <data name="Import_Drop" xml:space="preserve"><value>Drop Fondation or VS Code .json files</value></data>
+  <data name="Import_File" xml:space="preserve"><value>or import a file</value></data>
+  <data name="Import_Json" xml:space="preserve"><value>Theme JSON</value></data>
+  <data name="Import_Update" xml:space="preserve"><value>Update existing</value></data>
+  <data name="Import_TooLarge" xml:space="preserve"><value>That file is {size}. Theme files are only a few KB, so this one was not read (limit {limit}).</value></data>
+  <data name="Import_Unreadable" xml:space="preserve"><value>Could not read that file. Paste the JSON below instead.</value></data>
+  <data name="Import_Unknown" xml:space="preserve"><value>This is not a Fondation or VS Code theme file.</value></data>
+  <data name="ChatPrefs_Composer" xml:space="preserve"><value>Composer</value></data>
+  <data name="ChatPrefs_Keyboard" xml:space="preserve"><value>Keyboard</value></data>
+  <data name="ChatPrefs_Send" xml:space="preserve"><value>Send shortcut</value></data>
+  <data name="ChatPrefs_SendWith" xml:space="preserve"><value>Send with</value></data>
+  <data name="ChatPrefs_SendDetail" xml:space="preserve"><value>Choose when Enter sends a prompt or inserts a new line</value></data>
+  <data name="ChatPrefs_Enter" xml:space="preserve"><value>Enter</value></data>
+  <data name="ChatPrefs_CtrlEnter" xml:space="preserve"><value>Ctrl + Enter</value></data>
+  <data name="ChatPrefs_Picker" xml:space="preserve"><value>Model picker</value></data>
+  <data name="ChatPrefs_PickerDetail" xml:space="preserve"><value>Full shows providers, models, and reasoning side by side. Minimal is one short list of your favorite and recent models.</value></data>
+  <data name="ChatPrefs_Full" xml:space="preserve"><value>Full (default)</value></data>
+  <data name="ChatPrefs_Minimal" xml:space="preserve"><value>Minimal</value></data>
+  <data name="ChatPrefs_PickerReset" xml:space="preserve"><value>Reset model picker to default</value></data>
+  <data name="ChatPrefs_Label" xml:space="preserve"><value>Model label in composer</value></data>
+  <data name="ChatPrefs_LabelDetail" xml:space="preserve"><value>Choose what the model button shows. Icon only keeps the details in its tooltip.</value></data>
+  <data name="ChatPrefs_LabelIcon" xml:space="preserve"><value>Icon only</value></data>
+  <data name="ChatPrefs_LabelReset" xml:space="preserve"><value>Reset model label to default</value></data>
+  <data name="ChatPrefs_Skills" xml:space="preserve"><value>Show skills in slash menu</value></data>
+  <data name="ChatPrefs_SkillsDetail" xml:space="preserve"><value>Also include skills in the / command menu. Skills always appear when you type $.</value></data>
+  <data name="ChatPrefs_FollowUps" xml:space="preserve"><value>Follow-ups</value></data>
+  <data name="ChatPrefs_Running" xml:space="preserve"><value>While the agent is running</value></data>
+  <data name="ChatPrefs_RunningDetail" xml:space="preserve"><value>Decide for me: a correction or addition (no, wait, also…) reaches the agent now, anything else waits for its own turn. Shared with your iPhone. Press {keys} to do the other one for one message.</value></data>
+  <data name="ChatPrefs_RunAuto" xml:space="preserve"><value>Decide for me</value></data>
+  <data name="ChatPrefs_RunAsk" xml:space="preserve"><value>Ask</value></data>
+  <data name="ChatPrefs_RunQueue" xml:space="preserve"><value>Always queue</value></data>
+  <data name="ChatPrefs_RunSteer" xml:space="preserve"><value>Always steer</value></data>
+  <data name="ChatPrefs_Behavior" xml:space="preserve"><value>Follow-up behavior</value></data>
+  <data name="ChatPrefs_BehaviorDetail" xml:space="preserve"><value>Queue follow-ups while the agent runs or steer the current run. Press {keys} to do the opposite for one message.</value></data>
+  <data name="ChatPrefs_Steer" xml:space="preserve"><value>Steer</value></data>
+  <data name="ChatPrefs_Queue" xml:space="preserve"><value>Queue</value></data>
+  <data name="ChatPrefs_KeysEnter" xml:space="preserve"><value>Ctrl + Enter</value></data>
+  <data name="ChatPrefs_KeysCtrl" xml:space="preserve"><value>Ctrl + Shift + Enter</value></data>
+  <data name="ChatPrefs_Subagents" xml:space="preserve"><value>Subagents and side chats</value></data>
+  <data name="ChatPrefs_OpenIn" xml:space="preserve"><value>Open subagents and side chats in</value></data>
+  <data name="ChatPrefs_OpenInDetail" xml:space="preserve"><value>Where a click opens a subagent, a side chat, or a thread on a linked environment. Ctrl-click or middle-click opens it in the main view instead.</value></data>
+  <data name="ChatPrefs_Panel" xml:space="preserve"><value>Side panel</value></data>
+  <data name="ChatPrefs_Main" xml:space="preserve"><value>Main view</value></data>
+  <data name="ChatPrefs_Activity" xml:space="preserve"><value>Activity</value></data>
+  <data name="ChatPrefs_Tools" xml:space="preserve"><value>Tool calls in chat</value></data>
+  <data name="ChatPrefs_ToolsDetail" xml:space="preserve"><value>Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.</value></data>
+  <data name="ChatPrefs_ShowAll" xml:space="preserve"><value>Show all</value></data>
+  <data name="ChatPrefs_HideOk" xml:space="preserve"><value>Hide successful</value></data>
+  <data name="ChatPrefs_Zen" xml:space="preserve"><value>Zen</value></data>
+  <data name="ChatPrefs_ToolsReset" xml:space="preserve"><value>Reset tool calls in chat to default</value></data>
+  <data name="ChatPrefs_Reader" xml:space="preserve"><value>Screen reader</value></data>
+  <data name="ChatPrefs_Announce" xml:space="preserve"><value>Screen reader announcements</value></data>
+  <data name="ChatPrefs_AnnounceDetail" xml:space="preserve"><value>What a screen reader hears from the open thread: a turn starting, needing you, and ending. Status and messages adds what the agent writes before its last message. Everything adds each step.</value></data>
+  <data name="ChatPrefs_Off" xml:space="preserve"><value>Off</value></data>
+  <data name="ChatPrefs_Status" xml:space="preserve"><value>Status only</value></data>
+  <data name="ChatPrefs_Messages" xml:space="preserve"><value>Status and messages</value></data>
+  <data name="ChatPrefs_Everything" xml:space="preserve"><value>Everything</value></data>
+  <data name="ChatPrefs_Window" xml:space="preserve"><value>Screen reader window title</value></data>
+  <data name="ChatPrefs_WindowDetail" xml:space="preserve"><value>Start the window title with the thread's status, like Needs approval, and its name, so screen readers read them first when you switch apps. Taskbars, shared screens, and time trackers see it too.</value></data>
+  <data name="ChatPrefs_WindowReset" xml:space="preserve"><value>Reset screen reader window title to default</value></data>
+  <data name="Diffs_Title" xml:space="preserve"><value>Diffs</value></data>
+  <data name="Diffs_Layout" xml:space="preserve"><value>Diff layout</value></data>
+  <data name="Diffs_LayoutDetail" xml:space="preserve"><value>Show diffs stacked or side by side. The toggle in the diff toolbar changes this too.</value></data>
+  <data name="Diffs_Stacked" xml:space="preserve"><value>Stacked</value></data>
+  <data name="Diffs_Split" xml:space="preserve"><value>Side by side</value></data>
+  <data name="Diffs_LayoutReset" xml:space="preserve"><value>Reset diff layout to default</value></data>
+  <data name="Diffs_Whitespace" xml:space="preserve"><value>Hide whitespace changes</value></data>
+  <data name="Diffs_WhitespaceDetail" xml:space="preserve"><value>Set whether the diff panel ignores whitespace-only edits by default.</value></data>
+  <data name="Diffs_WhitespaceName" xml:space="preserve"><value>Hide whitespace changes by default</value></data>
+  <data name="Diffs_State" xml:space="preserve"><value>Default diff file state</value></data>
+  <data name="Diffs_StateDetail" xml:space="preserve"><value>Start with files expanded or collapsed when opening diffs or a pull request's Code tab.</value></data>
+  <data name="Diffs_Collapsed" xml:space="preserve"><value>Collapsed</value></data>
+  <data name="Diffs_Expanded" xml:space="preserve"><value>Expanded</value></data>
+  <data name="Diffs_StateReset" xml:space="preserve"><value>Reset default diff file state to default</value></data>
+  <data name="Diffs_Colors" xml:space="preserve"><value>Diff colors</value></data>
+  <data name="Diffs_ColorsDetail" xml:space="preserve"><value>Choose colors for additions and deletions, including change counts.</value></data>
+  <data name="Diffs_RedGreen" xml:space="preserve"><value>Red &amp; green</value></data>
+  <data name="Diffs_BlueOrange" xml:space="preserve"><value>Blue &amp; orange</value></data>
+  <data name="Diffs_PullRequests" xml:space="preserve"><value>Pull requests</value></data>
+  <data name="Diffs_Proactive" xml:space="preserve"><value>Open pull requests and changes panels proactively</value></data>
+  <data name="Diffs_ProactiveDetail" xml:space="preserve"><value>Open linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.</value></data>
+  <data name="Diffs_InApp" xml:space="preserve"><value>Open pull requests in Fondation</value></data>
+  <data name="Diffs_InAppDetail" xml:space="preserve"><value>Clicking a pull request link opens it in Fondation. Turn off to open pull request links like any other link, on your git host.</value></data>
+  <data name="Scope_AllEnvironments" xml:space="preserve"><value>All environments</value></data>
+  <data name="Scope_DeviceNote" xml:space="preserve"><value>Saved on this device. Select All projects to change it.</value></data>
+  <data name="Look_OnlyLight" xml:space="preserve"><value>Use for light mode only</value></data>
+  <data name="Look_OnlyDark" xml:space="preserve"><value>Use for dark mode only</value></data>
+  <data name="Look_Both" xml:space="preserve"><value>Use for both light and dark</value></data>
+  <data name="Look_Duplicate" xml:space="preserve"><value>Duplicate theme</value></data>
+  <data name="Look_Edit" xml:space="preserve"><value>Edit</value></data>
+  <data name="Look_Export" xml:space="preserve"><value>Export theme file</value></data>
+  <data name="Look_Remove" xml:space="preserve"><value>Remove</value></data>
+  <data name="Look_ExportFailed" xml:space="preserve"><value>Could not export the theme</value></data>
+  <data name="Defaults_NewProjects" xml:space="preserve"><value>New projects</value></data>
+  <data name="Defaults_Folder" xml:space="preserve"><value>Add project starts in</value></data>
+  <data name="Defaults_FolderDetail" xml:space="preserve"><value>Leave empty to use "~/" when the Add Project browser opens.</value></data>
+  <data name="Defaults_FolderName" xml:space="preserve"><value>Add project base directory</value></data>
+  <data name="Defaults_ChooseFolder" xml:space="preserve"><value>Choose Folder…</value></data>
+  <data name="Defaults_HostFolders" xml:space="preserve"><value>Clone into host folders</value></data>
+  <data name="Defaults_HostFoldersDetail" xml:space="preserve"><value>Clones go to github.com/owner/repo under the folder above, like ghq.</value></data>
+  <data name="Defaults_NewThreads" xml:space="preserve"><value>New threads</value></data>
+  <data name="Defaults_NewChats" xml:space="preserve"><value>New chats</value></data>
+  <data name="Defaults_Model" xml:space="preserve"><value>Model</value></data>
+  <data name="Defaults_DefaultModel" xml:space="preserve"><value>Default model</value></data>
+  <data name="Defaults_ModelAuto" xml:space="preserve"><value>Default model for new threads, selected automatically. Projects can override it.</value></data>
+  <data name="Defaults_ModelDetail" xml:space="preserve"><value>Default model for new threads. Projects can override it.</value></data>
+  <data name="Defaults_ModelReset" xml:space="preserve"><value>Reset default model to default</value></data>
+  <data name="Defaults_Effort" xml:space="preserve"><value>Effort</value></data>
+  <data name="Defaults_Low" xml:space="preserve"><value>Low</value></data>
+  <data name="Defaults_Medium" xml:space="preserve"><value>Medium</value></data>
+  <data name="Defaults_High" xml:space="preserve"><value>High</value></data>
+  <data name="Defaults_Max" xml:space="preserve"><value>Max</value></data>
+  <data name="Defaults_None" xml:space="preserve"><value>None</value></data>
+  <data name="Defaults_Unavailable" xml:space="preserve"><value>{model} (Unavailable)</value></data>
+  <data name="Defaults_Unknown" xml:space="preserve"><value>Default ({id})</value></data>
+  <data name="Defaults_Fallback" xml:space="preserve"><value>Fallback model</value></data>
+  <data name="Defaults_FallbackDetail" xml:space="preserve"><value>Used for new threads when the default model's provider is out of usage.</value></data>
+  <data name="Defaults_FallbackFailed" xml:space="preserve"><value>Fallback model not saved</value></data>
+  <data name="Defaults_Permissions" xml:space="preserve"><value>Permissions</value></data>
+  <data name="Defaults_PermissionsDetail" xml:space="preserve"><value>Default permissions for new threads. Projects can override them.</value></data>
+  <data name="Defaults_PermissionsName" xml:space="preserve"><value>Default permissions</value></data>
+  <data name="Defaults_PermissionsReset" xml:space="preserve"><value>Reset default permissions to default</value></data>
+  <data name="Defaults_Supervised" xml:space="preserve"><value>Supervised</value></data>
+  <data name="Defaults_SupervisedDetail" xml:space="preserve"><value>Ask before commands and file changes.</value></data>
+  <data name="Defaults_Edits" xml:space="preserve"><value>Auto-accept edits</value></data>
+  <data name="Defaults_EditsDetail" xml:space="preserve"><value>Auto-approve edits, ask before other actions.</value></data>
+  <data name="Defaults_Auto" xml:space="preserve"><value>Auto</value></data>
+  <data name="Defaults_AutoDetail" xml:space="preserve"><value>Supported providers approve routine actions; others still ask.</value></data>
+  <data name="Defaults_Full" xml:space="preserve"><value>Full access</value></data>
+  <data name="Defaults_FullDetail" xml:space="preserve"><value>Allow commands and edits without prompts.</value></data>
+  <data name="Defaults_Workspace" xml:space="preserve"><value>Workspace</value></data>
+  <data name="Defaults_WorkspaceDetail" xml:space="preserve"><value>Where new threads start. Projects and their fondation.json can override it.</value></data>
+  <data name="Defaults_WorkspaceName" xml:space="preserve"><value>Default workspace</value></data>
+  <data name="Defaults_Checkout" xml:space="preserve"><value>Current checkout</value></data>
+  <data name="Defaults_Worktree" xml:space="preserve"><value>New worktree</value></data>
+  <data name="Defaults_Snooze" xml:space="preserve"><value>Snooze</value></data>
+  <data name="Defaults_SnoozeOptions" xml:space="preserve"><value>Snooze options</value></data>
+  <data name="Defaults_SnoozeDetail" xml:space="preserve"><value>Choices in every snooze menu, listed soonest first. Weekdays mean the next one after today.</value></data>
+  <data name="Defaults_SnoozeReset" xml:space="preserve"><value>Reset snooze options to default</value></data>
+  <data name="Defaults_SnoozeMenu" xml:space="preserve"><value>Menu now: {labels}</value></data>
+  <data name="Defaults_Indefinitely" xml:space="preserve"><value>Indefinitely</value></data>
+  <data name="Defaults_SnoozeFull" xml:space="preserve"><value>Up to 8 options</value></data>
+  <data name="Defaults_SnoozeAdd" xml:space="preserve"><value>Add option</value></data>
+  <data name="Defaults_When" xml:space="preserve"><value>When</value></data>
+  <data name="Defaults_In" xml:space="preserve"><value>In</value></data>
+  <data name="Defaults_Today" xml:space="preserve"><value>Today</value></data>
+  <data name="Defaults_Tomorrow" xml:space="preserve"><value>Tomorrow</value></data>
+  <data name="Defaults_Monday" xml:space="preserve"><value>Monday</value></data>
+  <data name="Defaults_Tuesday" xml:space="preserve"><value>Tuesday</value></data>
+  <data name="Defaults_Wednesday" xml:space="preserve"><value>Wednesday</value></data>
+  <data name="Defaults_Thursday" xml:space="preserve"><value>Thursday</value></data>
+  <data name="Defaults_Friday" xml:space="preserve"><value>Friday</value></data>
+  <data name="Defaults_Saturday" xml:space="preserve"><value>Saturday</value></data>
+  <data name="Defaults_Sunday" xml:space="preserve"><value>Sunday</value></data>
+  <data name="Defaults_Amount" xml:space="preserve"><value>Amount</value></data>
+  <data name="Defaults_Unit" xml:space="preserve"><value>Unit</value></data>
+  <data name="Defaults_Minute" xml:space="preserve"><value>minute</value></data>
+  <data name="Defaults_Minutes" xml:space="preserve"><value>minutes</value></data>
+  <data name="Defaults_Hour" xml:space="preserve"><value>hour</value></data>
+  <data name="Defaults_Hours" xml:space="preserve"><value>hours</value></data>
+  <data name="Defaults_Day" xml:space="preserve"><value>day</value></data>
+  <data name="Defaults_Days" xml:space="preserve"><value>days</value></data>
+  <data name="Defaults_At" xml:space="preserve"><value>at</value></data>
+  <data name="Defaults_InAmount" xml:space="preserve"><value>In {n} {unit}</value></data>
+  <data name="Defaults_Evening" xml:space="preserve"><value>This evening</value></data>
+  <data name="Defaults_NextWeek" xml:space="preserve"><value>Next week</value></data>
+  <data name="Defaults_SnoozeRemove" xml:space="preserve"><value>Remove snooze option {n}</value></data>
+  <data name="Defaults_Settle" xml:space="preserve"><value>Auto-settle</value></data>
+  <data name="Defaults_Merged" xml:space="preserve"><value>Auto-settle merged threads</value></data>
+  <data name="Defaults_MergedDetail" xml:space="preserve"><value>Settle a thread when its pull request merges. Closed pull requests still settle automatically.</value></data>
+  <data name="Defaults_Inactive" xml:space="preserve"><value>Auto-settle inactive threads</value></data>
+  <data name="Defaults_InactiveDetail" xml:space="preserve"><value>Sidebar threads with no activity for this long settle automatically.</value></data>
+  <data name="Defaults_SettleReset" xml:space="preserve"><value>Reset auto-settle to default</value></data>
+  <data name="Defaults_DaysTitle" xml:space="preserve"><value>Days of inactivity before auto-settle</value></data>
+  <data name="Defaults_DaysDetail" xml:space="preserve"><value>Any new activity un-settles a thread automatically.</value></data>
+  <data name="Defaults_DaysName" xml:space="preserve"><value>days of inactivity before auto-settle</value></data>
+  <data name="Defaults_KeepPr" xml:space="preserve"><value>Keep threads with a PR</value></data>
+  <data name="Defaults_KeepPrDetail" xml:space="preserve"><value>Inactivity does not settle threads with a pull request. Merge and close still do.</value></data>
+  <data name="Defaults_Reasoning" xml:space="preserve"><value>Stream reasoning</value></data>
+  <data name="Defaults_ReasoningDetail" xml:space="preserve"><value>Show the model's reasoning while it thinks. Off: reasoning appears once the turn ends.</value></data>
+  <data name="Defaults_Checkpoints" xml:space="preserve"><value>Automatic checkpoints</value></data>
+  <data name="Defaults_CheckpointsDetail" xml:space="preserve"><value>Capture a hidden Git checkpoint after every turn so it can be rolled back.</value></data>
+  <data name="Defaults_Ceiling" xml:space="preserve"><value>Permission ceiling</value></data>
+  <data name="Defaults_CeilingDetail" xml:space="preserve"><value>Highest permission any thread may use, whatever the project or thread asks for.</value></data>
+  <data name="Defaults_NoCeiling" xml:space="preserve"><value>No ceiling</value></data>
+  <data name="Defaults_Subagents" xml:space="preserve"><value>Sub-agents per chat</value></data>
+  <data name="Defaults_SubagentsDetail" xml:space="preserve"><value>In Coordinator Mode, sub-agents of one chat that run at once. The others wait to start.</value></data>
+  <data name="Defaults_Turns" xml:space="preserve"><value>Turns per account</value></data>
+  <data name="Defaults_TurnsDetail" xml:space="preserve"><value>Turns one provider account runs at once, across every chat. The others wait for a slot.</value></data>
+  <data name="Defaults_Text" xml:space="preserve"><value>Text generation</value></data>
+  <data name="Defaults_TextModel" xml:space="preserve"><value>Text generation model</value></data>
+  <data name="Defaults_TextModelDetail" xml:space="preserve"><value>For thread titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.</value></data>
+  <data name="Defaults_SameAsThread" xml:space="preserve"><value>Same as the thread</value></data>
+  <data name="Defaults_Off" xml:space="preserve"><value>Off</value></data>
+  <data name="Defaults_Titles" xml:space="preserve"><value>Thread title instructions</value></data>
+  <data name="Defaults_TitlesDetail" xml:space="preserve"><value>Appended to the prompt for new and regenerated thread titles.</value></data>
+  <data name="Defaults_TitlesExample" xml:space="preserve"><value>Keep titles to a few words. Lead with the main subject.</value></data>
+  <data name="Defaults_TitlesReset" xml:space="preserve"><value>Reset thread title instructions to default</value></data>
+  <data name="Defaults_Streaming" xml:space="preserve"><value>Response streaming</value></data>
+  <data name="Defaults_Live" xml:space="preserve"><value>Show text as it arrives</value></data>
+  <data name="Defaults_Paragraph" xml:space="preserve"><value>Show finished paragraphs</value></data>
+  <data name="Defaults_Turn" xml:space="preserve"><value>Wait for the full response</value></data>
+  <data name="Defaults_LiveDetail" xml:space="preserve"><value>Text appears as the agent writes it.</value></data>
+  <data name="Defaults_ParagraphDetail" xml:space="preserve"><value>Each paragraph or code block appears as soon as it is complete.</value></data>
+  <data name="Defaults_TurnDetail" xml:space="preserve"><value>Text appears once the agent finishes its turn.</value></data>
+  <data name="Inherit_Overridden" xml:space="preserve"><value>Overridden for this project</value></data>
+  <data name="Inherit_File" xml:space="preserve"><value>Inherited from the repository's fondation.json</value></data>
+  <data name="Inherit_Machine" xml:space="preserve"><value>Inherited from environment</value></data>
+  <data name="Inherit_Show" xml:space="preserve"><value>{summary}. Show where this value comes from</value></data>
+  <data name="Inherit_Reset" xml:space="preserve"><value>Reset to inherited value</value></data>
+  <data name="Inherit_ResetName" xml:space="preserve"><value>Reset override to default</value></data>
+  <data name="Inherit_By" xml:space="preserve"><value>Overridden by {names}</value></data>
+  <data name="Inherit_ByTitle" xml:space="preserve"><value>Overridden by</value></data>
+  <data name="Inherit_ResetIt" xml:space="preserve"><value>Reset it</value></data>
+  <data name="Inherit_ResetAll" xml:space="preserve"><value>Reset all</value></data>
+  <data name="Inherit_OnMachine" xml:space="preserve"><value>Set on the environment</value></data>
+  <data name="Inherit_BuiltIn" xml:space="preserve"><value>Built-in default</value></data>
+  <data name="Inherit_Environment" xml:space="preserve"><value>Environment</value></data>
+  <data name="Inherit_Inherits" xml:space="preserve"><value>Inherits</value></data>
+  <data name="Inherit_Default" xml:space="preserve"><value>Default</value></data>
+  <data name="Save_Unreachable" xml:space="preserve"><value>Could not reach the server</value></data>
+  <data name="Save_Refused" xml:space="preserve"><value>The server refused the change ({status}).</value></data>
+  <data name="Settings_Restore" xml:space="preserve"><value>Restore device defaults</value></data>
+  <data name="Settings_RestoreTitle" xml:space="preserve"><value>Restore device defaults?</value></data>
+  <data name="Settings_RestoreMessage" xml:space="preserve"><value>Resets every preference saved on this device: notifications, sidebar and navigation entries, confirmations, appearance, chat, diffs, keybindings, voice, browser and Labs. Server defaults also reset theme, permissions, checkpoints, reasoning and keep awake for every device.</value></data>
+  <data name="Settings_RestoreChanged" xml:space="preserve"><value> Changed: {labels}.</value></data>
+  <data name="Settings_RestoreBoth" xml:space="preserve"><value>Restore device and server defaults</value></data>
+  <data name="Settings_ThemeMix" xml:space="preserve"><value>Theme mix</value></data>
+  <data name="Settings_ThreadMode" xml:space="preserve"><value>New thread mode</value></data>
+  <data name="Settings_RestoreFailed" xml:space="preserve"><value>Couldn’t restore theme settings</value></data>
+  <data name="Settings_TryAgain" xml:space="preserve"><value>Try again.</value></data>
+  <data name="Settings_MoreAdvanced" xml:space="preserve"><value>More settings are available in advanced mode.</value></data>
+  <data name="Settings_PartAdvanced" xml:space="preserve"><value>These settings are part of advanced mode.</value></data>
+  <data name="Settings_OpenFile" xml:space="preserve"><value>Open keybindings.json</value></data>
+  <data name="Settings_OpenFileName" xml:space="preserve"><value>Keyboard shortcuts, opens keybindings.json</value></data>
+  <data name="Settings_AboutPage" xml:space="preserve"><value>About this page</value></data>
+  <data name="Settings_Usage" xml:space="preserve"><value>Usage</value></data>
+  <data name="Settings_UsageLeft" xml:space="preserve"><value>{label}: {remaining}% left.</value></data>
+  <data name="Settings_UsageNone" xml:space="preserve"><value>Limits and resets for your AI providers.</value></data>
+  <data name="Settings_OpenButton" xml:space="preserve"><value>Open</value></data>
+  <data name="Servers_Title" xml:space="preserve"><value>MCP servers</value></data>
+  <data name="Servers_ProjectNote" xml:space="preserve"><value>MCP servers apply to the whole environment. Select All projects to change them.</value></data>
+  <data name="Servers_Add" xml:space="preserve"><value>Add server</value></data>
+  <data name="Servers_Checking" xml:space="preserve"><value>Checking your MCP servers…</value></data>
+  <data name="Servers_None" xml:space="preserve"><value>No MCP servers</value></data>
+  <data name="Servers_NoneDetail" xml:space="preserve"><value>Add one here, or from the servers your agents use below.</value></data>
+  <data name="Servers_NoneOffline" xml:space="preserve"><value>No MCP servers configured on this environment.</value></data>
+  <data name="Servers_Enable" xml:space="preserve"><value>Enable {name}</value></data>
+  <data name="Servers_More" xml:space="preserve"><value>More for {name}</value></data>
+  <data name="Servers_Edit" xml:space="preserve"><value>Edit</value></data>
+  <data name="Servers_Remove" xml:space="preserve"><value>Remove</value></data>
+  <data name="Servers_SignOut" xml:space="preserve"><value>Sign out</value></data>
+  <data name="Servers_SigningOut" xml:space="preserve"><value>Signing out…</value></data>
+  <data name="Servers_SignOutName" xml:space="preserve"><value>Sign out of {name}</value></data>
+  <data name="Servers_SignOutFailed" xml:space="preserve"><value>Couldn't sign out of {name}.</value></data>
+  <data name="Servers_SignIn" xml:space="preserve"><value>Sign in</value></data>
+  <data name="Servers_SignInName" xml:space="preserve"><value>Sign in to {name}</value></data>
+  <data name="Servers_Check" xml:space="preserve"><value>Check again</value></data>
+  <data name="Servers_CheckBusy" xml:space="preserve"><value>Checking…</value></data>
+  <data name="Servers_CheckName" xml:space="preserve"><value>Check {name} again</value></data>
+  <data name="Servers_RemoveTitle" xml:space="preserve"><value>Remove {name}?</value></data>
+  <data name="Servers_RemoveSigned" xml:space="preserve"><value>Agents stop getting it from Fondation, and Fondation signs out of it.</value></data>
+  <data name="Servers_RemoveDetail" xml:space="preserve"><value>Agents stop getting it from Fondation.</value></data>
+  <data name="Servers_NotSaved" xml:space="preserve"><value>Could not save {name}</value></data>
+  <data name="Servers_Found" xml:space="preserve"><value>Found in your agents</value></data>
+  <data name="Servers_FoundDetail" xml:space="preserve"><value>Servers from your agents' own configs. Adding one copies it to Fondation without changing their files.</value></data>
+  <data name="Servers_From" xml:space="preserve"><value>Show servers from</value></data>
+  <data name="Servers_AllAgents" xml:space="preserve"><value>All agents</value></data>
+  <data name="Servers_Reading" xml:space="preserve"><value>Reading your agents' configs…</value></data>
+  <data name="Servers_FoundNone" xml:space="preserve"><value>No MCP servers found</value></data>
+  <data name="Servers_FoundNoneDetail" xml:space="preserve"><value>None of Claude, Codex, Grok Build, Kiro, Antigravity or fx names one in its config.</value></data>
+  <data name="Servers_Server" xml:space="preserve"><value>Server</value></data>
+  <data name="Servers_Address" xml:space="preserve"><value>Address or command</value></data>
+  <data name="Servers_FromColumn" xml:space="preserve"><value>From</value></data>
+  <data name="Servers_AddOne" xml:space="preserve"><value>Add</value></data>
+  <data name="Servers_Added" xml:space="preserve"><value>Added</value></data>
+  <data name="Servers_AddedTip" xml:space="preserve"><value>Already in Fondation.</value></data>
+  <data name="Servers_AddName" xml:space="preserve"><value>Add {name} to Fondation</value></data>
+  <data name="Servers_NewTitle" xml:space="preserve"><value>Add an MCP server</value></data>
+  <data name="Servers_EditTitle" xml:space="preserve"><value>Edit {name}</value></data>
+  <data name="Servers_Every" xml:space="preserve"><value>Every agent in this environment gets it.</value></data>
+  <data name="Servers_EveryCopy" xml:space="preserve"><value>Every agent gets it from Fondation. The agent's own config stays as it is.</value></data>
+  <data name="Servers_Dropped" xml:space="preserve"><value>Fondation doesn't keep these settings: {list}.</value></data>
+  <data name="Servers_Name" xml:space="preserve"><value>Name</value></data>
+  <data name="Servers_How" xml:space="preserve"><value>How Fondation reaches it</value></data>
+  <data name="Servers_Command" xml:space="preserve"><value>Command</value></data>
+  <data name="Servers_Url" xml:space="preserve"><value>URL</value></data>
+  <data name="Servers_Args" xml:space="preserve"><value>Arguments, one per line</value></data>
+  <data name="Servers_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Servers_Headers" xml:space="preserve"><value>Headers</value></data>
+  <data name="Servers_Variables" xml:space="preserve"><value>Environment variables</value></data>
+  <data name="Servers_AddHeader" xml:space="preserve"><value>Add header</value></data>
+  <data name="Servers_AddVariable" xml:space="preserve"><value>Add variable</value></data>
+  <data name="Servers_HeaderName" xml:space="preserve"><value>Header name</value></data>
+  <data name="Servers_VariableName" xml:space="preserve"><value>Variable name</value></data>
+  <data name="Servers_Value" xml:space="preserve"><value>Value</value></data>
+  <data name="Servers_SavedValue" xml:space="preserve"><value>Saved. Type to replace it.</value></data>
+  <data name="Servers_HeaderValue" xml:space="preserve"><value>Value of header {name}</value></data>
+  <data name="Servers_VariableValue" xml:space="preserve"><value>Value of {name}</value></data>
+  <data name="Servers_Secret" xml:space="preserve"><value>Secret</value></data>
+  <data name="Servers_RemoveHeader" xml:space="preserve"><value>Remove header</value></data>
+  <data name="Servers_RemoveVariable" xml:space="preserve"><value>Remove variable</value></data>
+  <data name="Servers_Hint" xml:space="preserve"><value>Write ${NAME} to read a value from the environment's variables instead of saving it here.</value></data>
+  <data name="Servers_Registration" xml:space="preserve"><value>Client registration</value></data>
+  <data name="Servers_Automatic" xml:space="preserve"><value>Automatic</value></data>
+  <data name="Servers_Manual" xml:space="preserve"><value>Manual</value></data>
+  <data name="Servers_AutomaticHelp" xml:space="preserve"><value>Fondation registers a client itself when the server signs in with OAuth and allows it.</value></data>
+  <data name="Servers_ManualHelp" xml:space="preserve"><value>Use a client you registered with the server, for servers such as Google's that don't let Fondation register one.</value></data>
+  <data name="Servers_ClientId" xml:space="preserve"><value>Client ID</value></data>
+  <data name="Servers_ClientSecret" xml:space="preserve"><value>Client secret</value></data>
+  <data name="Servers_ClientSecretHint" xml:space="preserve"><value>Only if the client has one</value></data>
+  <data name="Servers_Issuer" xml:space="preserve"><value>Issuer, if not the server's own</value></data>
+  <data name="Servers_TokenEndpoint" xml:space="preserve"><value>Token endpoint, if not on the issuer's address</value></data>
+  <data name="Customize_Title" xml:space="preserve"><value>Customize Fondation</value></data>
+  <data name="Customize_Detail" xml:space="preserve"><value>What your agents can use: models, tools, memory and personal data.</value></data>
+  <data name="Customize_Providers" xml:space="preserve"><value>Providers</value></data>
+  <data name="Customize_ProvidersDetail" xml:space="preserve"><value>Agents and models Fondation can run, with their sign-in and limits.</value></data>
+  <data name="Customize_Added" xml:space="preserve"><value>{n} added</value></data>
+  <data name="Customize_Accounts" xml:space="preserve"><value>Accounts</value></data>
+  <data name="Customize_AccountsDetail" xml:space="preserve"><value>Claude and Codex accounts, what they share, and what happens at a limit.</value></data>
+  <data name="Customize_AccountCount" xml:space="preserve"><value>{n} accounts</value></data>
+  <data name="Customize_ServersDetail" xml:space="preserve"><value>Tools agents can call during a thread.</value></data>
+  <data name="Customize_Memory" xml:space="preserve"><value>Memory</value></data>
+  <data name="Customize_MemoryDetail" xml:space="preserve"><value>Conversation backup and the notes agents keep between threads.</value></data>
+  <data name="Customize_On" xml:space="preserve"><value>On</value></data>
+  <data name="Customize_Off" xml:space="preserve"><value>Off</value></data>
+  <data name="Customize_Connectors" xml:space="preserve"><value>Connectors</value></data>
+  <data name="Customize_ConnectorsDetail" xml:space="preserve"><value>Email, Calendar, Contacts, Reminders, Passwords, Health, Finances and Location. Agents read only the data you allow.</value></data>
+  <data name="Customize_Manage" xml:space="preserve"><value>Manage</value></data>
+  <data name="Customize_Open" xml:space="preserve"><value>Open</value></data>
+  <data name="Customize_Widgets" xml:space="preserve"><value>Widgets</value></data>
+  <data name="Customize_WidgetsDetail" xml:space="preserve"><value>Home Screen widgets for iPhone and iPad.</value></data>
+  <data name="Customize_Edit" xml:space="preserve"><value>Edit</value></data>
+  <data name="Customize_Skills" xml:space="preserve"><value>Skills</value></data>
+  <data name="Customize_SkillsDetail" xml:space="preserve"><value>Instructions agents load when a task needs them.</value></data>
+  <data name="Customize_SkillsLoading" xml:space="preserve"><value>Loading skills</value></data>
+  <data name="Customize_SkillsNone" xml:space="preserve"><value>No skills found</value></data>
+  <data name="Customize_SkillsNoneDetail" xml:space="preserve"><value>Skills from your agents and projects appear here.</value></data>
+  <data name="Customize_SkillsMore" xml:space="preserve"><value>{n} more skills</value></data>
+  <data name="Customize_SkillsAll" xml:space="preserve"><value>Showing all {n} skills</value></data>
+  <data name="Customize_ShowAll" xml:space="preserve"><value>Show all</value></data>
+  <data name="Customize_ShowFewer" xml:space="preserve"><value>Show fewer</value></data>
+  <data name="Widgets_Detail" xml:space="preserve"><value>Home Screen widgets for your iPhone and iPad. Ask any agent to make one, or add a template.</value></data>
+  <data name="Widgets_Add" xml:space="preserve"><value>Add template</value></data>
+  <data name="Widgets_None" xml:space="preserve"><value>No widgets yet.</value></data>
+  <data name="Widgets_Loading" xml:space="preserve"><value>Loading...</value></data>
+  <data name="Widgets_Unreachable" xml:space="preserve"><value>Could not reach the daemon.</value></data>
+  <data name="Widgets_One" xml:space="preserve"><value>Widget</value></data>
+  <data name="Widgets_Sources" xml:space="preserve"><value>sources: {sources}</value></data>
+  <data name="Widgets_Refresh" xml:space="preserve"><value>Read its data again</value></data>
+  <data name="Widgets_Delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="ImportPrefs_Title" xml:space="preserve"><value>Import</value></data>
+  <data name="ImportPrefs_Row" xml:space="preserve"><value>Import settings from another app</value></data>
+  <data name="ImportPrefs_Detail" xml:space="preserve"><value>Copy the settings of another coding app on this environment. Preview the changes first; the current values are saved and the import can be undone.</value></data>
+  <data name="ImportPrefs_Undo" xml:space="preserve"><value>Undo import</value></data>
+  <data name="ImportPrefs_UndoTitle" xml:space="preserve"><value>Undo the settings import?</value></data>
+  <data name="ImportPrefs_UndoMessage" xml:space="preserve"><value>Restores the values Fondation had before the first import, on this environment and in this app.</value></data>
+  <data name="ImportPrefs_UndoConfirm" xml:space="preserve"><value>Undo</value></data>
+  <data name="ImportPrefs_Preview" xml:space="preserve"><value>Preview…</value></data>
+  <data name="ImportPrefs_Loading" xml:space="preserve"><value>Loading…</value></data>
+  <data name="ImportPrefs_None" xml:space="preserve"><value>Found no settings to import on this environment.</value></data>
+  <data name="ImportPrefs_Last" xml:space="preserve"><value>Last import</value></data>
+  <data name="ImportPrefs_LastDetail" xml:space="preserve"><value>Daemon values are shared with every app; app preferences are applied on this PC and on iPhone when it connects.</value></data>
+  <data name="ImportPrefs_Undone" xml:space="preserve"><value>Undone: {n} environment values, {m} app preferences restored.</value></data>
+  <data name="ImportPrefs_UndoFailed" xml:space="preserve"><value>Undo failed.</value></data>
+  <data name="ImportPrefs_Done" xml:space="preserve"><value>{n} environment values, {m} app preferences imported.</value></data>
+  <data name="ImportPrefs_Failed" xml:space="preserve"><value>Import failed.</value></data>
+  <data name="ImportPrefs_Changes" xml:space="preserve"><value>{n} changes from {source}. Unchanged and unsupported settings are hidden.</value></data>
+  <data name="ImportPrefs_Every" xml:space="preserve"><value>Show every source setting</value></data>
+  <data name="ImportPrefs_Status" xml:space="preserve"><value>Status</value></data>
+  <data name="ImportPrefs_Setting" xml:space="preserve"><value>Source setting</value></data>
+  <data name="ImportPrefs_Value" xml:space="preserve"><value>Source value</value></data>
+  <data name="ImportPrefs_New" xml:space="preserve"><value>New value</value></data>
+  <data name="ImportPrefs_Foot" xml:space="preserve"><value>Values are saved before the import. Undo restores them.</value></data>
+  <data name="ImportPrefs_Import" xml:space="preserve"><value>Import</value></data>
+  <data name="ImportPrefs_Importing" xml:space="preserve"><value>Importing…</value></data>
+  <data name="ImportPrefs_Change" xml:space="preserve"><value>Change</value></data>
+  <data name="ImportPrefs_Same" xml:space="preserve"><value>Same</value></data>
+  <data name="ImportPrefs_Phone" xml:space="preserve"><value>iPhone</value></data>
+  <data name="ImportPrefs_Recorded" xml:space="preserve"><value>Recorded</value></data>
+  <data name="ImportPrefs_Kept" xml:space="preserve"><value>Kept</value></data>
+  <data name="ImportPrefs_UiState" xml:space="preserve"><value>UI state</value></data>
+  <data name="ImportPrefs_Unsupported" xml:space="preserve"><value>Unsupported</value></data>
 
   <!-- area: browser -->
 
@@ -1466,6 +1991,81 @@ New thread in current project: Shift+click</value></data>
   <!-- area: automations -->
 
   <!-- area: settings-system -->
+  <data name="About_App" xml:space="preserve"><value>App</value></data>
+  <data name="About_Version" xml:space="preserve"><value>Version</value></data>
+  <data name="About_VersionDetail" xml:space="preserve"><value>Current version of the application.</value></data>
+  <data name="About_Copied" xml:space="preserve"><value>Copied</value></data>
+  <data name="About_VersionTip" xml:space="preserve"><value>Daemon {daemon} · protocol {protocol}. Click to copy.</value></data>
+  <data name="About_VersionName" xml:space="preserve"><value>Copy version</value></data>
+  <data name="About_Organization" xml:space="preserve"><value>Organization</value></data>
+  <data name="About_OrganizationDetail" xml:space="preserve"><value>This environment is managed by {org}. Some settings and features follow its policy.</value></data>
+  <data name="About_GetHelp" xml:space="preserve"><value>Get help</value></data>
+  <data name="About_Mobile" xml:space="preserve"><value>Mobile app</value></data>
+  <data name="About_MobileDetail" xml:space="preserve"><value>Connect to your server from your phone or tablet.</value></data>
+  <data name="About_Apple" xml:space="preserve"><value>iPhone and iPad</value></data>
+  <data name="About_Android" xml:space="preserve"><value>Android</value></data>
+  <data name="About_Scan" xml:space="preserve"><value>Scan with your phone camera.</value></data>
+  <data name="About_Done" xml:space="preserve"><value>Done</value></data>
+  <data name="About_Qr" xml:space="preserve"><value>Pairing QR code</value></data>
+  <data name="About_NoPairing" xml:space="preserve"><value>The pairing code could not be read. Check that the daemon runs.</value></data>
+  <data name="About_Welcome" xml:space="preserve"><value>Welcome page</value></data>
+  <data name="About_WelcomeDetail" xml:space="preserve"><value>See your agents, import projects, and set up your phone.</value></data>
+  <data name="About_Open" xml:space="preserve"><value>Open</value></data>
+  <data name="About_Command" xml:space="preserve"><value>fondationd command</value></data>
+  <data name="About_CommandDetail" xml:space="preserve"><value>Run Fondation from a terminal.</value></data>
+  <data name="About_CommandMissing" xml:space="preserve"><value>The fondationd command is unavailable.</value></data>
+  <data name="About_CommandOther" xml:space="preserve"><value>Another fondationd at {path} runs first in a new terminal. Remove it to use Fondation's.</value></data>
+  <data name="About_CommandInstalled" xml:space="preserve"><value>Installed at {path}. Open a new terminal to use it.</value></data>
+  <data name="About_CommandNoPath" xml:space="preserve"><value>Installed at {path}, which is not on your PATH yet.</value></data>
+  <data name="About_Install" xml:space="preserve"><value>Install</value></data>
+  <data name="About_AddPath" xml:space="preserve"><value>Add to PATH</value></data>
+  <data name="About_Remove" xml:space="preserve"><value>Remove</value></data>
+  <data name="About_Wrong" xml:space="preserve"><value>Something went wrong.</value></data>
+  <data name="About_Legal" xml:space="preserve"><value>Legal</value></data>
+  <data name="About_Privacy" xml:space="preserve"><value>Privacy policy</value></data>
+  <data name="About_PrivacyDetail" xml:space="preserve"><value>What stays on your machines, what Fondation Connect can see, and what is never collected.</value></data>
+  <data name="About_ViewPolicy" xml:space="preserve"><value>View policy</value></data>
+  <data name="About_Licenses" xml:space="preserve"><value>Open source licenses</value></data>
+  <data name="About_LicensesDetail" xml:space="preserve"><value>Notices for dependencies, assets, and optional tools used by Fondation.</value></data>
+  <data name="About_ViewLicenses" xml:space="preserve"><value>View licenses</value></data>
+  <data name="About_LicensesSearch" xml:space="preserve"><value>Search licenses</value></data>
+  <data name="About_LicensesNone" xml:space="preserve"><value>No licenses match that search.</value></data>
+  <data name="About_LicensesLoading" xml:space="preserve"><value>Loading open-source notices…</value></data>
+  <data name="About_LicensesFailed" xml:space="preserve"><value>Open-source notices are unavailable</value></data>
+  <data name="About_LicensesBad" xml:space="preserve"><value>The notices file is not valid JSON.</value></data>
+  <data name="About_LicensesEntry" xml:space="preserve"><value>License entry {n} is not an object.</value></data>
+  <data name="Paired_Title" xml:space="preserve"><value>Paired devices</value></data>
+  <data name="Paired_Detail" xml:space="preserve"><value>Devices that joined with a pairing link. Each one only has the permissions of its link.</value></data>
+  <data name="Paired_Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Paired_Revoke" xml:space="preserve"><value>Revoke</value></data>
+  <data name="Paired_RevokeTitle" xml:space="preserve"><value>Revoke {label}?</value></data>
+  <data name="Paired_RevokeMessage" xml:space="preserve"><value>This device loses access at once and must pair again.</value></data>
+  <data name="Paired_Used" xml:space="preserve"><value>{access} · last used {time}</value></data>
+  <data name="Paired_Unused" xml:space="preserve"><value>{access} · not used yet</value></data>
+  <data name="Paired_Loading" xml:space="preserve"><value>Loading paired devices</value></data>
+  <data name="Paired_Failed" xml:space="preserve"><value>Could not load paired devices</value></data>
+  <data name="Paired_None" xml:space="preserve"><value>No paired devices</value></data>
+  <data name="Paired_NoneDetail" xml:space="preserve"><value>Create a link above, then open it on the device.</value></data>
+  <data name="Paired_RevokeFailed" xml:space="preserve"><value>Could not revoke this device</value></data>
+  <data name="Paired_RevokeFailedDetail" xml:space="preserve"><value>The PC did not confirm the change. Try again.</value></data>
+  <data name="Labs_Beta" xml:space="preserve"><value>Beta</value></data>
+  <data name="Labs_Folders" xml:space="preserve"><value>Boring sidebar (group by project)</value></data>
+  <data name="Labs_FoldersDetail" xml:space="preserve"><value>Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.</value></data>
+  <data name="Labs_TwoLines" xml:space="preserve"><value>Two-line folder rows</value></data>
+  <data name="Labs_TwoLinesDetail" xml:space="preserve"><value>Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.</value></data>
+  <data name="Labs_Guests" xml:space="preserve"><value>Guest links</value></data>
+  <data name="Labs_GuestsDetail" xml:space="preserve"><value>Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs Fondation Connect: sign in and link this machine in Sharing &amp; access. Turning it off stops every guest link.</value></data>
+  <data name="Labs_GuestsNotOn" xml:space="preserve"><value>Guest links not turned on</value></data>
+  <data name="Labs_GuestsNotOff" xml:space="preserve"><value>Guest links not turned off</value></data>
+  <data name="Labs_Workflows" xml:space="preserve"><value>Workflows</value></data>
+  <data name="Labs_WorkflowsDetail" xml:space="preserve"><value>Run multi-step workflows from files in the workflows folder of this server's home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.</value></data>
+  <data name="Labs_Skipped" xml:space="preserve"><value>Skipped runs kept</value></data>
+  <data name="Labs_SkippedDetail" xml:space="preserve"><value>How many skipped workflow runs this environment keeps in its run history, newest first.</value></data>
+  <data name="Labs_SkippedReset" xml:space="preserve"><value>Reset skipped runs kept to default</value></data>
+  <data name="Labs_Suggest" xml:space="preserve"><value>Suggest next prompt</value></data>
+  <data name="Labs_SuggestDetail" xml:space="preserve"><value>Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan.</value></data>
+  <data name="Labs_Simlock" xml:space="preserve"><value>Simlock device hosts (alpha)</value></data>
+  <data name="Labs_SimlockDetail" xml:space="preserve"><value>Let the Device panel lease simulators and emulators from your own Simlock pool, added in Devices. An alpha that may change or break. Fondation never installs Simlock.</value></data>
 
   <!-- area: providers -->
 

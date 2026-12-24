@@ -63,12 +63,21 @@ public sealed class AppServices : AppModel
     }
 
     /// <summary>The file dialog of Windows, for one file.</summary>
-    public async Task<string?> PickFileAsync()
+    public async Task<string?> PickFileAsync(string type = "*")
     {
         var picker = new Windows.Storage.Pickers.FileOpenPicker();
-        picker.FileTypeFilter.Add("*");
+        picker.FileTypeFilter.Add(type);
         WinRT.Interop.InitializeWithWindow.Initialize(picker, MainWindowHandle());
         return (await picker.PickSingleFileAsync())?.Path;
+    }
+
+    /// <summary>"Save as" of Windows; null when it is cancelled.</summary>
+    public async Task<string?> PickSaveAsync(string name, string extension, string kind)
+    {
+        var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = name };
+        picker.FileTypeChoices.Add(kind, [extension]);
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, MainWindowHandle());
+        return (await picker.PickSaveFileAsync())?.Path;
     }
 
     /// <summary>Shows a surface in its own window, one for each.</summary>

@@ -134,7 +134,7 @@ public sealed class CommandsUiTest
         AppDriver.Keys(Ctrl, VirtualKeyShort.OEM_COMMA);
         app.Find("fd.settings.view");
         app.Click("fd.settings.nav.general");
-        app.Find("fd.settings.advanced").AsToggleButton().Toggle();
+        app.SetAdvanced(true);
         app.Find("fd.settings.nav.data");
         app.Find("fd.settings.search").Focus();
         Keyboard.Type("shortcut");

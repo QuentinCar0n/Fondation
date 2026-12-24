@@ -21,6 +21,7 @@ public sealed partial class SettingsSheet : UserControl
     private readonly StackPanel page = new();
     private readonly ScrollViewer scroller;
     private readonly Dictionary<string, FrameworkElement> groups = [];
+    private readonly SoftButton restore, info;
 
     public SettingsSheet(AppServices services, string? slug)
     {
@@ -30,7 +31,15 @@ public sealed partial class SettingsSheet : UserControl
         nav = new SettingsNavViewModel(services.Prefs);
         void Close() => services.Shell.Overlays.Close(OverlayIds.Settings);
 
-        var bar = Kit.Line(8, ("*", Kit.Text(Texts.Settings_Title, 15, "SettingsStrong", FontWeights.Medium).Heading(1)),
+        services.Scope.Set("");
+        restore = SoftButton.Ghost(Texts.Settings_Restore, () => _ = RestoreAsync(), AppIcon.Reset, 13).Shown(false).Id("fd.settings.restore");
+        info = SoftButton.OfIcon(AppIcon.Info, Texts.Settings_AboutPage, null, rest: "SettingsNavIcon").Shown(false).Id("fd.settings.info");
+        info.Click += (_, _) => new Flyout
+        {
+            Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight,
+            Content = new ScrollViewer { MaxHeight = 420, Content = Kit.Column(12, [.. PageNotes.List.Select(n => Kit.Column(4, n.Title.Length == 0 ? null : Kit.Text(n.Title, 13, "SettingsStrong", FontWeights.SemiBold), Kit.Text(n.Text, 12, "SettingsMuted", wrap: true)))]).With(c => c.Width = 300) },
+        }.ShowAt(info);
+        var bar = Kit.Line(8, ("*", Kit.Text(Texts.Settings_Title, 15, "SettingsStrong", FontWeights.Medium).Heading(1)), ("Auto", restore), ("Auto", info),
             ("Auto", Kit.Row(4, [.. services.Registry.Make(Navigation.Slot.SettingsTitle)])), ("Auto", SoftButton.OfIcon(AppIcon.Close, Texts.Settings_Close, Close, rest: "SettingsNavIcon").Id("fd.settings.close")))
             .With(g => { g.Height = 46; g.Padding = new Thickness(16, 0, 10, 0); });
 
@@ -40,7 +49,8 @@ public sealed partial class SettingsSheet : UserControl
         search.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) { nav.GoFirst(); e.Handled = true; } };
         var list = new ScrollViewer { Content = lines, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled };
         var foot = SoftButton.OfRow(Kit.Line(6, ("Auto", Kit.Text(Texts.Settings_KeyboardShortcuts, 12.5, "SettingsMuted")), ("*", Kit.Icon(AppIcon.UpRight, 13, "SettingsMuted").With(i => i.HorizontalAlignment = HorizontalAlignment.Right)))
-            .With(g => g.Padding = new Thickness(10, 0, 10, 0)), () => { if (!services.Keys.EnsureFile() || !services.OpenFile(services.Keys.File)) nav.Open("keybindings"); }, 32).Named(Texts.Settings_KeyboardShortcuts).Pad(8, 4, 8, 8);
+            .With(g => g.Padding = new Thickness(10, 0, 10, 0)), () => { if (!services.Keys.EnsureFile() || !services.OpenFile(services.Keys.File)) nav.Open("keybindings"); }, 32)
+            .Tip(Texts.Settings_OpenFile).Named(Texts.Settings_OpenFileName, "fd.settings.shortcuts").Pad(8, 4, 8, 8);
         var side = new Border
         {
             Background = Tokens.Brush("SettingsSidebar"), BorderBrush = Tokens.Brush("SettingsHairline"), BorderThickness = new Thickness(0, 0, 1, 0),
@@ -69,7 +79,16 @@ public sealed partial class SettingsSheet : UserControl
             // Asked again while it is open: another page.
             if (id == OverlayIds.Settings && services.Shell.Overlays.Open.FirstOrDefault(o => o.Id == id).Argument is string next) nav.Open(next);
         }
-        this.While(() => services.Shell.Overlays.Changed += Follow, () => { services.Shell.Overlays.Changed -= Follow; SettingsSearch.Query = ""; });
+        void Changed(string key) { if (key.StartsWith("pref.", StringComparison.Ordinal)) services.Post(Restorable); }
+        this.While(() => { services.Shell.Overlays.Changed += Follow; services.Prefs.Changed += Changed; },
+            () => { services.Shell.Overlays.Changed -= Follow; services.Prefs.Changed -= Changed; SettingsSearch.Query = ""; services.Scope.Set(""); });
+        // "/" goes to the search from anywhere but a field.
+        CharacterReceived += (_, e) =>
+        {
+            if (e.Character != '/' || Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(XamlRoot) is TextBox or PasswordBox) return;
+            search.Focus(FocusState.Keyboard);
+            e.Handled = true;
+        };
         ShowLines();
         ShowPage();
         Foot();
@@ -108,17 +127,47 @@ public sealed partial class SettingsSheet : UserControl
     {
         page.Children.Clear();
         groups.Clear();
-        foreach (var g in nav.Groups)
+        PageNotes.List.Clear();
+        TextBlock Title(string text) => Kit.Text(text, 19, "SettingsStrong", FontWeights.SemiBold).With(t => t.FontFamily = services.Theme.Heading).Heading(1);
+        // A link to a place of the advanced interface, from the simple one: only its title and the way there.
+        var hidden = nav.Current.Members(nav.Advanced).Length == 0;
+        if (hidden) page.Children.Add(Title(nav.Current.Title).Pad(16, 0, 16, 14));
+        foreach (var g in hidden ? [] : nav.Groups)
         {
-            var title = nav.Advanced ? g.Name : g.SimpleNavTitle;
-            var view = Kit.Column(0, Kit.Text(title, 20, "SettingsStrong", FontWeights.SemiBold).With(t => t.FontFamily = services.Theme.Heading).Heading(1).Pad(12, page.Children.Count == 0 ? 0 : 16, 12, 14),
+            var first = page.Children.Count == 0;
+            var view = Kit.Column(0, first ? null : Kit.Rule("SettingsHairline").Pad(16, 8, 16, 0), first ? null : Title(nav.Advanced ? g.NavTitle : g.SimpleNavTitle).Pad(16, 28, 16, 14),
                 services.Registry.SettingsOf(g)).Id("fd.settings.group." + g.Slug);
             groups[g.Slug] = view;
             page.Children.Add(view);
         }
+        if (!nav.Advanced && nav.Current.Slug != "about")
+        {
+            var more = SoftButton.Ghost(Texts.Settings_ShowAdvanced, () => nav.Go(SettingsMap.Places.First(p => p.Slug == "about"), SettingsMap.Group("about"), Texts.Settings_ShowAdvanced), size: 12.5, text: "Accent").Id("fd.settings.showAdvanced");
+            page.Children.Add(Kit.Row(8, Kit.Text(nav.Current.Advanced ? Texts.Settings_PartAdvanced : Texts.Settings_MoreAdvanced, 12.5, "SettingsMuted"), more).Pad(16, 4, 16, 0));
+        }
+        info.Shown(PageNotes.List.Count > 0);
+        Restorable();
         scroller.ChangeView(null, 0, null, true);
         this.Named(Texts.Settings_View.Fill(("page", nav.Current.Title)), "fd.settings.view");
         AutomationProperties.SetItemStatus(this, nav.Current.Slug);
+    }
+
+    private void Restorable() => restore.Shown(nav.Advanced && new DeviceDefaults(services).Changed(nav.Groups));
+
+    private async Task RestoreAsync()
+    {
+        var model = new DeviceDefaults(services);
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot, Title = Texts.Settings_RestoreTitle, Content = Kit.Text(model.Message(), 14, "FgMuted", wrap: true), PrimaryButtonText = Texts.Settings_Restore,
+            SecondaryButtonText = Texts.Settings_RestoreBoth, CloseButtonText = Texts.Setting_Cancel, DefaultButton = ContentDialogButton.Close, RequestedTheme = ActualTheme,
+        };
+        // Its second button is longer than the usual dialog leaves room for.
+        dialog.Resources["ContentDialogMaxWidth"] = 720d;
+        var answer = await dialog.ShowAsync();
+        if (answer == ContentDialogResult.None) return;
+        await model.RestoreAsync(answer == ContentDialogResult.Secondary);
+        ShowPage();
     }
 
     /// <summary>The group first, then the row when one has exactly this title.</summary>

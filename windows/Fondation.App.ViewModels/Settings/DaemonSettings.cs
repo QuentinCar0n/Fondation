@@ -11,11 +11,13 @@ public sealed class DaemonSettings
 {
     private readonly ICoreClient core;
     private readonly SettingsStore store;
+    private readonly Prefs prefs;
     private JsonObject fields;
 
-    public DaemonSettings(ICoreClient core, SettingsStore store)
+    public DaemonSettings(ICoreClient core, SettingsStore store, Prefs prefs)
     {
         this.core = core;
+        this.prefs = prefs;
         this.store = store;
         fields = Parse(store.Current.DaemonSettings) ?? [];
     }
@@ -29,26 +31,30 @@ public sealed class DaemonSettings
 
     public string Text(string field, string otherwise) => fields[field] is JsonValue v && v.TryGetValue(out string? s) ? s : otherwise;
 
+    public int Number(string field, int otherwise) => fields[field] is JsonValue v && v.TryGetValue(out int n) ? n : otherwise;
+
     public bool Bool(string field, bool otherwise) => fields[field] is JsonValue v && v.TryGetValue(out bool b) ? b : otherwise;
 
     public async Task LoadAsync()
     {
-        var answer = await core.GetAsync("/api/settings");
-        if (answer.Ok && Parse(answer.Body) is { } read) Take(read);
+        var data = core.Data(prefs.State);
+        if (await data.LoadSettingsAsync() && data.Settings is { } read) Take(read);
     }
 
-    /// <summary>Shows at once; the old value comes back when the daemon refuses.</summary>
+    /// <summary>Shows at once and is sent up to three times; then it waits on this device for the next load.</summary>
     public async Task<bool> SetAsync(string field, JsonNode? value)
     {
         var before = fields;
         var next = (JsonObject)fields.DeepClone();
         next[field] = value?.DeepClone();
         Take(next);
-        var answer = await core.PutSettingAsync(field, value?.DeepClone());
-        if (answer.Ok && Parse(answer.Body) is { } saved) Take(saved);
-        // Without an answer the choice stays on this device: the next one sends it again.
-        else if (answer.Status != 0) Take(before);
-        return answer.Ok;
+        var data = core.Data(prefs.State);
+        var ok = await data.SetSettingAsync(field, value?.DeepClone());
+        // Two changes in a row: the answer to the first one does not undo the second.
+        if (ok && data.Settings is { } saved) Take(saved);
+        else if (!ok && data.Settings is { } kept && fields[field]?.ToJsonString() == value?.ToJsonString()) Take(kept);
+        else if (!ok && core.Connection == CoreConnection.Online && data.Settings is null) Take(before);
+        return ok;
     }
 
     private void Take(JsonObject next)

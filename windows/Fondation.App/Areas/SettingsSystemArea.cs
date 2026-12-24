@@ -1,4 +1,5 @@
 using Fondation.App.Navigation;
+using Fondation.App.SettingsPages;
 
 namespace Fondation.App.Areas;
 
@@ -7,6 +8,7 @@ internal static class SettingsSystemArea
 {
     public static void Register(AppRegistry app)
     {
-        _ = app;
+        app.SettingsPage("about", s => new AboutPage(s));
+        app.SettingsPage("labs", s => new LabsPage(s));
     }
 }

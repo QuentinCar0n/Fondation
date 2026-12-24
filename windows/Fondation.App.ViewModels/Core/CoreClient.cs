@@ -139,6 +139,19 @@ public sealed partial class CoreClient : ICoreClient, ITimelineSource
 
     Task<NewThreadResult?> ICoreClient.CreateThreadAsync(NewThread thread) => client.CreateThreadWith(thread);
 
+    private (string Machine, CoreMachineData Data)? data;
+
+    /// <summary>One for each machine: what the core knows of a change that waits is in it.</summary>
+    IMachineData ICoreClient.Data(DeviceState state)
+    {
+        var machine = BaseUrl?.GetLeftPart(UriPartial.Authority) ?? "";
+        if (gone || machine.Length == 0) return PlainMachineData.Of(this);
+        if (data is { } now && now.Machine == machine) return now.Data;
+        var made = new CoreMachineData(client, state, machine);
+        data = (machine, made);
+        return made;
+    }
+
     private sealed class Progress(Action<double> tell) : TransferObserver
     {
         public void OnProgress(TransferPhase phase, ulong done, ulong? total)
@@ -155,6 +168,7 @@ public sealed partial class CoreClient : ICoreClient, ITimelineSource
         if (gone) return;
         client.Stop();
         gone = true;
+        data?.Data.Dispose();
         client.Dispose();
     }
 

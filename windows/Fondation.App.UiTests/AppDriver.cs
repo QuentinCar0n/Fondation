@@ -193,10 +193,30 @@ public sealed class AppDriver : IDisposable
     public void SetMode(string mode)
     {
         OpenSettings("general");
-        var control = Until("the choice of the mode", () => Window.FindFirstDescendant("fd.settings.mode"));
-        Until("the mode " + mode, () => control.FindFirstDescendant(c => c.ByName(mode))).AsButton().Invoke();
+        Click("fd.settings.scheme." + mode.ToLowerInvariant());
         Thread.Sleep(300);
         CloseSettings();
+    }
+
+    /// <summary>The simple interface or the advanced one, by the switch of Settings > About. The settings stay open there.</summary>
+    public void SetAdvanced(bool on)
+    {
+        OpenSettings("about");
+        var control = Find("fd.settings.advanced").AsToggleButton();
+        if (control.ToggleState == FlaUI.Core.Definitions.ToggleState.On != on) control.Toggle();
+        Until("the advanced interface: " + on, () => Shows("fd.settings.nav.data") == on);
+    }
+
+    /// <summary>Settings > General > Project grouping, which only the advanced interface shows.</summary>
+    public void ToggleFolders()
+    {
+        OpenSettings("about");
+        var before = Shows("fd.settings.nav.data");
+        SetAdvanced(true);
+        OpenSettings("general");
+        Until("the switch of the folders", () => Window.FindFirstDescendant("srow:project grouping"))!.FindFirstDescendant(c => c.ByControlType(FlaUI.Core.Definitions.ControlType.Button))!.AsToggleButton().Toggle();
+        SetAdvanced(before);
+        OpenSettings("general");
     }
 
     /// <summary>Scrolls a view to a part of its height, 0 to 100.</summary>

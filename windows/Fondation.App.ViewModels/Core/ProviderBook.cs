@@ -45,6 +45,9 @@ public sealed class ProviderBook
 
     private List<ProviderAccount> accounts = [];
 
+    /// <summary>Accounts of all providers together.</summary>
+    public int AccountCount => accounts.Count;
+
     internal ProviderAccount? Account(string instanceId) => accounts.Find(a => a.instanceId == instanceId);
 
     /// <summary>The account to name in the header of a thread; null: there is nothing to tell apart.</summary>

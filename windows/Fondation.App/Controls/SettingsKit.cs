@@ -33,6 +33,17 @@ public static class SettingsSearch
     }
 }
 
+/// <summary>The long explanations of the open page: they are behind its info button, not over the rows (PageInfo).</summary>
+public static class PageNotes
+{
+    public static List<(string Title, string Text)> List { get; } = [];
+
+    internal static void Add(string title, string text)
+    {
+        if (!List.Contains((title, text))) List.Add((title, text));
+    }
+}
+
 /// <summary>
 /// A group of rows with its title (SSection): <c>new SettingsSection("Sidebar") { rows }</c>. A line between two rows.
 /// </summary>
@@ -40,11 +51,17 @@ public sealed partial class SettingsSection : UserControl, System.Collections.IE
 {
     private readonly StackPanel rows = new();
     private readonly double inset;
+    private readonly List<(Border? Line, UIElement Row)> lines = [];
 
     /// <param name="flush">No box and full lines: the detail pane of a provider.</param>
     public SettingsSection(string title = "", string subtitle = "", AppIcon icon = AppIcon.None, UIElement? accessory = null, double gap = 24, bool flush = false)
     {
         inset = flush ? 0 : 12;
+        if (subtitle.Length > 0 && Rust.SplitPageInfo(subtitle) is { more: { } more } split)
+        {
+            PageNotes.Add(title, more);
+            subtitle = split.inline ?? "";
+        }
         var head = title.Length + subtitle.Length == 0 && accessory is null ? null : Kit.Column(2,
             title.Length == 0 && accessory is null ? null : Kit.Line(8,
                 ("Auto", icon == AppIcon.None ? null : Kit.Icon(icon, 14, "SettingsMuted")),
@@ -59,11 +76,31 @@ public sealed partial class SettingsSection : UserControl, System.Collections.IE
 
     public void Add(UIElement row)
     {
-        if (rows.Children.Count > 0) rows.Children.Add(Kit.Rule("SettingsRowDivider", inset));
+        var line = rows.Children.Count > 0 ? Kit.Rule("SettingsRowDivider", inset) : null;
+        if (line is not null) rows.Children.Add(line);
         rows.Children.Add(row);
+        lines.Add((line, row));
+        // A row that hides takes its line with it.
+        row.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => Rule());
+        if (row.Visibility == Visibility.Collapsed) Rule();
     }
 
-    public void Clear() => rows.Children.Clear();
+    private void Rule()
+    {
+        var first = true;
+        foreach (var (line, row) in lines)
+        {
+            var shown = row.Visibility == Visibility.Visible;
+            line?.Shown(shown && !first);
+            if (shown) first = false;
+        }
+    }
+
+    public void Clear()
+    {
+        rows.Children.Clear();
+        lines.Clear();
+    }
 
     public System.Collections.IEnumerator GetEnumerator() => rows.Children.GetEnumerator();
 }
@@ -139,13 +176,16 @@ public sealed partial class SettingsStackRow : UserControl
     }
 
     /// <summary>"Advanced": the rows that few need (SAdvanced).</summary>
-    public static UIElement Advanced(params UIElement[] rows)
+    public static UIElement Advanced(params UIElement[] rows) => Advanced(false, rows);
+
+    public static UIElement Advanced(bool shown, params UIElement[] rows)
     {
         var chevron = Kit.Icon(AppIcon.Next, 10, "SettingsMuted");
-        var body = new StackPanel().Shown(false);
+        var body = new StackPanel().Shown(shown);
         foreach (var r in rows) { body.Children.Add(Kit.Rule("SettingsRowDivider")); body.Children.Add(r); }
         var head = SoftButton.OfRow(Kit.Row(6, chevron, Kit.Text(Texts.Setting_Advanced, 13, "SettingsMuted", FontWeights.Medium)).With(r => r.Padding = new Thickness(16, 0, 16, 0)), height: 40, radius: 0)
-            .Named(Texts.Setting_Advanced).State(Texts.Setting_Collapsed);
+            .Named(Texts.Setting_Advanced).State(shown ? Texts.Setting_Expanded : Texts.Setting_Collapsed);
+        if (shown) Motion.Turn(chevron, 90);
         return Kit.Column(0, head.Does(() =>
         {
             var open = body.Visibility == Visibility.Collapsed;

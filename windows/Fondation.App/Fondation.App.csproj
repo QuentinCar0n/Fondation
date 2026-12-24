@@ -29,6 +29,7 @@
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="FluentIcons.WinUI" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
+    <PackageReference Include="QRCoder" />
     <!-- WinUI and what it needs only: the whole SDK adds its AI, ML and widgets parts to the app. -->
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" />
   </ItemGroup>
@@ -37,6 +38,7 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="Assets\Fondation.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\OpenSourceNotices.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- The daemon goes beside the app, where DaemonSupervisor looks first. -->
   <PropertyGroup>

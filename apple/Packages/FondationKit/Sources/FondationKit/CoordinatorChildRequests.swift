@@ -82,10 +82,32 @@ public final class ChildRequestsInline {
 /// The surface of the card: the opaque one of the approval card. It floats over the chat on the iPhone
 /// and iPad, and what scrolls stays inside its corners.
 struct ChildRequestsSurface: ViewModifier {
+    #if os(iOS)
+    var floats = true
+    #else
+    var floats = false // the Mac's composer is under the chat, not over it
+    #endif
+
     func body(content: Content) -> some View {
         content
             .clipShape(RoundedRectangle(cornerRadius: ApprovalMetrics.radius, style: .continuous))
             .modifier(ApprovalCardSurface(padding: 0))
+            .background { if floats { RequestGround() } }
+    }
+}
+
+/// From the first line of the card to the bottom of the screen, no row of the chat shows: not between the
+/// card and the composer, nor around the composer. What stands under the card in the same stack is drawn over it.
+private struct RequestGround: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        FStyle.canvas(scheme)
+            .padding(.top, 22) // the corners of the card stay over the chat
+            .padding(.horizontal, -16) // the margins of the chat: a mark of a row stands in them
+            .padding(.bottom, -1200) // past the bottom of any screen, a composer of many lines included
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

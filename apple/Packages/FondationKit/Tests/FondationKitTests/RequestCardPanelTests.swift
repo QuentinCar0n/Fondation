@@ -125,4 +125,32 @@ struct RequestPanelFitTests {
         #expect(ChildRequestsCard.scrollsWhole(try item(#"{"type":"user_input_request","request_id":"q","prompt":"Which?","options":["a","b"]}"#)))
         #expect(!ChildRequestsCard.scrollsWhole(try item(#"{"type":"approval_request","request_id":"p","title":"Run a command","command":"git push"}"#)))
     }
+
+    /// The composer floats over the chat, with a space above it: a row that scrolls there is not seen while a request
+    /// waits, for the card of the sub-agents and for the one of the main chat.
+    @MainActor @Test(arguments: [ColorScheme.light, .dark]) func noRowShowsUnderACard(_ scheme: ColorScheme) throws {
+        #if os(macOS)
+        let page = ZStack(alignment: .bottom) {
+            Color.red
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 60).modifier(ChildRequestsSurface(floats: true)).padding(.bottom, 8)
+                Color.clear.frame(height: 80) // the composer and its margins
+            }
+            .padding(.horizontal, 14)
+        }
+        .frame(width: 200, height: 240)
+        .environment(\.colorScheme, scheme)
+        let image = try #require(ImageRenderer(content: page).cgImage)
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        func row(_ x: Int, _ y: Int) throws -> Bool {
+            let c = try #require(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+            return c.redComponent > 0.8 && c.greenComponent < 0.4
+        }
+        #expect(try row(100, 40), "the chat shows above the card")
+        #expect(try !row(100, 120), "not in the card")
+        #expect(try !row(100, 156), "not between the card and the composer")
+        #expect(try !row(4, 156), "nor in the margin beside them")
+        #expect(try !row(100, 236), "nor under the composer")
+        #endif
+    }
 }

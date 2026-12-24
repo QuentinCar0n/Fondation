@@ -51,7 +51,6 @@ struct MainChatComposerStack: View {
     #else
     @State private var panel = RequestCardPanel(tallest: 540)
     #endif
-    @Environment(\.colorScheme) private var scheme
     private var center: MainChatCenter { .shared }
 
     var body: some View {
@@ -73,8 +72,6 @@ struct MainChatComposerStack: View {
         #if os(iOS)
         .measuresRequestRoom(panel)
         .padding(.bottom, 8)
-        // From the first line of the card down to the composer, no row of the chat shows between them.
-        .background { if i != nil { FStyle.canvas(scheme).padding(.top, 22) } }
         #endif
     }
 }

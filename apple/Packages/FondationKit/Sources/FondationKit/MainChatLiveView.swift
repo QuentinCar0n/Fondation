@@ -50,7 +50,7 @@ extension MainChatOverview.Chat {
     var words: String? {
         switch phase {
         case .waiting: waitsFor.first.flatMap(MainChatWords.ask)
-        case .blocked: resetAtMs.map(MainChatWords.resets) ?? detail
+        case .blocked: resetAtMs.map { MainChatWords.limit($0) } ?? detail
         case .failed: MainChatWords.failure(detail)
         case .running, .queued, .finished: nil
         }

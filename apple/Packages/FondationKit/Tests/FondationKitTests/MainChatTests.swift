@@ -171,6 +171,15 @@ struct MainChatDecodingTests {
         #expect(item.kind.options == ["sqlite", "postgres"])
         #expect(ChildQuestion.of(item) == .row(question: nil))
     }
+
+    @Test func aLimitThatEndsAnotherDaySaysTheDay() throws {
+        let now = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 9)))
+        func words(in hours: Double) -> String {
+            MainChatWords.limit(Int64((now.timeIntervalSince1970 + hours * 3600) * 1000), now: now)
+        }
+        #expect(!words(in: 2).contains("24"), "today: the time alone")
+        #expect(words(in: 72).contains("27"), "three days away: the day too")
+    }
 }
 
 /// The card above the composer: it holds every request that waits, whatever the conversation shows.

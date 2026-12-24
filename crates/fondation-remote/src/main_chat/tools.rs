@@ -230,6 +230,15 @@ fn elapsed(ms: i64) -> String {
     }
 }
 
+/// When a usage limit ends, on this machine's clock: with the day, since it can be days away.
+fn limit_text(reset_at_ms: i64) -> Option<String> {
+    let at = chrono::DateTime::from_timestamp_millis(reset_at_ms)?;
+    Some(format!(
+        "usage limit until {}",
+        at.with_timezone(&chrono::Local).format("%b %-d at %H:%M")
+    ))
+}
+
 fn decision_text(d: &ChatDecision) -> String {
     let mut out = format!("asks ({}) \"{}\"", d.kind, d.question);
     if let Some(c) = &d.command {
@@ -258,6 +267,9 @@ fn row_text(r: &ChatRow, now: i64) -> String {
     }
     if let Some(d) = &r.detail {
         out.push_str(&format!("; {d}"));
+    }
+    if let Some(l) = r.reset_at_ms.and_then(limit_text) {
+        out.push_str(&format!("; {l}"));
     }
     if let Some(p) = &r.parent_thread_id {
         out.push_str(&format!("; started by {p}"));
@@ -307,6 +319,9 @@ pub fn line(u: &ChatUpdate) -> String {
     }
     if let Some(d) = &u.detail {
         out.push_str(&format!(": {}", one_line(d, 240)));
+    }
+    if let Some(l) = u.reset_at_ms.and_then(limit_text) {
+        out.push_str(&format!(": {l}"));
     }
     if !u.refs.is_empty() {
         out.push_str(&format!(" [{} media or artifacts]", u.refs.len()));

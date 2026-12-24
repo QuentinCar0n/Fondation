@@ -610,3 +610,30 @@ async fn a_plan_waits_only_while_its_chat_does() {
     assert_eq!(open, ["p_open"]);
     assert_eq!(rig.entries().len(), told, "an old end is no news");
 }
+
+#[tokio::test]
+async fn its_agent_is_told_when_a_limit_ends() {
+    let rig = Rig::opened("mr_limit").await;
+    rig.chat("rl_a", "web", "Paused");
+    let reset_at_ms = now_ms() + 3 * 24 * 3_600_000;
+    rig.put(
+        "rl_a",
+        RunState::PausedUsageLimit {
+            run_id: "r1".into(),
+            reset_at_ms,
+            auto_resume: true,
+            snoozed: false,
+            delivered_steers: vec![],
+        },
+    );
+    rig.flush();
+    let day = chrono::DateTime::from_timestamp_millis(reset_at_ms)
+        .unwrap()
+        .with_timezone(&chrono::Local)
+        .format("usage limit until %b %-d at %H:%M")
+        .to_string();
+    let line = tools::line(&rig.entries()[0][0]);
+    assert!(line.contains(&day), "{line}");
+    let view = rig.tool("chat_list", json!({})).unwrap();
+    assert!(view.contains(&day), "{view}");
+}

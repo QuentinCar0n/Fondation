@@ -72,7 +72,7 @@ extension ChatUpdateDTO {
     /// What the line says after the name of the chat.
     var words: String? {
         if let decision { return MainChatWords.ask(decision) }
-        if happened == .blocked, clearedAtMs == nil, let resetAtMs { return MainChatWords.resets(resetAtMs) }
+        if happened == .blocked, clearedAtMs == nil, let resetAtMs { return MainChatWords.limit(resetAtMs) }
         if happened == .failed { return MainChatWords.failure(detail) }
         return detail.flatMap { $0.isEmpty ? nil : Self.unmarked($0) }
     }
@@ -97,8 +97,9 @@ extension MainChatWords {
         return text.isEmpty ? nil : text
     }
 
-    static func resets(_ ms: Int64) -> String {
-        "Resets \(TimestampFormat.current.time(Date(timeIntervalSince1970: Double(ms) / 1000)))"
+    /// As the notices say it, with the day when it is not today.
+    static func limit(_ resetAtMs: Int64, now: Date = .now) -> String {
+        UsageLimitPlan.notice(resetAt: Date(timeIntervalSince1970: Double(resetAtMs) / 1000), now: now)
     }
 
     /// Titles two different chats have: their line then names the project too.

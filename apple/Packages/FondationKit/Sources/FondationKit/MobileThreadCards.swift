@@ -351,10 +351,12 @@ struct MobileCommandRow: View {
     let callbacks: TurnItemCallbacks
     @Environment(\.timelineCommandOutputError) private var outputError
     @Environment(\.timelineCommandOutputCut) private var outputCut
+    @Environment(\.timelineWorkingRunId) private var workingRunId
     @State private var expanded = false
 
     private var failed: Bool { (item.kind.exitCode ?? 0) != 0 }
     private var command: String { item.kind.command ?? "" }
+    private var state: StepState? { item.shownStepState(workingRunId: workingRunId) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -364,9 +366,9 @@ struct MobileCommandRow: View {
                 if expanded, let cid = item.kind.commandId { callbacks.onFetchCommandOutput(cid) }
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: failed ? "xmark.circle" : "terminal")
+                    Image(systemName: "terminal")
                         .glyphFont(12)
-                        .foregroundStyle(failed ? MThread.dangerFg(scheme).opacity(0.7) : MThread.tertiaryFg(scheme))
+                        .foregroundStyle(MThread.tertiaryFg(scheme))
                         .frame(width: 18)
                     // [chat-ui] Commande en monospace, une ligne repliée ; durée discrète à droite.
                     Text(command)
@@ -380,12 +382,14 @@ struct MobileCommandRow: View {
                             .textFont(11).monospacedDigit()
                             .foregroundStyle(MThread.tertiaryFg(scheme))
                     }
+                    StepMark(state)
                 }
                 .padding(.vertical, 5)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(failed ? "\(command), tool call failed" : command)
+            .accessibilityLabel(command)
+            .accessibilityValue(state?.word ?? "")
             .accessibilityHint(expanded ? "Double tap to hide full details. Long press to copy."
                                         : "Double tap to show full details. Long press to copy.")
             .accessibilityAddTraits(.isButton)

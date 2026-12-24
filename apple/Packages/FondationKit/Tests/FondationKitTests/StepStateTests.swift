@@ -5,6 +5,15 @@ import Testing
 struct StepStateTests {
     private func item(_ kind: [String: Any], id: String = "i") -> TurnItem { FondationTimelineStyleTests.item(kind, id: id) }
 
+    @Test func aStepWithoutAnEndRunsOnlyWhileItsTurnWorks() {
+        let open = item(["type": "command_execution", "command": "sleep 60"])
+        #expect(open.shownStepState(workingRunId: open.runId) == .running)
+        #expect(open.shownStepState(workingRunId: nil) == nil)
+        #expect(open.shownStepState(workingRunId: "another") == nil)
+        let ended = item(["type": "command_execution", "command": "false", "exit_code": 1, "duration_ms": 3])
+        #expect(ended.shownStepState(workingRunId: nil) == .failed)
+    }
+
     @Test func aCommandWithoutOutputNeverSaysThatItEnded() {
         let running = item(["type": "command_execution", "command": "sleep 60"])
         #expect(running.stepState == .running && CommandOutputWords.empty(running) == "Running, no output yet")

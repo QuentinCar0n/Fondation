@@ -451,16 +451,17 @@ public struct TurnItemRow: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                         Spacer()
-                        if let code = item.kind.exitCode {
+                        if let code = item.kind.exitCode, code != 0 {
                             Text("exit \(code)")
                                 .textFont(10.5, design: .monospaced)
-                                .foregroundStyle(code == 0 ? FondationPalette.doneGreen : FondationPalette.diffRed)
+                                .foregroundStyle(FondationPalette.diffRed)
                         }
                         if let ms = item.kind.durationMs {
                             Text("\(ms) ms")
                                 .textFont(10.5, design: .monospaced)
                                 .foregroundStyle(.tertiary)
                         }
+                        StepMark(item.shownStepState(workingRunId: workingRunId))
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
                             .glyphFont(10)
                             .foregroundStyle(.tertiary)
@@ -493,6 +494,7 @@ public struct TurnItemRow: View {
                         Text("-\(item.kind.removed ?? 0)")
                             .textFont(11, design: .monospaced)
                             .foregroundStyle(FStyle.diffRemoved)
+                        StepMark(item.shownStepState(workingRunId: workingRunId))
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
                             .glyphFont(10)
                             .foregroundStyle(.tertiary)
@@ -502,6 +504,7 @@ public struct TurnItemRow: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(item.kind.path ?? "file"), +\(item.kind.added ?? 0) -\(item.kind.removed ?? 0)")
+                .accessibilityValue(item.shownStepState(workingRunId: workingRunId)?.word ?? "")
                 if expanded {
                     VStack(alignment: .leading, spacing: 6) {
                         if let p = item.kind.path {
@@ -564,6 +567,7 @@ public struct TurnItemRow: View {
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
                 }
+                StepMark(item.shownStepState(workingRunId: workingRunId))
             }
             .padding(.vertical, 2)
 

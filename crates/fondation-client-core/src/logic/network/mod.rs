@@ -1,9 +1,11 @@
 //! NETWORK: what the state of a connection means for the screens. The connection itself is in
 //! `crate::transport`, `crate::stream` and `crate::connect`.
 
+mod link_map;
 mod long_poll;
 mod relaunch;
 
+pub use link_map::*;
 pub use long_poll::*;
 pub use relaunch::*;
 

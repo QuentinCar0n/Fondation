@@ -296,6 +296,18 @@ pub fn issue_closed_text(reason: Option<String>) -> String {
     }
 }
 
+/// When a list was read: "now", "5 minutes ago", "yesterday".
+#[uniffi::export]
+pub fn list_age(at_ms: i64, now_ms: i64) -> String {
+    crate::logic::health::views::ago(at_ms, now_ms)
+}
+
+/// Milliseconds of a date of the host (ISO 8601); none for one that cannot be read.
+#[uniffi::export]
+pub fn forge_date_ms(at: String) -> Option<i64> {
+    crate::logic::dates::iso_ms(&at)
+}
+
 /// The first seven characters of a commit.
 #[uniffi::export]
 pub fn short_sha(sha: String) -> String {
@@ -429,5 +441,7 @@ mod tests {
         assert_eq!(text(Some(" ")), "closed this");
         assert_eq!(text(None), "closed this");
         assert_eq!(short_sha("0123456789".into()), "0123456");
+        assert_eq!(list_age(0, 120_000), "2 minutes ago");
+        assert_eq!(forge_date_ms("1970-01-01T00:00:01Z".into()), Some(1000));
     }
 }

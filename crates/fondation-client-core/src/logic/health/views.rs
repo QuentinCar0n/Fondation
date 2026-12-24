@@ -54,7 +54,7 @@ pub(super) fn span(from: i64, to: i64) -> String {
 }
 
 /// "now", "5 minutes ago", "yesterday", "2 weeks ago".
-pub(super) fn ago(ms: i64, now_ms: i64) -> String {
+pub(crate) fn ago(ms: i64, now_ms: i64) -> String {
     let s = (now_ms - ms).max(0) / 1000;
     let several = |n: i64, unit: &str| counted(n as usize, unit, &format!("{unit}s")) + " ago";
     match s {

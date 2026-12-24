@@ -658,6 +658,19 @@ fn send_queued_as_steer(
     Ok(())
 }
 
+/// The copy of a steer the agent did not read still waits, or it has run. Once the person took it out of the
+/// queue, the message can be queued again.
+fn unread_copy_is_used(rt: &FondationRuntime, thread_id: &str, id: &str) -> Result<bool, ApiError> {
+    let copy = format!("str_{id}{UNREAD_SUFFIX}");
+    let state = rt.store.load_orchestrator_state().map_err(internal)?;
+    let ran = state
+        .thread_runs
+        .get(thread_id)
+        .is_some_and(|runs| runs.contains(&copy));
+    let queue = rt.store.list_queued_turns(thread_id).map_err(internal)?;
+    Ok(ran || queue.iter().any(|q| q.run_id == copy))
+}
+
 async fn api_switch(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath((thread_id, client_msg_id)): AxumPath<(String, String)>,
@@ -678,7 +691,9 @@ async fn api_switch(
         }
         RoutedMode::Steer => {
             // The agent has read it (Claude and Codex take a steer within a second): queue a copy.
-            if rec.also_queued || rec.undelivered {
+            if rec.also_queued
+                || rec.undelivered && unread_copy_is_used(&rt, &thread_id, &client_msg_id)?
+            {
                 return Err((StatusCode::CONFLICT, "Already queued.".into()));
             }
             let run_id = format!("{client_msg_id}_again");

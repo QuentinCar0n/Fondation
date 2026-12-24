@@ -205,6 +205,35 @@ async fn the_switch_steers_a_queued_message_and_requeues_a_read_steer_once() {
     assert_eq!(s, StatusCode::CONFLICT);
 }
 
+/// The agent did not read the steer: its copy waits in the queue. Once the person took that copy out, one tap
+/// puts the message there again, once.
+#[tokio::test]
+async fn an_unread_steer_taken_out_of_the_queue_can_be_queued_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime(dir.path());
+    seed(&rt, "replay", true);
+    let body = r#"{"client_msg_id":"m1","text":"use staging","mode":"steer"}"#;
+    call(&rt, "POST", POST, Some(body)).await;
+    // No agent runs here: the steer comes back to the queue.
+    while !load_records(&rt, "t1")[0].undelivered {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let switch = "/api/threads/t1/followups/m1/switch";
+    assert_eq!(queued_ids(&rt), ["str_m1_unread"]);
+    let (s, _) = call(&rt, "POST", switch, None).await;
+    assert_eq!(s, StatusCode::CONFLICT, "its copy waits already");
+
+    rt.store.take_queued_turn("t1", "str_m1_unread").unwrap();
+    let (s, v) = call(&rt, "POST", switch, None).await;
+    assert_eq!(
+        (s, v["also_queued"].as_bool()),
+        (StatusCode::OK, Some(true))
+    );
+    assert_eq!(queued_ids(&rt), ["m1_again"]);
+    let (s, _) = call(&rt, "POST", switch, None).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+}
+
 #[tokio::test]
 async fn the_shared_setting_and_an_explicit_mode_are_followed() {
     let dir = tempfile::tempdir().unwrap();

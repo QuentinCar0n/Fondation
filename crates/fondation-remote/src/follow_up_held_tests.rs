@@ -136,13 +136,15 @@ async fn a_steer_the_agent_refused_is_marked() {
     .unwrap();
     let copy = queued_ids(&rt).pop().unwrap();
     rt.store.take_queued_turn("t1", &copy).unwrap();
+    end_run(&rt, "r1");
+    start_turn(&rt, "copy", &copy);
     let r = record(&rt, "m1").await;
     assert_eq!(
         (&r["mode"], &r["undelivered"]),
         (&"steer".into(), &true.into())
     );
     let (s, _) = call(&rt, "POST", "/api/threads/t1/followups/m1/switch", None).await;
-    assert_eq!(s, StatusCode::CONFLICT, "its copy already waited");
+    assert_eq!(s, StatusCode::CONFLICT, "its copy has run");
 }
 
 /// The apps send a message for another provider as an ordinary turn.

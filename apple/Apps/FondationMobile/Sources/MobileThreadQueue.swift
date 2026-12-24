@@ -242,7 +242,6 @@ struct MobileThreadQueueSheet: View {
                 HStack(spacing: 10) {
                     thumbnails(run)
                     VStack(alignment: .leading, spacing: 2) {
-                        QueuedFollowUpLabel(threadId: threadId, runId: run.runId)
                         if let sender = run.sender?.presentation {
                             // Qui a mis le message en file, comme dans le fil.
                             HStack(spacing: 4) {
@@ -255,6 +254,7 @@ struct MobileThreadQueueSheet: View {
                             .textFont(14)
                             .foregroundStyle(editing ? MStyle.muted : MStyle.fg)
                             .lineLimit(1)
+                        QueuedFollowUpLabel(threadId: threadId, runId: run.runId)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if editing {

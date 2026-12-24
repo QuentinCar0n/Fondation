@@ -76,10 +76,28 @@ public final class FollowUpLabels {
     /// Set by the store: performs the switch of one message.
     @ObservationIgnored public var switcher: ((_ threadId: String, _ clientMsgId: String) async -> Void)?
 
+    /// Steered messages the agent never got: the daemon put them in the queue (by thread).
+    public private(set) var undelivered: [String: Set<String>] = [:]
+
     /// Threads whose decisions were read once this session.
     @ObservationIgnored var loaded: Set<String> = []
 
-    public func set(_ records: [FollowUpRecord], thread: String) { byThread[thread] = records }
+    public func set(_ records: [FollowUpRecord], thread: String) {
+        if byThread[thread] != records { byThread[thread] = records }
+    }
+
+    /// Compares the steers with the thread's queue.
+    func setQueue(_ queued: [QueuedTurnDTO], thread: String) {
+        let lost = Self.undelivered(byThread[thread] ?? [], queued: queued)
+        if undelivered[thread] ?? [] != lost { undelivered[thread] = lost }
+    }
+
+    /// A steer whose text waits in the queue although nobody queued a copy.
+    static func undelivered(_ records: [FollowUpRecord], queued: [QueuedTurnDTO]) -> Set<String> {
+        func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let waiting = Set(queued.map { trimmed($0.text) })
+        return Set(records.filter { $0.isSteer && !$0.alsoQueued && waiting.contains(trimmed($0.text)) }.map(\.clientMsgId))
+    }
 
     public func upsert(_ record: FollowUpRecord, thread: String) {
         var list = byThread[thread] ?? []
@@ -141,6 +159,14 @@ extension FondationStoreViewModel {
         FollowUpLabels.shared.set(list, thread: threadId)
     }
 
+    /// Reads the decisions and the queue again, for a label on screen: another device may have
+    /// switched the message, or the agent did not get it.
+    func refreshFollowUps(threadId: String) async {
+        await loadFollowUps(threadId: threadId)
+        guard let queue = await loadTurnQueue(threadId: threadId) else { return }
+        FollowUpLabels.shared.setQueue(queue.queued, thread: threadId)
+    }
+
     /// Reads a thread's decisions the first time it opens (sends from another device show too).
     func loadFollowUpsOnce(_ threadId: String) {
         guard FollowUpLabels.shared.loaded.insert(threadId).inserted else { return }
@@ -149,9 +175,10 @@ extension FondationStoreViewModel {
 
     /// The one-tap switch: Queued becomes Steered now; Steered is also queued to run after the turn.
     @discardableResult
-    public func switchFollowUp(threadId: String, clientMsgId: String) async -> Bool {
+    public func switchFollowUp(threadId: String, clientMsgId: String, reportsFailure: Bool = true) async -> Bool {
         let (status, data) = await postJSONWithStatus("api/threads/\(threadId)/followups/\(clientMsgId)/switch", body: [:])
         guard (200..<300).contains(status), let rec = try? JSONDecoder().decode(FollowUpRecord.self, from: data) else {
+            guard reportsFailure else { return false }
             actionFailure = ActionFailure(title: "Couldn't switch the message",
                                           message: String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 }
                                               ?? "The daemon did not answer.",

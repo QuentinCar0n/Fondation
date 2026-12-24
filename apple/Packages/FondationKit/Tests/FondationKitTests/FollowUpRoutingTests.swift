@@ -6,6 +6,19 @@ import Testing
 /// and the one-time import of an app's old local choice.
 @MainActor
 struct FollowUpRoutingTests {
+    /// The agent never got a steer: the daemon queued it, and the line says so without a switch.
+    @MainActor @Test func aSteerNobodyReadSaysItIsQueued() {
+        let steer = FollowUpRecord(clientMsgId: "a", mode: "steer", decidedBy: "user", reason: "", text: "Use staging ")
+        let copied = FollowUpRecord(clientMsgId: "b", mode: "steer", decidedBy: "user", reason: "", text: "Run it again", alsoQueued: true)
+        let queue = [QueuedTurnDTO(runId: "str_a", text: "Use staging"), QueuedTurnDTO(runId: "b_again", text: "Run it again")]
+        #expect(FollowUpLabels.undelivered([steer, copied], queued: queue) == ["a"])
+        #expect(FollowUpLabels.undelivered([steer], queued: []).isEmpty)
+        for compact in [true, false] {
+            #expect(FollowUpLine.steered(steer, unread: true, undelivered: true, live: true, compact: compact)
+                == FollowUpLine(text: "Not read, queued"))
+        }
+    }
+
     @Test func aDaemonRecordDecodesWithItsReason() throws {
         let json = #"{"client_msg_id":"fu_1","mode":"steer","decided_by":"rule","reason":"about the running task","text":"no, the other file","at_ms":5}"#
         let r = try JSONDecoder().decode(FollowUpRecord.self, from: Data(json.utf8))
@@ -44,5 +57,38 @@ struct FollowUpRoutingTests {
         s.followUpMode = "ask"
         let back = try JSONSerialization.jsonObject(with: JSONEncoder().encode(s)) as? [String: Any]
         #expect(back?["follow_up_mode"] as? String == "ask")
+    }
+
+    private func record(_ mode: String, by: String = "rule", also: Bool = false) -> FollowUpRecord {
+        FollowUpRecord(clientMsgId: "m", mode: mode, decidedBy: by, reason: "r", text: "t", alsoQueued: also)
+    }
+
+    @Test func aSteeredMessageOffersTheSwitchOnlyWhileItsTurnRuns() {
+        for compact in [true, false] {
+            #expect(FollowUpLine.steered(record("steer"), unread: false, live: true, compact: compact)
+                == FollowUpLine(text: "Steered", canSwitch: true))
+            #expect(FollowUpLine.steered(record("steer", also: true), unread: false, live: true, compact: compact)
+                == FollowUpLine(text: "Steered, also queued", canSwitch: false))
+            #expect(!FollowUpLine.steered(record("steer"), unread: false, live: false, compact: compact).canSwitch)
+            // A steer of an older daemon has no record, so nothing to switch.
+            #expect(!FollowUpLine.steered(nil, unread: false, live: true, compact: compact).canSwitch)
+        }
+    }
+
+    @Test func aReadSteerIsABareArrowOnIPhoneOnceTheTurnIsOver() {
+        #expect(FollowUpLine.steered(record("steer"), unread: false, live: false, compact: true).text == nil)
+        #expect(FollowUpLine.steered(nil, unread: false, live: true, compact: true).text == nil)
+        #expect(FollowUpLine.steered(nil, unread: true, live: true, compact: true).text == "Waiting to be read")
+        #expect(FollowUpLine.steered(record("steer"), unread: false, live: false, compact: false).text == "Steered")
+    }
+
+    @Test func aMessageTheDaemonQueuedKeepsItsLineOnceSent() {
+        #expect(FollowUpLine.sentFromQueue(record("queue", by: "fallback"), live: true, compact: true)?.text == "Queued")
+        #expect(FollowUpLine.sentFromQueue(record("queue", by: "fallback"), live: false, compact: false)?.text == "Queued")
+        #expect(FollowUpLine.sentFromQueue(record("queue", by: "fallback"), live: false, compact: true) == FollowUpLine(text: nil))
+        // Queued by the person, steered, or a plain message: no line.
+        #expect(FollowUpLine.sentFromQueue(record("queue", by: "user"), live: true, compact: false) == nil)
+        #expect(FollowUpLine.sentFromQueue(record("steer"), live: true, compact: false) == nil)
+        #expect(FollowUpLine.sentFromQueue(nil, live: true, compact: false) == nil)
     }
 }

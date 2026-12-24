@@ -158,6 +158,10 @@ extension FondationStoreViewModel {
 
     /// "Send now" : tour immédiat si le thread est au repos, sinon réorientation du tour en cours.
     public func sendQueuedTurnNow(threadId: String, runId: String) async -> Bool {
+        // A message the daemon queued switches to a steer through its record, so its line then reads
+        // "Steered". Refused (the thread is idle, or its agent cannot be steered): the plain way.
+        if FollowUpLabels.shared.queued(thread: threadId, runId: runId) != nil,
+           await switchFollowUp(threadId: threadId, clientMsgId: runId, reportsFailure: false) { return true }
         let ok = await queueCall(queueURL(threadId, "/\(runId)/send-now"), method: "POST")
         if ok { await loadThread(threadId, includeDiff: false, select: false) }
         return ok

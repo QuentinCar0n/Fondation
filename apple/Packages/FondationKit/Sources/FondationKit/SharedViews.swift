@@ -854,6 +854,7 @@ final class TimelineExpandedMessages {
 /// Message utilisateur : Show full message / Show less, Copy, Edit from here.
 struct TimelineUserMessageRow: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.timelineWorkingRunId) private var workingRunId
     @Environment(\.timelineContext) private var context
     @Environment(\.timelineStore) private var store
     let item: TurnItem
@@ -955,7 +956,10 @@ struct TimelineUserMessageRow: View {
                     TimelineMessageAttachments(attachments: atts)
                 }
                 if item.kind.isSteer == true {
-                    SteerMarker(unread: context.unreadSteerIds.contains(item.id), threadId: item.threadId, text: text)
+                    SteerMarker(unread: context.unreadSteerIds.contains(item.id), threadId: item.threadId, text: text,
+                                live: item.runId == workingRunId)
+                } else {
+                    SentFromQueueMarker(threadId: item.threadId, runId: item.runId, live: item.runId == workingRunId)
                 }
                 if let sender = item.kind.sender { TimelineMessageSenderLinks(sender: sender, callbacks: callbacks) }
                 UserMessageActions(text: text, promptLink: promptLink, editDisabled: context.running, createdAtMs: item.createdAtMs) { confirmEdit = true }

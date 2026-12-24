@@ -152,6 +152,23 @@ enum MobileFollowUp: String {
     var choices: [MobileFollowUp] { self == .steer ? [.steer, .queue] : [.queue, .steer] }
 }
 
+/// What the composer's action button does now, in Simple mode as in Advanced (#11).
+enum MobileSendControl: Equatable {
+    case saving, stop
+    /// "Ask each time": a tap opens Queue and Steer now.
+    case choose
+    /// A tap follows the setting; a long press picks Queue or Steer now for this message.
+    case sendOrChoose
+    case send
+
+    static func of(working: Bool, canSend: Bool, saving: Bool, followUp: MobileFollowUp) -> MobileSendControl {
+        guard working else { return .send }
+        if saving { return .saving }
+        guard canSend else { return .stop }
+        return followUp == .ask ? .choose : .sendOrChoose
+    }
+}
+
 /// Bouton d'action du composer : "Stop agent" (danger) quand l'agent travaille et que le brouillon est
 /// vide ; sinon envoi. Pendant un tour, l'envoi suit le réglage Follow-up et un appui long ouvre
 /// "Choose how to send this message" (Queue / Steer now).
@@ -163,36 +180,28 @@ struct MobileComposerActionButton: View {
     let onStop: () -> Void
     /// [ios-threads] `accessibilityLabel={sendBlockedReason ?? sendLabel}`.
     var blockedReason: String? = nil
-    /// Simple mode (PLAN 2.3): no Queue / Steer menu; a send during a turn follows the Follow-up setting.
-    @UIModeSetting private var uiMode
 
     var body: some View {
-        if working, let blockedReason, blockedReason == "Saving…" {
+        switch MobileSendControl.of(working: working, canSend: canSend, saving: blockedReason == "Saving…", followUp: followUp) {
+        case .saving:
             // [threads-B1] A queued edit being saved keeps a disabled send button labelled "Saving…".
             circle(icon: "arrow.up", fill: MStyle.control, tint: MStyle.muted)
-                .accessibilityElement().accessibilityLabel(blockedReason).accessibilityAddTraits(.isButton)
-        } else if working && !canSend {
+                .accessibilityElement().accessibilityLabel(blockedReason ?? "").accessibilityAddTraits(.isButton)
+        case .stop:
             Button(action: onStop) {
                 circle(icon: "stop.fill", fill: MStyle.dangerSoft, tint: MStyle.danger)
             }
             .buttonStyle(MobileOpacityPress())
             .accessibilityLabel("Stop agent")
             .accessibilityIdentifier("fd.composer.stop") // E2E contract
-        } else if working && uiMode == .simple {
-            Button { onSend(nil) } label: {
-                circle(icon: followUp.icon, fill: MStyle.primary, tint: MStyle.onPrimary)
-            }
-            .buttonStyle(MobileOpacityPress())
-            .accessibilityLabel(blockedReason ?? followUp.sendLabel)
-            .accessibilityIdentifier("fd.composer.send") // E2E contract
-        } else if working && followUp == .ask {
+        case .choose:
             // Ask each time: a tap opens the choice.
             Menu { choiceMenu } label: {
                 circle(icon: followUp.icon, fill: MStyle.primary, tint: MStyle.onPrimary)
             }
             .accessibilityLabel(blockedReason ?? "Choose how to send this message")
             .accessibilityIdentifier("fd.composer.send") // E2E contract
-        } else if working {
+        case .sendOrChoose:
             Menu {
                 Section("Choose how to send this message") {
                     ForEach(followUp.choices, id: \.rawValue) { action in
@@ -214,7 +223,7 @@ struct MobileComposerActionButton: View {
             .accessibilityLabel(blockedReason ?? followUp.sendLabel)
             .accessibilityHint("Choose how to send this message")
             .accessibilityIdentifier("fd.composer.send") // E2E contract
-        } else {
+        case .send:
             Button { onSend(nil) } label: {
                 // Accent quand l'envoi est possible ; sinon disque neutre et flèche atténuée (état désactivé net).
                 circle(icon: "arrow.up", fill: canSend ? MStyle.primary : MStyle.fg.opacity(0.08),

@@ -12,7 +12,7 @@ namespace Fondation.App.Surfaces;
 /// </summary>
 public sealed class DetailsModel
 {
-    public const string ItemsKey = "pref.threadDetails.items", OrderKey = "pref.threadDetails.order", BalanceKey = "pref.threadDetails.autoBalance", PinnedKey = "fondation.envCardPinned";
+    public const string ItemsKey = "pref.threadDetails.items", OrderKey = "pref.threadDetails.order", BalanceKey = "pref.threadDetails.autoBalance", PinnedKey = "fondation.envCardPinned", LinkedKey = "fondation.linkedIssues.";
     private readonly AppModel app;
     private readonly ComposerViewModel? composer;
     private readonly HashSet<ulong> unwatched = [];
@@ -33,7 +33,7 @@ public sealed class DetailsModel
                 Tell();
             }
         };
-        app.Prefs.Changed += key => { if (key is ItemsKey or OrderKey or BalanceKey or PinnedKey) app.Post(Tell); };
+        app.Prefs.Changed += key => { if (key is ItemsKey or OrderKey or BalanceKey or PinnedKey || key.StartsWith(LinkedKey, StringComparison.Ordinal)) app.Post(Tell); };
         if (composer is not null)
         {
             composer.StateChanged += Tell;
@@ -217,7 +217,7 @@ public sealed class DetailsModel
             if (app.Shell.ThreadId is not { } id) return [];
             try
             {
-                var numbers = JsonSerializer.Deserialize<List<ulong>>(app.Prefs.Text("fondation.linkedIssues." + id) is { Length: > 0 } json ? json : "[]") ?? [];
+                var numbers = JsonSerializer.Deserialize<List<ulong>>(app.Prefs.Text(LinkedKey + id) is { Length: > 0 } json ? json : "[]") ?? [];
                 return numbers.Count == 0 ? [] : [.. Project.Issues.Where(i => numbers.Contains(i.Number))];
             }
             catch (JsonException) { return []; }

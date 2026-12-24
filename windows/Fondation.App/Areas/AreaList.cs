@@ -11,7 +11,7 @@ internal static class AreaList
     private static readonly Action<AppRegistry>[] All =
     [
         ShellArea.Register, DesignArea.Register, ConnectArea.Register, ChatsArea.Register, MarkdownArea.Register, ComposerArea.Register, ThreadArea.Register,
-        ApprovalsArea.Register, NotificationsArea.Register, PanelArea.Register, GitArea.Register, SettingsGeneralArea.Register, BrowserArea.Register,
+        ApprovalsArea.Register, NotificationsArea.Register, GitArea.Register, PanelArea.Register, SettingsGeneralArea.Register, BrowserArea.Register,
         IssuesArea.Register, AutomationsArea.Register, SettingsSystemArea.Register, ProvidersArea.Register, ExtensionsArea.Register, UsageArea.Register,
         OnboardingArea.Register, BotsArea.Register, BotsSettingsArea.Register, VoiceArea.Register, HealthArea.Register, RemoteDesktopArea.Register,
     ];

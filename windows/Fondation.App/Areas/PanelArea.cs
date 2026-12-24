@@ -11,7 +11,7 @@ internal static class PanelArea
     public static void Register(AppRegistry app)
     {
         var services = app.Services;
-        var facts = services.Project = new ProjectFacts(services);
+        var facts = services.Project = new ProjectFacts(services, services.Git!.Repo);
         services.Offer = new SurfaceOffer(services, facts);
         var terminals = services.Terminals = new TerminalsModel(services);
         services.Conversation.Terminal = command => _ = terminals.RunAsync(command);
@@ -26,6 +26,7 @@ internal static class PanelArea
         app.Surface(new("files", "Files", AppIcon.Files, 'F', s => new FilesSurface(s, files ??= new FilesModel(s))));
         var details = new DetailsModel(services, facts, services.Composer) { Ports = Platform.OpenPorts.Read };
         app.Fill(Slot.ThreadActions, 60, s => new DetailsButton(s, details));
+        app.Fill(Slot.DetailsGit, 0, s => new GitViews.RepoControlView(s, s.Git!.Repo));
         app.Fill(Slot.Window, 5, s => new DetailsHost(s, details));
         services.Commands.Handle("threadPanel.toggle", details.Toggle);
         services.Commands.Handle("composer.host", details.Reveal);

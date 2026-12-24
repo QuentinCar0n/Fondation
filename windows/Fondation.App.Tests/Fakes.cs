@@ -235,8 +235,7 @@ internal sealed class FakeCore : ICoreClient, ITimelineSource
     public Task<CoreAnswer> RequestAsync(string method, string path, string? json = null, CancellationToken stop = default)
     {
         lock (Requests) Requests.Add($"{method} {path}{(json is null ? "" : " " + json)}");
-        // With its query, or for any query.
-        return Task.FromResult(Routes.TryGetValue($"{method} {path}", out var answer) || Routes.TryGetValue($"{method} {path.Split('?')[0]}", out answer) ? answer(json) : new CoreAnswer(404, ""));
+        return Task.FromResult(Routes.TryGetValue($"{method} {path}", out var answer) ? answer(json) : new CoreAnswer(404, ""));
     }
 
     public Task RefreshAsync()

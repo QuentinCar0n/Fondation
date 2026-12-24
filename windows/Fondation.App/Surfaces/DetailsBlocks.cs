@@ -187,7 +187,7 @@ internal sealed class DetailsBlocks(AppServices services, DetailsModel model, Ac
         if (model.PullRequest is { } pr) column.Children.Add(PullRequest(pr));
         foreach (var i in model.Issues)
         {
-            column.Children.Add(Row(Rows.Symbol(i.Open ? "circle.circle" : "checkmark.circle", 14, "FgMuted"), $"#{i.Number}", i.Title, () => services.Shell.ShowPage(PageIds.Issues, i.Number.ToString(CultureInfo.InvariantCulture)), "fd.envcard.issue", null, Texts.Details_Issue.Fill(("n", i.Number), ("title", i.Title))));
+            column.Children.Add(Row(Rows.Symbol(i.Open ? "circle.circle" : "checkmark.circle", 14, "FgMuted"), $"#{i.Number}", i.Title, () => GitViews.ForgeRoute.Issue?.Invoke(i.Number), "fd.envcard.issue", null, Texts.Details_Issue.Fill(("n", i.Number), ("title", i.Title))));
         }
         return column;
     }
@@ -196,7 +196,7 @@ internal sealed class DetailsBlocks(AppServices services, DetailsModel model, Ac
     {
         var icon = Kit.Icon(AppIcon.PullRequest, 15);
         if (!pr.IsDraft) icon.Foreground = Tokens.Brush("Added");
-        var row = Row(icon, $"#{pr.Number}", pr.Title, () => services.Shell.ShowPage(PageIds.PullRequests, pr.Number.ToString(CultureInfo.InvariantCulture)), "fd.envcard.pr", null, Texts.Details_PullRequest.Fill(("n", pr.Number), ("title", pr.Title)));
+        var row = Row(icon, $"#{pr.Number}", pr.Title, () => GitViews.ForgeRoute.Pull?.Invoke(pr.Number, pr.Url), "fd.envcard.pr", null, Texts.Details_PullRequest.Fill(("n", pr.Number), ("title", pr.Title)));
         async Task MergeAsync()
         {
             // What is merged is what was seen: the head of the moment the question is asked.

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Fondation.App.Core;
+using Fondation.App.Git;
 using Fondation.App.Shell;
 using uniffi.fondation_client_core;
 
@@ -23,16 +24,19 @@ public sealed record ScheduleFacts(string Id, string ProjectId, string Title, bo
 public sealed class ProjectFacts
 {
     private readonly AppModel app;
+    private readonly RepoModel repo;
     private readonly HashSet<string> listed = [];
     private string? of, statusJson, refsJson;
     private bool schedulesRead;
 
-    public ProjectFacts(AppModel app)
+    /// <param name="repo">The state of the repository, which the area Git reads.</param>
+    public ProjectFacts(AppModel app, RepoModel repo)
     {
-        this.app = app;
+        (this.app, this.repo) = (app, repo);
+        repo.Changed += Take;
         app.Shell.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(ShellViewModel.ActiveProject) or nameof(ShellViewModel.ThreadId)) Follow(); };
-        app.Core.Event += e => { if (e is CoreEvent.ConnectionChanged { State: CoreConnection.Online }) app.Post(() => { of = null; Follow(); }); };
         Follow();
+        Take();
     }
 
     public event Action? Changed;
@@ -49,57 +53,44 @@ public sealed class ProjectFacts
 
     private string? Project => app.Shell.ActiveProject is { Id: not ProjectInfo.NoProjectId } p ? p.Id : null;
 
-    /// <summary>The thread whose folder git looks at: the open one, when it is of this project.</summary>
-    private string? Scope => Project is { } id ? Rust.GitScopeThread(app.Shell.ThreadId, app.Shell.Current?.ProjectId, id) : null;
-
     private void Follow()
     {
-        var now = $"{Project}|{Scope}";
-        if (now == of) return;
-        if (of is null || of.Split('|')[0] != Project)
-        {
-            (Git, Branches, HasRemote, PullRequests, Issues, statusJson, refsJson) = (null, [], false, [], [], null, null);
-            Changed?.Invoke();
-        }
-        of = now;
-        _ = RefreshGitAsync();
+        if (Project == of) return;
+        of = Project;
+        (PullRequests, Issues) = ([], []);
+        Changed?.Invoke();
     }
 
-    private async Task<(string Project, CoreAnswer Answer)?> AskAsync(GitAction action)
+    private void Take()
+    {
+        if (repo.StatusJson == statusJson && repo.RefsJson == refsJson) return;
+        (statusJson, refsJson) = (repo.StatusJson, repo.RefsJson);
+        Git = null;
+        if (new CoreAnswer(200, statusJson ?? "").Json is { ValueKind: JsonValueKind.Object } s) Git = new GitFacts(Flag(s, "is_repo"), Text(s, "branch"), (int)Number(s, "dirty_files"), (int)Number(s, "ahead"));
+        Branches = [.. repo.Refs.Where(r => !r.Remote && r.Name.Length > 0).Select(r => r.Name)];
+        HasRemote = repo.Refs.Any(r => r.Remote);
+        Changed?.Invoke();
+    }
+
+    private async Task<CoreAnswer?> AskAsync(GitAction action)
     {
         if (Project is not { } id || app.Core.Connection != CoreConnection.Online) return null;
-        var (asked, answer) = (of, await app.Core.RunAsync(Rust.GitPlan(id, Scope, action)));
-        return asked == of && answer.Ok ? (id, answer) : null;
+        var answer = await app.Core.RunAsync(Rust.GitPlan(id, null, action));
+        return Project == id && answer.Ok ? answer : null;
     }
 
-    public async Task RefreshGitAsync()
-    {
-        if (await AskAsync(new GitAction.Status()) is { } status && status.Answer.Json is { ValueKind: JsonValueKind.Object } s)
-        {
-            Git = new GitFacts(Flag(s, "is_repo"), Text(s, "branch"), (int)Number(s, "dirty_files"), (int)Number(s, "ahead"));
-            statusJson = status.Answer.Body;
-            Changed?.Invoke();
-        }
-        if (await AskAsync(new GitAction.Refs()) is { } refs && refs.Answer.Json is { ValueKind: JsonValueKind.Array } list)
-        {
-            var all = list.EnumerateArray().Select(r => (Name: Text(r, "name") ?? "", Remote: Flag(r, "is_remote"))).ToList();
-            Branches = [.. all.Where(r => !r.Remote && r.Name.Length > 0).Select(r => r.Name)];
-            HasRemote = all.Any(r => r.Remote);
-            refsJson = refs.Answer.Body;
-            Changed?.Invoke();
-        }
-    }
+    public Task RefreshGitAsync() => repo.RefreshAsync();
 
     /// <summary>Pull requests and issues, asked for once for each project; again with <paramref name="again"/>.</summary>
     public async Task ReadListsAsync(bool again = false)
     {
         if (Project is not { } id || (!listed.Add(id) && !again && PullRequests.Count > 0)) return;
-        if (await AskAsync(new GitAction.PullRequests()) is { } prs && prs.Answer.Json is { ValueKind: JsonValueKind.Array } p)
+        if (await AskAsync(new GitAction.PullRequests()) is { } prs && prs.Json is { ValueKind: JsonValueKind.Array } p)
         {
             PullRequests = [.. p.EnumerateArray().Select(x => new PullRequestFacts((ulong)Number(x, "number"), Text(x, "title") ?? "", Text(x, "head_ref") ?? "", Text(x, "url") ?? "", Flag(x, "is_draft"), Text(x, "review_decision")))];
             Changed?.Invoke();
         }
-        if (await AskAsync(new GitAction.Issues()) is { } issues && issues.Answer.Json is { ValueKind: JsonValueKind.Array } i)
+        if (await AskAsync(new GitAction.Issues()) is { } issues && issues.Json is { ValueKind: JsonValueKind.Array } i)
         {
             Issues = [.. i.EnumerateArray().Select(x => new IssueFacts((ulong)Number(x, "number"), Text(x, "title") ?? "", string.Equals(Text(x, "state"), "open", StringComparison.OrdinalIgnoreCase), Text(x, "url") ?? ""))];
             Changed?.Invoke();
@@ -153,11 +144,9 @@ public sealed class ProjectFacts
     /// <summary>Another branch, or a new one with "branch".</summary>
     public async Task<bool> SwitchAsync(string name, bool create = false)
     {
-        if (Project is not { } id) return false;
-        var answer = await app.Core.RunAsync(Rust.GitPlan(id, Scope, create ? new GitAction.CreateBranch(name) : new GitAction.Switch(name)));
-        if (!answer.Ok) app.Toasts.Show(ToastKind.Error, create ? Texts.Branch_CreateFailed : Texts.Branch_SwitchFailed, answer.Failure);
-        await RefreshGitAsync();
-        return answer.Ok;
+        if (await repo.RunAsync(create ? new GitAction.CreateBranch(name) : new GitAction.Switch(name)) is not { } why) return true;
+        app.Toasts.Show(ToastKind.Error, create ? Texts.Branch_CreateFailed : Texts.Branch_SwitchFailed, why);
+        return false;
     }
 
     private void Fail(string title, CoreAnswer answer) => app.Toasts.Show(ToastKind.Error, title, answer.Failure);

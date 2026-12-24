@@ -19,11 +19,11 @@ public sealed class SurfacesTests : IDisposable
     public SurfacesTests()
     {
         app.Core.Routes["GET /api/providers"] = _ => new(200, "[]");
-        app.Core.Routes["GET /api/projects/p1/files"] = _ => new(200, """[{"name":"src","path":"src","is_dir":true,"size_bytes":0},{"name":"README.md","path":"README.md","is_dir":false,"size_bytes":12}]""");
+        app.Core.Routes["GET /api/projects/p1/files?path="] = _ => new(200, """[{"name":"src","path":"src","is_dir":true,"size_bytes":0},{"name":"README.md","path":"README.md","is_dir":false,"size_bytes":12}]""");
         Give(new ThreadView("a", "p1", "Thread a", "idle", 1000) with { lastSeq = 4 });
         app.Core.Go(CoreConnection.Online);
         app.Model.Shell.Open("a");
-        facts = new ProjectFacts(app.Model);
+        facts = new ProjectFacts(app.Model, new Git.RepoModel(app.Model));
         app.Core.Requests.Clear();
     }
 
@@ -64,7 +64,7 @@ public sealed class SurfacesTests : IDisposable
     {
         var offer = new SurfaceOffer(app.Model, facts);
         Assert.Null(offer.Reason("diff"));
-        app.Core.Routes["GET /api/projects/p1/git/status"] = _ => new(200, """{"is_repo":false}""");
+        app.Core.Routes["GET /api/projects/p1/git/status?thread_id=a"] = _ => new(200, """{"is_repo":false}""");
         await facts.RefreshGitAsync();
         Assert.Equal("Available for Git repositories.", offer.Reason("diff"));
         Assert.Null(offer.Reason("terminal"));
@@ -95,8 +95,8 @@ public sealed class SurfacesTests : IDisposable
     public async Task Another_branch_is_told_restored_or_dismissed()
     {
         Give(new ThreadView("a", "p1", "Thread a", "idle", 1000) with { branch = "main" });
-        app.Core.Routes["GET /api/projects/p1/git/status"] = _ => new(200, Status);
-        app.Core.Routes["GET /api/projects/p1/git/refs"] = _ => new(200, """[{"name":"main","is_remote":false,"is_current":false},{"name":"feature","is_remote":false,"is_current":true}]""");
+        app.Core.Routes["GET /api/projects/p1/git/status?thread_id=a"] = _ => new(200, Status);
+        app.Core.Routes["GET /api/projects/p1/git/refs?thread_id=a"] = _ => new(200, """[{"name":"main","is_remote":false,"is_current":false},{"name":"feature","is_remote":false,"is_current":true}]""");
         await facts.RefreshGitAsync();
         Assert.Equal(("main", "feature"), (facts.BranchChanged!.from, facts.BranchChanged.to));
         var change = facts.BranchChanged;
@@ -142,9 +142,9 @@ public sealed class SurfacesTests : IDisposable
     [Fact]
     public async Task Files_open_are_searched_and_saved()
     {
-        app.Core.Routes["GET /api/projects/p1/file"] = r => new(200, """{"path":"README.md","content":"# Shop\nsecond line","size_bytes":18,"is_binary":false}""");
-        app.Core.Routes["GET /api/projects/p1/files/search"] = _ => new(200, """[{"name":"cart.ts","path":"src/cart.ts","is_dir":false,"size_bytes":3}]""");
-        app.Core.Routes["GET /api/projects/p1/search"] = _ => new(200, """[{"path":"src/cart.ts","line_number":7,"line_text":"cart()"}]""");
+        app.Core.Routes["GET /api/projects/p1/file?path=README.md"] = r => new(200, """{"path":"README.md","content":"# Shop\nsecond line","size_bytes":18,"is_binary":false}""");
+        app.Core.Routes["GET /api/projects/p1/files/search?q=cart&limit=200"] = _ => new(200, """[{"name":"cart.ts","path":"src/cart.ts","is_dir":false,"size_bytes":3}]""");
+        app.Core.Routes["GET /api/projects/p1/search?q=cart"] = _ => new(200, """[{"path":"src/cart.ts","line_number":7,"line_text":"cart()"}]""");
         var model = new FilesModel(app.Model) { SearchDelay = TimeSpan.Zero };
         await Until(() => !model.Tree.loading);
         Assert.Equal(["src", "README.md"], model.Tree.rows.Select(r => r.name));
@@ -165,7 +165,6 @@ public sealed class SurfacesTests : IDisposable
         await model.SaveAsync("# Other");
         Assert.False(model.Editing);
 
-        app.Core.Routes["GET /api/projects/p1/file"] = _ => new(404, "");
         await model.OpenAsync("gone.txt");
         Assert.Equal("Could not read file", model.Toast);
         Assert.Equal("README.md", model.File!.Path);
@@ -235,7 +234,7 @@ public sealed class SurfacesTests : IDisposable
     [Fact]
     public async Task The_card_knows_the_pull_request_the_automations_and_the_family()
     {
-        app.Core.Routes["GET /api/projects/p1/git/status"] = _ => new(200, Status);
+        app.Core.Routes["GET /api/projects/p1/git/status?thread_id=a"] = _ => new(200, Status);
         app.Core.Routes["GET /api/projects/p1/prs"] = _ => new(200, """[{"number":7,"title":"Cart","head_ref":"feature","url":"https://example.com/pull/7","is_draft":false,"review_decision":"CHANGES_REQUESTED"}]""");
         app.Core.Routes["GET /api/projects/p1/issues"] = _ => new(200, """[{"number":3,"title":"Slow","state":"open","url":"u"}]""");
         app.Core.Routes["GET /api/schedules"] = _ => new(200, """[{"id":"s","project_id":"p1","title":"Nightly","enabled":true,"last_thread_id":null},{"id":"o","project_id":"p1","title":"Other","enabled":true,"last_thread_id":"b"}]""");

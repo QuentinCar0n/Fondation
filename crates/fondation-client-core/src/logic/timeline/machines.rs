@@ -198,7 +198,7 @@ pub fn link_destination(address: String) -> String {
 fn destination(address: &str) -> String {
     let t = trim(address);
     let host = url_host(t).filter(|h| !h.is_empty());
-    host.unwrap_or(t).to_string()
+    host.unwrap_or_else(|| t.to_string())
 }
 
 /// A request to link a machine, as the card shows it.

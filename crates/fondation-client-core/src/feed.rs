@@ -28,9 +28,12 @@ impl FondationClient {
                 cached: false,
             };
         };
-        let mut items: Vec<_> = t.items.iter().map(|(id, e)| e.feed(id)).collect();
-        // Close to the order of the timeline: each new item goes at the end.
-        items.sort_unstable_by_key(|i| t.items[i.id].ordinal);
+        // Close to the order of the timeline: each new item goes at the end. The ordinal is kept
+        // beside the item: this runs at each delta, under the lock of the stream.
+        let numbered = t.items.iter().map(|(id, e)| (e.ordinal, e.feed(id)));
+        let mut items: Vec<_> = numbered.collect();
+        items.sort_unstable_by_key(|(ordinal, _)| *ordinal);
+        let items = items.into_iter().map(|(_, i)| i).collect();
         let thread = FeedThread {
             id: &thread_id,
             summary_json: t.summary_json.as_deref(),

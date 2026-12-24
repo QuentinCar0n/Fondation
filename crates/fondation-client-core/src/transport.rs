@@ -312,8 +312,12 @@ impl HttpTransport {
         if !status.is_success() {
             return Err(error_from_bytes(status.as_u16(), &bytes));
         }
-        serde_json::from_slice(&bytes).map_err(|e| ClientError::Network {
-            detail: format!("invalid response: {e}"),
+        // Never the words of serde: they quote the value, and errors go to the log.
+        serde_json::from_slice(&bytes).map_err(|e| {
+            let (kind, line, column) = (e.classify(), e.line(), e.column());
+            ClientError::Network {
+                detail: format!("invalid response: {kind:?} at line {line}, column {column}"),
+            }
         })
     }
 }

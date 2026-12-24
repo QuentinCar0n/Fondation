@@ -219,6 +219,8 @@ pub(crate) struct Thread {
     pub summary: Option<ThreadView>,
     /// The same as JSON, for a `TimelineModel`.
     pub summary_json: Option<Arc<str>>,
+    /// The summary came with an event of the present connection.
+    pub summary_live: bool,
     pub has_earlier: bool,
     pub total_items: u64,
     /// Items with a hole before them (see `paging.rs`).
@@ -402,6 +404,11 @@ impl Timelines {
         new
     }
 
+    pub fn is_empty(&self, thread_id: &str) -> bool {
+        let items = self.threads.get(thread_id).map(|t| t.items.len());
+        items.is_none_or(|n| n == 0)
+    }
+
     pub fn is_open(&self, thread_id: &str) -> bool {
         self.threads.contains_key(thread_id)
     }
@@ -435,6 +442,7 @@ impl Timelines {
     pub fn reset_streaks(&mut self) {
         for t in self.threads.values_mut() {
             t.streak = 0;
+            t.summary_live = false;
         }
     }
 
@@ -610,14 +618,23 @@ impl Timelines {
         out
     }
 
-    /// The thread and the size of its timeline, from the newest page.
-    pub fn note_page(&mut self, thread_id: &str, page: &Page) {
+    /// The thread and the size of its timeline, from the newest page. Returns whether the thread
+    /// changed. An event may overtake the page, whose state is the one of the request: the newer
+    /// of the two is kept, else a turn that ended goes on "Working".
+    pub fn note_page(&mut self, thread_id: &str, page: &Page) -> bool {
+        let mut changed = false;
         if let Some(t) = self.threads.get_mut(thread_id) {
-            t.summary = page.thread.clone().or(t.summary.take());
-            t.summary_json = page.thread_json.clone().or(t.summary_json.take());
+            let seq = |s: &Option<ThreadView>| s.as_ref().map(|s| s.last_seq);
+            let older = t.summary_live && seq(&t.summary) > seq(&page.thread);
+            if !older && let Some(thread) = &page.thread {
+                changed = t.summary.as_ref() != Some(thread) || t.summary_json != page.thread_json;
+                t.summary = Some(thread.clone());
+                t.summary_json = page.thread_json.clone();
+            }
             let held = t.items.values().map(|e| e.ordinal).max().unwrap_or(0);
             t.total_items = page.total_items.max(held);
         }
+        changed
     }
 
     /// Whether a refetch of `thread_id` may start now. When one is running, it is flagged to run
@@ -646,11 +663,13 @@ impl Timelines {
         true
     }
 
-    pub fn abort_refetch(&mut self, thread_id: &str) {
-        if let Some(t) = self.threads.get_mut(thread_id) {
+    /// Returns whether another run was asked for meanwhile: a new stream does it while the page
+    /// of the former one fails.
+    pub fn abort_refetch(&mut self, thread_id: &str) -> bool {
+        self.threads.get_mut(thread_id).is_some_and(|t| {
             t.refetching = false;
-            t.dirty = false;
-        }
+            std::mem::take(&mut t.dirty)
+        })
     }
 
     /// Before a page fetch: how long to wait first, or `None` when the streak is used up.
@@ -735,13 +754,14 @@ pub(crate) fn received(event: &Value) -> Option<Received> {
 
 /// Runs the page fetches of one thread (`begin_refetch` was granted): spaced, capped, and one
 /// more run when asked again meanwhile. A failed fetch ends the run; the next unusable frame
-/// asks again.
+/// asks again. Returns whether a run that failed was asked again before its end.
 pub(crate) async fn refetch_loop<F, Fut>(
     timelines: &Mutex<Timelines>,
     thread_id: &str,
     mut fetch: F,
     mut publish: impl FnMut(Update),
-) where
+) -> bool
+where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<Page, ClientError>>,
 {
@@ -750,7 +770,7 @@ pub(crate) async fn refetch_loop<F, Fut>(
         let Some(wait) = wait else {
             lock(timelines).abort_refetch(thread_id);
             tracing::warn!("thread reload skipped: waiting for the next snapshot");
-            return;
+            return false;
         };
         if !wait.is_zero() {
             tokio::time::sleep(wait).await;
@@ -760,20 +780,21 @@ pub(crate) async fn refetch_loop<F, Fut>(
         timelines.fetch_done(thread_id, Instant::now());
         match page {
             Ok(page) => {
-                let update = timelines.merge_page(thread_id, &page.items, page.has_earlier, true);
-                timelines.note_page(thread_id, &page);
+                let mut update =
+                    timelines.merge_page(thread_id, &page.items, page.has_earlier, true);
+                update.changed |= timelines.note_page(thread_id, &page);
                 let done = timelines.end_refetch(thread_id);
                 drop(timelines);
                 publish(update);
                 if done {
-                    return;
+                    return false;
                 }
             }
             Err(e) => {
-                timelines.abort_refetch(thread_id);
+                let again = timelines.abort_refetch(thread_id);
                 drop(timelines);
                 tracing::warn!("thread reload failed: {e}");
-                return;
+                return again;
             }
         }
     }
@@ -801,13 +822,15 @@ impl FondationClient {
     /// until 32 others were used more recently: after that `timeline()` is empty and
     /// `open_thread` must be called again.
     pub async fn open_thread(&self, thread_id: String) -> Result<(), ClientError> {
-        let (new, truncations) = {
+        let (new, empty, truncations) = {
             let mut timelines = lock(&self.timelines);
             let new = timelines.track(&thread_id);
-            (new, timelines.truncation_mark(&thread_id))
+            // Also after an earlier call that was dropped before it showed anything.
+            let empty = timelines.is_empty(&thread_id);
+            (new, empty, timelines.truncation_mark(&thread_id))
         };
         let ctx = self.cache_ctx();
-        if new && let Some(key) = ctx.key.clone() {
+        if empty && let Some(key) = ctx.key.clone() {
             // The last page seen shows at once (and offline); the fetched page replaces it.
             let id = thread_id.clone();
             if let Some(Some(items)) = self.read_cache(move |c| c.load_page(&key, &id)).await {
@@ -821,22 +844,26 @@ impl FondationClient {
         }
         match self.fetch_page(&thread_id).await {
             Ok(page) => {
-                let stale = {
+                let epoch = self.stream_epoch.load(std::sync::atomic::Ordering::SeqCst);
+                let (stale, update) = {
                     let mut timelines = lock(&self.timelines);
                     // Opening a thread already kept catches up on what was missed: announce it.
-                    timelines.merge_page(&thread_id, &page.items, page.has_earlier, !new);
-                    timelines.note_page(&thread_id, &page);
+                    let mut update =
+                        timelines.merge_page(&thread_id, &page.items, page.has_earlier, !new);
+                    update.changed |= timelines.note_page(&thread_id, &page);
                     // Evicted or dropped meanwhile (a racing `attach`): not open, say so.
                     if !timelines.is_open(&thread_id) {
                         return Err(ClientError::ThreadClosed);
                     }
-                    timelines.truncation_mark(&thread_id) != truncations
+                    (timelines.truncation_mark(&thread_id) != truncations, update)
                 };
                 self.cache_thread(&thread_id, &ctx);
+                if !new {
+                    self.publish(&thread_id, update, epoch);
+                }
                 if stale {
                     // A truncation arrived while the page was in flight: the page may still
                     // list what it removed. One more run settles it.
-                    let epoch = self.stream_epoch.load(std::sync::atomic::Ordering::SeqCst);
                     self.spawn_refetch(vec![thread_id], epoch);
                 }
                 Ok(())
@@ -862,6 +889,18 @@ impl FondationClient {
     /// belongs to another daemon or credential and must not be merged.
     async fn fetch_page(&self, thread_id: &str) -> Result<Page, ClientError> {
         self.fetch_page_at(&page_path(thread_id)?).await
+    }
+
+    /// `fetch_page` for a reload. Refused when its stream has ended: nobody would hear of what
+    /// it brings, and the next stream would find nothing new.
+    async fn fetch_page_of(&self, thread_id: &str, epoch: u64) -> Result<Page, ClientError> {
+        let page = self.fetch_page(thread_id).await?;
+        if epoch != self.stream_epoch.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(ClientError::network(
+                "the stream ended while the thread loaded",
+            ));
+        }
+        Ok(page)
     }
 
     /// GET of a page of a thread (`page_path`, with the query of an older window).
@@ -923,6 +962,7 @@ impl FondationClient {
     }
 
     pub(crate) fn on_thread_deleted(&self, thread_id: &str, epoch: u64) {
+        self.note_closed(thread_id, true);
         let update = Update {
             changed: lock(&self.timelines).remove_thread(thread_id),
             ..Update::default()
@@ -981,18 +1021,25 @@ impl FondationClient {
                 let Some(client) = weak.upgrade() else {
                     return;
                 };
-                if !lock(&client.timelines).begin_refetch(&id) {
-                    continue;
+                let mut epoch = epoch;
+                while lock(&client.timelines).begin_refetch(&id) {
+                    let ctx = client.cache_ctx();
+                    let again = refetch_loop(
+                        &client.timelines,
+                        &id,
+                        || client.fetch_page_of(&id, epoch),
+                        |update| client.publish(&id, update, epoch),
+                    )
+                    .await;
+                    client.cache_thread(&id, &ctx);
+                    if !again {
+                        break;
+                    }
+                    // For the stream that asked.
+                    epoch = client
+                        .stream_epoch
+                        .load(std::sync::atomic::Ordering::SeqCst);
                 }
-                let ctx = client.cache_ctx();
-                refetch_loop(
-                    &client.timelines,
-                    &id,
-                    || client.fetch_page(&id),
-                    |update| client.publish(&id, update, epoch),
-                )
-                .await;
-                client.cache_thread(&id, &ctx);
             }
         });
     }

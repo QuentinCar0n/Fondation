@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
@@ -34,8 +35,18 @@ pub struct SqlitePage {
 pub struct SqlitePreview {
     /// None only while it is dropped: the file cannot go on Windows before.
     db: Mutex<Option<Connection>>,
+    /// When the statement under way began.
+    started: Arc<Mutex<Instant>>,
     file: PathBuf,
     tables: Vec<String>,
+}
+
+/// Longest time of one statement, looked at every `STEPS` steps of the database.
+const MOST_TIME: Duration = Duration::from_secs(2);
+const STEPS: i32 = 10_000;
+
+fn clock(started: &Mutex<Instant>) -> std::sync::MutexGuard<'_, Instant> {
+    started.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 impl Drop for SqlitePreview {
@@ -62,17 +73,25 @@ impl SqlitePreview {
         }
         let name = format!("fondation-preview-{}.sqlite", uuid::Uuid::new_v4());
         let file = PathBuf::from(temp_dir).join(name);
+        let started = Arc::new(Mutex::new(Instant::now()));
         let open = || -> Option<(Connection, Vec<String>)> {
-            std::fs::write(&file, &data).ok()?;
-            let db = Connection::open_with_flags(&file, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+            crate::logic::private_file::write_bytes(&file, &data).ok()?;
+            let mut db =
+                Connection::open_with_flags(&file, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
             // The file is not ours: its views and triggers get no function with an effect.
             db.pragma_update(None, "trusted_schema", false).ok()?;
+            // Nor does one of its views keep the preview busy for ever: past the time the
+            // statement ends, and the table reads as empty.
+            let started = Arc::clone(&started);
+            db.progress_handler(STEPS, Some(move || clock(&started).elapsed() > MOST_TIME))
+                .ok()?;
             let tables = tables(&db).ok()?;
             (!tables.is_empty()).then_some((db, tables))
         };
         match open() {
             Some((db, tables)) => Ok(Arc::new(Self {
                 db: Mutex::new(Some(db)),
+                started: Arc::clone(&started),
                 file,
                 tables,
             })),
@@ -100,13 +119,17 @@ impl SqlitePreview {
         let total: u64 = db
             .as_ref()
             .and_then(|db| {
+                *clock(&self.started) = Instant::now();
                 let sql = format!("SELECT count(*) FROM {quoted}");
                 db.query_row(&sql, [], |r| r.get::<_, i64>(0)).ok()
             })
             .map_or(0, |n| n.max(0) as u64);
         let (columns, rows) = db
             .as_ref()
-            .and_then(|db| rows(db, &quoted, offset).ok())
+            .and_then(|db| {
+                *clock(&self.started) = Instant::now();
+                rows(db, &quoted, offset).ok()
+            })
             .unwrap_or_default();
         let end = total.min(offset + PAGE);
         SqlitePage {

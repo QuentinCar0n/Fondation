@@ -507,11 +507,12 @@ impl ByteCall {
             }
             self.progress.moved(chunk.len());
         }
+        // A cancel ends here at the latest: past it, the file stays.
+        self.progress.settle().await;
         let file_path = match file {
             Some(f) => Some(f.keep().await?),
             None => None,
         };
-        self.progress.settle().await;
         Ok(BytesResponse {
             status,
             headers,

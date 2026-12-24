@@ -100,6 +100,16 @@ impl Visits {
         }
     }
 
+    /// Forgets every environment but these.
+    pub fn keep_only(&self, envs: &[String]) {
+        let mut all = lock(&self.environments);
+        let before = all.len();
+        all.retain(|env, _| envs.contains(env));
+        if all.len() != before {
+            self.save(&all);
+        }
+    }
+
     /// Replaces the file whole. A failed write costs a mark at the next start, no more.
     fn save(&self, all: &HashMap<String, Threads>) {
         let Some(path) = &self.path else { return };
@@ -107,9 +117,7 @@ impl Visits {
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            let part = path.with_extension("json.part");
-            std::fs::write(&part, serde_json::to_vec(all)?)?;
-            std::fs::rename(&part, path)
+            crate::logic::private_file::replace(path, &serde_json::to_vec(all)?)
         };
         if let Err(e) = write() {
             tracing::warn!("thread visits not saved: {:?}", e.kind());

@@ -206,6 +206,7 @@ impl Timelines {
         let next = Some(ThreadView::from(thread));
         let changed = t.summary != next;
         t.summary = next;
+        t.summary_live = true;
         let json = summary_json(thread);
         // The model reads fields the view does not have.
         let changed = changed || t.summary_json != json;
@@ -363,6 +364,8 @@ impl FondationClient {
         let Some(id) = event["id"].as_str() else {
             return;
         };
+        let closed = !(event["archived_at_ms"].is_null() && event["settled_at_ms"].is_null());
+        self.note_closed(id, closed);
         if !lock(&self.timelines).is_open(id) {
             return;
         }

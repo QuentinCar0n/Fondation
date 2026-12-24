@@ -108,6 +108,31 @@ fn relations(zip: &Zip, part: &str) -> HashMap<String, String> {
     out
 }
 
+/// Text one document may give. A file of a few KB can name one long text thousands of times;
+/// an honest full sheet stays far below. Past it, cells and lines are empty.
+const MAX_TEXT: usize = 64 << 20;
+
+struct Budget(usize);
+
+impl Budget {
+    fn new() -> Self {
+        Budget(MAX_TEXT)
+    }
+
+    fn take(&mut self, text: &str) -> String {
+        if text.len() > self.0 {
+            self.0 = 0;
+            return String::new();
+        }
+        self.0 -= text.len();
+        text.into()
+    }
+
+    fn is_spent(&self) -> bool {
+        self.0 == 0
+    }
+}
+
 // ---- Workbook ----
 
 const MAX_ROWS: usize = 500;
@@ -168,11 +193,12 @@ pub fn read_spreadsheet(data: Vec<u8>) -> Result<Vec<SpreadsheetSheet>, Document
         return Err(DocumentError::NoSheets);
     }
     let sheets = parts.into_iter();
+    let mut budget = Budget::new();
     Ok(sheets
         .map(|(name, part)| {
             let (rows, truncated_columns) = zip
                 .read(part)
-                .map(|d| sheet(&d, &shared))
+                .map(|d| sheet(&d, &shared, &mut budget))
                 .unwrap_or_default();
             SpreadsheetSheet {
                 name,
@@ -205,7 +231,7 @@ fn shared_strings(zip: &Zip) -> Vec<String> {
     out
 }
 
-fn sheet(xml: &[u8], shared: &[String]) -> (Vec<Vec<String>>, bool) {
+fn sheet(xml: &[u8], shared: &[String], budget: &mut Budget) -> (Vec<Vec<String>>, bool) {
     let mut grid: BTreeMap<usize, BTreeMap<usize, String>> = BTreeMap::new();
     let mut truncated = false;
     let (mut reference, mut kind, mut value) = (String::new(), String::new(), String::new());
@@ -241,10 +267,10 @@ fn sheet(xml: &[u8], shared: &[String]) -> (Vec<Vec<String>>, bool) {
             let text = match kind.as_str() {
                 "s" => {
                     let text = value.parse().ok().and_then(|i: usize| shared.get(i));
-                    text.unwrap_or(&value).clone()
+                    budget.take(text.unwrap_or(&value))
                 }
                 "b" => if value == "1" { "TRUE" } else { "FALSE" }.into(),
-                _ => value.clone(),
+                _ => budget.take(&value),
             };
             if !text.is_empty() {
                 grid.entry(row).or_default().insert(col, text);
@@ -361,10 +387,11 @@ pub fn read_slides(data: Vec<u8>) -> Result<Vec<DocumentSlide>, DocumentError> {
             digits.parse::<i64>().unwrap_or(0)
         });
     }
+    let mut budget = Budget::new();
     let slides: Vec<_> = order
         .iter()
-        .filter_map(|part| zip.read(part))
-        .map(|d| slide(&d))
+        .map_while(|part| (!budget.is_spent()).then(|| Some(slide(&zip.read(part)?, &mut budget))))
+        .flatten()
         .collect();
     if slides.is_empty() {
         return Err(DocumentError::NoSlides);
@@ -372,7 +399,7 @@ pub fn read_slides(data: Vec<u8>) -> Result<Vec<DocumentSlide>, DocumentError> {
     Ok(slides)
 }
 
-fn slide(xml: &[u8]) -> DocumentSlide {
+fn slide(xml: &[u8], budget: &mut Budget) -> DocumentSlide {
     let mut out = DocumentSlide {
         title: String::new(),
         lines: vec![],
@@ -391,9 +418,9 @@ fn slide(xml: &[u8]) -> DocumentSlide {
             let line = swift::trim_spaces(&cur);
             if line.is_empty() {
             } else if is_title && out.title.is_empty() {
-                out.title = line.into();
+                out.title = budget.take(line);
             } else {
-                out.lines.push(line.into());
+                out.lines.push(budget.take(line));
             }
         }
         _ => {}
@@ -444,7 +471,11 @@ pub fn read_epub(data: Vec<u8>) -> Result<Vec<EpubChapter>, DocumentError> {
         return Err(NoChapters);
     }
     let mut chapters: Vec<EpubChapter> = Vec::new();
+    let mut budget = Budget::new();
     for id in &spine {
+        if budget.is_spent() {
+            break;
+        }
         let page = manifest.get(id).filter(|(_, kind)| kind.contains("html"));
         let Some(d) = page.and_then(|(path, _)| zip.read(path)) else {
             continue;
@@ -454,8 +485,12 @@ pub fn read_epub(data: Vec<u8>) -> Result<Vec<EpubChapter>, DocumentError> {
             continue;
         }
         let texts: Vec<&str> = blocks.iter().map(|b| b.text.as_str()).collect();
+        let spoken = budget.take(&texts.join("\n"));
+        if spoken.is_empty() {
+            break;
+        }
         chapters.push(EpubChapter {
-            spoken: texts.join("\n"),
+            spoken,
             title: title.unwrap_or_else(|| format!("Chapter {}", chapters.len() + 1)),
             blocks,
         });

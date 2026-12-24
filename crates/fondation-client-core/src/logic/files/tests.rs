@@ -269,6 +269,53 @@ fn the_panel_falls_back_until_the_bytes_are_there() {
     assert_eq!(state("a.rs", false, false, false, true).toggle, None);
 }
 
+/// A text of 1 MiB named by many cells: the document gives 64 MiB of text at most.
+#[test]
+fn a_small_file_cannot_fill_the_memory() {
+    let long = "A".repeat(1 << 20);
+    let rows: String = (1..=100)
+        .map(|r| format!("<row r=\"{r}\"><c r=\"A{r}\" t=\"s\"><v>0</v></c></row>"))
+        .collect();
+    let shared = format!("<sst><si><t>{long}</t></si></sst>");
+    let sheet = format!("<worksheet><sheetData>{rows}</sheetData></worksheet>");
+    let book = zip(&[
+        (
+            "xl/workbook.xml",
+            "<workbook><sheets><sheet name=\"a\" r:id=\"r1\"/></sheets></workbook>",
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            "<Relationships><Relationship Id=\"r1\" Target=\"worksheets/s.xml\"/></Relationships>",
+        ),
+        ("xl/sharedStrings.xml", &shared),
+        ("xl/worksheets/s.xml", &sheet),
+    ]);
+    let sheets = read_spreadsheet(book).unwrap();
+    let held: usize = sheets[0].rows.iter().flatten().map(String::len).sum();
+    assert_eq!(held, 64 << 20);
+}
+
+/// A view that never ends reads as an empty table, and the preview goes on.
+#[test]
+fn a_view_without_end_does_not_hold_the_preview() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("db");
+    let db = rusqlite::Connection::open(&file).unwrap();
+    db.execute_batch(
+        "CREATE TABLE t(a); INSERT INTO t VALUES (1);
+         CREATE VIEW v AS WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n)
+           SELECT x FROM n;",
+    )
+    .unwrap();
+    drop(db);
+    let data = std::fs::read(&file).unwrap();
+    let p = SqlitePreview::open(data, dir.path().to_string_lossy().into()).unwrap();
+    let start = std::time::Instant::now();
+    p.page("v".into(), 0);
+    assert!(start.elapsed() < std::time::Duration::from_secs(20));
+    assert_eq!(p.page("t".into(), 0).total, "1 row");
+}
+
 #[test]
 fn icons_and_tables() {
     assert_eq!(file_icon("README.MD".into()).tint, FileTint::Added);

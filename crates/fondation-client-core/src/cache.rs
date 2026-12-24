@@ -151,6 +151,7 @@ fn connect(path: &Path, busy: std::time::Duration) -> rusqlite::Result<Connectio
     let conn = Connection::open(path)?;
     // First thing: every later statement waits for a lock instead of failing at once.
     conn.busy_timeout(busy)?;
+    conn.pragma_update(None, "secure_delete", "ON")?;
     Ok(conn)
 }
 
@@ -283,6 +284,8 @@ fn apply(conn: &Connection, op: &Op) -> rusqlite::Result<()> {
                  OR (?2 AND substr(json_extract(json, '$.env'), 1, length(?1)) = ?1)",
                 params![env, prefix],
             )?;
+            // Written again whole: what earlier versions left in the free pages goes too.
+            conn.execute_batch("VACUUM")?;
         }
     }
     Ok(())

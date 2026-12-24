@@ -327,16 +327,19 @@ fn attachment(a: &TimelineAsset, mobile: bool) -> TimelineAttachment {
 /// folder.
 #[uniffi::export]
 pub fn timeline_download_name(filename: String, taken: Vec<String>) -> String {
-    let ext = path_extension(&filename);
+    // As `NSString` reads a path: a slash at the end is not part of the name.
+    let name = filename.trim_end_matches('/');
+    let filename = if name.is_empty() { &filename } else { name };
+    let ext = path_extension(filename);
     let stem = match ext {
-        "" => filename.as_str(),
+        "" => filename,
         ext => &filename[..filename.len() - ext.len() - 1],
     };
     let numbered = (1..).map(|n| match ext {
         "" => format!("{stem} ({n})"),
         ext => format!("{stem} ({n}).{ext}"),
     });
-    std::iter::once(filename.clone())
+    std::iter::once(filename.to_string())
         .chain(numbered)
         .find(|name| !taken.contains(name))
         .unwrap_or_default()

@@ -500,7 +500,7 @@ impl Session {
                             item("tabId", &self.options.tab_id),
                             item("id", id),
                         ],
-                        host: url_host(&url).filter(|h| !h.is_empty()).map(Into::into),
+                        host: url_host(&url).filter(|h| !h.is_empty()),
                         file_name: name,
                     });
                 }

@@ -298,6 +298,14 @@ fn link_requests() {
         "Declined"
     );
     assert_eq!(link_destination("  not a url ".into()), "not a url");
+    // The host of the connection, not the one the text seems to name.
+    for (address, host) in [
+        ("https://evil.example\\@studio.local/", "evil.example"),
+        ("https://studio.local@evil.example/", "evil.example"),
+        ("http://[::1]:7433", "::1"),
+    ] {
+        assert_eq!(link_destination(address.into()), host);
+    }
 }
 
 #[test]

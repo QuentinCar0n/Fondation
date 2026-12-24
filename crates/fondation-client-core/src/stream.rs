@@ -27,8 +27,8 @@ const SILENCE_LIMIT: Duration = Duration::from_secs(70);
 /// Close code 1008 (policy violation): the device was revoked.
 const CLOSE_REVOKED: u16 = 1008;
 /// A connection must stay up this long before the reconnect backoff starts over: a daemon that
-/// closes right after the shell frame must not get 0.3 s reconnects forever.
-const STABLE_AFTER: Duration = Duration::from_secs(10);
+/// closes right after the shell frame must not get immediate reconnects forever.
+const STABLE_AFTER: Duration = Duration::from_secs(5);
 /// Least time between the end of a shell reload and the start of the next one.
 const RELOAD_MIN_INTERVAL: Duration = Duration::from_millis(250);
 
@@ -66,7 +66,7 @@ impl FondationClient {
 /// Runs until a final error. Holds the client only while it works, never across a wait, so
 /// dropping the last `Arc` still frees it.
 async fn run_loop(weak: Weak<FondationClient>, epoch: u64) {
-    let mut backoff = Backoff::default();
+    let mut backoff = Backoff::stream();
     loop {
         let Some(client) = weak.upgrade() else { return };
         if is_final(&client) {
@@ -89,6 +89,7 @@ async fn run_loop(weak: Weak<FondationClient>, epoch: u64) {
                 let writer = tokio::spawn(write_frames(sink, rx));
                 let ended = session(&weak, stream, &tx, &mut backoff, epoch).await;
                 writer.abort();
+                backoff.link_lost();
                 ended
             }
             Err(ClientError::Network { .. } | ClientError::Server { .. }) => Ended::Lost,
@@ -266,7 +267,7 @@ impl Reloader {
             dirty: false,
             running: None,
             not_before: Instant::now(),
-            failures: Backoff::default(),
+            failures: Backoff::stream(),
         }
     }
 
@@ -382,6 +383,7 @@ where
                             }
                             Effect::Shell => {
                                 client.transition(ConnectionState::Online, Some(epoch), false);
+                                backoff.link_up();
                                 stable_at.get_or_insert(Instant::now() + STABLE_AFTER);
                                 client.emit_live(ClientEvent::StreamResynced, epoch);
                                 reloader.mark();
@@ -582,7 +584,7 @@ mod tests {
         );
         let (tx, mut rx) = mpsc::channel(4);
         let weak = Arc::downgrade(&client);
-        let mut backoff = Backoff::default();
+        let mut backoff = Backoff::stream();
         let ended = session(&weak, Box::pin(ws), &tx, &mut backoff, 0).await;
         assert!(matches!(ended, Ended::Lost));
         let items = client.timeline("t1".into());
@@ -626,7 +628,7 @@ mod tests {
         );
         let (tx, mut rx) = mpsc::channel(8);
         let weak = Arc::downgrade(&client);
-        let mut backoff = Backoff::default();
+        let mut backoff = Backoff::stream();
         session(&weak, Box::pin(ws), &tx, &mut backoff, 0).await;
         assert_eq!(rx.try_recv().unwrap(), "i1");
         assert_eq!(rx.try_recv().unwrap(), "i1");
@@ -762,7 +764,7 @@ mod tests {
         let ws = futures_util::stream::iter([Ok(Message::text(shell))])
             .chain(futures_util::stream::pending());
         let weak = Arc::downgrade(&client);
-        let mut backoff = Backoff::default();
+        let mut backoff = Backoff::stream();
         let t = Instant::now();
         let ended = session(&weak, Box::pin(ws), &mpsc::channel(1).0, &mut backoff, 0).await;
         assert!(matches!(ended, Ended::Lost));
@@ -783,9 +785,9 @@ mod tests {
         assert!(matches!(rl.next_event(&mut start).await, Reloaded::Failed));
         assert!(matches!(rl.next_event(&mut start).await, Reloaded::Failed));
         assert!(matches!(rl.next_event(&mut start).await, Reloaded::Done));
-        // 0.3 s then 1 s of backoff between the three runs.
+        // 0.02 s then 0.8 s of backoff between the three runs.
         assert!(
-            t.elapsed() >= Duration::from_millis(1300),
+            t.elapsed() >= Duration::from_millis(820),
             "{:?}",
             t.elapsed()
         );

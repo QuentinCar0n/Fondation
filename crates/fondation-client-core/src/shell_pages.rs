@@ -8,7 +8,7 @@ use std::sync::Arc;
 use fondation_protocol::ThreadSummary;
 use serde::Deserialize;
 
-use crate::client::FondationClient;
+use crate::client::{FondationClient, lock};
 use crate::ffi_types::{ShellView, ThreadView};
 use crate::transport::HttpTransport;
 
@@ -44,15 +44,28 @@ fn append(list: &mut Vec<ThreadView>, more: impl IntoIterator<Item = ThreadView>
 }
 
 impl FondationClient {
+    /// A thread was closed (archived, settled, deleted), or is active again.
+    pub(crate) fn note_closed(&self, thread_id: &str, closed: bool) {
+        let mut ids = lock(&self.closed);
+        if closed {
+            ids.insert(thread_id.into());
+        } else {
+            ids.remove(thread_id);
+        }
+    }
+
     /// Completes `view`. A page that fails ends the run: the threads known before stay listed, so
-    /// a list never loses them to a passing error.
+    /// a list never loses them to a passing error. Those closed since are left out.
     pub(crate) async fn load_other_threads(
         &self,
         transport: &Arc<HttpTransport>,
         view: &mut ShellView,
     ) {
+        // This list is newer than what was closed until now.
+        let before = lock(&self.closed).clone();
+        let whole = || lock(&self.closed).retain(|id| !before.contains(id));
         if view.active_threads.len() < SHELL_CAP {
-            return;
+            return whole();
         }
         let mut offset = view.active_threads.len();
         for _ in 0..MAX_PAGES {
@@ -69,15 +82,17 @@ impl FondationClient {
                     );
                     match next_offset(offset, received, p.total) {
                         Some(next) => offset = next,
-                        None => return,
+                        None => return whole(),
                     }
                 }
                 Err(e) => {
                     tracing::warn!("active threads past the shell not loaded: {e}");
                     let known = self.shell().filter(|s| s.environment == view.environment);
+                    let closed = lock(&self.closed).clone();
+                    let known = known.into_iter().flat_map(|s| s.active_threads);
                     append(
                         &mut view.active_threads,
-                        known.into_iter().flat_map(|s| s.active_threads),
+                        known.filter(|t| !closed.contains(&t.id)),
                     );
                     return;
                 }

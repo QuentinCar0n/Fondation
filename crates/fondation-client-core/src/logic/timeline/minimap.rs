@@ -1,5 +1,7 @@
 //! Ticks along the thread (`TimelineMinimapView`): one per row, a sample when they do not fit.
 
+use unicode_segmentation::UnicodeSegmentation;
+
 use std::collections::HashSet;
 
 use crate::logic::swift_text::{is_newline, prefix, trim};
@@ -56,7 +58,11 @@ pub(crate) fn entry(
 }
 
 fn plain(text: &str, limit: usize) -> String {
-    let text = text.trim_start_matches(['#', '>', '*', '-', '`', ' ']);
+    // Character by character: the "#" of a keycap emoji is not a mark.
+    let marks = text
+        .graphemes(true)
+        .take_while(|c| matches!(*c, "#" | ">" | "*" | "-" | "`" | " "));
+    let text = &text[marks.map(str::len).sum::<usize>()..];
     prefix(&text.replace(['`', '*'], ""), limit).to_string()
 }
 
@@ -222,5 +228,19 @@ pub fn minimap_step(
         (true, None) => users.next(),
         (false, Some(from)) => users.rfind(|i| *i < from),
         (false, None) => users.next_back(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plain;
+
+    #[test]
+    fn a_keycap_emoji_is_not_a_mark() {
+        assert_eq!(plain("## A `title`", 40), "A title");
+        assert_eq!(
+            plain("#\u{fe0f}\u{20e3} Tag list", 40),
+            "#\u{fe0f}\u{20e3} Tag list"
+        );
     }
 }

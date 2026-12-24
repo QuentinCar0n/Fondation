@@ -18,6 +18,8 @@ public struct NoticeThreadState: Equatable, Sendable {
     public var durationMs: UInt64?
     /// Side chats and subagents notify through their parent's banners, not on their own.
     public var isChild: Bool
+    /// The chat this one works for.
+    public var parentThreadId: String?
     /// The last request ended with nobody answering it.
     public var requestExpired: Bool
     /// Paused on a usage limit: when it resets.
@@ -28,8 +30,9 @@ public struct NoticeThreadState: Equatable, Sendable {
     public init(id: String, projectId: String? = nil, title: String, kind: String, runId: String? = nil,
                 pendingApprovals: UInt32 = 0, pendingRequestKind: String? = nil, message: String? = nil,
                 durationMs: UInt64? = nil, isChild: Bool = false, requestExpired: Bool = false, limitResetAt: Date? = nil,
-                lastSeq: UInt64 = 0) {
+                lastSeq: UInt64 = 0, parentThreadId: String? = nil) {
         self.id = id
+        self.parentThreadId = parentThreadId
         self.projectId = projectId
         self.title = title
         self.kind = kind
@@ -49,7 +52,8 @@ public struct NoticeThreadState: Equatable, Sendable {
                   pendingApprovals: t.pendingApprovals, pendingRequestKind: t.pendingRequestKind,
                   message: t.runState.message, durationMs: t.runState.durationMs,
                   isChild: t.parentThreadId != nil && t.isSideChat != true, requestExpired: t.requestExpired == true,
-                  limitResetAt: t.runState.resetAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) }, lastSeq: t.lastSeq)
+                  limitResetAt: t.runState.resetAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) }, lastSeq: t.lastSeq,
+                  parentThreadId: t.parentThreadId)
     }
 
     static let workingKinds: Set<String> = ["starting", "running", "compacting", "awaiting_checkpoint"]
@@ -185,7 +189,7 @@ public struct NoticeThreadWatcher: Equatable, Sendable {
         return NoticeDraft(key: NoticeKeys.attention(t.id), occurrence: "\(t.kind):\(t.runId ?? ""):\(t.pendingApprovals):\(t.lastSeq)",
                            category: approval ? .approval : .question, title: title(t),
                            body: approval ? "Needs your approval" : "Needs your answer",
-                           threadId: t.id, projectId: t.projectId)
+                           threadId: t.id, projectId: t.projectId, parentThreadId: t.isChild ? t.parentThreadId : nil)
     }
 
     public static func duration(_ ms: UInt64) -> String {

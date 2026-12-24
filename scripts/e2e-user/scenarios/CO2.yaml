@@ -17,9 +17,9 @@ steps:
   - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_SURFACE: "agents" } }
   - mac: { visible: "Subagent, Check the links", timeout_ms: 20000 }
   - sleep: 2500
-  - mac: { visible: "Retry [Check the links]", timeout_ms: 8000 }
+  - mac: { visible: "Retry Check the links", timeout_ms: 8000 }
   - mac: { screenshot: "CO2-panel-light" }
-  - mac: { press: "Retry [Check the links]" }
+  - mac: { press: "Retry Check the links" }
   - wait: { daemon: "count(items where kind=='subagent') == 3", timeout_ms: 10000 }
   - wait: { daemon: "count(items where kind=='subagent' && status=='failed') == 2", timeout_ms: 20000 }
   - sleep: 1000

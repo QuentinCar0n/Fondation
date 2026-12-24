@@ -104,6 +104,21 @@ struct NoticeEngineTests {
         #expect(e.submit(machine, preferences: .default, context: ctx, now: t0).surfaces.contains(.banner))
     }
 
+    /// The chat of a coordinator shows the question of its sub-agent with its answers (#12): no banner over it,
+    /// and the inbox keeps it for the person who leaves without an answer.
+    @Test func aSubAgentsQuestionShowsNoBannerOverItsOwnChat() throws {
+        let asks = NoticeThreadState(id: "child", title: "Prepare the release", kind: "awaiting_input", runId: "r",
+                                     pendingApprovals: 1, pendingRequestKind: "user_input", isChild: true, parentThreadId: "t1")
+        let draft = try #require(NoticeThreadWatcher.draft(before: "running", after: asks))
+        var e = NoticeEngine()
+        let d = e.submit(draft, preferences: .default, context: NoticeContext(appActive: true, viewingThreadId: "t1"), now: t0)
+        #expect(d.surfaces == [.history, .badge])
+        #expect(e.orderedBanners.isEmpty)
+        var other = NoticeEngine()
+        let shown = other.submit(draft, preferences: .default, context: NoticeContext(appActive: true, viewingThreadId: "t2"), now: t0)
+        #expect(shown.surfaces.contains(.banner))
+    }
+
     @Test func viewingThreadInBackgroundStillNotifies() {
         var e = NoticeEngine()
         let ctx = NoticeContext(appActive: false, viewingThreadId: "t1")

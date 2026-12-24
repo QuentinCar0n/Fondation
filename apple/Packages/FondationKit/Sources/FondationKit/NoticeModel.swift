@@ -143,9 +143,13 @@ public struct NoticeDraft: Equatable, Sendable {
     public var body: String
     public var threadId: String?
     public var projectId: String?
+    /// The chat a sub-agent works for: that chat shows the request itself.
+    public var parentThreadId: String?
 
     public init(key: String, occurrence: String? = nil, category: NoticeCategory, priority: NoticePriority? = nil,
-                title: String, body: String = "", threadId: String? = nil, projectId: String? = nil) {
+                title: String, body: String = "", threadId: String? = nil, projectId: String? = nil,
+                parentThreadId: String? = nil) {
+        self.parentThreadId = parentThreadId
         self.key = key
         self.occurrence = occurrence
         self.category = category
@@ -477,7 +481,8 @@ public struct NoticeEngine: Equatable, Sendable {
         if c.appActive {
             insertHistory(record)
             var surfaces: Set<NoticeSurface> = [.history, .badge]
-            if p.inApp, !(c.viewingMainChat && d.threadId != nil) {
+            let shownInChat = d.parentThreadId != nil && d.parentThreadId == c.viewingThreadId
+            if p.inApp, !shownInChat, !(c.viewingMainChat && d.threadId != nil) {
                 showBanner(record, now: now)
                 surfaces.insert(.banner)
                 if record.priority >= .high { surfaces.insert(.haptic) }

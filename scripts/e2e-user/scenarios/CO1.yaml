@@ -24,6 +24,10 @@ steps:
   - ios: { screenshot: "CO1-form" }
   - ios: { tap: "iOS" }
   - ios: { tap: "Web" }
+  # Three choices, the field and the button are taller than the card: the end of the form scrolls in.
+  - ios: { swipe: "up", on: "fd.child.form" }
+  - sleep: 800
+  - ios: { screenshot: "CO1-form-end" }
   - ios: { tap: "fd.question.next" }
   - ios: { tap: "App Store", timeout_ms: 5000 }
   - ios: { tap: "fd.question.submit" }

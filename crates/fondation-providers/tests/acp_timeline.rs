@@ -41,7 +41,9 @@ async fn run(updates: serde_json::Value) -> Vec<ProviderEvent> {
         TempDir(std::env::temp_dir().join(format!("fu-acp-tl-{}", uuid::Uuid::now_v7().simple())));
     std::fs::create_dir_all(&dir.0).unwrap();
     std::fs::write(dir.0.join("updates.json"), updates.to_string()).unwrap();
-    let agent = AcpStdioAdapter::new("fake", "Fake", write_agent(&dir.0), vec![]);
+    // Python reads the script. Running the file itself fails with "Text file busy" on Linux when
+    // another test forks while it is still being written.
+    let agent = AcpStdioAdapter::new("fake", "Fake", "python3", vec![write_agent(&dir.0)]);
     let (tx, mut rx) = fondation_providers::event_channel();
     let req = TurnRequest {
         thread_id: "t".into(),
@@ -72,10 +74,8 @@ async fn run(updates: serde_json::Value) -> Vec<ProviderEvent> {
 }
 
 fn write_agent(dir: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
     let p = dir.join("fake-agent");
     std::fs::write(&p, FAKE_AGENT).unwrap();
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
     p.display().to_string()
 }
 

@@ -2605,11 +2605,13 @@ mod tests {
                 ))
                 .await
                 .unwrap();
-            assert_eq!(
-                resp.status(),
-                StatusCode::OK,
-                "tunnel {tunnel} token {token}"
-            );
+            // Past the gate. Only a Mac has iMessage: elsewhere the route itself refuses.
+            let saved = if cfg!(target_os = "macos") {
+                StatusCode::OK
+            } else {
+                StatusCode::BAD_REQUEST
+            };
+            assert_eq!(resp.status(), saved, "tunnel {tunnel} token {token}");
         }
     }
 

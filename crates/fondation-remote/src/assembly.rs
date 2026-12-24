@@ -84,7 +84,16 @@ mod tests {
     async fn dev_extensions_load_from_their_folders() {
         let dir = tempfile::tempdir().unwrap();
         let rt = runtime(dir.path());
-        let echo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fondation-ext-echo");
+        // Its own folder with a stand-in for the program: `cargo test` alone does not build the
+        // echo binary, so the real one is there only after another build.
+        let echo = dir.path().join("echo");
+        std::fs::create_dir(&echo).unwrap();
+        std::fs::write(
+            echo.join("manifest.toml"),
+            include_str!("../../fondation-ext-echo/manifest.toml"),
+        )
+        .unwrap();
+        std::fs::write(echo.join("fondation-ext-echo"), "").unwrap();
         let missing = dir.path().join("nope");
         let list = std::env::join_paths([echo, missing]).unwrap();
         register_dev(&rt, Some(list.clone()));

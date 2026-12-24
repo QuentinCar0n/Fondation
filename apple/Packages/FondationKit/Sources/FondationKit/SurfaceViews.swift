@@ -4143,6 +4143,8 @@ public struct SideChatView: View {
             }
             .flatTimeline(store.sideChatPage, store: store)
 
+            SideChatQueue(store: store)
+                .padding(.horizontal, 12)
             composer
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)

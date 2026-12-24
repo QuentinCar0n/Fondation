@@ -218,6 +218,7 @@ async fn api_report(
         t.snapshot(now)
     };
     s.remote_push = crate::mobile_push::alerts_active(&rt);
+    crate::main_chat::presence_changed(&rt);
     Ok(Json(s))
 }
 
@@ -227,6 +228,12 @@ async fn api_read(Json(r): Json<ReadReport>) -> StatusCode {
     } else {
         StatusCode::BAD_REQUEST
     }
+}
+
+/// What `PUT /api/notifications/presence/{device_id}` does, for the tests of other modules.
+#[cfg(test)]
+pub(crate) fn report_for_tests(device_id: &str, r: &PresenceReport, now: i64) -> bool {
+    table().lock().report(device_id, r, now)
 }
 
 pub fn notice_presence_router() -> Router<Arc<FondationRuntime>> {

@@ -454,6 +454,13 @@ pub(crate) async fn turn_slot(
     thread_id: &str,
     run_id: &str,
 ) -> AccountSlot {
+    // The main chat (#28) answers while every slot of the account is taken, and takes none.
+    if thread_id == fondation_protocol::main_chat::MAIN_CHAT_ID {
+        return AccountSlot {
+            provider: String::new(),
+            id: 0,
+        };
+    }
     if let Some(slot) = try_slot(Some(rt), provider_instance_id, thread_id, run_id) {
         return slot;
     }

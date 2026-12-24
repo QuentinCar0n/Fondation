@@ -23,6 +23,10 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
         let rt = &self.rt;
         // An agent's call: the caller is the thread of its token, never what it wrote (SEC1).
         let args = crate::agent_tokens::bind_caller(tool, args);
+        // Only the main chat reaches chats that are not its own, with its own tools (#28).
+        if let Some(why) = crate::main_chat::tools::scope_refusal(rt, tool, &args) {
+            return Err(why);
+        }
         // A call from a bot turn (`/mcp/bot/{home thread}`): what it launches, runs or schedules
         // carries the bot, so its stop, removal and turn end reach them (bots_glue.rs, C-1).
         let bot = crate::bots_glue::calling_bot();

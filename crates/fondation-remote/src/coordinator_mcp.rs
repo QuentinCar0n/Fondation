@@ -14,13 +14,14 @@ use axum::routing::post;
 use axum::{Json, Router};
 use fondation_ext_api::TurnCtx;
 use fondation_orchestrator::OrchestratorState;
+use fondation_protocol::main_chat::MAIN_CHAT_ID;
 use fondation_protocol::{
     CommandEnvelope, OrchestrationCommand, ThreadMode, ThreadSummary, TurnItemKind,
 };
 use fondation_providers::{SessionMcp, SessionMcpServer};
 use serde_json::{Value, json};
 
-use crate::{FondationRuntime, now_ms};
+use crate::{FondationRuntime, main_chat, now_ms};
 
 pub const SERVER_NAME: &str = "fondation-agents";
 
@@ -43,7 +44,8 @@ pub fn session_for(rt: &Arc<FondationRuntime>, ctx: &TurnCtx) -> SessionMcp {
         .ok()
         .and_then(|s| s.threads.get(&ctx.thread_id).cloned())
         .is_some_and(|t| is_coordinator(&t));
-    if !coordinates {
+    let main = ctx.thread_id == MAIN_CHAT_ID;
+    if !coordinates || (main && !main_chat::is_active(rt, MAIN_CHAT_ID)) {
         return SessionMcp::default();
     }
     SessionMcp {
@@ -56,7 +58,16 @@ pub fn session_for(rt: &Arc<FondationRuntime>, ctx: &TurnCtx) -> SessionMcp {
             )],
             stdio: None,
         }],
-        notes: vec![NOTE.into()],
+        notes: vec![note_of(&ctx.thread_id).into()],
+    }
+}
+
+/// The main chat (#28) has its own note and tools on the same server.
+fn note_of(thread_id: &str) -> &'static str {
+    if thread_id == MAIN_CHAT_ID {
+        main_chat::tools::NOTE
+    } else {
+        NOTE
     }
 }
 
@@ -194,6 +205,9 @@ pub async fn call_tool(
     name: &str,
     args: &Value,
 ) -> Result<Value, String> {
+    if coordinator == MAIN_CHAT_ID {
+        return main_chat::tools::call_tool(rt, name, args).map(Value::String);
+    }
     let state = load(rt)?;
     let me = state
         .threads
@@ -402,10 +416,14 @@ pub async fn rpc(rt: &Arc<FondationRuntime>, thread_id: &str, msg: Value) -> Opt
             "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-03-26"),
             "capabilities": { "tools": { "listChanged": false } },
             "serverInfo": { "name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION") },
-            "instructions": NOTE,
+            "instructions": note_of(thread_id),
         })),
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tool_list() })),
+        "tools/list" => Ok(json!({ "tools": if thread_id == MAIN_CHAT_ID {
+            main_chat::tools::tool_list()
+        } else {
+            tool_list()
+        } })),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params
@@ -414,6 +432,7 @@ pub async fn rpc(rt: &Arc<FondationRuntime>, thread_id: &str, msg: Value) -> Opt
                 .filter(Value::is_object)
                 .unwrap_or(json!({}));
             Ok(match call_tool(rt, thread_id, name, &args).await {
+                Ok(Value::String(s)) => text_result(s, false),
                 Ok(v) => text_result(serde_json::to_string_pretty(&v).unwrap_or_default(), false),
                 Err(e) => text_result(e, true),
             })

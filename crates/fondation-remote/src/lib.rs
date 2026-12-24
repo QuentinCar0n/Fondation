@@ -49,6 +49,7 @@ mod item_ordinal;
 pub(crate) mod linked_threads;
 pub mod local_guard;
 pub(crate) mod long_poll;
+pub(crate) mod main_chat;
 pub(crate) mod managed_policy;
 pub(crate) mod mcp_bridge;
 pub(crate) mod mcp_oauth;
@@ -291,6 +292,7 @@ impl FondationRuntime {
             session_hooks::install(&rt, hooks);
             fondation_bots::guard::install(hooks);
             dispatch_hooks::install(&rt, hooks);
+            main_chat::install(&rt, hooks);
         });
         // #12: the sub-agent and running-turn limits of Settings.
         coordinator::apply_limits(&rt.store.get_settings().unwrap_or_default());
@@ -987,6 +989,9 @@ impl FondationRuntime {
                 // A coordinator chat (#12): the reports of sub-agents that ended since its last turn.
                 let handoff_context =
                     coordinator::take_context(&self.store, &thread_id, handoff_context);
+                // The main chat (#28): what changed in the other chats.
+                let handoff_context =
+                    main_chat::tools::take_context(&self, &thread_id, handoff_context);
                 // Bot home threads: a webhook turn gets no primary Fondation MCP server, and a
                 // bot turn reaches it on its own path (bots_glue.rs, C-1 and C-3).
                 // A native bot turn runs inside the daemon (bots_native.rs): no MCP session,
@@ -1356,6 +1361,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let triage = triage::triage_router(Arc::clone(&rt));
     let usage_limit = usage_limit::usage_limit_router(Arc::clone(&rt));
     auto_settle::spawn_ticker(Arc::clone(&rt));
+    main_chat::spawn(&rt);
     let force_stop = force_stop::force_stop_router(Arc::clone(rt.core()));
     let restart_resume_routes = restart_resume::restart_resume_router(Arc::clone(&rt));
     let turn_retry_routes = turn_retry::turn_retry_router(Arc::clone(rt.core()));
@@ -1632,6 +1638,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(workspace_folder::workspace_folder_router().with_state(Arc::clone(rt.core())))
         .merge(turn_queue::turn_queue_router())
         .merge(coordinator_mcp::router())
+        .merge(main_chat::router())
         .merge(follow_up_api::follow_up_router())
         .merge(notice_presence::notice_presence_router())
         .merge(accounts::accounts_router(Arc::clone(&rt)))

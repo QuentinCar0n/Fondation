@@ -20,7 +20,7 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use fondation_protocol::{AssetRef, CommandEnvelope, OrchestrationCommand, RunState};
+use fondation_protocol::{AssetRef, CommandEnvelope, OrchestrationCommand, QueuedSender, RunState};
 use serde::{Deserialize, Serialize};
 
 use crate::FondationRuntime;
@@ -121,6 +121,54 @@ fn is_idle(state: &RunState) -> bool {
             | RunState::Cancelled { .. }
             | RunState::Failed { .. }
     )
+}
+
+/// A message of an agent's chat to another one (#28): the same routing as the apps', where an
+/// agent's message always waits for its own turn (owner decision 6 of #11). An idle chat starts
+/// with it at once.
+pub(crate) fn send_from_agent(
+    rt: &FondationRuntime,
+    thread_id: &str,
+    text: &str,
+    sender: QueuedSender,
+) -> Result<FollowUpRecord, String> {
+    let state = thread_state(rt, thread_id).map_err(|e| e.1)?;
+    let id = format!("run_{}", uuid::Uuid::now_v7().simple());
+    let rec = FollowUpRecord {
+        client_msg_id: id.clone(),
+        routing: route(
+            &FollowUpInput {
+                requested: RequestedMode::Auto,
+                setting: Default::default(),
+                text,
+                has_attachments: false,
+                switches_provider: false,
+                from_agent: true,
+                can_steer: thread_can_steer(rt, thread_id),
+                state: &state,
+            },
+            None,
+        ),
+        text: text.to_string(),
+        at_ms: now_ms(),
+        also_queued: false,
+        started_turn: is_idle(&state),
+    };
+    dispatch(
+        rt,
+        format!("followup_{id}"),
+        OrchestrationCommand::QueueTurn {
+            thread_id: thread_id.into(),
+            run_id: id,
+            text: text.into(),
+            attachments: vec![],
+            sender: Some(sender),
+        },
+    )?;
+    if !rec.started_turn {
+        save_record(rt, thread_id, rec.clone()).map_err(|e| e.1)?;
+    }
+    Ok(rec)
 }
 
 fn queue_command(

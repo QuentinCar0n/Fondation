@@ -677,6 +677,10 @@ fn pending_request(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, St
     let caller = caller_arg(args).ok_or_else(|| {
         "answering needs sender_thread_id: the thread whose delegated task asked".to_string()
     })?;
+    // The main chat shows the questions of every chat; its agent answers none (#28).
+    if caller == fondation_protocol::main_chat::MAIN_CHAT_ID {
+        return Err("the person answers the questions and approvals of other chats".into());
+    }
     if !descendants(&state, caller).contains(&item.thread_id) {
         return Err(format!(
             "request {req_id} belongs to thread {}, which is not a delegated task of {caller}; the user answers it",

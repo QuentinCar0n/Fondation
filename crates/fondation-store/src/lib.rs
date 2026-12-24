@@ -789,6 +789,7 @@ impl FondationStore {
                 | DomainEvent::BotsStopped { .. }
                 | DomainEvent::BotsScreen { .. }
                 | DomainEvent::BotDeleted { .. }
+                | DomainEvent::MainChatOpen(_)
                 | DomainEvent::ExtensionNotice { .. } => continue,
                 // Never produced by this build's orchestrator: nothing to log or project.
                 DomainEvent::Unknown => continue,
@@ -1046,6 +1047,7 @@ impl FondationStore {
                 | DomainEvent::BotsStopped { .. }
                 | DomainEvent::BotsScreen { .. }
                 | DomainEvent::BotDeleted { .. }
+                | DomainEvent::MainChatOpen(_)
                 | DomainEvent::ExtensionNotice { .. }
                 | DomainEvent::Unknown => {}
             }

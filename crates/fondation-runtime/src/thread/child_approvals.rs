@@ -1,6 +1,6 @@
 //! [threads-A] ChildThreadApprovals (apps/mobile ChildThreadApprovals.tsx, client-runtime
 //! `childThreadApprovalsAtom`): approvals waiting in the thread's descendants, answered from the
-//! parent ("Approval from <title>").
+//! parent ("Approval from <title>"). For the main chat (#28) every other chat counts as one.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -11,6 +11,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use fondation_orchestrator::OrchestratorState;
+use fondation_protocol::main_chat::MAIN_CHAT_ID;
 use fondation_protocol::{
     ApprovalDecision, CommandEnvelope, OrchestrationCommand, TurnItem, TurnItemKind,
 };
@@ -49,11 +50,8 @@ pub fn child_requests(state: &OrchestratorState, thread_id: &str) -> Vec<ChildAp
     })
 }
 
-fn child_requests_where(
-    state: &OrchestratorState,
-    thread_id: &str,
-    keep: impl Fn(&TurnItemKind) -> bool,
-) -> Vec<ChildApproval> {
+/// Every descendant of `thread_id`, without it.
+fn descendants(state: &OrchestratorState, thread_id: &str) -> HashSet<String> {
     let mut family: HashSet<String> = HashSet::from([thread_id.to_string()]);
     // Children before grandchildren: grow until no new descendant appears (depth capped at 64).
     for _ in 0..64 {
@@ -71,6 +69,22 @@ fn child_requests_where(
         }
     }
     family.remove(thread_id);
+    family
+}
+
+fn child_requests_where(
+    state: &OrchestratorState,
+    thread_id: &str,
+    keep: impl Fn(&TurnItemKind) -> bool,
+) -> Vec<ChildApproval> {
+    let family = if thread_id == MAIN_CHAT_ID {
+        // The main chat (#28) answers for every chat, whoever started it.
+        let mut all: HashSet<String> = state.threads.keys().cloned().collect();
+        all.remove(MAIN_CHAT_ID);
+        all
+    } else {
+        descendants(state, thread_id)
+    };
     let mut out: Vec<ChildApproval> = state
         .open_requests
         .values()
@@ -326,5 +340,41 @@ mod tests {
             .map(|c| c.item.id)
             .collect();
         assert_eq!(all, vec!["itm_apr_kid".to_string(), "itm_q1".into()]);
+    }
+
+    /// #28: the main chat lists the requests of chats it did not start, never its own.
+    #[test]
+    fn the_main_chat_lists_the_requests_of_every_chat() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = FondationStore::open(&dir.path().join("db")).unwrap();
+        let cmds = vec![
+            OrchestrationCommand::CreateProject {
+                project_id: "p1".into(),
+                name: "F".into(),
+                root_path: "/tmp/f".into(),
+            },
+            create(MAIN_CHAT_ID, None),
+            create("a", None),
+            create("b", None),
+            create("b_kid", Some("b")),
+            start("a"),
+            start("b_kid"),
+            start(MAIN_CHAT_ID),
+            approval("a", "apr_a"),
+            approval("b_kid", "apr_b_kid"),
+            approval(MAIN_CHAT_ID, "apr_own"),
+        ];
+        for (i, cmd) in cmds.into_iter().enumerate() {
+            let st = store.load_orchestrator_state().unwrap();
+            let d = fondation_orchestrator::decide(&st, cmd, 1).unwrap();
+            store.commit_decision(&format!("k{i}"), &d, 1).unwrap();
+        }
+        let st = store.load_orchestrator_state().unwrap();
+        let ids: Vec<String> = child_requests(&st, MAIN_CHAT_ID)
+            .into_iter()
+            .map(|c| c.thread_id)
+            .collect();
+        assert_eq!(ids, vec!["a".to_string(), "b_kid".into()]);
+        assert_eq!(child_approvals(&st, "b").len(), 1, "other chats unchanged");
     }
 }

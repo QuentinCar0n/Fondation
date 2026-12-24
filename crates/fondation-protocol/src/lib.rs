@@ -8,6 +8,7 @@ mod device_approval;
 pub mod ext_ui;
 mod follow_up;
 mod lenient;
+pub mod main_chat;
 mod settings_patch;
 mod wire;
 pub use accounts::*;
@@ -17,6 +18,7 @@ pub use coordinator::{ThreadMode, subagent_status};
 pub use device_approval::DeviceApproval;
 pub use follow_up::FollowUpSetting;
 pub use lenient::lenient_scopes;
+pub use main_chat::{ChatUpdate, ChatUpdates, MainChatOpen};
 #[cfg(test)]
 use wire::FLAG_ZSTD;
 pub use wire::{MIN_PROTOCOL_VERSION, WireError, negotiate_protocol};
@@ -1426,6 +1428,8 @@ pub enum TurnItemKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         caption: Option<String>,
     },
+    /// What happened in other chats, in the main chat (#28).
+    ChatUpdates(ChatUpdates),
     /// `thread_created`: a tool (`fondation_thread_launch`, side chat) created another thread.
     /// The row reads "Created thread · <title>" with an "Open chat" button.
     CreatedThread {
@@ -1958,6 +1962,9 @@ pub enum DomainEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
     },
+    /// The main chat opens a chat (#28). Pushed live with sequence 0, never stored.
+    #[serde(rename = "main_chat.open")]
+    MainChatOpen(MainChatOpen),
     /// An event from a newer peer. Clients and the projector skip it.
     #[serde(other)]
     Unknown,

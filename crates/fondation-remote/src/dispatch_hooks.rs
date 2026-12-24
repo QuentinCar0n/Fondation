@@ -93,6 +93,8 @@ impl TitleHook {
                 let Some(title) = state
                     .threads
                     .get(thread_id)
+                    // The main chat (#28) keeps its name.
+                    .filter(|t| t.id != fondation_protocol::main_chat::MAIN_CHAT_ID)
                     .map(|t| &t.title)
                     .filter(|t| is_first_message(state, thread_id, t, text))
                 else {

@@ -25,6 +25,9 @@ struct CentralMemoryTabs: View {
                 .textFont(13, weight: on ? .semibold : .medium)
                 .foregroundStyle(on ? FStyle.canvas(scheme) : FStyle.fg(scheme))
                 .lineLimit(1)
+                // At the largest text sizes the name and the count shrink, they are never cut.
+                .minimumScaleFactor(0.5)
+                .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity, minHeight: 38)
                 .background(on ? FStyle.fg(scheme) : Color.clear, in: Capsule(style: .continuous))
                 .contentShape(Capsule(style: .continuous))
@@ -110,6 +113,18 @@ struct CentralMemoryProgress: View {
 }
 
 extension View {
+    /// Asks before a memory is deleted, the same way wherever a memory is shown.
+    func centralMemoryDeletion(_ memory: Binding<CentralMemory?>, _ model: CentralMemoryModel) -> some View {
+        confirmationDialog("Delete this memory?", isPresented: Binding(get: { memory.wrappedValue != nil }, set: { if !$0 { memory.wrappedValue = nil } }),
+                           titleVisibility: .visible, presenting: memory.wrappedValue) { m in
+            Button("Delete", role: .destructive) { Task { await model.delete(m) } }
+                .accessibilityIdentifier("central-memory-delete-confirm")
+            Button("Cancel", role: .cancel) {}
+        } message: { m in
+            Text(model.deletionLine(m))
+        }
+    }
+
     /// Liquid Glass pour les contrôles de la section Memories, une capsule pleine hors écran.
     @ViewBuilder
     func centralMemoryGlass<S: InsettableShape>(_ shape: S, interactive: Bool = false) -> some View {

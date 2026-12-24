@@ -54,14 +54,7 @@ public struct CentralMemorySection: View {
             CentralMemoryHistorySheet(model: model, memory: m)
         }
         .sheet(item: $unused) { CentralMemoryUnusedSheet(model: model, kind: $0) }
-        .confirmationDialog("Delete this memory?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
-                            titleVisibility: .visible, presenting: confirmDelete) { m in
-            Button("Delete", role: .destructive) { Task { await model.delete(m) } }
-                .accessibilityIdentifier("central-memory-delete-confirm")
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Agents stop reading it on their next turn. This cannot be undone.")
-        }
+        .centralMemoryDeletion($confirmDelete, model)
         .confirmationDialog("Forget everything here?", isPresented: Binding(get: { confirmForget != nil }, set: { if !$0 { confirmForget = nil } }),
                             titleVisibility: .visible, presenting: confirmForget) { scope in
             Button("Forget everything", role: .destructive) { Task { await model.forget(scope: scope) } }
@@ -233,7 +226,8 @@ public struct CentralMemorySection: View {
                     .accessibilityLabel("Pinned")
             }
             let parts = [model.sourceLabel(m.source), m.subject].filter { !$0.isEmpty }
-            Text(parts.joined(separator: " · ")).textFont(12).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
+            Text(parts.joined(separator: " · ")).textFont(12).foregroundStyle(FStyle.textMuted(scheme))
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

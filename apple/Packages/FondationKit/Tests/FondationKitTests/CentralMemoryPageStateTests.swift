@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import FondationKit
 
@@ -149,6 +150,38 @@ struct CentralMemoryPageStateTests {
         #expect(daemon.requests.contains("POST /api/memories/o1/approve"))
     }
 
+    @Test func aPastMemoryIsDeletedAndLeavesTheHistory() async {
+        let live = #"{"id":"m1","scope":"user","text":"Lives in Nantes.","validFrom":5}"#
+        let old = #"{"id":"o1","scope":"user","text":"Lives in Lyon.","validFrom":1,"validTo":5,"supersededBy":"m1"}"#
+        let deleted = Flag()
+        deleted.on = false
+        let (base, daemon) = Page.daemon { method, path in
+            if method == "DELETE" { deleted.on = true }
+            if path.contains("/history") { return (200, Page.list(deleted.on ? live : live + "," + old)) }
+            return (200, Page.list(path.contains("closed=true") ? (deleted.on ? "" : old) : live))
+        }
+        let m = CentralMemoryModel(session: MemoryStub.session)
+        await m.load(base)
+        await m.loadHistory(m.memories[0])
+        #expect(m.history.map(\.id) == ["m1", "o1"])
+        await m.delete(m.past[0])
+        #expect(daemon.requests.contains("DELETE /api/memories/o1"))
+        #expect(m.past.isEmpty)
+        #expect(m.history.map(\.id) == ["m1"])
+    }
+
+    @Test func aDeletionSaysWhatGoes() {
+        let m = CentralMemoryModel(session: MemoryStub.session)
+        let live = CentralMemory(id: "c", scope: "user", text: "C")
+        #expect(m.deletionLine(live) == "Agents stop reading it on their next turn. This cannot be undone.")
+        let b = CentralMemory(id: "b", scope: "user", text: "B", validTo: 3, supersededBy: "c")
+        let a = CentralMemory(id: "a", scope: "user", text: "A", validTo: 2, supersededBy: "b")
+        m.past = [b, a]
+        #expect(m.deletionLine(live) == "Agents stop reading it on their next turn. The versions it replaced are deleted too. This cannot be undone.")
+        #expect(m.deletionLine(b) == "The versions it replaced are deleted too. This cannot be undone.")
+        #expect(m.deletionLine(a) == "This cannot be undone.")
+    }
+
     @Test func anOlderMacHasNoPastMemories() async {
         let (base, _) = Page.daemon { _, _ in (200, Page.list()) }
         let m = CentralMemoryModel(session: MemoryStub.session)
@@ -193,6 +226,40 @@ struct CentralMemoryPageStateTests {
         let m = CentralMemoryModel(session: MemoryStub.session)
         await m.load(base)
         #expect(await m.export() == Data(#"{"version":1,"memories":[]}"#.utf8))
+    }
+
+    /// Two texts that differ only at their end give two pictures: a cut text gives the same one.
+    /// The widths are those of the iPhone at its largest text, for the largest text of the Mac.
+    @Test func theLargestTextCutsNothing() throws {
+        func tabs(_ count: Int) throws -> Data {
+            try picture(CentralMemoryTabs(tab: .constant(.pending), pendingCount: count).frame(width: 150), "tabs-\(count)")
+        }
+        #expect(try tabs(1) == tabs(1))
+        #expect(try tabs(1) != tabs(2), "the number of memories to review is on screen")
+
+        func rows(_ subject: String) throws -> Data {
+            let m = CentralMemoryModel()
+            m.apply(try Self.object(Page.list(#"{"id":"m1","scope":"user","subject":"\#(subject)","text":"A line","source":"manual","status":"active"}"#)))
+            m.loaded = true
+            return try picture(CentralMemorySection(model: m, baseURL: URL(string: "http://127.0.0.1:9")!, projects: [], compact: true)
+                .frame(width: 240), "row-\(subject.suffix(3))")
+        }
+        #expect(try rows("deploy day") == rows("deploy day"))
+        #expect(try rows("deploy day") != rows("deploy dog"), "the line under a memory wraps")
+    }
+
+    private func picture(_ view: some View, _ name: String) throws -> Data {
+        var fonts = AppFonts()
+        fonts.textSize = 24
+        let r = ImageRenderer(content: view.environment(\.appFonts, fonts).environment(\.colorScheme, .light))
+        r.scale = 2
+        let image = try #require(ConversationMemorySettingsView.$drawnForTest.withValue(true) { r.cgImage })
+        if let dir = ProcessInfo.processInfo.environment["FONDATION_RENDER_DIR"],
+           let to = CGImageDestinationCreateWithURL(URL(fileURLWithPath: dir).appendingPathComponent("central-memory-largest-\(name).png") as CFURL, "public.png" as CFString, 1, nil) {
+            CGImageDestinationAddImage(to, image, nil)
+            CGImageDestinationFinalize(to)
+        }
+        return try #require(image.dataProvider?.data) as Data
     }
 
     static func object(_ json: String) throws -> [String: AnyCodableValue] {

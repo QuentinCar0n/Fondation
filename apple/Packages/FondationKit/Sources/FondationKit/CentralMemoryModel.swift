@@ -422,7 +422,19 @@ public final class CentralMemoryModel {
     }
 
     public func delete(_ m: CentralMemory) async {
-        await act("api/memories/\(m.id)", "DELETE")
+        let open = history.contains { $0.id == m.id }
+        if await act("api/memories/\(m.id)", "DELETE"), open {
+            // The versions it replaced went with it.
+            if let rest = history.first(where: { !$0.isHistory && $0.id != m.id }) { await loadHistory(rest) } else { history = [] }
+        }
+    }
+
+    /// What a deletion does, asked before it: agents still read this memory, older versions go with it.
+    func deletionLine(_ m: CentralMemory) -> String {
+        var parts: [String] = []
+        if !m.isHistory, !m.isHidden { parts.append("Agents stop reading it on their next turn.") }
+        if (past + history).contains(where: { $0.supersededBy == m.id }) { parts.append("The versions it replaced are deleted too.") }
+        return (parts + ["This cannot be undone."]).joined(separator: " ")
     }
 
     public func approve(_ m: CentralMemory) async {

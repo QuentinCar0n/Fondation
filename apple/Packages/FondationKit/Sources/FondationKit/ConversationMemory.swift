@@ -674,11 +674,13 @@ public struct ConversationMemorySettingsView: View {
     /// Debug builds only: a Release build always draws the real controls.
     static var offscreen: Bool {
         #if DEBUG
-        ProcessInfo.processInfo.environment["FONDATION_RENDER_DIR"] != nil
+        drawnForTest || ProcessInfo.processInfo.environment["FONDATION_RENDER_DIR"] != nil
         #else
         false
         #endif
     }
+    /// A test that compares pictures needs the drawn controls without a render folder.
+    @TaskLocal static var drawnForTest = false
 
     @ViewBuilder private func memorySwitch(_ b: Binding<Bool>) -> some View {
         if Self.offscreen {

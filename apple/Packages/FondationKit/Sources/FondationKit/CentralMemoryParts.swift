@@ -355,6 +355,7 @@ struct CentralMemoryHistorySheet: View {
     let memory: CentralMemory
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
+    @State private var confirmDelete: CentralMemory?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -362,11 +363,13 @@ struct CentralMemoryHistorySheet: View {
                 Text("History").textFont(17, weight: .semibold)
                 Spacer()
                 CentralMemoryIconButton(icon: "xmark", label: "Close") { dismiss() }
+                    .accessibilityIdentifier("central-memory-close")
             }
+            if let e = model.error { Text(e).textFont(12).foregroundStyle(.red) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(model.history.isEmpty ? [memory] : model.history) { m in
-                        CentralMemoryHistoryRow(model: model, memory: m)
+                        CentralMemoryHistoryRow(model: model, memory: m) { confirmDelete = m }
                     }
                 }
             }
@@ -377,6 +380,7 @@ struct CentralMemoryHistorySheet: View {
         #else
         .presentationDetents([.medium, .large])
         #endif
+        .centralMemoryDeletion($confirmDelete, model)
         .task { await model.loadHistory(memory) }
     }
 
@@ -395,10 +399,11 @@ struct CentralMemoryHistorySheet: View {
     }
 }
 
-/// One version of a memory: past (struck through), hidden or in use. The first two have a way back.
+/// One version of a memory: past (struck through), hidden or in use. The first two can be used again or deleted.
 private struct CentralMemoryHistoryRow: View {
     let model: CentralMemoryModel
     let memory: CentralMemory
+    let delete: () -> Void
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -416,14 +421,20 @@ private struct CentralMemoryHistoryRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if memory.isHidden || (memory.isHistory && memory.status == "active") {
-                CentralMemoryPill(title: "Use again") { Task { await model.useAgain(memory) } }
-                    .accessibilityIdentifier("central-memory-restore")
+                CentralMemoryMenu {
+                    Button { Task { await model.useAgain(memory) } } label: { Label("Use again", systemImage: "arrow.uturn.backward") }
+                    Divider()
+                    Button(role: .destructive, action: delete) { Label("Delete", systemImage: "trash") }
+                }
+                .frame(width: 44, height: 44)
+                .accessibilityLabel("Memory actions")
+                .accessibilityIdentifier("central-memory-unused-actions")
             }
         }
     }
 }
 
-/// The memories agents no longer get, each with its way back.
+/// The memories agents no longer get: each can be used again or deleted.
 struct CentralMemoryUnusedSheet: View {
     enum Kind: String, CaseIterable, Identifiable {
         /// Not used for 90 days.
@@ -440,6 +451,7 @@ struct CentralMemoryUnusedSheet: View {
     let kind: Kind
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
+    @State private var confirmDelete: CentralMemory?
 
     var body: some View {
         let list = kind.list(model)
@@ -448,11 +460,14 @@ struct CentralMemoryUnusedSheet: View {
                 Text(kind.title).textFont(17, weight: .semibold)
                 Spacer()
                 CentralMemoryIconButton(icon: "xmark", label: "Close") { dismiss() }
+                    .accessibilityIdentifier("central-memory-close")
             }
             if let e = model.error { Text(e).textFont(12).foregroundStyle(.red) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(list) { CentralMemoryHistoryRow(model: model, memory: $0) }
+                    ForEach(list) { m in
+                        CentralMemoryHistoryRow(model: model, memory: m) { confirmDelete = m }
+                    }
                 }
             }
         }
@@ -462,6 +477,7 @@ struct CentralMemoryUnusedSheet: View {
         #else
         .presentationDetents([.medium, .large])
         #endif
+        .centralMemoryDeletion($confirmDelete, model)
         .onChange(of: list.isEmpty) { _, empty in if empty { dismiss() } }
     }
 }

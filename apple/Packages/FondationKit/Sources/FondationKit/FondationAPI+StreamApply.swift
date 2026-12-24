@@ -48,7 +48,7 @@ extension FondationStoreViewModel {
         if live.absorb(item, current: onMain ? currentPage : sideChatPage) { return true }
         if onMain {
             guard let page = currentPage, let next = Self.applying(item, to: page) else { return false }
-            currentPage = next
+            currentPage = settlingFirstMessage(next)
         }
         if onSide {
             guard let page = sideChatPage, let next = Self.applying(item, to: page) else { return false }

@@ -45,7 +45,9 @@ final class MSDictationLive {
         MSDictationLaunch.install() // normally done by the app delegate already
         // A draft that did not survive the last run no longer holds its takes: they come back as saved.
         DictationDraftTakes.shared.reconcile { key in
-            key.hasPrefix("draft:") && MobilePendingTasks.shared.draftText(projectId: MobileVoiceKey.projectId(ofDraft: key)) != nil
+            key.hasPrefix("message:") ? MessageOutbox.shared.messages.contains { DictationDraftTakes.message($0.runId ?? $0.id) == key }
+                : !key.hasPrefix("draft:") ? ComposerDraftStore.shared.hasDraft(key)
+                : MobilePendingTasks.shared.draftText(projectId: MobileVoiceKey.projectId(ofDraft: key)) != nil
         }
         finishHold.onExpire = { [weak self] in self?.lastMessage = "Saved, transcribes when you open Fondation" }
         refreshSaved()
@@ -81,7 +83,7 @@ final class MSDictationLive {
         MobileThreadOutbox.shared.enqueue(threadId: o.threadId, text: DictationTimestamps.makeIssuesPrompt(o.marked),
                                           provider: thread?.providerInstanceId, model: nil, runtimeMode: "auto")
         lastMessage = store.isConnected ? "Sent to \(o.label): issue drafts come first" : "Will send to \(o.label) when connected"
-        Task { await MobileThreadOutbox.shared.flush(store: store) }
+        Task { await MobileThreadOutbox.shared.flush(host: store) }
     }
 
     func dismissIssues() { issuesOffer = nil }

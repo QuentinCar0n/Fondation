@@ -1042,45 +1042,6 @@ final class QueuedMessagesStore {
         await refresh(threadId: threadId)
     }
 
-    /// Envoi depuis le composer pendant un tour, selon la préférence (⌘↵ = opposé).
-    /// Renvoie le comportement appliqué, nil quand l'hôte n'a pas pris le message : l'appelant rend
-    /// alors le texte et les pièces jointes au composer (D6), le bandeau d'échec du fil le dit.
-    @discardableResult
-    func submitFollowUp(
-        text: String,
-        attachments: [AssetRef],
-        threadId: String,
-        behavior: FollowUpBehavior,
-        mode: String? = nil,
-        store: FondationStoreViewModel
-    ) async -> FollowUpBehavior? {
-        // #11: the daemon picks Queue or Steer (`mode`); `behavior` is the path of an older daemon.
-        if let mode {
-            let sent = await store.sendFollowUp(threadId: threadId, text: text, attachments: attachments, mode: mode)
-            if !sent.unsupported {
-                self.store = self.store ?? store
-                await refresh(threadId: threadId)
-                return sent.record.map { $0.isSteer ? .steer : .queue }
-            }
-        }
-        // Le steer n'accepte pas de pièce jointe : on met en file.
-        if behavior == .steer && attachments.isEmpty {
-            guard await store.steerRun(threadId: threadId, text: text, declinePending: false) else {
-                store.sendTurnFailure = store.actionFailure?.message ?? Self.notQueuedMessage
-                return nil
-            }
-            return .steer
-        }
-        self.store = self.store ?? store
-        let queuedRun = await store.queueTurn(threadId: threadId, text: text, attachments: attachments)
-        await refresh(threadId: threadId)
-        guard queuedRun != nil else {
-            store.sendTurnFailure = Self.notQueuedMessage
-            return nil
-        }
-        return .queue
-    }
-
     private func locate(_ id: String) -> QueuedMessage? {
         for list in queues.values {
             if let m = list.first(where: { $0.id == id }) { return m }

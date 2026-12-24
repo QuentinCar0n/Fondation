@@ -213,7 +213,6 @@ struct FondationMacRootView: View {
     @State private var selectedMode = "auto"
     @State private var planMode = false
     @State private var pendingAttachments: [AssetRef] = []
-    @ObservedObject private var threadDrafts = ThreadDraftStore.shared
     @State private var draftHovered = false
     @State private var sidebarFileDropTargeted = false
 
@@ -290,7 +289,9 @@ struct FondationMacRootView: View {
     @State private var dictation = DictationController()
     @State private var dictationBase = ""
     /// Thread où la dictée a commencé (nil = nouveau chat) : le texte y reste même si on change de thread.
-    @State private var dictationKey = ThreadDraftStore.newThreadKey
+    @State private var dictationKey = ComposerDraftStore.newThreadKey
+    /// The chat whose text the composer holds: the open chat can change a moment before the text does.
+    @State private var shownDraftKey: String?
     @State private var draftProjectId: String?
 
     // Carte env
@@ -402,7 +403,6 @@ struct FondationMacRootView: View {
     /// Jumps into the AppKit timeline and its "Scroll to end" state (TimelineAppKit.swift).
     @State private var timelineController = MacTimelineController()
     @State private var headerRenaming = false
-    @State private var savedDraft: (text: String, projectId: String?)?
     @State private var sidebarDragStart: Double?
     @AppStorage("fondation.sidebar.width") private var sidebarWidthPref: Double = 255
 
@@ -638,6 +638,7 @@ struct FondationMacRootView: View {
         // Settings > Diffs: a finished turn opens its pull request or Changes (ProactivePanelOpener.swift).
         .modifier(ProactivePanelOpener(store: store, panelOpen: showRightPanel) { open($0) })
         .modifier(ScreenReaderSupport(store: store)) // Settings > Chat > Screen reader
+        .modifier(MacOutboxFlush(store: store)) // messages leave whatever the window shows (#16)
         .onAppear { installShellKeys(); AgentBrowserWatcher.shared.start(store: store) } // [agent-browser] ServerBrowserPanel.swift
         .onChange(of: store.selectedThreadId) { old, new in
             if let old, old != new, !navigatingHistory { backStack.append(old); forwardStack.removeAll() }
@@ -1624,7 +1625,7 @@ struct FondationMacRootView: View {
                             EmptyView()
                         } else {
                             HStack(spacing: 5) {
-                                if store.selectedThreadId != thread.id && threadDrafts.hasDraft(thread.id) { UnsentDraftIndicator() }
+                                if store.selectedThreadId != thread.id { UnsentDraftIndicator(threadId: thread.id) }
                                 if thread.pinned == true {
                                     Image(systemName: "pin.fill").glyphFont(9).foregroundStyle(FStyle.textMuted(scheme)).help("Pinned")
                                 }
@@ -1720,7 +1721,7 @@ struct FondationMacRootView: View {
                 if hovered && renamingThreadId != thread.id && advancedUI {
                     GroupedRowHoverActions(snooze: { snoozeChoices([thread.id]) }, settle: { settle([thread.id]) })
                 } else {
-                    if store.selectedThreadId != thread.id && threadDrafts.hasDraft(thread.id) { UnsentDraftIndicator() }
+                    if store.selectedThreadId != thread.id { UnsentDraftIndicator(threadId: thread.id) }
                     ThreadStatusLabel(thread: thread)
                 }
             }
@@ -2809,6 +2810,9 @@ struct FondationMacRootView: View {
             .padding(.top, pendingAttachments.isEmpty && ComposerDebug.attachments.isEmpty && AttachmentUploads.shared.entries.isEmpty ? 0 : 12)
 
             SavedDictationLine(draftKey: draftKey)
+            MacOutboxLines(store: store, onEdit: { m in if MessageOutbox.shared.take(m.id, into: draftKey) != nil { restoreUnsent(m.text, m.attachments ?? []) } }) { tid in
+                if let r = MessageOutbox.shared.takeRejected(tid, into: draftKey) { restoreUnsent(r.text, r.attachments) }
+            }
             DictationConnectionLine(dictation.session).padding(.horizontal, 16).padding(.top, 10)
             TextField(cx.visibleSuggestion(store: store, text: promptText) == nil ? PendingQuestion.placeholder(store, fallback: ThreadStatusLine.composerPlaceholder(store.selectedThread) ?? (UIMode.isAdvanced ? "Ask anything. @ files, $ skills, / commands" : "Ask anything. @ files, / commands")) : "", text: promptBinding, axis: .vertical)
                 .textFieldStyle(.plain)
@@ -2830,9 +2834,12 @@ struct FondationMacRootView: View {
                 .accessibilityIdentifier("fd.composer.field") // AXValue is the text itself
                 .onAppear { ComposerAutocomplete.install() } // prédictions en ligne du système
                 .onChange(of: promptText) { old, t in
-                    if t.isEmpty, !old.isEmpty { DictationDraftTakes.shared.confirm(draftKey) } // sent, or thrown away (#18)
+                    if t.isEmpty, !old.isEmpty { DictationDraftTakes.shared.confirm(draftKey) } // thrown away: a sent message took its takes (#16, #18)
+                    keepDraft()
                     triggers.update(text: t, store: store, projectId: store.activeProject?.id ?? draftProjectId)
                 }
+                .onChange(of: pendingAttachments) { _, _ in keepDraft() }
+                .onChange(of: dictation.isRecording || dictation.isBusy) { _, live in if !live { keepDraft(); ComposerDraftStore.shared.flush() } }
                 .frame(minHeight: 43, alignment: .topLeading)
                 .padding(.horizontal, 16)
                 .padding(.top, 19)
@@ -3797,6 +3804,7 @@ struct FondationMacRootView: View {
     }
 
     private func installShellKeys() {
+        if promptText.isEmpty, pendingAttachments.isEmpty { loadDraft(draftKey) } else { shownDraftKey = draftKey } // what was typed before the app quit (#16)
         keyRouter.handle = { cmd in shellCommand(cmd) }
         keyRouter.context = { shellKeyContext() }
         // Les dialogues plein écran (Settings, Add project, palette, file picker) gèrent leur clavier eux-mêmes.
@@ -3807,26 +3815,15 @@ struct FondationMacRootView: View {
         ShellRightClick.shared.install()
         QuitShortcutGuard.shared.install()
         Task { await ProviderUpdateToasts.run(store: store) }
-        MacDictationTakes.shared.attach(store, holdsText: { ThreadDraftStore.shared.hasDraft($0) }) { take in editDraft(take.originKey ?? draftKey) { DictationMerge.insert(take, into: $0) } }
+        MacDictationTakes.shared.attach(store, holdsText: { key in ComposerDraftStore.shared.hasDraft(key) || MessageOutbox.shared.messages.contains { DictationDraftTakes.message($0.runId ?? $0.id) == key } }) { take in editDraft(take.originKey ?? draftKey) { DictationMerge.insert(take, into: $0) } }
     }
 
     private func shellThreadChanged(from old: String?, to new: String?) {
         // Chaque thread garde son texte et ses pièces jointes non envoyés.
         if old != new {
-            ThreadDraftStore.shared.save(threadId: old ?? ThreadDraftStore.newThreadKey, text: old == nil ? "" : promptText, attachments: pendingAttachments)
-            if old != nil { promptText = "" }
-            pendingAttachments = []
-            if let d = ThreadDraftStore.shared.take(threadId: new ?? ThreadDraftStore.newThreadKey) {
-                if new != nil { promptText = d.text }
-                pendingAttachments = d.attachments
-            }
+            keepDraft(old ?? ComposerDraftStore.newThreadKey)
+            loadDraft(new ?? ComposerDraftStore.newThreadKey)
         }
-        // Brouillon : le texte du nouveau thread survit à la navigation et reste listé dans la sidebar.
-        if old == nil, new != nil {
-            let text = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty { savedDraft = (text: promptText, projectId: draftProjectId); promptText = "" }
-        }
-        if new == nil, let d = savedDraft, promptText.isEmpty { promptText = d.text; if let p = d.projectId { draftProjectId = p } }
         if let new, let b = store.shell?.activeThreads.first(where: { $0.id == new })?.branch, banners.threadBranch[new] == nil {
             banners.threadBranch[new] = b
         }
@@ -3836,20 +3833,34 @@ struct FondationMacRootView: View {
     /// Texte dicté : dans le composer si le thread d'origine est toujours ouvert, sinon dans le
     /// brouillon de ce thread (jamais dans le thread ouvert entre-temps).
     private func writeDictation(_ text: String) { editDraft(dictationKey) { _ in text } }
-    private var draftKey: String { store.selectedThreadId ?? ThreadDraftStore.newThreadKey }
+    private var draftKey: String { store.selectedThreadId ?? ComposerDraftStore.newThreadKey }
 
     private func editDraft(_ key: String, _ change: (String) -> String) {
         if key == draftKey { promptText = change(promptText); return }
-        if key == ThreadDraftStore.newThreadKey { savedDraft = (text: change(savedDraft?.text ?? ""), projectId: savedDraft?.projectId ?? draftProjectId); return }
-        let old = ThreadDraftStore.shared.drafts[key]
-        ThreadDraftStore.shared.save(threadId: key, text: change(old?.text ?? ""), attachments: old?.attachments ?? [])
+        ComposerDraftStore.shared.edit(key, projectId: key == ComposerDraftStore.newThreadKey ? draftProjectId : nil, change)
+    }
+
+    /// The text and files not sent, kept on this Mac as they change (#16). Not while the person speaks: the
+    /// words still move, and the audio is in the journal. Not the text of a queued message being edited.
+    private func keepDraft(_ of: String? = nil) {
+        let key = of ?? draftKey
+        guard key == shownDraftKey, queued.editing == nil, of != nil || dictationKey != key || !(dictation.isRecording || dictation.isBusy) else { return }
+        ComposerDraftStore.shared.save(key, .init(text: promptText, attachments: pendingAttachments,
+                                                  projectId: key == ComposerDraftStore.newThreadKey ? draftProjectId : nil))
+    }
+
+    private func loadDraft(_ key: String) {
+        shownDraftKey = key
+        let d = ComposerDraftStore.shared.draft(key)
+        promptText = d?.text ?? ""
+        pendingAttachments = d?.attachments ?? []
+        if key == ComposerDraftStore.newThreadKey, let p = d?.projectId { draftProjectId = p }
     }
 
     private func discardDraft() {
-        savedDraft = nil
-        ThreadDraftStore.shared.save(threadId: ThreadDraftStore.newThreadKey, text: "", attachments: [])
-        if store.selectedThreadId == nil { pendingAttachments = [] }
-        if store.selectedThreadId == nil { promptText = "" }
+        ComposerDraftStore.shared.save(ComposerDraftStore.newThreadKey, .init(text: ""))
+        DictationDraftTakes.shared.confirm(ComposerDraftStore.newThreadKey)
+        if store.selectedThreadId == nil { promptText = ""; pendingAttachments = [] }
     }
 
     /// Ordre de navigation Thread: Previous / Next / Jump (ordre affiché de la sidebar).
@@ -4174,11 +4185,12 @@ struct FondationMacRootView: View {
 
     @ViewBuilder
     private var draftRowContent: some View {
-        let text = store.selectedThreadId == nil ? promptText : (savedDraft?.text ?? "")
-        let draftFiles = store.selectedThreadId == nil ? pendingAttachments.count : threadDrafts.attachments(ThreadDraftStore.newThreadKey).count
+        let saved = store.selectedThreadId == nil ? nil : ComposerDraftStore.shared.draft(ComposerDraftStore.newThreadKey)
+        let text = store.selectedThreadId == nil ? promptText : saved?.text ?? ""
+        let draftFiles = store.selectedThreadId == nil ? pendingAttachments.count : saved?.attachments.count ?? 0
         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draftFiles > 0 {
             let preview = DraftPreview.text(prompt: text, attachmentCount: draftFiles)
-            let pid = store.selectedThreadId == nil ? draftProjectId ?? draftProject?.id : savedDraft?.projectId
+            let pid = store.selectedThreadId == nil ? draftProjectId ?? draftProject?.id : saved?.projectId
             let project = store.shell?.projects.first { $0.id == pid }
             let selected = store.selectedThreadId == nil && page == nil
             VStack(alignment: .leading, spacing: 5) {
@@ -4231,6 +4243,17 @@ struct FondationMacRootView: View {
         if let committed = ComposerCaret.committedComposerText() { promptText = committed } // only text the user committed
         let trimmed = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !pendingAttachments.isEmpty || !cx.citations.isEmpty else { return }
+        // Sent while dictating: the take ends first, its last words in the field, then the message leaves. The
+        // final text never comes back in an emptied field (#16).
+        if dictationKey == draftKey, dictation.isRecording || dictation.isBusy {
+            let key = draftKey
+            dictation.stop()
+            Task {
+                for _ in 0..<250 where dictation.isRecording || dictation.isBusy { try? await Task.sleep(for: .milliseconds(100)) }
+                if key == draftKey { submitPrompt() }
+            }
+            return
+        }
         if cx.interceptSend(store: store, text: promptText, resume: { submitPrompt() }) { return }
 
         if queued.editing != nil {
@@ -4255,139 +4278,87 @@ struct FondationMacRootView: View {
             Task { if !(await store.steerRun(threadId: t.id, text: msg, declinePending: true)) { restoreUnsent(msg, []) } }
             return
         }
-        if store.selectedThread?.runState.isWorking == true, let tid = store.selectedThreadId {
-            let msg = cx.applyReply(promptText), atts = pendingAttachments
-            promptText = ""; pendingAttachments = []
-            // Avec « ⌘ + Enter » pour envoyer, l'inverse pour un message est ⌘ + Shift + Enter.
-            let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
-            let alt = sendShortcut == "cmdEnter" ? flags.contains([.command, .shift]) : flags.contains(.command)
-            // Provider picked for this thread while it works: a steer or a plain queued message
-            // would drop the switch. Sent as a turn, the daemon queues it with its provider and
-            // runs it there, with the handoff row, once the current turn ends.
-            let send = ComposerSendTarget.resolve(
-                threadProvider: store.selectedThread?.providerInstanceId,
-                pickedModel: modelId ?? selectedModel, pickedExplicitly: modelPickedFor == tid,
-                providers: store.providers, draftProvider: selectedProvider)
-            if let current = store.selectedThread?.providerInstanceId, send.provider != current {
-                Task {
-                    await store.sendTurn(text: msg, threadId: tid, attachments: atts, provider: send.provider, modelId: send.model,
-                                         runtimeMode: selectedMode, interactionMode: planMode ? "plan" : "default", effort: effort,
-                                         thinking: ComposerTurnOptions.thinking(model: send.model, store: store),
-                                         fastMode: ComposerTurnOptions.fastMode(model: send.model, store: store, fast: fast),
-                                         agent: ComposerTurnOptions.agent(model: send.model, store: store))
-                    if store.sendTurnFailure != nil { restoreUnsent(msg, atts) } // D7
-                    await queued.refresh(threadId: tid)
-                }
-                return
-            }
-            Task {
-                // D6: a follow-up the host did not take comes back to the composer (banner on the thread).
-                await store.migrateFollowUpSettingIfNeeded(oldKey: Pref.followUpBehavior)
-                if await queued.submitFollowUp(text: msg, attachments: atts, threadId: tid,
-                                               behavior: .resolve(pref: followUp, alternate: alt),
-                                               mode: MacFollowUpMode.requested(setting: store.followUpSetting, localPref: followUp, alternate: alt),
-                                               store: store) == nil {
-                    restoreUnsent(msg, atts)
-                }
-            }
-            return
-        }
-
-        // Local slash shortcuts
-        if trimmed == "/compact", let tid = store.selectedThreadId {
+        // Local slash shortcuts. During a turn they are text for the agent, as any follow-up.
+        let working = store.selectedThread?.runState.isWorking == true, command = working ? "" : trimmed
+        if command == "/compact", let tid = store.selectedThreadId {
             promptText = ""
             Task { await store.compactThread(tid) }
             return
         }
-        if trimmed == "/fork", let tid = store.selectedThreadId {
+        if command == "/fork", let tid = store.selectedThreadId {
             promptText = ""
             Task { await store.forkThread(tid) }
             return
         }
-        if trimmed == "/settle", let tid = store.selectedThreadId {
+        if command == "/settle", let tid = store.selectedThreadId {
             promptText = ""
             if isBotHomeThread(tid) { settle([tid]); return }
             Task { await store.settleThread(tid, settled: true) }
             return
         }
 
-        let msg = cx.applyReply(promptText)
-        let atts = pendingAttachments
-        promptText = ""
-        pendingAttachments = []
-        let sentFrom = store.selectedThreadId
-        Task {
-            var target = store.selectedThreadId
-            // "Choose models" : un thread par modèle, chacun dans son worktree.
-            if target == nil, cx.multiModels.count > 1, let project = draftProject ?? store.shell?.projects.first(where: { !$0.isBotProject }) {
-                await MultiModelSend.run(store: store, cx: cx, projectId: project.id, text: msg, attachments: atts,
-                                         fallbackProvider: draftProvider(for: project), runtimeMode: selectedMode,
-                                         interactionMode: planMode ? "plan" : "default")
-                return
-            }
-            if target == nil, let project = draftProject ?? store.shell?.projects.first(where: { !$0.isBotProject }) {
-                // Approbation des commandes de worktree du projet ; Cancel bloque et rend le message.
-                let wtScripts = useWorktree ? ProjectScriptStore.load(projectId: project.id).filter(\.runOnWorktreeCreate) : []
-                if !wtScripts.isEmpty, !(await WorktreeLayoutApproval.shared.ensure(projectId: project.id, projectTitle: project.name, scripts: wtScripts)) {
-                    promptText = msg; pendingAttachments = atts
-                    return
-                }
-                // Brouillon : le thread naît au premier message, titré par ce message.
-                let title = String(msg.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))
-                if useWorktree, draftRepositories.count > 1 { await WorktreeRepositoriesAPI.save(base: store.baseURL, projectId: project.id, repositories: RepositorySelection.resolve(choices: draftRepositories, chosen: WorktreeRepositoriesPrefs.chosen(project.id)).selected) }
-                target = await store.createThread(
-                    projectId: project.id,
-                    title: title.isEmpty ? "New chat" : title,
-                    provider: ComposerSendTarget.resolve(threadProvider: nil, pickedModel: modelId ?? selectedModel, pickedExplicitly: true,
-                                                         providers: store.providers, draftProvider: draftProvider(for: project)).provider,
-                    runtimeMode: selectedMode,
-                    interactionMode: planMode ? "plan" : "default",
-                    useWorktree: useWorktree,
-                    baseBranch: useWorktree && !WorktreeRepositoriesPrefs.base(project.id).isEmpty ? WorktreeRepositoriesPrefs.base(project.id) : nil
-                )
-                // D8: a refused create opened nothing: the message must not go to the unused id. It comes
-                // back to the composer and the failure shows.
-                if let failure = store.createThreadFailure {
-                    restoreUnsent(msg, atts)
-                    NoticeCenter.shared.post(AppNotice(id: "create-thread-failed:\(UUID().uuidString)", kind: .info,
-                                                       title: "Couldn't start the chat", body: failure))
-                    return
-                }
-                // Dépôts choisis pour le worktree, repris par le bloc Repositories du thread.
-                if useWorktree, let target, draftRepositories.count > 1 {
-                    let sel = RepositorySelection.resolve(choices: draftRepositories, chosen: WorktreeRepositoriesPrefs.chosen(project.id)).selected
-                    ThreadRepositories.set(target, sel.filter { $0 != project.rootPath })
-                }
-                if let p = PreviousWorktreeChoice.shared.picked, let target { PreviousWorktreeChoice.shared.picked = nil; await store.bindWorktree(threadId: target, to: p) }
-                if !wtScripts.isEmpty, let target { Task { await WorktreeLayoutApproval.runWhenReady(store: store, threadId: target, scripts: wtScripts) } }
-            }
-            await cx.compactFirstIfNeeded(store: store, threadId: target)
-            // Le provider du thread gagne, sauf modèle choisi par l'utilisateur pour ce thread.
-            let send = ComposerSendTarget.resolve(
-                threadProvider: store.shell?.activeThreads.first { $0.id == target }?.providerInstanceId ?? (target == store.selectedThreadId ? store.selectedThread?.providerInstanceId : nil),
-                pickedModel: modelId ?? selectedModel, pickedExplicitly: sentFrom == nil || modelPickedFor == sentFrom,
-                providers: store.providers, draftProvider: selectedProvider)
-            await store.sendTurn(
-                text: msg,
-                threadId: target,
-                attachments: atts,
-                provider: send.provider,
-                modelId: send.model,
-                runtimeMode: selectedMode,
-                interactionMode: planMode ? "plan" : "default",
-                effort: effort,
-                thinking: ComposerTurnOptions.thinking(model: send.model, store: store),
-                fastMode: ComposerTurnOptions.fastMode(model: send.model, store: store, fast: fast),
-                agent: ComposerTurnOptions.agent(model: send.model, store: store)
-            )
-            // D7: refused or not answered, the text and files come back (the thread's banner says why).
-            if target == nil || store.sendTurnFailure != nil { restoreUnsent(msg, atts) }
+        guard let tid = store.selectedThreadId else { submitNewChat(cx.applyReply(promptText)); return }
+        // Le provider du thread gagne, sauf modèle choisi par l'utilisateur pour ce thread.
+        let send = ComposerSendTarget.resolve(
+            threadProvider: store.selectedThread?.providerInstanceId, pickedModel: modelId ?? selectedModel,
+            pickedExplicitly: modelPickedFor == tid, providers: store.providers, draftProvider: selectedProvider)
+        // Avec « ⌘ + Enter » pour envoyer, l'inverse pour un message est ⌘ + Shift + Enter.
+        let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+        let alt = sendShortcut == "cmdEnter" ? flags.contains([.command, .shift]) : flags.contains(.command)
+        var m = outboxMessage(threadId: tid, text: cx.applyReply(promptText), send: send)
+        m.followUp = MacFollowUpMode.requested(setting: store.followUpSetting, localPref: followUp, alternate: working && alt)
+        // On this Mac first, then the field empties (#16).
+        MacMessageSend.send(m, store: store, from: draftKey) { [store, cx] in
+            if working { await store.migrateFollowUpSettingIfNeeded(oldKey: Pref.followUpBehavior) }
+            else { await cx.compactFirstIfNeeded(store: store, threadId: tid) }
         }
+        promptText = ""; pendingAttachments = []
     }
 
-    /// A message the host did not take returns to the composer, unless something new was typed there.
+    private func outboxMessage(threadId: String, text: String, send: ComposerSendTarget.Target) -> OutboxMessage {
+        var m = OutboxMessage(threadId: threadId, text: text, attachments: pendingAttachments, provider: send.provider, model: send.model, runtimeMode: selectedMode)
+        m.interactionMode = planMode ? "plan" : "default"
+        m.effort = effort
+        m.thinking = ComposerTurnOptions.thinking(model: send.model, store: store)
+        m.fastMode = ComposerTurnOptions.fastMode(model: send.model, store: store, fast: fast)
+        m.agent = ComposerTurnOptions.agent(model: send.model, store: store)
+        return m
+    }
+
+    /// First message: the chat opens at once, the outbox creates it and sends behind (MacMessageSend).
+    private func submitNewChat(_ msg: String) {
+        let project = draftProject ?? store.shell?.projects.first { !$0.isBotProject }, pid = project?.id ?? Project.noProjectId
+        let title = String(msg.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))
+        // "Choose models" : un thread par modèle, chacun dans son worktree.
+        if cx.multiModels.count > 1, let project {
+            MultiModelSend.run(store: store, cx: cx, projectId: project.id, title: title, from: draftKey, fallbackProvider: draftProvider(for: project)) { outboxMessage(threadId: MessageOutbox.newThreadId(), text: msg, send: $0) }
+            promptText = ""; pendingAttachments = []
+            return
+        }
+        // Approbation des commandes de worktree du projet, avant que le champ se vide ; Cancel garde le message.
+        let scripts = useWorktree ? ProjectScriptStore.load(projectId: pid).filter(\.runOnWorktreeCreate) : []
+        if !scripts.isEmpty, let project, !WorktreeLayoutApproval.shared.isApproved(projectId: pid, scripts: scripts) {
+            Task { if await WorktreeLayoutApproval.shared.ensure(projectId: pid, projectTitle: project.name, scripts: scripts) { submitNewChat(msg) } }
+            return
+        }
+        let send = ComposerSendTarget.resolve(threadProvider: nil, pickedModel: modelId ?? selectedModel, pickedExplicitly: true,
+                                              providers: store.providers, draftProvider: draftProvider(for: project))
+        var m = outboxMessage(threadId: MessageOutbox.newThreadId(), text: msg, send: send)
+        // Dépôts choisis pour le worktree, repris par le bloc Repositories du thread.
+        let repos = useWorktree && draftRepositories.count > 1 ? RepositorySelection.resolve(choices: draftRepositories, chosen: WorktreeRepositoriesPrefs.chosen(pid)).selected : []
+        m.create = .init(projectId: pid, title: title.isEmpty ? "New chat" : title, provider: send.provider, model: send.model, useWorktree: useWorktree,
+                         baseBranch: useWorktree && !WorktreeRepositoriesPrefs.base(pid).isEmpty ? WorktreeRepositoriesPrefs.base(pid) : nil,
+                         extras: MacMessageSend.extras(repositories: repos, previous: PreviousWorktreeChoice.shared.picked, runsScripts: !scripts.isEmpty))
+        PreviousWorktreeChoice.shared.picked = nil
+        let draft = draftKey
+        MacMessageSend.send(m, store: store, from: draft)
+        ComposerDraftStore.shared.save(draft, .init(text: ""))
+        promptText = ""; pendingAttachments = []
+    }
+
+    /// A message the host did not take returns to the composer, before what was typed since.
     private func restoreUnsent(_ msg: String, _ atts: [AssetRef]) {
-        if promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { promptText = msg }
+        promptText = [msg, promptText].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n\n")
         pendingAttachments = atts + pendingAttachments.filter { !atts.contains($0) }
     }
 

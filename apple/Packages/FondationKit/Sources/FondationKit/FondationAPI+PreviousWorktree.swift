@@ -7,6 +7,10 @@ public struct PreviousWorktreeCandidate: Equatable, Sendable {
     public let branch: String
     public let threadTitle: String
 
+    public init(path: String, branch: String, threadTitle: String) {
+        self.path = path; self.branch = branch; self.threadTitle = threadTitle
+    }
+
     /// Libellé du menu Workspace : nom du dossier du worktree.
     public var label: String { (path as NSString).lastPathComponent }
 }

@@ -1,0 +1,34 @@
+id: DR1
+title: iPhone text is never lost (draft kept across a kill, first message of a new chat sent offline then killed)
+persona: P3
+lane: [nightly]
+devices: [ios]
+simulators: [iPhone]
+# Issue #16. A draft survives leaving the chat and a relaunch. A message sent while the link is cut
+# shows at once and is still sent, once, by the next launch: every try uses ids made on the phone.
+steps:
+  - simulator: { appearance: "dark" }
+  - daemon: { create_thread: { title: "DR1 draft ${uid}" }, as: kept }
+  - set: { thread: "${kept}" }
+  # The draft: leave the chat, come back, then kill the app.
+  - ios: { launch: ["-FONDATION_THREAD", "${kept}"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - ios: { type: "fd.composer.field", text: "draft ${uid}" }
+  - sleep: 600
+  - ios: { launch: ["-FONDATION_THREAD", "${kept}"] }
+  - ios: { visible: "draft ${uid}", timeout_ms: 15000 }
+  - ios: { screenshot: "DR1-draft-after-kill" }
+  # A message sent during a cut, then a kill before the link is back.
+  - net: { cut_ms: 25000 }
+  - ios: { tap: "fd.composer.send" }
+  - sleep: 800
+  - ios: { screenshot: "DR1-sent-while-cut" }
+  - ios: { launch: ["-FONDATION_THREAD", "${kept}"] }
+  - wait: { daemon: "count(items where kind=='user_message') == 1", timeout_ms: 60000 }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 30000 }
+  - sleep: 6000
+  - check: { daemon: "count(items where kind=='user_message') == 1", blocking: true }
+  - ios: { count: "fd.message.user", equals: 1, timeout_ms: 8000 }
+  - ios: { screenshot: "DR1-delivered-once" }
+teardown:
+  - simulator: { appearance: "dark" }

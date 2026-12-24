@@ -308,12 +308,13 @@ struct MobileShellView: View {
                 }
             }
         }
-        .onChange(of: covered) { _, now in if !now, !b1Submitting { claimStore() } }
+        .onChange(of: covered) { _, now in if !now { claimStore() } }
         .onAppear {
             if !covered { claimStore() }
             applyDebugEnvironment()
         }
         .onReceive(NotificationCenter.default.publisher(for: MobileComposerInbox.changed)) { _ in takeComposerInbox() }
+        .modifier(MobileDraftKeeper(key: voiceKey, text: promptText, attachments: pendingAttachments, paused: queuedEdit != nil)) // #16
         // [threads-A] Brouillon d'un nouveau fil gardé sur l'appareil (ligne « Draft » de la liste).
         .onChange(of: promptText) { _, text in
             if embedded && embeddedThreadId == nil && store.selectedThreadId == nil {
@@ -795,10 +796,6 @@ struct MobileShellView: View {
             MobileConnectionPresenceView(store: store, context: .home)
                 .mobileHostActionsHook(store: store) // Relaunch Mac app / Restart service (MobileHostRelaunch.swift)
                 .frame(width: colWidth).padding(.top, 2)
-            if let reason = creationFailure { // [threads-B] ThreadCreationFailedCard
-                MobileThreadBCreationFailedCard(reason: reason) { editFailedCreation() }
-                .frame(width: colWidth).padding(.top, 12)
-            }
             MobileThreadB2CloneBanner(store: store, projectId: currentProject?.id, projectName: currentProject?.name)
                 .frame(width: colWidth)
             if MobileThreadB1ShareInbox.shared.unavailableFor == pid, pid != nil {
@@ -889,10 +886,6 @@ struct MobileShellView: View {
             }
             .frame(minHeight: 24)
             .padding(.bottom, 16)
-            if let reason = creationFailure { // [threads-B] ThreadCreationFailedCard
-                MobileThreadBCreationFailedCard(reason: reason) { editFailedCreation() }
-                .frame(width: colWidth).padding(.bottom, 12)
-            }
             // [threads-B2] Clone en arrière-plan du projet choisi.
             MobileThreadB2CloneBanner(store: store, projectId: currentProject?.id, projectName: currentProject?.name)
                 .frame(width: colWidth)
@@ -1031,7 +1024,7 @@ struct MobileShellView: View {
         // [threads-B1] « Saving… » (message en attente modifié), « Attaching pasted text ».
         if queuedEditSaving { return "Saving…" }
         if openThreadId == nil, // [threads-B1] setupBlockReason du brouillon
-           let r = MobileThreadB1Draft.setupBlockReason(store: store, projectId: draftProjectId ?? embeddedProjectId, submitting: b1Submitting) { return r }
+           let r = MobileThreadB1Draft.setupBlockReason(store: store, projectId: draftProjectId ?? embeddedProjectId, submitting: false) { return r }
         if uploads.items.contains(where: { $0.filename.hasPrefix("pasted-text") && $0.failed == nil }) { return "Attaching pasted text" }
         guard let id = openThreadId, MobileThreadMissingWorkspaces.shared.ids.contains(id),
               queuedEdit?.threadId != id else { return nil }
@@ -1536,135 +1529,55 @@ struct MobileShellView: View {
             }
             return
         }
+        // SEC3: the picked mode as is ("Auto-accept edits" used to go out as `auto`).
+        let mode = RuntimeModes.validated(permission)
+        // The message is written on this device before the field empties and before any request (#16).
+        let picked = draftProjectId
+        if openThreadId == nil, MobileThreadB1Test.on("FONDATION_TEST_OUTBOX_SAVE_FAIL") { // [threads-B1] « Could not queue task »
+            b1DraftFailure = .init(title: "Could not save chat", message: "The chat could not be saved to the outbox.")
+            return
+        }
+        // Le provider du thread gagne, sauf modèle choisi par l'utilisateur pour ce thread (même règle que le Mac).
+        // Brouillon : provider du modèle choisi s'il est disponible, sinon celui du projet, jamais claude-default d'office.
+        let send = sendPlan(threadId: openThreadId, threadProvider: openThread?.providerInstanceId,
+                            projectId: openThreadId == nil ? picked ?? Project.noProjectId : nil)
+        let opts = turnOptions()
+        var m = OutboxMessage(threadId: openThreadId ?? MessageOutbox.newThreadId(), text: text, attachments: files,
+                              provider: send.provider, model: send.model, runtimeMode: mode)
+        (m.effort, m.thinking, m.fastMode, m.agent, m.selects) = (opts.effort, opts.thinking, opts.fastMode, opts.agent, opts.selects)
+        var prepare: (@MainActor () async -> Void)?
+        if let tid = openThreadId {
+            // Tour en cours, fichiers compris : le daemon choisit Queue ou Steer (#11) ; un choix du menu est envoyé tel quel.
+            m.followUp = followUp.map { $0 == .steer || $0 == .queue ? $0.rawValue : "auto" } ?? "auto"
+            let fresh = freshSessionThreads.remove(tid) != nil, working = openThread?.runState.isWorking == true
+            prepare = { [store] in
+                if working { await store.migrateFollowUpSettingIfNeeded(oldKey: MobileFollowUp.oldSettingKey) }
+                else if fresh { await store.startFreshSession(threadId: tid) }
+                else { await MobileThreadB1ComposerState.shared.compactFirstIfNeeded(store, threadId: tid) } // [threads-B1]
+            }
+        } else {
+            // « Just chat » (aucun projet) : le fil va dans le projet intégré « No project », jamais dans
+            // le premier projet de la liste (avant, un chat sans projet partait dans un projet au hasard).
+            let draft = MobileDraftContext.shared
+            m.create = .init(projectId: picked ?? Project.noProjectId, title: W4ThreadTitle.title(text: text, attachments: files.count),
+                             provider: send.provider, model: send.model, useWorktree: draft.worktree, baseBranch: draft.baseBranch)
+            if let picked { MobileThreadB1ShareInbox.shared.consume(projectId: picked) } // [threads-B1]
+        }
+        MobileMessageSend.send(m, store: store, from: voiceKey, inPlace: !embedded || embeddedThreadId != nil, prepare: prepare)
         clearQuoteAndChips()
         promptText = ""
         pendingAttachments = []
         composerExpanded = false
         composerFocused = false
         Haptics.play(.send)
-        // SEC3: the picked mode as is ("Auto-accept edits" used to go out as `auto`).
-        let mode = RuntimeModes.validated(permission)
-        if let tid = openThreadId, openThread?.runState.isWorking == true, files.isEmpty {
-            // Tour en cours : le daemon choisit Queue ou Steer (#11) ; un choix du menu est envoyé tel quel.
-            // Un vieux daemon sans la route garde l'ancien chemin et le réglage local.
-            let requested = followUp.map { $0 == .steer || $0 == .queue ? $0.rawValue : "auto" } ?? "auto"
-            let local = MobileFollowUp(rawValue: followUpSetting) ?? .queue
-            let action = followUp.flatMap { $0 == .steer || $0 == .queue ? $0 : nil } ?? (local == .steer ? .steer : .queue)
-            // Provider picked for this thread while it works: steer and queue would drop the
-            // switch. Sent as a turn, the daemon queues it with its provider (handoff after the turn).
-            let send = sendPlan(threadId: tid, threadProvider: openThread?.providerInstanceId)
-            if let current = openThread?.providerInstanceId, send.provider != current {
-                Task { await store.sendTurn(text: text, threadId: tid, provider: send.provider, modelId: send.model, runtimeMode: mode) }
-                return
-            }
-            Task {
-                await store.migrateFollowUpSettingIfNeeded(oldKey: MobileFollowUp.oldSettingKey)
-                let sent = await store.sendFollowUp(threadId: tid, text: text, mode: requested)
-                if !sent.unsupported {
-                    if sent.record == nil, promptText.isEmpty { promptText = text }
-                    return
-                }
-                let ok = action == .steer
-                    ? await store.steerRun(threadId: tid, text: text, declinePending: false)
-                    : await store.queueTurn(threadId: tid, text: text)
-                // Not taken by the host: the text comes back (the failure shows in the action banner).
-                if !ok, promptText.isEmpty { promptText = text }
-            }
-        } else if let tid = openThreadId {
-            // Le provider du thread gagne, sauf modèle choisi par l'utilisateur pour ce thread (même règle que le Mac).
-            let send = sendPlan(threadId: tid, threadProvider: openThread?.providerInstanceId)
-            // [threads-B1] Thread outbox : hors ligne, le message attend sur l'appareil (« Will send when connected »).
-            if !store.isConnected && files.isEmpty {
-                MobileThreadOutbox.shared.enqueue(threadId: tid, text: text, provider: send.provider, model: send.model, runtimeMode: mode)
-                return
-            }
-            let fresh = freshSessionThreads.remove(tid) != nil
-            let opts = turnOptions()
-            // One run id and idempotency key for this message: an outbox retry cannot run it twice.
-            let rid = MobileThreadOutbox.newRunId(), key = MobileThreadOutbox.newIdempotencyKey()
-            Task {
-                if fresh { await store.startFreshSession(threadId: tid) }
-                else { await MobileThreadB1ComposerState.shared.compactFirstIfNeeded(store, threadId: tid) } // [threads-B1]
-                // Design review IOS-2: the bubble shows "Sending…", then queued (no answer) or
-                // "Not sent · Tap to retry" (MobileThreadB1Outbox.swift).
-                let outcome = await MobileThreadOutbox.shared.send(store: store, threadId: tid, text: text, attachments: files,
-                                                                   provider: send.provider, model: send.model, runtimeMode: mode,
-                                                                   options: opts, runId: rid, idempotencyKey: key)
-                // [threads-A] Outbox restoreRejectedQueuedMessage: a message refused for good returns to the
-                // composer with its attachments, and the refusal shows as a decision.
-                if outcome == .refuse, let refusal = store.sendTurnFailure {
-                    promptText = text
-                    pendingAttachments = files + pendingAttachments.filter { !files.contains($0) }
-                    sendRefusal = refusal
-                }
-            }
-        } else {
-            // « Just chat » (aucun projet) : le fil va dans le projet intégré « No project », jamais dans
-            // le premier projet de la liste (avant, un chat sans projet partait dans un projet au hasard).
-            let picked = draftProjectId
-            let pid = picked ?? Project.noProjectId
-            // Brouillon : provider du modèle choisi s'il est disponible, sinon celui du projet, jamais claude-default d'office.
-            let send = sendPlan(threadId: nil, threadProvider: nil, projectId: pid)
-            let opts = turnOptions()
-            // [threads-A] Outbox : hors ligne, le nouveau fil attend dans la liste (« Sends on reconnect »).
-            if !store.isConnected && files.isEmpty {
-                if MobileThreadB1Test.on("FONDATION_TEST_OUTBOX_SAVE_FAIL") { // [threads-B1] « Could not queue task »
-                    promptText = text
-                    b1DraftFailure = .init(title: "Could not save chat", message: "The chat could not be saved to the outbox.")
-                    return
-                }
-                let draft = MobileDraftContext.shared
-                MobilePendingTasks.shared.enqueue(projectId: pid, text: text, provider: send.provider, model: send.model,
-                                                  runtimeMode: mode, useWorktree: draft.worktree, baseBranch: draft.baseBranch)
-                return
-            }
-            b1Submitting = true
-            Task {
-                defer { b1Submitting = false }
-                if MobileThreadB1Test.on("FONDATION_TEST_CREATE_SLOW") { try? await Task.sleep(for: .seconds(4)) } // [threads-B1]
-                let draft = MobileDraftContext.shared
-                var pid = pid
-                if picked == nil, !(store.shell?.projects.contains(where: \.isNoProject) ?? false) {
-                    switch await MobileThreadB1Projects.startWithoutProject(store: store) {
-                    case .success(let id): pid = id
-                    case .failure(let f):
-                        promptText = text
-                        pendingAttachments = files
-                        b1DraftFailure = f
-                        return
-                    }
-                }
-                let tid = await store.createThread(projectId: pid, title: W4ThreadTitle.title(text: text, attachments: files.count), provider: send.provider,
-                                                   modelId: send.model, runtimeMode: mode,
-                                                   useWorktree: draft.worktree, baseBranch: draft.baseBranch)
-                // [threads-B] A refused creation keeps the prompt in the project draft.
-                if let failure = store.createThreadFailure {
-                    promptText = text
-                    pendingAttachments = files + pendingAttachments.filter { !files.contains($0) }
-                    creationDraft = text
-                    creationFailure = failure
-                    return
-                }
-                MobileThreadB1ShareInbox.shared.consume(projectId: pid) // [threads-B1]
-                let rid = MobileThreadOutbox.newRunId(), key = MobileThreadOutbox.newIdempotencyKey()
-                // First message: same states as in a thread (queued when lost, failed with Retry), and
-                // back to the composer only when refused for good.
-                let outcome = await MobileThreadOutbox.shared.send(store: store, threadId: tid, text: text, attachments: files,
-                                                                   provider: send.provider, model: send.model, runtimeMode: mode,
-                                                                   options: opts, runId: rid, idempotencyKey: key)
-                if outcome == .refuse, let refusal = store.sendTurnFailure {
-                    promptText = text
-                    pendingAttachments = files + pendingAttachments.filter { !files.contains($0) }
-                    sendRefusal = refusal
-                    return // le refus reste sur cet écran, prompt rendu au composer
-                }
-                // Le brouillon devient l'écran du fil créé (titre, terminal, Git, « Last chat » au relancement).
-                // Sans ça, l'écran restait « New chat » avec les actions du fil bloquées.
-                if embedded, embeddedThreadId == nil, store.selectedThreadId == tid {
-                    NotificationCenter.default.post(name: .mobileReplaceThread, object: tid, userInfo: ["instant": true])
-                }
-            }
-        }
+    }
+
+    /// The host refused a message for good: its words and files come back to this composer, with the reason.
+    private func takeRefused(_ threadId: String) {
+        guard let r = MessageOutbox.shared.takeRejected(threadId, into: voiceKey) else { return }
+        promptText = [r.text, promptText].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        pendingAttachments = r.attachments + pendingAttachments.filter { !r.attachments.contains($0) }
+        sendRefusal = r.reason
     }
 
     /// Effort et Thinking du tour, même règle que le Mac (TurnModelOptionsPayload, ComposerTurnOptions).
@@ -1689,10 +1602,7 @@ struct MobileShellView: View {
     // MARK: - Bannières système
 
     @State private var dismissedError: String?
-    @State private var creationFailure: String? // [threads-B] ThreadCreationFailedCard
-    @State private var creationDraft: String? // [ios-parity2] prompt du fil refusé, rendu par « Edit task »
     @State private var b1DraftFailure: MobileThreadB1Failure? // [threads-B1] alertes du brouillon
-    @State private var b1Submitting = false // [threads-B1] « Starting the thread… »
     @State private var b1ExtraDraftAttachments: [String] = []
     @Environment(\.dismiss) private var b1Dismiss
     @State private var sendRefusal: String? // [threads-A] send_turn refused by the daemon (managed policy)
@@ -1949,19 +1859,6 @@ struct MobileShellView: View {
 
     /// Message lu à voix haute dans ce fil ("Jump to current" y ramène, IOS-0597). Même recherche que le Mac.
     /// [ios-screens] Message d'où vient la citation du brouillon (dernier message qui la contient).
-    /// [ios-parity2] Rend le prompt du fil refusé au composer ; « Could not restore draft » sinon.
-    private func editFailedCreation() {
-        let draft = MobileThreadB2Test.on("restore-draft-fail") ? nil : creationDraft
-        guard let draft else {
-            MobileThreadPRLinks.alert("Could not restore draft", "The prompt of the failed chat is no longer available.")
-            return
-        }
-        if promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { promptText = draft }
-        creationFailure = nil
-        creationDraft = nil
-        composerFocused = true
-    }
-
     private func quoteSourceItem(_ q: String) -> TurnItem? {
         store.currentPage?.items.last { ($0.kind.text ?? "").contains(q) }
     }
@@ -2257,20 +2154,15 @@ struct MobileShellView: View {
                     .frame(width: colWidth)
             }
             MobileThreadOutboxRows(threadId: threadId, store: store) { m in // [threads-B1] Thread outbox (« Pending »)
-                if MobileThreadOutbox.shared.take(m.id) != nil {
-                    promptText = m.text
+                if MobileMessageSend.closeUncreated(m, store: store, edit: true) { return }
+                if MobileThreadOutbox.shared.take(m.id, into: voiceKey) != nil {
+                    promptText = [m.text, promptText].filter { !$0.isEmpty }.joined(separator: "\n\n")
                     pendingAttachments += (m.attachments ?? []).filter { !pendingAttachments.contains($0) }
                     composerExpanded = true
                 }
             }
             .frame(width: colWidth)
-            // Flushed when the connection or the event stream comes back, when a message starts waiting,
-            // and every few seconds while one waits (D10).
-            .task(id: "\(store.isConnected)|\(store.isRealtimeStreaming)|\(MobileThreadOutbox.shared.hasQueued)") {
-                await MobileThreadOutbox.shared.keepFlushing(store: store) {
-                    if let r = MobileThreadOutbox.shared.rejected.removeValue(forKey: threadId) { promptText = r.text; sendRefusal = r.reason }
-                }
-            }
+            .onChange(of: MessageOutbox.shared.rejected[threadId], initial: true) { _, r in if r != nil { takeRefused(threadId) } }
             MobileThreadSideChatsRow(store: store, threadId: threadId).frame(width: colWidth) // [ios-threads] ThreadSideChatsRow
             MobileThreadBHandoffCard(store: store, threadId: threadId).frame(width: colWidth) // [threads-B] ThreadHandoffCard
             // Offline-first status pill (MobileThreadConnectionStatus) in place of the reconnect banners.
@@ -2326,10 +2218,8 @@ struct MobileShellView: View {
 
     // MARK: - [threads-B1] suggestion et collage
 
-    /// Une approbation en attente fait du message un refus ; « Starting the task… »
-    /// pendant la création du fil.
+    /// Une approbation en attente fait du message un refus.
     private var composerPlaceholder: String {
-        if b1Submitting { return "Starting the chat…" }
         // The home keeps its own words while a chat over it holds the store: the composer the chat
         // grows out of and shrinks into never turns into "Reply" (MobileComposerZoom).
         if homeDraft { return "Ask anything" }
@@ -2471,6 +2361,10 @@ struct MobileShellView: View {
                 store.currentPage = nil; draftProjectId = embeddedProjectId
                 // [threads-A] Composer drafts : le brouillon gardé du projet revient dans le composer.
                 if promptText.isEmpty, let saved = MobilePendingTasks.shared.draftText(projectId: embeddedProjectId) { promptText = saved }
+            }
+            if queuedEdit == nil, let d = ComposerDraftStore.shared.draft(voiceKey) { // the chat's own unsent words and files (#16)
+                if promptText.isEmpty { promptText = d.text }
+                if pendingAttachments.isEmpty { pendingAttachments = d.attachments }
             }
             takeComposerInbox()
             if embeddedThreadId == nil {

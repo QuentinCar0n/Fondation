@@ -180,29 +180,3 @@ struct MobileThreadBUnavailableScreen: View {
         .disabled(busy)
     }
 }
-
-/// [threads-B] ThreadCreationFailedCard.tsx: "Could not start task" (danger, small caps), the reason,
-/// "Your prompt was kept in the project draft." and the primary button "Edit task".
-struct MobileThreadBCreationFailedCard: View {
-    let reason: String
-    let onEditTask: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Could not start chat".uppercased()).textFont(11, weight: .bold).kerning(1.1)
-                .foregroundStyle(MStyle.danger)
-                .accessibilityLabel("Could not start chat")
-            Text(reason).textFont(14).foregroundStyle(MStyle.fg.opacity(0.8))
-            Text("Your prompt was kept in the project draft.").textFont(12).foregroundStyle(MStyle.fg.opacity(0.8))
-            Button(action: onEditTask) {
-                Text("Edit task").textFont(14, weight: .semibold).foregroundStyle(MStyle.inverseFg)
-                    .padding(.horizontal, 14).frame(minHeight: 36).background(Capsule().fill(MStyle.fg))
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(MStyle.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(MStyle.border, lineWidth: 1))
-    }
-}

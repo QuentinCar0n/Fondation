@@ -26,6 +26,10 @@ final class WorktreeLayoutApproval {
     private static func signature(_ scripts: [ProjectScript]) -> String { scripts.map(\.command).joined(separator: "\n") }
 
     /// true si les commandes sont déjà approuvées ou si l'utilisateur les approuve maintenant.
+    func isApproved(projectId: String, scripts: [ProjectScript]) -> Bool {
+        (ephemeral ? memory[projectId] : UserDefaults.standard.string(forKey: Self.key(projectId))) == Self.signature(scripts)
+    }
+
     func ensure(projectId: String, projectTitle: String, scripts: [ProjectScript]) async -> Bool {
         let sig = Self.signature(scripts)
         let saved = ephemeral ? memory[projectId] : UserDefaults.standard.string(forKey: Self.key(projectId))

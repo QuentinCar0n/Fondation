@@ -1,0 +1,82 @@
+import FondationKit
+import SwiftUI
+
+/// What the composer does with a message (#16): it writes it in the outbox, then empties its field. A new
+/// chat opens at once on its message; the outbox creates it and sends the message behind it.
+@MainActor
+enum MobileMessageSend {
+    /// `draft`: key of the composer the message comes from. `inPlace`: the screen follows the store by itself
+    /// (no navigation stack under it).
+    static func send(_ message: OutboxMessage, store: FondationStoreViewModel, from draft: String, inPlace: Bool,
+                     prepare: (@MainActor () async -> Void)? = nil) {
+        let outbox = MessageOutbox.shared
+        var m = message
+        m.environment = store.outboxEnvironment
+        outbox.add(m, from: draft, connected: store.isConnected, prepare: prepare)
+        if m.create != nil {
+            store.beginThread(for: m)
+            if !inPlace { NotificationCenter.default.post(name: .mobileReplaceThread, object: m.threadId, userInfo: ["instant": true]) }
+        }
+        Task { await outbox.run(m.threadId, host: store) }
+    }
+
+    /// "Edit" or "Delete" on the first message of a chat the Mac does not have: the chat goes with it. Edit
+    /// gives the words and files back to the new chat of the same project. False: the chat exists, the
+    /// message is the caller's to handle.
+    static func closeUncreated(_ m: OutboxMessage, store: FondationStoreViewModel, edit: Bool) -> Bool {
+        guard m.waitsForChat, store.isCreating(m.threadId) else { return false }
+        let pid = m.create.flatMap { $0.projectId == Project.noProjectId ? nil : $0.projectId }
+        let draft = MobileVoiceKey.draft(pid)
+        // Messages typed after it had no chat to go to either: their words follow.
+        let all = MessageOutbox.shared.messages(for: m.threadId).filter { edit || $0.id != m.id }
+        if !edit { _ = MessageOutbox.shared.take(m.id) }
+        var words: [String] = [], files: [AssetRef] = []
+        for one in all {
+            guard let taken = MessageOutbox.shared.take(one.id, into: draft) else { continue }
+            words.append(taken.text)
+            files += taken.attachments ?? []
+        }
+        store.dropCreating(m.threadId)
+        guard !words.isEmpty else {
+            NotificationCenter.default.post(name: Notification.Name("fondation.command"), object: "compose")
+            return true
+        }
+        let old = MobilePendingTasks.shared.draftText(projectId: pid) ?? ""
+        MobilePendingTasks.shared.saveDraft(projectId: pid, text: (words + [old]).filter { !$0.isEmpty }.joined(separator: "\n\n"))
+        let kept = ComposerDraftStore.shared.draft(draft)?.attachments ?? []
+        ComposerDraftStore.shared.save(draft, .init(text: "", attachments: files + kept.filter { !files.contains($0) }))
+        NotificationCenter.default.post(name: .mobileScreensProjectAdded, object: pid) // opens the new chat of the project
+        return true
+    }
+}
+
+/// Keeps what the composer holds on this device, per chat (#16). The text of a new chat stays in
+/// MobilePendingTasks, one draft per project, with its "Draft" row in the list; its files are here.
+struct MobileDraftKeeper: ViewModifier {
+    /// MobileVoiceKey of the composer.
+    let key: String
+    let text: String
+    let attachments: [AssetRef]
+    /// The field holds something else than the draft (a queued message being edited).
+    let paused: Bool
+    @State private var voice = MSGlobalVoice.shared
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// While the person speaks, the field shows words that can still change: the draft keeps the text from
+    /// before, and the audio is in the journal.
+    private var speaking: Bool { voice.live[key]?.isEmpty == false }
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: text) { _, _ in save() }
+            .onChange(of: attachments) { _, _ in save() }
+            .onChange(of: speaking) { _, now in if !now { save(); ComposerDraftStore.shared.flush() } }
+            .onChange(of: scenePhase) { _, phase in if phase != .active { save(); ComposerDraftStore.shared.flush() } }
+            .onDisappear { ComposerDraftStore.shared.flush() }
+    }
+
+    private func save() {
+        guard !paused, !speaking else { return }
+        ComposerDraftStore.shared.save(key, .init(text: key.hasPrefix("draft:") ? "" : text, attachments: attachments))
+    }
+}

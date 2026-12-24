@@ -108,7 +108,7 @@ extension FondationStoreViewModel {
     /// `clientMsgId`: the same one on every try of a message, so the daemon takes it once even when the
     /// answer to a first try was lost. `status` 0: the daemon did not answer.
     public func sendFollowUp(threadId: String, text: String, attachments: [AssetRef] = [],
-                             mode: String = "auto", clientMsgId: String? = nil) async -> (record: FollowUpRecord?, unsupported: Bool, status: Int) {
+                             mode: String = "auto", clientMsgId: String? = nil) async -> (record: FollowUpRecord?, unsupported: Bool, status: Int, failure: String?) {
         let id = clientMsgId ?? "fu_\(UUID().uuidString.prefix(12).lowercased())"
         let body: [String: Any] = [
             "client_msg_id": id, "text": text, "mode": mode,
@@ -119,16 +119,17 @@ extension FondationStoreViewModel {
         let (status, data) = await postJSONWithStatus("api/threads/\(threadId)/followup", body: body)
         if status == 404 || status == 405 {
             // 404 also means an unknown thread, but the old path then reports it the same way.
-            return (nil, true, status)
+            return (nil, true, status, nil)
         }
         guard (200..<300).contains(status), let rec = try? JSONDecoder().decode(FollowUpRecord.self, from: data) else {
-            sendTurnFailure = String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "Couldn't send the message"
-            return (nil, false, status)
+            let failure = String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "Couldn't send the message"
+            sendTurnFailure = failure
+            return (nil, false, status, failure)
         }
         sendTurnFailure = nil
         if !rec.startedTurn { FollowUpLabels.shared.upsert(rec, thread: threadId) }
         installFollowUpSwitcher()
-        return (rec, false, status)
+        return (rec, false, status, nil)
     }
 
     /// Reads the thread's recent decisions for the labels (other devices' sends included).

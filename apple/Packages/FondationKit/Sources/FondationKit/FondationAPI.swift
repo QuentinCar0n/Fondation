@@ -51,6 +51,7 @@ public final class FondationStoreViewModel {
     public internal(set) var currentPageIsCached = false
     @ObservationIgnored var settingCachedPage = false
     @ObservationIgnored var recentPages = RecentThreadPages()
+    @ObservationIgnored var creating: [String: CreatingThread] = [:] // FondationAPI+CreatingThreads.swift
     @ObservationIgnored var pageCacheWrite: Task<Void, Never>?
     public var sideChatThreadId: String?
     public var sideChatPage: TimelinePage?
@@ -930,6 +931,7 @@ public final class FondationStoreViewModel {
             earlierLoads.insert(earlierKey)
         }
         defer { if let earlierKey { earlierLoads.remove(earlierKey) } }
+        if beforeOrdinal == nil, showCreatingPage(threadId) { return } // the host does not have it yet: nothing to ask
         // Offline-first: the transcript this device last saw shows at once, the daemon's page follows.
         if beforeOrdinal == nil { showCachedPage(threadId: threadId) }
         do {
@@ -962,7 +964,7 @@ public final class FondationStoreViewModel {
             if beforeOrdinal != nil, let existing = currentPage, existing.thread.id == threadId {
                 self.currentPage = Self.mergingEarlier(page, into: existing)
             } else {
-                self.currentPage = keepingOlderWindows(Self.keepingNewerItems(page, over: currentPageIsCached ? nil : currentPage))
+                self.currentPage = settlingFirstMessage(keepingOlderWindows(Self.keepingNewerItems(page, over: currentPageIsCached ? nil : currentPage)))
             }
             if beforeOrdinal == nil { threadPageLoaded(threadId) }
             if includeDiff {
@@ -1107,27 +1109,14 @@ public final class FondationStoreViewModel {
         let tid = threadId ?? "thr_\(UUID().uuidString.prefix(8).lowercased())"
         createThreadFailure = nil
         lastCreateThreadStatus = 0
-        let (status, body) = await postJSONWithStatus("api/dispatch", body: ["idempotency_key": idempotencyKey ?? "k_\(UUID().uuidString)", "command": [
-            "type": "create_thread",
-            "thread_id": tid,
-            "project_id": projectId,
-            "title": title,
-            "provider_instance_id": provider,
-            "model_id": modelId as Any,
-            "runtime_mode": runtimeMode,
-            "interaction_mode": interactionMode,
-            "use_worktree": useWorktree,
-            "base_branch": baseBranch as Any,
-            "parent_thread_id": parentThreadId as Any,
-            "link_origin": NSNull(),
-            "is_side_chat": isSideChat
-        ] as [String: Any]])
-        lastCreateThreadStatus = status
-        // [threads-B] A refused create_thread keeps its reason (daemon text,
-        // else "An error occurred.") and the thread is not opened.
-        if !(200..<300).contains(status) {
-            let text = String(data: body, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            createThreadFailure = text.isEmpty || status == 0 ? "An error occurred." : text
+        let reply = await postCreateThread(id: tid, projectId: projectId, title: title, provider: provider, modelId: modelId,
+                                           runtimeMode: runtimeMode, interactionMode: interactionMode, useWorktree: useWorktree,
+                                           baseBranch: baseBranch, isSideChat: isSideChat, parentThreadId: parentThreadId,
+                                           idempotencyKey: idempotencyKey)
+        lastCreateThreadStatus = reply.status
+        // [threads-B] A refused create_thread keeps its reason and the thread is not opened.
+        if let failure = reply.failure {
+            createThreadFailure = failure
             return tid
         }
         if isSideChat {
@@ -1143,6 +1132,9 @@ public final class FondationStoreViewModel {
         return tid
     }
 
+    /// `route`: the way the first try took (outbox), kept on a retry. The reply is that of this send, while
+    /// `lastSendTurnStatus` and `sendTurnFailure` are those of the last one.
+    @discardableResult
     public func sendTurn(
         text: String,
         threadId: String? = nil,
@@ -1157,14 +1149,15 @@ public final class FondationStoreViewModel {
         agent: String? = nil,
         selects: [String: String]? = nil,
         runId: String? = nil,
-        idempotencyKey: String? = nil
-    ) async {
+        idempotencyKey: String? = nil,
+        route: MessageRoute? = nil
+    ) async -> OutboxReply {
         // Every send starts from a clean result, whatever path it takes (steer included): the outbox
         // and the composer read these right after, and a stale one deleted or pushed back a message.
         sendTurnFailure = nil
         lastSendTurnStatus = 0
         guard let tid = threadId ?? selectedThreadId,
-              (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty) else { return }
+              (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty) else { return OutboxReply(status: 0) }
 
         lastLocalSend = LocalSend(threadId: tid, count: (lastLocalSend?.count ?? 0) + 1)
         // The thread the message goes to, not the one open (the outbox sends to any thread).
@@ -1179,19 +1172,27 @@ public final class FondationStoreViewModel {
         let switchesProvider = provider.map { !$0.isEmpty && $0 != targetThread?.providerInstanceId } ?? false
         // #11: the daemon picks Queue or Steer (shared setting, fixed rules); an older daemon
         // without the route keeps the paths below.
-        if targetThread?.runState.isWorking == true, !switchesProvider {
-            let sent = await sendFollowUp(threadId: tid, text: text, attachments: attachments, clientMsgId: idempotencyKey)
+        var followUp: String?
+        switch route {
+        case .turn: break
+        case .followUp(let mode): followUp = mode
+        case nil: followUp = targetThread?.runState.isWorking == true && !switchesProvider ? "auto" : nil
+        }
+        if let followUp {
+            // The client id is the run id of a queued message.
+            let sent = await sendFollowUp(threadId: tid, text: text, attachments: attachments, mode: followUp, clientMsgId: route == nil ? idempotencyKey : runId ?? idempotencyKey)
             if !sent.unsupported {
                 // No answer or a host error is not a refusal: the outbox keeps the message and tries again.
-                lastSendTurnStatus = sent.record != nil ? 200 : OutboxSendOutcome.of(status: sent.status) == .retryLater ? sent.status : 409
+                let status = sent.record != nil ? 200 : OutboxSendOutcome.of(status: sent.status) == .retryLater ? sent.status : 409
+                lastSendTurnStatus = status
                 if tid == sideChatThreadId { await loadSideChat(tid) } else { await loadThread(tid, includeDiff: false, select: false) }
-                return
+                return OutboxReply(status: status, failure: sent.failure)
             }
         }
-        if targetThread?.runState.isWorking == true, !switchesProvider, attachments.isEmpty {
+        if followUp != nil, targetThread?.runState.isWorking == true, attachments.isEmpty {
             // Same result fields as a turn (`lastSendTurnStatus`, `sendTurnFailure`), and the same
             // idempotency key on a retry. A steer the provider cannot take is queued by the daemon.
-            await postDispatchReportingRefusal([
+            let reply = await postDispatchReportingRefusal([
                 "type": "steer_run",
                 "thread_id": tid,
                 "steer_id": "str_\(UUID().uuidString.prefix(8).lowercased())",
@@ -1203,7 +1204,7 @@ public final class FondationStoreViewModel {
             } else {
                 await loadThread(tid, includeDiff: false, select: false)
             }
-            return
+            return reply
         }
 
         // A message the device queued offline keeps its run id and idempotency key across retries,
@@ -1212,7 +1213,7 @@ public final class FondationStoreViewModel {
         let attDicts: [[String: Any]] = attachments.map {
             ["hash_blake3": $0.hashBlake3, "filename": $0.filename, "mime": $0.mime, "size_bytes": $0.sizeBytes]
         }
-        await postDispatchReportingRefusal([
+        let reply = await postDispatchReportingRefusal([
             "type": "send_turn",
             "thread_id": tid,
             "run_id": rid,
@@ -1230,6 +1231,7 @@ public final class FondationStoreViewModel {
         } else {
             await loadThread(tid, includeDiff: false, select: false)
         }
+        return reply
     }
 
     /// False when the daemon did not take the message: the caller gives its text back.
@@ -1881,7 +1883,7 @@ public final class FondationStoreViewModel {
     // ── Low-Level HTTP Helpers ──
 
     /// Like postDispatch, but keeps the daemon's refusal (HTTP 400 body) in `sendTurnFailure`.
-    private func postDispatchReportingRefusal(_ command: [String: Any], idempotencyKey: String? = nil) async {
+    private func postDispatchReportingRefusal(_ command: [String: Any], idempotencyKey: String? = nil) async -> OutboxReply {
         let envelope: [String: Any] = ["idempotency_key": idempotencyKey ?? "k_\(UUID().uuidString)", "command": command]
         var (status, data) = await postJSONWithStatus("api/dispatch", body: envelope)
         // Relais instable : même clé d'idempotence, le daemon ignore un doublon déjà reçu.
@@ -1892,9 +1894,9 @@ public final class FondationStoreViewModel {
             (status, data) = await postJSONWithStatus("api/dispatch", body: envelope)
         }
         lastSendTurnStatus = status
-        if let failure = Self.dispatchFailureMessage(status: status, body: data) {
-            sendTurnFailure = failure
-        }
+        let failure = Self.dispatchFailureMessage(status: status, body: data)
+        if let failure { sendTurnFailure = failure }
+        return OutboxReply(status: status, failure: failure)
     }
 
     private func postJSON(_ path: String, body: [String: Any]) async -> Data {

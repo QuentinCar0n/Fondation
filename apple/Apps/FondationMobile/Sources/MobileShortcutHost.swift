@@ -79,12 +79,12 @@ final class MobileShortcutHost {
             outbox.enqueue(threadId: chatId, text: text, provider: nil, model: nil, runtimeMode: mode ?? "auto")
         }
         guard let id = waiting()?.id, let store = await connectedStore() else { throw ShortcutFailure.savedForLater }
-        outbox.rejected[chatId] = nil
+        let refusedBefore = outbox.rejected[chatId]
         let done = await Self.repeatUntil(Self.sendTime, { !outbox.messages.contains { $0.id == id } }) {
-            await outbox.flush(store: store, only: [chatId])
+            await outbox.flush(host: store, only: [chatId])
         }
         guard done else { throw ShortcutFailure.savedForLater }
-        if let r = outbox.rejected[chatId], r.text == text { throw ShortcutFailure.refused(r.reason) }
+        if let r = outbox.rejected[chatId], r != refusedBefore, r.text.hasSuffix(text) { throw ShortcutFailure.refused(r.reason) }
     }
 
     /// Creates a chat and sends its first message. Returns the chat's id.
@@ -278,6 +278,8 @@ struct MobileShortcutsRunner: ViewModifier {
         content
             .task {
                 MobileShortcutHost.shared.attach(store)
+                // A chat the Mac did not create before the app quit is still in the list, with its message (#16).
+                for m in outbox.messages where m.waitsForChat { store.beginThread(for: m, select: false) }
                 // Same wait as an icon menu action chosen on a cold launch: the stack is ready.
                 try? await Task.sleep(for: .milliseconds(800))
                 ready = true
@@ -313,8 +315,10 @@ struct MobileShortcutsRunner: ViewModifier {
     /// Only what belongs to the Mac in use: a chat of another Mac keeps its message.
     private func flush() async {
         while store.isConnected, let shell = store.shell, !Task.isCancelled {
-            let chats = Set(shell.activeThreads.map(\.id)), projects = Set(shell.projects.map(\.id))
-            await outbox.flush(store: store, only: chats)
+            // A settled chat is not in the shell: its message says which Mac it is for.
+            let here = outbox.messages.filter { $0.environment == shell.environment.environmentId }.map(\.threadId)
+            let chats = Set(shell.activeThreads.map(\.id)).union(here), projects = Set(shell.projects.map(\.id))
+            await outbox.flush(host: store, only: chats)
             var again = outbox.messages.contains { $0.sendState == .queued && chats.contains($0.threadId) }
             let queued = tasks.tasks.filter { $0.kind == .queued }
             if !queued.isEmpty, queued.allSatisfy({ $0.projectId.map(projects.contains) ?? true }) {

@@ -2,72 +2,19 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-/// Brouillons par thread : le texte et les pièces jointes non envoyés d'un
-/// thread survivent à la navigation et au relancement. La ligne du thread porte alors un crayon
-/// « Unsent draft » tant qu'il n'est pas ouvert (`useThreadHasUnsentDraft(isRouteThread ? null : ref)`).
-@MainActor
-final class ThreadDraftStore: ObservableObject {
-    static let shared = ThreadDraftStore()
-    /// Pièces jointes du brouillon de nouveau thread (son texte reste dans `savedDraft` du shell).
-    static let newThreadKey = "__new_thread__"
-
-    struct Draft: Codable, Equatable {
-        var text: String
-        var attachments: [AssetRef]
-        var hasContent: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty }
-    }
-
-    @Published private(set) var drafts: [String: Draft]
-    private let key = "fondation.threadDrafts.v1"
-    private let defaults: UserDefaults
-
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        if let data = defaults.data(forKey: key), let d = try? JSONDecoder().decode([String: Draft].self, from: data) {
-            drafts = d
-        } else {
-            drafts = [:]
-        }
-    }
-
-    func hasDraft(_ threadId: String) -> Bool { drafts[threadId]?.hasContent == true }
-    func attachments(_ threadId: String) -> [AssetRef] { drafts[threadId]?.attachments ?? [] }
-
-    /// Range le contenu du composer du thread quitté ; un composer vide efface le brouillon.
-    func save(threadId: String, text: String, attachments: [AssetRef]) {
-        let d = Draft(text: text, attachments: attachments)
-        if d.hasContent { drafts[threadId] = d } else { drafts.removeValue(forKey: threadId) }
-        persist()
-    }
-
-    /// Rend (et retire) le brouillon du thread ouvert : il revit dans le composer.
-    func take(threadId: String) -> Draft? {
-        guard let d = drafts.removeValue(forKey: threadId) else { return nil }
-        persist()
-        return d
-    }
-
-    /// Threads supprimés ou archivés : leurs brouillons ne doivent pas s'accumuler.
-    func prune(keeping ids: Set<String>) {
-        let before = drafts.count
-        drafts = drafts.filter { ids.contains($0.key) }
-        if drafts.count != before { persist() }
-    }
-
-    private func persist() {
-        if let data = try? JSONEncoder().encode(drafts) { defaults.set(data, forKey: key) }
-    }
-}
-
 /// Crayon (`draftPenClassName` : `size-3 text-warning-foreground`) avec l'infobulle « Unsent draft ».
+/// It reads the drafts itself (ComposerDraftStore): a draft that appears or goes redraws only its pencil.
 struct UnsentDraftIndicator: View {
+    let threadId: String
     var body: some View {
-        Image(systemName: "square.and.pencil")
-            .glyphFont(10, weight: .medium)
-            .foregroundStyle(FondationPalette.amber)
-            .help("Unsent draft")
-            .accessibilityLabel("Unsent draft")
-            .accessibilityAddTraits(.isImage)
+        if ComposerDraftStore.shared.hasDraft(threadId) {
+            Image(systemName: "square.and.pencil")
+                .glyphFont(10, weight: .medium)
+                .foregroundStyle(FondationPalette.amber)
+                .help("Unsent draft")
+                .accessibilityLabel("Unsent draft")
+                .accessibilityAddTraits(.isImage)
+        }
     }
 }
 

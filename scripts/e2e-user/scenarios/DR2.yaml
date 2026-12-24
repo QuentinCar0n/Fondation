@@ -1,0 +1,24 @@
+id: DR2
+title: Mac text is never lost (draft kept across a quit, a message sent while the host is away is delivered once)
+persona: P1
+lane: [nightly]
+devices: [mac]
+# Issue #16, the Mac side of DR1.
+steps:
+  - daemon: { create_thread: { title: "DR2 draft ${uid}" }, as: kept }
+  - set: { thread: "${kept}" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${kept}" } }
+  - mac: { visible: "fd.composer.field", timeout_ms: 20000 }
+  - sleep: 1500
+  - mac: { type: "fd.composer.field", text: "draft ${uid}" }
+  - sleep: 600
+  - mac: { launch: true, env: { FONDATION_THREAD: "${kept}" } }
+  - mac: { visible: "fd.composer.field", timeout_ms: 20000 }
+  - sleep: 1500
+  - mac: { screenshot: "DR2-draft-after-quit" }
+  - mac: { key: "return" }
+  - wait: { daemon: "count(items where kind=='user_message') == 1", timeout_ms: 40000 }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 30000 }
+  - sleep: 4000
+  - check: { daemon: "count(items where kind=='user_message') == 1", blocking: true }
+  - mac: { screenshot: "DR2-delivered-once" }

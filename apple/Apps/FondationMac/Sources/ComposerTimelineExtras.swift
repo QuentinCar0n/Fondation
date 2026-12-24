@@ -1298,11 +1298,10 @@ enum MultiModelLabel {
 
 /// Envoi "Choose models" : un thread par modèle (worktree dédié), même message, même titre.
 @MainActor enum MultiModelSend {
-    static func run(store: FondationStoreViewModel, cx: ComposerExtras, projectId: String, text: String,
-                    attachments: [AssetRef], fallbackProvider: String, runtimeMode: String, interactionMode: String) async {
+    static func run(store: FondationStoreViewModel, cx: ComposerExtras, projectId: String, title: String, from draft: String,
+                    fallbackProvider: String, message: (ComposerSendTarget.Target) -> OutboxMessage) {
         let ids = cx.multiModels
         cx.multiModels = []
-        let base = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))
         let models = ModelOption.merged(with: store.providers)
         for id in ids {
             let name = models.first(where: { $0.id == id })?.shortLabel ?? id
@@ -1313,17 +1312,9 @@ enum MultiModelLabel {
                 continue
             }
             let provider = owners.first(where: \.available)?.instanceId ?? fallbackProvider
-            let tid = await store.createThread(
-                projectId: projectId,
-                title: base.isEmpty ? name : "\(base) (\(name))",
-                provider: provider,
-                modelId: id,
-                runtimeMode: runtimeMode,
-                interactionMode: interactionMode,
-                useWorktree: true
-            )
-            await store.sendTurn(text: text, threadId: tid, attachments: attachments, provider: provider,
-                                 modelId: id, runtimeMode: runtimeMode, interactionMode: interactionMode)
+            var m = message(.init(provider: provider, model: id))
+            m.create = .init(projectId: projectId, title: title.isEmpty ? name : "\(title) (\(name))", provider: provider, model: id, useWorktree: true)
+            MacMessageSend.send(m, store: store, from: draft, select: id == ids.last)
         }
     }
 }

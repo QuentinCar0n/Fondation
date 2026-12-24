@@ -10,6 +10,7 @@ extension FondationStoreViewModel {
     @discardableResult
     public func showCachedPage(threadId: String) -> Bool {
         if currentPage?.thread.id == threadId { return currentPageIsCached }
+        if showCreatingPage(threadId) { return false }
         guard let page = recentPage(threadId) ?? ThreadPageCache.load(base: baseURL, threadId: threadId) else { return false }
         settingCachedPage = true
         currentPage = page

@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The thread's messages still on this device, as the user's own bubbles with their send state in
 /// the foot (design review IOS-2): "Sending…", "Will send when connected" (Edit, Cancel), or
-/// "Not sent · Tap to retry" in red (Retry, Edit, Delete). See MobileThreadB1Outbox.swift.
+/// "Not sent · Tap to retry" in red (Retry, Edit, Delete). See MessageOutbox (FondationKit).
 struct MobileThreadOutboxRows: View {
     let threadId: String
     var store: FondationStoreViewModel?
@@ -21,21 +21,32 @@ struct MobileThreadOutboxRows: View {
         if !list.isEmpty {
             VStack(alignment: .trailing, spacing: 10) {
                 ForEach(list) { m in
-                    MobileOutboxBubble(message: m, queueSending: outbox.sendingId == m.id,
+                    MobileOutboxBubble(message: m, showsText: !onPage(m), queueSending: outbox.isSending(m.id),
                                        sendingSince: outbox.sendingSince[m.id],
-                                       onRetry: store.map { s in { Task { await outbox.retry(m.id, store: s) } } },
+                                       onRetry: store.map { s in { Task { await outbox.retry(m.id, host: s) } } },
                                        onEdit: { onEdit(m) },
-                                       onDelete: { withAnimation(MobileMotion.snappy) { _ = outbox.take(m.id) } })
+                                       onDelete: {
+                                           if let store, MobileMessageSend.closeUncreated(m, store: store, edit: false) { return }
+                                           withAnimation(MobileMotion.snappy) { _ = outbox.take(m.id) }
+                                       })
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.bottom, 8)
         }
     }
+
+    /// The conversation already shows this message: the first one of a chat, on screen before the Mac has
+    /// it, or one whose answer is late. Only its state is left to say.
+    private func onPage(_ m: MobileThreadOutboxMessage) -> Bool {
+        guard let page = store?.currentPage, page.thread.id == threadId else { return false }
+        return page.items.suffix(12).contains { $0.kind.type == "user_message" && $0.runId == m.runId }
+    }
 }
 
 private struct MobileOutboxBubble: View {
     let message: MobileThreadOutboxMessage
+    let showsText: Bool
     /// The queue is sending it right now.
     let queueSending: Bool
     let sendingSince: Date?
@@ -45,9 +56,10 @@ private struct MobileOutboxBubble: View {
     /// A direct send stays invisible for its first 0.6 s, so a fast send never flickers.
     @State private var shown: Bool
 
-    init(message: MobileThreadOutboxMessage, queueSending: Bool, sendingSince: Date?, onRetry: (() -> Void)?,
+    init(message: MobileThreadOutboxMessage, showsText: Bool, queueSending: Bool, sendingSince: Date?, onRetry: (() -> Void)?,
          onEdit: @escaping () -> Void, onDelete: @escaping () -> Void) {
         self.message = message
+        self.showsText = showsText
         self.queueSending = queueSending
         self.sendingSince = sendingSince
         self.onRetry = onRetry
@@ -102,7 +114,7 @@ private struct MobileOutboxBubble: View {
     private var row: some View {
         let sending = state == .sending
         return VStack(alignment: .trailing, spacing: 4) {
-            bubble(dashed: !sending, opacity: sending ? 0.7 : 0.76)
+            if showsText { bubble(dashed: !sending, opacity: sending ? 0.7 : 0.76) }
             HStack(spacing: 4) {
                 if sending {
                     ProgressView().controlSize(.mini).scaleEffect(0.8).frame(width: 10, height: 10)
@@ -131,6 +143,7 @@ private struct MobileOutboxBubble: View {
     /// Failed: red mark at the bubble's right; a tap offers Retry, Edit and Delete.
     private var failedRow: some View {
         Menu {
+            if let why = message.failure { Section(why) {} }
             if let onRetry {
                 Button { Haptics.play(.send); onRetry() } label: { Label("Retry", systemImage: "arrow.clockwise") }
             }
@@ -139,7 +152,7 @@ private struct MobileOutboxBubble: View {
         } label: {
             VStack(alignment: .trailing, spacing: 4) {
                 HStack(alignment: .center, spacing: 8) {
-                    bubble(dashed: false, opacity: 1)
+                    if showsText { bubble(dashed: false, opacity: 1) }
                     Image(systemName: "exclamationmark.circle.fill")
                         .glyphFont(20).foregroundStyle(MStyle.danger)
                         .symbolRenderingMode(.hierarchical)

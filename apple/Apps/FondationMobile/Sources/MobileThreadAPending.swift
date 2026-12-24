@@ -156,7 +156,7 @@ final class MobilePendingTasks {
             switch OutboxSendOutcome.of(status: store.lastSendTurnStatus) {
             case .retryLater: waiting = true
             case .refused:
-                MobileThreadOutbox.shared.rejected[tid] = (task.text, store.sendTurnFailure ?? "An error occurred.")
+                MobileThreadOutbox.shared.reject(tid, RejectedMessage(text: task.text, reason: store.sendTurnFailure ?? "An error occurred."))
                 remove(task.key)
             case .sent: remove(task.key)
             }

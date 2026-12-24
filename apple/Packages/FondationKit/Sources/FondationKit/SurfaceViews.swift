@@ -4177,6 +4177,7 @@ public struct SideChatView: View {
                 .foregroundStyle(FStyle.textStrong(scheme))
                 .lineLimit(1...6)
                 .onSubmit { send() }
+                .accessibilityIdentifier("fd.sidechat.field")
             if let failure = draft.unsent?.failure {
                 Label("Not sent. \(failure)", systemImage: "exclamationmark.circle.fill")
                     .textFont(12).foregroundStyle(FStyle.stop).lineLimit(1).help(failure)
@@ -4221,6 +4222,8 @@ public struct SideChatView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(draft.text.trimmingCharacters(in: .whitespaces).isEmpty && draft.files.isEmpty && draft.uploading == 0)
+                .accessibilityLabel("Send message")
+                .accessibilityIdentifier("fd.sidechat.send")
             }
         }
         .padding(12)

@@ -42,6 +42,27 @@ struct MediaExportTests {
         #expect(progress.all.last == 1)
     }
 
+    #if os(macOS)
+    @Test func aSavedFileHasTheBytesThatWereSent() async throws {
+        let bench = MediaBench()
+        let sent = Data((0..<300_000).map { UInt8(truncatingIfNeeded: $0 &* 31) }), short = Data([4, 5, 6])
+        let files = [bench.file("c1", sent, name: "film.mp4", mime: "video/mp4"), bench.file("c2", short, name: "note.m4a", mime: "audio/mp4")]
+        let urls = try await MediaExport.fetch([MediaFile(kind: .video, place: .daemon(files[0]), filename: "film.mp4"),
+                                                MediaFile(kind: .audio, place: .daemon(files[1]), filename: "note.m4a")], cache: bench.cache) { _ in }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "saved-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // A new file, and one that the person chose to replace.
+        let places = [folder.appending(path: "My film.mp4"), folder.appending(path: "old.m4a")]
+        try Data(repeating: 9, count: 50).write(to: places[1])
+        try MediaExport.write(urls, to: places)
+        #expect(try Data(contentsOf: places[0]) == sent)
+        #expect(try Data(contentsOf: places[1]) == short)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 2)
+        #expect(try Data(contentsOf: urls[1]) == short, "the cache keeps its own")
+    }
+    #endif
+
     @Test func severalFilesCountAsOneProgress() async throws {
         let bench = MediaBench()
         let files = (0..<4).map { MediaFile(kind: .image, place: .daemon(bench.file("b\($0)", Data(repeating: UInt8($0), count: 10), name: "\($0).png", mime: "image/png")), filename: "\($0).png") }

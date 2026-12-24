@@ -199,14 +199,7 @@ extension MediaExport {
         switch job {
         case .save:
             guard let places = await places(for: urls) else { return }
-            for (from, to) in zip(urls, places) {
-                // The panel asked before it gave the place of another file: that one goes once the new one is written.
-                if FileManager.default.fileExists(atPath: to.path) {
-                    _ = try FileManager.default.replaceItemAt(to, withItemAt: copy(from))
-                } else {
-                    try FileManager.default.copyItem(at: from, to: to)
-                }
-            }
+            try write(urls, to: places)
         case .share:
             guard let view = anchor.view ?? NSApp.keyWindow?.contentView else { return }
             NSSharingServicePicker(items: urls).show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
@@ -214,6 +207,17 @@ extension MediaExport {
             let board = NSPasteboard.general
             board.clearContents()
             board.writeObjects(urls.compactMap { NSImage(contentsOf: $0) })
+        }
+    }
+
+    static func write(_ urls: [URL], to places: [URL]) throws {
+        for (from, to) in zip(urls, places) {
+            // The panel asked before it gave the place of another file: that one goes once the new one is written.
+            if FileManager.default.fileExists(atPath: to.path) {
+                _ = try FileManager.default.replaceItemAt(to, withItemAt: copy(from))
+            } else {
+                try FileManager.default.copyItem(at: from, to: to)
+            }
         }
     }
 

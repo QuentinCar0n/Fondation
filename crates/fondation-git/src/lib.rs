@@ -89,10 +89,22 @@ impl TempIndexGuard {
     fn seeded(root: &Path) -> Result<Self, GitError> {
         let guard = Self::new()?;
         if let Ok(repo) = gix::discover(root) {
-            let _ = fs::copy(repo.index_path(), guard.index_path());
+            let _ = copy_index(&repo.index_path(), &guard.index_path());
         }
         Ok(guard)
     }
+}
+
+/// Copies a git index with its modification time. Git reads a file again when it is as recent as
+/// the index that lists it: a copy dated now would hide an edit of the same size made in the same
+/// instant as the last commit.
+fn copy_index(from: &Path, to: &Path) -> std::io::Result<()> {
+    let modified = fs::metadata(from)?.modified()?;
+    fs::copy(from, to)?;
+    fs::File::options()
+        .write(true)
+        .open(to)?
+        .set_modified(modified)
 }
 
 /// Folder name, relative to a repository root, that older Fondation builds used for thread
@@ -708,7 +720,7 @@ impl GitService {
         let repo = gix::discover(root).ok();
         let seeded = repo
             .as_ref()
-            .is_some_and(|r| fs::copy(r.index_path(), &idx).is_ok());
+            .is_some_and(|r| copy_index(&r.index_path(), &idx).is_ok());
         let add_all = || {
             git_command(root)
                 .env("GIT_INDEX_FILE", &idx)
@@ -1925,6 +1937,57 @@ mod tests {
 
     /// In-process fast paths (upstream lookup, merge-base, default base, seeded checkpoint
     /// index) must give the same answers as the git CLI.
+    /// An edit of the same size, at the same instant as the commit, is in the checkpoint and in
+    /// its line counts.
+    #[test]
+    fn a_checkpoint_sees_an_edit_made_at_the_instant_of_the_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let run = |args: &[&str]| -> String {
+            let o = Command::new("git")
+                .arg("-C")
+                .arg(p)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                o.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&o.stderr)
+            );
+            String::from_utf8_lossy(&o.stdout).to_string()
+        };
+        run(&["init", "-b", "main"]);
+        run(&["config", "user.email", "test@fondation.dev"]);
+        run(&["config", "user.name", "Fondation"]);
+        // The test sets the modification time; the change time cannot be set.
+        run(&["config", "core.trustctime", "false"]);
+        let file = p.join("a.txt");
+        let instant = std::time::SystemTime::now() - Duration::from_secs(60);
+        let date = |path: &Path| {
+            fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(instant)
+                .unwrap()
+        };
+        fs::write(&file, "one\ntwo\n").unwrap();
+        date(&file);
+        run(&["add", "."]);
+        run(&["commit", "-m", "init"]);
+        date(&p.join(".git/index"));
+        fs::write(&file, "changed\n").unwrap();
+        date(&file);
+
+        let cp = GitService::default().capture_checkpoint(p, "t", 1).unwrap();
+        assert_eq!(
+            run(&["show", &format!("{}:a.txt", cp.git_ref)]),
+            "changed\n"
+        );
+        assert_eq!((cp.added, cp.removed), (1, 2));
+    }
+
     #[test]
     fn in_process_git_paths_match_cli() {
         let dir = tempfile::tempdir().unwrap();

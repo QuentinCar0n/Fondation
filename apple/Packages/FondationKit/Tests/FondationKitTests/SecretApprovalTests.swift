@@ -91,6 +91,28 @@ struct SecretApprovalTests {
         #expect(ApprovalVerb.more(for: .command) == [.allowOnce, .allowSession, .declineWithNote])
     }
 
+    /// The owner is asked before a lasting answer leaves. A refusal, or no answer, sends nothing.
+    @Test func alwaysLeavesOnlyAfterTheOwnerConfirmed() async {
+        let s = SecretApprovals()
+        var steps: [String] = []
+        let send = { (a: ApprovalAnswer) in steps.append("sent \(a.scope.decision)") }
+        let always = ApprovalAnswer(verb: .alwaysAllow, subject: .command)
+        #expect(always.scope == .always)
+        s.confirmOwner = { reason in steps.append("asked: \(reason)"); return true }
+        #expect(await s.sendConfirmed(always, send))
+        #expect(steps == ["asked: always allow the use of this saved password", "sent approve_always"])
+        steps = []
+        s.confirmOwner = { _ in steps.append("asked"); return false }
+        #expect(await !s.sendConfirmed(always, send))
+        #expect(steps == ["asked"], "nothing was sent")
+        // The other answers do not ask.
+        steps = []
+        for verb in [ApprovalVerb.allowOnce, .allowSession, .notNow] {
+            #expect(await s.sendConfirmed(ApprovalAnswer(verb: verb, subject: .command), send))
+        }
+        #expect(steps == ["sent approve_once", "sent approve_session", "sent decline"])
+    }
+
     // MARK: Words
 
     @Test func detailKeepsTheAgentsWordsApart() {

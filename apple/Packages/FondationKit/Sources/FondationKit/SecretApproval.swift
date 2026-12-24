@@ -185,6 +185,16 @@ public final class SecretApprovals {
 
     /// Touch ID, Face ID or the device password, before a lasting grant.
     @ObservationIgnored var confirmOwner: @MainActor (String) async -> Bool = { await OwnerAuthentication.confirm(reason: $0) }
+    /// Sends the answer of a card, a lasting one only after the owner confirmed. False: the owner did
+    /// not confirm and nothing was sent.
+    func sendConfirmed(_ answer: ApprovalAnswer, _ send: (ApprovalAnswer) -> Void) async -> Bool {
+        if answer.scope == .always {
+            guard await confirmOwner(SecretApprovalWords.ownerReason) else { return false }
+        }
+        send(answer)
+        return true
+    }
+
     /// Test seam: replaces the daemon.
     @ObservationIgnored var send: (URLRequest) async throws -> (Data, URLResponse) = { try await DaemonClient.shared.data(for: $0) }
 

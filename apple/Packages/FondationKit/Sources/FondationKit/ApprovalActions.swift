@@ -194,9 +194,9 @@ public struct ApprovalActions: View {
         // A lasting grant: the owner confirms first, as for "Always allow" of the remote desktop.
         confirming = true
         Task {
-            let confirmed = await SecretApprovals.shared.confirmOwner(SecretApprovalWords.ownerReason)
+            let sent = await SecretApprovals.shared.sendConfirmed(answer, onAnswer)
             confirming = false
-            if confirmed { onAnswer(answer) } else { notConfirmed = true }
+            notConfirmed = !sent
         }
     }
 }

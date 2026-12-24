@@ -113,11 +113,12 @@ public partial class App : Application
     /// </summary>
     private void Speak(string language)
     {
+        // Windows does not keep it for an app without a package, and refuses "": without a choice there is nothing to set.
+        if (language is not ("en" or "fr")) return;
         try
         {
-            // Kept by Windows from one start to the next: "" gives it back.
-            Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = language is "en" or "fr" ? language : "";
-            if (language is "en" or "fr") System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = System.Globalization.CultureInfo.CurrentUICulture = new(language);
+            Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = language;
+            System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = System.Globalization.CultureInfo.CurrentUICulture = new(language);
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or ArgumentException or InvalidOperationException) { log.Write($"language: {e.Message}"); }
     }

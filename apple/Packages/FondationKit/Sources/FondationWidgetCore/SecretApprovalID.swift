@@ -8,6 +8,9 @@ public enum SecretApprovalID {
 
     public static func matches(_ requestId: String?) -> Bool { requestId?.hasPrefix(prefix) == true }
 
+    /// The card that asks to unlock a password manager: it allows the use of nothing.
+    public static func isUnlock(_ requestId: String?) -> Bool { requestId?.hasPrefix(prefix + "unlock_") == true }
+
     /// What an answer given outside the full card may send: once or a refusal. Anything wider is a
     /// choice for the full card, which says what it covers.
     public static func narrowed(_ scope: ApprovalScope, requestId: String?) -> ApprovalScope {

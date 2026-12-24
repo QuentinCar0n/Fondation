@@ -18,6 +18,7 @@ public struct ApprovalActions: View {
     let subject: ApprovalSubject
     /// The answers a saved password card offers (#2), nil on every other card.
     let secretChoices: [ApprovalScope]?
+    let primary: ApprovalVerb
     let appName: String?
     let allowsNote: Bool
     let disabled: Bool
@@ -34,6 +35,7 @@ public struct ApprovalActions: View {
                 size: Size = .regular, onAnswer: @escaping (ApprovalAnswer) -> Void) {
         self.subject = subject
         self.secretChoices = SecretApprovalID.matches(requestId) ? choices ?? [.once, .decline] : nil
+        self.primary = ApprovalVerb.primary(requestId: requestId)
         self.appName = appName
         self.allowsNote = allowsNote
         self.disabled = disabled
@@ -104,7 +106,7 @@ public struct ApprovalActions: View {
     }
 
     private var allowButton: some View {
-        verbButton(secretChoices == nil ? .allow : .allowOnce, primary: true)
+        verbButton(primary, primary: true)
             .accessibilityIdentifier("fd.approval.approve") // E2E contract
     }
 

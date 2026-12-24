@@ -60,7 +60,10 @@ public enum SecretApprovalWords {
     static let notConfirmed = "Not confirmed. Nothing was sent."
     /// Read by the system after "Fondation is trying to" on the Mac.
     static let ownerReason = "always allow the use of this saved password"
-    static let headline = "Use a saved password"
+    /// The request in a few words, where the card itself does not fit.
+    static func headline(_ requestId: String?) -> String {
+        SecretApprovalID.isUnlock(requestId) ? "Unlock a password manager" : "Use a saved password"
+    }
 
     /// `OnePass: Fondation would like to use "X" for Y` reads `"X" for Y`. Any other title stays whole.
     static func short(_ title: String) -> String {
@@ -69,13 +72,13 @@ public enum SecretApprovalWords {
         return rest.isEmpty ? title : rest
     }
 
-    /// Who and what "Always allow" covers, in plain words. The daemon binds it to the requester's
-    /// key: a project, the chat itself when it has none, or one bot, automation or extension.
+    /// Who "Always allow" covers, in plain words. The daemon binds it to the requester's key: a
+    /// project, the chat itself when it has none, or one bot or automation.
     static func alwaysCovers(_ card: PendingSecretApproval) -> String {
         let title = card.requester.title
         let anAgent = "an agent in "
         let who = card.requester.isShared && title.hasPrefix(anAgent) ? "every agent in " + title.dropFirst(anAgent.count) : title
-        return "Always allow covers \(who), \(card.isPage ? "on every page of this site" : "for any command")."
+        return "Always allow covers \(who), on every page of this site."
     }
 }
 
@@ -89,14 +92,13 @@ public struct PendingSecretApproval: Decodable, Equatable, Sendable {
     }
 
     public let requestId: String
-    /// `approve`, or `choose` for the question that asks which item.
+    /// `approve`, `unlock` for a locked password manager, or `choose` for the question that asks
+    /// which item.
     public let kind: String
     public let requester: Requester
     /// `page` or `process`.
     public let destination: String
     public let choices: [ApprovalScope]
-
-    public var isPage: Bool { destination == "page" }
 
     enum CodingKeys: String, CodingKey {
         case requestId = "request_id", kind, requester, destination, choices
@@ -108,8 +110,10 @@ public struct PendingSecretApproval: Decodable, Equatable, Sendable {
         kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "approve"
         requester = try c.decode(Requester.self, forKey: .requester)
         destination = try c.decodeIfPresent(String.self, forKey: .destination) ?? "page"
-        // An answer this app does not know is left out, never guessed.
-        choices = (try c.decodeIfPresent([String].self, forKey: .choices) ?? []).compactMap(ApprovalScope.init(mode:))
+        // An answer this app does not know is left out, never guessed. Nobody can say which command
+        // reads the value: an older daemon that offers more than once for one is not followed.
+        let offered = (try c.decodeIfPresent([String].self, forKey: .choices) ?? []).compactMap(ApprovalScope.init(mode:))
+        choices = destination == "page" ? offered : offered.filter { $0 != .session && $0 != .always }
     }
 }
 

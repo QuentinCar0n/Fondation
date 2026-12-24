@@ -82,6 +82,7 @@ public struct TimelineApprovalRow: View {
 
     /// Libellés (`Of`) selon le genre de demande.
     var kindLabel: (label: String, detailLabel: String, icon: String) {
+        if SecretApprovalID.isUnlock(item.kind.requestId) { return ("Password manager locked", "Details", "lock") }
         if item.isSecretApproval { return ("Saved password approval", "Details", "key") }
         if item.kind.command != nil { return ("Command approval", "Command", "terminal") }
         let t = (item.kind.title ?? "").lowercased()
@@ -147,7 +148,7 @@ public struct TimelineApprovalRow: View {
     private var botPendingRow: some View { openCard(bot: true) }
 
     private var botResolvedRow: some View {
-        ApprovalTraceLine(decision: item.kind.decision, action: item.secretApprovalShortTitle ?? botAction)
+        ApprovalTraceLine(decision: item.kind.decision, action: item.secretApprovalShortTitle ?? botAction, requestId: item.kind.requestId)
             .padding(.leading, 26)
     }
 

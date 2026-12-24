@@ -3,7 +3,7 @@ import LocalAuthentication
 import SwiftUI
 
 // #2: the content of ApprovalCard when it asks to use a saved password. Same header, surface and
-// buttons as every approval. The daemon's lines are text, not a command: no monospaced font, no
+// buttons as every approval. A locked password manager asks on the same card to be unlocked. The daemon's lines are text, not a command: no monospaced font, no
 // copy button. The answers are those of the request: once and a refusal until they are known.
 
 struct SecretApprovalContent: View {
@@ -23,7 +23,7 @@ struct SecretApprovalContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ApprovalCardHeader(bot: bot, systemImage: "key", headline: title, subtitle: nil, source: nil)
+            ApprovalCardHeader(bot: bot, systemImage: SecretApprovalID.isUnlock(requestId) ? "lock" : "key", headline: title, subtitle: nil, source: nil)
             SecretApprovalLines(detail: SecretApprovalDetail(detail))
             if let notice { note(notice) }
             ApprovalActions(subject: subject, requestId: requestId, choices: card?.choices, allowsNote: false,

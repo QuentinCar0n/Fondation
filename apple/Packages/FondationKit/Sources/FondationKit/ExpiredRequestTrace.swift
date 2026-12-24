@@ -27,7 +27,8 @@ struct ApprovalTraceWithRetry: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             ApprovalTraceLine(decision: item.kind.decision, action: action, detail: detail,
-                              secret: item.isSecretApproval ? SecretApprovalDetail(item.kind.command) : nil, fontSize: fontSize)
+                              secret: item.isSecretApproval ? SecretApprovalDetail(item.kind.command) : nil,
+                              requestId: item.kind.requestId, fontSize: fontSize)
             if canAskAgain {
                 FErrorRetryButton("Ask again") {
                     asking = true

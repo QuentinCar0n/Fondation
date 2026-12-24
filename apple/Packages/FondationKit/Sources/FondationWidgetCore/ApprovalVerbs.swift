@@ -12,6 +12,7 @@ import Foundation
 //
 // A card that asks to use a saved password (#2, SecretApprovalID) says "Allow once" on its primary
 // button and holds "Allow for this session" and "Always allow" in More, as far as the daemon offers them.
+// The card of a locked password manager says "Unlock" there.
 
 /// Who asks for the approval. It sets what the primary "Allow" means.
 public enum ApprovalSubject: String, Sendable, CaseIterable, Codable {
@@ -92,12 +93,26 @@ public enum ApprovalVerb: String, Sendable, CaseIterable, Codable {
     case alwaysAllowApp
     /// The use of a saved password, from now on (#2).
     case alwaysAllow
+    /// Unlock the password manager on the Mac (#2). Sent as once.
+    case unlock
     case declineWithNote
 
     /// The two buttons of a card, secondary first.
     public static let buttons: [ApprovalVerb] = [.notNow, .allow]
     /// The two buttons of a saved password card, secondary first.
     public static let secretButtons: [ApprovalVerb] = [.notNow, .allowOnce]
+
+    /// The primary button of the card that asks this request.
+    public static func primary(requestId: String?) -> ApprovalVerb {
+        if SecretApprovalID.isUnlock(requestId) { return .unlock }
+        return SecretApprovalID.matches(requestId) ? .allowOnce : .allow
+    }
+
+    #if os(macOS)
+    private static let unlockTitle = "Unlock"
+    #else
+    private static let unlockTitle = "Unlock on Mac"
+    #endif
 
     /// Button or menu title. `app` names the app of "Always allow <App>".
     public func title(app: String? = nil) -> String {
@@ -109,6 +124,7 @@ public enum ApprovalVerb: String, Sendable, CaseIterable, Codable {
         case .alwaysAllowApp:
             if let app = app?.trimmingCharacters(in: .whitespacesAndNewlines), !app.isEmpty { "Always allow \(app)" } else { "Always allow this app" }
         case .alwaysAllow: "Always allow"
+        case .unlock: Self.unlockTitle
         case .declineWithNote: "Decline with a note…"
         }
     }
@@ -120,6 +136,7 @@ public enum ApprovalVerb: String, Sendable, CaseIterable, Codable {
         case .notNow: "xmark"
         case .allowSession: "checkmark.circle"
         case .alwaysAllowApp, .alwaysAllow: "checkmark.seal"
+        case .unlock: "lock.open"
         case .declineWithNote: "text.bubble"
         }
     }
@@ -128,7 +145,7 @@ public enum ApprovalVerb: String, Sendable, CaseIterable, Codable {
     public func scope(for subject: ApprovalSubject) -> ApprovalScope {
         switch self {
         case .allow: .once
-        case .allowOnce: .once
+        case .allowOnce, .unlock: .once
         case .allowSession, .alwaysAllowApp: .session
         case .alwaysAllow: .always
         case .notNow, .declineWithNote: .decline
@@ -140,7 +157,7 @@ public enum ApprovalVerb: String, Sendable, CaseIterable, Codable {
     /// VoiceOver hint.
     public func hint(for subject: ApprovalSubject) -> String {
         switch scope(for: subject) {
-        case .once: "Allows this action once"
+        case .once: self == .unlock ? "Opens the password manager on the Mac to unlock it" : "Allows this action once"
         case .session: self == .alwaysAllowApp ? "Allows this app from now on" : "Allows this action and the rest of the task"
         case .always: "Allows this use until you remove it in Settings"
         case .decline: self == .declineWithNote ? "Declines and tells the agent why" : "Declines this action"
@@ -170,6 +187,8 @@ public enum ApprovalWords {
     public static let expired = "Expired"
     /// Gray line of a request closed because the run stopped before an answer.
     public static let stopped = "Stopped"
+    /// Gray line of an unlock card: the answer asks for it, the person unlocks on the Mac.
+    public static let unlockRequested = "Unlock requested"
     public static let moreOptions = "More options"
     public static let cannotRespond = "This connection cannot respond to approvals."
     /// "Decline with a note" prompt.

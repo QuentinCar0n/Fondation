@@ -188,7 +188,7 @@ public struct ShortcutRequest: Equatable, Sendable, Identifiable {
         items.filter { $0.kind.type == "approval_request" && $0.kind.decision == nil }.compactMap { item in
             guard let rid = item.kind.requestId, !rid.isEmpty else { return nil }
             if item.isSecretApproval {
-                return ShortcutRequest(threadId: threadId, requestId: rid, chatTitle: chatTitle, headline: SecretApprovalWords.headline,
+                return ShortcutRequest(threadId: threadId, requestId: rid, chatTitle: chatTitle, headline: SecretApprovalWords.headline(rid),
                                        target: ThreadStatusLine.approvalTarget(item), risk: nil)
             }
             let s = ApprovalSummary.of(title: item.kind.title, command: item.kind.command, path: item.kind.path)

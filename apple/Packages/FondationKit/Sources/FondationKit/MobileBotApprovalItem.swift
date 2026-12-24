@@ -68,7 +68,7 @@ struct MobileBotApprovalItem: View {
     }
 
     private var trace: some View {
-        ApprovalTraceLine(decision: item.kind.decision, action: BotApprovalCardText.fallback(item), fontSize: 13)
+        ApprovalTraceLine(decision: item.kind.decision, action: BotApprovalCardText.fallback(item), requestId: item.kind.requestId, fontSize: 13)
     }
 
     @ViewBuilder

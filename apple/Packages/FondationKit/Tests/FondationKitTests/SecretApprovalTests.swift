@@ -11,7 +11,9 @@ import Testing
 struct SecretApprovalTests {
     static let title = #"OnePass: Fondation would like to use "Supabase (Soma)" for app.supabase.com"#
     static let detail = "Values: username, password\nVault: Private\nAsked by: an agent in Soma\nReason it gave: Open the dashboard"
-    static let commandTitle = #"1Password: Fondation would like to use "Stripe test key" for a command"#
+    static let commandTitle = #"1Password: Fondation would like to use "Stripe test key" for a command the agent runs"#
+    static let unlockTitle = "1Password is locked"
+    static let unlockDetail = "Needed for: app.supabase.com\nValues: username, password\nAsked by: an agent in Soma\nReason it gave: Open the dashboard"
     static let commandDetail = "Values: API token\nVault: Work\nSite: api.stripe.com\nAsked by: an agent in Soma\nReason it gave: Run the billing tests"
 
     static let list = """
@@ -27,6 +29,8 @@ struct SecretApprovalTests {
        "destination":"page","choices":["once","deny"]},
       {"request_id":"secapr_which","kind":"choose","session":"t1","requester":{"key":"thread:t1","title":"an agent in this chat"},
        "destination":"page","choices":[],"items":[{"title":"A","source":"onepass","source_title":"OnePass","vault":null,"account":null}]},
+      {"request_id":"secapr_unlock_1","kind":"unlock","session":"t1","requester":{"key":"project:p1","title":"an agent in Soma"},
+       "source":"onepassword","source_title":"1Password","destination":"page","choices":["unlock","deny"],"items":[]},
       {"request_id":7}],
      "always":[
       {"id":"sag_1","requester":"project:p1","requester_title":"an agent in Soma","source":"onepass","source_title":"OnePass",
@@ -54,11 +58,13 @@ struct SecretApprovalTests {
 
     @Test func decodesEveryCard() throws {
         let l = try Self.decode()
-        #expect(l.pending.map(\.requestId) == ["secapr_page", "secapr_command", "secapr_unnamed", "secapr_which"], "an entry that does not decode is left out")
+        #expect(l.pending.map(\.requestId) == ["secapr_page", "secapr_command", "secapr_unnamed", "secapr_which", "secapr_unlock_1"], "an entry that does not decode is left out")
         #expect(l.pending[0].choices == [.once, .session, .always, .decline])
-        #expect(l.pending[1].choices == [.once, .session, .always, .decline], "an unknown answer is not guessed")
+        // An unknown answer is not guessed, and a command is allowed once whatever the daemon says.
+        #expect(l.pending[1].choices == [.once, .decline])
         #expect(l.pending[2].choices == [.once, .decline])
         #expect(l.pending[3].kind == "choose" && l.pending[3].choices.isEmpty)
+        #expect(l.pending[4].kind == "unlock" && l.pending[4].choices == [.decline])
         #expect(l.always.map(\.item) == ["Supabase (Soma)", "Stripe test key"])
         #expect(l.always[0].line == "an agent in Soma, app.supabase.com")
         let empty = try Self.decode("{}")
@@ -117,9 +123,31 @@ struct SecretApprovalTests {
     @Test func alwaysSaysWhatItCovers() throws {
         let p = try Self.decode().pending
         #expect(SecretApprovalWords.alwaysCovers(p[0]) == "Always allow covers every agent in Soma, on every page of this site.")
-        #expect(SecretApprovalWords.alwaysCovers(p[1]) == "Always allow covers every agent in Soma, for any command.")
         #expect(SecretApprovalWords.alwaysCovers(p[2]) == "Always allow covers the bot Ops, on every page of this site.")
         #expect(SecretApprovalWords.alwaysCovers(p[3]) == "Always allow covers every agent in this chat, on every page of this site.")
+    }
+
+    // MARK: A locked password manager
+
+    @Test func aLockedManagerIsUnlockedNotAllowed() throws {
+        let id = "secapr_unlock_1"
+        let c = try Self.card(id: id, title: Self.unlockTitle, detail: Self.unlockDetail)
+        #expect(SecretApprovalID.isUnlock(id) && SecretApprovalID.matches(id) && !SecretApprovalID.isUnlock("secapr_1"))
+        #expect(ApprovalVerb.primary(requestId: id) == .unlock)
+        #expect(ApprovalVerb.primary(requestId: "secapr_1") == .allowOnce && ApprovalVerb.primary(requestId: "req_1") == .allow)
+        #if os(macOS)
+        #expect(ApprovalVerb.unlock.title() == "Unlock")
+        #endif
+        #expect(ApprovalAnswer(verb: .unlock, subject: .bot).scope == .once)
+        let a = ApprovalActions(subject: .command, requestId: id, choices: [.decline], disabled: false) { _ in }
+        #expect(a.primary == .unlock && ApprovalVerb.moreForSecret(choices: a.secretChoices ?? []).isEmpty)
+        #expect(ShortcutRequest.open(in: [c], threadId: "t1", chatTitle: "Chat").first?.headline == "Unlock a password manager")
+        #expect(SecretApprovalDetail(Self.unlockDetail).lines.map(\.label) == ["Needed for", "Values", "Asked by"])
+        // The gray line never says that something was allowed.
+        func word(_ d: ApprovalDecisionValue, _ id: String) -> String { ApprovalTraceLine(decision: d, action: "", requestId: id).word }
+        #expect(word(.approveOnce, id) == "Unlock requested")
+        #expect(word(.deny(feedback: nil), id) == "Declined" && word(.deny(feedback: "timeout"), id) == "Expired")
+        #expect(word(.approveOnce, "secapr_1") == "Allowed")
     }
 
     // MARK: Answers
@@ -225,13 +253,12 @@ struct SecretApprovalTests {
             return (Data(), HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
         let n = ExtensionNotices.approvalNotice(requestId: "secapr_e", extensionName: "Echo", title: "T", detail: nil)
-        #expect(n.actions.map(\.title) == ["Not now", "Allow for this session", "Allow once"])
-        let scopes = n.actions.compactMap { ExtensionNotices.scope($0.id, requestId: "secapr_e") }
-        #expect(scopes == [.decline, .session, .once])
+        #expect(n.actions.map(\.title) == ["Not now", "Allow once"], "one use at a time")
+        let scopes = n.actions.compactMap { ExtensionNotices.scope($0.id) }
+        #expect(scopes == [.decline, .once])
         for s in scopes { _ = await notices.answer(extensionId: "e", requestId: "secapr_e", scope: s) }
-        #expect(bodies == [#"{"approved":false}"#, #"{"decision":"approve_session"}"#, #"{"approved":true}"#])
-        // An ordinary request never takes the wider answer.
-        #expect(ExtensionNotices.scope(ApprovalScope.session.decision, requestId: "extreq_1") == nil)
+        #expect(bodies == [#"{"approved":false}"#, #"{"approved":true}"#])
+        #expect(ExtensionNotices.scope(ApprovalScope.session.decision) == nil)
     }
 
     // MARK: Pictures
@@ -245,6 +272,8 @@ struct SecretApprovalTests {
             ("command", try Self.card(id: "secapr_command", title: Self.commandTitle, detail: Self.commandDetail)),
             ("unnamed", try Self.card(id: "secapr_unnamed", title: #"OnePass: Fondation would like to use "Supabase (Soma)" for a page in the browser"#,
                                       detail: "Values: password\nAsked by: the bot Ops")),
+            ("unlock", try Self.card(id: "secapr_unlock_1", title: Self.unlockTitle, detail: Self.unlockDetail)),
+            ("unlock-answered", try Self.card(id: "secapr_unlock_1", title: Self.unlockTitle, detail: Self.unlockDetail, decision: #""approve_once""#)),
             ("always-allowed", try Self.card(decision: #""approve_always""#)),
             ("declined", try Self.card(decision: #"{"deny":{"feedback":null}}"#)),
         ]

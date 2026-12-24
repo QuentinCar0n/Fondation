@@ -240,17 +240,18 @@ struct MobileBotTodayTab: View {
             // now, and the More choices in the context menu.
             MobileTodayRow(symbol: "hand.raised", title: c.title.isEmpty ? "Approve an action" : c.title,
                            detail: c.detail.isEmpty ? "\(bot.name) waits for your OK." : c.detail) {
-                MobileTodayButton(title: ApprovalVerb.allow.title(), style: style, landed: landed.contains(item.id)) {
-                    answer(item, c, .allow)
+                let primary = ApprovalVerb.primary(requestId: c.requestId)
+                MobileTodayButton(title: primary.title(), style: style, landed: landed.contains(item.id)) {
+                    answer(item, c, primary)
                 }
-                .accessibilityHint(ApprovalVerb.allow.hint(for: .bot))
+                .accessibilityHint(primary.hint(for: .bot))
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button(ApprovalVerb.notNow.title(), role: .destructive) { answer(item, c, .notNow) }
             }
             .contextMenu {
                 // A saved password (#2): once here, the wider answers on the full card in the chat.
-                ForEach(SecretApprovalID.matches(c.requestId) ? [ApprovalVerb.allowOnce] : [.allow, .allowOnce, .allowSession], id: \.self) { verb in
+                ForEach(SecretApprovalID.matches(c.requestId) ? [ApprovalVerb.primary(requestId: c.requestId)] : [.allow, .allowOnce, .allowSession], id: \.self) { verb in
                     Button { answer(item, c, verb) } label: { Label(verb.title(), systemImage: verb.systemImage) }
                 }
                 Button { openChat() } label: { Label("Open in chat", systemImage: "bubble.left") }

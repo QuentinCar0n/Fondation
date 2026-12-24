@@ -39,6 +39,8 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         static let question = "fondation.question"
         /// The use of a saved password (#2): once or not now, never more from a notification.
         static let secretApproval = "fondation.approval.secret"
+        /// A locked password manager (#2): "Not now" only, the unlock needs the person at the Mac.
+        static let unlockApproval = "fondation.approval.unlock"
         static let finished = "fondation.finished"
         static let failed = "fondation.failed"
         static let host = "fondation.host"
@@ -93,7 +95,9 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         deliverer.categoryIdentifier = { r in
             switch r.category {
             case .approval:
-                if SecretApprovalID.matches(MSNotificationActions.requestId(occurrence: r.occurrence)) { return Category.secretApproval }
+                let request = MSNotificationActions.requestId(occurrence: r.occurrence)
+                if SecretApprovalID.isUnlock(request) { return Category.unlockApproval }
+                if SecretApprovalID.matches(request) { return Category.secretApproval }
                 return r.occurrence?.hasPrefix(FondationBotNotice.cardOccurrence("")) == true ? Category.botApproval : Category.approval
             case .question: return Category.question
             case .turnFinished, .expired: return Category.finished
@@ -145,6 +149,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
                                    intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.botApproval, actions: [verb(Action.approve, .allow), verb(Action.deny, .notNow)], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.secretApproval, actions: [verb(Action.approve, .allowOnce), verb(Action.deny, .notNow)], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Category.unlockApproval, actions: [verb(Action.deny, .notNow)], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.question, actions: [reply], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.finished, actions: [reply, read], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.failed, actions: [retry, reply, read], intentIdentifiers: []),
@@ -369,7 +374,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
             if machine == nil { machine = await MainActor.run { self.store?.shell?.environment.name } }
             let machineName = machine ?? "your Mac"
             let answer = PendingApprovalAnswer(threadId: threadId, requestId: requestId,
-                                               // A push still carries the session button: a saved password is allowed once from here.
+                                               // An older daemon still sends the session button: a saved password is allowed once from here.
                                                choice: SecretApprovalID.narrowed(scope, requestId: requestId), isBot: isBotCard,
                                                notificationId: notificationId, noticeKey: key, summary: summary, machine: machineName)
             await MainActor.run { MobileApprovalOutbox.shared.answer(answer) }

@@ -108,13 +108,14 @@ private struct TurnActions: View {
         let status = FStatus(turnPhase: state.phase)
         if status.isNeedsYou, let rid = state.requestId {
             HStack(spacing: 8) {
+                let primary = ApprovalVerb.primary(requestId: rid)
                 Button(intent: TurnApprovalIntent(threadId: threadId, requestId: rid, allow: true)) {
-                    Text(ApprovalVerb.allow.title()).frame(maxWidth: .infinity)
+                    Text(primary.title()).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(FStatus.needsYouColor)
                 .foregroundStyle(FStatus.onNeedsYouColor)
-                .accessibilityHint(ApprovalVerb.allow.hint(for: .command))
+                .accessibilityHint(primary.hint(for: .command))
                 Button(intent: TurnApprovalIntent(threadId: threadId, requestId: rid, allow: false)) {
                     Text(ApprovalVerb.notNow.title()).frame(maxWidth: .infinity)
                 }

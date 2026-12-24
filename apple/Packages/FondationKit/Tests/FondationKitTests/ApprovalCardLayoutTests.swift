@@ -81,10 +81,10 @@ import Testing
 
     @Test func everyVerbStaysReachable() {
         // Allow and Not now are buttons; every other verb is in the menu. Nothing is dropped.
-        // "Always allow" exists on a saved password card only (#2).
+        // "Always allow" exists on a saved password card only, "Unlock" on a locked manager's (#2).
         let secret = ApprovalVerb.secretButtons + ApprovalVerb.moreForSecret(choices: ApprovalScope.allCases)
         let menu = ApprovalVerb.more(for: .bot, appName: "TextEdit", allowsNote: true)
-        let all = Set(ApprovalVerb.buttons + menu + secret)
+        let all = Set(ApprovalVerb.buttons + menu + secret + [ApprovalVerb.primary(requestId: "secapr_unlock_1")])
         #expect(all == Set(ApprovalVerb.allCases))
     }
 }

@@ -189,18 +189,26 @@ public struct ApprovalTraceLine: View {
     let detail: String?
     /// The detail of a saved password card: plain lines, never a command.
     let secret: SecretApprovalDetail?
+    let requestId: String?
     @TextSize private var fontSize: CGFloat
     @State private var expanded = false
     @Environment(\.colorScheme) private var scheme
 
     public init(decision: ApprovalDecisionValue?, action: String, detail: String? = nil, secret: SecretApprovalDetail? = nil,
-                fontSize: CGFloat = 12) {
+                requestId: String? = nil, fontSize: CGFloat = 12) {
         self.secret = secret
+        self.requestId = requestId
         self.decision = decision
         self.action = action
         let d = detail?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.detail = d?.isEmpty == false ? d : nil
         _fontSize = TextSize(wrappedValue: fontSize)
+    }
+
+    /// The word of the line. "Allowed" would be wrong on an unlock card: it allows nothing.
+    var word: String {
+        guard let decision else { return ApprovalWords.expired }
+        return decision.scope.approves && SecretApprovalID.isUnlock(requestId) ? ApprovalWords.unlockRequested : decision.outcomeWord
     }
 
     /// One quiet glyph per outcome, same grey for all: allowed, declined, expired, stopped.
@@ -227,7 +235,7 @@ public struct ApprovalTraceLine: View {
                 // Theme muted grey, not .secondary: in light mode .secondary is 3.4:1 on white and
                 // .secondary at 75 % is under 3:1 (E2E G2 light audit, 12 pt text). fgMuted is
                 // 4.5:1 or more on every theme background.
-                Text(decision?.outcomeWord ?? ApprovalWords.expired).foregroundStyle(FStyle.fgMuted(scheme))
+                Text(word).foregroundStyle(FStyle.fgMuted(scheme))
                 if !action.isEmpty {
                     Text("· \(action)")
                         .foregroundStyle(FStyle.fgMuted(scheme))

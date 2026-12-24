@@ -108,10 +108,9 @@ public final class ExtensionNotices {
          AppNoticeAction(id: AppNoticeAction.approve.id, title: ApprovalVerb.allow.title(), role: .primary)]
     }
 
-    /// The use of a saved password for an extension (#2): once, for the session, or not now.
+    /// The use of a saved password for an extension (#2): once or not now.
     nonisolated static var secretActions: [AppNoticeAction] {
         [AppNoticeAction(id: AppNoticeAction.deny.id, title: ApprovalVerb.notNow.title(), role: .destructive),
-         AppNoticeAction(id: ApprovalScope.session.decision, title: ApprovalVerb.allowSession.title()),
          AppNoticeAction(id: AppNoticeAction.approve.id, title: ApprovalVerb.allowOnce.title(), role: .primary)]
     }
 
@@ -160,7 +159,7 @@ public final class ExtensionNotices {
                                          title: item.title, detail: item.detail, createdAt: createdAt)
         let ext = item.extensionId, rid = item.requestId
         center.post(notice) { [weak self] action in
-            guard let self, let scope = Self.scope(action, requestId: rid) else { return false }
+            guard let self, let scope = Self.scope(action) else { return false }
             switch await self.answer(extensionId: ext, requestId: rid, scope: scope) {
             case .done: return true
             case .expired:
@@ -195,11 +194,10 @@ public final class ExtensionNotices {
         return send != nil ? URL(string: "http://127.0.0.1")!.appendingPathComponent(path) : nil
     }
 
-    nonisolated static func scope(_ action: String, requestId: String) -> ApprovalScope? {
+    nonisolated static func scope(_ action: String) -> ApprovalScope? {
         switch action {
         case AppNoticeAction.approve.id: .once
         case AppNoticeAction.deny.id: .decline
-        case ApprovalScope.session.decision: SecretApprovalID.matches(requestId) ? .session : nil
         default: nil
         }
     }
@@ -214,8 +212,7 @@ public final class ExtensionNotices {
         var req = URLRequest(url: u)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: Any] = scope == .session ? ["decision": scope.decision] : ["approved": scope.approves]
-        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["approved": scope.approves])
         let (code, _) = await perform(req)
         switch code {
         case 200..<300: return .done

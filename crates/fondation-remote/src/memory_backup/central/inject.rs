@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 use fondation_memory::{inject, recall};
 use parking_lot::Mutex;
 
-use super::shared;
+use super::{audience, shared};
 use crate::FondationRuntime;
 
 /// Recall results considered for one turn (the budget usually stops earlier).
@@ -25,7 +25,8 @@ fn sent() -> &'static Mutex<HashMap<String, HashSet<String>>> {
     M.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// The project of a thread and, for a bot home thread, its bot: the scopes a turn reads.
+/// The project of a thread and, for a bot home thread, its bot: the scopes a turn reads. A turn
+/// that answers somebody else than the person never reads the person's own memories.
 pub fn turn_scopes(rt: &Arc<FondationRuntime>, thread_id: &str) -> (Option<String>, Vec<String>) {
     let project = rt
         .store
@@ -33,7 +34,10 @@ pub fn turn_scopes(rt: &Arc<FondationRuntime>, thread_id: &str) -> (Option<Strin
         .ok()
         .and_then(|st| st.threads.get(thread_id).map(|t| t.project_id.clone()));
     let agent = agent_of(rt, thread_id);
-    let scopes = recall::scopes_for(project.as_deref(), agent.as_deref(), thread_id);
+    let mut scopes = recall::scopes_for(project.as_deref(), agent.as_deref(), thread_id);
+    if audience::is_outside_turn(rt, thread_id) {
+        scopes = audience::without_personal(scopes);
+    }
     (project, scopes)
 }
 

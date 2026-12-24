@@ -9,7 +9,7 @@ use fondation_memory::{Kind, Memory, NewMemory, Scope, Status};
 use serde_json::{Value, json};
 
 use super::inject::{agent_of, turn_scopes};
-use super::shared;
+use super::{audience, shared};
 use crate::FondationRuntime;
 
 pub const NAMES: &[&str] = &["memory_recall", "memory_remember", "memory_forget"];
@@ -106,6 +106,9 @@ pub fn run(
     name: &str,
     args: &Value,
 ) -> Result<String, String> {
+    if name != "memory_recall" && audience::is_outside_turn(rt, thread_id) {
+        return Err(audience::REFUSED.into());
+    }
     let c = shared(rt).ok_or("The memory store could not open.")?;
     let (project, scopes) = turn_scopes(rt, thread_id);
     let log = |detail: &str, n: usize| {

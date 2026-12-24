@@ -116,13 +116,17 @@ fn run_tool(
     name: &str,
     args: &Value,
 ) -> Result<String, String> {
+    let rt = svc.rt.as_ref().and_then(std::sync::Weak::upgrade);
+    // `memory_recall` answers with the memories of the project only.
+    if name != "memory_recall"
+        && let Some(rt) = &rt
+        && super::central::audience::is_outside_turn(rt, thread_id)
+    {
+        return Err(super::central::audience::REFUSED.into());
+    }
     match name {
         n if super::central::tools::NAMES.contains(&n) => {
-            let rt = svc
-                .rt
-                .as_ref()
-                .and_then(std::sync::Weak::upgrade)
-                .ok_or("The daemon is stopping.")?;
+            let rt = rt.ok_or("The daemon is stopping.")?;
             super::central::tools::run(&rt, thread_id, n, args)
         }
         "memory_search" => {

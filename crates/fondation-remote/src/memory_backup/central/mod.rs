@@ -10,6 +10,9 @@
 //! ([`Central::similar`]). Logs carry counts, scopes and durations, never memory text.
 
 pub mod api;
+pub mod audience;
+#[cfg(test)]
+mod audience_tests;
 pub mod backup;
 #[cfg(test)]
 mod correction_tests;

@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 // Pièces jointes du composer Mac : une seule rangée de puces pour les envois en cours et les pièces prêtes.
 // Images en vignettes 64 pt, documents en cartes (icône teintée du type, nom, type et taille), anneau de
 // progression pendant l'envoi, coche verte qui s'efface, échec avec Retry, retrait à ressort et reflux de
-// la rangée, Quick Look au clic (barre d'espace aussi via quickLookPreview). Limites partagées avec iOS
+// la rangée, Quick Look au clic, qui sort de la vignette (QuickLookZoom). Limites partagées avec iOS
 // (FondationKit AttachmentLimits), affichées en ligne sous la rangée.
 
 /// Vignettes en mémoire et coches "envoyé" des pièces du brouillon.
@@ -17,6 +17,10 @@ final class MacAttachmentMedia {
     private(set) var thumbs: [String: NSImage] = [:]
     private(set) var localFiles: [String: URL] = [:]
     private(set) var justUploaded: Set<String> = []
+    /// Uploaded piece -> key of its upload chip: the same chip stays in the row (#25).
+    private(set) var chipOrigin: [String: String] = [:]
+
+    static func uploadKey(_ id: UUID) -> String { "upload:\(id.uuidString)" }
 
     func thumb(_ key: String) -> NSImage? { thumbs[key] }
 
@@ -46,6 +50,7 @@ final class MacAttachmentMedia {
     func promote(entryKey: String, ref: AssetRef, url: URL) {
         if let t = thumbs.removeValue(forKey: entryKey) { thumbs[ref.hashBlake3] = t }
         localFiles[ref.hashBlake3] = url
+        chipOrigin[ref.hashBlake3] = entryKey
         justUploaded.insert(ref.hashBlake3)
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.3))
@@ -61,7 +66,8 @@ struct MacAttachmentChipRow: View {
     let onRemove: (AssetRef) -> Void
     @State private var demo = ComposerDebug.attachments
     @State private var uploads = AttachmentUploads.shared
-    @State private var previewURL: URL?
+    /// This row's thumbnails among the sources of Quick Look.
+    @State private var zoomID = UUID().uuidString
     private var media = MacAttachmentMedia.shared
 
     init(attachments: [AssetRef], store: FondationStoreViewModel, onRemove: @escaping (AssetRef) -> Void) {
@@ -71,47 +77,39 @@ struct MacAttachmentChipRow: View {
     }
 
     private var all: [AssetRef] { attachments + demo }
-    private var identity: [String] { uploads.entries.map { $0.id.uuidString } + all.map(\.hashBlake3) }
 
-    static let transition: AnyTransition = .asymmetric(
-        insertion: .scale(scale: 0.3, anchor: .bottom).combined(with: .opacity).combined(with: .offset(y: 16)),
-        removal: .scale(scale: 0.5).combined(with: .opacity))
+    /// One chip of the row: an upload, then the same chip once its file is a draft attachment.
+    private struct Chip: Identifiable {
+        let id: String
+        var asset: AssetRef?
+        var upload: AttachmentUploads.Entry?
+    }
+
+    private var chips: [Chip] {
+        all.map { Chip(id: media.chipOrigin[$0.hashBlake3] ?? $0.hashBlake3, asset: $0) }
+            + uploads.entries.map { Chip(id: MacAttachmentMedia.uploadKey($0.id), asset: $0.ref, upload: $0) }
+    }
+
+    static var transition: AnyTransition {
+        FMotion.reduced ? .opacity : .asymmetric(
+            insertion: .scale(scale: 0.3, anchor: .bottom).combined(with: .opacity).combined(with: .offset(y: 16)),
+            removal: .scale(scale: 0.5).combined(with: .opacity))
+    }
 
     var body: some View {
+        let chips = chips
         VStack(alignment: .leading, spacing: 8) {
-            if !identity.isEmpty {
+            if !chips.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
-                        ForEach(uploads.entries) { e in
-                            let key = "upload:\(e.id.uuidString)"
-                            MacAttachmentChip(filename: e.name, mime: e.mime, sizeBytes: e.sizeBytes, thumb: media.thumb(key),
-                                              phase: e.failed ? .failed : .uploading(e.progress),
-                                              onTap: { if e.failed { uploads.retry(e, store: store) } },
-                                              onRemove: { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { uploads.remove(e) } })
-                                .task(id: e.id) { if e.mime.hasPrefix("image/") { await media.makeThumb(key: key, url: e.url) } }
-                                .transition(Self.transition)
-                        }
-                        ForEach(all, id: \.hashBlake3) { a in
-                            MacAttachmentChip(filename: a.filename, mime: a.mime, sizeBytes: a.sizeBytes, thumb: media.thumb(a.hashBlake3),
-                                              phase: media.justUploaded.contains(a.hashBlake3) ? .done : .ready,
-                                              onTap: { Task { await preview(a) } },
-                                              onRemove: { withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) { remove(a) } })
-                                .task(id: a.hashBlake3) {
-                                    guard a.mime.hasPrefix("image/"), let u = await media.localURL(a, store: store) else { return }
-                                    await media.makeThumb(key: a.hashBlake3, url: u)
-                                }
-                                .contextMenu {
-                                    Button("Quick Look") { Task { await preview(a) } }
-                                    Button("Remove", role: .destructive) { withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) { remove(a) } }
-                                }
-                                .transition(Self.transition)
-                        }
+                        ForEach(chips) { chipView($0) }
                     }
                     .padding(.vertical, 8)
                     .padding(.trailing, 10)
                 }
                 .scrollClipDisabled()
                 .defaultScrollAnchor(.trailing, for: .sizeChanges)
+                .transition(.opacity)
             }
             if let notice = uploads.notice {
                 HStack(alignment: .top, spacing: 6) {
@@ -128,18 +126,61 @@ struct MacAttachmentChipRow: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(FMotion.pick(FMotion.reduced, .spring(response: 0.4, dampingFraction: 0.74)), value: identity)
+        .animation(FMotion.pick(FMotion.reduced, .spring(response: 0.4, dampingFraction: 0.74)), value: chips.map(\.id))
         .animation(FMotion.pick(FMotion.reduced, .spring(response: 0.35, dampingFraction: 0.8)), value: uploads.notice)
         .onChange(of: attachments.count, initial: true) { _, n in uploads.draftCount = n }
-        .quickLookPreview($previewURL)
     }
 
-    private func remove(_ a: AssetRef) {
-        if demo.contains(a) { demo.removeAll { $0 == a } } else { onRemove(a) }
+    /// One view for both states: two branches would play the removal, then the insertion, when an upload ends.
+    private func chipView(_ chip: Chip) -> some View {
+        let a = chip.asset, e = chip.upload
+        return MacAttachmentChip(filename: a?.filename ?? e?.name ?? "", mime: a?.mime ?? e?.mime ?? "",
+                                 sizeBytes: a?.sizeBytes ?? e?.sizeBytes ?? 0,
+                                 thumb: media.thumb(a?.hashBlake3 ?? chip.id), phase: phase(chip),
+                                 onTap: { tapped(chip) }, onRemove: { remove(chip) })
+            .quickLookZoomSource(zoomID + chip.id)
+            .task(id: a?.hashBlake3 ?? chip.id) {
+                if let a {
+                    guard a.mime.hasPrefix("image/"), let u = await media.localURL(a, store: store) else { return }
+                    await media.makeThumb(key: a.hashBlake3, url: u)
+                } else if let e, e.mime.hasPrefix("image/") {
+                    await media.makeThumb(key: chip.id, url: e.url)
+                }
+            }
+            .contextMenu {
+                if a != nil {
+                    Button("Quick Look") { tapped(chip) }
+                    Button("Remove", role: .destructive) { remove(chip) }
+                }
+            }
+            .transition(Self.transition)
     }
 
-    private func preview(_ a: AssetRef) async {
-        if let u = await media.localURL(a, store: store) { previewURL = u } else { NSSound.beep() }
+    private func phase(_ chip: Chip) -> MacAttachmentChip.Phase {
+        if let a = chip.asset { return media.justUploaded.contains(a.hashBlake3) ? .done : .ready }
+        guard let e = chip.upload else { return .ready }
+        return e.failed ? .failed : .uploading(e.progress)
+    }
+
+    private func tapped(_ chip: Chip) {
+        if let a = chip.asset {
+            Task {
+                guard let u = await media.localURL(a, store: store) else { NSSound.beep(); return }
+                QuickLookZoom.shared.show(u, from: zoomID + chip.id)
+            }
+        } else if let e = chip.upload, e.failed {
+            uploads.retry(e, store: store)
+        }
+    }
+
+    private func remove(_ chip: Chip) {
+        withAnimation(FMotion.spring) {
+            if let e = chip.upload {
+                uploads.remove(e)
+            } else if let a = chip.asset {
+                if demo.contains(a) { demo.removeAll { $0 == a } } else { onRemove(a) }
+            }
+        }
     }
 }
 
@@ -161,7 +202,7 @@ struct MacAttachmentChip: View {
     var body: some View {
         Button(action: onTap) {
             Group { kind == .image ? AnyView(imageBody) : AnyView(cardBody) }
-                .scaleEffect(hover ? 1.03 : 1)
+                .scaleEffect(hover && !FMotion.reduced ? 1.03 : 1)
         }
         .buttonStyle(.plain)
         .help(helpText)
@@ -178,7 +219,7 @@ struct MacAttachmentChip: View {
             .opacity(hover || phase == .failed ? 1 : 0.85)
             .accessibilityLabel("Remove \(filename)")
         }
-        .onHover { h in withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) { hover = h } }
+        .onHover { h in withAnimation(FMotion.spring) { hover = h } }
     }
 
     private var helpText: String {
@@ -278,7 +319,7 @@ struct MacProgressRing: View {
                 .trim(from: 0, to: known ? min(progress, 1) : 0.28)
                 .stroke(Color.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 .rotationEffect(.degrees(known ? -90 : (spin ? 270 : -90)))
-                .animation(known ? .easeOut(duration: 0.3) : .linear(duration: 0.9).repeatForever(autoreverses: false),
+                .animation(known ? .easeOut(duration: 0.3) : FMotion.looping(.linear(duration: 0.9).repeatForever(autoreverses: false)),
                            value: known ? progress : (spin ? 1 : 0))
         }
         .onAppear { spin = true }

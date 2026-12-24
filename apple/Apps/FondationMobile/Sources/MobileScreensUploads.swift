@@ -15,7 +15,9 @@ final class MobileScreensUploadQueue {
         let data: Data
         var progress: Double = 0
         var failed: String?
-        static func == (a: Item, b: Item) -> Bool { a.id == b.id && a.progress == b.progress && a.failed == b.failed }
+        /// The daemon has the file; an item picked before it is still on its way (see `settle`).
+        var ref: AssetRef?
+        static func == (a: Item, b: Item) -> Bool { a.id == b.id && a.progress == b.progress && a.failed == b.failed && a.ref == b.ref }
     }
 
     private(set) var items: [Item] = []
@@ -25,10 +27,32 @@ final class MobileScreensUploadQueue {
     /// Lance l'envoi ; `onDone` reçoit la référence quand le démon l'a acceptée.
     func start(store: FondationStoreViewModel, filename: String, mime: String, data: Data,
                onDone: @escaping @MainActor (AssetRef) -> Void) {
+        run(store: store, id: add(filename: filename, mime: mime, data: data), onDone: onDone)
+    }
+
+    func add(filename: String, mime: String, data: Data) -> UUID {
         let item = Item(filename: filename, mime: mime, data: data)
         items.append(item)
-        run(store: store, id: item.id, onDone: onDone)
+        return item.id
     }
+
+    /// Hands the files over in the order they were picked: two uploads that ended the other way round
+    /// swapped their thumbnails (issue #25). A failed one holds nobody back.
+    private func settle() {
+        while let i = items.firstIndex(where: { $0.failed == nil }), let ref = items[i].ref {
+            let id = items.remove(at: i).id
+            done.removeValue(forKey: id)?(ref)
+        }
+    }
+
+    func finish(_ id: UUID, ref: AssetRef, onDone: @escaping @MainActor (AssetRef) -> Void) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        items[i].ref = ref
+        done[id] = onDone
+        settle()
+    }
+
+    private var done: [UUID: @MainActor (AssetRef) -> Void] = [:]
 
     func retry(store: FondationStoreViewModel, id: UUID, onDone: @escaping @MainActor (AssetRef) -> Void) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
@@ -37,7 +61,11 @@ final class MobileScreensUploadQueue {
         run(store: store, id: id, onDone: onDone)
     }
 
-    func remove(_ id: UUID) { items.removeAll { $0.id == id } }
+    func remove(_ id: UUID) {
+        items.removeAll { $0.id == id }
+        done[id] = nil
+        settle()
+    }
 
     private func run(store: FondationStoreViewModel, id: UUID, onDone: @escaping @MainActor (AssetRef) -> Void) {
         guard let item = items.first(where: { $0.id == id }) else { return }
@@ -60,8 +88,7 @@ final class MobileScreensUploadQueue {
                 // Retirée pendant l'envoi : la pièce n'entre pas dans le brouillon.
                 guard items.contains(where: { $0.id == id }) else { return }
                 MobileAttachmentMedia.shared.promote(upload: id, ref: ref, data: item.data)
-                items.removeAll { $0.id == id }
-                onDone(ref)
+                finish(id, ref: ref, onDone: onDone)
             } else {
                 fail(id, "The upload failed. Check the connection and try again.")
             }
@@ -75,9 +102,10 @@ final class MobileScreensUploadQueue {
         items[i].progress = min(max(progress, items[i].progress), 1)
     }
 
-    private func fail(_ id: UUID, _ reason: String) {
+    func fail(_ id: UUID, _ reason: String) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         items[i].failed = reason
+        settle()
     }
 
     static func percent(_ p: Double) -> Int { Int((min(max(p, 0), 1) * 100).rounded(.down)) }

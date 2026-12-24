@@ -153,6 +153,7 @@ struct MobileShellView: View {
                     let docked = dockedInspector && showRightPanel
                     mainColumn(width: (isPad && showSidebarPinned && !embedded ? w - 256 : w) - (docked ? inspectorWidth : 0))
                         .padding(.bottom, keyboardOverlap)
+                        .animation(MobileMotion.spring, value: showsAttachmentStrip) // the composer and the page above it move together (#25)
                     if docked { // [ios-screens] workspace-inspector-pane.tsx
                         // "Resize detail pane" pour l'inspecteur de fichiers (workspace-inspector-pane.tsx),
                         // "Resize inspector" pour les autres volets (createWorkspaceStackNavigator.ios.tsx).
@@ -1101,11 +1102,15 @@ struct MobileShellView: View {
             })
     }
 
+    private var showsAttachmentStrip: Bool {
+        !pendingAttachments.isEmpty || !uploads.items.isEmpty || uploads.preparing > 0 || !contextRefs.isEmpty
+    }
+
     @ViewBuilder
     private var attachmentChips: some View {
         MobileWave19ContextImportNotice() // [wave19] « Copying context… »
         MobileAttachmentNoticeView()
-        if !pendingAttachments.isEmpty || !uploads.items.isEmpty || uploads.preparing > 0 || !contextRefs.isEmpty {
+        if showsAttachmentStrip {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(contextRefs, id: \.contextId) { ref in // [ios-screens] puces de contexte
@@ -1134,6 +1139,7 @@ struct MobileShellView: View {
             }
             .defaultScrollAnchor(.trailing, for: .sizeChanges) // la puce ajoutée reste visible
             .padding(.top, 6)
+            .transition(MobileAttachmentChipRow.strip)
         }
     }
 

@@ -84,26 +84,26 @@ extension SelectableMarkdownTextIOS.Coordinator {
         }
         if let name = MarkdownSkillReferences.name(of: url) {
             let path = MarkdownSkillReferences.instructionsPath(name)
-            let view = UIAction(title: "View instructions", image: UIImage(systemName: "doc.text"),
+            let view = UIKit.UIAction(title: "View instructions", image: UIImage(systemName: "doc.text"),
                                 attributes: path == nil ? .disabled : []) { _ in
                 if let path { FileLinkCommands.post(.openInFileViewer, path: path) }
             }
-            let copySkill = UIAction(title: "Copy skill", image: UIImage(systemName: "doc.on.doc")) { _ in copy("$" + name) }
+            let copySkill = UIKit.UIAction(title: "Copy skill", image: UIImage(systemName: "doc.on.doc")) { _ in copy("$" + name) }
             return UIMenu(title: name, children: [view, copySkill])
         }
         if let id = MarkdownThreadLinks.threadId(of: url) {
             let title = MarkdownThreadLinks.title?(id) ?? "Thread"
-            let open = UIAction(title: "Open thread", image: UIImage(systemName: "bubble.left.and.bubble.right")) { _ in
+            let open = UIKit.UIAction(title: "Open thread", image: UIImage(systemName: "bubble.left.and.bubble.right")) { _ in
                 if let o = MarkdownThreadLinks.open { o(id) } else if let openURL { openURL(url) } else { UIApplication.shared.open(url) }
             }
-            let copyLink = UIAction(title: "Copy link", image: UIImage(systemName: "link")) { _ in copy(url.absoluteString) }
+            let copyLink = UIKit.UIAction(title: "Copy link", image: UIImage(systemName: "link")) { _ in copy(url.absoluteString) }
             return UIMenu(title: title.isEmpty ? "Thread" : title, children: [open, copyLink])
         }
         if MarkdownThreadLinks.isLoopback(url) {
-            let open = UIAction(title: "Open on this device", image: UIImage(systemName: "iphone")) { _ in
+            let open = UIKit.UIAction(title: "Open on this device", image: UIImage(systemName: "iphone")) { _ in
                 if let openURL { openURL(url) } else { UIApplication.shared.open(url) }
             }
-            let copyLink = UIAction(title: "Copy link", image: UIImage(systemName: "link")) { _ in copy(url.absoluteString) }
+            let copyLink = UIKit.UIAction(title: "Copy link", image: UIImage(systemName: "link")) { _ in copy(url.absoluteString) }
             return UIMenu(title: url.absoluteString, children: [open, copyLink])
         }
         return nil

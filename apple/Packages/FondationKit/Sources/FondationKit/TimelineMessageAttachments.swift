@@ -24,10 +24,19 @@ struct TimelineMessageAttachments: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.timelineAssetLoader) private var loader
     let attachments: [AssetRef]
+    /// Files of the images already on this device, by hash.
+    @State private var files: [String: URL] = [:]
+    #if os(iOS)
     @State private var previewURL: URL?
+    #endif
     @State private var downloaded: Set<String> = []
     /// Alerte "Could not open attachment" quand le fichier n'arrive pas.
     @State private var openFailed = false
+    #if os(iOS)
+    /// Images du message en plein écran (#25) : zoom depuis la vignette touchée, et retour.
+    @State private var viewer: TimelineImageViewerTarget?
+    @Namespace private var zoom
+    #endif
 
     private func isImage(_ a: AssetRef) -> Bool { a.mime.hasPrefix("image/") }
 
@@ -69,10 +78,15 @@ struct TimelineMessageAttachments: View {
             if !images.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(images, id: \.hashBlake3) { a in
-                        Button { Task { await preview(a) } } label: {
-                            TimelineAttachmentThumb(attachment: a)
+                        Button { Task { await open(a, among: images) } } label: {
+                            TimelineAttachmentThumb(attachment: a) { files[a.hashBlake3] = $0 }
                         }
                         .buttonStyle(.plain)
+                        #if os(iOS)
+                        .matchedTransitionSource(id: a.hashBlake3, in: zoom) { $0.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) }
+                        #else
+                        .quickLookZoomSource(zoomSource(a))
+                        #endif
                         .help(a.filename)
                         .accessibilityLabel(Self.imageLabel(a))
                         .accessibilityHint("\(Self.openVerb) \(a.filename)")
@@ -118,19 +132,58 @@ struct TimelineMessageAttachments: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
         }
-        .quickLookPreview($previewURL)
         #if os(iOS)
+        .quickLookPreview($previewURL)
+        .fullScreenCover(item: $viewer) { v in
+            MarkdownImageViewer(entries: v.entries, index: v.index, host: nil) { viewer = nil }
+                .imageZoomDestination(v.sourceID, in: zoom)
+        }
         .alert("Could not open attachment", isPresented: $openFailed) {
             Button("OK", role: .cancel) {}
         } message: { Text("The attachment is unavailable.") }
         #endif
     }
 
+    #if os(macOS)
+    /// This message's own thumbnail: the same image can be in several messages.
+    @State private var zoomID = UUID().uuidString
+    private func zoomSource(_ a: AssetRef) -> String { zoomID + a.hashBlake3 }
+    #endif
+
+    /// Image du message : visionneuse plein écran sur l'iPhone (glisser entre les images), Quick Look sur le Mac,
+    /// ouverts tous deux depuis la vignette touchée.
+    private func open(_ a: AssetRef, among images: [AssetRef]) async {
+        #if os(iOS)
+        guard viewer == nil, let loader else { return }
+        // The thumbnails already brought the files here: the viewer opens at once.
+        let loads = images.map { img in
+            Task {
+                if let here = files[img.hashBlake3], FileManager.default.fileExists(atPath: here.path) { return here as URL? }
+                return await loader(img)
+            }
+        }
+        var entries: [(alt: String, source: MarkdownMediaSource)] = []
+        var index: Int?
+        for (img, load) in zip(images, loads) {
+            guard let u = await load.value else { continue }
+            if img.hashBlake3 == a.hashBlake3 { index = entries.count }
+            entries.append((alt: img.filename, source: .local(u)))
+        }
+        guard let index else { openFailed = true; return }
+        viewer = TimelineImageViewerTarget(sourceID: a.hashBlake3, entries: entries, index: index)
+        #else
+        await preview(a)
+        #endif
+    }
+
     private func preview(_ a: AssetRef) async {
         guard let loader else { return }
-        let url = await loader(a)
+        guard let url = await loader(a) else { openFailed = true; return }
+        #if os(iOS)
         previewURL = url
-        if url == nil { openFailed = true }
+        #else
+        QuickLookZoom.shared.show(url, from: zoomSource(a))
+        #endif
     }
 
     /// "Download" : copie dans le dossier Téléchargements (sur iOS, celui de l'app).
@@ -153,9 +206,20 @@ struct TimelineMessageAttachments: View {
     }
 }
 
+#if os(iOS)
+private struct TimelineImageViewerTarget: Identifiable {
+    let sourceID: String
+    let entries: [(alt: String, source: MarkdownMediaSource)]
+    let index: Int
+    var id: String { sourceID }
+}
+#endif
+
 private struct TimelineAttachmentThumb: View {
     @Environment(\.timelineAssetLoader) private var loader
     let attachment: AssetRef
+    /// The file on this device, once loaded.
+    let onFile: (URL) -> Void
     #if canImport(AppKit)
     @State private var image: NSImage?
     #else
@@ -180,6 +244,7 @@ private struct TimelineAttachmentThumb: View {
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.secondary.opacity(0.3)))
         .task(id: attachment.hashBlake3) {
             guard let loader, let url = await loader(attachment) else { return }
+            onFile(url)
             #if canImport(AppKit)
             guard let data = try? Data(contentsOf: url) else { return }
             image = NSImage(data: data)

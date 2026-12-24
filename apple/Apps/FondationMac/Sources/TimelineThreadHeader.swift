@@ -246,6 +246,9 @@ final class AttachmentUploads {
         var failed: Bool
         /// Part envoyée (0...1), anneau de progression de MacAttachmentChipRow.
         var progress: Double = 0
+        /// The daemon has the file, and the other files of the same pick are still on their way: the chip
+        /// stays in the row until all of them join the draft (#25).
+        var ref: AssetRef?
         var sizeBytes: UInt64 { UInt64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
     }
     var entries: [Entry] = []
@@ -264,18 +267,21 @@ final class AttachmentUploads {
 
     /// Envoie chaque fichier ; ceux qui échouent restent en entrée `failed` avec Retry upload.
     func upload(_ urls: [URL], store: FondationStoreViewModel) async -> [AssetRef] {
-        var refs: [AssetRef] = []
+        var sent: Set<UUID> = []
         for url in admit(urls) {
             let entry = Entry(url: url, failed: false)
-            entries.append(entry)
-            if let ref = await send(entry, store: store) {
-                refs.append(ref)
-                entries.removeAll { $0.id == entry.id }
+            // An animated change, not an animated view: the composer around the row grows with it.
+            withAnimation(FMotion.spring) { entries.append(entry) }
+            if await send(entry, store: store) != nil {
+                sent.insert(entry.id)
             } else if let i = entries.firstIndex(where: { $0.id == entry.id }) {
                 entries[i].failed = true
                 show("Attachment '\(entry.name)' failed to upload.")
             }
         }
+        // In one go with the caller, which adds them to the draft: each chip keeps its place and its identity.
+        let refs = entries.compactMap { sent.contains($0.id) ? $0.ref : nil }
+        entries.removeAll { sent.contains($0.id) }
         return refs
     }
 
@@ -312,8 +318,9 @@ final class AttachmentUploads {
             Task { @MainActor in AttachmentUploads.shared.setProgress(id, p) }
         }
         // Retirée pendant l'envoi : la pièce n'entre pas dans le brouillon.
-        guard let ref, entries.contains(where: { $0.id == id }) else { return nil }
-        MacAttachmentMedia.shared.promote(entryKey: "upload:\(id.uuidString)", ref: ref, url: entry.url)
+        guard let ref, let i = entries.firstIndex(where: { $0.id == id }) else { return nil }
+        entries[i].ref = ref
+        MacAttachmentMedia.shared.promote(entryKey: MacAttachmentMedia.uploadKey(id), ref: ref, url: entry.url)
         return ref
     }
 

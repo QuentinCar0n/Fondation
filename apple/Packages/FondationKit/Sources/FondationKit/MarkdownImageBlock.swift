@@ -19,6 +19,10 @@ public struct MarkdownImageBlock: View {
     #if canImport(UIKit)
     @State private var uiImage: UIImage?
     #endif
+    #if os(iOS)
+    /// Zoom de l'image vers le plein écran, et retour (#25).
+    @Namespace private var zoom
+    #endif
 
     static let maxWidth: CGFloat = 420
 
@@ -91,6 +95,7 @@ public struct MarkdownImageBlock: View {
             let entries = urls.compactMap { u in MarkdownMediaSource.of(u).map { (alt: u == url ? alt : "", source: $0) } }
             let at = urls.compactMap { MarkdownMediaSource.of($0) != nil ? $0 : nil }.firstIndex(of: url) ?? 0
             MarkdownImageViewer(entries: entries, index: at, host: mediaHost) { zoomed = false }
+                .imageZoomDestination(url, in: zoom)
         }
         #else
         // Previous / Next media dans les images du message, Draw on image, Add to chat.
@@ -120,6 +125,9 @@ public struct MarkdownImageBlock: View {
         if let source {
             MarkdownImageTile(source: source, host: mediaHost, label: zoomLabel, onLoaded: remember) { zoomed = true }
                 .id(source)
+                #if os(iOS)
+                .matchedTransitionSource(id: url, in: zoom) { $0.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) }
+                #endif
                 .help("Click to zoom in or return to fit. Pinch or Ctrl+scroll to zoom, scroll or drag to pan. Use Enter to toggle zoom, plus or minus to zoom, and 0 to fit.")
                 .accessibilityHint("Touch and hold for media actions")
                 .contextMenu { if let u = actionURL { mediaActions(u) } }

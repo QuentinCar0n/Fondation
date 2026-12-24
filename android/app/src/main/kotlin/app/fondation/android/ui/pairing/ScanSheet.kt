@@ -58,7 +58,7 @@ fun openAppSettings(context: Context) {
     runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
-/** "Scan Mac QR code". [onCode] gets the first code read, or the link that was pasted, once. */
+/** "Scan computer QR code". [onCode] gets the first code read, or the link that was pasted, once. */
 @Composable
 fun ScanSheet(onClose: () -> Unit, onCode: (String) -> Unit) {
     val context = LocalContext.current

@@ -41,7 +41,7 @@ import uniffi.fondation_client_core.RelaunchStep
 import uniffi.fondation_client_core.RelaunchTarget
 import uniffi.fondation_client_core.RelaunchView
 
-/** "Mac": whether its app runs, and starting the app or the service again. */
+/** "Computer": whether its app runs, and starting the app or the service again. */
 @Composable
 fun HostSection(host: HostControl, machine: String, connected: Boolean) {
     val state by host.state.collectAsStateWithLifecycle()

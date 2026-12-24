@@ -94,7 +94,7 @@ class ApprovalActionReceiver : BroadcastReceiver() {
             try {
                 // The system leaves a receiver about ten seconds; the job takes over after that.
                 withTimeoutOrNull(9_000) {
-                    graph.approvalAnswering.answer(NotificationAnswer(thread, request, choice, isBot, tag, intent.getStringExtra(KEY), intent.getStringExtra(SUMMARY).orEmpty(), intent.getStringExtra(MACHINE)?.ifBlank { null } ?: "your Mac")).join()
+                    graph.approvalAnswering.answer(NotificationAnswer(thread, request, choice, isBot, tag, intent.getStringExtra(KEY), intent.getStringExtra(SUMMARY).orEmpty(), intent.getStringExtra(MACHINE)?.ifBlank { null } ?: "your computer")).join()
                 }
             } finally { pending.finish() }
         }

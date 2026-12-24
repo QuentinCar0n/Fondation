@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Texts of the page of one computer. -->
 <resources>
-    <string name="detail_this_mac">This Mac</string>
+    <string name="detail_this_mac">This computer</string>
     <string name="detail_edit">Edit</string>
     <string name="detail_connection">Connection</string>
     <string name="detail_not_connected">Not connected</string>

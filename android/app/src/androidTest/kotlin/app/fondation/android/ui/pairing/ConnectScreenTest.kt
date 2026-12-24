@@ -158,7 +158,7 @@ class ConnectScreenTest {
         h.observer.onEvent(ClientEvent.ConnectionStateChanged(ConnectionState.REVOKED))
         waitFor("Pair this device again")
         compose.onNodeWithText("Pair again").performClick()
-        waitFor("Scan Mac QR code")
+        waitFor("Scan computer QR code")
         compose.onNodeWithText("Pair now").assertIsNotEnabled()
         compose.onNode(hasText("Or paste the pairing link") and hasSetTextAction()).performTextInput("fondation://pair?env=e&endpoint=http")
         compose.waitForIdle()
@@ -212,17 +212,17 @@ class ConnectScreenTest {
         waitFor("Connect to Render farm")
         shot("add", look)
         compose.runOnIdle { h.shell.closeSheet(); h.shell.openFromOutside(Route.PairingIntro) }
-        waitFor("Your phone works with your Mac")
+        waitFor("Your phone works with your computer")
         shot("intro", look)
         client.pairImpl = { PairOutcome.PendingApproval("r", "4821") }
         client.resumeImpl = { PairOutcome.PendingApproval("r", "4821") }
-        compose.onNodeWithText("Scan the code on your Mac").performClick()
-        waitFor("Scan Mac QR code")
+        compose.onNodeWithText("Scan the code on your computer").performClick()
+        waitFor("Scan computer QR code")
         shot("scan", look)
         compose.onNode(hasText("Or paste the pairing link") and hasSetTextAction()).performTextInput("fondation://pair?env=e&endpoint=http://192.0.2.7:7433&pk=k#secret=s")
         compose.waitForIdle()
         compose.onNodeWithText("Pair now").performScrollTo().assertIsEnabled().performClick()
-        waitFor("Approve on your Mac")
+        waitFor("Approve on your computer")
         shot("approve", look)
     }
 
@@ -245,8 +245,8 @@ class ConnectScreenTest {
         compose.onNodeWithContentDescription("Expand details for Studio").performClick()
         shot("diagnosis", look)
         compose.runOnIdle { h.shell.openFromOutside(Route.HostActions) }
-        waitFor("is not answering. If the Mac is awake")
-        compose.onAllNodesWithText("Relaunch Mac app").onLast().performClick()
+        waitFor("is not answering. If the computer is awake")
+        compose.onAllNodesWithText("Relaunch app").onLast().performClick()
         waitFor("Relaunch Fondation on Studio?")
         shot("relaunch", look)
     }

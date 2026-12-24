@@ -40,7 +40,7 @@ import kotlinx.coroutines.delay
 
 /**
  * A page that cannot load: no machine yet, or a machine that does not answer. [context] says what
- * is missing, before the help ("Your bots live on your Mac.").
+ * is missing, before the help ("Your bots live on your computer.").
  */
 @Composable
 fun FailureState(navigator: Navigator, onRetry: () -> Unit, modifier: Modifier = Modifier, context: String? = null) {

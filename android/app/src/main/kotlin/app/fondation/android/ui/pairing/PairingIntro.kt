@@ -63,7 +63,7 @@ internal fun pairingFailure(e: UiError): String? = when (e) {
     else -> null
 }
 
-/** "Your phone works with your Mac": where the code is, then the scanner, then how it goes. [onPaired] runs once, after a moment on "Paired". */
+/** "Your phone works with your computer": where the code is, then the scanner, then how it goes. [onPaired] runs once, after a moment on "Paired". */
 @Composable
 fun PairingIntro(viewModel: PairingViewModel, onClose: () -> Unit, onAddress: () -> Unit, onPaired: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()

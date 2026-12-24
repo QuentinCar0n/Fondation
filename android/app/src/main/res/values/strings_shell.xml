@@ -125,7 +125,7 @@
     <string name="untitled_thread">Untitled thread</string>
     <string name="thread_reference">%1$s (%2$s)</string>
 
-    <string name="the_mac">the Mac</string>
+    <string name="the_mac">the computer</string>
     <string name="update_machine">Update Fondation on %1$s</string>
     <string name="update_machine_detail">%1$s runs Fondation %2$s, too old for this app. Update Fondation on %1$s, then reconnect.</string>
     <string name="update_app">Update this app</string>

@@ -149,7 +149,7 @@ class MediaLoader(private val repo: FondationRepository, private val folder: Fil
         return once(key) { (decode(asset(hash), width) ?: throw failure(MarkdownMediaFailure.Undecodable)).also { pictures.put(key, it) } }
     }
 
-    /** "Open on Mac": the file opens on the machine. */
+    /** "Open on computer": the file opens on the machine. */
     suspend fun openOnHost(path: String, threadId: String?): Boolean {
         val body = kotlinx.serialization.json.buildJsonObject {
             put("path", kotlinx.serialization.json.JsonPrimitive(path)); put("thread", kotlinx.serialization.json.JsonPrimitive(threadId))

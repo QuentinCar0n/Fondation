@@ -41,7 +41,7 @@
     <string name="template_named">%1$s template</string>
     <string name="loading_named">%1$s, loading</string>
     <string name="downloading_image">Downloading image</string>
-    <string name="open_on_mac">Open on Mac</string>
+    <string name="open_on_mac">Open on computer</string>
     <string name="opening">Opening…</string>
     <string name="image_failed_spoken">%1$s, image unavailable. %2$s</string>
     <string name="image_unavailable">Image unavailable</string>

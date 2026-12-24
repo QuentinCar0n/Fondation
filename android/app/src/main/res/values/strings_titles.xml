@@ -131,5 +131,5 @@
     <string name="title_workspace_folder">Workspace folder</string>
     <string name="title_worktree_setup">Worktree setup</string>
     <string name="title_worktrees">Worktrees</string>
-    <string name="title_your_phone_works_with_your_mac">Your phone works with your Mac</string>
+    <string name="title_your_phone_works_with_your_mac">Your phone works with your computer</string>
 </resources>

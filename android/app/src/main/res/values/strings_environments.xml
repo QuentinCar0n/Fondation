@@ -3,7 +3,7 @@
 <resources>
     <string name="env_pinned">Pinned</string>
     <string name="env_others">Other environments</string>
-    <string name="env_empty">Connect your Mac to start coding from here.</string>
+    <string name="env_empty">Connect your computer to start coding from here.</string>
     <string name="env_refresh">Refresh cloud environments</string>
     <string name="env_expand">Expand details for %1$s</string>
     <string name="env_collapse">Collapse details for %1$s</string>
@@ -54,33 +54,33 @@
     <string name="env_open_account">Open Fondation Account</string>
     <string name="env_remove_from_device">Remove from this device</string>
     <string name="env_start">Start Fondation on %1$s</string>
-    <string name="env_start_hint">Wakes the connection and opens Fondation. Needs \"Keep reachable when Fondation is closed\" on the Mac.</string>
+    <string name="env_start_hint">Wakes the connection and opens Fondation. Needs \"Keep reachable when Fondation is closed\" on the computer.</string>
     <string name="env_open">Open Fondation on %1$s</string>
-    <string name="env_open_hint">The Mac is reachable but the app is closed.</string>
+    <string name="env_open_hint">The computer is reachable but the app is closed.</string>
     <string name="env_reaching">Reaching %1$s…</string>
     <string name="env_opening">Opening Fondation…</string>
     <string name="env_waiting_app">Waiting for Fondation…</string>
     <string name="env_is_open">Fondation is open on %1$s</string>
     <string name="env_no_answer">%1$s does not answer</string>
-    <string name="env_no_answer_detail">Asleep or off. Turn on Keep reachable on the Mac.</string>
+    <string name="env_no_answer_detail">Asleep or off. Turn on Keep reachable on the computer.</string>
     <string name="env_start_failed">Could not start Fondation</string>
     <string name="env_seconds">%1$d s</string>
 
-    <string name="host_mac" translatable="false">Mac</string>
+    <string name="host_mac" translatable="false">Computer</string>
     <string name="host_footer">Restarting the service pauses running agents. They resume after the restart.</string>
     <string name="host_app">Fondation app</string>
     <string name="host_running">Running</string>
     <string name="host_not_running">Not running</string>
     <string name="host_checking">Checking…</string>
     <string name="host_unreachable">Not reachable</string>
-    <string name="host_app_closed_spoken">Mac app not running</string>
+    <string name="host_app_closed_spoken">Fondation app not running</string>
     <string name="host_open">Open</string>
-    <string name="host_relaunch">Relaunch Mac app</string>
-    <string name="host_relaunch_detail">Quits Fondation on the Mac and opens it again.</string>
+    <string name="host_relaunch">Relaunch app</string>
+    <string name="host_relaunch_detail">Quits Fondation on the computer and opens it again.</string>
     <string name="host_restart">Restart Fondation service</string>
-    <string name="host_restart_detail">Advanced. Use when the Mac stops answering.</string>
+    <string name="host_restart_detail">Advanced. Use when the computer stops answering.</string>
     <string name="host_relaunch_title">Relaunch Fondation on %1$s?</string>
-    <string name="host_relaunch_message">Fondation quits on the Mac and opens again. If it does not quit within 10 seconds, it is force quit.</string>
+    <string name="host_relaunch_message">Fondation quits on the computer and opens again. If it does not quit within 10 seconds, it is force quit.</string>
     <string name="host_relaunch_action">Relaunch</string>
     <string name="host_restart_title">Restart the Fondation service?</string>
     <string name="host_restart_message">The service on %1$s stops and starts again. Running agents pause, then resume. This device reconnects on its own.</string>
@@ -97,7 +97,7 @@
     <string name="host_restarted_detail">Connected to %1$s again.</string>
     <string name="host_relaunch_failed">Could not relaunch Fondation</string>
     <string name="host_restart_failed">Could not restart the service</string>
-    <string name="host_silent">%1$s is not answering. If the Mac is awake, relaunching Fondation or its service often brings it back.</string>
+    <string name="host_silent">%1$s is not answering. If the computer is awake, relaunching Fondation or its service often brings it back.</string>
 
     <string name="env_scan">Tap to scan</string>
     <string name="env_scan_spoken">Scan QR code</string>

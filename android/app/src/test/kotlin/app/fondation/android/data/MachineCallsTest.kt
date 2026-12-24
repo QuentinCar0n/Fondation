@@ -34,15 +34,17 @@ class MachineCallsTest {
         val sync = MachineSync(repo, api, settings)
         answers(
             "/api/kv/settings.appTheme" to """{"theme":"claude","claudeSerif":false}""",
-            "/api/kv/import.source.clientPrefs" to """{"import_id":"i1","ios":{"fondation.mobile.haptics":false}}""",
+            "/api/kv/import.source.clientPrefs" to """{"import_id":"i1","ios":{"fondation.mobile.boringSidebar":false,"fondation.mobile.lastRoute.kind":"list"}}""",
         )
         sync.pull()
         assertEquals("claude" to false, themeSettings(settings.state).let { it.theme to it.claudeSerif })
-        assertEquals(false, settings.bool(SettingKeys.HAPTICS))
+        assertEquals(false, settings.bool(SettingKeys.GROUP_BY_PROJECT))
+        // What the app keeps for itself is not a setting an import can carry.
+        assertEquals(null, settings.state.setting("fondation.mobile.lastRoute.kind"))
         // The same import is not applied over what the user chose since.
-        settings.set(SettingKeys.HAPTICS, true)
+        settings.set(SettingKeys.GROUP_BY_PROJECT, true)
         sync.pull()
-        assertEquals(true, settings.bool(SettingKeys.HAPTICS))
+        assertEquals(true, settings.bool(SettingKeys.GROUP_BY_PROJECT))
     }
 
     @Test fun aMachineWithoutAThemeChangesNothing() = runBlocking {

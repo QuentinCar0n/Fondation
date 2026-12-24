@@ -127,5 +127,5 @@
     <string name="tied_to_no_request">This notification is not tied to one %1$s, so nothing was sent.</string>
     <string name="word_request">request</string>
     <string name="word_card">card</string>
-    <string name="capture_of_the_machine">Screen of the Mac, the target of the action is circled</string>
+    <string name="capture_of_the_machine">Screen of the computer, the target of the action is circled</string>
 </resources>

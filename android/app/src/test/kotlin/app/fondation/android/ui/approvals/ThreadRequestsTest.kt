@@ -67,7 +67,7 @@ class ThreadRequestsTest {
         // The machine said yes: the card waits for the item to change, then gives its buttons back.
         assertTrue(r.status("r1").sending)
         advanceTimeBy(15_100)
-        assertEquals("No answer from your Mac yet. Try again.", r.status("r1").failure)
+        assertEquals("No answer from your computer yet. Try again.", r.status("r1").failure)
         assertFalse(r.status("r1").sending)
     }
 
@@ -91,7 +91,7 @@ class ThreadRequestsTest {
         val r = requests()
         r.approve("r1", ApprovalVerb.ALLOW)
         runCurrent()
-        assertTrue(assertNotNull(r.status("r1").failure).startsWith("Couldn't approve the request. Your Mac can't be reached."))
+        assertTrue(assertNotNull(r.status("r1").failure).startsWith("Couldn't approve the request. Your computer can't be reached."))
     }
 
     @Test fun anAnswerTakesItsFilesAndARefusalGivesThemBack() = runTest {

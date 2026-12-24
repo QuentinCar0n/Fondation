@@ -53,6 +53,25 @@ struct LiveTurnRowTests {
         #expect(!AgentThinkingIndicator.hasClosedSteps(page, shown: [answer]))
     }
 
+    /// The text of a streamed answer grows outside of the page: a long answer is not one that stopped (#7).
+    @Test func aStreamedAnswerGrowsWhileItsPageStays() {
+        let page = Self.page("running", last: Self.answer(streaming: true))
+        let shown = page.items[0]
+        let stream = TimelineLiveStream.shared
+        defer { stream.retain(threads: []) }
+        #expect(AgentThinkingIndicator.written(page) == "Done.".utf8.count)
+        #expect(stream.absorb(id: shown.id, threadId: shown.threadId, type: "assistant_message", streaming: true,
+                              updatedAtMs: shown.updatedAtMs + 1, text: "Done. And more.", current: page))
+        #expect(AgentThinkingIndicator.written(page) == "Done. And more.".utf8.count)
+    }
+
+    @Test func aTextStoppedOnceItStandsStillForTwoSeconds() {
+        var text = TextStillness(length: 5)
+        // Eight reads of 250 ms, then it grows, and eight more.
+        let reads = (Array(repeating: 5, count: 8) + Array(repeating: 6, count: 9)).map { text.stopped(at: $0) }
+        #expect(reads == Array(repeating: false, count: 7) + [true] + Array(repeating: false, count: 8) + [true])
+    }
+
     // MARK: an older run state never replaces a newer one
 
     static func thread(_ run: String, updated: Int64) -> ThreadSummary {

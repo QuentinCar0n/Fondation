@@ -26,6 +26,13 @@ extension AgentThinkingIndicator {
     /// did not grow for as long counts as finished: some agents never say that theirs has ended.
     static let pause: Duration = .seconds(2)
 
+    /// How much of the last text is written. A streamed text grows outside of the page (`TimelineLiveStream`),
+    /// so the page alone says that it stopped.
+    @MainActor static func written(_ page: TimelinePage) -> Int {
+        guard let last = page.items.last else { return 0 }
+        return TimelineLiveStream.shared.latestText(id: last.id, shown: last).utf8.count
+    }
+
     public static func presence(_ page: TimelinePage) -> Presence {
         let run = page.thread.runState
         guard run.isWorking, run.kind != "compacting" else { return .hidden }
@@ -35,6 +42,22 @@ extension AgentThinkingIndicator {
         // With the steps open the line stays: it is the control that closes them.
         if TimelineRunningWork.current(runId: run.runId) == .steps { return .shown }
         return last.kind.streaming == true ? .writing : .afterPause
+    }
+}
+
+/// Tells when a text stopped growing, from its length read every `interval`.
+struct TextStillness {
+    static let interval: Duration = .milliseconds(250)
+    private var length: Int
+    private var still: Duration = .zero
+
+    init(length: Int) { self.length = length }
+
+    /// True once the length has not changed for `AgentThinkingIndicator.pause`.
+    mutating func stopped(at now: Int) -> Bool {
+        still = now == length ? still + Self.interval : .zero
+        length = now
+        return still >= AgentThinkingIndicator.pause
     }
 }
 
@@ -127,14 +150,9 @@ private struct LiveTurnRowBody<Row: View>: View {
         case .shown:
             set(.words)
             // Its steps are open while it writes: the words change once the text stops growing.
-            guard page.items.last?.kind.type == "assistant_message", page.items.last?.kind.streaming == true,
-                  await paused() else { return }
-            set(.textStopped)
+            if page.items.last?.kind.type == "assistant_message", page.items.last?.kind.streaming == true { await watch(.words) }
         case .hidden: set(nil)
-        case .writing:
-            set(closedSteps ? .chevron : nil)
-            guard await paused() else { return }
-            set(.textStopped)
+        case .writing: await watch(closedSteps ? .chevron : nil)
         case .afterPause:
             if open, look == .textStopped { set(.words); return }
             if open, look == .words {
@@ -144,6 +162,15 @@ private struct LiveTurnRowBody<Row: View>: View {
             set(closedSteps ? .chevron : nil)
             guard await paused() else { return }
             set(.words)
+        }
+    }
+
+    /// `look` while the text grows, the words while it stands still.
+    private func watch(_ look: LiveLineLook?) async {
+        var text = TextStillness(length: AgentThinkingIndicator.written(page))
+        set(look)
+        while (try? await Task.sleep(for: TextStillness.interval)) != nil {
+            set(text.stopped(at: AgentThinkingIndicator.written(page)) ? .textStopped : look)
         }
     }
 

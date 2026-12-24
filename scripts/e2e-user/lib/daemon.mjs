@@ -20,6 +20,25 @@ export async function waitFor(pred, timeoutMs, stepMs = 100) {
   }
 }
 
+/// What a daemon keeps outside its data folder by default, moved into it. Without them the bench writes next to the bots,
+/// the workflows and the speech models of the person at this Mac (~/.fondation), in the login Keychain that the installed
+/// app uses, and can reach the password managers.
+export function ownPlaces(data) {
+  const at = (name) => path.join(data, name);
+  return {
+    FONDATION_BOTS_ROOT: at("bots"), FONDATION_WORKFLOWS_DIR: at("workflows"), FONDATION_NO_PROJECT_DIR: at("no-project"),
+    FONDATION_SPEECH_DIR: at("speech-models"), FONDATION_TRIAGE_DIR: at("triage"),
+    FONDATION_VAULT_MEMORY: "1", FONDATION_GITHUB_APP_MEMORY: "1", FONDATION_PROVIDER_ENV_STORE: "file",
+    FONDATION_ONEPASS_MCP: at("no-onepass"), FONDATION_OP_PATH: at("no-op"),
+  };
+}
+
+/// The folders that `env` gives to a daemon and that are not under `root`.
+export function placesOutside(env, root) {
+  const inside = (p) => { const r = path.relative(root, path.resolve(p)); return r !== "" && !r.startsWith("..") && !path.isAbsolute(r); };
+  return Object.entries(env).filter(([k, v]) => /^FONDATION_\w+_(DIR|ROOT)$/.test(k) && !inside(String(v))).map(([k, v]) => `${k}=${v}`);
+}
+
 export class Daemon {
   constructor({ bin, root, port, share = false, env = {} }) {
     if (port < 47900 || FORBIDDEN_PORTS.includes(port)) throw new Error(`refusing port ${port} (bench ports are >= 47900)`);
@@ -43,8 +62,10 @@ export class Daemon {
     const env = { ...process.env, RUST_LOG: process.env.RUST_LOG ?? "info", FONDATION_ENABLE_REPLAY: "1", FONDATION_REPLAY_ONLY: "1",
       // Second scripted agent ("Test Agent B") so B7 can change a thread's provider for real.
       FONDATION_TEST_PROVIDER_B: "1",
-      FONDATION_SHUTDOWN_DRAIN_MS: "1500", ...this.env };
+      FONDATION_SHUTDOWN_DRAIN_MS: "1500", ...ownPlaces(this.data), ...this.env };
     delete env.FONDATION_EMBEDDED;
+    const away = placesOutside(env, this.root);
+    if (away.length) throw new Error(`refusing to start the bench daemon with a folder outside ${this.root}: ${away.join(", ")}`);
     const fd = fs.openSync(this.log, "a");
     const args = ["--data-dir", this.data, "up", "--port", String(this.port)];
     if (this.share) args.push("--share");

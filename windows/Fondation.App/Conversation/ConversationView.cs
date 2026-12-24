@@ -57,13 +57,17 @@ internal sealed partial class ConversationView : UserControl
         SizeChanged += (_, _) => Lay();
         services.Prefs.Changed += key => { if (key == ColumnWidths.Key) services.Post(Lay); };
         c.Changed += () => { if (shown != c.DetailsShown) Lay(); };
-        timeline.AwayChanged += () => { Show(toEnd, timeline.Away); c.Away = timeline.Away; };
+        timeline.AwayChanged += () => { Show(toEnd, timeline.Away && shell.HasThread); c.Away = timeline.Away; };
         shell.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ShellViewModel.HasThread)) Swap(); };
         void Swap()
         {
+            var before = ComposerTop(!shell.HasThread);
             foreach (var e in new UIElement[] { timeline, over, top, minimap, ground }) e.Shown(shell.HasThread);
             fresh.Shown(!shell.HasThread);
+            toEnd.Shown(timeline.Away && shell.HasThread);
             if (shell.HasThread) Motion.FadeIn(timeline);
+            // After the composer that takes over has shown itself, and before the next frame.
+            if (before is { } y && !Motion.Reduced) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () => Travel(y));
         }
         void Paint()
         {
@@ -79,6 +83,33 @@ internal sealed partial class ConversationView : UserControl
     }
 
     private bool shown;
+
+    /// <summary>The composer of the home, or the one of a thread.</summary>
+    private Composer.ComposerView? ComposerOf(bool thread)
+    {
+        return Find(thread ? bottom : fresh);
+        static Composer.ComposerView? Find(DependencyObject at)
+        {
+            if (at is Composer.ComposerView found) return found;
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(at); i++) if (Find(VisualTreeHelper.GetChild(at, i)) is { } inside) return inside;
+            return null;
+        }
+    }
+
+    private double? ComposerTop(bool thread) => IsLoaded && ComposerOf(thread) is { ActualHeight: > 0 } c ? c.TransformToVisual(this).TransformPoint(default).Y : null;
+
+    /// <summary>One composer for the eyes: the one that takes over leaves from the place of the other (ComposerTravel).</summary>
+    private void Travel(double from)
+    {
+        var thread = services.Shell.HasThread;
+        UpdateLayout();
+        if (ComposerOf(thread) is not { } composer) return;
+        composer.RenderTransform = null;
+        if (ComposerTop(thread) is not { } to || Math.Abs(from - to) < 1) return;
+        var place = new TranslateTransform { Y = from - to };
+        composer.RenderTransform = place;
+        Motion.To(place, "Y", 0, Motion.Travel, from - to);
+    }
 
     private void Lay()
     {

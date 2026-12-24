@@ -27,6 +27,7 @@ internal sealed partial class TimelineView : UserControl
     private const double AwayFrom = 60;
     /// <summary>After the last move of the reader, for this long, a scroll is still theirs.</summary>
     private const long HandsOnMs = 260;
+    private const long TopMs = 500;
 
     /// <summary>The offset may still move by itself this long after the content changed.</summary>
     private const long StillMs = 400;
@@ -49,6 +50,7 @@ internal sealed partial class TimelineView : UserControl
     private long touched = -HandsOnMs, stirred;
     private double slack;
     private (string Row, bool Top, int Left)? jump;
+    private (string Row, long At)? top;
 
     public TimelineView(AppServices services, ThreadPageViewModel page, bool readOnly = false)
     {
@@ -161,7 +163,7 @@ internal sealed partial class TimelineView : UserControl
     /// <summary>A thread that opens starts at its end, and nothing above is made on the way.</summary>
     private void Start()
     {
-        (following, settling, jump) = (true, true, null);
+        (following, settling, jump, top) = (true, true, null, null);
         layout.FromEnd = true;
         perf?.Opening();
         layout.Forget();
@@ -224,8 +226,15 @@ internal sealed partial class TimelineView : UserControl
             if (!readOnly && page.ThreadId is { } id) _ = services.Conversation.Place?.RestoreAsync(id);
         }
         Decide();
+        if (scroller.VerticalOffset < 0.5 && !settling && !following && jump is null && page.Rows.Count > 0) top = (page.Rows[0].Id, Environment.TickCount64);
         ViewMoved?.Invoke();
     }
+
+    /// <summary>
+    /// The reader came to the top a moment ago: the first rows, made only now, are higher than their guess, and the view
+    /// would slide down with the row it holds. Not when older rows came above, nor once the reader moved again.
+    /// </summary>
+    private bool AtTop => top is { } t && Environment.TickCount64 - t.At < TopMs && touched <= t.At && !following && page.Rows.Count > 0 && page.Rows[0].Id == t.Row;
 
     private void Decide()
     {
@@ -266,6 +275,7 @@ internal sealed partial class TimelineView : UserControl
         Decide();
         if (jump is not null) Land();
         else if (following || settling) ToEnd();
+        else if (AtTop && scroller.VerticalOffset > 0.5) scroller.ChangeView(null, 0, null, true);
         ViewMoved?.Invoke();
     }
 

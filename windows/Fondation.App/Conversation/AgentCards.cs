@@ -170,11 +170,15 @@ internal static class LinkedRows
         const double Cut = 176;
         var text = new SelectableText(new TextLook(11.5, "TextMuted") { Mono = true, Leading = 0.21 }).Set(script);
         var box = Rows.CodeBox(text.View);
-        var fade = new Microsoft.UI.Xaml.Media.LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1) };
-        var ink = Tokens.Color("Canvas");
-        fade.GradientStops.Add(new() { Offset = 0, Color = Windows.UI.Color.FromArgb(0, ink.R, ink.G, ink.B) });
-        fade.GradientStops.Add(new() { Offset = 1, Color = ink });
+        var (from, to) = (new Microsoft.UI.Xaml.Media.GradientStop { Offset = 0 }, new Microsoft.UI.Xaml.Media.GradientStop { Offset = 1 });
+        var fade = new Microsoft.UI.Xaml.Media.LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1), GradientStops = { from, to } };
+        void Paint()
+        {
+            var ink = Tokens.Color("Canvas");
+            (from.Color, to.Color) = (Windows.UI.Color.FromArgb(0, ink.R, ink.G, ink.B), ink);
+        }
         var veil = new Border { Height = Cut * 0.3, VerticalAlignment = VerticalAlignment.Bottom, Background = fade, IsHitTestVisible = false }.Shown(false);
+        veil.While(() => { Tokens.Changed += Paint; Paint(); }, () => Tokens.Changed -= Paint);
         SoftButton more = null!;
         more = SoftButton.Ghost(Texts.Row_ShowScript, () =>
         {

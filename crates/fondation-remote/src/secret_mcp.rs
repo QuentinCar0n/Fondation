@@ -83,7 +83,7 @@ pub(crate) fn request_for_bot(
 
 pub(crate) async fn call(rt: Arc<FondationRuntime>, thread_id: String, params: Value) -> Value {
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-    let out = if let Some(why) = crate::main_chat::tools::person_refusal(&rt, &thread_id) {
+    let out = if let Some(why) = crate::main_chat::tools::tool_refusal(&rt, &thread_id, name) {
         Err(why)
     } else if name == NAME {
         request(&rt, arguments(&thread_id, &params["arguments"])).await

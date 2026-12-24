@@ -1086,6 +1086,9 @@ pub async fn call_tool(
     ) {
         return text_result(format!("Unknown tool {name}."), true);
     }
+    if let Some(why) = crate::main_chat::tools::tool_refusal(rt, thread_id, name) {
+        return text_result(why, true);
+    }
     if !access_allowed(&rt.store) {
         return text_result(OFF_MESSAGE, true);
     }

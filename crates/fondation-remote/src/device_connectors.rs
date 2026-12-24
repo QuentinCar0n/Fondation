@@ -1725,6 +1725,18 @@ struct McpQuery {
     thread_id: Option<String>,
 }
 
+/// The answer to a call the agent of this chat may not make now (`main_chat::tools::tool_refusal`).
+pub(crate) fn refused_call(
+    rt: &FondationRuntime,
+    thread: &ThreadCtx,
+    req: &Value,
+) -> Option<Value> {
+    let tool = req.pointer("/params/name").and_then(Value::as_str)?;
+    let why = crate::main_chat::tools::tool_refusal(rt, thread.id.as_deref()?, tool)?;
+    let result = json!({ "content": [{ "type": "text", "text": why }], "isError": true });
+    Some(json!({ "jsonrpc": "2.0", "id": req.get("id")?, "result": result }))
+}
+
 fn thread_ctx(rt: &FondationRuntime, thread_id: Option<String>) -> ThreadCtx {
     let title = thread_id.as_deref().and_then(|id| {
         rt.store
@@ -1766,7 +1778,9 @@ async fn mcp_device(
     if let Some(batch) = req.as_array() {
         let mut out = Vec::new();
         for r in batch {
-            if let Some(v) = handle_rpc(&st.hub, &thread, r).await {
+            if let Some(v) = refused_call(&st.rt, &thread, r) {
+                out.push(v);
+            } else if let Some(v) = handle_rpc(&st.hub, &thread, r).await {
                 out.push(v);
             }
         }
@@ -1777,6 +1791,9 @@ async fn mcp_device(
     }
     if req.get("id").is_none() {
         return StatusCode::ACCEPTED.into_response();
+    }
+    if let Some(v) = refused_call(&st.rt, &thread, &req) {
+        return Json(v).into_response();
     }
     let hub = Arc::clone(&st.hub);
     // A tool can wait 3 minutes for its approval card.

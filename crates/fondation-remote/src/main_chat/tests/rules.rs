@@ -582,31 +582,101 @@ async fn it_changes_something_only_in_the_persons_turn() {
         })
     };
     let changes = || [CHANGES, &["a_tool_added_later"]].concat();
-    // The two servers whose tools show the person a card follow the same rule.
-    let cards = async || {
-        let rt = &rig.rt;
-        let mail = crate::apple_mail::mcp::call(rt, MAIN_CHAT_ID, "mail_send", &json!({})).await;
-        // Without a label no card opens: only the reason of the refusal is read here.
-        let ask = json!({ "name": "request_secret", "arguments": {} });
-        let secret = crate::secret_mcp::call(Arc::clone(rt), MAIN_CHAT_ID.into(), ask).await;
-        [mail, secret].map(|v| !v.to_string().contains("Only a message of the person"))
-    };
 
     assert_eq!(allowed(tools::READS.to_vec()).await, tools::READS);
     assert!(allowed(changes()).await.is_empty(), "no turn runs");
-    assert_eq!(cards().await, [false, false], "no turn runs");
 
     rig.say_as(MAIN_CHAT_ID, "/hang Remove web", from_alpha());
     rig.until_running(MAIN_CHAT_ID).await;
     assert!(allowed(changes()).await.is_empty(), "another chat asked");
-    assert_eq!(cards().await, [false, false], "another chat asked");
     assert_eq!(allowed(tools::READS.to_vec()).await, tools::READS);
     rig.stop(MAIN_CHAT_ID).await;
 
     rig.say(MAIN_CHAT_ID, "/hang Remove the web project");
     rig.until_running(MAIN_CHAT_ID).await;
     assert_eq!(allowed(changes()).await, changes(), "the person asked");
-    assert_eq!(cards().await, [true, true], "the person asked");
+}
+
+/// One call of an acting tool on each other server, without its arguments: past the rule, a tool
+/// says what is missing and does nothing. The names of those the rule refused.
+async fn refused_elsewhere(rig: &Rig, chat: &str) -> Vec<&'static str> {
+    let (rt, none) = (&rig.rt, json!({}));
+    let memory = crate::memory_backup::global(rt);
+    let mut out = Vec::new();
+    for (server, tool) in [
+        ("mail", "mail_send"),
+        ("secrets", "request_secret"),
+        ("browser", "preview_navigate"),
+        ("devices", "device_open"),
+        ("widgets", "widget_save"),
+        ("widgets", "widget_delete"),
+        ("memory", "memory_note"),
+        ("memory", "memory_remember"),
+        ("memory", "memory_forget"),
+        ("connectors", "secret_get"),
+        ("connectors", "onepassword_get"),
+        ("widgets", "widget_list"),
+        ("devices", "device_list"),
+        ("memory", "memory_recall"),
+        ("connectors", "calendar_events"),
+    ] {
+        let call = json!({ "id": 1, "params": { "name": tool, "arguments": {} } });
+        let said = match server {
+            "mail" => crate::apple_mail::mcp::call(rt, chat, tool, &none).await,
+            "secrets" => {
+                let params = call["params"].clone();
+                crate::secret_mcp::call(Arc::clone(rt), chat.into(), params).await
+            }
+            "browser" => crate::agent_browser::call(rt, chat, &call["params"]).await,
+            "devices" => crate::agent_devices::call_tool(rt, chat, tool, &none).await,
+            "widgets" => crate::widgets::mcp::call(rt, chat, tool, &none).await,
+            "memory" => crate::memory_backup::mcp::call_tool(&memory, chat, tool, &none).await,
+            _ => {
+                let ctx = crate::device_connectors::ThreadCtx {
+                    id: Some(chat.into()),
+                    title: None,
+                };
+                json!(crate::device_connectors::refused_call(rt, &ctx, &call))
+            }
+        };
+        if said.to_string().contains("Only a message of the person") {
+            out.push(tool);
+        }
+    }
+    out
+}
+
+#[tokio::test]
+async fn its_other_servers_act_only_in_the_persons_turn() {
+    let rig = Rig::opened("mc_servers").await;
+    rig.chat("w_a", "web", "Alpha");
+    let acts = [
+        "mail_send",
+        "request_secret",
+        "preview_navigate",
+        "device_open",
+        "widget_save",
+        "widget_delete",
+        "memory_note",
+        "memory_remember",
+        "memory_forget",
+        "secret_get",
+        "onepassword_get",
+    ];
+    assert_eq!(refused_elsewhere(&rig, MAIN_CHAT_ID).await, acts);
+    assert!(
+        refused_elsewhere(&rig, "w_a").await.is_empty(),
+        "other chats"
+    );
+
+    rig.say_as(MAIN_CHAT_ID, "/hang Remember this", from_alpha());
+    rig.until_running(MAIN_CHAT_ID).await;
+    assert_eq!(refused_elsewhere(&rig, MAIN_CHAT_ID).await, acts);
+    rig.stop(MAIN_CHAT_ID).await;
+
+    rig.say(MAIN_CHAT_ID, "/hang Remember this");
+    rig.until_running(MAIN_CHAT_ID).await;
+    assert!(refused_elsewhere(&rig, MAIN_CHAT_ID).await.is_empty());
 }
 
 #[tokio::test]

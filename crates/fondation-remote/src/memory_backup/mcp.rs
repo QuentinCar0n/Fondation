@@ -123,6 +123,11 @@ fn run_tool(
     args: &Value,
 ) -> Result<String, String> {
     let rt = svc.runtime();
+    if let Some(rt) = &rt
+        && let Some(why) = crate::main_chat::tools::tool_refusal(rt, thread_id, name)
+    {
+        return Err(why);
+    }
     // `memory_recall` answers with the memories of the project only.
     if name != "memory_recall"
         && let Some(rt) = &rt

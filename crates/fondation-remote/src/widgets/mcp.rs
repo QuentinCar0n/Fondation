@@ -129,6 +129,9 @@ fn parse_widget(args: &Value) -> Result<Widget, String> {
 
 /// One tool call. The thread comes from the URL, never from the agent.
 pub async fn call(rt: &Arc<FondationRuntime>, thread_id: &str, name: &str, args: &Value) -> Value {
+    if let Some(why) = crate::main_chat::tools::tool_refusal(rt, thread_id, name) {
+        return text_result(&json!(why), true);
+    }
     let store = store_of(rt);
     match name {
         "widget_spec" => text_result(&json!(spec::SPEC_TEXT), false),

@@ -203,7 +203,7 @@ fn text_result(v: &Value, is_error: bool) -> Value {
 }
 
 /// `tools/call`: the thread comes from the URL, never from the agent.
-async fn call(rt: &Arc<FondationRuntime>, thread_id: &str, params: &Value) -> Value {
+pub(crate) async fn call(rt: &Arc<FondationRuntime>, thread_id: &str, params: &Value) -> Value {
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
     let mut args = params.get("arguments").cloned().unwrap_or(json!({}));
     if !args.is_object() {
@@ -211,6 +211,9 @@ async fn call(rt: &Arc<FondationRuntime>, thread_id: &str, params: &Value) -> Va
     }
     if !TOOLS.iter().any(|t| t.0 == name) {
         return text_result(&json!(format!("Unknown tool {name}.")), true);
+    }
+    if let Some(why) = crate::main_chat::tools::tool_refusal(rt, thread_id, name) {
+        return text_result(&json!(why), true);
     }
     let project = project_of(rt, thread_id);
     if !enabled(&rt.store, project.as_deref()) {

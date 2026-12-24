@@ -682,8 +682,9 @@ pub(super) fn reaches_chats(tool: &str) -> bool {
         )
 }
 
-/// Tools of the general MCP server that only read. Every other one, a new one included, waits for a
-/// turn that comes from the person's words. A test asks where each new tool belongs.
+/// Tools that only read, on the general MCP server then on the other servers of a chat. Every other
+/// one, a new one included, waits for a turn that comes from the person's words. A test asks where
+/// each new tool of the general server belongs.
 pub(super) const READS: &[&str] = &[
     "orchestrator_capabilities",
     "tool_search",
@@ -711,12 +712,35 @@ pub(super) const READS: &[&str] = &[
     "preview_wait_for",
     "device_list",
     "device_screenshot",
+    // Mail, memory, widgets, health, and what the person's own devices share.
+    "mail_accounts",
+    "mail_search",
+    "mail_read",
+    "memory_recall",
+    "memory_search",
+    "memory_get",
+    "memory_recent",
+    "widget_spec",
+    "widget_templates",
+    "widget_list",
+    "widget_get",
+    "widget_preview",
+    "health_categories",
+    "health_summary",
+    "device_connectors_status",
+    "calendar_events",
+    "reminders_list",
+    "contacts_search",
+    "location_current",
+    "secret_list",
+    "onepassword_list",
 ];
 
-/// Why a tool that acts for the person is refused to the agent of `thread_id`, if it is: the main
-/// chat's needs a turn that comes from the person's words.
-pub(crate) fn person_refusal(rt: &FondationRuntime, thread_id: &str) -> Option<String> {
-    if thread_id != MAIN_CHAT_ID {
+/// Why a tool of a chat's other servers (browser, devices, mail, secrets, memory, widgets) is
+/// refused to the agent of `thread_id`, if it is: the main chat's reads at any time, and acts only
+/// in a turn that comes from the person's words.
+pub(crate) fn tool_refusal(rt: &FondationRuntime, thread_id: &str, tool: &str) -> Option<String> {
+    if thread_id != MAIN_CHAT_ID || READS.contains(&tool) {
         return None;
     }
     match rt.store.load_orchestrator_state() {

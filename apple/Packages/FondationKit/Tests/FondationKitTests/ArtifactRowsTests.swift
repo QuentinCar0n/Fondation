@@ -147,3 +147,29 @@ struct ArtifactPictureTests {
         #expect(ArtifactPageHost.solid("color(display-p3 1 0 0)") == nil)
     }
 }
+
+@MainActor
+struct ArtifactOfflineTests {
+    /// Port 9 answers nothing: the machine is away.
+    private func viewer(versions: Int) throws -> ArtifactViewerModel {
+        let item = try JSONDecoder().decode(TurnItem.self, from: Data("""
+        {"id":"i","thread_id":"t","run_id":"r","ordinal":1,"created_at_ms":1,"updated_at_ms":1,"kind":{"type":"html_visual",\
+        "html":"<p>1</p>","artifact":{"id":"art_i","kind":"chart","state":"ready","version":\(versions),"version_count":\(versions)}}}
+        """.utf8))
+        return ArtifactViewerModel(item, store: FondationStoreViewModel(baseURL: URL(string: "http://127.0.0.1:9")!))
+    }
+
+    @Test func versionsThatDoNotLoadOfferRetry() async throws {
+        let model = try viewer(versions: 3)
+        await model.loadVersions()
+        #expect(model.versionsMissing)
+        await model.loadPage(1)
+        #expect(model.missing == [1])
+    }
+
+    @Test func oneVersionHasNoListToMiss() async throws {
+        let model = try viewer(versions: 1)
+        await model.loadVersions()
+        #expect(!model.versionsMissing)
+    }
+}

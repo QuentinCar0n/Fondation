@@ -429,22 +429,45 @@ private struct ArtifactVersionStrip: View {
                     .foregroundStyle(FStyle.hex(ArtifactTokens.secondaryHex(scheme)))
                     .accessibilityHidden(true) // each thumbnail says its own
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 4) { thumbs }.padding(.horizontal, 8)
-                ScrollViewReader { scroller in
-                    ScrollView(.horizontal) {
-                        LazyHStack(alignment: .top, spacing: 4) { thumbs }.padding(.horizontal, 8)
-                    }
-                    .scrollIndicators(.hidden)
-                    .defaultScrollAnchor(.trailing)
-                    .onChange(of: model.versions.count) { scroller.scrollTo(model.shown) }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
+            if model.versions.isEmpty { empty } else { strip }
         }
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity)
         .fondationGlass(RoundedRectangle(cornerRadius: ArtifactViewerMetrics.barRadius, style: .continuous))
+    }
+
+    private var empty: some View {
+        HStack(spacing: 12) {
+            if model.versionsMissing {
+                Text("Versions did not load").foregroundStyle(FStyle.hex(ArtifactTokens.secondaryHex(scheme)))
+                Button("Retry") { Task { await model.loadVersions() } }
+                    .fontWeight(.semibold)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(FStyle.hex(ArtifactTokens.linkHex(scheme)))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        }
+        .textFont(15)
+        .frame(minHeight: 44)
+        .padding(.horizontal, 14)
+    }
+
+    private var strip: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 4) { thumbs }.padding(.horizontal, 8)
+            ScrollViewReader { scroller in
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: 4) { thumbs }.padding(.horizontal, 8)
+                }
+                .scrollIndicators(.hidden)
+                .defaultScrollAnchor(.trailing)
+                .onChange(of: model.versions.count) { scroller.scrollTo(model.shown) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var thumbs: some View {

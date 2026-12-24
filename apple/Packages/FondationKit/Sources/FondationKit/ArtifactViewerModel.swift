@@ -7,6 +7,8 @@ final class ArtifactViewerModel {
     /// The card as it was last seen: it stays readable when its chat leaves the screen.
     @ObservationIgnored private var known: TurnItem
     private(set) var versions: [ArtifactDetailDTO.Version] = []
+    /// The list of versions had no answer: the strip offers Retry.
+    private(set) var versionsMissing = false
     /// Pages read from the daemon, by version.
     private(set) var pages: [Int: String] = [:]
     /// The version strip is open.
@@ -61,8 +63,13 @@ final class ArtifactViewerModel {
     var versionsKey: String { "\(card.id)#\(card.version)" }
 
     func loadVersions() async {
-        guard card.versionCount > 1, let detail = await store.artifactDetail(card.id) else { return }
-        versions = detail.versions
+        guard card.versionCount > 1 else { return }
+        versionsMissing = false
+        if let detail = await store.artifactDetail(card.id) {
+            versions = detail.versions
+        } else if !Task.isCancelled {
+            versionsMissing = true
+        }
     }
 
     func loadPage(_ version: Int) async {

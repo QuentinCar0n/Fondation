@@ -35,7 +35,7 @@ steps:
   - mac: { same_place: mac_answer }
   - ios: { same_place: ios_answer }
   - let: { ended: "Date.now()" }
-  - sh: "node scripts/e2e-user/checks/places.mjs '${out}/ET1-places.jsonl' --from ${writes} --to ${ended}"
+  - sh: "node scripts/e2e-user/checks/places.mjs '${out}/ET1-places.jsonl' --from ${writes} --to ${ended} --follow 1"
   - both: { screenshot: "ET1-ended" }
   # The same with a step before the answer: its closed fold is there from the first word.
   - daemon: { send: "/longturn 6 steps" }

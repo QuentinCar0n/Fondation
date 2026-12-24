@@ -338,6 +338,7 @@ state stays long enough for a picture.
 
 **A jump of one frame on the Mac** (ET1). With `FONDATION_PLACE_PROBE=<file>` a Debug app writes where each message is, one JSON line
 per layout pass that moves or resizes it. `checks/places.mjs <file> --from <ms> --to <ms>` fails when one of them left its place.
+A place replaced within 4 ms was never drawn and does not count. `--follow 1`, while the last message is written: all goes up by what it grows.
 
 **The service away** (daemon step). `service: stop`, then `service: start` on the same data. `freeze` keeps the connections open instead.
 

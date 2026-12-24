@@ -25,3 +25,17 @@ test("a probe that saw nothing proves nothing", () => {
   assert.equal(still("", { from: 100, to: 200 }).ok, false);
   assert.equal(still(log([10, "ask", 100, 40]), { from: 100, to: 200 }).ok, false);
 });
+
+test("a place replaced 1 ms later was never on screen, one that stays for a frame was", () => {
+  const for_ms = (n) => log(...start, [150, "ask", 624, 40], [150, "answer", 684, 40], [150 + n, "ask", 100, 40], [150 + n, "answer", 160, 40]);
+  for (const n of [1, 3]) assert.equal(still(for_ms(n), { from: 100, to: 200 }).ok, true, `${n} ms`);
+  for (const n of [8, 16]) assert.equal(still(for_ms(n), { from: 100, to: 200 }).ok, false, `${n} ms`);
+});
+
+test("a chat that follows its last message goes up by what it grows, and only by that", () => {
+  const line = [[150, "answer", 134, 66], [150, "ask", 74, 40]];
+  assert.equal(still(log(...start, ...line), { from: 100, to: 200, follow: true }).ok, true);
+  assert.equal(still(log(...start, ...line), { from: 100, to: 200 }).ok, false);
+  assert.equal(still(log(...start, ...line, [170, "answer", 160, 66], [170, "ask", 100, 40]), { from: 100, to: 200, follow: true }).ok, false);
+  assert.equal(still(log(...start, [150, "answer", 160, 66]), { from: 100, to: 200, follow: true }).ok, false);
+});

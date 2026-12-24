@@ -160,6 +160,26 @@ pub fn policy_locked(policy: &PolicySummary, path: String) -> bool {
         })
 }
 
+/// Why an agent program may not be used, from the drivers the policy allows.
+#[uniffi::export]
+pub fn policy_provider_denial(
+    policy: &PolicySummary,
+    driver: String,
+    label: String,
+) -> Option<String> {
+    let allowed = policy.allowed_drivers.as_ref().filter(|_| policy.managed)?;
+    if allowed.contains(&driver) {
+        return None;
+    }
+    let who = policy_organization(policy)
+        .filter(|o| !o.is_empty())
+        .map_or_else(
+            || "Your organization policy".into(),
+            |o| format!("{o}'s policy"),
+        );
+    Some(format!("{who} does not allow the {label} provider."))
+}
+
 #[uniffi::export]
 pub fn policy_locked_reason(policy: &PolicySummary, path: String) -> Option<String> {
     let org = policy_organization(policy)?;
@@ -169,6 +189,26 @@ pub fn policy_locked_reason(policy: &PolicySummary, path: String) -> Option<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_driver_outside_the_policy_is_refused() {
+        let p = policy_summary(POLICY.into()).unwrap();
+        let say = |p: &PolicySummary, d: &str| policy_provider_denial(p, d.into(), "Codex".into());
+        assert_eq!(say(&p, "claude"), None);
+        assert_eq!(
+            say(&p, "codex").as_deref(),
+            Some("Acme's policy does not allow the Codex provider.")
+        );
+        let unnamed = PolicySummary {
+            organization: None,
+            ..p
+        };
+        assert_eq!(
+            say(&unnamed, "codex").as_deref(),
+            Some("Your organization policy does not allow the Codex provider.")
+        );
+        assert_eq!(say(&PolicySummary::default(), "codex"), None);
+    }
 
     const POLICY: &str = r#"
     {"managed":true,"organization":"Acme","lockedSettings":["agentBrowserAccess","defaultRuntimeMode"],

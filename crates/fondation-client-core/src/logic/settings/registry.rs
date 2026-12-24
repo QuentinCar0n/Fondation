@@ -5,6 +5,7 @@
 use serde_json::Value;
 
 use super::registry_apps::APPS;
+use super::registry_machine::MACHINE;
 use super::registry_shared::SHARED;
 use crate::logic::swift;
 
@@ -124,6 +125,9 @@ pub struct SettingSpec {
     pub key: String,
     /// The key is a prefix: an id follows it (`fondation.linkedPRs.<thread>`).
     pub is_prefix: bool,
+    /// What comes after the id, for an id in the middle of the key
+    /// (`settings.project.<id>.continueAfterRestart`); empty when the id ends it.
+    pub suffix: String,
     pub value_type: SettingType,
     /// Known values of a choice, in display order; empty for a free value.
     pub choices: Vec<String>,
@@ -162,7 +166,7 @@ pub(crate) enum Fallback {
 
 pub(crate) struct Entry {
     id: &'static str,
-    /// Ends with `*` for a prefix.
+    /// `*` stands for an id, at the end (a prefix) or in the middle.
     key: &'static str,
     kind: Kind,
     default: Fallback,
@@ -226,8 +230,10 @@ pub fn kv_access(key: &str) -> (SettingAccess, SettingAccess) {
 
 impl Entry {
     fn matches(&self, key: &str) -> bool {
-        match self.key.strip_suffix('*') {
-            Some(p) => key.len() > p.len() && key.starts_with(p),
+        match self.key.split_once('*') {
+            Some((head, tail)) => {
+                key.len() > head.len() + tail.len() && key.starts_with(head) && key.ends_with(tail)
+            }
             None => self.key == key,
         }
     }
@@ -294,8 +300,9 @@ impl Entry {
         let (read, write) = self.access();
         SettingSpec {
             id: self.id.into(),
-            key: self.key.trim_end_matches('*').into(),
-            is_prefix: self.key.ends_with('*'),
+            key: self.key.split('*').next().unwrap_or_default().into(),
+            is_prefix: self.key.contains('*'),
+            suffix: self.key.split_once('*').map_or("", |(_, t)| t).into(),
             value_type: match self.kind {
                 Kind::Bool => SettingType::Bool,
                 Kind::Int => SettingType::Int,
@@ -318,18 +325,21 @@ impl Entry {
     }
 }
 
-/// The entry of a key; an exact key wins over a prefix.
+fn all() -> impl Iterator<Item = &'static Entry> {
+    SHARED.iter().chain(MACHINE).chain(APPS)
+}
+
+/// The entry of a key; an exact key wins over a pattern, and the longest pattern over the others.
 pub(crate) fn find(key: &str) -> Option<&'static Entry> {
-    let all = || SHARED.iter().chain(APPS);
     all()
         .find(|e| e.key == key)
-        .or_else(|| all().find(|e| e.matches(key)))
+        .or_else(|| all().filter(|e| e.matches(key)).max_by_key(|e| e.key.len()))
 }
 
 /// Every key the apps know, the shared ones first.
 #[uniffi::export]
 pub fn settings_registry() -> Vec<SettingSpec> {
-    SHARED.iter().chain(APPS).map(Entry::spec).collect()
+    all().map(Entry::spec).collect()
 }
 
 /// The line of one key (an exact key, or one under a prefix). `None`: not a key of the apps.
@@ -346,8 +356,11 @@ mod tests {
     #[test]
     fn keys_are_unique_and_defaults_fit_their_type() {
         let mut seen = HashSet::new();
-        for entry in SHARED.iter().chain(APPS) {
+        let mut ids = HashSet::new();
+        for entry in all() {
             assert!(seen.insert(entry.key), "{} twice", entry.key);
+            assert!(ids.insert(entry.id), "{} names two rows", entry.id);
+            assert!(entry.key.matches('*').count() <= 1, "{}", entry.key);
             assert!(!entry.key.contains(['<', ' ']), "{}", entry.key);
             if let Some(d) = entry.default_value() {
                 assert!(entry.accepts(&d), "{} refuses its default", entry.key);
@@ -387,6 +400,56 @@ mod tests {
             Some(SettingValue::bool(false))
         );
         assert!(setting_spec("nope".into()).is_none());
+    }
+
+    /// L3-1: the id of the project is in the middle of the key, and the value is in the key-value
+    /// store of the machine, not in `/api/settings`.
+    #[test]
+    fn a_project_value_is_found_by_the_name_after_its_id() {
+        let one = setting_spec("settings.project.p-1.continueAfterRestart".into()).unwrap();
+        assert_eq!(one.storage, SettingStorage::DaemonKv);
+        assert_eq!(one.scope, SettingScope::Project);
+        assert_eq!(one.key, "settings.project.");
+        assert_eq!(one.suffix, ".continueAfterRestart");
+        assert!(one.is_prefix && one.default_value.is_none());
+        let machine = setting_spec("settings.continueAfterRestart".into()).unwrap();
+        assert_eq!(machine.storage, SettingStorage::DaemonKv);
+        assert_eq!(machine.scope, SettingScope::Machine);
+        assert_eq!(machine.default_value, Some(SettingValue::bool(true)));
+        // Not a field of /api/settings, and a key without its id is not a key.
+        assert!(setting_spec("continueAfterRestart".into()).is_none());
+        assert!(setting_spec("settings.project..continueAfterRestart".into()).is_none());
+        assert!(setting_spec("settings.project.p-1.nope".into()).is_none());
+        // An id may hold dots.
+        let id = setting_spec("settings.project.a.b.pinned".into())
+            .unwrap()
+            .id;
+        assert_eq!(
+            id,
+            setting_spec("settings.project.a.pinned".into()).unwrap().id
+        );
+    }
+
+    /// Every value a project may have for itself has a row for the machine too.
+    #[test]
+    fn a_project_value_stands_over_a_machine_value() {
+        for name in super::super::registry_machine::PROJECT_SETTINGS {
+            let machine = find(&format!("settings.{name}")).expect(name);
+            let project = find(&format!("settings.project.p.{name}")).expect(name);
+            assert_eq!(machine.scope, SettingScope::Machine, "{name}");
+            assert_eq!(project.scope, SettingScope::Project, "{name}");
+            assert!(project.default_value().is_none(), "{name}");
+            let default = machine.default_value().unwrap();
+            assert!(project.accepts(&default), "{name}: another type");
+        }
+    }
+
+    /// L3-5: the iPhone reads text only, a number leaves it on its old value.
+    #[test]
+    fn the_days_before_auto_settle_are_a_text() {
+        let days = find("settings.autoSettleAfterDays").unwrap();
+        assert_eq!(days.default_value(), Some(SettingValue::text("7")));
+        assert!(!days.accepts(&SettingValue::Int { value: 7 }));
     }
 
     #[test]

@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use crate::client::lock;
 use crate::logic::fields::Fields;
+use crate::logic::swift;
 
 /// A notification to post.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -94,10 +95,89 @@ impl BrowserInterventions {
     }
 }
 
+/// The card of a `browser_intervention` in the timeline.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BrowserInterventionCard {
+    /// "This website needs you", then "Done, thank you".
+    pub title: String,
+    /// Title of the page, else its address.
+    pub page: Option<String>,
+    /// "Captcha", "Verification code (2FA)".
+    pub reasons: Vec<String>,
+    pub is_resolved: bool,
+    /// "Take control" and "Hand back" act on this tab; none when it is over.
+    pub tab_id: Option<String>,
+}
+
+/// `json`: the item (`timeline_item_json`). `None`: not such an item.
+#[uniffi::export]
+pub fn browser_intervention_card(json: String) -> Option<BrowserInterventionCard> {
+    let o = swift::json_object(&json)?;
+    let item = Fields(&o);
+    let f = item.object("kind").unwrap_or(item);
+    if f.text("type")? != "browser_intervention" {
+        return None;
+    }
+    let is_resolved = f.text("status").as_deref() == Some("resolved");
+    let filled = |key: &str| f.text(key).filter(|t| !t.is_empty());
+    let label = |r: String| match r.as_str() {
+        "captcha" => "Captcha".into(),
+        "password" => "Password".into(),
+        "two_factor" => "Verification code (2FA)".into(),
+        "dialog" => "Dialog".into(),
+        _ => r,
+    };
+    Some(BrowserInterventionCard {
+        title: if is_resolved {
+            "Done, thank you"
+        } else {
+            "This website needs you"
+        }
+        .into(),
+        page: filled("title").or_else(|| filled("url")),
+        reasons: f
+            .texts("reasons")
+            .unwrap_or_default()
+            .into_iter()
+            .map(label)
+            .collect(),
+        is_resolved,
+        tab_id: filled("tab_id").filter(|_| !is_resolved),
+    })
+}
+
 /// Written from `BrowserInterventionNotifier`.
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Written from the card of the Swift timeline.
+    #[test]
+    fn a_card_says_what_the_page_wants() {
+        let card = |status: &str, title: &str| {
+            browser_intervention_card(format!(
+                r#"{{"id":"i","kind":{{"type":"browser_intervention","status":"{status}","title":"{title}",
+                "url":"https://a.b","tab_id":"t","reasons":["captcha","two_factor","other"]}}}}"#
+            ))
+            .unwrap()
+        };
+        let open = card("pending", "");
+        assert_eq!(open.title, "This website needs you");
+        assert_eq!(open.page.as_deref(), Some("https://a.b"));
+        assert_eq!(
+            open.reasons,
+            ["Captcha", "Verification code (2FA)", "other"]
+        );
+        assert_eq!(open.tab_id.as_deref(), Some("t"));
+        let done = card("resolved", "Log in");
+        assert_eq!(
+            (done.title.as_str(), done.tab_id),
+            ("Done, thank you", None)
+        );
+        assert_eq!(done.page.as_deref(), Some("Log in"));
+        let other = r#"{"type":"command"}"#;
+        assert_eq!(browser_intervention_card(other.into()), None);
+    }
 
     #[test]
     fn a_request_is_announced_once_and_never_at_the_start() {

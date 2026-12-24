@@ -57,4 +57,5 @@ pub mod threads;
 pub mod timeline;
 pub mod usage;
 pub mod viewer;
+pub mod voice;
 pub mod widgets;

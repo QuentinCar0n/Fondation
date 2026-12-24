@@ -7,7 +7,7 @@
 mod bindings;
 pub mod custom;
 pub mod look;
-mod model;
+pub mod model;
 pub mod snapshot;
 #[cfg(test)]
 mod tests;

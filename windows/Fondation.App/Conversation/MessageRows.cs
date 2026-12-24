@@ -193,6 +193,9 @@ internal sealed partial class UserRow : GroupView, ITimelineRow
             SecondaryButtonText = Texts.Message_EditFiles, PrimaryButtonText = Texts.Message_EditKeep, IsSecondaryButtonEnabled = Message.canRevertFiles, DefaultButton = ContentDialogButton.Primary,
             RequestedTheme = ((FrameworkElement)XamlRoot.Content).ActualTheme,
         };
+        // Three buttons share the width: the usual one cuts "Revert and keep changes".
+        dialog.Resources["ContentDialogMinWidth"] = 660.0;
+        dialog.Resources["ContentDialogMaxWidth"] = 660.0;
         void Turn() { if (!Message.canEdit) dialog.Hide(); }
         var page = Services.Conversation.Page;
         page.Updated += Turn;

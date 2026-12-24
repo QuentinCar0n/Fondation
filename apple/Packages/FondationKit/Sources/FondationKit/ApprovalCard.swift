@@ -68,6 +68,8 @@ public extension ApprovalDecisionValue {
 
 public struct ApprovalCard: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.requestCardPlace) private var place
     let subject: ApprovalSubject
     let source: String?
     let bot: Bot?
@@ -140,11 +142,12 @@ public struct ApprovalCard: View {
 
     private var standard: some View {
         let s = summary
-        return VStack(alignment: .leading, spacing: 12) {
+        // On a panel at the largest text sizes the command comes first: there may be room for one line.
+        let commandLeads = place != nil && typeSize.isAccessibilitySize
+        return RequestCardStack {
+            if commandLeads, let command { ApprovalCommandBox(text: command) }
             ApprovalCardHeader(bot: bot, systemImage: s.systemImage, headline: s.headline, subtitle: s.subtitle, source: source)
-            if let command {
-                ApprovalCommandBox(text: command)
-            }
+            if !commandLeads, let command { ApprovalCommandBox(text: command) }
             if let risk = s.risk {
                 ApprovalRiskLine(risk: risk)
             }
@@ -167,17 +170,24 @@ public struct ApprovalCard: View {
                 Text(notice).textFont(ApprovalMetrics.subtitle).lineSpacing(2).foregroundStyle(FStyle.fgMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if place != nil { footnoteLine }
+        } actions: {
             ApprovalActions(subject: subject, appName: appName, allowsNote: allowsNote, disabled: disabled, onAnswer: onAnswer)
                 .id(requestId) // a note belongs to its request
                 .padding(.top, 2)
-            if let footnote {
-                Text(footnote).textFont(ApprovalMetrics.small).foregroundStyle(FStyle.fgMuted(scheme))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            if place == nil { footnoteLine }
         }
         .modifier(ApprovalCardSurface())
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(ApprovalWords.header): \(s.headline)")
+    }
+
+    /// Under the buttons, or with what scrolls on a panel.
+    @ViewBuilder private var footnoteLine: some View {
+        if let footnote {
+            Text(footnote).textFont(ApprovalMetrics.small).foregroundStyle(FStyle.fgMuted(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

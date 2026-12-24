@@ -1217,7 +1217,7 @@ struct ProposedPlanCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        RequestCardStack(spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "list.bullet.clipboard")
                     .foregroundStyle(FondationPalette.terracotta)
@@ -1285,7 +1285,7 @@ struct ProposedPlanCard: View {
                 }
                 .buttonStyle(.plain)
             }
-
+        } actions: {
             if decision == nil {
                 HStack(spacing: 8) {
                     Button("Approve and run") {

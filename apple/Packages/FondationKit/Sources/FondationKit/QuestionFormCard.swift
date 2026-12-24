@@ -52,6 +52,7 @@ public struct QuestionFormCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.requestCardPlace) private var place
     let questions: [UserInputQuestionDTO]
     @Binding var drafts: [String: PendingUserInputDraft]
     /// Question shown.
@@ -99,7 +100,7 @@ public struct QuestionFormCard: View {
     private var index: Int { min(max(active, 0), max(questions.count - 1, 0)) }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: phone ? 16 : 12) {
+        RequestCardStack(spacing: phone ? 16 : 12) {
             if questions.indices.contains(index) {
                 // A stack, so the question leaving and the one coming fade over each other.
                 ZStack(alignment: .topLeading) {
@@ -115,6 +116,7 @@ public struct QuestionFormCard: View {
                     .foregroundStyle(FondationPalette.diffRed)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        } actions: {
             footer
         }
         .onChange(of: focusedOther) { _, f in otherFocused?.wrappedValue = f != nil }
@@ -285,8 +287,15 @@ public struct QuestionFormCard: View {
         let bar = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         return bar {
             if !phone { Spacer(minLength: 0) }
-            if index > 0 { backButton }
-            if dismissible { skipButton }
+            if large, place != nil { // two rows at most: the question needs the height
+                HStack(spacing: 10) {
+                    if index > 0 { backButton }
+                    if dismissible { skipButton }
+                }
+            } else {
+                if index > 0 { backButton }
+                if dismissible { skipButton }
+            }
             mainButton(step)
         }
     }

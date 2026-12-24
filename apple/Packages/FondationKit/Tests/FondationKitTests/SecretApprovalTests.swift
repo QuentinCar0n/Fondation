@@ -127,6 +127,19 @@ struct SecretApprovalTests {
         #expect(SecretApprovalWords.alwaysCovers(p[3]) == "Always allow covers every agent in this chat, on every page of this site.")
     }
 
+    /// Nobody chooses "Always allow" without its scope in view: the menu says it, or does not offer it.
+    @Test func theMenuSaysWhatAlwaysCovers() throws {
+        let p = try Self.decode().pending
+        #expect(SecretApprovalWords.alwaysScope(p[0]) == "Every agent in Soma, the whole site")
+        #expect(SecretApprovalWords.alwaysScope(p[2]) == "The bot Ops, the whole site")
+        func actions(_ scope: String?) -> ApprovalActions {
+            ApprovalActions(subject: .command, requestId: "secapr_x", choices: ApprovalScope.allCases, alwaysScope: scope, disabled: false) { _ in }
+        }
+        #expect(actions("Every agent in Soma, the whole site").moreVerbs == [.allowSession, .alwaysAllow])
+        #expect(actions("Every agent in Soma, the whole site").menuScope(.alwaysAllow) == "Every agent in Soma, the whole site")
+        #expect(actions(nil).moreVerbs == [.allowSession])
+    }
+
     // MARK: A locked password manager
 
     @Test func aLockedManagerIsUnlockedNotAllowed() throws {

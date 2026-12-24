@@ -40,6 +40,20 @@ steps:
   - ios: { visible: "fd.plan.card" }
   - sleep: 1000
   - ios: { screenshot: "MC1-two-wait-light" }
+  # At the largest text a plan and a question keep their answers in view too.
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - sleep: 1500
+  - ios: { inside: "fd.plan.approve", of: "fd.mainChat.request.panel" }
+  - ios: { screenshot: "MC1-plan-light-largest" }
+  - ios: { tap: "fd.mainChat.request.next" }
+  - ios: { visible: "fd.question.card", timeout_ms: 5000 }
+  - sleep: 1000
+  - ios: { inside: "fd.question.submit", of: "fd.mainChat.request.panel" }
+  - ios: { screenshot: "MC1-question-light-largest" }
+  - ios: { tap: "fd.mainChat.request.next" }
+  - ios: { visible: "fd.plan.card", timeout_ms: 5000 }
+  - simulator: { content_size: "large" }
+  - sleep: 1000
   - ios: { tap: "fd.mainChat.request.next" }
   - ios: { visible: "fd.question.card", timeout_ms: 5000 }
   - ios: { visible: "fd.mainChat.update" }
@@ -154,13 +168,25 @@ steps:
   - ios: { screenshot: "MC1-approval-higher-up-light" }
   - ios: { tap: "fd.composer.field" }
   - sleep: 1500
+  # No room for the card over the keyboard: its line stays, whole, with the name of the chat.
+  - ios: { gone: "fd.approval.card", timeout_ms: 3000 }
+  - ios: { inside: "fd.mainChat.request", of: "fd.mainChat.request.panel" }
   - ios: { above: "fd.mainChat.request", below: "fd.mainChat.status" }
   # The composer stands on the keyboard: the suggestions take 51 pt above its first row.
   # By its label: the composer of the new chat, under this page, has the same identifier.
   - ios: { above: "Send message", below: "Q", by: 51 }
   - ios: { screenshot: "MC1-approval-keyboard-light" }
   - ios: { dump: "MC1-keyboard" }
-  # With the keyboard up, a pull on the request puts the keyboard away and the request stays.
+  # A press on the line shows the request again and puts the keyboard away. So does a pull.
+  - ios: { tap: "fd.mainChat.request" }
+  - ios: { visible: "fd.approval.card", timeout_ms: 5000 }
+  - ios: { gone: "Q", timeout_ms: 5000 }
+  - ios: { value: "fd.thread.view", equals: "thr_main_chat" }
+  - sleep: 800
+  - ios: { screenshot: "MC1-approval-unfolded-light" }
+  - ios: { tap: "fd.composer.field" }
+  - ios: { gone: "fd.approval.card", timeout_ms: 5000 }
+  - sleep: 800
   - ios: { swipe: "pull", on: "fd.mainChat.request" }
   - sleep: 1200
   - ios: { value: "fd.thread.view", equals: "thr_main_chat" }
@@ -195,7 +221,10 @@ steps:
   - ios: { screenshot: "MC1-approval-dark" }
   - simulator: { content_size: "accessibility-extra-extra-extra-large" }
   - sleep: 1500
-  - ios: { above: "fd.mainChat.request", below: "fd.mainChat.status" }
+  # The answers stay in view under the command; the pill leaves its place to them.
+  - ios: { inside: "fd.approval.approve", of: "fd.mainChat.request.panel" }
+  - ios: { inside: "fd.approval.decline", of: "fd.mainChat.request.panel" }
+  - ios: { above: "fd.approval.decline", below: "Message Main chat" }
   - ios: { screenshot: "MC1-approval-dark-largest" }
   - ios: { dump: "MC1-largest" }
   - simulator: { content_size: "large" }

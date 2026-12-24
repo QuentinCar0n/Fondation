@@ -9,6 +9,7 @@ import SwiftUI
 struct SecretApprovalContent: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.timelineStore) private var store
+    @Environment(\.requestCardPlace) private var place
     let requestId: String
     let subject: ApprovalSubject
     let bot: Bot?
@@ -22,18 +23,24 @@ struct SecretApprovalContent: View {
     private var card: PendingSecretApproval? { SecretApprovals.shared.cards[requestId] }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ApprovalCardHeader(bot: bot, systemImage: SecretApprovalID.isUnlock(requestId) ? "lock" : "key", headline: title, subtitle: nil, source: nil)
-            SecretApprovalLines(detail: SecretApprovalDetail(detail))
+        RequestCardStack {
+            let lines = SecretApprovalDetail(detail)
+            // The item and where it goes: on a panel, on screen as soon as the card opens.
+            VStack(alignment: .leading, spacing: 12) {
+                ApprovalCardHeader(bot: bot, systemImage: SecretApprovalID.isUnlock(requestId) ? "lock" : "key", headline: title, subtitle: nil, source: nil)
+                if place != nil, !lines.site.isEmpty { SecretApprovalLines(lines: lines.site, reason: nil) }
+            }
+            // On a panel the title stops growing there, so that the item and the site fit on a small screen.
+            .dynamicTypeSize(...(place == nil ? DynamicTypeSize.accessibility5 : .accessibility2))
+            .requestCardLead()
+            SecretApprovalLines(lines: place == nil ? lines.lines : lines.others, reason: lines.reason)
             if let notice { note(notice) }
-            ApprovalActions(subject: subject, requestId: requestId, choices: card?.choices, allowsNote: false,
+            if place != nil { lastNote }
+        } actions: {
+            ApprovalActions(subject: subject, requestId: requestId, choices: card?.choices, alwaysScope: card.map(SecretApprovalWords.alwaysScope), allowsNote: false,
                             disabled: disabled, onAnswer: onAnswer)
                 .padding(.top, 2)
-            if let footnote {
-                note(footnote)
-            } else if let card, card.choices.contains(.always) {
-                note(SecretApprovalWords.alwaysCovers(card))
-            }
+            if place == nil { lastNote }
         }
         .modifier(ApprovalCardSurface())
         .accessibilityElement(children: .contain)
@@ -41,6 +48,15 @@ struct SecretApprovalContent: View {
         .task(id: requestId) {
             guard let base = store?.baseURL ?? DeviceConnectorService.shared.baseURL else { return }
             await SecretApprovals.shared.load(requestId, base)
+        }
+    }
+
+    /// Under the buttons, or with what scrolls on a panel.
+    @ViewBuilder private var lastNote: some View {
+        if let footnote {
+            note(footnote)
+        } else if let card, card.choices.contains(.always) {
+            note(SecretApprovalWords.alwaysCovers(card))
         }
     }
 
@@ -53,12 +69,19 @@ struct SecretApprovalContent: View {
 /// `Vault: Private`, one per line, then the agent's reason in quotation marks.
 struct SecretApprovalLines: View {
     @Environment(\.colorScheme) private var scheme
-    let detail: SecretApprovalDetail
+    let lines: [SecretApprovalDetail.Line]
+    let reason: String?
+
+    init(lines: [SecretApprovalDetail.Line], reason: String?) {
+        self.lines = lines
+        self.reason = reason
+    }
+    init(detail: SecretApprovalDetail) { self.init(lines: detail.lines, reason: detail.reason) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(detail.lines.enumerated()), id: \.offset) { _, line in row(line.label, line.value) }
-            if let reason = detail.reason { row(SecretApprovalDetail.reasonLabel, "“\(reason)”") }
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in row(line.label, line.value) }
+            if let reason { row(SecretApprovalDetail.reasonLabel, "“\(reason)”") }
         }
         .textFont(ApprovalMetrics.subtitle)
     }

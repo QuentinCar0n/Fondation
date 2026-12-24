@@ -98,26 +98,45 @@ struct ChildRequestsCard: View {
     @State private var queue = ChildRequestQueue()
     @State private var contentHeight: CGFloat = 1
     @State private var ready: String?
+    @State private var panel = RequestCardPanel()
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// A question answered by a tap on an option has no answers to keep in view: it scrolls whole.
+    static func scrollsWhole(_ item: TurnItem) -> Bool {
+        if case .row? = ChildQuestion.of(item) { true } else { false }
+    }
 
     var body: some View {
         // VStack, not Group: an empty Group has no view, so its .task would never start polling.
         VStack(spacing: 0) {
             if let entry = queue.current {
-                // A ScrollView has no ideal height: measure the card and cap it at its maximum.
-                ScrollView {
-                    card(entry)
-                        .padding(.vertical, 6)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                Group {
+                    if Self.scrollsWhole(entry.item) {
+                        // A ScrollView has no ideal height: measure the card and cap it at its maximum.
+                        ScrollView {
+                            card(entry)
+                                .padding(.vertical, 6)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(height: max(1, min(contentHeight, tallest)))
+                    } else {
+                        card(entry)
+                            .padding(.vertical, 6)
+                            .environment(\.requestCardPlace, RequestCardPlace(panel: panel, id: entry.id))
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [id = entry.id] in panel.setWhole($0, id) }
+                    }
                 }
                 .id(entry.id)
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: max(1, min(contentHeight, tallest)))
                 // A card that comes under the finger does not take the tap meant for the last one.
                 .allowsHitTesting(ready == entry.id)
                 .modifier(ChildRequestsSurface())
                 #if os(iOS)
+                .measuresRequestRoom(panel)
                 .padding(.bottom, 8)
                 #endif
+                // The largest text needs all the room there is.
+                .onChange(of: typeSize.isAccessibilitySize ? .infinity : tallest, initial: true) { _, most in panel.tallest = most }
                 .task(id: entry.id) {
                     try? await Task.sleep(for: .milliseconds(400))
                     if !Task.isCancelled { ready = entry.id }

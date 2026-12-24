@@ -150,3 +150,18 @@ public enum FStyle {
     }
 }
 
+
+/// The bottom edge of a text that goes on below: its last points fade out. The system's own scroll edge
+/// effect works under a bar only.
+enum FBottomFade { static let height: CGFloat = 14 }
+
+extension View {
+    func fBottomFade(_ shown: Bool) -> some View {
+        mask {
+            VStack(spacing: 0) {
+                Rectangle()
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: shown ? FBottomFade.height : 0)
+            }
+        }
+    }
+}

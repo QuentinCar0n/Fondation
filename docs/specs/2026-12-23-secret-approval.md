@@ -114,6 +114,9 @@ Buttons for a `secapr_` card:
   that the agent did not name give `["once", "deny"]`.
 - The card never names a program. The daemon writes a file and does not see which command reads
   it, so a name could only be the agent's own text.
+- The menu says what "Always allow" covers next to it ("Every agent in Soma, the whole site"), and
+  does not offer it while that is not known. On a panel above the composer, the title and the `Site`
+  line are on screen when the card opens.
 - `approve_always` exists only for `secapr_` cards. Any other card reads it as once.
 - An unanswered card closes itself with `{"deny":{"feedback":"timeout"}}`. A question that nobody
   answered closes with the answer `The question closed before it was answered.`, never as skipped.

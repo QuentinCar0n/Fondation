@@ -36,6 +36,10 @@ public struct SecretApprovalDetail: Equatable, Sendable {
     /// Written by the agent: shown as a quote, never as Fondation's word.
     public let reason: String?
 
+    /// Where the password goes, when the title does not name it.
+    var site: [Line] { lines.filter { $0.label == "Site" } }
+    var others: [Line] { lines.filter { $0.label != "Site" } }
+
     /// `Values: ...`, `Vault: ...`, one per line. The reason comes last and keeps every line after
     /// it, so an agent cannot add a line of its own ("Vault: ...") to the card.
     public init(_ text: String?) {
@@ -75,10 +79,19 @@ public enum SecretApprovalWords {
     /// Who "Always allow" covers, in plain words. The daemon binds it to the requester's key: a
     /// project, the chat itself when it has none, or one bot or automation.
     static func alwaysCovers(_ card: PendingSecretApproval) -> String {
+        "Always allow covers \(who(card)), on every page of this site."
+    }
+
+    /// The same, next to "Always allow" in the menu: nobody chooses it without its scope in view.
+    static func alwaysScope(_ card: PendingSecretApproval) -> String {
+        let covered = who(card)
+        return "\(covered.prefix(1).uppercased())\(covered.dropFirst()), the whole site"
+    }
+
+    private static func who(_ card: PendingSecretApproval) -> String {
         let title = card.requester.title
         let anAgent = "an agent in "
-        let who = card.requester.isShared && title.hasPrefix(anAgent) ? "every agent in " + title.dropFirst(anAgent.count) : title
-        return "Always allow covers \(who), on every page of this site."
+        return card.requester.isShared && title.hasPrefix(anAgent) ? "every agent in " + title.dropFirst(anAgent.count) : title
     }
 }
 

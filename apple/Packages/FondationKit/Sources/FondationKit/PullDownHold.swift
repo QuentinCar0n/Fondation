@@ -102,7 +102,7 @@ public final class PullDownView: UIView, UIGestureRecognizerDelegate {
     }
 }
 
-@MainActor private final class KeyboardWatch {
+@MainActor final class KeyboardWatch {
     static let shared = KeyboardWatch()
     private(set) var visible = false
 

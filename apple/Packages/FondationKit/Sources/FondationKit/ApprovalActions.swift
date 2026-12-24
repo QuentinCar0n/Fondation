@@ -15,9 +15,12 @@ public struct ApprovalActions: View {
     public enum Size: Sendable { case regular, compact }
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.requestCardPlace) private var place
     let subject: ApprovalSubject
     /// The answers a saved password card offers (#2), nil on every other card.
     let secretChoices: [ApprovalScope]?
+    /// Who and what "Always allow" covers, said next to it in the menu.
+    let alwaysScope: String?
     let primary: ApprovalVerb
     let appName: String?
     let allowsNote: Bool
@@ -30,11 +33,12 @@ public struct ApprovalActions: View {
     @State private var note = ""
 
     /// - requestId: a saved password request (`secapr_`) offers `choices` only: once and a refusal
-    ///   where they are not known.
-    public init(subject: ApprovalSubject, requestId: String? = nil, choices: [ApprovalScope]? = nil, appName: String? = nil, allowsNote: Bool = true, disabled: Bool,
+    ///   where they are not known. "Always allow" is offered only with `alwaysScope`.
+    public init(subject: ApprovalSubject, requestId: String? = nil, choices: [ApprovalScope]? = nil, alwaysScope: String? = nil, appName: String? = nil, allowsNote: Bool = true, disabled: Bool,
                 size: Size = .regular, onAnswer: @escaping (ApprovalAnswer) -> Void) {
         self.subject = subject
         self.secretChoices = SecretApprovalID.matches(requestId) ? choices ?? [.once, .decline] : nil
+        self.alwaysScope = alwaysScope
         self.primary = ApprovalVerb.primary(requestId: requestId)
         self.appName = appName
         self.allowsNote = allowsNote
@@ -57,8 +61,8 @@ public struct ApprovalActions: View {
         #endif
     }
 
-    private var moreVerbs: [ApprovalVerb] {
-        if let secretChoices { return ApprovalVerb.moreForSecret(choices: secretChoices) }
+    var moreVerbs: [ApprovalVerb] {
+        if let secretChoices { return ApprovalVerb.moreForSecret(choices: secretChoices).filter { $0 != .alwaysAllow || alwaysScope != nil } }
         return ApprovalVerb.more(for: subject, appName: appName, allowsNote: allowsNote)
     }
 
@@ -67,8 +71,15 @@ public struct ApprovalActions: View {
             if Self.stacks(size: size, typeSize: typeSize) {
                 VStack(spacing: 8) {
                     allowButton
-                    declineButton
-                    moreMenu(stacked: true)
+                    if place == nil {
+                        declineButton
+                        moreMenu(stacked: true)
+                    } else { // two rows, not three: the request needs the height
+                        HStack(spacing: 8) {
+                            moreMenu(stacked: false)
+                            declineButton
+                        }
+                    }
                 }
             } else if Self.hugs(size: size) {
                 // Mac card: native buttons at their own width, primary last on the right.
@@ -133,10 +144,14 @@ public struct ApprovalActions: View {
     private func menu(stacked: Bool) -> some View {
         Menu {
             ForEach(moreVerbs, id: \.self) { verb in
-                Button(role: verb.declines ? .destructive : nil) {
-                    if verb == .declineWithNote { noting = true } else { answer(verb) }
-                } label: {
-                    Label(verb.title(app: appName), systemImage: verb.systemImage)
+                if let scope = menuScope(verb) {
+                    #if os(macOS)
+                    Section(scope) { menuItem(verb) }
+                    #else
+                    menuItem(verb, scope: scope)
+                    #endif
+                } else {
+                    menuItem(verb)
                 }
             }
         } label: {
@@ -151,6 +166,23 @@ public struct ApprovalActions: View {
         .accessibilityLabel(ApprovalWords.moreOptions)
         .accessibilityHint(secretChoices == nil ? "Allow for this session, allow once, or decline with a note"
             : moreVerbs.map { $0.title() }.joined(separator: ", "))
+    }
+
+    /// The line next to a verb whose reach its title does not say.
+    func menuScope(_ verb: ApprovalVerb) -> String? { verb == .alwaysAllow ? alwaysScope : nil }
+
+    private func menuItem(_ verb: ApprovalVerb, scope: String? = nil) -> some View {
+        Button(role: verb.declines ? .destructive : nil) {
+            if verb == .declineWithNote { noting = true } else { answer(verb) }
+        } label: {
+            if let scope { // the second text is the subtitle of the menu item
+                Text(verb.title(app: appName))
+                Text(scope)
+                Image(systemName: verb.systemImage)
+            } else {
+                Label(verb.title(app: appName), systemImage: verb.systemImage)
+            }
+        }
     }
 
     private func answer(_ verb: ApprovalVerb, feedback: String? = nil) {

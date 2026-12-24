@@ -118,6 +118,9 @@ struct MainChatLine: View {
     var detail: String?
     var dim = false
     var trailing: String?
+    /// The most lines at the accessibility text sizes; one below them.
+    var lines = 4
+    var hint = "Opens the chat"
     let spoken: String
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -140,7 +143,7 @@ struct MainChatLine: View {
                         .frame(width: size + 4)
                 }
                 text
-                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
+                    .lineLimit(typeSize.isAccessibilitySize ? lines : 1)
                     .truncationMode(.tail)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -159,7 +162,7 @@ struct MainChatLine: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
-        .accessibilityHint("Opens the chat")
+        .accessibilityHint(hint)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { action() }
     }
@@ -257,12 +260,13 @@ struct MainChatPlanCard: View {
     private var markdown: String { item.kind.markdown ?? "" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        RequestCardStack {
             Text(MobilePlanText.title(markdown) ?? item.kind.title ?? "Proposed plan")
                 .textFont(16, weight: .bold)
                 .foregroundStyle(MThread.fg(scheme))
                 .accessibilityAddTraits(.isHeader)
             MarkdownView(MobilePlanText.stripTitle(markdown), textSize: 15, onOpenFile: callbacks.onOpenFile)
+        } actions: {
             MobilePlanAnswers(itemId: item.id, callbacks: callbacks)
         }
         .mThreadCard()

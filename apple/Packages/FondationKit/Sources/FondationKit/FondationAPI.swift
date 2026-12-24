@@ -83,6 +83,8 @@ public final class FondationStoreViewModel {
         didSet { ProviderAccountBook.shared.accounts = providerAccounts }
     }
     public var settings: ServerSettings?
+    /// The settings as each host last sent them: a save sends only what differs (SettingsWriteBack.swift).
+    @ObservationIgnored var hostSettings: [URL: ServerSettings] = [:]
     public var mcpServers: [McpServerConfig] = []
     /// État OAuth de chaque serveur MCP, tenu par le daemon (`/api/mcp-oauth/servers`).
     public var mcpSignIns: [String: McpSignInState] = [:]
@@ -1170,7 +1172,8 @@ public final class FondationStoreViewModel {
                 return OutboxReply(status: status, failure: sent.failure)
             }
         }
-        if followUp != nil, targetThread?.runState.isWorking == true, attachments.isEmpty {
+        if let followUp, targetThread?.runState.isWorking == true, attachments.isEmpty,
+           !FollowUpSettingValue.queuesOnOldDaemon(followUp, oldLocal: FollowUpSettingValue.oldLocal) {
             // Same result fields as a turn (`lastSendTurnStatus`, `sendTurnFailure`), and the same
             // idempotency key on a retry. A steer the provider cannot take is queued by the daemon.
             let reply = await postDispatchReportingRefusal([
@@ -1723,7 +1726,7 @@ public final class FondationStoreViewModel {
     public func refreshSettings() async {
         if let (d, _) = try? await daemonData(from: baseURL.appendingPathComponent("api/settings")),
            let s = try? JSONDecoder().decode(ServerSettings.self, from: d) {
-            settings = s
+            keepHostSettings(s)
         }
     }
 
@@ -1731,10 +1734,10 @@ public final class FondationStoreViewModel {
         var req = URLRequest(url: baseURL.appendingPathComponent("api/settings"))
         req.httpMethod = "PUT"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONEncoder().encode(updated)
+        req.httpBody = settingsBody(updated)
         if let (d, _) = try? await daemonData(for: req),
            let saved = try? JSONDecoder().decode(ServerSettings.self, from: d) {
-            settings = saved
+            keepHostSettings(saved)
         }
     }
 

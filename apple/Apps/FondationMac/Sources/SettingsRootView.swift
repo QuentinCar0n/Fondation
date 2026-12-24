@@ -901,6 +901,7 @@ struct SettingsRootView: View {
             await store.deleteKV("keybindings")
             if includeServer, let data = Self.defaultServerSettingsJSON.data(using: .utf8),
                let defaults = try? JSONDecoder().decode(ServerSettings.self, from: data) {
+                await store.refreshSettings() // a save sends what differs from the host
                 await store.saveSettings(defaults)
             }
         }

@@ -19,6 +19,50 @@ struct FollowUpRoutingTests {
         }
     }
 
+    /// Its copy ran: the line above it still says that the agent did not read this one.
+    @Test func aSteerNobodyReadStaysNotReadOnceItsCopyRan() {
+        let labels = FollowUpLabels()
+        labels.set([FollowUpRecord(clientMsgId: "a", mode: "steer", decidedBy: "user", reason: "", text: "Use staging")], thread: "t")
+        labels.setQueue([QueuedTurnDTO(runId: "str_a", text: "Use staging")], thread: "t")
+        #expect(labels.undelivered["t"] == ["a"] && labels.unread["t"] == nil)
+        labels.setQueue([], thread: "t")
+        #expect(labels.undelivered["t"] == [] && labels.unread["t"] == ["a"])
+        #expect(FollowUpLine.steered(labels.steer(thread: "t", text: "Use staging"), unread: false, missed: true, live: false, compact: true)
+            == FollowUpLine(text: "Not read"))
+    }
+
+    @Test func aMessageQueuedFromAnotherDeviceIsLookedUpOnce() {
+        let labels = FollowUpLabels()
+        labels.set([FollowUpRecord(clientMsgId: "known", mode: "queue", decidedBy: "rule", reason: "x", text: "a")], thread: "t")
+        let queue = [QueuedTurnDTO(runId: "known", text: "a"), QueuedTurnDTO(runId: "other", text: "b")]
+        #expect(!labels.hasNews([queue[0]], thread: "t"))
+        #expect(labels.hasNews(queue, thread: "t"))
+        #expect(!labels.hasNews(queue, thread: "t"))
+    }
+
+    @Test func queueStaysAQueueWithAnOldDaemon() {
+        #expect(FollowUpSettingValue.queuesOnOldDaemon("queue", oldLocal: nil))
+        #expect(FollowUpSettingValue.queuesOnOldDaemon("auto", oldLocal: "queue"))
+        #expect(!FollowUpSettingValue.queuesOnOldDaemon("auto", oldLocal: nil))
+        #expect(!FollowUpSettingValue.queuesOnOldDaemon("steer", oldLocal: "queue"))
+    }
+
+    /// Another device changed `follow_up_mode` since this copy was read: a save of the theme leaves it alone.
+    @Test func aSaveSendsOnlyWhatThisDeviceChanged() throws {
+        let json = #"{"keep_awake_while_working":true,"stream_reasoning":true,"auto_capture_checkpoints":true,"require_device_approval":false,"worktree_cleanup_after_days":14,"preferred_editor":"cursor","theme":"system","translucent_sidebar":true,"default_provider_instance_id":"claude-default","default_runtime_mode":"auto","follow_up_mode":"queue"}"#
+        let read = try JSONDecoder().decode(ServerSettings.self, from: Data(json.utf8))
+        var changed = read
+        changed.theme = "dark"
+        changed.keepAwakeWhileWorking = false
+        func body(_ s: ServerSettings, since: ServerSettings?) throws -> [String: Any]? {
+            try JSONSerialization.jsonObject(with: try #require(s.changes(since: since))) as? [String: Any]
+        }
+        let sent = try body(changed, since: read)
+        #expect(sent.map { Set($0.keys) } == ["theme", "keep_awake_while_working"])
+        #expect(try body(read, since: read)?.isEmpty == true)
+        #expect(try body(read, since: nil)?["follow_up_mode"] as? String == "queue")
+    }
+
     @Test func aDaemonRecordDecodesWithItsReason() throws {
         let json = #"{"client_msg_id":"fu_1","mode":"steer","decided_by":"rule","reason":"about the running task","text":"no, the other file","at_ms":5}"#
         let r = try JSONDecoder().decode(FollowUpRecord.self, from: Data(json.utf8))

@@ -19,8 +19,11 @@ struct FollowUpLine: Equatable {
 
     /// `live`: the message's turn runs now. `compact`: iPhone and iPad.
     /// `undelivered`: the agent never got it, the daemon queued it (its "Send now" is in the queue).
-    static func steered(_ record: FollowUpRecord?, unread: Bool, undelivered: Bool = false, live: Bool, compact: Bool) -> FollowUpLine {
+    /// `missed`: the same once its copy has left the queue.
+    static func steered(_ record: FollowUpRecord?, unread: Bool, undelivered: Bool = false, missed: Bool = false, live: Bool,
+                        compact: Bool) -> FollowUpLine {
         if undelivered { return FollowUpLine(text: "Not read, queued") }
+        if missed { return FollowUpLine(text: "Not read") }
         let text = record?.alsoQueued == true ? "Steered, also queued" : unread ? "Steered · waiting to be read" : "Steered"
         guard let record, live else { return FollowUpLine(text: compact ? (unread ? "Waiting to be read" : nil) : text) }
         return FollowUpLine(text: text, canSwitch: !record.alsoQueued)
@@ -67,6 +70,7 @@ struct SteerMarker: View {
 
     private var record: FollowUpRecord? { threadId.isEmpty ? nil : labels.steer(thread: threadId, text: text) }
     private var undelivered: Bool { record.map { labels.undelivered[threadId]?.contains($0.clientMsgId) == true } ?? false }
+    private var missed: Bool { !undelivered && record.map { labels.unread[threadId]?.contains($0.clientMsgId) == true } ?? false }
     /// Changes when a message enters or leaves the queue, from any device. Read only while it matters.
     private var queuedTurns: Int? {
         live ? store?.shell?.activeThreads.first { $0.id == threadId }.map { Int($0.queuedTurns ?? 0) } : nil
@@ -74,9 +78,9 @@ struct SteerMarker: View {
 
     var body: some View {
         #if os(iOS)
-        let line = FollowUpLine.steered(record, unread: unread, undelivered: undelivered, live: live, compact: true)
+        let line = FollowUpLine.steered(record, unread: unread, undelivered: undelivered, missed: missed, live: live, compact: true)
         #else
-        let line = FollowUpLine.steered(record, unread: unread, undelivered: undelivered, live: live, compact: false)
+        let line = FollowUpLine.steered(record, unread: unread, undelivered: undelivered, missed: missed, live: live, compact: false)
         #endif
         Group {
             if line.canSwitch, let record, let switcher = labels.switcher {
@@ -98,12 +102,13 @@ struct SteerMarker: View {
 
     private func label(_ line: FollowUpLine) -> some View {
         FollowUpLineLabel(symbol: "arrow.turn.down.right", text: line.text,
-                          spoken: undelivered ? "Not read, queued" : unread ? "Steered · waiting to be read" : "Steered", help: help)
+                          spoken: undelivered ? "Not read, queued" : missed ? "Not read" : unread ? "Steered · waiting to be read" : "Steered", help: help)
             .accessibilityIdentifier("fd.followup.steered")
     }
 
     private var help: String {
         if undelivered { return "The agent could not read this. It waits in the queue." }
+        if missed { return "The agent could not read this. Its copy left the queue." }
         if let record { return record.alsoQueued ? "\(record.help). Also queued to run after this turn." : record.help }
         return unread ? "Waiting for the agent to read this. It reads steers between steps, after a running command finishes."
             : "Steered the active turn"

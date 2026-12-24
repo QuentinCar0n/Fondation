@@ -95,6 +95,17 @@ public enum FollowUpSettingValue {
         guard daemon == nil, let old = oldLocal, old == queue || old == steer else { return nil }
         return old
     }
+
+    /// A daemon from before the follow-up route takes a steer or a turn, which it queues behind the running
+    /// one: "Queue" chosen for this message, or in the old local setting of the app, stays a queue.
+    static func queuesOnOldDaemon(_ mode: String, oldLocal: String?) -> Bool {
+        mode == queue || mode == auto && oldLocal == queue
+    }
+
+    /// The old local choice of the iPhone, then of the Mac.
+    static var oldLocal: String? {
+        ["fondation.mobile.followUp", "pref.chat.followUpBehavior"].lazy.compactMap { UserDefaults.standard.string(forKey: $0) }.first
+    }
 }
 
 /// Recent routing decisions per thread, read by the timeline labels. Separate from the store so
@@ -109,9 +120,22 @@ public final class FollowUpLabels {
 
     /// Steered messages the agent never got: the daemon put them in the queue (by thread).
     public private(set) var undelivered: [String: Set<String>] = [:]
+    /// The same ones once their copy has left the queue: the agent did not read this line, even when it reads
+    /// the copy later.
+    public private(set) var unread: [String: Set<String>] = [:]
 
     /// Threads whose decisions were read once this session.
     @ObservationIgnored var loaded: Set<String> = []
+    /// Queued messages without a decision here, already looked up once.
+    @ObservationIgnored private var asked: Set<String> = []
+
+    /// Whether the queue holds a message sent from another device since the decisions were read. Each message
+    /// counts once: a message sent by an older app has no decision at all.
+    func hasNews(_ queued: [QueuedTurnDTO], thread: String) -> Bool {
+        let new = queued.map(\.runId).filter { self.queued(thread: thread, runId: $0) == nil && !asked.contains($0) }
+        asked.formUnion(new)
+        return !new.isEmpty
+    }
 
     public func set(_ records: [FollowUpRecord], thread: String) {
         if byThread[thread] != records { byThread[thread] = records }
@@ -120,6 +144,8 @@ public final class FollowUpLabels {
     /// Compares the steers with the thread's queue.
     func setQueue(_ queued: [QueuedTurnDTO], thread: String) {
         let lost = Self.undelivered(byThread[thread] ?? [], queued: queued)
+        let gone = (undelivered[thread] ?? []).subtracting(lost)
+        if !gone.isEmpty { unread[thread, default: []].formUnion(gone) }
         if undelivered[thread] ?? [] != lost { undelivered[thread] = lost }
     }
 
@@ -184,12 +210,14 @@ extension FondationStoreViewModel {
     }
 
     /// Reads the thread's recent decisions for the labels (other devices' sends included).
-    public func loadFollowUps(threadId: String) async {
+    @discardableResult
+    public func loadFollowUps(threadId: String) async -> Bool {
         installFollowUpSwitcher()
         guard let (d, resp) = try? await daemonData(from: baseURL.appendingPathComponent("api/threads/\(threadId)/followups")),
               (resp as? HTTPURLResponse)?.statusCode == 200,
-              let list = try? JSONDecoder().decode([FollowUpRecord].self, from: d) else { return }
+              let list = try? JSONDecoder().decode([FollowUpRecord].self, from: d) else { return false }
         FollowUpLabels.shared.set(list, thread: threadId)
+        return true
     }
 
     /// Reads the decisions and the queue again, for a label on screen: another device may have
@@ -203,7 +231,10 @@ extension FondationStoreViewModel {
     /// Reads a thread's decisions the first time it opens (sends from another device show too).
     func loadFollowUpsOnce(_ threadId: String) {
         guard FollowUpLabels.shared.loaded.insert(threadId).inserted else { return }
-        Task { await loadFollowUps(threadId: threadId) }
+        Task {
+            // Read again at the next refresh of the chat when this one did not work.
+            if !(await loadFollowUps(threadId: threadId)) { FollowUpLabels.shared.loaded.remove(threadId) }
+        }
     }
 
     /// The one-tap switch: Queued becomes Steered now; Steered is also queued to run after the turn.

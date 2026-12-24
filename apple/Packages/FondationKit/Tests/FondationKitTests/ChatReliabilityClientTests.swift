@@ -169,6 +169,20 @@ import Testing
         #expect(turns.map { $0["runtime_mode"] as? String } == [nil, "full_access"])
     }
 
+    /// #11: a daemon from before the follow-up route queues a turn; a steer went into the running task.
+    @Test func queueChosenForAMessageIsNotASteerOnAnOldDaemon() async {
+        ChatReliabilityStub.reset { sent in
+            if sent.path == "/api/dispatch" { return (200, Data("{}".utf8)) }
+            return sent.path == "/api/threads/W" ? (200, Self.pageJSON("W", run: "running", items: [])) : (404, Data())
+        }
+        let s = store()
+        s.selectedThreadId = "W"
+        s.currentPage = Self.page("W", run: "running", [])
+        await s.sendTurn(text: "later", threadId: "W", route: .followUp("queue"))
+        await s.sendTurn(text: "now", threadId: "W", route: .followUp("steer"))
+        #expect(Self.dispatched().map { $0["type"] as? String } == ["send_turn", "steer_run"])
+    }
+
     /// #11: a message typed during a turn runs with what the composer showed, not with the running turn's mode.
     @Test func aMessageDuringATurnCarriesItsModeAndModel() async {
         ChatReliabilityStub.reset { sent in sent.path.hasSuffix("/followup") ? (409, Data()) : (404, Data()) }

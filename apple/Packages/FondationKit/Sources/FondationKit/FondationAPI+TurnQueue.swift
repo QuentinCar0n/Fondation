@@ -161,7 +161,10 @@ extension FondationStoreViewModel {
     public func loadTurnQueue(threadId: String) async -> TurnQueueDTO? {
         guard let (data, resp) = try? await DaemonClient.shared.data(from: queueURL(threadId)),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return try? JSONDecoder().decode(TurnQueueDTO.self, from: data)
+        guard let queue = try? JSONDecoder().decode(TurnQueueDTO.self, from: data) else { return nil }
+        // Sent from another device: why it waits is read with it (#11).
+        if FollowUpLabels.shared.hasNews(queue.queued, thread: threadId) { Task { await loadFollowUps(threadId: threadId) } }
+        return queue
     }
 
     private func queueCall(_ url: URL, method: String, body: [String: Any?]? = nil, accepts: Set<Int> = [204]) async -> Bool {

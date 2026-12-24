@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -156,6 +156,8 @@ pub(crate) struct AccountAuth {
     http: reqwest::Client,
     /// Serializes key creation and token refresh: a refresh token may be used once.
     lock: tokio::sync::Mutex<()>,
+    /// For the work that must end once started, see `whole`.
+    me: Weak<Self>,
 }
 
 impl AccountAuth {
@@ -166,11 +168,30 @@ impl AccountAuth {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap_or_default();
-        Arc::new(Self {
+        Arc::new_cyclic(|me| Self {
             store,
             http,
             lock: tokio::sync::Mutex::new(()),
+            me: me.clone(),
         })
+    }
+
+    /// Runs `work` to its end even when the caller goes away. A refresh token is worth one
+    /// exchange: a call dropped between the exchange and the save would keep the used one, and
+    /// the service ends the session at its second use. `work` takes the lock
+    /// itself, so the next call waits for it.
+    async fn whole<T, F>(
+        &self,
+        work: impl FnOnce(Arc<Self>) -> F + Send + 'static,
+    ) -> Result<T, ClientError>
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, ClientError>> + Send + 'static,
+    {
+        let me = self.me.upgrade().ok_or(ClientError::Cancelled)?;
+        // It fails when the runtime stops: the app is closing.
+        let done = tokio::spawn(async move { work(me).await }).await;
+        done.unwrap_or(Err(ClientError::Cancelled))
     }
 
     pub(super) fn session(&self) -> Option<AccountSession> {
@@ -530,8 +551,11 @@ impl AccountAuth {
     /// A session whose access token is valid now. A device that is not approved yet refreshes
     /// on every call when `need_approved`: the approval shows up in the next session.
     pub async fn valid_session(&self, need_approved: bool) -> Result<AccountSession, ClientError> {
-        let _g = self.lock.lock().await;
-        self.valid_session_locked(need_approved).await
+        self.whole(move |me| async move {
+            let _g = me.lock.lock().await;
+            me.valid_session_locked(need_approved).await
+        })
+        .await
     }
 
     async fn valid_session_locked(
@@ -559,12 +583,16 @@ impl AccountAuth {
         &self,
         refused: &str,
     ) -> Result<AccountSession, ClientError> {
-        let _g = self.lock.lock().await;
-        let current = self.session().ok_or(ClientError::Unauthorized)?;
-        if current.access_token != refused {
-            return Ok(current);
-        }
-        self.refresh_locked(&current).await
+        let refused = refused.to_string();
+        self.whole(move |me| async move {
+            let _g = me.lock.lock().await;
+            let current = me.session().ok_or(ClientError::Unauthorized)?;
+            if current.access_token != refused {
+                return Ok(current);
+            }
+            me.refresh_locked(&current).await
+        })
+        .await
     }
 
     pub(super) fn http(&self) -> &reqwest::Client {
@@ -591,7 +619,12 @@ impl AccountAuth {
             .await
         {
             Err(ClientError::Unauthorized) => {
+                let account = s.account_id;
                 let s = self.session_after_refusal(&s.access_token).await?;
+                // Signed in as someone else meanwhile: this call was not theirs.
+                if s.account_id != account {
+                    return Err(ClientError::Unauthorized);
+                }
                 self.call(
                     &s.service_url,
                     method,
@@ -609,6 +642,7 @@ impl AccountAuth {
 /// What `attach_via_connect` needs to open a tunnel, all read under one hold of the lock.
 pub(crate) struct AttachPlan {
     pub service_url: String,
+    pub account_id: String,
     pub host_noise_pub: [u8; 32],
     pub keys: Arc<DeviceKeys>,
 }
@@ -618,6 +652,12 @@ impl AccountAuth {
     /// step under the account lock: a sign-in as another account cannot slip in between the
     /// session being read and the pin being checked or written.
     pub async fn prepare_attach(&self, host_id: &str) -> Result<AttachPlan, ClientError> {
+        let host_id = host_id.to_string();
+        self.whole(move |me| async move { me.plan_attach(&host_id).await })
+            .await
+    }
+
+    async fn plan_attach(&self, host_id: &str) -> Result<AttachPlan, ClientError> {
         let _g = self.lock.lock().await;
         let mut refreshed = false;
         let (s, hosts, devices) = loop {
@@ -656,15 +696,30 @@ impl AccountAuth {
         let keys = self.device_keys_locked()?;
         Ok(AttachPlan {
             service_url: s.service_url,
+            account_id: s.account_id,
             host_noise_pub,
             keys,
         })
     }
 }
 
-impl TokenSource for AccountAuth {
+/// The tokens of one tunnel: those of the account and the service it was opened for. After a
+/// sign-in elsewhere the old service must not receive the new token.
+struct TunnelTokens {
+    auth: Arc<AccountAuth>,
+    service_url: String,
+    account_id: String,
+}
+
+impl TokenSource for TunnelTokens {
     fn token(&self) -> Pin<Box<dyn Future<Output = Result<String, ClientError>> + Send + '_>> {
-        Box::pin(async move { Ok(self.valid_session(true).await?.access_token) })
+        Box::pin(async move {
+            let s = self.auth.valid_session(true).await?;
+            if s.service_url != self.service_url || s.account_id != self.account_id {
+                return Err(ClientError::Unauthorized);
+            }
+            Ok(s.access_token)
+        })
     }
 }
 
@@ -882,7 +937,11 @@ impl FondationClient {
         let tunnel = self
             .run(async move {
                 let plan = auth.prepare_attach(&host_id).await?;
-                let tokens: Arc<dyn TokenSource> = auth;
+                let tokens: Arc<dyn TokenSource> = Arc::new(TunnelTokens {
+                    auth,
+                    service_url: plan.service_url.clone(),
+                    account_id: plan.account_id,
+                });
                 Tunnel::start(TunnelParams {
                     service_url: plan.service_url,
                     host_id,
@@ -920,6 +979,10 @@ impl FondationClient {
         // What was cached from the account's machines goes with the account.
         self.forget_cached(CONNECT_KEY_PREFIX, true);
         super::overview::forget_snapshot(std::path::Path::new(&self.data_dir));
+        // The read state of its machines too: only those paired without it stay.
+        let paired = crate::machines::paired(&*self.platform.secure_store);
+        let paired: Vec<_> = paired.into_iter().map(|m| m.environment_id).collect();
+        self.visits.keep_only(&paired);
         let auth = Arc::clone(&self.account);
         self.run(async move {
             auth.sign_out().await;

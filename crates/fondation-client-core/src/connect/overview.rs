@@ -263,11 +263,9 @@ fn read_snapshot(folder: &Path) -> Option<Snapshot> {
 
 fn write_snapshot(folder: PathBuf, snapshot: &Snapshot) {
     let file = folder.join(SNAPSHOT_FILE);
-    let part = file.with_extension("part");
     let done = serde_json::to_vec(snapshot)
         .map_err(std::io::Error::other)
-        .and_then(|json| std::fs::write(&part, json))
-        .and_then(|()| std::fs::rename(&part, &file));
+        .and_then(|json| crate::logic::private_file::replace(&file, &json));
     if let Err(e) = done {
         tracing::warn!("account snapshot not kept: {}", e.kind());
     }

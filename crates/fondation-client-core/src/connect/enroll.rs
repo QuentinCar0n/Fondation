@@ -2,6 +2,7 @@
 //! the app reads the keys of its own daemon, signs them, and hands the daemon the account's root
 //! to pin.
 
+use crate::logic::machine_words::words;
 use std::sync::Arc;
 
 use reqwest::Method;
@@ -27,7 +28,7 @@ fn enrollment(
 ) -> Result<Value, AccountError> {
     let keys = PublicKeys::of(&identity)
         .filter(|k| certs::host_id(&k.sign) == identity["host_id"].as_str().unwrap_or_default())
-        .ok_or_else(|| failed("This Mac's server did not answer."))?;
+        .ok_or_else(|| failed(&words("This Mac's server did not answer.")))?;
     let id = certs::host_id(&keys.sign);
     let sig = sign(&certs::host_cert(&id, &keys.noise, &keys.sign, me));
     let mut body = identity;
@@ -67,7 +68,9 @@ impl AccountAuth {
         if answer.status == 200 {
             Ok(())
         } else {
-            Err(failed("This Mac's server could not reach the relay."))
+            Err(failed(&words(
+                "This Mac's server could not reach the relay.",
+            )))
         }
     }
 }

@@ -95,6 +95,10 @@ pub struct FondationClient {
     pub(crate) attach_gen: std::sync::atomic::AtomicU64,
     pub(crate) timelines: Mutex<crate::timeline::Timelines>,
     pub(crate) event_filter: Mutex<crate::events::EventFilter>,
+    /// Requests for the shell so far: an older answer never replaces a newer one.
+    shell_asked: std::sync::atomic::AtomicU64,
+    /// Threads archived, settled or deleted since the last whole list, see `shell_pages`.
+    pub(crate) closed: Mutex<std::collections::HashSet<String>>,
     pub(crate) windows: Mutex<crate::paging::Windows>,
     pub(crate) visits: crate::visits::Visits,
     pub(crate) pending_pairing: Mutex<Option<crate::pairing::PendingPairing>>,
@@ -111,6 +115,8 @@ pub struct FondationClient {
 struct ShellState {
     view: Option<ShellView>,
     saved_at_ms: Option<i64>,
+    /// Number of the request it came with (`shell_asked`).
+    asked: u64,
 }
 
 /// The cache identity of a call that starts now: see `FondationClient::cache_ctx`.
@@ -169,6 +175,10 @@ impl FondationClient {
         crate::logging::register(&logger);
         let secure_store_for_account = Arc::clone(&secure_store);
         tracing::info!("client created");
+        if let Err(e) = crate::logic::private_file::folder(std::path::Path::new(&data_dir)) {
+            // The cache and the files say it again, each for itself.
+            tracing::warn!("data folder: {:?}", e.kind());
+        }
         let visits = crate::visits::Visits::open(&data_dir);
         let cache = Cache::open(std::path::Path::new(&data_dir)).map(Arc::new);
         // The shell of the paired environment, shown before any connection.
@@ -196,11 +206,12 @@ impl FondationClient {
                 ShellState {
                     view: Some(view),
                     saved_at_ms: Some(at),
+                    asked: 0,
                 },
             ),
             None => (candidates.into_iter().next(), ShellState::default()),
         };
-        Ok(Arc::new_cyclic(|me| Self {
+        let client = Arc::new_cyclic(|me| Self {
             me: me.clone(),
             runtime: Some(runtime),
             data_dir,
@@ -220,13 +231,17 @@ impl FondationClient {
             attach_gen: std::sync::atomic::AtomicU64::new(0),
             timelines: Mutex::new(Default::default()),
             event_filter: Mutex::new(Default::default()),
+            shell_asked: Default::default(),
+            closed: Mutex::default(),
             windows: Mutex::new(Default::default()),
             visits,
             pending_pairing: Mutex::new(None),
             account: crate::connect::account::AccountAuth::new(secure_store_for_account),
             account_epoch: std::sync::atomic::AtomicU64::new(0),
             protocol_got: std::sync::atomic::AtomicU32::new(0),
-        }))
+        });
+        client.tell_system();
+        Ok(client)
     }
 
     pub fn connection_state(&self) -> ConnectionState {
@@ -268,6 +283,7 @@ impl FondationClient {
             (transport, self.cache_ctx())
         };
         let used = Arc::clone(&transport);
+        let asked = self.shell_asked.fetch_add(1, SeqCst) + 1;
         let snapshot: fondation_protocol::ShellSnapshot = self
             .authed(async move { transport.get_json("/api/shell").await })
             .await?;
@@ -289,14 +305,23 @@ impl FondationClient {
                 detail: "attached again while the shell loaded".into(),
             });
         }
-        *lock(&self.shell) = ShellState {
-            view: Some(view.clone()),
-            saved_at_ms: Some(at),
-        };
+        {
+            let mut shell = lock(&self.shell);
+            // Two answers may cross on the way.
+            if shell.asked > asked {
+                return Ok(());
+            }
+            *shell = ShellState {
+                view: Some(view.clone()),
+                saved_at_ms: Some(at),
+                asked,
+            };
+        }
         if let (Some(cache), Some(key)) = (&self.cache, ctx.key) {
             cache.put_shell(&key, view, at);
         }
         drop(slot);
+        self.tell_system();
         Ok(())
     }
 
@@ -316,6 +341,13 @@ impl FondationClient {
 }
 
 impl FondationClient {
+    /// The texts of the core name the machine of the shell shown.
+    fn tell_system(&self) {
+        let shell = lock(&self.shell);
+        let environment = shell.view.as_ref().and_then(|v| v.environment.as_ref());
+        crate::logic::machine_words::set_shown(environment.map(|e| e.os.as_str()));
+    }
+
     /// Follows the end of a Connect tunnel: when it dies on its own while its transport is still
     /// the current one, the stream stops and the state says why (`SignInRequired` for a refused
     /// login, `AccountRootChanged` for a changed root, `Offline` plus a notice for a device that
@@ -447,6 +479,7 @@ impl FondationClient {
             .map(|(_, view, at)| ShellState {
                 view: Some(view),
                 saved_at_ms: Some(at),
+                asked: 0,
             })
             .unwrap_or_default();
         // The old stream goes before the transport is swapped, so it cannot run on the new one.
@@ -485,6 +518,7 @@ impl FondationClient {
                 old.leave();
             }
         }
+        self.tell_system();
         self.transition(ConnectionState::Offline, None, true);
         tracing::info!("attached to daemon");
         self.refresh_shell().await
@@ -597,19 +631,22 @@ impl FondationClient {
         if !self.transition(ConnectionState::Revoked, None, true) {
             return;
         }
-        // The paired environment is gone: its token, the pointer to it, and everything cached
-        // from it (the shell, the thread pages). The next `new()` shows nothing of it.
+        // The paired environment is gone: everything cached from it (the shell, the thread
+        // pages), its token and the pointer to it. The next `new()` shows nothing of it. The
+        // secure store comes last: one that throws must not keep the conversations.
         let store = &self.platform.secure_store;
         let env = store.get(CURRENT_ENV_KEY.into());
         let endpoint = store.get(CURRENT_ENDPOINT_KEY.into());
         if let Some(env) = &env {
-            crate::machines::forget(&**store, env);
             self.forget_cached(env, false);
             self.visits.forget(env);
         }
         if let Some(endpoint) = &endpoint {
             // Before the first refresh after pairing, the shell sits under the URL.
             self.forget_cached(&normalize(endpoint), false);
+        }
+        if let Some(env) = &env {
+            crate::machines::forget(&**store, env);
         }
         store.remove(CURRENT_ENV_KEY.into());
         store.remove(CURRENT_ENDPOINT_KEY.into());
@@ -652,6 +689,7 @@ impl FondationClient {
             self.attach_gen.fetch_add(1, SeqCst);
             *lock(&self.shell) = ShellState::default();
             lock(&self.timelines).clear();
+            self.tell_system();
         }
         // Queued under the lock: a page save checked against the new generation comes after.
         if let Some(cache) = &self.cache {

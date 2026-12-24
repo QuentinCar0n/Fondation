@@ -74,6 +74,7 @@ struct Inner {
     account_id: Mutex<String>,
     verify_calls: AtomicUsize,
     login_attempts: AtomicUsize,
+    relay_tokens: Mutex<Vec<String>>,
     refuse_logins: AtomicBool,
     closes_seen: AtomicUsize,
     devices_delay_ms: AtomicUsize,
@@ -138,6 +139,7 @@ impl FakeConnect {
             account_id: Mutex::new("acc_1".into()),
             verify_calls: AtomicUsize::new(0),
             login_attempts: AtomicUsize::new(0),
+            relay_tokens: Mutex::default(),
             refuse_logins: AtomicBool::new(false),
             closes_seen: AtomicUsize::new(0),
             devices_delay_ms: AtomicUsize::new(0),
@@ -276,6 +278,10 @@ impl FakeConnect {
     }
     pub fn verify_calls(&self) -> usize {
         self.inner.verify_calls.load(SeqCst)
+    }
+    /// The access tokens the relay was shown.
+    pub fn relay_tokens(&self) -> Vec<String> {
+        self.inner.relay_tokens.lock().clone()
     }
     pub fn login_attempts(&self) -> usize {
         self.inner.login_attempts.load(SeqCst)
@@ -613,6 +619,8 @@ async fn run_link(i: &Arc<Inner>, mut ws: WebSocket, host: &str) {
         return;
     };
     let auth: Value = serde_json::from_str(&auth).unwrap();
+    let token = auth["token"].as_str().unwrap_or_default();
+    i.relay_tokens.lock().push(token.into());
     let (cid, csign, cnoise) = {
         let c = i.client.lock();
         let Some(c) = c.as_ref() else { return };

@@ -638,8 +638,13 @@ async fn a_sign_in_as_another_account_cannot_reset_the_pin_under_a_running_attac
             )
             .await
     });
-    // The attach finishes as A (it holds the account lock from session read to pin check) ...
-    attach.await.unwrap().unwrap();
+    // The attach checks the pin as A (it holds the account lock from session read to pin check).
+    // Its tunnel then has no token: the one of B is not for a tunnel of A ...
+    let attached = attach.await.unwrap();
+    assert!(
+        matches!(attached, Ok(()) | Err(ClientError::Unauthorized)),
+        "{attached:?}"
+    );
     sign_b.await.unwrap().unwrap();
     // ... and B's pin is the one that stands: its account and its root.
     let pin: serde_json::Value =

@@ -59,7 +59,7 @@ pub(crate) const MAX_OPEN_FAILURES: u32 = 3;
 const PING_EVERY: Duration = Duration::from_secs(30);
 const SILENCE_LIMIT: Duration = Duration::from_secs(90);
 /// A link that lived this long was healthy: the next drop retries without the long backoff.
-const STABLE_AFTER: Duration = Duration::from_secs(10);
+const STABLE_AFTER: Duration = Duration::from_secs(5);
 /// Dial failures with a refused login after which the tunnel gives up.
 const MAX_AUTH_FAILURES: u32 = 5;
 const HEAD_LIMIT: usize = 16 * 1024;
@@ -80,6 +80,13 @@ pub(crate) const MAX_INBOUND_TOTAL: usize = 32 << 20;
 /// the whole session, so a reader that reads nothing for `READER_STALL` no longer counts.
 const HOLD_ACK_ABOVE: usize = 1 << 20;
 const READER_STALL: Duration = Duration::from_secs(5);
+/// Most time a WebSocket of the app may hold the ACKs back in each `HOLD_WINDOW`: a reader that is
+/// slow but never stops would else slow every other call for as long as pictures come. Past it
+/// the socket falls behind, and is closed alone (`MAX_INBOUND_PENDING`): the view opens it again.
+/// A download has no such limit, its bytes are all wanted. Nor has the event stream, which the
+/// core reads.
+const SOCKET_HOLD: Duration = Duration::from_secs(2);
+const HOLD_WINDOW: Duration = Duration::from_secs(30);
 /// How often a held ACK is looked at again.
 const HOLD_POLL: Duration = Duration::from_millis(10);
 /// Bytes received after which the actor lets the other tasks of its thread run. Frames that are
@@ -139,6 +146,56 @@ pub(crate) struct TunnelParams {
     pub tokens: Arc<dyn TokenSource>,
 }
 
+/// How long one stream held the ACKs back.
+struct Hold {
+    /// Most in one window; `None`: no limit.
+    limit: Option<Duration>,
+    window: Instant,
+    held: Duration,
+    /// Holds since then.
+    since: Option<Instant>,
+}
+
+impl Hold {
+    fn new(limit: Option<Duration>) -> Self {
+        Hold {
+            limit,
+            window: Instant::now(),
+            held: Duration::ZERO,
+            since: None,
+        }
+    }
+
+    /// `head`: the start of the request that opened the stream.
+    fn of_request(head: &[u8]) -> Self {
+        let head = String::from_utf8_lossy(head).to_ascii_lowercase();
+        let socket = head.contains("\r\nupgrade: websocket") && !head.starts_with("get /ws-json");
+        Self::new(socket.then_some(SOCKET_HOLD))
+    }
+
+    /// `behind`: the reader has too much waiting now. Whether the ACKs wait for it.
+    fn holds(&mut self, behind: bool) -> bool {
+        let now = Instant::now();
+        if now - self.window >= HOLD_WINDOW {
+            self.window = now;
+            self.held = Duration::ZERO;
+            self.since = self.since.map(|_| now);
+        }
+        if !behind {
+            self.held += self.since.take().map_or(Duration::ZERO, |t| now - t);
+            return false;
+        }
+        let since = *self.since.get_or_insert(now);
+        let spent = self.held + (now - since);
+        if self.limit.is_some_and(|most| spent >= most) {
+            self.held = spent;
+            self.since = None;
+            return false;
+        }
+        true
+    }
+}
+
 /// Handle of a running tunnel. Dropping it closes the listener, every stream and the relay link.
 pub(crate) struct Tunnel {
     addr: SocketAddr,
@@ -185,7 +242,7 @@ impl Tunnel {
             cmd_rx,
             cmd_tx: cmd_tx.clone(),
             cancel: cancel.clone(),
-            backoff: Backoff::default(),
+            backoff: Backoff::tunnel(),
             host_offline: false,
             reason: reason_tx,
         };
@@ -629,6 +686,7 @@ struct Stream {
     reader: CancellationToken,
     /// Ends the stream at once, both directions (session gone, or the local side stalled).
     abort: CancellationToken,
+    hold: Hold,
 }
 
 impl Stream {
@@ -697,11 +755,13 @@ impl Actor {
     }
 
     /// Whether a local reader is behind and still reading (see `HOLD_ACK_ABOVE`).
-    fn holds_ack(&self) -> bool {
-        self.streams.values().any(|s| {
-            s.pending.load(SeqCst) > HOLD_ACK_ABOVE
-                && s.took.lock().unwrap_or_else(|p| p.into_inner()).elapsed() < READER_STALL
-        })
+    fn holds_ack(&mut self) -> bool {
+        let mut any = false;
+        for s in self.streams.values_mut() {
+            let behind = s.pending.load(SeqCst) > HOLD_ACK_ABOVE && s.idle() < READER_STALL;
+            any |= s.hold.holds(behind);
+        }
+        any
     }
 
     fn update_window(&self) {
@@ -717,6 +777,7 @@ impl Actor {
         let mut link = Some(first);
         let mut auth_failures = 0u32;
         loop {
+            let mut worked = false;
             if let Some(mut l) = link.take() {
                 let started = Instant::now();
                 match self.serve(&mut l).await {
@@ -729,6 +790,9 @@ impl Actor {
                         self.host_offline = host_offline;
                         if started.elapsed() >= STABLE_AFTER {
                             self.backoff.reset();
+                            self.backoff.link_up();
+                            self.backoff.link_lost();
+                            worked = true;
                         }
                         let _ =
                             tokio::time::timeout(Duration::from_secs(1), l.ws.close(None)).await;
@@ -739,7 +803,13 @@ impl Actor {
                 }
             }
             loop {
-                let wait = self.backoff.next(self.host_offline, random_unit());
+                let next = self.backoff.next(self.host_offline, random_unit());
+                // A link that worked is replaced at once, as in Swift: the session resumes.
+                let wait = if worked && self.backoff.failures() == 1 {
+                    Duration::ZERO
+                } else {
+                    next
+                };
                 tokio::select! {
                     _ = self.cancel.cancelled() => return,
                     _ = tokio::time::sleep(wait) => {}
@@ -972,6 +1042,7 @@ impl Actor {
                         took: Arc::clone(&took),
                         reader: reader.clone(),
                         abort: abort.clone(),
+                        hold: Hold::of_request(&head),
                     },
                 );
                 tokio::spawn(writer_task(write, rx, pending, took, abort));
@@ -1007,6 +1078,33 @@ impl Actor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// K4: a slow reader of pictures does not hold the calls for as long as pictures come.
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_socket_holds_the_acks_for_a_short_time_only() {
+        const UPGRADE: &[u8] = b"GET /api/desktop/stream HTTP/1.1\r\nUpgrade: websocket\r\n\r\n";
+        let held_in = async |head: &[u8], seconds: u64| {
+            let mut hold = Hold::of_request(head);
+            let mut held = 0;
+            for i in 0..seconds * 100 {
+                // It catches up now and then, and falls behind again.
+                held += u64::from(hold.holds(i % 50 != 0));
+                tokio::time::advance(HOLD_POLL).await;
+            }
+            held * 10
+        };
+        let ms = held_in(UPGRADE, 29).await;
+        assert!((1_500..=2_100).contains(&ms), "{ms}");
+        // The next window gives it as much again, no more.
+        let ms = held_in(UPGRADE, 59).await;
+        assert!((3_000..=4_200).contains(&ms), "{ms}");
+        for free in [
+            &b"GET /api/assets/a HTTP/1.1\r\nHost: x\r\n\r\n"[..],
+            b"GET /ws-json?stream_deltas=1 HTTP/1.1\r\nupgrade: websocket\r\n\r\n",
+        ] {
+            assert!(held_in(free, 29).await > 25_000);
+        }
+    }
 
     #[test]
     fn inbound_limits_only_go_down() {

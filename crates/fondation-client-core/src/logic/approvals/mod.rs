@@ -8,6 +8,7 @@ pub mod child;
 pub mod feedback;
 pub mod notification;
 pub mod outbox;
+pub mod plan_file;
 pub mod question;
 pub mod request;
 pub mod summary;

@@ -7,6 +7,7 @@ pub mod app_center;
 pub mod app_notice;
 pub mod center;
 pub mod connection;
+pub mod daemon_toasts;
 pub mod display;
 pub mod engine;
 pub mod model;

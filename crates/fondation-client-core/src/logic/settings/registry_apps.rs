@@ -243,6 +243,11 @@ pub(super) const APPS: &[Entry] = &[
     e("APP-231", "fondation.worktreeCommandsApproved.*", Kind::Text, Text(""), Preferences, Device, Desktop, "Commands of a project approved for its worktrees"),
     e("APP-230", "activity.kind", Kind::Choice(&["pullRequests", "issues"]), Text("pullRequests"), Preferences, Device, Desktop, "List the sidebar button opens: the last one shown"),
     e("APP-229", "fondation.worktreeBaseBranch.*", Kind::Text, Text(""), Preferences, Device, Desktop, "Branch the worktrees of a project start from"),
+    e("APP-232", "pref.threadDetails.items", Kind::Text, Text(""), Preferences, Device, Desktop, "Parts of the thread details shown or hidden: \"tasks=1,servers=0\""),
+    e("APP-233", "pref.threadDetails.order", Kind::Text, Text(""), Preferences, Device, Desktop, "Order of the thread details, ids with commas; empty: the usual one"),
+    e("APP-234", "fondation.threadRepos.*", Kind::Json, Json("[]"), Preferences, Thread, Desktop, "Other repositories shown with a thread"),
+    e("APP-235", "fondation.providerVersions", Kind::Json, Json("{}"), Preferences, Device, Desktop, "Versions of the providers at the last launch, by instance"),
+    e("APP-236", "fondation.envCardPinned", Kind::Bool, Bool(false), Preferences, Device, Desktop, "The thread details stay open over the right panel"),
     e("APP-230", "providerBannerDismissed.*", Kind::Text, Text(""), Preferences, Device, Desktop, "State of an account whose card was closed: available, version, sign-in, program"),
     e("APP-231", "fondation.mobile.openThreadsAtLastUserMessage", Kind::Bool, Bool(false), Preferences, Device, Mobile, "Settings > Chat: a thread opens at the last message of the user"),
 ];

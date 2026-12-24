@@ -101,6 +101,28 @@ pub fn banner_stack(priorities: Vec<Option<i32>>, expanded: bool) -> BannerStack
     }
 }
 
+/// When a notice came: "now", "2 min. ago", "yesterday", "3 wk. ago" (the named, abbreviated
+/// relative dates of the Apple apps).
+#[uniffi::export]
+pub fn notice_age(at_ms: i64, now_ms: i64) -> String {
+    let s = (now_ms - at_ms) / 1000;
+    let (n, unit, last) = match s {
+        ..1 => return "now".into(),
+        1..60 => (s, "sec.", ""),
+        60..3_600 => (s / 60, "min.", ""),
+        3_600..86_400 => (s / 3_600, "hr.", ""),
+        86_400..604_800 => (s / 86_400, "days", "yesterday"),
+        604_800..2_592_000 => (s / 604_800, "wk.", "last wk."),
+        2_592_000..31_536_000 => (s / 2_592_000, "mo.", "last mo."),
+        _ => (s / 31_536_000, "yr.", "last yr."),
+    };
+    if n == 1 && !last.is_empty() {
+        last.into()
+    } else {
+        format!("{n} {unit} ago")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,5 +176,15 @@ mod tests {
         assert!(banner_stack(vec![], false).shown.is_empty());
         assert_eq!(notice_stack_priority(NoticePriority::Critical), 1);
         assert_eq!(notice_stack_priority(NoticePriority::Low), -1);
+    }
+
+    #[test]
+    fn a_date_reads_in_words() {
+        let ago = |s: i64| notice_age(0, s * 1000);
+        assert_eq!([ago(0), ago(-5), ago(30)], ["now", "now", "30 sec. ago"]);
+        assert_eq!([ago(150), ago(7_200)], ["2 min. ago", "2 hr. ago"]);
+        assert_eq!([ago(90_000), ago(200_000)], ["yesterday", "2 days ago"]);
+        assert_eq!([ago(700_000), ago(2_000_000)], ["last wk.", "3 wk. ago"]);
+        assert_eq!([ago(2_600_000), ago(70_000_000)], ["last mo.", "2 yr. ago"]);
     }
 }

@@ -1759,6 +1759,12 @@ pub enum OrchestrationCommand {
         thread_id: String,
         mode: ThreadMode,
     },
+    /// A restart cut the turn of this sub-agent and nothing resumed it: its card fails and its
+    /// report is written (#12). Built by the daemon only.
+    #[serde(skip_deserializing)]
+    EndCutSubagent {
+        thread_id: String,
+    },
     /// The report of a sub-agent's ended turn, added to its parent (#12). Built by the daemon
     /// only: no client can send it.
     #[serde(skip_deserializing)]
@@ -2007,6 +2013,9 @@ pub enum OutboxEffect {
         parent_thread_id: String,
         child_thread_id: String,
         outcome: String,
+        /// The turn that ended: the child may already run its next one.
+        #[serde(default)]
+        run_id: String,
     },
     /// An effect written by a newer build. Skipped, never retried.
     #[serde(other)]

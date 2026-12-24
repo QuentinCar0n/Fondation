@@ -1291,7 +1291,16 @@ impl FondationRuntime {
                 parent_thread_id,
                 child_thread_id,
                 outcome,
-            } => coordinator::write_report(&self, &parent_thread_id, &child_thread_id, &outcome),
+                run_id,
+            } => coordinator::write_report(
+                &self,
+                coordinator::Ended {
+                    parent: parent_thread_id,
+                    child: child_thread_id,
+                    run_id,
+                    outcome,
+                },
+            ),
             OutboxEffect::CancelProviderTurn { thread_id, .. } => {
                 let adapter = self
                     .thread_provider(&thread_id)

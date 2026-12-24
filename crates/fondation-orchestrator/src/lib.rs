@@ -12,8 +12,8 @@ pub use error::OrchestratorError;
 
 mod subagents;
 pub use subagents::{
-    DELEGATE_ORIGIN, MAX_RUNNING_CHILDREN, REPORT_RUN_ID, max_running_children,
-    set_max_running_children,
+    DAEMON_RESTARTED_CODE, DELEGATE_ORIGIN, MAX_RUNNING_CHILDREN, REPORT_RUN_ID,
+    max_running_children, set_max_running_children,
 };
 mod thread_runs;
 mod turn_choices;
@@ -1925,6 +1925,13 @@ fn decide_inner(
         OrchestrationCommand::MarkAccountSlotWait { thread_id, waiting } => {
             subagents::mark_slot_wait(state, thread_id, waiting, now_ms)
         }
+
+        OrchestrationCommand::EndCutSubagent { thread_id } => Ok(subagents::end_cut(
+            state,
+            thread_id,
+            max_running_children(),
+            now_ms,
+        )),
 
         OrchestrationCommand::AddSubagentReport {
             parent_thread_id,

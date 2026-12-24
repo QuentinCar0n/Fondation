@@ -9,7 +9,7 @@ use fondation_protocol::{
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::{Decision, OrchestratorError, OrchestratorState, thread_is_working};
+use crate::{Decision, OrchestratorError, OrchestratorState, current_run_id, thread_is_working};
 
 /// Children of one chat that run at once by default (owner decision 4). The others wait to
 /// start. Settings change it ([`set_max_running_children`]).
@@ -33,6 +33,9 @@ pub const DELEGATE_ORIGIN: &str = "delegate";
 
 /// Run id of the report rows, which belong to no run of the parent.
 pub const REPORT_RUN_ID: &str = "subagent_report";
+
+/// Error code of a run a daemon restart ended (boot recovery).
+pub const DAEMON_RESTARTED_CODE: &str = "daemon_restarted";
 
 /// What `DelegateSubagent` carries.
 pub(crate) struct Delegate {
@@ -365,6 +368,10 @@ pub(crate) fn sync_cards(state: &OrchestratorState, d: &mut Decision, limit: usi
         else {
             continue;
         };
+        // A restart cut this turn. Boot resumes it in a new turn or ends the card (`end_cut`).
+        if cut_by_restart(&t.run_state) && !status::is_terminal(old_status) {
+            continue;
+        }
         let (new_status, pending) = match status_of(t) {
             // A turn still waiting for its account slot stays so until the daemon starts it.
             Some((status::RUNNING, _)) if old_status == status::WAITING_FOR_SLOT => {
@@ -383,11 +390,7 @@ pub(crate) fn sync_cards(state: &OrchestratorState, d: &mut Decision, limit: usi
             continue;
         }
         let parent = card.thread_id.clone();
-        effects.push(OutboxEffect::WriteSubagentReport {
-            parent_thread_id: parent.clone(),
-            child_thread_id: t.id.clone(),
-            outcome: new_status.clone(),
-        });
+        effects.push(report_of(t, &parent, &new_status));
         // Its slot is free: the oldest sibling waiting to start goes.
         release_next(
             state,
@@ -402,6 +405,51 @@ pub(crate) fn sync_cards(state: &OrchestratorState, d: &mut Decision, limit: usi
     }
     d.events.extend(events);
     d.effects.extend(effects);
+}
+
+fn report_of(child: &ThreadSummary, parent: &str, outcome: &str) -> OutboxEffect {
+    OutboxEffect::WriteSubagentReport {
+        parent_thread_id: parent.into(),
+        child_thread_id: child.id.clone(),
+        outcome: outcome.into(),
+        run_id: current_run_id(&child.run_state).unwrap_or_default().into(),
+    }
+}
+
+fn cut_by_restart(state: &RunState) -> bool {
+    matches!(state, RunState::Failed { code, .. } if code == DAEMON_RESTARTED_CODE)
+}
+
+/// `EndCutSubagent`: nothing resumed the turn a restart cut, so the card fails, the parent gets
+/// its report and the slot goes to the next child. Does nothing for any other sub-agent.
+pub(crate) fn end_cut(
+    state: &OrchestratorState,
+    thread_id: String,
+    limit: usize,
+    now_ms: i64,
+) -> Decision {
+    let mut d = Decision::new(Some(thread_id.clone()));
+    if let Some(t) = state.threads.get(&thread_id)
+        && cut_by_restart(&t.run_state)
+        && let Some(card) = state.subagent_cards.get(&thread_id)
+        && card_status(state, &thread_id).is_some_and(|s| !status::is_terminal(s))
+        && let Some(c) = updated_card(card, status::FAILED, None, &t.title, None, now_ms)
+    {
+        let parent = c.thread_id.clone();
+        d.events.push(DomainEvent::TurnItemUpserted(c));
+        d.effects.push(report_of(t, &parent, status::FAILED));
+        release_next(
+            state,
+            &parent,
+            &thread_id,
+            limit,
+            now_ms,
+            &mut Vec::new(),
+            &mut d.events,
+            &mut d.effects,
+        );
+    }
+    d
 }
 
 /// Starts the oldest child of `parent` waiting to start, when the chat runs fewer than `limit`

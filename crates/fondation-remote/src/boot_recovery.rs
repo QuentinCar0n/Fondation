@@ -27,7 +27,7 @@ use fondation_protocol::{CommandEnvelope, OrchestrationCommand, RunState, TurnIt
 use crate::FondationRuntime;
 
 /// Error code of a run ended by boot recovery.
-pub const DAEMON_RESTARTED_CODE: &str = "daemon_restarted";
+pub use fondation_orchestrator::DAEMON_RESTARTED_CODE;
 
 /// Message of a run ended by boot recovery.
 pub const DAEMON_RESTARTED_MESSAGE: &str = "Fondation restarted while this turn was running.";
@@ -182,6 +182,7 @@ pub fn reconcile_interrupted_runs(rt: &Arc<FondationRuntime>) -> usize {
             return 0;
         }
     };
+    let unreported = crate::coordinator::missing_reports(&rt.store, &state, crate::now_ms());
     let mut threads: Vec<_> = state.threads.iter().collect();
     threads.sort_by(|a, b| a.0.cmp(b.0));
     let mut ended = 0;
@@ -217,8 +218,40 @@ pub fn reconcile_interrupted_runs(rt: &Arc<FondationRuntime>) -> usize {
             tracing::warn!(thread_id = %thread_id, run_id, error = %e, "restart_resume_failed");
         }
     }
+    end_cut_subagents(rt);
+    for ended in unreported {
+        tracing::info!(child_thread_id = %ended.child, "boot_recovery_report_written");
+        crate::coordinator::write_report(rt, ended);
+    }
     drain_stranded_queues(rt);
     ended
+}
+
+/// Sub-agents whose turn a restart cut and nothing resumed: their card fails and their parent
+/// gets the report. One that was resumed keeps its card on "running" and reports its real end.
+fn end_cut_subagents(rt: &Arc<FondationRuntime>) {
+    let Ok(state) = rt.store.load_orchestrator_state() else {
+        return;
+    };
+    for thread_id in state.subagent_cards.keys() {
+        let Some(RunState::Failed { run_id, code, .. }) =
+            state.threads.get(thread_id).map(|t| &t.run_state)
+        else {
+            continue;
+        };
+        if code != DAEMON_RESTARTED_CODE {
+            continue;
+        }
+        let r = rt.dispatch(CommandEnvelope {
+            idempotency_key: format!("end_cut_{run_id}"),
+            command: OrchestrationCommand::EndCutSubagent {
+                thread_id: thread_id.clone(),
+            },
+        });
+        if let Err(e) = r {
+            tracing::warn!(thread_id = %thread_id, error = %e, "boot_recovery_subagent_failed");
+        }
+    }
 }
 
 /// Threads whose queue a restart stranded: idle or completed (nothing will end a turn to

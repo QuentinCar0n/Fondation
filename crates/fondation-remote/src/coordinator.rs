@@ -42,37 +42,47 @@ fn pending_key(parent: &str) -> String {
     format!("coordinator_reports:{parent}")
 }
 
-/// `WriteSubagentReport`: the child's last answer, summed up, becomes a report row in its
+/// A sub-agent's turn that ended. The child may already run its next one.
+#[derive(Debug, Clone)]
+pub(crate) struct Ended {
+    pub parent: String,
+    pub child: String,
+    pub run_id: String,
+    pub outcome: String,
+}
+
+impl Ended {
+    /// One report per ended turn: a second try of the same one is answered by its receipt.
+    fn key(&self) -> String {
+        format!("report_{}_{}", self.child, self.run_id)
+    }
+}
+
+/// `WriteSubagentReport`: the answer of the ended turn, summed up, becomes a report row in its
 /// parent. A coordinator parent also gets it in its next turn's prompt. A long answer is summed
 /// up by the titles model in the background; the cut answer stands in when it cannot.
-pub(crate) fn write_report(rt: &Arc<FondationRuntime>, parent: &str, child: &str, outcome: &str) {
+pub(crate) fn write_report(rt: &Arc<FondationRuntime>, ended: Ended) {
     let rt = Arc::clone(rt);
-    let (parent, child, outcome) = (parent.to_string(), child.to_string(), outcome.to_string());
     match tokio::runtime::Handle::try_current() {
         Ok(h) => {
             h.spawn(async move {
                 let runner = thread_titles::spawn_runner();
-                write_report_with(&rt, &runner, &parent, &child, &outcome).await;
+                write_report_with(&rt, &runner, &ended).await;
             });
         }
         Err(_) => {
-            let summary = plain_summary(&rt, &child, &outcome);
-            add_report(&rt, &parent, &child, &outcome, summary);
+            let summary = plain_summary(&rt, &ended);
+            add_report(&rt, &ended, summary);
         }
     }
 }
 
 /// [`write_report`] with the model call given (tests pass a fake CLI).
-pub(crate) async fn write_report_with(
-    rt: &Arc<FondationRuntime>,
-    runner: &Runner,
-    parent: &str,
-    child: &str,
-    outcome: &str,
-) {
-    let mut summary = plain_summary(rt, child, outcome);
-    if outcome == fondation_protocol::subagent_status::COMPLETED
-        && let Some(answer) = last_answer(&rt.store, child)
+pub(crate) async fn write_report_with(rt: &Arc<FondationRuntime>, runner: &Runner, ended: &Ended) {
+    let child = &ended.child;
+    let mut summary = plain_summary(rt, ended);
+    if ended.outcome == fondation_protocol::subagent_status::COMPLETED
+        && let Some(answer) = last_answer(&rt.store, ended)
         && answer.chars().count() > SUMMARY_MAX_CHARS
     {
         let task = first_task(&rt.store, child).unwrap_or_default();
@@ -89,22 +99,64 @@ pub(crate) async fn write_report_with(
             }
         }
     }
-    add_report(rt, parent, child, outcome, summary);
+    add_report(rt, ended, summary);
 }
 
-/// The summary without a model: the failure, "Stopped.", or the last answer cut short.
-fn plain_summary(rt: &FondationRuntime, child: &str, outcome: &str) -> String {
+/// Reports a stop of the daemon lost: sub-agents whose turn ended in the last day, with no
+/// report of that turn. Boot asks before it ends the turns the restart cut.
+pub(crate) fn missing_reports(
+    store: &FondationStore,
+    state: &fondation_orchestrator::OrchestratorState,
+    now_ms: i64,
+) -> Vec<Ended> {
+    state
+        .subagent_cards
+        .iter()
+        .filter_map(|(child, card)| {
+            let TurnItemKind::Subagent {
+                status,
+                ended_at_ms: Some(at),
+                ..
+            } = &card.kind
+            else {
+                return None;
+            };
+            let run_state = &state.threads.get(child)?.run_state;
+            let over = matches!(
+                run_state,
+                RunState::Completed { .. } | RunState::Failed { .. } | RunState::Cancelled { .. }
+            );
+            if !over || now_ms - at > 24 * 3_600_000 {
+                return None;
+            }
+            let ended = Ended {
+                parent: card.thread_id.clone(),
+                child: child.clone(),
+                run_id: fondation_orchestrator::current_run_id(run_state)?.into(),
+                outcome: status.clone(),
+            };
+            matches!(store.get_receipt(&ended.key()), Ok(None)).then_some(ended)
+        })
+        .collect()
+}
+
+/// The summary without a model: the failure, "Stopped.", or the answer of the turn cut short.
+fn plain_summary(rt: &FondationRuntime, ended: &Ended) -> String {
     let state = rt.store.load_orchestrator_state().ok();
     match state
         .as_ref()
-        .and_then(|s| s.threads.get(child))
+        .and_then(|s| s.threads.get(&ended.child))
         .map(|t| &t.run_state)
     {
-        Some(RunState::Failed { message, .. }) if !message.trim().is_empty() => {
+        Some(RunState::Failed {
+            message, run_id, ..
+        }) if !message.trim().is_empty() && *run_id == ended.run_id => {
             cut(&format!("Failed: {}", message.trim()))
         }
-        _ if outcome == fondation_protocol::subagent_status::CANCELLED => "Stopped.".to_string(),
-        _ => last_answer(&rt.store, child)
+        _ if ended.outcome == fondation_protocol::subagent_status::CANCELLED => {
+            "Stopped.".to_string()
+        }
+        _ => last_answer(&rt.store, ended)
             .map(|t| cut(&t))
             .unwrap_or_else(|| "Finished without a written answer.".into()),
     }
@@ -166,20 +218,25 @@ pub(crate) fn summary_prompt(task: &str, answer: &str) -> String {
     )
 }
 
-/// The report row, and for a coordinator its line for the next turn.
-fn add_report(rt: &FondationRuntime, parent: &str, child: &str, outcome: &str, summary: String) {
+/// The report row, and for a coordinator its line for the next turn. Once per ended turn.
+fn add_report(rt: &FondationRuntime, ended: &Ended, summary: String) {
+    let Ended {
+        parent,
+        child,
+        outcome,
+        ..
+    } = ended;
+    if matches!(rt.store.get_receipt(&ended.key()), Ok(Some(_))) {
+        return;
+    }
     let state = rt.store.load_orchestrator_state().ok();
     let child_thread = state.as_ref().and_then(|s| s.threads.get(child).cloned());
-    let run_id = child_thread
-        .as_ref()
-        .and_then(|t| fondation_orchestrator::current_run_id(&t.run_state).map(String::from))
-        .unwrap_or_default();
     let r = rt.dispatch(CommandEnvelope {
-        idempotency_key: format!("report_{child}_{run_id}"),
+        idempotency_key: ended.key(),
         command: OrchestrationCommand::AddSubagentReport {
-            parent_thread_id: parent.to_string(),
-            child_thread_id: child.to_string(),
-            outcome: outcome.to_string(),
+            parent_thread_id: parent.clone(),
+            child_thread_id: child.clone(),
+            outcome: outcome.clone(),
             summary: summary.clone(),
         },
     });
@@ -218,14 +275,15 @@ fn first_task(store: &FondationStore, child: &str) -> Option<String> {
     })
 }
 
-/// The text of the child's last final answer, if any.
-fn last_answer(store: &FondationStore, child: &str) -> Option<String> {
-    let page = store.get_thread_page(child, None, 40).ok()?;
+/// The text of the final answer of the ended turn, if any.
+fn last_answer(store: &FondationStore, ended: &Ended) -> Option<String> {
+    // The next turn may already have written rows after it: they are not this turn's answer.
+    let page = store.get_thread_page(&ended.child, None, 200).ok()?;
     page.items.iter().rev().find_map(|i| match &i.kind {
         TurnItemKind::AssistantMessage {
             text,
             streaming: false,
-        } if !text.trim().is_empty() => Some(text.trim().to_string()),
+        } if i.run_id == ended.run_id && !text.trim().is_empty() => Some(text.trim().to_string()),
         _ => None,
     })
 }
@@ -552,3 +610,7 @@ mod tests {
         assert!(p.contains("under 400 characters"));
     }
 }
+
+#[cfg(test)]
+#[path = "coordinator_report_tests.rs"]
+mod report_tests;

@@ -14,8 +14,6 @@ use crate::sys::now_ms;
 const KV_ALWAYS: &str = "secret_approvals.always";
 /// How long a refusal holds when the request belongs to no turn.
 const REFUSAL_WITHOUT_TURN: Duration = Duration::from_secs(10 * 60);
-/// Destination of a refusal that is about a whole source.
-const UNLOCK: &str = "unlock";
 const REFUSAL_IN_TURN: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// An "Always allow" the user gave. Names only, never a value.
@@ -59,8 +57,8 @@ struct Refusal {
     session: String,
     run: Option<String>,
     source: String,
-    item_id: String,
-    destination: String,
+    /// `None`: the user said no to unlocking the source.
+    item_id: Option<String>,
     until: Instant,
 }
 
@@ -225,15 +223,15 @@ impl Grants {
     }
 
     pub fn refuse(&self, ask: &Ask, item: ItemRef<'_>) {
-        self.refuse_for(ask, item.source, item.id, ask.destination.key());
+        self.refuse_for(ask, item.source, Some(item.id));
     }
 
     /// The user said no to unlocking this source.
     pub fn refuse_unlock(&self, ask: &Ask, source: &str) {
-        self.refuse_for(ask, source, "", UNLOCK.into());
+        self.refuse_for(ask, source, None);
     }
 
-    fn refuse_for(&self, ask: &Ask, source: &str, item_id: &str, destination: String) {
+    fn refuse_for(&self, ask: &Ask, source: &str, item_id: Option<&str>) {
         let now = Instant::now();
         let hold = if ask.run.is_some() {
             REFUSAL_IN_TURN
@@ -246,30 +244,28 @@ impl Grants {
             session: ask.session.clone(),
             run: ask.run.clone(),
             source: source.into(),
-            item_id: item_id.into(),
-            destination,
+            item_id: item_id.map(Into::into),
             until: now + hold,
         });
     }
 
-    /// The user already said no to this item for this destination in this turn.
+    /// The user already said no to this item in this turn, wherever its value would have gone.
     pub fn refused(&self, ask: &Ask, item: ItemRef<'_>) -> bool {
-        self.refused_for(ask, item.source, item.id, &ask.destination.key())
+        self.refused_for(ask, item.source, Some(item.id))
     }
 
     pub fn unlock_refused(&self, ask: &Ask, source: &str) -> bool {
-        self.refused_for(ask, source, "", UNLOCK)
+        self.refused_for(ask, source, None)
     }
 
-    fn refused_for(&self, ask: &Ask, source: &str, item_id: &str, destination: &str) -> bool {
+    fn refused_for(&self, ask: &Ask, source: &str, item_id: Option<&str>) -> bool {
         let now = Instant::now();
         self.refused.lock().iter().any(|r| {
             r.until > now
                 && r.session == ask.session
                 && r.run == ask.run
                 && r.source == source
-                && r.item_id == item_id
-                && r.destination == destination
+                && r.item_id.as_deref() == item_id
         })
     }
 }

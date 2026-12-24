@@ -52,6 +52,15 @@ impl Site {
         &self.key
     }
 
+    /// The name of the site without its public suffix: `supabase` for `app.supabase.com`. Empty for
+    /// an address.
+    pub fn label(&self) -> &str {
+        match self.key.split_once('.') {
+            Some((name, _)) if name.parse::<u8>().is_err() => name,
+            _ => "",
+        }
+    }
+
     pub fn same_as(&self, other: &Site) -> bool {
         self.key == other.key
     }
@@ -116,6 +125,16 @@ mod tests {
             "http://nas.home.internal",
             "http://router.home.internal"
         ));
+    }
+
+    #[test]
+    fn the_label_is_the_name_before_the_public_suffix() {
+        let label = |a: &str| Site::parse(a).unwrap().label().to_string();
+        assert_eq!(label("https://app.supabase.com/sign-in"), "supabase");
+        assert_eq!(label("https://login.example.co.uk"), "example");
+        assert_eq!(label("https://alice.github.io"), "alice");
+        assert_eq!(label("http://127.0.0.1:3000"), "");
+        assert_eq!(label("http://localhost:3000"), "");
     }
 
     #[test]

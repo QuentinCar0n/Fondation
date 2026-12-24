@@ -23,6 +23,8 @@ use crate::dispatch::{DispatchExecutor, DispatchNotes};
 use crate::thread::secret_requests::{self, Answer, consume_ref, request_secret};
 use crate::{CoreRuntime, ExtensionApprovals};
 
+mod search;
+
 const VALUE: &str = "hunter2-never-shown";
 const USER: &str = "quill@example.test";
 const THREAD: &str = "thr_1";

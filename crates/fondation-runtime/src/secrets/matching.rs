@@ -1,6 +1,8 @@
 //! Which saved item a request is about. A site match needs the exact registrable domain; every
 //! other hint is a doubt the user settles.
 
+use std::collections::BTreeSet;
+
 use super::site::Site;
 use super::types::{Ask, FieldKind, ItemKind, SavedItem};
 
@@ -11,6 +13,60 @@ pub(super) fn normal(name: &str) -> String {
         .map(str::to_lowercase)
         .collect::<Vec<_>>()
         .join("_")
+}
+
+/// Words that say what a secret is, not which service it is for.
+const GENERIC: [&str; 36] = [
+    "a",
+    "access",
+    "account",
+    "an",
+    "and",
+    "api",
+    "app",
+    "code",
+    "com",
+    "credential",
+    "credentials",
+    "for",
+    "id",
+    "in",
+    "io",
+    "key",
+    "keys",
+    "log",
+    "login",
+    "my",
+    "net",
+    "of",
+    "on",
+    "org",
+    "pass",
+    "password",
+    "secret",
+    "secrets",
+    "sign",
+    "signin",
+    "the",
+    "to",
+    "token",
+    "user",
+    "username",
+    "www",
+];
+
+/// The words of a name that say which service it is for.
+fn words(name: &str) -> BTreeSet<String> {
+    normal(name)
+        .split('_')
+        .filter(|w| !w.is_empty() && !GENERIC.contains(w))
+        .map(str::to_string)
+        .collect()
+}
+
+/// `Supabase access token` and `SUPABASE_PROD_KEY`: every such word of one name is in the other.
+fn near(a: &BTreeSet<String>, b: &BTreeSet<String>) -> bool {
+    !a.is_empty() && !b.is_empty() && (a.is_subset(b) || b.is_subset(a))
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -26,6 +82,8 @@ pub(super) struct Matched {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Fit {
     No,
+    /// Only the user can tell: a token kept in a field of a login.
+    Doubt,
     Maybe,
     Yes,
 }
@@ -38,7 +96,7 @@ fn fit(item: ItemKind, ask: &Ask) -> Fit {
         .map(|f| match (item, f.kind) {
             (_, FieldKind::OneTimeCode) => Fit::No,
             (ItemKind::Login, FieldKind::Username | FieldKind::Password) => Fit::Yes,
-            (ItemKind::Login, FieldKind::Token) => Fit::No,
+            (ItemKind::Login, FieldKind::Token) => Fit::Doubt,
             (ItemKind::Password, FieldKind::Password) => Fit::Yes,
             (ItemKind::Password, FieldKind::Username) => Fit::No,
             (ItemKind::Token, FieldKind::Token) => Fit::Yes,
@@ -69,40 +127,59 @@ pub(super) fn matches(ask: &Ask, items: &[&SavedItem]) -> Matched {
             }
             if ask.site.is_some() && !sites[i].is_empty() && !on_site(i) {
                 out.other_site.get_or_insert_with(|| item.title.clone());
+            } else if ask.site.is_some() && sites[i].is_empty() {
+                // Nothing says which site it is for.
+                out.doubtful.push(i);
             } else {
                 out.certain.push(i);
             }
         }
-        return out;
+        if out != Matched::default() {
+            return out;
+        }
     }
 
-    let names: Vec<String> = ask
-        .names
+    // No item has the name that was given: what follows is a guess of its own, for the user.
+    let guess = ask.item.is_some();
+    let asked: Vec<&String> = ask.names.iter().chain(&ask.item).collect();
+    let names: Vec<String> = asked
         .iter()
         .map(|n| normal(n))
         .filter(|n| !n.is_empty())
         .collect();
+    let mut services: Vec<_> = asked.iter().map(|n| words(n)).collect();
+    if let Some(site) = &ask.site {
+        services.push(words(site.label()));
+    }
+    let mut close = Vec::new();
     for (i, item) in items.iter().enumerate() {
         let fit = fit(item.kind, ask);
         if fit == Fit::No {
             continue;
         }
         let same_name = names.contains(&normal(&item.title));
+        let title = words(&item.title);
+        let is_near = same_name || services.iter().any(|s| near(s, &title));
         if ask.site.is_some() {
             if on_site(i) {
-                if fit == Fit::Yes {
+                if fit == Fit::Yes && !guess {
                     out.certain.push(i);
                 } else {
                     out.doubtful.push(i);
                 }
-            } else if sites[i].is_empty() && same_name {
+            } else if sites[i].is_empty() && is_near {
                 // The right name, but nothing says which site it is for.
-                out.doubtful.push(i);
+                close.push((!same_name, i));
             }
-        } else if same_name {
+        } else if same_name && fit > Fit::Doubt && !guess {
             out.certain.push(i);
+        } else if is_near {
+            close.push((!same_name, i));
         }
     }
+    // The same name comes before a name that is only close.
+    close.sort();
+    out.doubtful.extend(close.into_iter().map(|(_, i)| i));
     out
 }
 

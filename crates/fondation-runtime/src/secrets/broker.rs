@@ -159,6 +159,16 @@ impl Found {
         }
     }
 
+    fn key(&self) -> (String, String) {
+        (self.source.id().into(), self.item.id.clone())
+    }
+
+    /// The source was turned off while its card waited: it gives nothing.
+    fn off(&self) -> Outcome {
+        let e = SourceFailure::new("off", "It was turned off in Settings.");
+        unavailable(self.source.as_ref(), e)
+    }
+
     fn site(&self) -> Option<String> {
         let sites = self.item.parsed_sites();
         (!sites.is_empty()).then(|| shown(&hosts(&sites)))
@@ -170,6 +180,17 @@ struct Locked {
     source: Arc<dyn SecretSource>,
     message: String,
 }
+
+/// What came of the card that asks to unlock a source.
+#[derive(PartialEq, Eq)]
+enum Unlock {
+    Tried,
+    Refused,
+    NoAnswer,
+}
+
+/// Items the user looked at and did not want: `(source, item)`.
+type Passed = HashSet<(String, String)>;
 
 /// Removes the card from the pending list however the wait ends.
 struct Shown<'a>(&'a SecretBroker, String);
@@ -309,14 +330,16 @@ impl SecretBroker {
         };
         ask.timeout = approver.left().unwrap_or_default();
         let mut still_locked = None;
+        let mut passed = Passed::new();
         let outcome = loop {
-            let locked = match self.settle(&ask, approver).await {
+            let locked = match self.settle(&ask, &mut passed, approver).await {
                 Ok(outcome) => break outcome,
                 Err(locked) => locked,
             };
             let again = still_locked.replace(locked.source.id().to_string());
             let again = again.as_deref() == Some(locked.source.id());
-            if !self.ask_unlock(&ask, &locked, again, approver).await {
+            // After a "no", another locked source may still have the item.
+            if self.ask_unlock(&ask, &locked, again, approver).await == Unlock::NoAnswer {
                 break locked.outcome();
             }
             ask.timeout = approver.left().unwrap_or_default();
@@ -330,7 +353,12 @@ impl SecretBroker {
     }
 
     /// `Err`: a locked source hides whether the item exists.
-    async fn settle(&self, ask: &Ask, approver: &dyn Approver) -> Result<Outcome, Locked> {
+    async fn settle(
+        &self,
+        ask: &Ask,
+        passed: &mut Passed,
+        approver: &dyn Approver,
+    ) -> Result<Outcome, Locked> {
         let sources: Vec<_> = self
             .sources
             .read()
@@ -356,7 +384,10 @@ impl SecretBroker {
                 Err(e) if e.absent() => {}
                 Err(e) => {
                     tracing::info!(source = source.id(), status = %e.status, "secret_source_unavailable");
-                    if e.locked() && locked.is_none() {
+                    if e.locked()
+                        && locked.is_none()
+                        && !self.grants.unlock_refused(ask, source.id())
+                    {
                         locked = Some(Locked {
                             source: Arc::clone(source),
                             message: e.message.clone(),
@@ -367,7 +398,20 @@ impl SecretBroker {
             }
         }
         let items: Vec<&SavedItem> = found.iter().map(|f| &f.item).collect();
-        let matched = matches(ask, &items);
+        let mut matched = matches(ask, &items);
+        let refused = |i: &usize| self.grants.refused(ask, found[*i].reference());
+        // A "no" is not asked again under another card.
+        if matched.certain.iter().any(refused) {
+            return Ok(Outcome::Refused);
+        }
+        let doubts = matched.doubtful.len();
+        matched.doubtful.retain(|i| !refused(i));
+        if matched.certain.is_empty() && doubts > 0 && matched.doubtful.is_empty() {
+            return Ok(Outcome::Refused);
+        }
+        for list in [&mut matched.certain, &mut matched.doubtful] {
+            list.retain(|i| !passed.contains(&found[*i].key()));
+        }
         let certain = !matched.certain.is_empty();
         let candidates = if certain {
             matched.certain
@@ -380,6 +424,8 @@ impl SecretBroker {
             }
             return match locked {
                 Some(l) => Err(l),
+                // The user saw the items, and was asked to unlock the rest.
+                None if !passed.is_empty() => Ok(Outcome::TypeIt),
                 None => Ok(blocked.unwrap_or(Outcome::NotFound)),
             };
         }
@@ -387,13 +433,6 @@ impl SecretBroker {
             return Ok(Outcome::NotSecure);
         }
         let candidates: Vec<&Found> = candidates.into_iter().map(|i| &found[i]).collect();
-        // A "no" is not asked again under another card.
-        if candidates
-            .iter()
-            .any(|f| self.grants.refused(ask, f.reference()))
-        {
-            return Ok(Outcome::Refused);
-        }
         let mut allowed = candidates
             .iter()
             .filter_map(|f| self.grants.covering(ask, f.reference()).map(|s| (*f, s)));
@@ -403,11 +442,17 @@ impl SecretBroker {
             tracing::info!(source = one.source.id(), scope = ?scope, "secret_use_allowed_before");
             return Ok(self.read(ask, one, approver).await);
         }
-        Ok(if certain && candidates.len() == 1 {
-            self.ask_use(ask, candidates[0], approver).await
-        } else {
-            self.ask_which(ask, &candidates, approver).await
-        })
+        if certain && candidates.len() == 1 {
+            return Ok(self.ask_use(ask, candidates[0], approver).await);
+        }
+        let outcome = self.ask_which(ask, &candidates, approver).await;
+        match (&outcome, locked) {
+            (Outcome::TypeIt, Some(l)) => {
+                passed.extend(candidates.iter().map(|f| f.key()));
+                Err(l)
+            }
+            _ => Ok(outcome),
+        }
     }
 
     /// Asks to unlock the source, and starts its unlock. `again`: the last attempt left it locked.
@@ -417,10 +462,13 @@ impl SecretBroker {
         locked: &Locked,
         again: bool,
         approver: &dyn Approver,
-    ) -> bool {
+    ) -> Unlock {
         let source = locked.source.as_ref();
-        if ask.timeout.is_zero() || self.grants.unlock_refused(ask, source.id()) {
-            return false;
+        if ask.timeout.is_zero() {
+            return Unlock::NoAnswer;
+        }
+        if self.grants.unlock_refused(ask, source.id()) {
+            return Unlock::Refused;
         }
         let mut lines = Vec::new();
         if again {
@@ -442,15 +490,15 @@ impl SecretBroker {
         let reply = approver.unlock(&card, ask.timeout).await;
         drop(shown);
         match reply {
-            Reply::NoAnswer => false,
+            Reply::NoAnswer => Unlock::NoAnswer,
             Reply::Decision(ApprovalDecision::Deny { .. }) => {
                 self.grants.refuse_unlock(ask, source.id());
-                false
+                Unlock::Refused
             }
             Reply::Decision(_) => {
                 // What is left of the request, when the manager waits longer than that.
                 let _ = tokio::time::timeout(ask.timeout, source.unlock()).await;
-                true
+                Unlock::Tried
             }
         }
     }
@@ -486,7 +534,8 @@ impl SecretBroker {
                 source: Arc::clone(&found.source),
                 message: e.message.clone(),
             };
-            if !e.locked() || !self.ask_unlock(ask, &locked, again, approver).await {
+            if !e.locked() || self.ask_unlock(ask, &locked, again, approver).await != Unlock::Tried
+            {
                 return unavailable(found.source.as_ref(), e);
             }
             again = true;
@@ -574,6 +623,7 @@ impl SecretBroker {
                 self.grants.refuse(ask, found.reference());
                 Outcome::Refused
             }
+            Reply::Decision(_) if !found.source.enabled() => found.off(),
             Reply::Decision(decision) => {
                 match decision {
                     ApprovalDecision::ApproveSession => {
@@ -613,6 +663,7 @@ impl SecretBroker {
         drop(shown_card);
         match pick {
             Pick::Item(i) => match found.get(i) {
+                Some(f) if !f.source.enabled() => f.off(),
                 Some(f) => self.read(ask, f, approver).await,
                 None => Outcome::TimedOut,
             },

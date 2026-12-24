@@ -27,13 +27,24 @@ One function decides: `SecretBroker::resolve` (`crates/fondation-runtime/src/sec
 2. An item matches a page only when a site of the item has the same registrable domain as the
    page (public suffix list), or the same host for an IP address or `localhost`. A page with a
    secret in its form is HTTPS or loopback.
-3. One certain match: approval card. A doubt (several items, or an item without a site): a
-   question that asks which item. Fondation never guesses.
+3. One certain match: approval card. A doubt: a question that asks which item. Fondation never
+   guesses. A doubt is one of these:
+   - several items;
+   - an item without a site, when the request has one;
+   - a name that is only close. The words that say what a secret is (`API`, `key`, `token`,
+     `password`, `access`...) are left out, and every other word of one name is in the other:
+     `Supabase access token` and `SUPABASE_PROD_KEY`. On a page, the name of the site counts too
+     (`supabase` for `app.supabase.com`). An item saved for another site is never a doubt;
+   - a login, when a token is asked: the token can be in a field of that login;
+   - any match, when no item has the title or id that the requester named.
 4. No match in any source: the entry card `secret_request`, as before.
 5. A source that is on but locked: the unlock card (section 3b), then the search again. A source
    that is broken, or stays locked: a clear state. Never an entry card, because the secret may be
-   saved there.
-6. A refusal holds for the turn. The same item is not proposed again under another card.
+   saved there. After `Not now`, the next locked source asks. `None of these` with a locked source
+   gives the unlock card first, and the entry card after `Not now`.
+6. A refusal holds for the turn. The same item is not proposed again under another card, for a page
+   or for a file.
+7. A source that is turned off while its card waits gives nothing, whatever the answer.
 
 Approvals:
 
@@ -142,7 +153,9 @@ It is the existing `user_input_request` item, with a `secapr_` id, one question,
   typed there would stay in the chat.
 - The description says what tells two items apart: the manager, the vault, the account and the
   sites, each one when it is known.
-- Picking an item allows one use of it. `none` opens the entry card. Dismiss is a refusal.
+- Picking an item allows one use of it. `none` opens the entry card, after the unlock card when a
+  source is locked. Dismiss is a refusal.
+- The same name comes before a name that is only close.
 - At most 12 items.
 
 ## 3b. "Unlock" card in a chat

@@ -15,6 +15,7 @@ pub mod bots_glue;
 mod bots_journal_sweep;
 pub mod bots_native;
 pub mod bots_team_host;
+mod chat_family;
 pub(crate) mod checkpoint_revert;
 pub(crate) mod child_approvals;
 pub(crate) mod clone_to_machine;

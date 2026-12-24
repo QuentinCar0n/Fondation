@@ -21,6 +21,8 @@ use tower::ServiceExt;
 use crate::agent_tokens::as_calling_thread;
 use crate::notice_presence::{self, PresenceReport};
 
+mod rules;
+
 struct Rig {
     dir: tempfile::TempDir,
     rt: Arc<FondationRuntime>,

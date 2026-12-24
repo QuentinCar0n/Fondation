@@ -428,7 +428,7 @@ async fn pending_request_answers_only_for_descendants() {
 
     let st = load_state(&rt).unwrap();
     assert_eq!(
-        descendants(&st, "par"),
+        delegated_below(&st, "par"),
         HashSet::from(["kid".to_string(), "grand".to_string()])
     );
     let out = pending_request(&rt, &json!({ "thread_id": "kid" })).unwrap();

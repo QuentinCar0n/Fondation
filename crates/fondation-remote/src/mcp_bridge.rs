@@ -286,6 +286,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                         is_side_chat: false,
                     },
                 })?;
+                crate::chat_family::note_started(rt, &tid);
                 if let Some(prompt) = prompt {
                     let run_id = format!("run_{}", uuid::Uuid::now_v7().simple());
                     let _ = rt.dispatch(CommandEnvelope {
@@ -377,6 +378,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     },
                 })?;
                 // The history was copied with the fork, in its transaction (C6).
+                crate::chat_family::note_started(rt, &new_id);
                 note_run(&new_id, None);
                 Ok(json!({ "new_thread_id": new_id, "receipt": r }))
             }
@@ -877,7 +879,10 @@ fn devices_agent_access(rt: &FondationRuntime) -> Result<(), String> {
 }
 
 /// Agent attribution: the sending thread's title and id ("Open thread").
-fn agent_sender(rt: &FondationRuntime, sender_thread_id: &str) -> fondation_protocol::QueuedSender {
+pub(crate) fn agent_sender(
+    rt: &FondationRuntime,
+    sender_thread_id: &str,
+) -> fondation_protocol::QueuedSender {
     fondation_protocol::QueuedSender {
         attribution: "agent".into(),
         label: rt

@@ -17,7 +17,9 @@ pub use mcp_servers::McpRename;
 use state_cache::StateDelta;
 pub(crate) use state_index::migrate_state_index;
 use state_index::{absorb_state_item, item_state_kind, load_thread_runs, record_thread_run};
-pub use thread_kv::{FOLLOW_UPS_KEY, MEMORIES_GIVEN_KEY, SESSION_NOTES_KEY};
+pub use thread_kv::{
+    ARRIVAL_KEY, FOLLOW_UPS_KEY, HANDOFF_KEY, MEMORIES_GIVEN_KEY, SESSION_NOTES_KEY, STARTED_BY_KEY,
+};
 
 use std::collections::HashSet;
 use std::fs;

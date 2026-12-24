@@ -25,8 +25,8 @@ use serde_json::{Value, json};
 use super::view::{self, ChatRow, Filter, Overview, STATES, one_line};
 use super::{is_active, overview, service, watch};
 use crate::{
-    FondationRuntime, agent_tokens, bots_glue, follow_up_api, managed_policy, notice_presence,
-    now_ms,
+    FondationRuntime, agent_tokens, bots_glue, chat_family, follow_up_api, managed_policy,
+    notice_presence, now_ms,
 };
 
 /// The main chat's instruction note.
@@ -723,11 +723,12 @@ fn reaches_chats(tool: &str) -> bool {
         )
 }
 
-/// Every chat an argument names, whatever its key.
+/// Every chat an argument names, whatever its key. An id is read as the tools read it, without the
+/// spaces around it.
 fn named_chats<'a>(args: &'a Value, state: &OrchestratorState, out: &mut HashSet<&'a str>) {
     match args {
-        Value::String(s) if state.threads.contains_key(s) => {
-            out.insert(s);
+        Value::String(s) if state.threads.contains_key(s.trim()) => {
+            out.insert(s.trim());
         }
         Value::Array(a) => a.iter().for_each(|v| named_chats(v, state, out)),
         Value::Object(o) => o.values().for_each(|v| named_chats(v, state, out)),
@@ -756,24 +757,8 @@ pub fn scope_refusal(rt: &FondationRuntime, tool: &str, args: &Value) -> Option<
     };
     let mut named = HashSet::new();
     named_chats(args, &state, &mut named);
-    let below = |id: &str| {
-        let mut at = Some(id);
-        for _ in 0..64 {
-            match at {
-                Some(i) if i == caller => return true,
-                Some(i) => {
-                    at = state
-                        .threads
-                        .get(i)
-                        .and_then(|t| t.parent_thread_id.as_deref());
-                }
-                None => return false,
-            }
-        }
-        false
-    };
     named
         .into_iter()
-        .any(|id| !below(id))
+        .any(|id| !chat_family::belongs_to(rt, &state, id, &caller))
         .then(|| "Only the main chat reaches other chats.".into())
 }

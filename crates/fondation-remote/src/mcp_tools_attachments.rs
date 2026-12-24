@@ -369,7 +369,9 @@ fn send_attachments(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, S
     let receipt = rt.dispatch(CommandEnvelope {
         idempotency_key: format!("send_{run_id}"),
         command: OrchestrationCommand::SendTurn {
-            sender: None,
+            // The chat that sends it, as `fondation_thread_send` says it.
+            sender: str_arg(args, &["sender_thread_id"])
+                .map(|sid| crate::mcp_bridge::agent_sender(rt, sid)),
             model_options: None,
             thread_id: tid.clone(),
             run_id: run_id.clone(),

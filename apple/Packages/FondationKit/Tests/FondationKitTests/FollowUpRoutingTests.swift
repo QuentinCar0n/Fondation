@@ -29,6 +29,12 @@ struct FollowUpRoutingTests {
         #expect(labels.undelivered["t"] == [] && labels.unread["t"] == ["a"])
         #expect(FollowUpLine.steered(labels.steer(thread: "t", text: "Use staging"), unread: false, missed: true, live: false, compact: true)
             == FollowUpLine(text: "Not read"))
+        // While the turn runs it can be queued again, once.
+        let lost = labels.steer(thread: "t", text: "Use staging")
+        #expect(FollowUpLine.steered(lost, unread: false, missed: true, live: true, compact: true) == FollowUpLine(text: "Not read", canSwitch: true))
+        var again = lost
+        again?.alsoQueued = true
+        #expect(FollowUpLine.steered(again, unread: false, missed: true, live: true, compact: true) == FollowUpLine(text: "Not read, queued"))
     }
 
     /// The daemon marks the steer and names its copy after it: that holds after a restart of the app and for

@@ -5,7 +5,7 @@ lane: [nightly]
 devices: [mac, ios]
 # Issue #11, docs/specs/2026-12-21-auto-queue-steer.md. The turn hangs, so both messages keep their
 # state while the screens are read. The replay agent takes no steer, so the daemon queues it: first
-# the line says so, then that copy leaves the queue and the message reads as any steered one.
+# the line says so, then that copy leaves the queue and one tap puts it there again.
 steps:
   - simulator: { appearance: "light", content_size: "large" }
   - daemon: { settings: { theme: "light" } }

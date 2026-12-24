@@ -22,8 +22,9 @@ struct FollowUpLine: Equatable {
     /// `missed`: the same once its copy has left the queue.
     static func steered(_ record: FollowUpRecord?, unread: Bool, undelivered: Bool = false, missed: Bool = false, live: Bool,
                         compact: Bool) -> FollowUpLine {
-        if undelivered { return FollowUpLine(text: "Not read, queued") }
-        if missed { return FollowUpLine(text: "Not read") }
+        if undelivered || missed && live && record?.alsoQueued == true { return FollowUpLine(text: "Not read, queued") }
+        // Its copy was removed while the turn still runs: one tap puts it in the queue again.
+        if missed { return FollowUpLine(text: "Not read", canSwitch: live && record != nil) }
         let text = record?.alsoQueued == true ? "Steered, also queued" : unread ? "Steered · waiting to be read" : "Steered"
         guard let record, live else { return FollowUpLine(text: compact ? (unread ? "Waiting to be read" : nil) : text) }
         return FollowUpLine(text: text, canSwitch: !record.alsoQueued)

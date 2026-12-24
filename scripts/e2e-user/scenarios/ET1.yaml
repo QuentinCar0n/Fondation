@@ -13,7 +13,7 @@ devices: [mac, ios]
 steps:
   - simulator: { appearance: "light", content_size: "large" }
   - daemon: { create_thread: { title: "ET1 end of a turn" } }
-  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_PLACE_PROBE: "${out}/ET1-places.jsonl" } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_PLACE_PROBE: "${out}/ET1-places-${attempt}.jsonl" } }
   - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
   - both: { visible: "fd.thread.view", timeout_ms: 15000 }
   - daemon: { send: "/longturn 6" }
@@ -35,7 +35,7 @@ steps:
   - mac: { same_place: mac_answer }
   - ios: { same_place: ios_answer }
   - let: { ended: "Date.now()" }
-  - sh: "node scripts/e2e-user/checks/places.mjs '${out}/ET1-places.jsonl' --from ${writes} --to ${ended} --follow 1"
+  - sh: "node scripts/e2e-user/checks/places.mjs '${out}/ET1-places-${attempt}.jsonl' --from ${writes} --to ${ended} --follow 1"
   - both: { screenshot: "ET1-ended" }
   # The same with a step before the answer: its closed fold is there from the first word.
   - daemon: { send: "/longturn 6 steps" }
@@ -51,7 +51,7 @@ steps:
   - mac: { same_place: mac_steps }
   - ios: { same_place: ios_steps }
   - let: { ended: "Date.now()" }
-  - sh: "node scripts/e2e-user/checks/places.mjs '${out}/ET1-places.jsonl' --from ${writes} --to ${ended}"
+  - sh: "node scripts/e2e-user/checks/places.mjs '${out}/ET1-places-${attempt}.jsonl' --from ${writes} --to ${ended}"
   - both: { screenshot: "ET1-steps-ended" }
   # iPhone with Reduce Motion (a setting of the simulator, put back after).
   - script: ["scripts/e2e-user/c2-a11y.sh", "on"]

@@ -1,9 +1,10 @@
 // Did a message move, even for one frame? Reads the lines of FONDATION_PLACE_PROBE (FondationKit PlaceProbe.swift):
-// `{"t": ms, "id": item, "y": points, "h": points}`, one per layout pass that moved or resized a message (ET1, Mac).
+// `{"t": ms, "d": drawing, "id": item, "y": points, "h": points}`, one per layout pass that moved or resized a message (ET1, Mac).
 
 /// A list that grows is laid out twice in one frame: at its old scroll place, then at the right one, 0 to 3 ms later.
-/// Only the last place is drawn: a film of the Mac shows none of the others. A frame lasts 8 ms at 120 Hz and 16 ms at
-/// 60 Hz, so a place replaced within 4 ms was never on screen, and one that stays for a frame is still seen.
+/// Only the last place is drawn: a film of the Mac shows none of the others. The app counts its drawings (`d`), so two
+/// places of one drawing are told apart however long a busy Mac takes between them. Between two drawings the time says it:
+/// a frame lasts 8 ms at 120 Hz and 16 ms at 60 Hz, so a place replaced within 4 ms was never on screen.
 const DRAWN_MS = 4;
 
 /// The places that were on screen: `[{ t, at: Map(id -> { y, h }) }]`.
@@ -11,7 +12,8 @@ function drawn(rows) {
   const out = [], now = new Map();
   rows.forEach((r, i) => {
     now.set(r.id, { y: r.y, h: r.h });
-    if (i + 1 === rows.length || rows[i + 1].t - r.t > DRAWN_MS) out.push({ t: r.t, at: new Map(now) });
+    const next = rows[i + 1];
+    if (!next || (next.t - r.t > DRAWN_MS && (r.d === undefined || next.d !== r.d))) out.push({ t: r.t, at: new Map(now) });
   });
   return out;
 }

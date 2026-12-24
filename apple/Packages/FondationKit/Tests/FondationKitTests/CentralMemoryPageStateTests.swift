@@ -228,6 +228,19 @@ struct CentralMemoryPageStateTests {
         #expect(await m.export() == Data(#"{"version":1,"memories":[]}"#.utf8))
     }
 
+    @Test func theDeletionShowsTwoLinesOfTheMemory() throws {
+        func question(_ text: String, _ name: String) throws -> CGImage {
+            try image(CentralMemoryDeleteQuestion(text: text, line: "This cannot be undone.") { _ in }
+                .frame(width: 300).background(.white), "delete-\(name)")
+        }
+        let long = Array(repeating: "Staging deploys on Friday.", count: 12).joined(separator: " ")
+        let one = try question("Deploys on Friday.", "one"), two = try question("Friday.\nMonday.", "two")
+        let cut = try question(long, "long")
+        #expect(two.height > one.height)
+        #expect(cut.height == two.height, "a long memory takes two lines")
+        #expect(try differ(pixels(one), pixels(question("Deploys on Monday.", "other"))), "the memory is named")
+    }
+
     /// Two texts that differ only at their end give two pictures: a cut text gives the same one.
     /// The widths are those of the iPhone at its largest text, for the largest text of the Mac.
     @Test func theLargestTextCutsNothing() throws {
@@ -253,7 +266,11 @@ struct CentralMemoryPageStateTests {
         a.count != b.count || zip(a, b).contains { abs(Int($0) - Int($1)) > 64 }
     }
 
-    private func picture(_ view: some View, _ name: String) throws -> Data {
+    private func picture(_ view: some View, _ name: String) throws -> Data { try pixels(image(view, name)) }
+
+    private func pixels(_ image: CGImage) throws -> Data { try #require(image.dataProvider?.data) as Data }
+
+    private func image(_ view: some View, _ name: String) throws -> CGImage {
         var fonts = AppFonts()
         fonts.textSize = 24
         let r = ImageRenderer(content: view.environment(\.appFonts, fonts).environment(\.colorScheme, .light))
@@ -264,7 +281,7 @@ struct CentralMemoryPageStateTests {
             CGImageDestinationAddImage(to, image, nil)
             CGImageDestinationFinalize(to)
         }
-        return try #require(image.dataProvider?.data) as Data
+        return image
     }
 
     static func object(_ json: String) throws -> [String: AnyCodableValue] {

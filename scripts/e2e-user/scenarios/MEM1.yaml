@@ -86,6 +86,7 @@ steps:
   - ios: { tap: "Memory actions" }
   - ios: { tap: "#trash" } # The keyboard has a key "delete".
   - ios: { visible: "#central-memory-delete-confirm", timeout_ms: 5000 }
+  - ios: { visible: "#central-memory-delete-text" } # The question names the memory.
   - sleep: 400
   - ios: { screenshot: "MEM1-delete-light" }
   - ios: { tap: "#central-memory-delete-confirm" }
@@ -107,7 +108,9 @@ steps:
   - ios: { tap: { id: "central-memory-unused-actions", index: 1 } }
   - ios: { tap: "#trash" } # The keyboard has a key "delete".
   - ios: { visible: "#central-memory-delete-confirm", timeout_ms: 5000 }
+  - ios: { visible: "#central-memory-delete-text" }
   - sleep: 400
+  - ios: { above: "#central-memory-close", below: "#central-memory-delete-confirm" } # At its row, not over the top of the list.
   - ios: { screenshot: "MEM1-past-delete-light" }
   - ios: { tap: "#central-memory-delete-confirm" }
   - ios: { gone: "Staging deploys on Monday.", timeout_ms: 8000 }
@@ -200,6 +203,7 @@ steps:
   - sleep: 300
   - mac: { press: "AXMenuItem|Delete" }
   - mac: { visible: "=central-memory-delete-confirm", timeout_ms: 5000 }
+  - mac: { visible: "=central-memory-delete-text" }
   - mac: { screenshot: "MEM1-past-delete-light" }
   # The dialog closes during the press, which macOS answers with an error: the next line is the check.
   - mac: { press: "=central-memory-delete-confirm", optional: true }

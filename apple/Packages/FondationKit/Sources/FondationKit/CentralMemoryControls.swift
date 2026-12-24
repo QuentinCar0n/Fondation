@@ -93,6 +93,90 @@ struct CentralMemoryMenu<Items: View>: View {
     }
 }
 
+/// The "…" menu of a memory in any list. The question before a deletion belongs to it, so it points
+/// at the row it is about.
+struct CentralMemoryActions<Items: View>: View {
+    let model: CentralMemoryModel
+    let memory: CentralMemory
+    let size: CGFloat
+    var id = "central-memory-actions"
+    @ViewBuilder let items: Items
+    @State private var asking = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        CentralMemoryMenu {
+            items
+            Divider()
+            Button(role: .destructive) { asking = true } label: { Label("Delete", systemImage: "trash") }
+        }
+        .frame(width: size, height: size)
+        .accessibilityLabel("Memory actions")
+        .accessibilityIdentifier(id)
+        .popover(isPresented: $asking) {
+            CentralMemoryDeleteQuestion(text: memory.text, line: model.deletionLine(memory)) { yes in
+                asking = false
+                if yes { Task { await model.delete(memory) } }
+            }
+            // At the accessibility sizes the question is taller than the room around a row.
+            .presentationCompactAdaptation(typeSize.isAccessibilitySize ? .sheet : .popover)
+            .presentationDetents([.medium, .large])
+        }
+    }
+}
+
+/// Asks before a memory is deleted: which one, and what goes with it.
+struct CentralMemoryDeleteQuestion: View {
+    let text: String
+    let line: String
+    let answer: (Bool) -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content }
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Delete this memory?").textFont(15, weight: .semibold).foregroundStyle(FStyle.fg(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            // VoiceOver reads the whole memory, not the two lines.
+            Text(text).textFont(14).foregroundStyle(FStyle.text(scheme))
+                .lineLimit(2).truncationMode(.tail).fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(text)
+                .accessibilityIdentifier("central-memory-delete-text")
+            Text(line).textFont(13).foregroundStyle(FStyle.textMuted(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+            let buttons = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            buttons {
+                button("Cancel", nil, FStyle.fg(scheme)) { answer(false) }
+                    .keyboardShortcut(.cancelAction)
+                button("Delete", .destructive, .red) { answer(true) }
+                    .accessibilityIdentifier("central-memory-delete-confirm")
+            }
+            .padding(.top, 4)
+        }
+        .padding(18)
+        // The ideal width gives a popover its size, the largest one lets a sheet fill the screen.
+        .frame(idealWidth: typeSize.isAccessibilitySize ? 380 : 300, maxWidth: typeSize.isAccessibilitySize ? .infinity : 300, alignment: .leading)
+    }
+
+    private func button(_ title: String, _ role: ButtonRole?, _ color: Color, action: @escaping () -> Void) -> some View {
+        Button(role: role, action: action) {
+            Text(title).textFont(14, weight: .semibold).foregroundStyle(color)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Capsule(style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .centralMemoryGlass(Capsule(style: .continuous), interactive: true)
+    }
+}
+
 /// Barre de progression dessinée (rendue aussi hors écran).
 struct CentralMemoryProgress: View {
     let value: Double
@@ -113,18 +197,6 @@ struct CentralMemoryProgress: View {
 }
 
 extension View {
-    /// Asks before a memory is deleted, the same way wherever a memory is shown.
-    func centralMemoryDeletion(_ memory: Binding<CentralMemory?>, _ model: CentralMemoryModel) -> some View {
-        confirmationDialog("Delete this memory?", isPresented: Binding(get: { memory.wrappedValue != nil }, set: { if !$0 { memory.wrappedValue = nil } }),
-                           titleVisibility: .visible, presenting: memory.wrappedValue) { m in
-            Button("Delete", role: .destructive) { Task { await model.delete(m) } }
-                .accessibilityIdentifier("central-memory-delete-confirm")
-            Button("Cancel", role: .cancel) {}
-        } message: { m in
-            Text(model.deletionLine(m))
-        }
-    }
-
     /// Liquid Glass pour les contrôles de la section Memories, une capsule pleine hors écran.
     @ViewBuilder
     func centralMemoryGlass<S: InsettableShape>(_ shape: S, interactive: Bool = false) -> some View {

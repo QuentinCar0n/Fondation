@@ -16,7 +16,6 @@ public struct CentralMemorySection: View {
     @State private var editing: CentralMemoryEditTarget?
     @State private var historyOf: CentralMemory?
     @State private var unused: CentralMemoryUnusedSheet.Kind?
-    @State private var confirmDelete: CentralMemory?
     @State private var confirmForget: String?
     @State private var searchTask: Task<Void, Never>?
 
@@ -54,7 +53,6 @@ public struct CentralMemorySection: View {
             CentralMemoryHistorySheet(model: model, memory: m)
         }
         .sheet(item: $unused) { CentralMemoryUnusedSheet(model: model, kind: $0) }
-        .centralMemoryDeletion($confirmDelete, model)
         .confirmationDialog("Forget everything here?", isPresented: Binding(get: { confirmForget != nil }, set: { if !$0 { confirmForget = nil } }),
                             titleVisibility: .visible, presenting: confirmForget) { scope in
             Button("Forget everything", role: .destructive) { Task { await model.forget(scope: scope) } }
@@ -197,18 +195,14 @@ public struct CentralMemorySection: View {
                 metaLine(m)
             }
             Spacer(minLength: 6)
-            CentralMemoryMenu {
+            CentralMemoryActions(model: model, memory: m, size: compact ? 44 : 28) {
                 Button { editing = .edit(m) } label: { Label("Edit", systemImage: "pencil") }
                 Button { Task { await model.setPinned(m, !m.pinned) } } label: {
                     Label(m.pinned ? "Unpin" : "Pin", systemImage: m.pinned ? "pin.slash" : "pin")
                 }
                 Button { historyOf = m } label: { Label("History", systemImage: "clock.arrow.circlepath") }
                 openChatButton(m)
-                Divider()
-                Button(role: .destructive) { confirmDelete = m } label: { Label("Delete", systemImage: "trash") }
             }
-            .frame(width: compact ? 44 : 28, height: compact ? 44 : 28)
-            .accessibilityLabel("Memory actions")
         }
         .accessibilityIdentifier("central-memory-row")
     }

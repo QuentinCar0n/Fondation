@@ -13,6 +13,7 @@ mod item_details;
 mod local;
 mod logging;
 pub mod logic;
+mod machines;
 mod observer_queue;
 mod paging;
 mod pairing;
@@ -45,8 +46,9 @@ pub use item_details::{
     AnswerView, AssetView, DecisionView, HandoffCandidateView, ItemDetails, ItemQuestion,
     ItemQuestionOption, SecretFieldView, SenderView, TodoView,
 };
+pub use machines::PairedMachine;
 pub use paging::{ThreadGap, ThreadPageView};
-pub use pairing::PairOutcome;
+pub use pairing::{PairOutcome, typed_address};
 pub use platform::{ClientObserver, LogLevel, Logger, SecureStore};
 pub use request::{HttpHeader, JsonResponse, QueryItem, RequestMethod, RequestOptions};
 pub use socket::{

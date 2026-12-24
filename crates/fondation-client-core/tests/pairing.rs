@@ -564,26 +564,96 @@ async fn pairing_the_attached_daemon_under_its_environment_resets_what_is_shown(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn pairing_another_environment_removes_the_old_token() {
+async fn several_machines_stay_paired_until_they_are_forgotten() {
     let (addr_a, rt_a, _dir_a, token_a) = daemon_with("alpha", "p_a", None).await;
     let (addr_b, rt_b, _dir_b, token_b) = daemon_with("beta", "p_b", None).await;
+    let (a, b) = (format!("http://{addr_a}"), format!("http://{addr_b}"));
     let data = tempfile::tempdir().unwrap();
     let (c, store, _) = client(data.path());
-    c.pair(mint_link(&format!("http://{addr_a}"), &token_a).await)
-        .await
-        .unwrap();
-    let env_a = rt_a.identity.environment_id.clone();
-    assert!(store.get(format!("client_token:{env_a}")).is_some());
-    c.pair(mint_link(&format!("http://{addr_b}"), &token_b).await)
-        .await
-        .unwrap();
-    let env_b = rt_b.identity.environment_id.clone();
-    let keys: Vec<String> = store
-        .keys_with_prefix("client_token:")
+    c.pair(mint_link(&a, &token_a).await).await.unwrap();
+    // An install made before there was a list has the current machine only.
+    store.remove("paired_machines".into());
+    assert_eq!(c.paired_machines().len(), 1);
+    c.pair(mint_link(&b, &token_b).await).await.unwrap();
+    let envs: Vec<_> = c
+        .paired_machines()
         .into_iter()
-        .map(|(k, _)| k)
+        .map(|m| m.environment_id)
         .collect();
-    assert_eq!(keys, vec![format!("client_token:{env_b}")]);
+    let id = |rt: &Arc<fondation_remote::FondationRuntime>| rt.identity.environment_id.clone();
+    assert_eq!(envs, [id(&rt_a), id(&rt_b)]);
+    assert_eq!(project_names(&c), ["beta"]);
+
+    // Back to the first one with its own token: no new pairing.
+    assert!(c.use_paired_machine(format!("{a}/")));
+    c.attach(a.clone(), None).await.unwrap();
+    assert_eq!(project_names(&c), ["alpha"]);
+    assert_eq!(store.get("current_env".into()), Some(id(&rt_a)));
+    assert!(!c.use_paired_machine("http://192.0.2.1:1".into()));
+    assert_eq!(
+        store.get("current_env".into()),
+        Some(id(&rt_a)),
+        "nothing changed"
+    );
+
+    // The current one moved to another address of the same machine; `b` is taken.
+    assert!(!c.move_paired_machine(a.clone(), b.clone()));
+    assert!(!c.move_paired_machine("http://192.0.2.1:1".into(), "http://192.0.2.2:1".into()));
+    let moved = a.replace("127.0.0.1", "localhost");
+    assert!(c.move_paired_machine(a.clone(), format!("{moved}/")));
+    assert_eq!(store.get("current_endpoint".into()), Some(moved.clone()));
+    c.attach(moved, None).await.unwrap();
+    assert_eq!(project_names(&c), ["alpha"], "the token moved with it");
+    let a = c.paired_machines()[0].endpoint.clone();
+
+    c.forget_paired_machine(b.clone());
+    assert_eq!(c.paired_machines().len(), 1);
+    assert!(store.get(format!("client_token:{}", id(&rt_b))).is_none());
+    assert!(!c.use_paired_machine(b));
+    assert_eq!(project_names(&c), ["alpha"], "the machine on screen stays");
+    c.forget_paired_machine(a);
+    assert!(c.paired_machines().is_empty() && c.shell().is_none());
+    assert!(store.keys_with_prefix("client_token:").is_empty());
+    assert!(store.get("current_endpoint".into()).is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_address_and_a_code_pair_like_the_link() {
+    let (addr, rt, _dir, token) = daemon_with("alpha", "p_a", None).await;
+    let data = tempfile::tempdir().unwrap();
+    let (c, store, _) = client(data.path());
+    let link = mint_link(&format!("http://{addr}"), &token).await;
+    let code = link.split_once("#secret=").unwrap().1.to_string();
+    let paired = c.pair_with_code(format!(" {addr}/ "), code.clone()).await;
+    assert!(
+        matches!(paired, Ok(PairOutcome::Paired { .. })),
+        "{paired:?}"
+    );
+    let env = rt.identity.environment_id.clone();
+    assert_eq!(store.get("current_env".into()), Some(env.clone()));
+    assert_eq!(
+        c.paired_machines()[0].environment_id,
+        env,
+        "read from the machine"
+    );
+    assert_eq!(project_names(&c), ["alpha"]);
+    // The code is spent, and a text that is not an address asks nobody.
+    assert!(c.pair_with_code(addr.to_string(), code).await.is_err());
+    assert!(
+        c.pair_with_code("not an address".into(), "x".into())
+            .await
+            .is_err()
+    );
+}
+
+#[test]
+fn a_typed_address_becomes_a_url() {
+    let url = |t: &str| fondation_client_core::typed_address(t.into());
+    assert_eq!(url(" 192.0.2.7:7433 ").unwrap(), "http://192.0.2.7:7433");
+    assert_eq!(url("https://mac.example/").unwrap(), "https://mac.example");
+    for bad in ["", "  ", "ftp://mac", "a b"] {
+        assert_eq!(url(bad), None, "{bad}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

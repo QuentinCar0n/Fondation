@@ -53,6 +53,31 @@ impl FondationClient {
         self.exchange(payload, None).await
     }
 
+    /// Pairs with an address and a code typed by hand: the code is the one-time secret of a
+    /// link, or the whole link. `address`: `192.0.2.7:7433` or a full URL.
+    pub async fn pair_with_code(
+        &self,
+        address: String,
+        code: String,
+    ) -> Result<PairOutcome, ClientError> {
+        let code = code.trim();
+        if code.starts_with("fondation://pair?") {
+            return self.pair(code.into()).await;
+        }
+        let invalid = || ClientError::Server {
+            code: 400,
+            detail: "Enter an address such as 192.168.1.100:7433.".into(),
+        };
+        let endpoint = typed_address(address).ok_or_else(invalid)?;
+        let payload = PairingPayload {
+            environment_id: String::new(),
+            endpoint,
+            host_pubkey_b64: String::new(),
+            secret: code.into(),
+        };
+        self.exchange(payload, None).await
+    }
+
     /// Polls a pairing that answered `PendingApproval`.
     pub async fn resume_pairing(&self, request_id: String) -> Result<PairOutcome, ClientError> {
         let payload = match lock(&self.pending_pairing).as_ref() {
@@ -67,10 +92,27 @@ impl FondationClient {
     }
 }
 
+/// `http://host:port` from what the user typed; an address without a scheme is plain http.
+/// `None`: not an address.
+#[uniffi::export]
+pub fn typed_address(text: String) -> Option<String> {
+    let t = text.trim();
+    let full = if t.contains("://") {
+        t.to_string()
+    } else {
+        format!("http://{t}")
+    };
+    let url = reqwest::Url::parse(&full).ok()?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str()?.is_empty() {
+        return None;
+    }
+    Some(crate::client::normalize(&full))
+}
+
 impl FondationClient {
     async fn exchange(
         &self,
-        payload: PairingPayload,
+        mut payload: PairingPayload,
         request_id: Option<String>,
     ) -> Result<PairOutcome, ClientError> {
         let transport = HttpTransport::new(&payload.endpoint, None)?;
@@ -99,13 +141,18 @@ impl FondationClient {
                 return Err(net("unexpected pairing response"));
             };
             let client_id = client_id.to_string();
-            let store = &self.platform.secure_store;
-            // Pairing another environment: the old one's token is of no use any more.
-            if let Some(old) = store.get(CURRENT_ENV_KEY.into())
-                && old != payload.environment_id
-            {
-                store.remove(token_key(&old));
+            if payload.environment_id.is_empty() {
+                payload.environment_id = self.environment_of(&payload.endpoint, token).await;
             }
+            let store = &self.platform.secure_store;
+            // The other machines stay paired: this one joins them and becomes the current one.
+            crate::machines::remember(
+                &**store,
+                crate::machines::PairedMachine {
+                    environment_id: payload.environment_id.clone(),
+                    endpoint: payload.endpoint.clone(),
+                },
+            );
             store.set(token_key(&payload.environment_id), token.to_string());
             store.set(CURRENT_ENDPOINT_KEY.into(), payload.endpoint.clone());
             store.set(CURRENT_ENV_KEY.into(), payload.environment_id.clone());
@@ -142,5 +189,28 @@ impl FondationClient {
             }
             _ => Err(net("unexpected pairing response")),
         }
+    }
+
+    /// The id of the machine a code was typed for: the link that names it was not there. Its
+    /// address stands for it when it cannot be read, the token is spent by now.
+    async fn environment_of(&self, endpoint: &str, token: &str) -> String {
+        let read = async {
+            let credential = Some(Credential::ClientToken(token.to_string()));
+            let t = HttpTransport::new(endpoint, credential)?;
+            self.run(async move { t.get_json::<Value>("/api/shell").await })
+                .await
+        };
+        read.await
+            .ok()
+            .and_then(|v| {
+                Some(
+                    v.get("environment")?
+                        .get("environment_id")?
+                        .as_str()?
+                        .to_string(),
+                )
+            })
+            .filter(|id| !id.is_empty())
+            .unwrap_or_else(|| crate::client::normalize(endpoint))
     }
 }

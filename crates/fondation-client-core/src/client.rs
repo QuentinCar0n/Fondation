@@ -138,7 +138,7 @@ impl<T> Drop for AbortOnDrop<T> {
     }
 }
 
-fn normalize(url: &str) -> String {
+pub(crate) fn normalize(url: &str) -> String {
     url.trim_end_matches('/').to_string()
 }
 
@@ -603,7 +603,7 @@ impl FondationClient {
         let env = store.get(CURRENT_ENV_KEY.into());
         let endpoint = store.get(CURRENT_ENDPOINT_KEY.into());
         if let Some(env) = &env {
-            store.remove(token_key(env));
+            crate::machines::forget(&**store, env);
             self.forget_cached(env, false);
             self.visits.forget(env);
         }

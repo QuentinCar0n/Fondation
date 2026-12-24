@@ -339,8 +339,12 @@ jobs:
       # In this job, after the core it needs is built: the app, its daemon and its tests. The UI tests
       # want a desktop (scripts/windows/ui-test.ps1) and are skipped here.
       - name: Windows app (build-app.ps1 -Clean, xUnit)
-        shell: pwsh
-        run: scripts/windows/build-app.ps1 -Clean
+        shell: bash
+        run: |
+          set -o pipefail
+          pwsh -File scripts/windows/build-app.ps1 -Clean 2>&1 | tee t.log && exit 0
+          grep -aE -A8 '^ *Failed [A-Za-z]' t.log | cut -c1-300 | head -60 | tr -d '\r' | paste -sd '~' - | fold -w 3500 | head -9 | sed 's/~/%0A/g; s/^/::error::/'
+          exit 1
 
   windows-daemon:
     name: fondationd on Windows (clippy, tests, release zip)

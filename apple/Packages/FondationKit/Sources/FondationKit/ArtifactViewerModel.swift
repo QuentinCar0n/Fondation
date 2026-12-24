@@ -25,11 +25,14 @@ final class ArtifactViewerModel {
     private(set) var sending = Sending.idle
     /// The person asked for a change here: the viewer says that the agent is on it.
     private(set) var asked = false
-    @ObservationIgnored private var attempt: (message: String, runId: String, key: String)?
+    @ObservationIgnored private var attempt: OutboxMessage?
+    /// Changes asked without a connection wait there, like any message (#16).
+    private let outbox: MessageOutbox
     @ObservationIgnored private var lastForm: ArtifactFormDraft?
 
-    init(_ item: TurnItem, store: FondationStoreViewModel, opening: CGImage? = nil) {
+    init(_ item: TurnItem, store: FondationStoreViewModel, opening: CGImage? = nil, outbox: MessageOutbox = .shared) {
         known = item
+        self.outbox = outbox
         self.opening = opening
         self.store = store
         draft = Self.drafts[item.id] ?? ""
@@ -106,19 +109,21 @@ final class ArtifactViewerModel {
         await ask(draft)
     }
 
-    /// The agent stopped or gave up: ask again.
-    func retry() async { await ask("Try again.") }
+    /// The agent stopped or gave up: ask again. A change the host could not take is sent again as it was.
+    func retry() async {
+        if let unsent { await outbox.retry(unsent.id, host: store) } else { await ask("Try again.") }
+    }
 
     private func ask(_ words: String) async {
         let message = ArtifactReference(id: card.id, version: shown, title: title).message(words)
-        if attempt?.message != message { attempt = (message, MessageIds.run(), MessageIds.key()) }
-        guard let attempt else { return }
+        var m = attempt.flatMap { $0.text == message ? $0 : nil } ?? OutboxMessage(threadId: item.threadId, text: message)
         sending = .sending
-        if let reason = await store.askArtifactChange(message, threadId: item.threadId, runId: attempt.runId, key: attempt.key) {
+        if case .failed(let reason) = await store.askArtifactChange(&m, outbox: outbox) {
+            attempt = m
             sending = .failed(reason)
             return
         }
-        self.attempt = nil
+        attempt = nil
         lastForm = nil
         sending = .idle
         if draft == words { draft = "" }
@@ -131,8 +136,13 @@ final class ArtifactViewerModel {
     enum Status: Equatable {
         case none
         case working(String)
+        /// On this device until the connection is back.
+        case waiting(String)
         case problem(String, retry: Bool)
     }
+
+    /// The change of this artifact that is still in the outbox.
+    private var unsent: OutboxMessage? { outbox.artifactChange(card.id, in: known.threadId) }
 
     private var agentWorks: Bool {
         for page in [store.currentPage, store.sideChatPage].compactMap({ $0 }) where page.thread.id == known.threadId {
@@ -143,6 +153,13 @@ final class ArtifactViewerModel {
 
     var status: Status {
         if case .failed(let reason) = sending { return .problem(reason, retry: false) }
+        if let unsent {
+            switch unsent.sendState {
+            case .queued: return outbox.isSending(unsent.id) ? .working("Sending") : .waiting(MessageSendState.queued.footnote)
+            case .sending: return .working("Sending")
+            case .failed: return .problem(unsent.failure ?? "Not sent", retry: true)
+            }
+        }
         switch card.phase {
         case .creating: return .working("Creating")
         case .updating: return .working("Updating")

@@ -305,17 +305,13 @@ struct ArtifactViewer: View {
 
     private var askField: some View {
         HStack(alignment: .bottom, spacing: 6) {
-            TextField("Ask for a change", text: $model.draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .textFont(17)
-                .lineLimit(1...5)
+            ArtifactAskInput(text: $model.draft)
                 .focused($writing)
                 .padding(.leading, 18)
                 .padding(.vertical, 12)
                 #if os(macOS)
                 .onSubmit(send)
                 #endif
-                .accessibilityIdentifier("fd.artifact.ask")
             if !model.draft.isEmpty || model.sending == .sending {
                 Button(action: send) {
                     Group {
@@ -351,6 +347,33 @@ struct ArtifactViewer: View {
 }
 
 // MARK: - Parts
+
+/// The text of the field. The prompt of a text field stays on one line and is cut when the text is large:
+/// here it is a text of its own, which wraps.
+struct ArtifactAskInput: View {
+    @Binding var text: String
+    @Environment(\.colorScheme) private var scheme
+    static let prompt = "Ask for a change"
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if text.isEmpty {
+                Text(Self.prompt)
+                    .foregroundStyle(FStyle.hex(ArtifactTokens.secondaryHex(scheme)))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            TextField("", text: $text, axis: .vertical)
+                .textFieldStyle(.plain)
+                .lineLimit(1...5)
+                .accessibilityLabel(Self.prompt)
+                .accessibilityIdentifier("fd.artifact.ask")
+        }
+        .textFont(17)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
 
 #if os(iOS)
 private struct ArtifactRoundControl: ViewModifier {
@@ -411,7 +434,7 @@ private struct ArtifactStatusPill: View {
         if let notice { return notice }
         switch status {
         case .none: return ""
-        case .working(let s), .problem(let s, _): return s
+        case .working(let s), .waiting(let s), .problem(let s, _): return s
         }
     }
 }

@@ -204,8 +204,14 @@ struct ArtifactCard: View {
         }
     }
 
+    /// Asked, or waiting in the outbox for the connection. The conversation says so in its own row.
+    private var asked: Bool {
+        asking || (card.phase == .failed && MessageOutbox.shared.artifactChange(card.id, in: item.threadId) != nil)
+    }
+
     private var retryButton: some View {
-        Button(action: retry) {
+        let asked = asked
+        return Button(action: retry) {
             Text("Retry").textFont(15, weight: .semibold)
                 .foregroundStyle(FStyle.hex(ArtifactTokens.linkHex(scheme)))
                 .fixedSize()
@@ -214,8 +220,8 @@ struct ArtifactCard: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(asking)
-        .opacity(asking ? 0.4 : 1)
+        .disabled(asked)
+        .opacity(asked ? 0.4 : 1)
         .accessibilityLabel("Retry \(title)")
         .accessibilityIdentifier("fd.artifact.retry")
     }
@@ -247,15 +253,10 @@ struct ArtifactCard: View {
         asking = true
         let words = ArtifactReference(id: card.id, version: card.version, title: title).message("Try again.")
         Task {
-            if await store.askArtifactChange(words, threadId: item.threadId, runId: MessageIds.run(), key: MessageIds.key()) != nil { asking = false }
+            var m = OutboxMessage(threadId: item.threadId, text: words)
+            if await store.askArtifactChange(&m) != .sent { asking = false }
         }
     }
-}
-
-/// Ids of a message made on this device: a retry with the same ones runs once.
-enum MessageIds {
-    static func run() -> String { "run_\(UUID().uuidString.prefix(8).lowercased())" }
-    static func key() -> String { "artifact-\(UUID().uuidString.lowercased())" }
 }
 
 /// Where the line under the picture leaves room for Retry.

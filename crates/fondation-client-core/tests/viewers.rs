@@ -188,7 +188,11 @@ async fn a_machine_without_remote_desktop_ends_the_session() {
         panic!()
     };
     assert_eq!(end.kind, DesktopEndKind::ConnectionLost);
-    assert_eq!(end.message, "Could not reach remote desktop on the Mac.");
+    // This daemon did not say its system.
+    assert_eq!(
+        end.message,
+        "Could not reach remote desktop on the computer."
+    );
 }
 
 #[derive(Default)]

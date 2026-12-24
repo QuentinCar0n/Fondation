@@ -397,7 +397,7 @@ async fn attach_stops_the_running_stream() {
     c.stop();
 }
 
-/// A daemon that drops the socket right after the shell frame must not be hammered at 0.3 s.
+/// A daemon that drops the socket right after the shell frame is tried twice a second at most.
 #[tokio::test(flavor = "multi_thread")]
 async fn quick_close_after_shell_keeps_backing_off() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -429,7 +429,7 @@ async fn quick_close_after_shell_keeps_backing_off() {
     tokio::time::sleep(Duration::from_millis(3500)).await;
     c.stop();
     let n = accepted.load(Ordering::SeqCst);
-    // Waits of 0.3, 1, 2 s: connections at about 0, 0.3, 1.3, 3.3. A reset after each shell
-    // frame would give about 11.
-    assert!((3..=5).contains(&n), "{n} connections in 3.5 s");
+    // Waits of 0.02 s, then 0.5 s (the restart window): connections at about 0, 0.02, 0.52, 1.02
+    // and so on. A reset after each shell frame would give more than 50.
+    assert!((3..=9).contains(&n), "{n} connections in 3.5 s");
 }

@@ -253,11 +253,12 @@ struct MobileHomeRecentRow: View {
             HStack(spacing: 14) {
                 glyph.frame(width: 18)
                 // Two lines at most: a long title wraps once instead of reading as clipped text
-                // (accessibility audit, E2E G3).
+                // (accessibility audit, E2E G3). Six at the accessibility text sizes (issue #21).
                 Text(title)
-                    .textFont(17)
+                    .textFont(ReadingMetrics.mobileListTitle)
                     .foregroundStyle(MStyle.fg)
-                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .textLines(2, large: 6)
                     .truncationMode(.tail)
                     // Never squeezed by the greeting above: the audit read a compressed row as clipped text.
                     .fixedSize(horizontal: false, vertical: true)

@@ -79,24 +79,32 @@ struct MobileChatsSections {
 
 /// Fixed row heights (constant list cell heights while scrolling): one title line by default,
 /// two only with Settings > Thread rows > Title "Wrap to two lines" and a title that does not fit.
-/// 56 pt at the default text size; both lines and the row grow with the text (`Font.scaled`).
+/// 56 pt at the default text size; both lines and the row grow with the text (`Font.scaled`). At the
+/// accessibility text sizes the row is as tall as its title, which wraps instead of being cut (#21).
 @MainActor
 enum MobileChatRowMetrics {
-    static let titleSize: CGFloat = 16
+    static let titleSize: CGFloat = ReadingMetrics.mobileListTitle
     static var subtitleHeight: CGFloat { ScaledSize.of(16) }
     static var oneLine: CGFloat { 56 + ScaledSize.of(titleSize) * 1.2 - titleSize * 1.2 + subtitleHeight - 16 }
     private static var titleFont: UIFont { .systemFont(ofSize: ScaledSize.of(titleSize)) }
     private static var widthCache: [String: CGFloat] = [:]
 
-    /// Two lines when asked in Settings, and at the accessibility text sizes, where one line holds two words.
-    static var wraps: Bool {
-        UserDefaults.standard.string(forKey: MobilePref.titleForm.key) == "wrap"
-            || UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory
-    }
+    /// The accessibility text sizes, where one line holds two words.
+    static var large: Bool { UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory }
+    /// Two lines when asked in Settings.
+    static var wraps: Bool { UserDefaults.standard.string(forKey: MobilePref.titleForm.key) == "wrap" }
+
+    /// Most lines a title may take: six hold a long title at the largest size.
+    static func titleLimit(large: Bool, wraps: Bool) -> Int { large ? 6 : wraps ? 2 : 1 }
 
     static func sized(_ row: MobileListRowData, _ context: MobileChatRowContext) -> MobileListRowData {
         var r = row
-        guard UIDevice.current.userInterfaceIdiom == .phone else { r.rowHeight = nil; r.titleLines = wraps ? 2 : 1; return r }
+        let large = large
+        guard UIDevice.current.userInterfaceIdiom == .phone, !large else {
+            r.rowHeight = nil
+            r.titleLines = titleLimit(large: large, wraps: wraps)
+            return r
+        }
         var lines = 1
         if wraps {
             // Padding 20 + 20, status column, spacing, provider mark 14 + 6, pin and host pressure marks.
@@ -134,6 +142,7 @@ struct MobileChatRow: View, Equatable {
     @AppStorage(MobilePref.threadRowLayout.key) private var rowLayoutRaw = ""
     private var shows: MSRowLayoutModel { MobileThreadRowShows.layout(rowLayoutRaw) }
     @Environment(\.mobileDefaultProviders) private var defaultProviders
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Provider mark only when the chat runs on another provider than its project's default
     /// (minimal list, 2026-12-19): the same mark on every row said nothing.
@@ -170,7 +179,7 @@ struct MobileChatRow: View, Equatable {
                     Text(t.title)
                         .textFont(MobileChatRowMetrics.titleSize)
                         .foregroundStyle(MStyle.fg)
-                        .lineLimit(selecting ? 2 : data.titleLines)
+                        .lineLimit(selecting ? max(2, data.titleLines) : data.titleLines)
                         .threadTitleFade(t.title)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if t.pinned == true && context != .flat {
@@ -185,6 +194,7 @@ struct MobileChatRow: View, Equatable {
         // FADED_CARD_STYLE: Snoozed and Settled shelves stay at 55 %.
         .opacity(data.shelf == .snoozed || data.shelf == .settled ? 0.55 : 1)
         .padding(.leading, hanging ? 4 : 20).padding(.trailing, 20)
+        .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: selecting ? nil : data.rowHeight)
         .frame(minHeight: selecting ? MobileChatRowMetrics.oneLine : nil)
@@ -357,7 +367,7 @@ struct MobileProjectGroupRow: View {
             Button { onToggle?() } label: {
                 HStack(spacing: 12) {
                     MobileScreensProjectIcon(projectId: p.id, name: p.name, size: 24)
-                    Text(name).textFont(16, weight: .medium).foregroundStyle(MStyle.fg).multilineTextAlignment(.leading).textLines(1, large: 3)
+                    Text(name).textFont(ReadingMetrics.mobileListTitle, weight: .medium).foregroundStyle(MStyle.fg).multilineTextAlignment(.leading).textLines(1, large: 3)
                     if let dot { Circle().fill(dot.color).frame(width: 6, height: 6) }
                     Spacer(minLength: 4)
                 }

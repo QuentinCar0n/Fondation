@@ -165,7 +165,7 @@ struct MobileListRowData: Identifiable, Equatable {
 enum MobileRowMetrics {
     private static var widthCache: [String: CGFloat] = [:]
     /// Same growth as the `.scaled` fonts of the row, so a row is as tall as its text.
-    private static var titleFont: UIFont { .systemFont(ofSize: ScaledSize.of(17)) }
+    private static var titleFont: UIFont { .systemFont(ofSize: ScaledSize.of(ReadingMetrics.mobileListTitle)) }
     private static var trailingFont: UIFont { .systemFont(ofSize: ScaledSize.of(15), weight: .bold) }
     private static var timeFont: UIFont { .systemFont(ofSize: ScaledSize.of(15)) }
 
@@ -179,6 +179,7 @@ enum MobileRowMetrics {
     }
 
     static func apply(_ data: inout MobileListRowData) {
+        if MobileChatRowMetrics.large { data.titleLines = MobileChatRowMetrics.titleLimit(large: true, wraps: false); return } // self-sized (#21)
         guard UIDevice.current.userInterfaceIdiom == .phone else { return }
         let t = data.thread
         // List width minus 20 pt padding each side, 20 pt badge and 8 pt spacing.
@@ -476,7 +477,7 @@ struct MobileChatsListScreen: View {
         Button { onOpen(t.id) } label: {
             HStack(spacing: 10) {
                 Image(systemName: "archivebox").glyphFont(14).foregroundStyle(MStyle.muted)
-                Text(t.title).textFont(16).foregroundStyle(MStyle.fg).multilineTextAlignment(.leading).textLines(1, large: 3)
+                Text(t.title).textFont(ReadingMetrics.mobileListTitle).foregroundStyle(MStyle.fg).multilineTextAlignment(.leading).textLines(1, large: 6)
                 Spacer(minLength: 6)
                 Text("Archived").textFont(12, weight: .medium).foregroundStyle(MStyle.muted)
                     .padding(.horizontal, 7).frame(minHeight: 20)
@@ -1658,6 +1659,7 @@ struct MobileListRow: View, Equatable {
     var onOpenIssues: () -> Void = {}
     /// Settings > Thread rows: items hidden there are not drawn.
     @AppStorage(MobilePref.threadRowLayout.key) private var rowLayoutRaw = ""
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     nonisolated static func == (a: MobileListRow, b: MobileListRow) -> Bool {
         a.data == b.data && a.selecting == b.selecting && a.selected == b.selected
@@ -1684,18 +1686,19 @@ struct MobileListRow: View, Equatable {
                         .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + 5 }
                     }
                     Text(t.title)
-                        .textFont(17)
+                        .textFont(ReadingMetrics.mobileListTitle)
                         .foregroundStyle(MStyle.fg)
-                        .lineLimit(selecting ? 2 : data.titleLines)
+                        .lineLimit(selecting ? max(2, data.titleLines) : data.titleLines)
                         .threadTitleFade(t.title)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if t.pinned == true {
                         Image(systemName: "pin").glyphFont(11).foregroundStyle(MStyle.tertiary)
                     }
                     if t.runState.isWorking { MobileThreadHostPressureIcon(threadId: t.id) }
-                    trailing(showsTime: shows.shows("time"))
+                    if !typeSize.isAccessibilitySize { trailing(showsTime: shows.shows("time")) }
                 }
                 .frame(minHeight: 24)
+                if typeSize.isAccessibilitySize { trailing(showsTime: shows.shows("time")) } // the title keeps the width
                 if !compact {
                     HStack(spacing: 8) {
                         if let error = data.error {

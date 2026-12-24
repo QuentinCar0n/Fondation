@@ -8,6 +8,8 @@ public enum ReadingMetrics {
     public static let macMessage: CGFloat = 15
     /// iPhone and iPad: message and reply text before Dynamic Type, the system body size.
     public static let mobileMessage: CGFloat = 17
+    /// iPhone and iPad: chat title in every list (home, Chats, search), the size of a message.
+    public static let mobileListTitle: CGFloat = 17
     /// Mac: thread title in the sidebar.
     public static let macListTitle: CGFloat = 14
     /// Space between two timeline rows (messages, tool groups, cards) on both platforms.

@@ -203,6 +203,12 @@ public struct PageInfoButton: View {
 /// Every note under the name of its row, gathered by section.
 public struct PageInfoNotesList: View {
     let notes: [PageInfoNote]
+    #if os(macOS)
+    // The system text styles do not follow Settings > Appearance > Text size on the Mac.
+    private let sizes: (section: CGFloat, title: CGFloat, text: CGFloat) = (13, 12, 12)
+    #else
+    private let sizes: (section: CGFloat, title: CGFloat, text: CGFloat) = (17, 15, 16)
+    #endif
 
     public init(notes: [PageInfoNote]) { self.notes = notes }
 
@@ -211,17 +217,17 @@ public struct PageInfoNotesList: View {
             ForEach(Array(PageInfo.groups(notes).enumerated()), id: \.offset) { _, group in
                 VStack(alignment: .leading, spacing: 12) {
                     if !group.section.isEmpty {
-                        Text(group.section).font(.headline)
+                        Text(group.section).textFont(sizes.section, weight: .semibold)
                             .accessibilityAddTraits(.isHeader)
                     }
                     ForEach(group.notes) { note in
                         VStack(alignment: .leading, spacing: 3) {
                             // The section's own explanation sits right under its name.
                             if !note.title.isEmpty, note.title != group.section {
-                                Text(note.title).font(.subheadline.weight(.semibold))
+                                Text(note.title).textFont(sizes.title, weight: .semibold)
                             }
                             // `.secondary` fell to 3.3:1 on the glass sheet; this stays above 4.5:1.
-                            Text(note.text).font(.callout).foregroundStyle(.primary.opacity(0.8))
+                            Text(note.text).textFont(sizes.text).foregroundStyle(.primary.opacity(0.8))
                                 .lineSpacing(2)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .textSelection(.enabled)

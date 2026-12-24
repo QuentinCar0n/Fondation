@@ -189,16 +189,12 @@ async fn claude_answers_map_to_outcomes() {
 /// A `codex` that answers `initialize`, then `consume` with `answer`, and writes what it got.
 #[cfg(unix)]
 fn fake_codex(dir: &Path, answer: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    let bin = dir.join("codex");
     let log = dir.join("asked");
     let script = format!(
         "#!/bin/sh\nwhile read -r line; do\n  echo \"$CODEX_HOME $line\" >> '{}'\n  case \"$line\" in\n    *'\"initialize\"'*) echo '{{\"id\":1,\"result\":{{}}}}' ;;\n    *consume*) {answer} ;;\n  esac\ndone\n",
         log.display()
     );
-    std::fs::write(&bin, script).unwrap();
-    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    bin
+    crate::test_script::write_script(dir.join("codex"), &script)
 }
 
 #[cfg(unix)]

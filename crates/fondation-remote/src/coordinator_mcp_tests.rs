@@ -520,12 +520,12 @@ async fn a_coordinator_answers_while_its_account_is_full() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_agent_without_the_tools_gets_no_note() {
     use fondation_providers::ProviderAdapter;
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let rt = seeded(dir.path());
-    let path = dir.path().join("fake-acp");
-    std::fs::write(&path, "#!/bin/sh\nread -r line\necho '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{}}}'\n").unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = crate::test_script::write_script(
+        dir.path().join("fake-acp"),
+        "#!/bin/sh\nread -r line\necho '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{}}}'\n",
+    );
     let agent = Arc::new(fondation_providers::AcpStdioAdapter::new(
         "replay-a",
         "Fake",

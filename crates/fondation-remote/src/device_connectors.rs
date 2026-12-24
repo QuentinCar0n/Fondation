@@ -2598,11 +2598,9 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn onepassword_tools_with_fake_op() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let op = dir.path().join("op");
-        std::fs::write(
-            &op,
+        let op = crate::test_script::write_script(
+            dir.path().join("op"),
             r#"#!/bin/sh
 case "$1 $2" in
   "account list") echo '[{"url":"my.1password.com"}]' ;;
@@ -2612,9 +2610,7 @@ case "$1 $2" in
   *) exit 1 ;;
 esac
 "#,
-        )
-        .unwrap();
-        std::fs::set_permissions(&op, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         // SAFETY: only this test reads FONDATION_OP_PATH.
         unsafe { std::env::set_var("FONDATION_OP_PATH", &op) };
         let h = hub();

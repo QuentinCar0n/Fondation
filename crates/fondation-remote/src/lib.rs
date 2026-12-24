@@ -117,6 +117,8 @@ pub(crate) mod speech_models;
 mod store_reads;
 pub mod store_unavailable;
 pub(crate) mod stream_deltas;
+#[cfg(all(test, unix))]
+mod test_script;
 pub(crate) mod thread_bulk;
 pub(crate) mod thread_goals;
 pub(crate) mod thread_handoff;

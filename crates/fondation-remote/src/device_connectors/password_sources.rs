@@ -985,14 +985,9 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn probe_reads_counts_and_pairing_refusal() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let write = |name: &str, body: &str| {
-            let p = dir.path().join(name);
-            std::fs::write(&p, body).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-            p
-        };
+        let write =
+            |name: &str, body: &str| crate::test_script::write_script(dir.path().join(name), body);
         let ok = write(
             "ok.sh",
             r#"#!/bin/sh

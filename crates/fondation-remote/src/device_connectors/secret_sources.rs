@@ -474,7 +474,6 @@ pub(super) async fn api_revoke_secret_approvals(State(st): State<DcState>) -> Js
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
 
     use fondation_protocol::ApprovalDecision;
     use fondation_runtime::secrets::{
@@ -502,10 +501,7 @@ mod tests {
     }
 
     fn script(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
-        let p = dir.join(name);
-        std::fs::write(&p, body).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        p
+        crate::test_script::write_script(dir.join(name), body)
     }
 
     fn ask(label: &str, url: Option<&str>, fields: &[(&str, &str)]) -> Ask {

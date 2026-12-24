@@ -335,11 +335,11 @@ async fn it_cannot_be_removed_or_replaced_while_it_is_on() {
 #[cfg(unix)]
 #[tokio::test]
 async fn an_agent_without_tools_is_refused_and_leaves_nothing() {
-    use std::os::unix::fs::PermissionsExt;
     let rig = Rig::new("mc_acp");
-    let path = rig.dir.path().join("fake-acp");
-    std::fs::write(&path, "#!/bin/sh\nread -r line\necho '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{}}}'\nwhile read -r line; do :; done\n").unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = crate::test_script::write_script(
+        rig.dir.path().join("fake-acp"),
+        "#!/bin/sh\nread -r line\necho '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{}}}'\nwhile read -r line; do :; done\n",
+    );
     rig.rt
         .providers
         .register(Arc::new(fondation_providers::AcpStdioAdapter::new(

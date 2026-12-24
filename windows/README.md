@@ -139,6 +139,29 @@ In a debug build, `FONDATION_TIMELINE_PERF=<thread id>` loads that thread whole 
 reply at its end, and puts the figures in `app.log`; `FONDATION_PREVIEW_FOLDER=<folder>` puts the previews of its files
 in place of the gallery.
 
+### The settings
+
+`SettingsPages/` holds the pages, `Settings/` of the view models what they keep. A page is made again each time it opens.
+
+| Need | Where |
+| --- | --- |
+| A row bound to a preference | `new Rows(services)`: `rows.Switch(key, title, detail)`, `rows.Pick(key, title, detail, options)`, `rows.Numbers`, `rows.Slider`. A reset text shows the arrow while the value is not the usual one |
+| A row bound to the daemon | `rows.Switch(rows.Daemon("field", true), ...)` |
+| A value a project may replace | `new ScopedValue(services, "name", "true")` with `rows.Machine(value)` and, after the title, `new InheritanceMark(services, value)` |
+| The project of the page | `services.Scope`, one for the whole sheet. `rows.ScopeBar(slug)` first in the page, and `rows.Scoped(make)` around it |
+| Rows of the simple or the advanced interface | `rows.Advanced`. A row that depends on another: `Rows.When(row, source, shown)` |
+| Values of `/api/kv` | `services.Data`: a copy on this device, sent again until the machine answers. Not for a value with a token: read it with `Core.GetKvAsync` |
+| A sheet over the settings | `Sheets.Show(services, close => Sheets.Frame(width, title, sentence, content, buttons))` |
+| A model of a provider | `ModelMenu.Make(services, source, label)` |
+| A token the user types | `CredentialVault` (Credential Manager) |
+| A program of the terminal | `ConsoleProgram.Run` for its answer, `ConsoleProgram.Show` in a window the user sees |
+| What an organization forbids | `services.Policy`, `new PolicyNote(services, capability)` |
+
+Places for other areas: `AboutPage.More` (what is new, updates), `EnvironmentsPage.Map` (the map of the links), and the
+controls `DeviceHostsSection`, `SshSourceCheck`, `RemoteDeviceList` (Devices), `SecretSource` (variables of a provider).
+`fondation://settings/<slug>` opens a page. A page that throws while it is made shows an error in its place and writes
+`settings page <slug>` in `app.log`, which the UI tests look for.
+
 ### Views
 
 - Views are made in code with the shared controls of `Controls/`: `Kit` (texts, lines, columns, names),

@@ -4,36 +4,7 @@ import SwiftUI
 // FondationMark.imageset/fondation-mark.svg) drawn as vectors, and its "working" motion: each blade turns a
 // full revolution around the spine, the right one a beat after the left, then the mark rests. A blade seen
 // from the side thins out and darkens, so the turn reads as depth, not as a flat spin.
-
-/// One part of the Fondation mark, in the 100 x 100 space of the SVG, scaled to fit the rect.
-public struct FondationMarkShape: Shape {
-    public enum Part: Sendable { case left, right, facet }
-    public let part: Part
-
-    public init(_ part: Part) { self.part = part }
-
-    /// Points of each part in the SVG space.
-    static func points(_ part: Part) -> [CGPoint] {
-        switch part {
-        case .left: [CGPoint(x: 48.4, y: 9), CGPoint(x: 35.5, y: 65), CGPoint(x: 36.6, y: 72.5), CGPoint(x: 48.4, y: 91)]
-        case .right: [CGPoint(x: 51.6, y: 9), CGPoint(x: 64.5, y: 65), CGPoint(x: 63.4, y: 72.5), CGPoint(x: 51.6, y: 91)]
-        case .facet: [CGPoint(x: 48.4, y: 9), CGPoint(x: 44.5, y: 26), CGPoint(x: 48.4, y: 30)]
-        }
-    }
-
-    /// Bounds of the whole mark in the SVG space: the spine sits on the vertical centre.
-    static let bounds = CGRect(x: 35.5, y: 9, width: 29, height: 82)
-
-    public func path(in rect: CGRect) -> Path {
-        let b = Self.bounds
-        let k = min(rect.width / b.width, rect.height / b.height)
-        let ox = rect.midX - b.midX * k, oy = rect.midY - b.midY * k
-        var p = Path()
-        p.addLines(Self.points(part).map { CGPoint(x: ox + $0.x * k, y: oy + $0.y * k) })
-        p.closeSubpath()
-        return p
-    }
-}
+// The shape itself is in FondationWidgetCore (FondationMark.swift), for the widgets and Live Activities.
 
 /// The mark at instant `t` (seconds). Pure: the same `t` always draws the same frame (timeline and frame strips).
 public struct FondationWorkingMark: View {

@@ -4,7 +4,7 @@ import FondationWidgetCore
 import SwiftUI
 import WidgetKit
 
-// Live Activity d'une dictée (MSDictationActivity) : point rouge, durée, niveau du micro, Stop et
+// Live Activity d'une dictée (MSDictationActivity) : marque Fondation, point rouge, durée, niveau du micro, Stop et
 // Pause. Après l'arrêt : « Transcribing… n segments ». Toucher ramène à l'app (fondation://dictation).
 
 struct FondationDictationLiveActivity: Widget {
@@ -16,7 +16,11 @@ struct FondationDictationLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    DictationDot(status: context.state.status).padding(.leading, 4)
+                    HStack(spacing: 8) {
+                        FondationMark(height: 22)
+                        DictationDot(status: context.state.status)
+                    }
+                    .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     DictationClock(state: context.state).font(.system(size: 15, weight: .medium)).monospacedDigit()
@@ -37,7 +41,10 @@ struct FondationDictationLiveActivity: Widget {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } compactLeading: {
-                DictationDot(status: context.state.status)
+                HStack(spacing: 5) {
+                    FondationMark(height: 18)
+                    DictationDot(status: context.state.status)
+                }
             } compactTrailing: {
                 DictationClock(state: context.state).monospacedDigit().frame(maxWidth: 44)
             } minimal: {
@@ -116,7 +123,10 @@ private struct DictationLockScreenView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                DictationDot(status: state.status).font(.system(size: 22, weight: .semibold)).frame(width: 32)
+                HStack(spacing: 8) {
+                    FondationMark(height: 30)
+                    DictationDot(status: state.status).font(.system(size: 22, weight: .semibold))
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(FondationDictationText.headline(state.status, segments: state.segments))
                         .font(.system(size: 15, weight: .semibold)).lineLimit(1)

@@ -94,10 +94,15 @@ public sealed class CommandsUiTest
         AppDriver.Shot("panel-launcher-dark", app.Window);
         Keyboard.Type(VirtualKeyShort.KEY_T);
         app.Find("fd.panel.tab.terminal");
+        // In the terminal the plain keys go to the program: Ctrl+W closes the tab once the keyboard is elsewhere.
+        app.Find("fd.terminal.input");
+        app.Find("fd.composer.field").Focus();
         AppDriver.Keys(Ctrl, VirtualKeyShort.KEY_W);
         AppDriver.Until("the tab closed", () => !app.Shows("fd.panel.tab.terminal"));
         AppDriver.Keys(Ctrl, Shift, VirtualKeyShort.KEY_T);
         app.Find("fd.panel.tab.terminal");
+        Thread.Sleep(500);
+        app.Find("fd.composer.field").Focus();
         AppDriver.Keys(Alt, VirtualKeyShort.KEY_E);
         AppDriver.Until("the panel maximized", () => !app.Shows("fd.thread.title"));
         AppDriver.Shot("panel-maximized-dark", app.Window);

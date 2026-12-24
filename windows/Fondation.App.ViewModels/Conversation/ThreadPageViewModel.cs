@@ -51,6 +51,9 @@ public sealed partial class ThreadPageViewModel : ObservableObject
 
     public RowList Rows { get; } = new();
 
+    /// <summary>A side chat: its requests can be answered, the other rows do nothing (<c>side_chat_actions</c> of the core).</summary>
+    public bool Side { get; init; }
+
     [ObservableProperty] public partial string? ThreadId { get; private set; }
 
     /// <summary>Why the thread shows nothing, or "".</summary>

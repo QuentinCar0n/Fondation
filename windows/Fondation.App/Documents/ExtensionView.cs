@@ -152,12 +152,13 @@ internal sealed partial class ExtensionView : UserControl
         return box;
     }
 
-    /// <summary>The card of the approvals area takes its place; the answers are the same.</summary>
-    private StackPanel Approval(UiNode.ApprovalCard a)
-    {
-        void Answer(string verb) => _ = ActAsync("approval.answer", new() { ["request_id"] = a.requestId, ["verb"] = verb, ["feedback"] = "" });
-        return Kit.Column(8, Kit.Text(Texts.Ext_AsksApproval, 13, wrap: true), Kit.Row(8, SoftButton.Action(Texts.Machine_NotNow, () => Answer("notNow")), SoftButton.Action(Texts.Ext_Allow, () => Answer("allow"), prominent: true)));
-    }
+    /// <summary>The card of the approvals; the verb goes by the name the Mac gives it.</summary>
+    private Approvals.ApprovalCard Approval(UiNode.ApprovalCard a) =>
+        new(new Approvals.ApprovalAsk(Rust.ApprovalSummary(Texts.Ext_AsksApproval, null, null)) { Name = Texts.Ext_AsksApproval, Id = "fd.ext.approval" }, (verb, note) =>
+        {
+            var name = verb.ToString();
+            _ = ActAsync("approval.answer", new() { ["request_id"] = a.requestId, ["verb"] = char.ToLowerInvariant(name[0]) + name[1..], ["feedback"] = note ?? "" });
+        });
 
     /// <summary>Lines over the time, a color for each series.</summary>
     private static StackPanel Chart(UiNode.TimeChart c)

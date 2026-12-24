@@ -19,6 +19,12 @@ public sealed record SurfaceSpec(string Id, string Title, AppIcon Icon, char Let
     /// <summary>What the tab says now (the title of a page); it is asked again on <see cref="AppRegistry.TabsChanged"/>.</summary>
     public Func<AppServices, string>? TabTitle { get; init; }
 
+    /// <summary>Lines of its own at the top of the menu of the tab; without an action, the line is off.</summary>
+    public Func<AppServices, IEnumerable<(string Title, Action? Run)>>? TabMenu { get; init; }
+
+    /// <summary>The setting that keeps the name a person gave the tab: it can be renamed.</summary>
+    public string? NameKey { get; init; }
+
     /// <summary>Listed only in the advanced interface.</summary>
     public bool Advanced { get; init; }
 
@@ -53,6 +59,10 @@ public sealed record RowContext(AppServices Services, string ThreadId, TimelineE
 
     /// <summary>The page the row is in: the open thread, or that of a sub-agent.</summary>
     internal ThreadPageViewModel? Page { get; init; }
+
+    /// <summary>In a side chat, only what asks something can be acted on.</summary>
+    internal static bool IsClosed(ThreadPageViewModel page, TimelineEntry item) =>
+        page.Side && item.Type is not ("approval_request" or "user_input_request" or "secret_request" or "proposed_plan" or "feedback_request" or "handoff_request" or "link_request");
 }
 
 /// <summary>A row that can take a new state of its item in place, while a text is being written.</summary>
@@ -96,12 +106,19 @@ public enum Slot
     AboveComposer,
     /// <summary>The composer. One only: the last one registered.</summary>
     Composer,
+    /// <summary>Attached above the composer, its bottom under it: the open question.</summary>
+    ComposerDrawer,
     /// <summary>In the foot of the composer, from the left: attach, model, permissions.</summary>
     ComposerStart,
     /// <summary>In the foot of the composer, before the send button: the microphone.</summary>
     ComposerEnd,
     /// <summary>The page of a new chat, above the composer: suggestions, recent projects.</summary>
     NewChat,
+
+    /// <summary>In the card "Thread details", over the changes: the row of the git actions.</summary>
+    DetailsGit,
+    /// <summary>In the card "Thread details": the limits of the account of the thread.</summary>
+    DetailsUsage,
 
     /// <summary>At the right of the tabs of the panel, before its own buttons.</summary>
     PanelActions,

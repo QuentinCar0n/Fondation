@@ -86,6 +86,9 @@
       <SolidColorBrush x:Key="PaletteFooterBorderBrush" Color="#12F5F5F5" />
       <SolidColorBrush x:Key="PaletteScrimBrush" Color="#A3000000" />
       <SolidColorBrush x:Key="SheetScrimBrush" Color="#CC000000" />
+      <SolidColorBrush x:Key="DetailsCardBrush" Color="#FF0C0C0C" />
+      <SolidColorBrush x:Key="ApprovalFillBrush" Color="#FF1C1C1E" />
+      <SolidColorBrush x:Key="ApprovalBorderBrush" Color="#14FFFFFF" />
       <SolidColorBrush x:Key="GroupFillBrush" Color="#0DFFFFFF" />
       <SolidColorBrush x:Key="GroupBorderBrush" Color="#12FFFFFF" />
       <SolidColorBrush x:Key="GlassTintBrush" Color="#FF1C1C1E" />
@@ -301,6 +304,9 @@
       <SolidColorBrush x:Key="PaletteFooterBorderBrush" Color="#FFEDEDED" />
       <SolidColorBrush x:Key="PaletteScrimBrush" Color="#A3000000" />
       <SolidColorBrush x:Key="SheetScrimBrush" Color="#CC000000" />
+      <SolidColorBrush x:Key="DetailsCardBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="ApprovalFillBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="ApprovalBorderBrush" Color="#FFE3E3E3" />
       <SolidColorBrush x:Key="GroupFillBrush" Color="#09000000" />
       <SolidColorBrush x:Key="GroupBorderBrush" Color="#0F000000" />
       <SolidColorBrush x:Key="GlassTintBrush" Color="#FFFCFCFC" />
@@ -516,6 +522,9 @@
       <SolidColorBrush x:Key="PaletteFooterBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
       <SolidColorBrush x:Key="PaletteScrimBrush" Color="{ThemeResource SystemColorWindowColor}" />
       <SolidColorBrush x:Key="SheetScrimBrush" Color="{ThemeResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="DetailsCardBrush" Color="{ThemeResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="ApprovalFillBrush" Color="{ThemeResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="ApprovalBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
       <SolidColorBrush x:Key="GroupFillBrush" Color="{ThemeResource SystemColorWindowColor}" />
       <SolidColorBrush x:Key="GroupBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
       <SolidColorBrush x:Key="GlassTintBrush" Color="{ThemeResource SystemColorWindowColor}" />

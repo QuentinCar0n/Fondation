@@ -357,7 +357,7 @@ public sealed partial class AddProjectViewModel : ObservableObject
         if (answer.Ok)
         {
             await app.Core.RefreshAsync();
-            app.Toasts.Show(ToastKind.Success, Texts.Clone_Done.Fill(("name", shown)), Added(answer)?.Path is { Length: > 0 } root ? root : folder, new(Texts.Clone_Open, () => OpenAdded(answer)));
+            app.Toasts.Show(ToastKind.Success, Texts.Clone_Done.Fill(("name", shown)), Added(answer)?.Path is { Length: > 0 } root ? root : folder, new(Texts.Clone_Open, () => OpenAdded(answer)), lasts: TimeSpan.FromSeconds(8));
         }
         else if (stop.IsCancellationRequested) app.Toasts.Show(ToastKind.Info, Texts.Clone_Cancelled.Fill(("name", shown)), folder, retry, remove, stays: true);
         else app.Toasts.Show(ToastKind.Error, Texts.Clone_Failed.Fill(("name", shown)), answer.Failure is { Length: > 0 } why ? why : Texts.Clone_FailedDetail, retry, remove, stays: true);

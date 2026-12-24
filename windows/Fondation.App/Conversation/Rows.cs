@@ -248,7 +248,7 @@ internal sealed partial class WorkRow : UserControl, IRowView
         {
             var item = next[i];
             if (i < views.Count && views[i].Id == item.Id && views[i].Type == item.Type) { (views[i].View as ITimelineRow)?.Update(item); continue; }
-            var view = services.Registry.RowOf(new RowContext(services, page.ThreadId ?? "", item) { ReadOnly = readOnly, Page = page });
+            var view = services.Registry.RowOf(new RowContext(services, page.ThreadId ?? "", item) { ReadOnly = readOnly || RowContext.IsClosed(page, item), Page = page });
             if (i < views.Count) (views[i], steps.Children[i]) = ((item.Id, item.Type, view), view);
             else
             {

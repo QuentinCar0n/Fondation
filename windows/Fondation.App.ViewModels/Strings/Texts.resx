@@ -356,7 +356,7 @@
   <data name="Settings_ShowAdvanced" xml:space="preserve"><value>Show advanced settings</value></data>
   <data name="Panel_Surface" xml:space="preserve"><value>Open a surface</value></data>
   <data name="Panel_NewTab" xml:space="preserve"><value>New tab</value></data>
-  <data name="Panel_CloseTab" xml:space="preserve"><value>Close tab</value></data>
+  <data name="Panel_CloseTab" xml:space="preserve"><value>Close {title}</value></data>
   <data name="Panel_Changes" xml:space="preserve"><value>Changes</value></data>
   <data name="Panel_Preview" xml:space="preserve"><value>Preview</value></data>
   <data name="Reader_Fondation" xml:space="preserve"><value>Fondation</value></data>
@@ -366,7 +366,6 @@
   <data name="Banner_RequestCopiedDetail" xml:space="preserve"><value>Send it to your workspace admin.</value></data>
   <data name="Banner_ForceStopFailed" xml:space="preserve"><value>Could not force stop</value></data>
   <data name="Banner_ForceStopFailedDetail" xml:space="preserve"><value>The agent's processes could not be stopped.</value></data>
-  <data name="Banner_More" xml:space="preserve"><value>+{n} more</value></data>
   <data name="Banner_Dismiss" xml:space="preserve"><value>Dismiss</value></data>
   <data name="Project_AddFailed" xml:space="preserve"><value>Couldn't add the project</value></data>
   <data name="Shell_FilesNotProjectsDetail" xml:space="preserve"><value>Drop files on a thread to attach them.</value></data>
@@ -375,7 +374,7 @@
   <data name="Connection_Offline" xml:space="preserve"><value>Offline</value></data>
   <data name="Connection_ReconnectingShort" xml:space="preserve"><value>Reconnecting…</value></data>
   <data name="Connection_Connecting" xml:space="preserve"><value>Connecting…</value></data>
-  <data name="Panel_OpenInWindow" xml:space="preserve"><value>Open in a window</value></data>
+  <data name="Panel_OpenInWindow" xml:space="preserve"><value>Open in separate window</value></data>
   <data name="Project_Browse" xml:space="preserve"><value>Browse…</value></data>
   <data name="Appearance_ColorScheme" xml:space="preserve"><value>Color scheme</value></data>
   <data name="Appearance_Folders" xml:space="preserve"><value>Boring sidebar</value></data>
@@ -1450,10 +1449,329 @@ New thread in current project: Shift+click</value></data>
   <data name="Plan_Carried" xml:space="preserve"><value>Plan from before your last message</value></data>
 
   <!-- area: approvals -->
+  <data name="Approval_ApproveFailed" xml:space="preserve"><value>Couldn't approve the request</value></data>
+  <data name="Approval_DeclineFailed" xml:space="preserve"><value>Couldn't decline the request</value></data>
+  <data name="Approval_MoreHint" xml:space="preserve"><value>Allow for this session, allow once, or decline with a note</value></data>
+  <data name="Approval_Risk" xml:space="preserve"><value>Warning: {label}</value></data>
+  <data name="Approval_ShowAll" xml:space="preserve"><value>Show all</value></data>
+  <data name="Approval_ShowLess" xml:space="preserve"><value>Show less</value></data>
+  <data name="Approval_ShowAllHint" xml:space="preserve"><value>Shows the full text</value></data>
+  <data name="Approval_ShowLessHint" xml:space="preserve"><value>Shows the first lines only</value></data>
+  <data name="Approval_Header" xml:space="preserve"><value>{header}: {headline}</value></data>
+  <data name="Approval_Preview" xml:space="preserve"><value>Screen preview of the action</value></data>
+  <data name="Question_Title" xml:space="preserve"><value>Question</value></data>
+  <data name="Question_Show" xml:space="preserve"><value>Show the question and its options</value></data>
+  <data name="Question_Hide" xml:space="preserve"><value>Hide the question and its options</value></data>
+  <data name="Question_Dismiss" xml:space="preserve"><value>Dismiss question without answering</value></data>
+  <data name="Question_All" xml:space="preserve"><value>Select all that apply</value></data>
+  <data name="Question_AtLeast" xml:space="preserve"><value>Select at least {n}</value></data>
+  <data name="Question_AnswerFailed" xml:space="preserve"><value>Couldn't send your answer</value></data>
+  <data name="Question_DismissFailed" xml:space="preserve"><value>Couldn't dismiss the question</value></data>
+  <data name="Question_TypeFor" xml:space="preserve"><value>Type your answer for {name}</value></data>
+  <data name="Question_TypeAnotherFor" xml:space="preserve"><value>Type another answer for {name}, or press Return to submit</value></data>
+  <data name="Question_Type" xml:space="preserve"><value>Type your answer</value></data>
+  <data name="Question_TypeOwn" xml:space="preserve"><value>Type your own answer</value></data>
+  <data name="Question_This" xml:space="preserve"><value>this question</value></data>
+  <data name="Question_Answered" xml:space="preserve"><value>Answered</value></data>
+  <data name="Question_Number" xml:space="preserve"><value>Question {n}</value></data>
+  <data name="Question_HasPreview" xml:space="preserve"><value>Has a preview</value></data>
+  <data name="Question_Checked" xml:space="preserve"><value>checked</value></data>
+  <data name="Question_Unchecked" xml:space="preserve"><value>unchecked</value></data>
+  <data name="Question_Selected" xml:space="preserve"><value>selected</value></data>
+  <data name="Question_Press" xml:space="preserve"><value>Press {n}</value></data>
+  <data name="Question_Preview" xml:space="preserve"><value>Preview</value></data>
+  <data name="Question_Other" xml:space="preserve"><value>Other…</value></data>
+  <data name="Question_YourAnswer" xml:space="preserve"><value>Your answer</value></data>
+  <data name="Question_OtherAnswer" xml:space="preserve"><value>Other answer</value></data>
+  <data name="Question_Keys" xml:space="preserve"><value>1–9 pick · Tab next question · Return in the composer submits</value></data>
+  <data name="Question_Skip" xml:space="preserve"><value>Skip</value></data>
+  <data name="Question_SkipTip" xml:space="preserve"><value>Skip these questions: the agent continues without answers</value></data>
+  <data name="Question_SkipLabel" xml:space="preserve"><value>Skip questions</value></data>
+  <data name="Question_Several" xml:space="preserve"><value>Questions</value></data>
+  <data name="Question_InputRequested" xml:space="preserve"><value>Input requested</value></data>
+  <data name="Question_AnsweredSeveral" xml:space="preserve"><value>Answered questions</value></data>
+  <data name="Proposed_Title" xml:space="preserve"><value>Proposed plan</value></data>
+  <data name="Proposed_Actions" xml:space="preserve"><value>Plan actions</value></data>
+  <data name="Proposed_Copy" xml:space="preserve"><value>Copy to clipboard</value></data>
+  <data name="Proposed_Download" xml:space="preserve"><value>Download as markdown</value></data>
+  <data name="Proposed_Save" xml:space="preserve"><value>Save to workspace</value></data>
+  <data name="Proposed_Expand" xml:space="preserve"><value>Expand plan</value></data>
+  <data name="Proposed_Collapse" xml:space="preserve"><value>Collapse plan</value></data>
+  <data name="Proposed_Approve" xml:space="preserve"><value>Approve and run</value></data>
+  <data name="Proposed_Revise" xml:space="preserve"><value>Revise</value></data>
+  <data name="Proposed_ApproveFailed" xml:space="preserve"><value>Couldn't approve the plan</value></data>
+  <data name="Proposed_ReviseFailed" xml:space="preserve"><value>Couldn't send your feedback</value></data>
+  <data name="Plan_NameAndCount" xml:space="preserve"><value>{title}, {count}</value></data>
+  <data name="Secret_Show" xml:space="preserve"><value>Show {label}</value></data>
+  <data name="Secret_Hide" xml:space="preserve"><value>Hide {label}</value></data>
+  <data name="Secret_Save" xml:space="preserve"><value>Save securely</value></data>
+  <data name="Secret_Decline" xml:space="preserve"><value>Decline</value></data>
+  <data name="Feedback_Title" xml:space="preserve"><value>Send this report to the Fondation team?</value></data>
+  <data name="Feedback_Detail" xml:space="preserve"><value>This is everything that leaves your machine. Nothing is sent unless you press Send.</value></data>
+  <data name="Feedback_Include" xml:space="preserve"><value>Include the conversation</value></data>
+  <data name="Feedback_With" xml:space="preserve"><value>The messages of this thread are attached.</value></data>
+  <data name="Feedback_Without" xml:space="preserve"><value>Only the report is sent.</value></data>
+  <data name="Feedback_DontSend" xml:space="preserve"><value>Don't send</value></data>
+  <data name="Feedback_Send" xml:space="preserve"><value>Send</value></data>
+  <data name="Feedback_Sent" xml:space="preserve"><value>Sent</value></data>
+  <data name="Feedback_NotSent" xml:space="preserve"><value>Not sent</value></data>
+  <data name="Proposed_Approved" xml:space="preserve"><value>Approved</value></data>
+  <data name="Proposed_Revised" xml:space="preserve"><value>Revision asked</value></data>
+  <data name="Approval_PreviewLoading" xml:space="preserve"><value>Loading screen preview</value></data>
+  <data name="Approval_PreviewUnavailable" xml:space="preserve"><value>Preview unavailable</value></data>
 
   <!-- area: notifications -->
+  <data name="Notice_Title" xml:space="preserve"><value>Notifications</value></data>
+  <data name="Notice_Times" xml:space="preserve"><value>{n} times</value></data>
+  <data name="Notice_Open" xml:space="preserve"><value>Open</value></data>
+  <data name="Notice_OpenThread" xml:space="preserve"><value>Open thread</value></data>
+  <data name="Notice_Dismiss" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="Notice_DismissNotice" xml:space="preserve"><value>Dismiss notice</value></data>
+  <data name="Notice_MuteHour" xml:space="preserve"><value>Mute this notice for 1 hour</value></data>
+  <data name="Notice_Silence" xml:space="preserve"><value>Don't notify for this thread</value></data>
+  <data name="Notice_Unsilence" xml:space="preserve"><value>Notify for this thread again</value></data>
+  <data name="Notice_Unread" xml:space="preserve"><value>Unread</value></data>
+  <data name="Notice_OpensThread" xml:space="preserve"><value>Opens the thread.</value></data>
+  <data name="Notice_MarkUnread" xml:space="preserve"><value>Mark as unread</value></data>
+  <data name="Notice_MarkRead" xml:space="preserve"><value>Mark as read</value></data>
+  <data name="Notice_Delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="Notice_None" xml:space="preserve"><value>No notifications yet</value></data>
+  <data name="Notice_NoneDetail" xml:space="preserve"><value>Finished turns, approvals, failures and pull request updates show up here.</value></data>
+  <data name="Notice_MoreIn" xml:space="preserve"><value>{n} more in notifications</value></data>
+  <data name="Notice_LaterTip" xml:space="preserve"><value>Later. It stays in notifications.</value></data>
+  <data name="Notice_Later" xml:space="preserve"><value>Later</value></data>
+  <data name="Notice_Waiting" xml:space="preserve"><value>{n} waiting</value></data>
+  <data name="Notice_More" xml:space="preserve"><value>More</value></data>
+  <data name="Notice_MarkAllRead" xml:space="preserve"><value>Mark all as read</value></data>
+  <data name="Notice_ClearRecent" xml:space="preserve"><value>Clear recent</value></data>
+  <data name="Notice_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Notice_Nothing" xml:space="preserve"><value>Nothing needs you</value></data>
+  <data name="Notice_NothingDetail" xml:space="preserve"><value>Device requests, approvals and connection issues show up here.</value></data>
+  <data name="Notice_NeedsYou" xml:space="preserve"><value>Needs you</value></data>
+  <data name="Notice_Recent" xml:space="preserve"><value>Recent</value></data>
+  <data name="Notice_Confirm" xml:space="preserve"><value>Fondation wants to {reason}</value></data>
+  <data name="Notice_UnreadCount" xml:space="preserve"><value>{n} unread notifications</value></data>
+  <data name="Notify_Delivery" xml:space="preserve"><value>Delivery</value></data>
+  <data name="Notify_System" xml:space="preserve"><value>System notifications</value></data>
+  <data name="Notify_SystemDetail" xml:space="preserve"><value>Alerts in the Windows notification center when Fondation is in the background or you are away from this PC. While you use another device, it gets them instead.</value></data>
+  <data name="Notify_Off" xml:space="preserve"><value>Off</value></data>
+  <data name="Notify_Only" xml:space="preserve"><value>Notifications only</value></data>
+  <data name="Notify_SoundOnly" xml:space="preserve"><value>Sound only</value></data>
+  <data name="Notify_WithSound" xml:space="preserve"><value>Notifications with sound</value></data>
+  <data name="Notify_Denied" xml:space="preserve"><value>Notifications are off for Fondation</value></data>
+  <data name="Notify_DeniedDetail" xml:space="preserve"><value>Turn them on in Settings &gt; System &gt; Notifications.</value></data>
+  <data name="Notify_OpenSettings" xml:space="preserve"><value>Open Settings</value></data>
+  <data name="Notify_Sound" xml:space="preserve"><value>Sound</value></data>
+  <data name="Notify_SoundDetail" xml:space="preserve"><value>Play a sound with system notifications.</value></data>
+  <data name="Notify_InApp" xml:space="preserve"><value>In-app banners</value></data>
+  <data name="Notify_InAppDetail" xml:space="preserve"><value>A compact banner above the composer when another thread needs you, finishes or fails while Fondation is in front. The thread on screen never notifies.</value></data>
+  <data name="Notify_Badge" xml:space="preserve"><value>Taskbar badge</value></data>
+  <data name="Notify_BadgeDetail" xml:space="preserve"><value>Number of unread notifications on the taskbar icon.</value></data>
+  <data name="Notify_About" xml:space="preserve"><value>Notify me about</value></data>
+  <data name="Notify_Devices" xml:space="preserve"><value>Other devices</value></data>
+  <data name="Notify_DevicesDetail" xml:space="preserve"><value>Repeats of the same event are grouped into one notice with a count. Reading a thread on one device clears its notifications on the others.</value></data>
+  <data name="Notify_NoDevice" xml:space="preserve"><value>No other device</value></data>
+  <data name="Notify_NoDeviceDetail" xml:space="preserve"><value>Your iPhone or iPad shows up here while Fondation is open on it.</value></data>
+  <data name="Notify_IPhone" xml:space="preserve"><value>iPhone or iPad</value></data>
+  <data name="Notify_Mac" xml:space="preserve"><value>Another Mac</value></data>
+  <data name="Notify_Windows" xml:space="preserve"><value>Another PC</value></data>
+  <data name="Notify_Android" xml:space="preserve"><value>Android phone</value></data>
+  <data name="Notify_InUse" xml:space="preserve"><value>In use now: this PC stays quiet</value></data>
+  <data name="Notify_Away" xml:space="preserve"><value>Away</value></data>
+  <data name="Notify_History" xml:space="preserve"><value>History</value></data>
+  <data name="Notify_HistoryDetail" xml:space="preserve"><value>Recent notices on this PC. Click one to open its thread.</value></data>
+  <data name="Notify_Clear" xml:space="preserve"><value>Clear</value></data>
+  <data name="Notify_ClearAsk" xml:space="preserve"><value>Clear notification history?</value></data>
+  <data name="Slow_ThisPc" xml:space="preserve"><value>this PC</value></data>
 
   <!-- area: panel -->
+  <data name="Details_MergeFailed" xml:space="preserve"><value>Couldn't complete the merge action</value></data>
+  <data name="Panel_NeedsProject" xml:space="preserve"><value>Available when a project is open.</value></data>
+  <data name="Panel_NeedsGit" xml:space="preserve"><value>Available for Git repositories.</value></data>
+  <data name="Panel_NoPullRequest" xml:space="preserve"><value>No pull request on this branch yet.</value></data>
+  <data name="Panel_NoLinked" xml:space="preserve"><value>No linked items available.</value></data>
+  <data name="Panel_NeedsMessage" xml:space="preserve"><value>Available after the first message.</value></data>
+  <data name="Panel_NeedsThread" xml:space="preserve"><value>Available from a thread.</value></data>
+  <data name="Terminal_New" xml:space="preserve"><value>New Terminal</value></data>
+  <data name="Terminal_SplitVertically" xml:space="preserve"><value>Split Terminal Vertically</value></data>
+  <data name="Terminal_Close" xml:space="preserve"><value>Close Terminal</value></data>
+  <data name="Terminal_Previous" xml:space="preserve"><value>Previous terminal</value></data>
+  <data name="Terminal_Next" xml:space="preserve"><value>Next terminal</value></data>
+  <data name="Terminal_Find" xml:space="preserve"><value>Find in terminal</value></data>
+  <data name="Terminal_NoResults" xml:space="preserve"><value>No results</value></data>
+  <data name="Terminal_Matches" xml:space="preserve"><value>{n} matches</value></data>
+  <data name="Terminal_Copy" xml:space="preserve"><value>Copy</value></data>
+  <data name="Terminal_Paste" xml:space="preserve"><value>Paste</value></data>
+  <data name="Terminal_SelectAll" xml:space="preserve"><value>Select all</value></data>
+  <data name="Terminal_Jump" xml:space="preserve"><value>Jump to latest</value></data>
+  <data name="Terminal_AddToChat" xml:space="preserve"><value>Add to chat</value></data>
+  <data name="Terminal_Clear" xml:space="preserve"><value>Clear</value></data>
+  <data name="Terminal_Input" xml:space="preserve"><value>Terminal input</value></data>
+  <data name="Terminal_OpenFailed" xml:space="preserve"><value>Couldn't open the terminal</value></data>
+  <data name="Terminal_None" xml:space="preserve"><value>No terminal sessions for this thread yet.</value></data>
+  <data name="Panel_ScrollLeft" xml:space="preserve"><value>Scroll tabs left</value></data>
+  <data name="Panel_ScrollRight" xml:space="preserve"><value>Scroll tabs right</value></data>
+  <data name="Panel_ScrollTabs" xml:space="preserve"><value>Scroll panel tabs</value></data>
+  <data name="Panel_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Panel_CloseOthers" xml:space="preserve"><value>Close others</value></data>
+  <data name="Panel_CloseRight" xml:space="preserve"><value>Close to the right</value></data>
+  <data name="Panel_CloseAll" xml:space="preserve"><value>Close all</value></data>
+  <data name="Panel_Rename" xml:space="preserve"><value>Rename</value></data>
+  <data name="Panel_DeviceName" xml:space="preserve"><value>Device tab name</value></data>
+  <data name="Panel_Name" xml:space="preserve"><value>Workspace panel</value></data>
+  <data name="Panel_NameOf" xml:space="preserve"><value>Workspace panel: {tab}</value></data>
+  <data name="Panel_LauncherHint" xml:space="preserve"><value>Shortcut {shortcut}. Press {letter} to open.</value></data>
+  <data name="Panel_Duplicate" xml:space="preserve"><value>Duplicate</value></data>
+  <data name="Panel_Mute" xml:space="preserve"><value>Mute tab</value></data>
+  <data name="Panel_Unmute" xml:space="preserve"><value>Unmute tab</value></data>
+  <data name="Panel_OpenInMain" xml:space="preserve"><value>Open in main view</value></data>
+  <data name="Files_Surface" xml:space="preserve"><value>Files</value></data>
+  <data name="Files_SearchIn" xml:space="preserve"><value>Search {project} files</value></data>
+  <data name="Files_ClearSearch" xml:space="preserve"><value>Clear search</value></data>
+  <data name="Files_Refresh" xml:space="preserve"><value>Refresh workspace files</value></data>
+  <data name="Files_ExpandAll" xml:space="preserve"><value>Expand all folders</value></data>
+  <data name="Files_CollapseAll" xml:space="preserve"><value>Collapse all folders</value></data>
+  <data name="Files_NoMatch" xml:space="preserve"><value>No files match “{query}”</value></data>
+  <data name="Files_InContents" xml:space="preserve"><value>Search in file contents</value></data>
+  <data name="Files_NoContents" xml:space="preserve"><value>No matches in file contents</value></data>
+  <data name="Files_MoreContents" xml:space="preserve"><value>More matches available. Refine your search.</value></data>
+  <data name="Files_OpenPreview" xml:space="preserve"><value>Open preview</value></data>
+  <data name="Files_CopyRelative" xml:space="preserve"><value>Copy relative path</value></data>
+  <data name="Files_CopyMention" xml:space="preserve"><value>Copy mention</value></data>
+  <data name="Files_Download" xml:space="preserve"><value>Download</value></data>
+  <data name="Files_OpenWith" xml:space="preserve"><value>Open with</value></data>
+  <data name="Files_DefaultMark" xml:space="preserve"><value>{app} (default)</value></data>
+  <data name="Files_DefaultApp" xml:space="preserve"><value>Default application</value></data>
+  <data name="Files_Find" xml:space="preserve"><value>Find in file</value></data>
+  <data name="Files_PreviousMatch" xml:space="preserve"><value>Previous match</value></data>
+  <data name="Files_NextMatch" xml:space="preserve"><value>Next match</value></data>
+  <data name="Files_CloseFind" xml:space="preserve"><value>Close find</value></data>
+  <data name="Files_HideTree" xml:space="preserve"><value>Hide file explorer</value></data>
+  <data name="Files_ShowTree" xml:space="preserve"><value>Show file explorer</value></data>
+  <data name="Files_Browse" xml:space="preserve"><value>Browse folder</value></data>
+  <data name="Files_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Files_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Files_Wrap" xml:space="preserve"><value>Enable word wrap</value></data>
+  <data name="Files_NoWrap" xml:space="preserve"><value>Disable word wrap</value></data>
+  <data name="Files_InBrowser" xml:space="preserve"><value>Open file in preview browser</value></data>
+  <data name="Files_SaveFile" xml:space="preserve"><value>Save file</value></data>
+  <data name="Files_CopyContents" xml:space="preserve"><value>Copy contents</value></data>
+  <data name="Files_Actions" xml:space="preserve"><value>File actions</value></data>
+  <data name="Files_Edit" xml:space="preserve"><value>Edit file</value></data>
+  <data name="Files_Contents" xml:space="preserve"><value>File contents</value></data>
+  <data name="Files_FitImage" xml:space="preserve"><value>Fit image</value></data>
+  <data name="Files_ActualSize" xml:space="preserve"><value>Actual image size</value></data>
+  <data name="Files_ZoomOf" xml:space="preserve"><value>Zoom {name}</value></data>
+  <data name="Files_SaveFailed" xml:space="preserve"><value>Couldn't save the file</value></data>
+  <data name="Side_Title" xml:space="preserve"><value>Side chat</value></data>
+  <data name="Side_Placeholder" xml:space="preserve"><value>Ask anything. @ files, $ skills, / commands</value></data>
+  <data name="Side_AddTip" xml:space="preserve"><value>Adds this side chat to the main thread's next message.</value></data>
+  <data name="Side_Delete" xml:space="preserve"><value>Delete side chat</value></data>
+  <data name="Side_Close" xml:space="preserve"><value>Close side chat</value></data>
+  <data name="Side_Attach" xml:space="preserve"><value>Attach files</value></data>
+  <data name="Side_Send" xml:space="preserve"><value>Send</value></data>
+  <data name="Side_Context" xml:space="preserve"><value>Context from {title}</value></data>
+  <data name="Side_DeleteAsk" xml:space="preserve"><value>Delete side chat "{title}"?</value></data>
+  <data name="Side_DeleteDetail" xml:space="preserve"><value>This permanently clears its conversation history.</value></data>
+  <data name="Details_Title" xml:space="preserve"><value>Thread details</value></data>
+  <data name="Details_Empty" xml:space="preserve"><value>Right-click to choose what to show</value></data>
+  <data name="Details_Show" xml:space="preserve"><value>Show in thread details</value></data>
+  <data name="Details_Reset" xml:space="preserve"><value>Reset to default</value></data>
+  <data name="Details_Move" xml:space="preserve"><value>Move {block}</value></data>
+  <data name="Details_MoveUp" xml:space="preserve"><value>Move up</value></data>
+  <data name="Details_MoveDown" xml:space="preserve"><value>Move down</value></data>
+  <data name="Details_PinTip" xml:space="preserve"><value>Pin: keep open</value></data>
+  <data name="Details_UnpinTip" xml:space="preserve"><value>Unpin: close on a click outside</value></data>
+  <data name="Details_Pin" xml:space="preserve"><value>Pin thread details</value></data>
+  <data name="Details_Unpin" xml:space="preserve"><value>Unpin thread details</value></data>
+  <data name="Details_RunContext" xml:space="preserve"><value>Run context: {machine}, {mode}</value></data>
+  <data name="Details_Worktree" xml:space="preserve"><value>Worktree</value></data>
+  <data name="Details_CopyFullPath" xml:space="preserve"><value>Copy full path</value></data>
+  <data name="Details_OpenExplorer" xml:space="preserve"><value>Open in File Explorer</value></data>
+  <data name="Details_RunOn" xml:space="preserve"><value>Run on</value></data>
+  <data name="Details_AutoBalance" xml:space="preserve"><value>Auto balance</value></data>
+  <data name="Details_AddMachine" xml:space="preserve"><value>Add to another machine</value></data>
+  <data name="Details_CurrentWorktree" xml:space="preserve"><value>Current worktree</value></data>
+  <data name="Details_OpenCode" xml:space="preserve"><value>Open in VS Code</value></data>
+  <data name="Details_ChooseEditor" xml:space="preserve"><value>Choose editor</value></data>
+  <data name="Details_Explorer" xml:space="preserve"><value>File Explorer</value></data>
+  <data name="Details_Terminal" xml:space="preserve"><value>Terminal</value></data>
+  <data name="Details_NoSsh" xml:space="preserve"><value>No SSH route to {name}</value></data>
+  <data name="Details_NoSshHere" xml:space="preserve"><value>No SSH route to this machine</value></data>
+  <data name="Details_EditorFailed" xml:space="preserve"><value>Couldn't open the editor</value></data>
+  <data name="Details_AddScript" xml:space="preserve"><value>Add project script</value></data>
+  <data name="Details_RunScript" xml:space="preserve"><value>Run {name}</value></data>
+  <data name="Details_EditOf" xml:space="preserve"><value>Edit {name}</value></data>
+  <data name="Details_DeleteAction" xml:space="preserve"><value>Delete action</value></data>
+  <data name="Details_ScriptActions" xml:space="preserve"><value>Script actions</value></data>
+  <data name="Details_ProjectActions" xml:space="preserve"><value>Project actions</value></data>
+  <data name="Details_AddAction" xml:space="preserve"><value>Add project action…</value></data>
+  <data name="Details_Import" xml:space="preserve"><value>Import {name}</value></data>
+  <data name="Details_PullRequest" xml:space="preserve"><value>Pull request #{n}: {title}</value></data>
+  <data name="Details_PullActions" xml:space="preserve"><value>Pull request actions</value></data>
+  <data name="Details_Fix" xml:space="preserve"><value>Fix in this thread</value></data>
+  <data name="Details_Resolve" xml:space="preserve"><value>Resolve</value></data>
+  <data name="Details_Ready" xml:space="preserve"><value>Ready</value></data>
+  <data name="Details_Merge" xml:space="preserve"><value>Merge</value></data>
+  <data name="Details_MergeAsk" xml:space="preserve"><value>Merge #{n}?</value></data>
+  <data name="Details_StopWatching" xml:space="preserve"><value>Stop watching #{n}</value></data>
+  <data name="Details_Issue" xml:space="preserve"><value>Issue #{n}: {title}</value></data>
+  <data name="Details_Uncommitted" xml:space="preserve"><value>Uncommitted</value></data>
+  <data name="Details_Against" xml:space="preserve"><value>vs origin/{branch}</value></data>
+  <data name="Details_OpenDiff" xml:space="preserve"><value>Changes: open Diff</value></data>
+  <data name="Details_Repositories" xml:space="preserve"><value>Repositories</value></data>
+  <data name="Details_OtherRepositories" xml:space="preserve"><value>Other repositories…</value></data>
+  <data name="Details_Detached" xml:space="preserve"><value>Detached HEAD</value></data>
+  <data name="Details_RemoveRepository" xml:space="preserve"><value>Remove from this thread</value></data>
+  <data name="Details_ShowMore" xml:space="preserve"><value>Show {n} more</value></data>
+  <data name="Details_ShowFewer" xml:space="preserve"><value>Show fewer</value></data>
+  <data name="Details_ShowLess" xml:space="preserve"><value>Show less</value></data>
+  <data name="Details_Servers" xml:space="preserve"><value>Servers</value></data>
+  <data name="Details_OpenPreview" xml:space="preserve"><value>Open preview {name}</value></data>
+  <data name="Details_ServerTip" xml:space="preserve"><value>Open in the browser panel. Ctrl-click for your browser.</value></data>
+  <data name="Details_OpenBrowser" xml:space="preserve"><value>Open in browser</value></data>
+  <data name="Details_Automations" xml:space="preserve"><value>Automations</value></data>
+  <data name="Details_ManageTasks" xml:space="preserve"><value>Manage scheduled tasks</value></data>
+  <data name="Details_Paused" xml:space="preserve"><value>Paused</value></data>
+  <data name="Details_EditAutomation" xml:space="preserve"><value>Edit automation</value></data>
+  <data name="Details_Pause" xml:space="preserve"><value>Pause {title}</value></data>
+  <data name="Details_Resume" xml:space="preserve"><value>Resume {title}</value></data>
+  <data name="Details_RunNow" xml:space="preserve"><value>Run {title} now</value></data>
+  <data name="Details_Lineage" xml:space="preserve"><value>Lineage</value></data>
+  <data name="Details_Parent" xml:space="preserve"><value>Parent</value></data>
+  <data name="Details_OpenParent" xml:space="preserve"><value>Open parent thread in this chat</value></data>
+  <data name="Details_CollapseAgents" xml:space="preserve"><value>Collapse subagents, {running}</value></data>
+  <data name="Details_ExpandAgents" xml:space="preserve"><value>Expand subagents, {running}</value></data>
+  <data name="Details_OpenAgent" xml:space="preserve"><value>Open subagent {title}</value></data>
+  <data name="Details_AgentStatus" xml:space="preserve"><value>{model} subagent: {status}</value></data>
+  <data name="Details_StopAgent" xml:space="preserve"><value>Stop subagent</value></data>
+  <data name="Details_SideChats" xml:space="preserve"><value>Side chats</value></data>
+  <data name="Details_SideChatsRunning" xml:space="preserve"><value>Side chats · {n} running</value></data>
+  <data name="Details_OpenSideChat" xml:space="preserve"><value>Open side chat {title}</value></data>
+  <data name="Details_Tasks" xml:space="preserve"><value>Tasks</value></data>
+  <data name="Details_AllDone" xml:space="preserve"><value>All done</value></data>
+  <data name="Details_DoneOf" xml:space="preserve"><value>{done} of {total}</value></data>
+  <data name="Details_CollapseTasks" xml:space="preserve"><value>Collapse tasks, {done} of {total} completed</value></data>
+  <data name="Details_ExpandTasks" xml:space="preserve"><value>Expand tasks, {done} of {total} completed</value></data>
+  <data name="Details_NoTasks" xml:space="preserve"><value>No tasks yet</value></data>
+  <data name="Details_Completed" xml:space="preserve"><value>Completed</value></data>
+  <data name="Details_Running" xml:space="preserve"><value>Running</value></data>
+  <data name="Details_Pending" xml:space="preserve"><value>Pending</value></data>
+  <data name="Details_Usage" xml:space="preserve"><value>Usage limits</value></data>
+  <data name="Details_NoLimits" xml:space="preserve"><value>No limits reported</value></data>
+  <data name="Details_Context" xml:space="preserve"><value>Context window</value></data>
+  <data name="Details_NoModel" xml:space="preserve"><value>No model</value></data>
+  <data name="Details_OpenUsage" xml:space="preserve"><value>Open usage</value></data>
+  <data name="Details_MeterLabel" xml:space="preserve"><value>{title}, {detail}. Open usage</value></data>
+  <data name="Details_Load" xml:space="preserve"><value>Machine load</value></data>
+  <data name="BranchNotice_Title" xml:space="preserve"><value>Branch changed from {branch}</value></data>
+  <data name="BranchNotice_Tip" xml:space="preserve"><value>This thread last ran on {from}. Sending will continue on {to}.</value></data>
+  <data name="BranchNotice_Restore" xml:space="preserve"><value>Restore branch</value></data>
+  <data name="BranchNotice_Restoring" xml:space="preserve"><value>Restoring...</value></data>
+  <data name="BranchNotice_Dismiss" xml:space="preserve"><value>Dismiss branch change notice</value></data>
+  <data name="BranchNotice_Ask" xml:space="preserve"><value>Switch to {branch}?</value></data>
+  <data name="BranchNotice_AskDetail" xml:space="preserve"><value>You have uncommitted changes. They'll carry over to the other branch, or block the switch if they conflict.</value></data>
+  <data name="BranchNotice_Switch" xml:space="preserve"><value>Switch branch</value></data>
 
   <!-- area: git -->
   <data name="Git_Options" xml:space="preserve"><value>Git action options</value></data>

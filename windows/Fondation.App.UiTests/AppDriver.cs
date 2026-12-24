@@ -66,6 +66,8 @@ public sealed class AppDriver : IDisposable
     /// <summary>The daemon's own files say where it is and what its token is, as for the app.</summary>
     public static async Task<JsonElement> Api(HttpMethod method, string path, object? body = null)
     {
+        // The daemon of the test before takes its file with it when it ends.
+        for (var i = 0; i < 100 && !File.Exists(Path.Combine(Data, "daemon.json")); i++) await Task.Delay(200);
         using var sidecar = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(Data, "daemon.json")));
         using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
         using var request = new HttpRequestMessage(method, $"http://127.0.0.1:{sidecar.RootElement.GetProperty("port").GetInt32()}{path}");
@@ -79,6 +81,24 @@ public sealed class AppDriver : IDisposable
 
     public static Task Dispatch(object command) =>
         Api(HttpMethod.Post, "/api/dispatch", new { idempotency_key = "ui_" + Guid.NewGuid().ToString("N"), command });
+
+    /// <summary>A message to a thread, as the composer sends it; a run that is just ending is waited for.</summary>
+    public static async Task SendTurn(string thread, string text)
+    {
+        for (var tries = 0; ; tries++)
+        {
+            try
+            {
+                await Dispatch(new
+                {
+                    type = "send_turn", thread_id = thread, run_id = "run_" + Guid.NewGuid().ToString("N")[..8], text, attachments = Array.Empty<object>(), model_id = (string?)null, provider_instance_id = (string?)null,
+                    runtime_mode = (string?)null, interaction_mode = (string?)null,
+                });
+                return;
+            }
+            catch (Exception e) when (tries < 20 && e.Message.Contains("thread is busy", StringComparison.Ordinal)) { await Task.Delay(300); }
+        }
+    }
 
     public static async Task CreateThread(string id, string project, string title, string provider) => await Dispatch(new
     {

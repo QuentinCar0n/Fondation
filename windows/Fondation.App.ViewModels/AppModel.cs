@@ -133,6 +133,9 @@ public class AppModel
 
     public void MoveFocus(bool forward) => platform.MoveFocus(forward);
 
+    /// <summary>Copies; the caller says when it fails.</summary>
+    public bool TryCopy(string text) => platform.Copy(text);
+
     /// <summary>Copies, and says so when it fails: "Could not copy the PR number".</summary>
     public bool Copy(string text, string what)
     {

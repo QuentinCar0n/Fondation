@@ -44,6 +44,10 @@ public static class CoreCalls
     public static Task<CoreAnswer> DispatchAsync(this ICoreClient core, object command) =>
         core.PostAsync("/api/dispatch", new { idempotency_key = "k_" + Guid.NewGuid(), command });
 
+    /// <summary>The same for a command the core wrote.</summary>
+    public static Task<CoreAnswer> DispatchJsonAsync(this ICoreClient core, string command) =>
+        core.RequestAsync("POST", "/api/dispatch", $"{{\"idempotency_key\":\"k_{Guid.NewGuid()}\",\"command\":{command}}}");
+
     /// <summary>A value of the daemon's store as JSON text, or null.</summary>
     public static async Task<string?> GetKvAsync(this ICoreClient core, string key)
     {

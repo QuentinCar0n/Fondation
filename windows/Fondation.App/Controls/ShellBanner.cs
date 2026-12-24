@@ -14,7 +14,7 @@ internal sealed partial class ShellBanner : UserControl
 {
     private const double Narrow = 560;
 
-    public ShellBanner(ThreadBanner banner, Action<BannerAction> run, Action dismiss)
+    public ShellBanner(ThreadBanner banner, Action<BannerAction> run, Action dismiss, AppIcon icon = AppIcon.None)
     {
         var tint = banner.tone switch { BannerTone.Warning => "Amber", BannerTone.Error => "Removed", _ => "Working" };
         var title = Kit.Text(banner.title, 13, "TextStrong", FontWeights.Medium, wrap: true).With(t => t.MaxLines = 2);
@@ -29,7 +29,7 @@ internal sealed partial class ShellBanner : UserControl
 
         var words = Kit.Column(2, title, detail, more);
         var end = Kit.Row(6, trailing, buttons, cross).With(e => e.VerticalAlignment = VerticalAlignment.Top);
-        var line = Kit.Line(8, ("16", Kit.Icon(IconOf(banner.icon), 13, tint).With(i => i.VerticalAlignment = VerticalAlignment.Top).Pad(0, 3, 0, 0)), ("*", words), ("Auto", end));
+        var line = Kit.Line(8, ("16", Kit.Icon(icon == AppIcon.None ? IconOf(banner.icon) : icon, 13, tint).With(i => i.VerticalAlignment = VerticalAlignment.Top).Pad(0, 3, 0, 0)), ("*", words), ("Auto", end));
         var all = Kit.Column(6, line);
         Content = new Grid
         {
@@ -82,17 +82,23 @@ public sealed partial class ExpandableText : UserControl
     }
 }
 
-/// <summary>Shows the most important of its children and "+2 more" for the others (NoticeStackLimit).</summary>
+/// <summary>
+/// Shows the most important of its children, and over them "+2 more" for the others (NoticeStackLimit). Which one is the
+/// rule of the core (<c>banner_stack</c>).
+/// </summary>
 public sealed partial class LimitedStack : UserControl
 {
     private readonly StackPanel all = new() { Spacing = 6 };
+    private readonly int most;
     private bool open;
     private IReadOnlyList<(FrameworkElement View, int Priority)> items = [];
 
-    public LimitedStack()
+    public LimitedStack(int most = int.MaxValue)
     {
+        this.most = most;
         Content = all;
         IsTabStop = false;
+        HorizontalContentAlignment = HorizontalAlignment.Stretch;
     }
 
     public void Set(IReadOnlyList<(FrameworkElement View, int Priority)> next)
@@ -105,12 +111,16 @@ public sealed partial class LimitedStack : UserControl
     private void Draw()
     {
         all.Children.Clear();
+        this.Shown(items.Count > 0);
         if (items.Count == 0) return;
-        var first = items.OrderByDescending(i => i.Priority).First();
-        foreach (var i in open ? items : [first]) all.Children.Add(i.View);
-        if (items.Count == 1) return;
-        var title = open ? Texts.Error_ShowLess : Texts.Banner_More.Fill(("n", items.Count - 1));
-        all.Children.Add(SoftButton.Ghost(title, () => { open = !open; Draw(); }, open ? AppIcon.Collapse : AppIcon.Expand, text: "FgMuted")
-            .With(b => b.HorizontalAlignment = HorizontalAlignment.Center).Id("fd.banner.more"));
+        var stack = Rust.BannerStack([.. items.Select(i => (int?)i.Priority)], open);
+        if (stack.chip is { } words) all.Children.Add(Chip(words, stack.chipLabel ?? words));
+        foreach (var i in stack.shown.Take(most)) all.Children.Add(items[(int)i].View);
     }
+
+    private SoftButton Chip(string words, string name) => new SoftButton
+    {
+        MinHeight = 20, Height = 20, CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 0, 8, 0), HorizontalAlignment = HorizontalAlignment.Right,
+        Content = Kit.Row(4, Kit.Text(words, 11, "FgMuted", FontWeights.SemiBold).Digits(), Kit.Icon(open ? AppIcon.Expand : AppIcon.Collapse, 9)),
+    }.Colors("Canvas", "Fg06", "Border").Does(() => { open = !open; Draw(); }).Named(name, "fd.banner.more");
 }

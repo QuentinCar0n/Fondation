@@ -1,6 +1,7 @@
 using Fondation.App.Chats;
 using Fondation.App.ChatViews;
 using Fondation.App.Controls;
+using Fondation.App.Navigation;
 using Fondation.App.Theme;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -69,6 +70,7 @@ public sealed partial class ComposerDrawer : UserControl
         Content = new Grid { Children = { room, new Canvas { VerticalAlignment = VerticalAlignment.Top, Children = { over } } } };
         room.Children.Add(new QueueView(services, composer));
         room.Children.Add(tab);
+        foreach (var view in services.Registry.Make(Slot.ComposerDrawer)) room.Children.Add(view);
         this.While(() => { composer.Menu.Changed += Draw; composer.StateChanged += Draw; composer.PropertyChanged += Property; Draw(); },
             () => { composer.Menu.Changed -= Draw; composer.StateChanged -= Draw; composer.PropertyChanged -= Property; });
     }

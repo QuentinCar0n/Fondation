@@ -78,7 +78,7 @@ public sealed partial class MainWindow : Window
         var window = new Grid().Fill(services.Registry.Make(Slot.Window));
         root = new Grid
         {
-            Children = { Kit.Stack(0, ("Auto", bar), ("*", columns)), window, new OverlayHost(services), new ToastHost(services.Toasts), new QuitHint(services.Quit) },
+            Children = { Kit.Stack(0, ("Auto", bar), ("*", columns)), window, new OverlayHost(services), new Notices.ToastHost(services), new QuitHint(services.Quit) },
         };
         Content = root;
 

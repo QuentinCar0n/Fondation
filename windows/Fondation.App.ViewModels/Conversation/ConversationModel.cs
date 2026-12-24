@@ -157,8 +157,7 @@ public sealed class ConversationModel
                 app.Shell.Panel = app.Shell.Panel.OpenTab("agents");
                 break;
             case ChildThreadPlacement.SideChatPanel:
-                SideChatAsked?.Invoke(id);
-                app.Shell.Panel = app.Shell.Panel.OpenTab("sideChat");
+                ShowSideChat(id);
                 break;
             default: app.Shell.Open(id); break;
         }
@@ -166,6 +165,12 @@ public sealed class ConversationModel
 
     /// <summary>The side chat to show in its surface: the panel area listens.</summary>
     public event Action<string>? SideChatAsked;
+
+    public void ShowSideChat(string id)
+    {
+        SideChatAsked?.Invoke(id);
+        app.Shell.Panel = app.Shell.Panel.OpenTab("sidechat");
+    }
 
     public async Task ForkAsync(Entry item)
     {

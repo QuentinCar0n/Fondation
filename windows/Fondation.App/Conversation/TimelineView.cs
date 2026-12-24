@@ -56,15 +56,15 @@ internal sealed partial class TimelineView : UserControl
     {
         (this.services, this.page, this.readOnly) = (services, page, readOnly);
         IsTabStop = false;
-        layout = new RowsLayout { Gap = readOnly ? 14 : 18 };
+        layout = new RowsLayout { Gap = readOnly || page.Side ? 14 : 18 };
         list = new ItemsRepeater { ItemsSource = page.Rows, ItemTemplate = new RowFactory(services, page, readOnly), Layout = layout, VerticalCacheLength = 1 }
-            .Named(Texts.Thread_Messages, readOnly ? "fd.agents.timeline" : "fd.thread.timeline");
+            .Named(Texts.Thread_Messages, readOnly ? "fd.agents.timeline" : page.Side ? "fd.side.timeline" : "fd.thread.timeline");
         earlier = new SoftButton
         {
             HoverFill = Tokens.Clear, HorizontalAlignment = HorizontalAlignment.Stretch, Content = Kit.Text(Texts.Timeline_LoadEarlier, 12, "TextMuted").With(t => t.HorizontalAlignment = HorizontalAlignment.Center),
             MinHeight = 24, Margin = new Thickness(0, 0, 0, 18), HorizontalContentAlignment = HorizontalAlignment.Center,
         }.Does(() => _ = page.LoadEarlierAsync()).Named(Texts.Timeline_LoadEarlier, "fd.thread.earlier");
-        var head = readOnly ? null : new ThreadHead(services);
+        FrameworkElement? head = page.Side ? new Surfaces.SideChatOrigin(services) : readOnly ? null : new ThreadHead(services);
         column = Kit.Column(0, earlier, head, list, live, room).With(c => { c.VerticalAlignment = VerticalAlignment.Bottom; c.Margin = new Thickness(4, 16, 4, 16); });
         // The outer grid fills the width: a scroll viewer misplaces a content with a width of its own.
         var content = new Grid { Children = { column }, Background = Tokens.Clear };
@@ -72,7 +72,7 @@ internal sealed partial class TimelineView : UserControl
         {
             HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = content,
             IsTabStop = true, UseSystemFocusVisuals = false, VerticalAnchorRatio = 1,
-        }.Id("fd.thread.scroll");
+        }.Id(page.Side ? "fd.side.scroll" : "fd.thread.scroll");
         Content = new Grid { Children = { scroller, failed.With(f => f.HorizontalAlignment = HorizontalAlignment.Center).Pad(24, 160, 24, 0) } };
         selection = new SelectionHub(content, scroller, services.Conversation.Select, text => services.Copy(text, ""));
 
@@ -90,7 +90,7 @@ internal sealed partial class TimelineView : UserControl
         scroller.AddHandler(KeyDownEvent, new KeyEventHandler(Keys), true);
         scroller.Loaded += (_, _) => FindBar();
 
-        if (TimelinePerf.Thread is not null && !readOnly) perf = new TimelinePerf(services, page, this, scroller);
+        if (TimelinePerf.Thread is not null && !readOnly && !page.Side) perf = new TimelinePerf(services, page, this, scroller);
         this.While(Follow, Leave);
         page.JumpAsked += Jump;
         page.EndAsked += () => GoToEnd(false);
@@ -223,7 +223,7 @@ internal sealed partial class TimelineView : UserControl
             layout.FromEnd = false;
             list.InvalidateMeasure();
             perf?.Settled();
-            if (!readOnly && page.ThreadId is { } id) _ = services.Conversation.Place?.RestoreAsync(id);
+            if (!readOnly && !page.Side && page.ThreadId is { } id) _ = services.Conversation.Place?.RestoreAsync(id);
         }
         Decide();
         if (scroller.VerticalOffset < 0.5 && !settling && !following && jump is null && page.Rows.Count > 0) top = (page.Rows[0].Id, Environment.TickCount64);
@@ -257,7 +257,7 @@ internal sealed partial class TimelineView : UserControl
         }
         if (step.repin && jump is null) ToEnd();
         SetAway(next.height - next.container - next.offset > AwayFrom);
-        if (!settling && !readOnly) Remember();
+        if (!settling && !readOnly && !page.Side) Remember();
     }
 
     private void Remember()

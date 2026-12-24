@@ -132,6 +132,10 @@ public static class TokenTable
             ["PaletteScrim"] = Alpha(0, 0.64),
             ["SheetScrim"] = Alpha(0, 0.80),
             // FondationUI: groups of rows
+            // The card of an approval: solid, a step above the page (ApprovalCardSurface).
+            ["DetailsCard"] = p is null ? Pick(0xFF0C0C0C, 0xFFFFFFFF) : Solid(p.cardBg),
+            ["ApprovalFill"] = p is null ? Pick(0xFF1C1C1E, 0xFFFFFFFF) : Solid(p.cardBg),
+            ["ApprovalBorder"] = p is null ? Pick(0x14FFFFFF, border) : Solid(p.cardBorder),
             ["GroupFill"] = Pick(0x0DFFFFFF, Alpha(0, 0.035)),
             ["GroupBorder"] = Pick(Alpha(0xFFFFFF, 0.07), Alpha(0, 0.06)),
             ["GlassTint"] = p is null ? Pick(0xFF1C1C1E, 0xFFFCFCFC) : Solid(p.composerBg),

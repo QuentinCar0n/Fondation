@@ -117,7 +117,8 @@ public sealed partial class CoreClient : ICoreClient, ITimelineSource
         try
         {
             List<HttpHeader>? headers = known.Length == 0 ? null : [new HttpHeader("If-None-Match", known)];
-            var answer = await client.RequestBytes(RequestMethod.Get, path, [], null, new BytesOptions(idleTimeoutMs: (ulong)limit.TotalMilliseconds, headers: headers, anyStatus: true), null).ConfigureAwait(false);
+            var (route, query) = Parts(path);
+            var answer = await client.RequestBytes(RequestMethod.Get, route, query, null, new BytesOptions(idleTimeoutMs: (ulong)limit.TotalMilliseconds, headers: headers, anyStatus: true), null).ConfigureAwait(false);
             return new(answer.status, answer.data, answer.headers.Find(h => h.name.Equals("etag", StringComparison.OrdinalIgnoreCase))?.value ?? "");
         }
         catch (Exception e) when (e is ClientException or ObjectDisposedException) { return new(0, null, ""); }

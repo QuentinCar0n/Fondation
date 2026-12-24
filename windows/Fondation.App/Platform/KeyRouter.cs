@@ -63,6 +63,8 @@ internal sealed class KeyRouter
             // The keys of Windows for back and forward, beside those of the Mac.
             "alt+left" when !Editing => "navigation.back",
             "alt+right" when !Editing => "navigation.forward",
+            // The surfaces of the panel by their letter.
+            ['a', 'l', 't', '+', var letter] when !Terminal => Commands.SurfaceCommands.Prefix + letter,
 #if DEBUG
             "ctrl+shift+f12" => "debug.gallery",
             "ctrl+shift+f11" => "debug.rowLayout",

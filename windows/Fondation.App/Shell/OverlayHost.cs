@@ -6,7 +6,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media.Animation;
 using VirtualKey = Windows.System.VirtualKey;
 
 namespace Fondation.App.Shell;
@@ -85,70 +84,6 @@ public sealed partial class OverlayHost : Grid
     }
 }
 
-/// <summary>The toasts, in the bottom right corner (ToastHost).</summary>
-public sealed partial class ToastHost : UserControl
-{
-    public ToastHost(ToastCenter center)
-    {
-        IsTabStop = false;
-        HorizontalAlignment = HorizontalAlignment.Right;
-        VerticalAlignment = VerticalAlignment.Bottom;
-        Margin = new Thickness(0, 0, 16, 16);
-        var list = new StackPanel { Spacing = 8 };
-        if (!Motion.Reduced) list.ChildrenTransitions = [new AddDeleteThemeTransition(), new RepositionThemeTransition()];
-        Content = list;
-        var cards = new Dictionary<Toast, FrameworkElement>();
-        center.Toasts.CollectionChanged += (_, _) =>
-        {
-            foreach (var gone in cards.Keys.Except(center.Toasts).ToList()) { list.Children.Remove(cards[gone]); cards.Remove(gone); }
-            foreach (var t in center.Toasts) if (!cards.ContainsKey(t)) list.Children.Add(cards[t] = Card(center, t));
-        };
-    }
-
-    private static Border Card(ToastCenter center, Toast toast)
-    {
-        var title = Kit.Text("", 13, "TextStrong", FontWeights.Medium, wrap: true);
-        var words = Kit.Text("", 12, "FgMuted", wrap: true);
-        var mark = new ContentPresenter { Width = 16, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
-        StackPanel? details = null;
-        if (toast.Details.Count > 0)
-        {
-            var lines = Kit.Column(2, [.. toast.Details.Select(d => Kit.Text(d, 11, "FgMuted", wrap: true, mono: true))]).Shown(false);
-            var toggle = SoftButton.Ghost(toast.ShowDetails, text: "Fg");
-            toggle.Does(() =>
-            {
-                var open = lines.Visibility == Visibility.Collapsed;
-                lines.Shown(open);
-                ((TextBlock)((StackPanel)toggle.Content).Children[0]).Text = open ? toast.HideDetails : toast.ShowDetails;
-            });
-            details = Kit.Column(2, toggle.Pad(-6, 0, 0, 0), lines);
-        }
-        SoftButton Button(ToastAction a, bool primary) => SoftButton.Action(a.Title, () => { a.Run(); center.Close(toast); }, primary, height: 26);
-        var buttons = Kit.Row(6, [.. toast.Extra.Select(a => Button(a, false)), toast.Secondary is { } s ? Button(s, false) : null, toast.Action is { } p ? Button(p, true) : null]);
-        buttons.HorizontalAlignment = HorizontalAlignment.Right;
-        var card = Kit.Box(Kit.Column(8, Kit.Line(8, ("Auto", mark), ("*", Kit.Column(3, title, words, details)),
-            ("Auto", SoftButton.OfIcon(AppIcon.Close, Texts.Toast_Close, () => center.Close(toast), 18, 10).With(b => b.VerticalAlignment = VerticalAlignment.Top))),
-            buttons.Children.Count == 0 ? null : buttons), "Popover", "Hairline", 10, new Thickness(12)).With(b => { b.Width = 356; Motion.Shadow(b, 40); });
-        void Say()
-        {
-            title.Text = toast.Heading;
-            words.Text = toast.Description ?? "";
-            words.Shown(words.Text.Length > 0);
-            var (icon, tint) = toast.Kind switch
-            {
-                ToastKind.Success => (AppIcon.CheckCircle, "Done"), ToastKind.Warning => (AppIcon.Warning, "Amber"), ToastKind.Error => (AppIcon.Error, "Removed"), _ => (AppIcon.Info, "FgMuted"),
-            };
-            mark.Content = toast.Kind == ToastKind.Loading ? new ProgressRing { Width = 14, Height = 14, MinWidth = 0, MinHeight = 0 }
-                : Kit.Icon(icon, 14, tint).With(i => i.IconVariant = FluentIcons.Common.IconVariant.Filled);
-            card.Named(Texts.Toast_Label.Fill(("title", toast.Heading)), "fd.toast");
-        }
-        toast.PropertyChanged += (_, _) => Say();
-        Say();
-        AutomationProperties.SetLiveSetting(title, toast.Kind == ToastKind.Error ? Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Assertive : Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        return card;
-    }
-}
-
 /// <summary>"Hold Ctrl+Q or press twice to quit": a capsule at 22 percent of the height, never in the way.</summary>
 public sealed partial class QuitHint : UserControl
 {
@@ -199,13 +134,32 @@ public sealed partial class ThreadBanners : UserControl
         }
         void Draw()
         {
-            stack.Set([.. model.Banners.Select(b => ((FrameworkElement)new ShellBanner(b, a => _ = model.RunAsync(a), () => model.Dismiss(b)), (int)b.priority))]);
+            // The notices of the other threads fold with those of this one.
+            var branch = services.Project is { } facts ? Surfaces.BranchBanner.Of(facts) : null;
+            stack.Set([.. branch is null ? [] : new[] { (branch, 0) }, .. model.Banners.Select(b => ((FrameworkElement)new ShellBanner(b, a => _ = model.RunAsync(a), () => model.Dismiss(b)), (int)b.priority)),
+                .. services.Notices is not { } notices ? [] : notices.Banners.Select(b => ((FrameworkElement)new Notices.NoticeBannerView(notices, b.record), Rust.NoticeStackPriority(b.record.priority)))]);
             if (model.Clock == TimeSpan.Zero) { clock.Stop(); return; }
             clock.Interval = model.Clock;
             clock.Start();
         }
         shell.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ShellViewModel.Link)) Link(); };
         model.Changed += Draw;
+        (string?, bool) said = default;
+        if (services.Project is { } project) project.Changed += () =>
+        {
+            var now = (project.BranchChanged?.ToString(), project.Restoring);
+            if (now == said) return;
+            said = now;
+            Draw();
+        };
+        List<uniffi.fondation_client_core.NoticeRecord> shown = [];
+        if (services.Notices is { } news) news.Changed += () =>
+        {
+            var next = news.Banners.Select(b => b.record).ToList();
+            if (next.SequenceEqual(shown)) return;
+            shown = next;
+            Draw();
+        };
         Link();
         Draw();
     }

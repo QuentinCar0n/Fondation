@@ -61,7 +61,7 @@ internal sealed partial class RowHost : UserControl
         if (shape == row.Shape && row.Item is { } item && view is ITimelineRow known) { known.Update(item); return; }
         if (view is not null) stack.Children.Remove(view);
         shape = row.Shape;
-        view = row.Item is { } i ? services.Registry.RowOf(new RowContext(services, page.ThreadId ?? "", i) { ReadOnly = readOnly, Page = page })
+        view = row.Item is { } i ? services.Registry.RowOf(new RowContext(services, page.ThreadId ?? "", i) { ReadOnly = readOnly || RowContext.IsClosed(page, i), Page = page })
             : new WorkRow(services, page, row, readOnly);
         stack.Children.Add(view);
         TimelinePerf.Made?.Add(new WeakReference(view));
@@ -71,7 +71,7 @@ internal sealed partial class RowHost : UserControl
     {
         var gap = row.Gap;
         // The first row after the messages that came from another machine.
-        var moved = !readOnly && services.Conversation.Head.Arrival is { } a && row.Ordinal > a.After && Before(row) is var before && before is > 0 && before <= a.After ? a.From : null;
+        var moved = !readOnly && !page.Side && services.Conversation.Head.Arrival is { } a && row.Ordinal > a.After && Before(row) is var before && before is > 0 && before <= a.After ? a.From : null;
         var now = $"{gap?.after} {gap?.before} {moved ?? "-"}";
         if (now == above) return;
         above = now;

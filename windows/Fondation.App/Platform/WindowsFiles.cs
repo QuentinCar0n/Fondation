@@ -24,6 +24,22 @@ internal static class WindowsFiles
         return true;
     }
 
+    /// <summary>Windows Terminal in this folder, else PowerShell.</summary>
+    public static void OpenTerminal(string? folder)
+    {
+        if (folder is null || !Directory.Exists(folder)) { Beep(); return; }
+        foreach (var (program, arguments) in new[] { ("wt.exe", new[] { "-d", folder }), ("powershell.exe", ["-NoExit"]) })
+        {
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo(program, arguments) { UseShellExecute = true, WorkingDirectory = folder });
+                return;
+            }
+            catch (System.ComponentModel.Win32Exception) { }
+        }
+        Beep();
+    }
+
     /// <summary>A file of ours in the temporary folder: "annotated-1a2b3c4d.png".</summary>
     public static string Temporary(string name, string kind) => Path.Combine(Path.GetTempPath(), $"{name}-{Guid.NewGuid().ToString("N")[..8]}{kind}");
 

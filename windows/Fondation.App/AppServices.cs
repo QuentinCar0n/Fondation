@@ -37,6 +37,47 @@ public sealed class AppServices : AppModel
     /// <summary>The repository, the host, the changes; the area Git makes it.</summary>
     internal GitViews.GitServices? Git { get; set; }
 
+    /// <summary>What waits for an answer in the open thread; the area Approvals makes it.</summary>
+    public Approvals.ApprovalsModel? Approvals { get; set; }
+
+    /// <summary>The history of what happened, the requests of devices; the area Notifications makes it.</summary>
+    public Notices.NoticesModel? Notices { get; set; }
+
+    /// <summary>What git and the forge say of the active project, which surfaces are offered, the terminals; the area Panel makes them.</summary>
+    public Surfaces.ProjectFacts? Project { get; set; }
+    public Surfaces.SurfaceOffer? Offer { get; set; }
+    public Surfaces.TerminalsModel? Terminals { get; set; }
+
+    /// <summary>The surfaces of the blank tab, in their order; the keys open the same.</summary>
+    public IReadOnlyList<SurfaceSpec> Offered() => Offer is not { } offer ? Registry.Surfaces
+        : [.. offer.Offered(Registry.Surfaces.Select(s => (s.Id, s.Advanced))).Select(id => Registry.SurfaceOf(id)!)];
+
+    /// <summary>The key of a surface. Ctrl+Alt with a letter types on many layouts: Alt alone, and Alt+T is the theme.</summary>
+    public string SurfaceKey(SurfaceSpec surface) => surface.Id == "terminal" ? Keys.Hint("terminal.toggle") ?? "" : "Alt+" + char.ToUpperInvariant(surface.Letter);
+
+    /// <summary>What the tab of a surface says.</summary>
+    public string TabLabel(SurfaceSpec surface) =>
+        surface.NameKey is { } key && Prefs.Text(key) is { Length: > 0 } given ? given : Surfaces.SurfaceOffer.Short(surface.TabTitle?.Invoke(this) ?? surface.Title);
+
+    /// <summary>The main window has the keyboard.</summary>
+    public bool InFront { get; private set; }
+
+    /// <summary><see cref="InFront"/> changed.</summary>
+    public event Action? Activated;
+
+    /// <summary>The main window is there; the main window is gone.</summary>
+    public event Action? Started, Ended;
+
+    internal void SetInFront(bool on)
+    {
+        if (InFront == on) return;
+        InFront = on;
+        Activated?.Invoke();
+    }
+
+    internal void Start() => Started?.Invoke();
+    internal void End() => Ended?.Invoke();
+
     /// <summary>Files dropped on a thread of the sidebar; the area Composer takes them.</summary>
     public Action<string, IReadOnlyList<Windows.Storage.IStorageItem>>? ThreadFiles { get; set; }
     public AppRegistry Registry { get; }

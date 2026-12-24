@@ -63,14 +63,17 @@ public partial class App : Application
 #endif
             services.Quit.End();
             services.SnapShots.Dispose();
+            services.End();
             services.Launch.End();
             services.CloseSurfaceWindows();
             session.Dispose();
         };
         instance.Activated += (_, e) => ui.TryEnqueue(() => { window.ShowInFront(); Follow(services, ArgumentsOf(e)); });
+        window.Activated += (_, e) => services.SetInFront(e.WindowActivationState != WindowActivationState.Deactivated);
         window.Activate();
         // Settings > Security and login > Local environment: off, no daemon is started here.
         if (prefs.Bool("pref.localEnvironment")) session.Start();
+        services.Start();
         Follow(services, string.Join(' ', Environment.GetCommandLineArgs().Skip(1)));
         ui.TryEnqueue(DispatcherQueuePriority.Low, () => SetJumpList());
         if (Environment.GetEnvironmentVariable("FONDATION_APP_DIR") is not { Length: > 0 }) RegisterLinks();

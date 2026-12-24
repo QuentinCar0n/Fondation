@@ -49,34 +49,28 @@ public sealed record PanelTabs
 
     public PanelTabs SelectBlank() => BlankShown ? this with { BlankActive = true } : this;
 
-    public PanelTabs CloseTab(string id)
-    {
-        if (!Tabs.Contains(id)) return this;
-        IReadOnlyList<string> left = [.. Tabs.Where(t => t != id)];
-        var open = Open && (left.Count > 0 || BlankShown);
-        return this with
-        {
-            Tabs = left,
-            Closed = [.. Closed, id],
-            Active = Active == id ? left.LastOrDefault() ?? Fallback : Active,
-            BlankActive = left.Count == 0 ? BlankShown : BlankActive,
-            Open = open,
-            Maximized = open && Maximized,
-        };
-    }
+    // What a closing does is the core's rule.
 
-    public PanelTabs CloseBlank()
-    {
-        var open = Open && Tabs.Count > 0;
-        return this with { BlankShown = false, BlankActive = false, Open = open, Maximized = open && Maximized };
-    }
+    private uniffi.fondation_client_core.PanelTabs Core => new([.. Tabs], Active, BlankShown, BlankActive, [.. Closed], Open);
+
+    private PanelTabs With(uniffi.fondation_client_core.PanelTabs p) =>
+        new() { Tabs = p.tabs, Active = p.active, BlankShown = p.blankTabShown, BlankActive = p.blankTabActive, Closed = p.closed, Open = p.panelOpen, Maximized = p.panelOpen && Maximized };
+
+    public PanelTabs CloseTab(string id) => Tabs.Contains(id) ? With(Rust.PanelCloseTab(Core, id, Fallback)) : this;
+
+    /// <summary>Each closed tab can be opened again.</summary>
+    public PanelTabs CloseOthers(string id) => Closing(Tabs.Where(t => t != id));
+
+    public PanelTabs CloseToRight(string id) => Closing(Tabs.SkipWhile(t => t != id).Skip(1));
+
+    public PanelTabs CloseAll() => Closing(Tabs);
+
+    private PanelTabs Closing(IEnumerable<string> ids) => ids.ToList().Aggregate(this, (p, id) => p.CloseTab(id));
+
+    public PanelTabs CloseBlank() => With(Rust.PanelCloseBlankTab(Core));
 
     /// <summary>The close key; null when the panel is closed: the key is not for it.</summary>
-    public PanelTabs? CloseCurrent() =>
-        !Open ? null
-        : BlankActive ? CloseBlank()
-        : Tabs.Contains(Active) ? CloseTab(Active)
-        : this with { Open = false, Maximized = false };
+    public PanelTabs? CloseCurrent() => Rust.PanelPerformClose(Core, Fallback) is { } next ? With(next) : null;
 
     public PanelTabs Reopen() => Closed.Count == 0 ? this : (this with { Closed = [.. Closed.SkipLast(1)] }).OpenTab(Closed[^1]);
 

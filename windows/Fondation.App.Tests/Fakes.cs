@@ -205,6 +205,25 @@ internal sealed class FakeCore : ICoreClient, ITimelineSource
         return Task.FromResult<uniffi.fondation_client_core.NewThreadResult?>(new("thr_new" + Made.Count, "k", MakeFailure is null ? (ushort)200 : (ushort)409, MakeFailure));
     }
 
+    /// <summary>Where the app said the user is, and the threads it said were read.</summary>
+    internal FakePresence Presence { get; } = new();
+
+    IPresence ICoreClient.MakePresence(uniffi.fondation_client_core.DeviceState state) => Presence;
+
+    internal sealed class FakePresence : IPresence
+    {
+        public List<(bool Active, string? Thread, bool Heartbeat)> Reports { get; } = [];
+        public List<string> Read { get; } = [];
+        public int Refreshes { get; private set; }
+
+        /// <summary>What the daemon answers next.</summary>
+        public PresenceUpdate? Next { get; set; }
+
+        public Task<PresenceUpdate?> ReportAsync(bool active, string? thread, bool heartbeat, long nowMs) { Reports.Add((active, thread, heartbeat)); return Task.FromResult(Next); }
+        public Task<PresenceUpdate?> RefreshAsync(long nowMs) { Refreshes++; return Task.FromResult(Next); }
+        public Task TellReadAsync(string thread) { Read.Add(thread); return Task.CompletedTask; }
+    }
+
     public Uri? BaseUrl { get; set; } = new("http://127.0.0.1:7480");
 
     /// <summary>The routes this daemon answers, by "GET /api/x"; the others give 404.</summary>
@@ -216,7 +235,8 @@ internal sealed class FakeCore : ICoreClient, ITimelineSource
     public Task<CoreAnswer> RequestAsync(string method, string path, string? json = null, CancellationToken stop = default)
     {
         lock (Requests) Requests.Add($"{method} {path}{(json is null ? "" : " " + json)}");
-        return Task.FromResult(Routes.TryGetValue($"{method} {path}", out var answer) ? answer(json) : new CoreAnswer(404, ""));
+        // With its query, or for any query.
+        return Task.FromResult(Routes.TryGetValue($"{method} {path}", out var answer) || Routes.TryGetValue($"{method} {path.Split('?')[0]}", out answer) ? answer(json) : new CoreAnswer(404, ""));
     }
 
     public Task RefreshAsync()

@@ -182,6 +182,9 @@ public sealed partial class ComposerViewModel : ObservableObject, Conversation.I
     partial void OnReplyToChanged(string? value) => Tell();
     partial void OnKeepHistoryChanged(bool value) => Tell();
     partial void OnQuestionChanged(IPendingQuestion? value) => Tell();
+
+    /// <summary>What answers the question changed: the button and the words of the field follow.</summary>
+    public void QuestionChanged() => Tell();
     partial void OnModeChanged(string value) => Tell();
 
     public void UpdateMenu() => Menu.Update(Text, Cursor, app.Shell.ActiveProject?.Id);
@@ -866,10 +869,11 @@ public sealed partial class ComposerViewModel : ObservableObject, Conversation.I
         var made = await app.Core.CreateThreadAsync(chat);
         if (made?.failure is { } why) { app.Toasts.Show(ToastKind.Error, Texts.Composer_NotStarted, why); return; }
         if (made is null) return;
+        app.Conversation.ShowSideChat(made.threadId);
         await app.Core.SendTurnAsync(Turn(made.threadId, question, []), null);
     }
 
-    private static OutgoingTurn Turn(string thread, string text, List<TurnAttachment> files) => new(thread, text, files, null, null, null, null, new TurnOptions(), null, null);
+    internal static OutgoingTurn Turn(string thread, string text, List<TurnAttachment> files) => new(thread, text, files, null, null, null, null, new TurnOptions(), null, null);
 
     /// <summary>A message typed while a turn runs: the daemon steers or queues it.</summary>
     private async Task FollowUpAsync(string id, bool alternate)

@@ -31,8 +31,8 @@ public sealed partial class Toast : ObservableObject
     public ToastAction? Secondary { get; init; }
     public IReadOnlyList<ToastAction> Extra { get; init; } = [];
 
-    /// <summary>Lines behind "Show requests".</summary>
-    public IReadOnlyList<string> Details { get; init; } = [];
+    /// <summary>Lines behind "Show requests"; they can change while it shows.</summary>
+    [ObservableProperty] public partial IReadOnlyList<string> Details { get; set; } = [];
     public string ShowDetails { get; init; } = Texts.Toast_ShowRequests;
     public string HideDetails { get; init; } = Texts.Toast_HideRequests;
 
@@ -53,9 +53,9 @@ public sealed class ToastCenter(TimeProvider time)
 
     public ObservableCollection<Toast> Toasts { get; } = [];
 
-    /// <summary>Shows for 5 s; <paramref name="stays"/>: until it is closed.</summary>
+    /// <summary>Shows for 5 s, or as long as <paramref name="lasts"/> says; <paramref name="stays"/>: until it is closed.</summary>
     public Toast Show(ToastKind kind, string title, string? description = null, ToastAction? action = null, ToastAction? secondary = null,
-        IReadOnlyList<string>? details = null, bool stays = false)
+        IReadOnlyList<string>? details = null, bool stays = false, TimeSpan? lasts = null)
     {
         // An error without a message still says something.
         if (kind == ToastKind.Error && description is not null && string.IsNullOrWhiteSpace(description)) description = Texts.Toast_UnexpectedError;
@@ -67,7 +67,7 @@ public sealed class ToastCenter(TimeProvider time)
         }
         var toast = new Toast(kind, title, description)
         {
-            Action = action, Secondary = secondary, Details = details ?? [], Duration = stays || kind == ToastKind.Loading ? null : Usual,
+            Action = action, Secondary = secondary, Details = details ?? [], Duration = stays || kind == ToastKind.Loading ? null : lasts ?? Usual,
         };
         Toasts.Add(toast);
         while (Toasts.Count > Most) Close(Toasts[0]);

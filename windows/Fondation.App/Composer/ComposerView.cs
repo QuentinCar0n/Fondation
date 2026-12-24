@@ -407,11 +407,19 @@ public sealed partial class ComposerCard : UserControl
     {
         var glyph = Kit.Icon(AppIcon.Send, 14, ready ? "OnSend" : "FgMuted");
         if (!ready) glyph.Opacity = 0.8;
-        var label = answers ? Texts.Composer_SubmitAnswer : words.label;
-        var b = new SoftButton { Width = 32, Height = 32, CornerRadius = new CornerRadius(16), Content = glyph, IsEnabled = ready }.Colors(ready ? "Send" : "Fg08", "Fg06").Tip(answers ? label : words.help).Named(label, "fd.composer.send");
+        if (answers) return Answer(ready);
+        var label = words.label;
+        var b = new SoftButton { Width = 32, Height = 32, CornerRadius = new CornerRadius(16), Content = glyph, IsEnabled = ready }.Colors(ready ? "Send" : "Fg08", "Fg06").Tip(words.help).Named(label, "fd.composer.send");
         if (ready) { b.BorderBrush = Tokens.Fixed(0xFFFFFF, 0.18); b.BorderThickness = new Thickness(1); }
         return b.Does(() => _ = SendAsync(RowSurface.Down(VirtualKey.Control), RowSurface.Down(VirtualKey.Menu)));
     }
+
+    /// <summary>"Submit answer", while a question is open (ComposerSubmitAnswerButton). Ctrl+Enter does it too.</summary>
+    private SoftButton Answer(bool ready) => new SoftButton
+    {
+        MinHeight = 28, CornerRadius = new CornerRadius(14), Padding = new Thickness(16, 0, 16, 0), IsEnabled = ready, Margin = new Thickness(0, 0, 4, 0),
+        Content = Kit.Text(Texts.Composer_SubmitAnswer, 13, ready ? "Canvas" : "FgMuted", FontWeights.Medium), Background = ready ? Tokens.Brush("Fg") : Tokens.Brush("Fg", 0.12), HoverFill = Tokens.Clear,
+    }.Does(() => _ = SendAsync(false, false)).Tip(Texts.Composer_SubmitAnswer).Named(Texts.Composer_SubmitAnswer, "fd.composer.send");
 
     // Drops
 

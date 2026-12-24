@@ -77,6 +77,19 @@ public abstract record CoreEvent
     public sealed record Stream(string Name, string Json) : CoreEvent;
 }
 
+/// <summary>The other devices of the user (NoticePresence of the core). No answer changes nothing.</summary>
+internal interface IPresence
+{
+    /// <summary>On each change, and every 30 seconds with <paramref name="heartbeat"/>.</summary>
+    Task<PresenceUpdate?> ReportAsync(bool active, string? thread, bool heartbeat, long nowMs);
+
+    /// <summary>Before a notice is submitted; nothing when it was read a moment ago.</summary>
+    Task<PresenceUpdate?> RefreshAsync(long nowMs);
+
+    /// <summary>The thread was read here: its notices leave the other devices.</summary>
+    Task TellReadAsync(string thread);
+}
+
 /// <summary>
 /// The core as the app sees it. The generated bindings stay behind <see cref="CoreClient"/>: a page
 /// that needs one more call adds it here, and the tests have a fake.
@@ -136,6 +149,9 @@ public interface ICoreClient : IDisposable
 
     /// <summary>What the daemon answers to a GET, written in <paramref name="file"/> with its folder; null: it did not come.</summary>
     Task<string?> DownloadAsync(string path, string file, CancellationToken stop = default);
+
+    /// <summary>Where the user is, told to the daemon and read from it, for the notices. One for the app.</summary>
+    internal IPresence MakePresence(DeviceState state);
 
     internal Task<TurnSendResult> SendTurnAsync(OutgoingTurn turn, TargetThread? target);
 

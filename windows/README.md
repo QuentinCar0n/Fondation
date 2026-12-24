@@ -135,6 +135,26 @@ Two rules learned here. A timer is made with `Motion.Every` or `Motion.Loop`: on
 never freed, nor is the element. A named group that a test or a screen reader must find derives from `GroupView`: a plain
 `UserControl` is not in the tree of UI Automation.
 
+### Requests, notices and the panel
+
+`Approvals/`, `Notices/` and `Surfaces/` (both projects) hold the requests of an agent, what the app tells, and the
+right panel.
+
+| Need | Where |
+| --- | --- |
+| A card that asks | `new ApprovalCard(new ApprovalAsk(Rust.ApprovalSummary(...)), (verb, note) => ...)`: threads, sub-agents, bots and extensions use the same |
+| Something that needs the person | `services.Notices.Requests.Post(notice, answer)`: the bell, the banner of the window, Windows. The devices of the account: `Requests.TakeDevices` |
+| A line in the history | it comes from the threads and the pull requests by itself (`NoticesModel`) |
+| The tab of a surface | `SurfaceSpec.TabTitle`, `TabMenu` for lines of its own in its menu, `NameKey` when a person can rename it. `Registry.RefreshTabs()` when the title changes |
+| Why a surface cannot open now, its place in the list | `SurfaceOffer` |
+| Its key | Alt and its letter, by itself; Terminal has Ctrl+J, since Alt+T is the theme |
+| Git, pull requests, issues, automations of the project | `services.Project` (`ProjectFacts`) |
+| A row of the card "Thread details" | `Slot.DetailsGit`, `Slot.DetailsUsage` |
+| "Mute tab" of the preview | `services.Offer.BrowserMuted` |
+
+Two traps. A number given to the constructor of an object of the core (`new LongPoll(3_000)`) is taken for a pointer: give
+it a variable of the right type (`ulong`). A class made from `SoftButton` cannot take its style: keep the button as a part.
+
 In a debug build, `FONDATION_TIMELINE_PERF=<thread id>` loads that thread whole when it opens, scrolls it, writes a long
 reply at its end, and puts the figures in `app.log`; `FONDATION_PREVIEW_FOLDER=<folder>` puts the previews of its files
 in place of the gallery.

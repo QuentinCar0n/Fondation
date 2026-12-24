@@ -28,6 +28,8 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.withKeyDown
 import androidx.test.espresso.Espresso
 import app.fondation.android.data.SampleData
+import app.fondation.android.data.SampleRequests
+import app.fondation.android.data.SampleThreads
 import app.fondation.android.data.SettingKeys
 import app.fondation.android.support.ShellHost
 import app.fondation.android.support.Shots
@@ -153,7 +155,7 @@ class ShellTest {
         text("Fix the flaky login test").assertIsDisplayed()
         compose.onNode(hasSetTextAction()).assertIsDisplayed()
         text("Fix the flaky login test").performClick()
-        waitFor("one time in five")
+        waitFor("Yes, please.")
         compose.onAllNodesWithText("Fix the flaky login test").onFirst().assertIsSelected()
         assertEquals(Route.Thread("t1"), h.shell.state.value.selection)
         Espresso.pressBack()
@@ -164,13 +166,13 @@ class ShellTest {
     @Test fun theInspectorDocksAtTheRight() {
         assumeTrue(!phone)
         host { shell.openThread("t1") }
-        waitFor("one time in five")
+        waitFor("Yes, please.")
         compose.onNodeWithContentDescription("Open files").performClick()
         compose.onNodeWithContentDescription("Close inspector").assertIsDisplayed()
         compose.onNodeWithContentDescription("Resize detail pane").assertIsDisplayed()
         compose.onNodeWithContentDescription("Maximize panel").performClick()
         compose.onNodeWithContentDescription("Restore panel").performClick()
-        waitFor("one time in five")
+        waitFor("Yes, please.")
         compose.onNodeWithContentDescription("Close inspector").performClick()
         compose.onNodeWithContentDescription("Open files").assertIsDisplayed()
     }
@@ -239,7 +241,12 @@ class ShellTest {
         compose.runOnIdle { h.shell.setPalette(true) }
         waitFor("Ctrl+1")
         // Up from the first row goes to the last one, the oldest thread.
-        keys(listOf(Key.DirectionUp, Key.Enter))
+        keys(listOf(Key.DirectionUp))
+        // Enter runs the row drawn as selected: on a slow machine it comes a frame after the arrow.
+        compose.waitForIdle()
+        Thread.sleep(500)
+        compose.waitForIdle()
+        keys(listOf(Key.Enter))
         compose.waitUntil(5_000) { h.shell.state.value.openThread == "t4" }
     }
 
@@ -278,8 +285,12 @@ class ShellTest {
     }
 
     @Test fun anApprovalIsAnsweredFromItsRow() {
-        val h = host { shell.openThread("t1") }
-        waitFor("--repeat 50")
+        // A request is answered only while its run lives: this thread has one.
+        val thread = SampleRequests.approval()
+        val h = ShellHost(SampleThreads.client(thread))
+        h.shell.openThread(thread.view.id)
+        h.show(compose)
+        waitFor("npm publish --tag next")
         text("Allow").performClick()
         // The card answers with a word of the core, by the command of the machine.
         compose.waitUntil(5_000) { h.client.requests.any { it.startsWith("POST /api/dispatch") } }
@@ -348,7 +359,7 @@ class ShellTest {
         assumeTrue(!phone)
         for (dark in listOf(true)) {
             host(dark) { shell.openThread("t1") }
-            waitFor("one time in five")
+            waitFor("Yes, please.")
             compose.onNodeWithContentDescription("Open files").performClick()
             compose.waitForIdle()
             Shots.screen("inspector-dark")

@@ -115,8 +115,7 @@ final class ArtifactPictures {
     // MARK: Disk
 
     nonisolated private static let folder: URL = {
-        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("FondationArtifacts", isDirectory: true)
+        let dir = AppFile.artifacts.url()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()

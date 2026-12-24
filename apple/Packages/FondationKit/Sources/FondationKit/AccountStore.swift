@@ -175,8 +175,7 @@ public final class AccountStore {
     }
 
     private var snapshotURL: URL {
-        let folder = snapshotFolder ?? (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory).appendingPathComponent("FondationAccount", isDirectory: true)
+        let folder = snapshotFolder ?? AppFile.account.url()
         return folder.appendingPathComponent("session-cache-\(Self.keychainAccount).json")
     }
 

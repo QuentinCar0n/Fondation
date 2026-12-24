@@ -981,7 +981,6 @@ struct MaintenanceSettingsPage: View {
     /// Dossiers nettoyés : captures du navigateur intégré et logs tournés de Fondation.
     private func cleanup() async {
         let fm = FileManager.default
-        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!.appendingPathComponent("FondationUltra")
         let logs = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs")
         cleaning = true
         defer { cleaning = false }
@@ -997,7 +996,7 @@ struct MaintenanceSettingsPage: View {
             }
             entries.append(e)
         }
-        sweep("browser-artifacts", support.appendingPathComponent("BrowserArtifacts"), days: artifactDays) { _ in true }
+        sweep("browser-artifacts", AppFile.browserCaptures.url(), days: artifactDays) { _ in true }
         sweep("logs", logs, days: logDays) { u in
             let n = u.lastPathComponent.lowercased()
             return n.contains("fondation") && (n.hasSuffix(".1") || n.hasSuffix(".gz") || n.range(of: #"\.\d+(\.log)?$"#, options: .regularExpression) != nil)
@@ -1082,8 +1081,7 @@ struct LabsSettingsPage: View {
             .unwiredSetting("Worktree creation has no cached checkout yet.")
             .onChange(of: fastCheckout) { _, on in
                 if !on {
-                    let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!.appendingPathComponent("FondationUltra/worktree-cache")
-                    try? FileManager.default.removeItem(at: cache)
+                    try? FileManager.default.removeItem(at: AppFile.worktrees.url())
                 }
             }
             SRow("Agent feedback", info: "Let agents report problems they hit with Fondation's tools.") {

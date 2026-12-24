@@ -190,7 +190,7 @@ final class SnapShotService {
             config.showsCursor = false
             let image = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: window), configuration: config)
             let app = window.owningApplication?.applicationName ?? "Window"
-            let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Fondation/SnapShots", isDirectory: true)
+            let dir = AppFile.snapshots.url()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false)).replacingOccurrences(of: ":", with: ".")
             let url = dir.appendingPathComponent("\(app) \(stamp).png")

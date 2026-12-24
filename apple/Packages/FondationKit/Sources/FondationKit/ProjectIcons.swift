@@ -81,10 +81,8 @@ public final class ProjectIconStore {
 
     private var cacheDir: URL? {
         guard let base else { return nil }
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
         let key = base.absoluteString.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "_" }
-        return caches.appendingPathComponent("fondation-project-icons").appendingPathComponent(String(key))
+        return AppFile.projectIcons.url().appendingPathComponent(String(key))
     }
 
     nonisolated private static func file(_ dir: URL, _ id: String, _ ext: String) -> URL {

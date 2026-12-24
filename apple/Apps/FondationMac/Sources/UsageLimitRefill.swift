@@ -55,9 +55,8 @@ enum MacLimitsLoader {
     }
 
     private static func diskURL(_ base: URL) -> URL {
-        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
         let key = base.absoluteString.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "_" }
-        return dir.appendingPathComponent("usage-limits-\(String(key)).json")
+        return AppFile.usageLimits.url("-\(String(key)).json")
     }
 
     /// Loads and remembers the report; while the daemon says it is refreshing, asks again a few
@@ -89,6 +88,7 @@ enum MacLimitsLoader {
         if report.pools.isEmpty {
             try? FileManager.default.removeItem(at: diskURL(base))
         } else {
+            try? FileManager.default.createDirectory(at: diskURL(base).deletingLastPathComponent(), withIntermediateDirectories: true)
             try? d.write(to: diskURL(base), options: .atomic)
         }
         return report

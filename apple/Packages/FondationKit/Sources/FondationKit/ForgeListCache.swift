@@ -25,10 +25,7 @@ private struct ForgeListCacheEnvelope: Decodable { let cache: ForgeListCacheMeta
 public enum ForgeListDiskCache {
     private static let queue = DispatchQueue(label: "fondation.forge-list-cache", qos: .utility)
 
-    private static var dir: URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("fondation-forge-lists", isDirectory: true)
-    }
+    private static var dir: URL? { AppFile.forgeLists.url() }
 
     /// Nom de fichier stable et sûr pour une clé (FNV-1a 64 bits).
     static func fileName(_ key: String) -> String {

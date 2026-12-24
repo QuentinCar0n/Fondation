@@ -30,11 +30,7 @@ public enum DaemonIdentity {
     /// to the list of `DaemonIdentityTests`.
     static func cacheKey(_ url: URL, bundleId: String? = Bundle.main.bundleIdentifier) -> String {
         let name = String(key(url).map { $0.isLetter || $0.isNumber ? $0 : "_" })
-        #if os(macOS)
-        return bundleId == "com.ultra.fondation.mac" ? name : name + "_" + (bundleId ?? "fondation")
-        #else
-        return name
-        #endif
+        return MacAppBuild.mark(bundleId).map { name + "_" + $0 } ?? name
     }
 
     public static func same(_ a: URL, _ b: URL) -> Bool { key(a) == key(b) }

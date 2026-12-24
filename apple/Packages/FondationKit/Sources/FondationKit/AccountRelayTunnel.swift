@@ -1110,8 +1110,8 @@ public final class AccountRelayTunnel: @unchecked Sendable {
     }()
 
     public static func appendDiagnostic(_ line: String) {
-        guard let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return }
-        let url = dir.appendingPathComponent("relay-tunnel.log")
+        let url = AppFile.relayLog.url()
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let stamp = stampFormatter.string(from: Date())
         let data = Data("\(stamp) \(line)\n".utf8)
         if let h = try? FileHandle(forWritingTo: url) {

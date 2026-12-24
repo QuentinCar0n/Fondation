@@ -358,10 +358,9 @@ enum KeybindingCatalog {
     }
 
     static var fileURL: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("FondationUltra", isDirectory: true)
-        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        return base.appendingPathComponent("keybindings.json")
+        let url = AppFile.shortcuts.url()
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return url
     }
 
     /// Lecture synchrone pour l'app : raccourcis courants (défauts si rien n'est enregistré).

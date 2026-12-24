@@ -182,8 +182,7 @@ public actor MarkdownImageLoader {
     private var inflight: [String: (task: Task<MarkdownDecodedImage, Error>, waiters: Int)] = [:]
 
     init() {
-        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("fondation-markdown-media", isDirectory: true)
+        let dir = AppFile.markdownMedia.url()
         diskCache = URLCache(memoryCapacity: 4 << 20, diskCapacity: 256 << 20, directory: dir)
         let cfg = URLSessionConfiguration.default
         cfg.urlCache = diskCache

@@ -836,6 +836,7 @@ struct MobileShellView: View {
                 fullComposer(newThread: true)
             }
             .frame(width: colWidth)
+            .mobileKeyboardDismissOutside() // a tap or a drag down on the page gives the keyboard back (#24)
             // [motion] A chat opened from the home grows out of this composer (MobileComposerZoom).
             .background {
                 if landing {
@@ -905,6 +906,7 @@ struct MobileShellView: View {
             }
             fullComposer(newThread: true)
                 .frame(width: colWidth)
+                .mobileKeyboardDismissOutside()
             // Project / Current checkout ou New worktree / Branch (MobileThreadDraftContext.swift).
             MobileDraftContextRow(store: store, project: currentProject, onPickProject: { b1PickProject($0) })
                 .frame(width: colWidth, alignment: .leading)

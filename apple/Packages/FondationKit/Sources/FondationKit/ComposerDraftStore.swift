@@ -40,7 +40,7 @@ public final class ComposerDraftStore {
     public let artifacts: ArtifactDraftLinks
     @ObservationIgnored private let disk: DeviceStore
     @ObservationIgnored private let writeDelay: Duration
-    @ObservationIgnored private var pendingWrite: Task<Void, Never>?
+    @ObservationIgnored private(set) var pendingWrite: Task<Void, Never>?
     private static let storageKey = "fondation.threadDrafts.v1"
 
     public init(disk: DeviceStore = DeviceStore(), writeDelay: Duration = .milliseconds(250)) {

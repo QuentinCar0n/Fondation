@@ -14,9 +14,8 @@ struct ComposerDraftStoreTests {
         let s = open()
         s.save("A", .init(text: "for A"))
         s.save("B", .init(text: "", attachments: [AssetRef(hashBlake3: "h", filename: "f", mime: "m", sizeBytes: 1)]))
-        // No flush: the app is killed while typing. The write waits for the main actor, which other tests keep busy.
-        let limit = ContinuousClock.now + .seconds(5)
-        while open().unsent != ["A", "B"], ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(10)) }
+        // No flush: the app is killed while typing. The write the store planned itself, however late a busy Mac runs it.
+        try await #require(s.pendingWrite).value
         let next = open()
         #expect(next.draft("A")?.text == "for A" && next.draft("B")?.attachments.count == 1)
         #expect(next.unsent == ["A", "B"])

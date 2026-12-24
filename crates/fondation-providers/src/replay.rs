@@ -14,6 +14,8 @@ use super::*;
 
 #[path = "replay_coordinate.rs"]
 mod coordinate;
+#[path = "replay_longturn.rs"]
+mod longturn;
 #[path = "replay_plan.rs"]
 mod plan;
 
@@ -356,46 +358,10 @@ impl ProviderAdapter for ReplayAdapter {
             return Ok(());
         }
 
-        // `/longturn N`: a turn with a native session that works N seconds, one streamed line per
-        // half second. Restart tests stop the daemon in the middle of it. Stop ends it at once,
-        // with no completion (a stopped process reports nothing more).
+        // `/longturn N`: a turn with a native session that works N seconds (replay_longturn.rs).
         if let Some(secs) = replay_long_turn_secs(&lower) {
             let stop = StopGuard::register(&self.stops, &req.thread_id);
-            let session_id = format!("replay_sess_{}", req.thread_id);
-            let _ = tx
-                .send(ProviderEvent::SessionBound {
-                    thread_id: req.thread_id.clone(),
-                    session_id,
-                })
-                .await;
-            let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
-            let mut text = String::new();
-            for step in 1..=secs * 2 {
-                if !stop.pause(500).await {
-                    return Ok(());
-                }
-                text.push_str(&format!("Step {step} done.\n"));
-                let _ = tx
-                    .send(ProviderEvent::ItemUpserted(TurnItem {
-                        id: msg_id.clone(),
-                        thread_id: req.thread_id.clone(),
-                        run_id: req.run_id.clone(),
-                        ordinal: 0,
-                        created_at_ms: now,
-                        updated_at_ms: now_ms(),
-                        kind: TurnItemKind::AssistantMessage {
-                            text: text.clone(),
-                            streaming: step < secs * 2,
-                        },
-                    }))
-                    .await;
-            }
-            let _ = tx
-                .send(ProviderEvent::TurnCompleted {
-                    thread_id: req.thread_id,
-                    run_id: req.run_id,
-                })
-                .await;
+            longturn::play(&req, &tx, &stop, secs, &lower).await;
             return Ok(());
         }
         // The turn Fondation sends after a restart: says which session it resumed and whether

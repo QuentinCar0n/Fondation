@@ -1,0 +1,47 @@
+id: WK3
+title: The steps open while the answer is written (Mac and iPhone)
+persona: P2
+lane: [nightly]
+devices: [mac, ios]
+# Issue #7. Simple mode: while the answer is written the live line is its chevron alone. A text that stops
+# growing brings the words back. The replay agent thinks, then writes one line per half second.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "light" } }
+  - daemon: { create_thread: { title: "WK3 answer" } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - daemon: { send: "please run /longturn 60 steps" }
+  - wait: { daemon: "run.state == 'running'", timeout_ms: 8000 }
+  - sleep: 2000
+  - mac: { value: "thinking-row", equals: "Collapsed" }
+  - mac: { screenshot: "WK3-writing-light" }
+  - mac: { press: "thinking-row" }
+  - mac: { value: "thinking-row", equals: "Expanded" }
+  - mac: { visible: "fd.reasoning.row", timeout_ms: 3000 }
+  - mac: { press: "thinking-row" }
+  - mac: { gone: "fd.reasoning.row", timeout_ms: 3000 }
+  - mac: { value: "thinking-row", equals: "Collapsed" }
+  - ios: { min_size: "#b2-thinking-row", size: 44 }
+  - ios: { value: "#b2-thinking-row", equals: "Collapsed" }
+  - ios: { screenshot: "WK3-writing-light" }
+  - ios: { tap: "#b2-thinking-row" }
+  - ios: { value: "#b2-thinking-row", equals: "Expanded" }
+  - ios: { visible: "fd.reasoning.row", timeout_ms: 3000 }
+  - simulator: { appearance: "dark" }
+  - sleep: 1500
+  - ios: { screenshot: "WK3-open-dark" }
+  - ios: { tap: "#b2-thinking-row" }
+  - ios: { gone: "fd.reasoning.row", timeout_ms: 3000 }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${thread}", reason: "bench" } }
+  - ios: { gone: "#b2-thinking-row", timeout_ms: 5000 }
+  - mac: { gone: "thinking-row", timeout_ms: 5000 }
+  - daemon: { send: "please run /longturn 12 steps still" }
+  - ios: { visible: "Working", timeout_ms: 9000 }
+  - ios: { screenshot: "WK3-still-dark" }
+  - mac: { screenshot: "WK3-still-light" }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${thread}", reason: "bench" } }
+  - daemon: { settings: { theme: "dark" } }
+  - simulator: { appearance: "dark", content_size: "large" }

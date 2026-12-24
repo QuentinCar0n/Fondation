@@ -39,7 +39,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: "Fondation"
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Fondation uses the microphone for composer dictation."
-        INFOPLIST_KEY_NSFaceIDUsageDescription: "Fondation uses Face ID to confirm it is you before connecting to your Mac."
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Fondation uses Face ID to check that it is you before it connects to your Mac or always allows the use of a saved password."
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Fondation transcribes your voice into the composer."
         INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES
         # Version: single source is the VERSION file at the repository root

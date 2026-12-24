@@ -88,6 +88,8 @@ val LocalSettings = staticCompositionLocalOf<SettingsStore> { error("no Settings
 @Composable
 fun <T> rememberSetting(read: SettingsStore.() -> T): T {
     val store = LocalSettings.current
-    val value by remember(store) { store.flow(read) }.collectAsStateWithLifecycle(initialValue = store.read())
+    // Read once: the core is asked again when a setting changes, not each time the caller is drawn.
+    val first = remember(store) { store.read() }
+    val value by remember(store) { store.flow(read) }.collectAsStateWithLifecycle(initialValue = first)
     return value
 }

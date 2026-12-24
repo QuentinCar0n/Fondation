@@ -9,6 +9,10 @@ plugins {
 val pushEnabled = file("google-services.json").exists()
 if (pushEnabled) apply(plugin = "com.google.gms.google-services")
 
+// `-Pspeed`: the device tests run on a release build, signed with the key of the debug one. The
+// system runs a debuggable app many times slower: figures of speed only mean something this way.
+val speed = hasProperty("speed")
+
 android {
     namespace = "app.fondation.android"
     compileSdk = 36
@@ -26,6 +30,13 @@ android {
         )
         buildConfigField("boolean", "PUSH_ENABLED", pushEnabled.toString())
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+
+    if (speed) {
+        testBuildType = "release"
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("debug")
+        // The gallery, which the device tests use too.
+        sourceSets.getByName("release").kotlin.srcDir("src/debug/kotlin")
     }
 
     buildFeatures {
@@ -85,6 +96,7 @@ dependencies {
     implementation(libs.firebase.messaging)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+    if (speed) "releaseImplementation"(libs.androidx.compose.ui.test.manifest)
 
     testImplementation("net.java.dev.jna:jna:5.17.0")
     testImplementation(kotlin("reflect"))

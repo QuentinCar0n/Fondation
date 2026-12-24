@@ -86,6 +86,8 @@ class FakeThreadCalls : ThreadCalls {
     val threads = ConcurrentHashMap<String, FakeThread>()
     /** Files the fake machine has, by the end of their path. */
     val files = ConcurrentHashMap<String, Pair<String, ByteArray>>()
+    /** Width and height of the pictures among them. */
+    val sizes = ConcurrentHashMap<String, Pair<Int, Int>>()
     val earlierLoads = CopyOnWriteArrayList<String>()
     @Volatile var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     private val simple = ConcurrentHashMap<TimelineModel, Int>()
@@ -111,8 +113,12 @@ class FakeThreadCalls : ThreadCalls {
     override suspend fun loadAround(threadId: String, ordinal: ULong) = Unit
     override suspend fun requestBytes(method: RequestMethod, path: String, query: List<QueryItem>, body: RequestBody?, options: BytesOptions, transfer: Transfer?): BytesResponse {
         val wanted = query.firstOrNull { it.name == "path" }?.value ?: path
-        val (type, bytes) = files.entries.firstOrNull { wanted.endsWith(it.key) }?.value ?: throw ClientException.Server(404u, "not found")
-        return BytesResponse(200u, listOf(HttpHeader("content-type", type)), bytes.size.toULong(), bytes, null)
+        val name = files.keys.firstOrNull { wanted.endsWith(it) } ?: throw ClientException.Server(404u, "not found")
+        val (type, bytes) = files.getValue(name)
+        fun answer(type: String, bytes: ByteArray) = BytesResponse(200u, listOf(HttpHeader("content-type", type)), bytes.size.toULong(), bytes, null)
+        if (!path.endsWith("/meta")) return answer(type, bytes)
+        val (width, height) = sizes[name] ?: (0 to 0)
+        return answer("application/json", """{"name":"$name","width":$width,"height":$height,"bytes":${bytes.size},"version":"1"}""".encodeToByteArray())
     }
 }
 

@@ -36,15 +36,30 @@ import uniffi.fondation_client_core.ClientEvent
 /**
  * How a thread of 5000 items opens and scrolls, with the real clock of the screen and no test rule
  * in the way. The figures go to the log (tag ThreadSpeed): an emulator draws with the processor, so
- * the time of the main thread is the one to read.
+ * and other work of
+ * the host slows it: read the processor time of the main thread, and compare with the plain list.
  */
 @RunWith(AndroidJUnit4::class)
 class ThreadSpeedTest {
     private class Frame(val ui: Double, val total: Double, val first: Boolean)
 
     private val frames = CopyOnWriteArrayList<Frame>()
+    /** Processor time of the main thread from one frame to the next, in ms: what the app itself costs. */
+    private val cpu = CopyOnWriteArrayList<Double>()
+    private var last = 0L
+    private val beat = object : android.view.Choreographer.FrameCallback {
+        override fun doFrame(now: Long) {
+            val used = android.os.Debug.threadCpuTimeNanos()
+            if (last > 0 && used - last > 300_000) cpu += (used - last) / 1e6
+            last = used
+            android.view.Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
     private val ui get() = InstrumentationRegistry.getInstrumentation().uiAutomation
     private fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command)).use { it.readBytes() }
+
+    private fun clear() { frames.clear(); cpu.clear() }
 
     private fun report(name: String) {
         // The first frame of a window is its creation.
@@ -54,10 +69,13 @@ class ThreadSpeedTest {
         val total = all.map { it.total }.sorted()
         fun at(l: List<Double>, p: Int) = "%.1f".format(l[(l.size * p / 100).coerceAtMost(l.lastIndex)])
         Log.i(TAG, "$name: ${all.size} frames, main thread ms p50 ${at(main, 50)} p90 ${at(main, 90)} p99 ${at(main, 99)} max ${at(main, 100)}, over 16.7 ms ${main.count { it > 16.7 }}; whole frame p50 ${at(total, 50)} p90 ${at(total, 90)} p99 ${at(total, 99)}")
-        frames.clear()
+        val used = cpu.sorted()
+        if (used.isNotEmpty()) Log.i(TAG, "$name: processor time of the main thread per frame ms p50 ${at(used, 50)} p90 ${at(used, 90)} p99 ${at(used, 99)} max ${at(used, 100)}, over 16.7 ms ${used.count { it > 16.7 }} of ${used.size}")
+        clear()
     }
 
     private fun listen(a: ComponentActivity, worker: HandlerThread) {
+        android.view.Choreographer.getInstance().postFrameCallback(beat)
         a.window.addOnFrameMetricsAvailableListener(Window.OnFrameMetricsAvailableListener { _, m, _ ->
             fun ms(id: Int) = m.getMetric(id) / 1e6
             val main = ms(FrameMetrics.INPUT_HANDLING_DURATION) + ms(FrameMetrics.ANIMATION_DURATION) + ms(FrameMetrics.LAYOUT_MEASURE_DURATION) + ms(FrameMetrics.DRAW_DURATION)
@@ -91,7 +109,7 @@ class ThreadSpeedTest {
                 }
             }
             SystemClock.sleep(3_000)
-            frames.clear()
+            clear()
             flings("plain list")
         }
         worker.quitSafely()
@@ -110,10 +128,10 @@ class ThreadSpeedTest {
     @Test fun aThreadOf5000ItemsOpensAndScrolls() {
         val thread = SampleThreads.long(1_667)
         onThread(thread) { h, scenario ->
-            frames.clear()
+            clear()
             val start = SystemClock.uptimeMillis()
             scenario.onActivity { h.shell.openThread("long") }
-            val end = start + 20_000
+            val end = start + 60_000
             var ready = 0L
             while (ready == 0L && SystemClock.uptimeMillis() < end) {
                 SystemClock.sleep(10)
@@ -135,7 +153,7 @@ class ThreadSpeedTest {
         onThread(thread) { h, scenario ->
             scenario.onActivity { h.shell.openThread("long") }
             SystemClock.sleep(3_000)
-            frames.clear()
+            clear()
             var bytes = head.length.toLong()
             repeat(300) { n ->
                 val more = if (n % 25 == 24) "\n\nAnother paragraph, number $n." else " word$n"

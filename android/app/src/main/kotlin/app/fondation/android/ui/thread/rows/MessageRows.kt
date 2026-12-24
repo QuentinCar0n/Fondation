@@ -44,7 +44,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import app.fondation.android.R
 import app.fondation.android.data.rememberSetting
-import app.fondation.android.ui.components.InfoAlert
 import app.fondation.android.ui.components.LinkButton
 import app.fondation.android.ui.components.Spinner
 import app.fondation.android.ui.components.Symbol
@@ -72,7 +71,6 @@ import kotlinx.coroutines.delay
 import uniffi.fondation_client_core.TimelineEntry
 import uniffi.fondation_client_core.TimelineReply
 import uniffi.fondation_client_core.TimelineRowContent
-import uniffi.fondation_client_core.spokenReply
 
 /** Time of a message in the clock of the phone, or the one Settings forces. */
 @Composable
@@ -87,17 +85,16 @@ fun rememberClock(atMs: Long): String {
 
 /** The actions of a reply, for its bar, its menu and TalkBack. */
 @Composable
-private fun rememberReplyActions(entry: TimelineEntry, reply: TimelineReply, actions: TimelineActions, onNothingToRead: () -> Unit): List<ReplyAction> {
+private fun rememberReplyActions(entry: TimelineEntry, reply: TimelineReply, actions: TimelineActions): List<ReplyAction> {
     val copy = rememberCopy()
     val context = LocalContext.current
     val words = listOf(R.string.copy_message, R.string.share_response, R.string.fork_from_response, R.string.read_aloud, R.string.reply_to_response).map { stringResource(it) }
-    val skip = rememberSetting { bool(ThreadKeys.SKIP_CODE) }
-    return remember(entry, reply, actions, words, skip) {
+    return remember(entry, reply, actions, words) {
         listOf(
             ReplyAction(words[0]) { copy(reply.text) },
             ReplyAction(words[1]) { shareText(context, reply.text) },
             ReplyAction(words[2]) { actions.fork(entry) },
-            ReplyAction(words[3]) { if (spokenReply(reply.text, skip) == null) onNothingToRead() else actions.readAloud(entry.itemId, reply.text) },
+            ReplyAction(words[3]) { actions.readAloud(entry.itemId, reply.text) },
             ReplyAction(words[4]) { actions.quote(entry.itemId, reply.text) },
         )
     }
@@ -123,8 +120,7 @@ fun FoldedReply(entry: TimelineEntry, reply: TimelineReply, actions: TimelineAct
 
 @Composable
 private fun ReplyFrame(entry: TimelineEntry, reply: TimelineReply, actions: TimelineActions, modifier: Modifier, bar: Boolean, content: @Composable () -> Unit) {
-    var nothing by remember { mutableStateOf(false) }
-    val all = rememberReplyActions(entry, reply, actions) { nothing = true }
+    val all = rememberReplyActions(entry, reply, actions)
     // The latest reply has its bar; a long press on the others selects a word, and the menu of the
     // selection has the same actions.
     val hidden = !reply.streaming && !reply.showsActions
@@ -142,7 +138,6 @@ private fun ReplyFrame(entry: TimelineEntry, reply: TimelineReply, actions: Time
         CompositionLocalProvider(LocalReplyActions provides selection) { content() }
         if (bar && !reply.streaming && reply.showsActions) ReplyBar(entry, reply, actions, all)
     }
-    if (nothing) InfoAlert(stringResource(R.string.read_aloud_failed), stringResource(R.string.read_aloud_nothing)) { nothing = false }
 }
 
 /** Copy, Share, Fork, Read aloud and the time. The targets of 44 dp overlap the space around the line. */

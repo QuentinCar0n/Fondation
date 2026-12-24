@@ -127,6 +127,24 @@ All green now."""
         return FakeThread(view("cards", "One of each card"), w.items)
     }
 
+    /** What is not text: files, pictures, pages, a template, the messages of others. */
+    val media: FakeThread get() {
+        val w = ThreadWriter("media")
+        fun file(hash: String, name: String, mime: String, size: Long) = buildJsonObject { put("hash_blake3", hash); put("filename", name); put("mime", mime); put("size_bytes", size) }
+        w.user("Here are the captures and the report.") { put("attachments", buildJsonArray { add(file("shot.png", "shot.png", "image/png", 48_000)); add(file("r.pdf", "Quarterly report with a long name.pdf", "application/pdf", 1_240_000)); add(file("s.zip", "sources.zip", "application/zip", 9_000)) }) }
+        w.reply("The chart first:\n\n![Runs per day](/work/chart.png)\n\nThen what I could not read:\n\n![Missing](/work/missing.png)\n\n![Voice note](/work/note.m4a)\n\n![The report](/work/report.pdf)", id = "pictures")
+        w.user("Can it be a document?")
+        w.reply("Yes:\n\n::artifact-template{artifact_kind=document display_name=\"Board memo\" skill_directory=/skills/memo skill_name=artifact-template-board-memo}\n\nAnd in Markdown:\n\n```markdown\n# Memo\n- one\n- two\n```", id = "template")
+        w.user("Tests are green on main.") { put("sender", buildJsonObject { put("attribution", "agent"); put("label", "Reviewer"); put("thread_id", "t2") }) }
+        w.item("html_visual") { put("title", "Load by hour"); put("height_px", 160); put("html", "<body style='background:#234;color:#fff;font:20px sans-serif'><p>A page of the agent</p></body>") }
+        w.item("dynamic_tool") { put("name", "board"); put("server", "Kanban"); put("app_html", "<body style='background:#eef;font:18px sans-serif'><p>The board of the tool</p></body>") }
+        w.item("reasoning") { put("text", "The board has three columns."); put("duration_ms", 1_200) }
+        w.item("web_search") { put("query", "compose lazy column keys") }
+        w.command("ls -la", exit = 2)
+        w.reply("Here it is.", id = "end")
+        return FakeThread(view("media", "Files, pictures and pages"), w.items)
+    }
+
     /** A turn that runs. [startedAgoMs]: for its timer. */
     fun running(items: (ThreadWriter) -> Unit, status: String = "running", startedAgoMs: Long = 134_000): FakeThread {
         val w = ThreadWriter("run")

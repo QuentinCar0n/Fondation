@@ -1,0 +1,67 @@
+id: IB1
+title: The info button of a page opens its explanations and closes them (settings, Health, Automations; iPhone and Mac)
+persona: P1
+lane: [nightly]
+# Issue #14. The button is fd.page.info, "About this page": a sheet on the iPhone, a popover on the Mac.
+steps:
+  - simulator: { appearance: "dark", content_size: "large" }
+  - daemon: { settings: { theme: "dark" } }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.page.info", timeout_ms: 15000 }
+  - ios: { min_size: "fd.page.info" }
+  - ios: { visible: "About this page" }
+  - ios: { screenshot: "IB1-settings-dark" }
+  - ios: { dump: "IB1-settings" }
+  - ios: { tap: "fd.page.info" }
+  - ios: { visible: "Tap Send to choose Queue or Steer now", timeout_ms: 5000 }
+  - sleep: 600
+  - ios: { screenshot: "IB1-settings-info-dark" }
+  - ios: { dump: "IB1-settings-info" }
+  - ios: { tap: "Done" }
+  - ios: { gone: "Tap Send to choose Queue or Steer now", timeout_ms: 5000 }
+  - ios: { visible: "fd.page.info" }
+  # The screen that turns Health on, then the page of one measure.
+  - ios: { launch: ["-FONDATION_SCREEN", "health", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.page.info", timeout_ms: 15000 }
+  - sleep: 800
+  - ios: { screenshot: "IB1-health-start-dark" }
+  - ios: { tap: "fd.page.info" }
+  - ios: { visible: "raw samples stay on the phone", timeout_ms: 5000 }
+  - sleep: 600
+  - ios: { screenshot: "IB1-health-start-info-dark" }
+  - ios: { tap: "Done" }
+  - ios: { gone: "raw samples stay on the phone", timeout_ms: 5000 }
+  - simulator: { appearance: "light" }
+  - ios: { launch: ["-FONDATION_SCREEN", "health", "-FONDATION_HEALTH_DEMO", "1", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "IB1-health-light" }
+  - ios: { tap: "steps of 10,000 steps" }
+  - ios: { visible: "fd.page.info", timeout_ms: 5000 }
+  - sleep: 800
+  - ios: { screenshot: "IB1-health-measure-light" }
+  - ios: { tap: "fd.page.info" }
+  - ios: { visible: "Steps counted by your iPhone", timeout_ms: 5000 }
+  - sleep: 600
+  - ios: { screenshot: "IB1-health-measure-info-light" }
+  - ios: { tap: "Done" }
+  - ios: { launch: ["-FONDATION_SCREEN", "automations", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.page.info", timeout_ms: 15000 }
+  - ios: { visible: "New automation" }
+  - sleep: 800
+  - ios: { screenshot: "IB1-automations-light" }
+  - ios: { tap: "fd.page.info" }
+  - ios: { visible: "Let the night shift fix bugs", timeout_ms: 5000 }
+  - ios: { tap: "Done" }
+  # The Mac: the header of the Settings window.
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "appearance" } }
+  - mac: { visible: "fd.page.info", timeout_ms: 8000 }
+  - sleep: 1500
+  - mac: { screenshot: "IB1-settings-dark" }
+  - mac: { press: "fd.page.info" }
+  - sleep: 800
+  - mac: { screenshot: "IB1-settings-info-dark" }
+  - mac: { dump: "IB1-settings-info" }
+  - mac: { key: "esc" }
+  - mac: { visible: "fd.page.info", timeout_ms: 3000 }
+teardown:
+  - simulator: { appearance: "light", content_size: "large" }

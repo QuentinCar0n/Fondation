@@ -176,7 +176,7 @@ Endpoints: `GET /health` -> `{"ok":true}`. `POST /cmd` with one JSON command, an
 | `doubleTap` | `id` or `label`, `timeout_ms` | Waits for the element on screen, taps its centre twice as fast as a finger (scenario step `double_tap`, BT1 and QU1: one page pushed, one answer sent). |
 | `type` | `id`, `text`, `clear` (bool) | Taps the field, optionally clears it, types the text. |
 | `key` | `key` (`return`, `delete`) | Types that key into the focused element. |
-| `swipe` | `id` (optional), `direction` (`up`/`down`/`left`/`right`) | Swipes on the element or the app. |
+| `swipe` | `id` (optional), `direction` (`up`/`down`/`left`/`right`, `edge-left`/`edge-right`, `down-to-edge`) | Swipes on the element or the app. `down-to-edge` drags from the page to the bottom edge, over the keyboard. |
 | `wait` | `id` or `label`, `timeout_ms`, `gone` (bool) | Waits for existence (or disappearance). |
 | `query` | `id` or `label` | `{exists, count, hittable, label, value, frame}`; `count` = number of matches. |
 | `tree` | | `app.debugDescription` (the accessibility tree as text). |

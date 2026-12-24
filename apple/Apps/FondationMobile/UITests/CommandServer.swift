@@ -317,6 +317,10 @@ final class CommandServer: XCTestCase {
                 let start = app.coordinate(withNormalizedOffset: CGVector(dx: fromRight ? 0.985 : 0.015, dy: 0.5))
                 let end = app.coordinate(withNormalizedOffset: CGVector(dx: fromRight ? 0.15 : 0.85, dy: 0.5))
                 start.press(forDuration: 0.05, thenDragTo: end)
+            // A slow finger from the page down over the keyboard, which an interactive dismissal follows.
+            case "down-to-edge":
+                let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+                from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)))
             case let d: throw CommandError.failed("unknown direction: \(d ?? "nil")")
             }
             return NSNull()

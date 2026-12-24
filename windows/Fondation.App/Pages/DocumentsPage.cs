@@ -28,6 +28,7 @@ internal sealed partial class DocumentsPage : UserControl
             {
                 var data = File.ReadAllBytes(file);
                 body.Content = name.EndsWith(".pdf", StringComparison.Ordinal) ? new PdfView(data) : name.EndsWith(".bin", StringComparison.Ordinal) ? new HexView(data)
+                    : name.EndsWith(".panel", StringComparison.Ordinal) ? Kit.Stack(0, ("Auto", PageInfo.Button("Panels", [("Where it runs", "An extension runs beside the daemon.")])!), ("*", new Documents.ExtensionView(services, System.Text.Encoding.UTF8.GetString(data))))
                     : Rust.DocumentPreviewKind(name) is { } kind ? DocumentPreview.Of(kind, data, services) : DocumentPreview.Message(Texts.Doc_None);
             }, height: 24).Id("doc." + name));
         }

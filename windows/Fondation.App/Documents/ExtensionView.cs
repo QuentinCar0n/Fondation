@@ -29,6 +29,17 @@ internal sealed partial class ExtensionView : UserControl
         _ = LoadAsync();
     }
 
+#if DEBUG
+    /// <summary>A tree read from a file, for the tests.</summary>
+    public ExtensionView(AppServices services, string tree)
+    {
+        (this.services, extension, contribution) = (services, "test", "test");
+        IsTabStop = false;
+        Content = new ScrollViewer { Content = body.Pad(16, 16, 16, 16) };
+        Show(Rust.ExtensionPanel(200, tree));
+    }
+#endif
+
     private async Task LoadAsync()
     {
         body.Content = new ProgressRing { MinHeight = 120, Width = 24, HorizontalAlignment = HorizontalAlignment.Center };

@@ -38,6 +38,15 @@ public sealed class DocumentsUiTest
         File.WriteAllText(Path.Combine(Folder, "study.ipynb"), """{"nbformat":4,"cells":[{"cell_type":"markdown","source":["## Orders\n","By **month**"]},{"cell_type":"code","source":"sum([412, 530])","outputs":[{"output_type":"execute_result","data":{"text/plain":"942"}}]}]}""");
         File.Copy(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "georgia.ttf"), Path.Combine(Folder, "letters.ttf"));
         File.WriteAllBytes(Path.Combine(Folder, "raw.bin"), [.. Enumerable.Range(0, 6000).Select(i => (byte)(i * 7))]);
+        File.WriteAllText(Path.Combine(Folder, "shop.panel"), """
+            {"type":"stack","children":[{"type":"text","text":"Orders of the shop","style":"title"},{"type":"text","text":"Read every hour","style":"secondary"},
+            {"type":"gauge","value":70,"min":0,"max":100,"label":"Stock"},
+            {"type":"time_chart","unit":"orders","series":[{"name":"Web","points":[{"t":1000,"v":2},{"t":2000,"v":7},{"t":3000,"v":5}]},{"name":"Shop","points":[{"t":1000,"v":4},{"t":2000,"v":3},{"t":3000,"v":6}]}]},
+            {"type":"table","columns":["Item","Left"],"rows":[["Lamp","4"],["Chair","12"]]},
+            {"type":"form","id":"f","submit":{"id":"save"},"fields":[{"id":"name","label":"Name","kind":"text","placeholder":"A name"},{"id":"alerts","label":"Alerts","kind":"toggle","value":"true"},{"id":"limit","label":"Limit","kind":"number","value":"5"}]},
+            {"type":"stack","axis":"horizontal","children":[{"type":"button","title":"Refresh","action":{"id":"refresh"}},{"type":"button","title":"Clear","action":{"id":"clear"},"role":"destructive"}]},
+            {"type":"video_stream","stream_url":"x"},{"type":"hologram"}]}
+            """);
         File.WriteAllText(Path.Combine(Folder, "page.pdf"), Pdf(), Encoding.Latin1);
         Seed.Database(Path.Combine(Folder, "shop.sqlite"), "CREATE TABLE orders (id INTEGER, name TEXT, photo BLOB)", "INSERT INTO orders VALUES (1, 'Lamp', x'00'), (2, NULL, NULL)");
     }
@@ -72,7 +81,7 @@ public sealed class DocumentsUiTest
             foreach (var (file, words) in new[]
             {
                 ("sales.xlsx", "November"), ("note.docx", "Release note"), ("talk.pptx", "One cart"), ("book.epub", "It opened in the spring."), ("site.zip", "readme.md"), ("study.ipynb", "Orders"),
-                ("letters.ttf", "Georgia"), ("raw.bin", "Next rows"), ("shop.sqlite", "Lamp"), ("page.pdf", "Fit width"),
+                ("letters.ttf", "Georgia"), ("raw.bin", "Next rows"), ("shop.sqlite", "Lamp"), ("page.pdf", "Fit width"), ("shop.panel", "Not supported in this version"),
             })
             {
                 app.Click("doc." + file);

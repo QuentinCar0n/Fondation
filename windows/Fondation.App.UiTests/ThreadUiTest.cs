@@ -13,7 +13,7 @@ namespace Fondation.App.UiTests;
 /// </summary>
 public sealed class ThreadUiTest(ITestOutputHelper output)
 {
-    private const string Rich = "thr_rich", Long = "thr_long", Talk = "thr_talk", Fork = "thr_fork", Agent = "thr_agent", Agent2 = "thr_agent2", Text = "thr_text", Html = "thr_html";
+    private const string Rich = "thr_rich", Long = "thr_long", Talk = "thr_talk", Fork = "thr_fork", Agent = "thr_agent", Agent2 = "thr_agent2", Text = "thr_text", Html = "thr_html", More = "thr_more";
     private static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "web-shop");
 
     private void Note(string text) => output.WriteLine($"{DateTime.Now:HH:mm:ss} {text}");
@@ -34,12 +34,14 @@ public sealed class ThreadUiTest(ITestOutputHelper output)
         AppDriver.StartFresh();
         Directory.CreateDirectory(Path.Combine(Folder, "docs"));
         File.WriteAllBytes(Path.Combine(Folder, "docs", "cart.png"), Picture.Png(640, 400));
+        Directory.CreateDirectory(Path.Combine(Folder, ".claude", "skills", "release"));
+        File.WriteAllText(Path.Combine(Folder, ".claude", "skills", "release", "SKILL.md"), "---\nname: release\ndescription: Prepares a release of the shop.\n---\n\nWrite the notes first.\n");
         using (var app = new AppDriver())
         {
             AppDriver.Until("the daemon the app starts", () => File.Exists(Path.Combine(AppDriver.Home, "data", "daemon.json")), 90);
             app.Text("No projects yet");
             await AppDriver.Dispatch(new { type = "create_project", project_id = "prj_shop", name = "web-shop", root_path = Folder });
-            foreach (var (id, title) in new[] { (Long, "Five thousand items"), (Talk, "A reply being written"), (Text, "Words of the reply"), (Html, "A page in the thread"), (Rich, "Panier vidé à la connexion") }) await AppDriver.CreateThread(id, "prj_shop", title, "replay");
+            foreach (var (id, title) in new[] { (Long, "Five thousand items"), (Talk, "A reply being written"), (Text, "Words of the reply"), (Html, "A page in the thread"), (More, "Rows seen less often"), (Rich, "Panier vidé à la connexion") }) await AppDriver.CreateThread(id, "prj_shop", title, "replay");
             foreach (var (id, title, origin) in new[] { (Fork, "Fork of the cart", "fork"), (Agent, "[explorer] Map the checkout flow", "subagent"), (Agent2, "[tester] Run the suite", "subagent") })
             {
                 await AppDriver.Dispatch(new
@@ -54,6 +56,7 @@ public sealed class ThreadUiTest(ITestOutputHelper output)
         using var seed = new Seed(AppDriver.Data);
         SeedRich(seed);
         SeedText(seed);
+        SeedMore(seed);
         seed.Add(Html, "r1", 1_000, new { type = "user_message", text = "Draw the sales.", attachments = Array.Empty<object>(), is_steer = false });
         seed.Add(Html, "r1", 2_000, new { type = "html_visual", title = "Sales", html = "<body style='margin:0;font:16px Segoe UI;background:#1b2a41;color:#fff;display:grid;place-items:center;height:100vh'>A page of the agent</body>", height_px = 140 });
         seed.Add(Html, "r1", 3_000, new { type = "dynamic_tool", name = "show_board", summary = "", status = "completed", server = "linear", app_html = "<body style='font:14px Segoe UI'><button onclick=\"window.parent.postMessage({jsonrpc:'2.0',id:1,method:'ui/open-link',params:{url:'https://example.com'}},'*')\">Open</button></body>" });
@@ -209,6 +212,23 @@ public sealed class ThreadUiTest(ITestOutputHelper output)
         seed.Add(Rich, "r3", Next(), new { type = "error", code = "overloaded", message = "The provider is overloaded. Try again in a moment.", provider_instance_id = "replay" }, "itm_error");
     }
 
+    /// <summary>Who sent a message, a skill, a run that was stopped, a new session, a page of text too long to draw, a failure with its details.</summary>
+    private static void SeedMore(Seed seed)
+    {
+        var at = 1_000L;
+        long Next() => at += 1_000;
+        object Said(string text, object? sender) => new { type = "user_message", text, attachments = Array.Empty<object>(), is_steer = false, sender };
+        seed.Add(More, "m1", Next(), Said("Use $release and tell me what is missing.", null));
+        seed.Add(More, "m1", Next(), new { type = "run_interrupt_result", settled = true });
+        seed.Add(More, "m2", Next(), Said("The notes are ready.", new { attribution = "agent", label = "Run the suite", thread_id = Agent2 }));
+        seed.Add(More, "m2", Next(), new { type = "assistant_message", text = "```markdown\n# Notes\n\n- One **cart**\n```", streaming = false });
+        seed.Add(More, "m3", Next(), Said("Check the prices.", new { attribution = "automation", label = "Every morning", task_id = "task_1" }));
+        seed.Add(More, "m3", Next(), new { type = "assistant_message", text = string.Concat(Enumerable.Range(1, 6000).Select(i => $"Line {i} of a text that is far too long. ")), streaming = false });
+        seed.Add(More, "m4", Next(), new { type = "system_notice", level = "fresh_session", message = "" });
+        seed.Add(More, "m4", Next(), Said("Go on.", new { attribution = "app" }));
+        seed.Add(More, "m4", Next(), new { type = "error", code = "provider", message = "The provider stopped.", detail = "exit code 3\nlast line of the program", provider_instance_id = "replay" });
+    }
+
     private void Guard(AppDriver app, Action run)
     {
         try { run(); }
@@ -233,6 +253,12 @@ public sealed class ThreadUiTest(ITestOutputHelper output)
 
     /// <summary>A button by the words a screen reader says.</summary>
     private static void Press(AppDriver app, string name) => AppDriver.Until(name, () => app.Window.FindFirstDescendant(c => c.ByName(name).And(c.ByControlType(FlaUI.Core.Definitions.ControlType.Button)))).AsButton().Invoke();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    private static extern bool AnimationInfo(uint action, uint size, out int on, uint flags);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    private static extern bool SetAnimation(uint action, uint size, nint on, uint flags);
 
     private static string Log => Path.Combine(AppDriver.Home, "app", "app.log");
 
@@ -423,6 +449,70 @@ public sealed class ThreadUiTest(ITestOutputHelper output)
                 Thread.Sleep(1200);
                 AppDriver.Shot($"markdown-{name}", app.Window);
             });
+        });
+    }
+
+    [UiFact]
+    public async Task The_rows_seen_less_often_show()
+    {
+        // A remote session has no animations: on for this test.
+        AnimationInfo(0x1042, 0, out var animated, 0);
+        SetAnimation(0x1043, 0, 1, 2);
+        await PrepareAsync(60);
+        using var app = new AppDriver();
+        app.Window.Patterns.Window.Pattern.SetWindowVisualState(FlaUI.Core.Definitions.WindowVisualState.Maximized);
+        Guard(app, () =>
+        {
+            app.Click(More);
+            app.MouseClick("fd.panel.hide");
+            app.Find("timeline-failure-row");
+            Press(app, "Show details");
+            Thread.Sleep(800);
+            app.ScrollTo("fd.thread.scroll", 100);
+            Thread.Sleep(500);
+            AppDriver.Shot("more-end", app.Window);
+            foreach (var (part, name) in new[] { (50.0, "middle"), (0, "top") })
+            {
+                app.ScrollTo("fd.thread.scroll", part);
+                Thread.Sleep(900);
+                AppDriver.Shot("more-" + name, app.Window);
+            }
+            Assert.True(app.Find("fd.thread.scroll").Patterns.Scroll.Pattern.VerticalScrollPercent.Value < 0.1, "the top stays the top once its rows are made");
+            // From the home to a thread, one composer travels.
+            app.Click("fd.sidebar.newThread");
+            Thread.Sleep(900);
+            AppDriver.Shot("travel-home", app.Window);
+            var high = app.Find("fd.composer.field").BoundingRectangle.Top;
+            Assert.False(app.Shows("fd.thread.toEnd"), "the home has no end to scroll to");
+            // UI Automation is too slow for 340 ms: pictures, taken beside the click.
+            var frames = new List<(long At, FlaUI.Core.Capturing.CaptureImage Picture)>();
+            var area = app.Window.BoundingRectangle;
+            var clock = Stopwatch.StartNew();
+            var filming = Task.Run(() => { while (clock.ElapsedMilliseconds < 2500) { frames.Add((clock.ElapsedMilliseconds, FlaUI.Core.Capturing.Capture.Rectangle(area))); Thread.Sleep(25); } });
+            app.Click(More);
+            filming.Wait();
+            var low = app.Find("fd.composer.field").BoundingRectangle.Top;
+            Assert.True(low > high, "the composer of a thread is lower");
+            var seen = new List<string>();
+            var last = 0L;
+            foreach (var (at, picture) in frames)
+            {
+                using (picture)
+                {
+                    var file = Path.Combine(Environment.GetEnvironmentVariable("FONDATION_UI_SHOTS") ?? Path.GetTempPath(), $"travel-{at:0000}.png");
+                    picture.ToFile(file);
+                    var size = new FileInfo(file).Length;
+                    // Only what changed is kept.
+                    if (Math.Abs(size - last) < 300) File.Delete(file);
+                    else seen.Add($"{at}");
+                    last = size;
+                }
+            }
+            Note($"animations were {animated}, composer from {high} to {low}, pictures at {string.Join(' ', seen)}");
+            // The thread of a sub-agent says whose it is.
+            app.Click(Agent);
+            Thread.Sleep(1000);
+            AppDriver.Shot("subagent-thread", app.Window);
         });
     }
 

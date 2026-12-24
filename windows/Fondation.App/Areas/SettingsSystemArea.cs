@@ -11,6 +11,8 @@ internal static class SettingsSystemArea
         app.SettingsPage("about", s => new AboutPage(s));
         app.SettingsPage("projects", s => new ProjectsPage(s));
         app.SettingsPage("source-control", s => new SourceControlPage(s));
+        app.SettingsPage("connections", s => new EnvironmentsPage(s));
+        app.SettingsPage("access", s => new SharingPage(s));
         app.SettingsPage("worktrees", s => new WorktreesPage(s));
         app.SettingsPage("archived", s => new ArchivePage(s));
         app.SettingsPage("secrets", s => new SecretsPage(s));

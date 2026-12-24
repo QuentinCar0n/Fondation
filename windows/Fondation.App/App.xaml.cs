@@ -44,6 +44,7 @@ public partial class App : Application
         services.MainWindowHandle = () => WinRT.Interop.WindowNative.GetWindowHandle(window);
         services.MainRoot = () => window.Content.XamlRoot;
         services.ShowWindow = window.ShowInFront;
+        services.EndApp = () => ui.TryEnqueue(window.Quit);
         services.SnapShots = new SettingsPages.SnapShots(services);
         // Later: the window must not go while it handles the key that ends it.
         platform.QuitNow = () => ui.TryEnqueue(window.Quit);
@@ -65,7 +66,8 @@ public partial class App : Application
         };
         instance.Activated += (_, e) => ui.TryEnqueue(() => { window.ShowInFront(); Follow(services, ArgumentsOf(e)); });
         window.Activate();
-        session.Start();
+        // Settings > Security and login > Local environment: off, no daemon is started here.
+        if (prefs.Bool("pref.localEnvironment")) session.Start();
         Follow(services, string.Join(' ', Environment.GetCommandLineArgs().Skip(1)));
         ui.TryEnqueue(DispatcherQueuePriority.Low, () => SetJumpList());
         if (Environment.GetEnvironmentVariable("FONDATION_APP_DIR") is not { Length: > 0 }) RegisterLinks();

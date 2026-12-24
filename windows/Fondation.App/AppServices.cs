@@ -53,6 +53,9 @@ public sealed class AppServices : AppModel
     /// <summary>Brings the main window in front of the others.</summary>
     internal Action ShowWindow { get; set; } = () => { };
 
+    /// <summary>Ends the app, as "Quit" does.</summary>
+    internal Action EndApp { get; set; } = () => { };
+
     /// <summary>The captures of windows and their shortcut; made once the main window is there.</summary>
     public SettingsPages.SnapShots? SnapShots { get; internal set; }
 

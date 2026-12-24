@@ -16,12 +16,14 @@
 //!
 //! Nothing read from either manager is stored or logged: probes keep counts only.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::OnceLock;
 use std::time::Duration;
 
 use fondation_runtime::secrets::{ItemKind, SavedItem, SourceFailure};
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -230,6 +232,14 @@ fn onepass_json(result: &Value) -> Option<Value> {
     serde_json::from_str(result.pointer("/content/0/text")?.as_str()?).ok()
 }
 
+/// "No items": an empty list in words.
+fn says_none(result: &Value) -> bool {
+    result
+        .pointer("/content/0/text")
+        .and_then(Value::as_str)
+        .is_some_and(|t| t.trim().to_lowercase().starts_with("no "))
+}
+
 /// Entries of an OnePass tool result.
 fn onepass_entries(v: &Value) -> Option<&Vec<Value>> {
     match v.get("untrusted_vault_data").unwrap_or(v) {
@@ -385,6 +395,10 @@ async fn onepass_session(launch: &OnePassLaunch) -> OnePassView {
         }
         let data = onepass_json(&result).unwrap_or(Value::Null);
         let entries = onepass_entries(&data);
+        if tool == "list_items" && entries.is_none() && !says_none(&result) {
+            let text = "OnePass gave no list of items.".to_string();
+            return Probe::new("error", Some(text)).into();
+        }
         let n = entries.map(|a| a.len() as u64);
         if tool == "list_vaults" {
             seen.probe.vaults = n;
@@ -478,8 +492,19 @@ fn op_error(stderr: &[u8]) -> String {
 }
 
 async fn run_op(op: &Path, args: &[&str], timeout: Duration) -> Result<Vec<u8>, String> {
+    run_op_as(op, None, args, timeout).await
+}
+
+/// `account`: another account than the default one of `op`.
+async fn run_op_as(
+    op: &Path,
+    account: Option<&str>,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<Vec<u8>, String> {
     let fut = Command::new(op)
         .args(args)
+        .envs(account.map(|a| ("OP_ACCOUNT", a)))
         .env("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -494,6 +519,64 @@ async fn run_op(op: &Path, args: &[&str], timeout: Duration) -> Result<Vec<u8>, 
         Ok(Err(e)) => Err(format!("Could not run op: {e}")),
         Ok(Ok(out)) if out.status.success() => Ok(out.stdout),
         Ok(Ok(out)) => Err(op_error(&out.stderr)),
+    }
+}
+
+/// The accounts of the 1Password app. One entry without a name when `op` has a single one.
+async fn op_accounts(op: &Path) -> Vec<Option<String>> {
+    let args = ["account", "list", "--format", "json"];
+    let list = run_op(op, &args, OP_STATUS_TIMEOUT).await.ok();
+    let ids: Vec<_> = list
+        .and_then(|out| serde_json::from_slice::<Vec<Value>>(&out).ok())
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a["account_uuid"].as_str().map(String::from))
+        .collect();
+    if ids.len() < 2 {
+        return vec![None];
+    }
+    ids.into_iter().map(Some).collect()
+}
+
+/// The account of each item of the last searches, when there are several accounts. Item ids are
+/// unique in 1Password.
+fn item_accounts() -> &'static Mutex<HashMap<String, String>> {
+    static ACCOUNTS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    ACCOUNTS.get_or_init(Mutex::default)
+}
+
+fn account_of(item: &str) -> Option<String> {
+    item_accounts().lock().get(item).cloned()
+}
+
+/// A list of `op` from every account. An account that is locked may have what is looked for; one
+/// that fails in another way does not hide the others.
+async fn op_list(op: &Path, args: &[&str]) -> Result<Vec<Value>, String> {
+    let (mut out, mut worked, mut failed) = (Vec::new(), false, None);
+    for account in op_accounts(op).await {
+        let list = run_op_as(op, account.as_deref(), args, OP_TIMEOUT)
+            .await
+            .and_then(|json| {
+                serde_json::from_slice::<Vec<Value>>(&json)
+                    .map_err(|_| "Unreadable answer from op.".to_string())
+            });
+        match list {
+            Ok(list) => {
+                if let Some(account) = account {
+                    let ids = list.iter().filter_map(|i| i["id"].as_str());
+                    let owned = ids.map(|id| (id.to_string(), account.clone()));
+                    item_accounts().lock().extend(owned);
+                }
+                worked = true;
+                out.extend(list);
+            }
+            Err(e) if signin_status(&e) == "locked" => return Err(e),
+            Err(e) => failed = failed.or(Some(e)),
+        }
+    }
+    match failed {
+        Some(e) if !worked => Err(e),
+        _ => Ok(out),
     }
 }
 
@@ -544,17 +627,12 @@ pub async fn onepassword_test(op: Option<&Path>) -> Probe {
     let Some(op) = op.filter(|_| status.status == "connected") else {
         return status;
     };
-    let count = |out: Vec<u8>| {
-        serde_json::from_slice::<Value>(&out)
-            .ok()
-            .and_then(|v| v.as_array().map(|a| a.len() as u64))
-    };
-    let vaults = match run_op(op, &["vault", "list", "--format", "json"], OP_TIMEOUT).await {
-        Ok(out) => count(out),
+    let vaults = match op_list(op, &["vault", "list", "--format", "json"]).await {
+        Ok(list) => Some(list.len() as u64),
         Err(e) => return Probe::new(signin_status(&e), Some(e)),
     };
-    let items = match run_op(op, &["item", "list", "--format", "json"], OP_TIMEOUT).await {
-        Ok(out) => count(out),
+    let items = match op_list(op, &["item", "list", "--format", "json"]).await {
+        Ok(list) => Some(list.len() as u64),
         Err(e) => return Probe::new(signin_status(&e), Some(e)),
     };
     let mut p = Probe::new(
@@ -590,12 +668,12 @@ pub async fn onepassword_items(
     if let Some(v) = vault {
         args.extend(["--vault", v]);
     }
-    let list = op_json(op, &args).await?;
+    let list = op_list(op, &args)
+        .await
+        .map_err(|e| SourceFailure::new(signin_status(&e), e))?;
     let text = |i: &Value, at: &str| i.pointer(at).and_then(Value::as_str).map(String::from);
     Ok(list
-        .as_array()
-        .into_iter()
-        .flatten()
+        .iter()
         .filter_map(|i| {
             Some(SavedItem {
                 id: text(i, "/id")?,
@@ -644,11 +722,8 @@ pub async fn onepassword_find(
 
 /// One item, to find its fields. Only after the user approved its use.
 pub async fn onepassword_item(op: &Path, id: &str) -> Result<Value, SourceFailure> {
-    op_json(op, &["item", "get", id, "--format", "json"]).await
-}
-
-async fn op_json(op: &Path, args: &[&str]) -> Result<Value, SourceFailure> {
-    let out = run_op(op, args, OP_TIMEOUT)
+    let args = ["item", "get", id, "--format", "json"];
+    let out = run_op_as(op, account_of(id).as_deref(), &args, OP_TIMEOUT)
         .await
         .map_err(|e| SourceFailure::new(signin_status(&e), e))?;
     serde_json::from_slice(&out)
@@ -661,24 +736,18 @@ pub async fn onepassword_list(op: &Path, vault: Option<&str>) -> Result<Value, S
     if let Some(v) = vault {
         args.extend(["--vault", v]);
     }
-    let out = run_op(op, &args, OP_TIMEOUT).await?;
-    let list: Value =
-        serde_json::from_slice(&out).map_err(|_| "Unreadable answer from op.".to_string())?;
-    let items: Vec<Value> = list
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .map(|i| {
-                    json!({
-                        "id": i.get("id").and_then(Value::as_str).unwrap_or(""),
-                        "name": i.get("title").and_then(Value::as_str).unwrap_or(""),
-                        "vault": i.pointer("/vault/name").and_then(Value::as_str).unwrap_or(""),
-                        "category": i.get("category").and_then(Value::as_str).unwrap_or("").to_lowercase(),
-                    })
-                })
-                .collect()
+    let items: Vec<Value> = op_list(op, &args)
+        .await?
+        .iter()
+        .map(|i| {
+            json!({
+                "id": i.get("id").and_then(Value::as_str).unwrap_or(""),
+                "name": i.get("title").and_then(Value::as_str).unwrap_or(""),
+                "vault": i.pointer("/vault/name").and_then(Value::as_str).unwrap_or(""),
+                "category": i.get("category").and_then(Value::as_str).unwrap_or("").to_lowercase(),
+            })
         })
-        .unwrap_or_default();
+        .collect();
     Ok(json!({ "count": items.len(), "items": items }))
 }
 
@@ -755,7 +824,7 @@ pub async fn onepassword_resolve(
     if let Some(v) = vault {
         args.extend(["--vault", v]);
     }
-    let out = run_op(op, &args, OP_TIMEOUT).await?;
+    let out = run_op_as(op, account_of(item).as_deref(), &args, OP_TIMEOUT).await?;
     let v: Value =
         serde_json::from_slice(&out).map_err(|_| "Unreadable answer from op.".to_string())?;
     let title = v.get("title").and_then(Value::as_str).unwrap_or(item);
@@ -770,7 +839,10 @@ pub async fn onepassword_resolve(
 
 /// The value behind a reference. Never logged; the caller delivers it as a file or a secretRef.
 pub async fn onepassword_read(op: &Path, reference: &str) -> Result<String, String> {
-    let out = run_op(op, &["read", "--no-newline", reference], OP_TIMEOUT).await?;
+    // op://<vault>/<item>/...
+    let account = reference.split('/').nth(3).and_then(account_of);
+    let args = ["read", "--no-newline", reference];
+    let out = run_op_as(op, account.as_deref(), &args, OP_TIMEOUT).await?;
     String::from_utf8(out).map_err(|_| "The field is not text.".to_string())
 }
 
@@ -812,6 +884,7 @@ pub fn status_label(status: &str) -> &'static str {
         "installing" => "Installing…",
         "unchecked" => "Not checked",
         "off" => "Off",
+        "setup" => "Set up",
         _ => "Error",
     }
 }

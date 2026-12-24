@@ -23,7 +23,8 @@ One function decides: `SecretBroker::resolve` (`crates/fondation-runtime/src/sec
 | `preview_login` | the browser that Fondation drives |
 | `HostHandle::request_secret`, JSON-RPC `secret.request` | extensions |
 
-1. Every source that is on lists its items: Fondation vault, OnePass, 1Password.
+1. Every source that is on lists its items: Fondation vault, OnePass, 1Password (every account of
+   its app).
 2. An item matches a page only when a site of the item has the same registrable domain as the
    page (public suffix list), or the same host for an IP address or `localhost`. A page with a
    secret in its form is HTTPS or loopback.
@@ -39,8 +40,8 @@ One function decides: `SecretBroker::resolve` (`crates/fondation-runtime/src/sec
    - any match, when no item has the title or id that the requester named.
 4. No match in any source: the entry card `secret_request`, as before.
 5. A source that is on but locked: the unlock card (section 3b), then the search again. A source
-   that is broken, or stays locked: a clear state. Never an entry card, because the secret may be
-   saved there. After `Not now`, the next locked source asks. `None of these` with a locked source
+   that is broken, that gives no list, or that stays locked: a clear state. Never an entry card,
+   because the secret may be saved there. After `Not now`, the next locked source asks. `None of these` with a locked source
    gives the unlock card first, and the entry card after `Not now`.
 6. A refusal holds for the turn. The same item is not proposed again under another card, for a page
    or for a file.
@@ -246,7 +247,8 @@ Texts of `vaults_label`: `1 of 5 vaults exposed`, `All vaults exposed (1)`,
 `2 vaults exposed, total unknown`. The test route of a source also returns `vaults_total`.
 
 Show `vaults_label` as it is. Never compute a total in the app. When `vaults_missing` is above
-zero, the row links to the manager's own sharing page.
+zero, the row links to the manager's own sharing page. The counts of the last test stay while
+1Password is locked. A list that cannot be read has the status `error` and no counts, never zero.
 
 | Source | Visible | Total |
 | --- | --- | --- |

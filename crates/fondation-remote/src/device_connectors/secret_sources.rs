@@ -125,6 +125,8 @@ fn note_use(hub: &Hub, source: &str, ask: &Ask, count: usize) {
 
 struct VaultSource(Arc<Hub>);
 
+const VAULT_UNREADABLE: &str = "The list of saved secrets can't be read.";
+
 #[async_trait]
 impl SecretSource for VaultSource {
     fn id(&self) -> &str {
@@ -137,6 +139,9 @@ impl SecretSource for VaultSource {
         self.0.vault_enabled()
     }
     async fn items(&self) -> Result<Vec<SavedItem>, SourceFailure> {
+        if !self.0.saved.vault.writable() {
+            return Err(SourceFailure::new("error", VAULT_UNREADABLE));
+        }
         Ok(self
             .0
             .visible_vault_list()
@@ -204,17 +209,32 @@ impl OnePasswordSource {
     }
 
     /// Keeps "locked" for Settings, which reads the state without asking 1Password: the status
-    /// command answers while the app is locked. The next use that works clears it.
+    /// command answers while the app is locked. The next use that works clears it, and the counts
+    /// of the last test are back.
     fn note_lock(&self, result: &Result<Vec<SavedItem>, SourceFailure>) {
         {
             let mut sources = self.hub.sources.lock();
             let probe = &mut sources.onepassword.probe;
             match result {
                 Err(e) if e.status == LOCKED => {
-                    *probe = Some(ps::Probe::new(LOCKED, Some(e.message.clone())));
+                    let mut lock = ps::Probe::new(LOCKED, Some(e.message.clone()));
+                    if let Some(last) = probe.take() {
+                        lock.at_ms = last.at_ms;
+                        lock.items = last.items;
+                        lock.vaults = last.vaults;
+                        lock.vaults_total = last.vaults_total;
+                    }
+                    *probe = Some(lock);
                 }
-                Ok(_) if probe.as_ref().is_some_and(|p| p.status == LOCKED) => *probe = None,
-                _ => return,
+                Ok(_) => match probe {
+                    Some(p) if p.status == LOCKED && p.vaults.is_some() => {
+                        p.status = "connected".into();
+                        p.message = None;
+                    }
+                    Some(p) if p.status == LOCKED => *probe = None,
+                    _ => return,
+                },
+                Err(_) => return,
             }
         }
         self.hub.persist_sources();
@@ -376,15 +396,23 @@ impl Hub {
             .probe
             .clone()
             .filter(|_| op.status == "connected");
+        let readable = self.saved.vault.writable();
+        let status = match vault_items {
+            _ if !readable => "error",
+            0 => "setup",
+            _ => "connected",
+        };
         let mut vault = json!({
             "id": ps::VAULT,
             "title": "Fondation vault",
             "enabled": self.vault_enabled(),
-            "status": if vault_items == 0 { "setup" } else { "connected" },
-            "status_label": if vault_items == 0 { "Set up" } else { "Connected" },
-            "items": vault_items,
+            "status": status,
+            "status_label": ps::status_label(status),
+            "items": readable.then_some(vault_items),
+            "message": (!readable).then_some(VAULT_UNREADABLE),
         });
-        vault_counts(&mut vault, Some(1), Some(1));
+        let known = readable.then_some(1);
+        vault_counts(&mut vault, known, known);
         let mut onepass = json!({
             "id": ps::ONEPASS,
             "title": "OnePass",
@@ -452,6 +480,7 @@ mod tests {
     use fondation_runtime::secrets::{
         Approver, Destination, Outcome, Reply, SecretBroker, SecretCard, Site,
     };
+    use fondation_store::FondationStore;
 
     use super::super::{MemoryVault, Timeouts};
     use super::*;
@@ -775,6 +804,140 @@ done
         assert!(!calls.contains("reveal_secret"));
         let p = ps::probe_onepass(&launch).await;
         assert_eq!((p.vaults, p.vaults_total), (Some(1), Some(5)));
+    }
+
+    /// A list that cannot be read is not an empty one: nobody types a secret that may be saved.
+    #[tokio::test]
+    async fn a_source_that_gives_no_list_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(FondationStore::open(dir.path()).unwrap());
+        store
+            .put_kv("device_connectors.vault", &json!("not a list"), 1)
+            .unwrap();
+        let h = Arc::new(Hub::new(
+            Some(store),
+            Box::new(MemoryVault::default()),
+            Timeouts::default(),
+        ));
+        let wanted = ask("Stripe", None, &[("secret", "Stripe API key")]);
+        let error =
+            |out: &Outcome| matches!(out, Outcome::Unavailable { status, .. } if status == "error");
+        let out = settle(VaultSource(Arc::clone(&h)), &wanted).await;
+        assert!(error(&out), "{out:?}");
+        let vault = h.password_sources().await["sources"][0].clone();
+        assert_eq!(vault["status"], "error");
+        assert_eq!(vault["items"], Value::Null);
+        assert_eq!(vault["vaults_label"], Value::Null);
+
+        let op = script(dir.path(), "op", "#!/bin/sh\necho '{\"items\":[]}'\n");
+        h.sources.lock().onepassword.enabled = true;
+        let source = OnePasswordSource {
+            hub: Arc::clone(&h),
+            op: Some(op),
+        };
+        let out = settle(source, &wanted).await;
+        assert!(error(&out), "{out:?}");
+
+        for (answer, bad) in [("Try again later", true), ("No items", false)] {
+            let relay = script(
+                dir.path(),
+                "relay.sh",
+                &r#"#!/bin/sh
+while IFS= read -r line; do
+  case "$line" in
+    *'"id":1'*) echo '{"jsonrpc":"2.0","id":1,"result":{}}' ;;
+    *list_vaults*) echo '{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"[{}]"}]}}' ;;
+    *list_items*) echo '{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"ANSWER"}]}}' ;;
+  esac
+done
+"#
+                .replace("ANSWER", answer),
+            );
+            h.sources.lock().onepass.enabled = true;
+            let source = OnePassSource {
+                hub: Arc::clone(&h),
+                launch: Some(ps::OnePassLaunch {
+                    command: relay,
+                    args: vec![],
+                }),
+            };
+            let out = settle(source, &wanted).await;
+            assert_eq!(error(&out), bad, "{answer}: {out:?}");
+        }
+    }
+
+    /// The counts of the last test come back with the unlock.
+    #[tokio::test]
+    async fn the_1password_counts_stay_after_a_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let locked = script(
+            dir.path(),
+            "locked",
+            "#!/bin/sh\necho '[ERROR] 2026/12/23 10:00:00 account is not signed in' >&2\nexit 1\n",
+        );
+        let open = script(dir.path(), "op", FAKE_OP);
+        let h = hub();
+        {
+            let mut sources = h.sources.lock();
+            sources.onepassword.enabled = true;
+            let mut probe = ps::Probe::new("connected", None);
+            (probe.items, probe.vaults) = (Some(12), Some(3));
+            sources.onepassword.probe = Some(probe);
+        }
+        let status = async || {
+            *h.op_status.lock() = Some((Instant::now(), ps::Probe::new("connected", None)));
+            h.password_sources().await["sources"][2].clone()
+        };
+        let source = |op: &PathBuf| OnePasswordSource {
+            hub: Arc::clone(&h),
+            op: Some(op.clone()),
+        };
+        assert!(source(&locked).items().await.is_err());
+        let s = status().await;
+        assert_eq!(
+            (&s["status"], &s["items"]),
+            (&json!("locked"), &Value::Null)
+        );
+        assert!(source(&open).items().await.is_ok());
+        let s = status().await;
+        assert_eq!(
+            (&s["status"], &s["items"]),
+            (&json!("connected"), &json!(12))
+        );
+        assert_eq!(s["vaults_label"], "3 vaults exposed, total unknown");
+    }
+
+    #[tokio::test]
+    async fn every_1password_account_is_searched() {
+        const TWO: &str = r#"#!/bin/sh
+case "$1 $2 $OP_ACCOUNT" in
+  "account list "*) echo '[{"account_uuid":"HOME","url":"my.example.test"},{"account_uuid":"WORK","url":"work.example.test"}]' ;;
+  "vault list HOME"|"vault list WORK") echo '[{"id":"v1"}]' ;;
+  "item list HOME") echo '[{"id":"two_h","title":"Mail","category":"LOGIN","vault":{"id":"v1","name":"Private"}}]' ;;
+  "item list WORK") echo '[{"id":"two_w","title":"Stripe","category":"API_CREDENTIAL","vault":{"id":"v2","name":"Team"}}]' ;;
+  "item get WORK") echo '{"id":"two_w","title":"Stripe","vault":{"id":"v2","name":"Team"},"fields":[{"id":"credential","label":"API key"}]}' ;;
+  "read --no-newline WORK") printf 'fake-work-value' ;;
+  *) echo "[ERROR] 2026/12/23 10:00:00 no such item in $OP_ACCOUNT" >&2; exit 1 ;;
+esac
+"#;
+        let dir = tempfile::tempdir().unwrap();
+        let op = script(dir.path(), "op", TWO);
+        let source = OnePasswordSource {
+            hub: hub(),
+            op: Some(op.clone()),
+        };
+        source.hub.sources.lock().onepassword.enabled = true;
+        let mut wanted = ask("Stripe", None, &[("secret", "API key")]);
+        wanted.item = Some("Stripe".into());
+        let out = settle(source, &wanted).await;
+        let Outcome::Approved { values, .. } = &out else {
+            panic!("{out:?}");
+        };
+        assert_eq!(values["secret"].expose(), "fake-work-value");
+        let p = ps::onepassword_test(Some(&op)).await;
+        assert_eq!((p.vaults, p.items), (Some(2), Some(2)));
+        let list = ps::onepassword_list(&op, None).await.unwrap();
+        assert_eq!(list["count"], 2);
     }
 
     #[test]

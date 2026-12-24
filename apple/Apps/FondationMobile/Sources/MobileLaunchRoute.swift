@@ -255,18 +255,32 @@ struct MobileLaunchRouteTracker: ViewModifier {
     @Binding var tab: MobileTab
     let homeProjectId: String?
     @Environment(\.scenePhase) private var scenePhase
+    @State private var afterSlide: Task<Void, Never>?
 
     func body(content: Content) -> some View {
         content
             // `initial`: the opening screen itself is recorded, so an unsent draft typed there comes back.
-            .onChange(of: path, initial: true) { _, p in
-                MobileLaunchRoute.record(path: p, homeProjectId: homeProjectId, store: store)
+            .onChange(of: path, initial: true) { old, p in
+                afterSlide?.cancel()
+                afterSlide = nil
+                guard [old, p] == [[], [.chatsList]] || [old, p] == [[.chatsList], []] else { return record(p) }
+                // The slide between the new chat and the full list: a saved default makes every
+                // `@AppStorage` view read its value again, and both pages have many. Once it has settled.
+                afterSlide = Task {
+                    try? await Task.sleep(for: .milliseconds(700))
+                    if !Task.isCancelled { record(p) }
+                }
             }
             .onChange(of: scenePhase) { _, phase in
+                if phase != .active, let late = afterSlide { late.cancel(); afterSlide = nil; record(path) }
                 if phase == .background { MobileLaunchRoute.didEnterBackground(path: path) }
                 if phase == .active, let r = MobileLaunchRoute.resumeState(current: path, isLive: { MobileLaunchRoute.isLive($0, store: store) }) {
                     tab = .chats; path = r
                 }
             }
+    }
+
+    private func record(_ path: [MobileRoute]) {
+        MobileLaunchRoute.record(path: path, homeProjectId: homeProjectId, store: store)
     }
 }

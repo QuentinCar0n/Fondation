@@ -28,7 +28,7 @@ import UIKit
         if self.windowBottom != windowBottom { DispatchQueue.main.async { self.windowBottom = windowBottom } }
     }
 
-    /// The pager's spring: SwiftUI moves the pages with it, Core Animation the bar.
+    /// The pager's spring, run by Core Animation for the pages and the bar.
     static let springDuration: TimeInterval = 0.38
     static let springBounce: CGFloat = 0.1
 
@@ -40,7 +40,7 @@ import UIKit
         active = true
         last = (progress, width, fade)
         guard let bar else { return }
-        shift(bar.layer, to: fade ? 0 : -(1 - progress) * width, animated: animated && !fade)
+        Self.shift(bar.layer, to: fade ? 0 : -(1 - progress) * width, animated: animated && !fade)
         let alpha: CGFloat = fade ? progress : 1
         let changes = { for v in bar.subviews { v.alpha = alpha } }
         if animated && fade { UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState], animations: changes) } else { changes() }
@@ -48,7 +48,9 @@ import UIKit
         bar.accessibilityElementsHidden = progress < 1
     }
 
-    private func shift(_ layer: CALayer, to x: CGFloat, animated: Bool) {
+    /// Moves what `layer` holds to `x`, with the pager's spring or at once. The two pages move by it too
+    /// (MobileChatsPagerMotion.swift).
+    static func shift(_ layer: CALayer, to x: CGFloat, animated: Bool) {
         let key = "fd.pager.shift"
         let to = CATransform3DMakeTranslation(x, 0, 0)
         let from = layer.presentation()?.sublayerTransform ?? layer.sublayerTransform
@@ -59,19 +61,24 @@ import UIKit
         CATransaction.commit()
         guard animated, !CATransform3DEqualToTransform(from, to) else { return }
         // Starts from where the bar is drawn now, so a slide turned around mid-way stays continuous.
-        let a = CASpringAnimation(perceptualDuration: Self.springDuration, bounce: Self.springBounce)
-        a.keyPath = "sublayerTransform"
+        let a = spring("sublayerTransform")
         a.fromValue = NSValue(caTransform3D: from)
         a.toValue = NSValue(caTransform3D: to)
-        a.duration = a.settlingDuration
         layer.add(a, forKey: key)
+    }
+
+    static func spring(_ keyPath: String) -> CASpringAnimation {
+        let a = CASpringAnimation(perceptualDuration: springDuration, bounce: springBounce)
+        a.keyPath = keyPath
+        a.duration = a.settlingDuration
+        return a
     }
 
     /// Another tab, or the pager gone: the bar as UIKit left it.
     func release() {
         active = false
         guard let bar else { return }
-        shift(bar.layer, to: 0, animated: false)
+        Self.shift(bar.layer, to: 0, animated: false)
         for v in bar.subviews { v.alpha = 1 }
         bar.isUserInteractionEnabled = true
         bar.accessibilityElementsHidden = false

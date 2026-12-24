@@ -300,14 +300,14 @@ struct MobileNativeRoot: View {
                 MobileChatsPager(enabled: pagerEnabled,
                                  path: $path, onListOpened: { tab = .chats },
                                  onListClosed: { if focusHomeAfterSlide { focusHomeAfterSlide = false; focusHomeComposer = true } }) { stack in
-                    NavigationStack(path: stack) {
-                        chatsRoot
+                    MobilePagerPage(key: pageKey(stack.wrappedValue, home: true), stack: stack) { key in
+                        chatsRoot(key)
                             .navigationDestination(for: MobileRoute.self) { route in destination(route, inHome: true) }
                     }
                 } list: { stack in
                     // iPhone: the full list slides in from the left over the new chat (MobileChatsPager);
                     // a chat opened from it pushes from the right in its own stack.
-                    NavigationStack(path: stack) {
+                    MobilePagerPage(key: pageKey(stack.wrappedValue, home: false), stack: stack) { _ in
                         chatsListPage
                             .navigationDestination(for: MobileRoute.self) { route in destination(route) }
                     }
@@ -332,8 +332,34 @@ struct MobileNativeRoot: View {
                 }
     }
 
+    /// Everything of this screen the pages of the pager are built from: a page is evaluated again only
+    /// when its key changes, not at every change of `path` (a tap that starts a slide). `chatsRoot` and
+    /// `chatsListPage` read these values from the key, never from the state itself: reading `path` there
+    /// would evaluate the page at every slide again. A new value they need belongs here too, unless it is
+    /// `@Observable`.
+    private struct PageKey: Equatable {
+        var stack: [MobileRoute]
+        var split: Bool, hiddenTabs: String, connected: Bool
+        /// The new chat only.
+        var project: String?, generation = 0, covered = false, chatOnTop = false, focus = false
+    }
+
+    private func pageKey(_ stack: [MobileRoute], home: Bool) -> PageKey {
+        var key = PageKey(stack: stack, split: MobileScreensIPad.split(sizeClass), hiddenTabs: hiddenTabsRaw, connected: store.isConnected)
+        guard home else { return key }
+        key.project = homeProjectId
+        key.generation = homeGeneration
+        key.covered = homeCovered(path) || homeHeld
+        key.chatOnTop = chatOnTop
+        key.focus = focusHomeComposer
+        return key
+    }
+
+    /// A chat is open or opens over the new chat.
+    private var chatOnTop: Bool { if case .thread? = path.first { true } else { false } }
+
     /// Root of the Chats stack: the new chat on iPhone, the iPad detail states.
-    @ViewBuilder private var chatsRoot: some View {
+    @ViewBuilder private func chatsRoot(_ key: PageKey) -> some View {
                         if MobileScreensNavigationSections.enabled(hiddenTabsRaw).isEmpty {
                             // [ios-screens] WorkspaceNoTabs.tsx : toutes les sections masquées.
                             MobileScreensWorkspaceNoTabs { paletteSheet = .settings("Navigation tabs") }
@@ -349,16 +375,16 @@ struct MobileNativeRoot: View {
                                 }
                         } else if MobileScreensIPad.split(sizeClass) {
                             // iPad : même accueil que l'iPhone dans le détail, la barre latérale garde la liste.
-                            MobileHomeScreen(store: store, voice: voice, projectId: homeProjectId, covered: homeCovered(path) || homeHeld)
-                                .id(homeGeneration)
+                            MobileHomeScreen(store: store, voice: voice, projectId: key.project, covered: key.covered)
+                                .id(key.generation)
                         } else {
                             // iPhone: the new chat is the root of the Chats tab (Perplexity style), without the tab bar.
-                            MobileHomeScreen(store: store, voice: voice, projectId: homeProjectId,
+                            MobileHomeScreen(store: store, voice: voice, projectId: key.project,
                                              onOpenList: { tab = .chats; path = [.chatsList] },
                                              onOpenThread: { tab = .chats; path = [.thread($0)] },
-                                             focusComposer: $focusHomeComposer, covered: homeCovered(path) || homeHeld,
-                                             chatOnTop: path.first.map { if case .thread = $0 { true } else { false } } ?? false)
-                                .id(homeGeneration)
+                                             focusComposer: $focusHomeComposer, covered: key.covered,
+                                             chatOnTop: key.chatOnTop)
+                                .id(key.generation)
                         }
                         }
 
@@ -549,7 +575,8 @@ extension MobileNativeRoot {
     /// chat > list, list > home, then the PR / Issues, Usage and Chats tabs. Each transition gets 1.1 s,
     /// then 0.5 s of rest that counts for none. Documents/frame-probe.json holds the frames, hitches
     /// and longest frame of each transition, all rounds together.
-    /// Run: `-FONDATION_OPEN_ON_LAUNCH new-chat -FONDATION_NAV_LOOP 5`.
+    /// Run: `-FONDATION_OPEN_ON_LAUNCH new-chat -FONDATION_NAV_LOOP 5`. With `-FONDATION_NAV_STEPS pager`
+    /// it walks only the slides between the new chat and the full list, finger drags included (MobilePagerWalk).
     func runNavLoop() async {
         let rounds = UserDefaults.standard.integer(forKey: "FONDATION_NAV_LOOP")
         guard rounds > 0, phone else { return }
@@ -558,6 +585,14 @@ extension MobileNativeRoot {
             recents = MobileHomeRecents.recent(store, limit: 2)
             if recents.count >= 2 { break }
             try? await Task.sleep(for: .milliseconds(500))
+        }
+        if MobilePagerWalk.asked {
+            tab = .chats
+            path = []
+            try? await Task.sleep(for: .seconds(2))
+            await MobilePagerWalk.shared.run(rounds: rounds, open: { tab = .chats; path = [.chatsList] }, close: { path = [] },
+                                             pencil: { path = []; focusHomeAfterSlide = true })
+            return
         }
         guard recents.count >= 2 else { return }
         let a = recents[0].id, b = recents[1].id

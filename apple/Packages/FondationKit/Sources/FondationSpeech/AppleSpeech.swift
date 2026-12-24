@@ -158,6 +158,8 @@ public final class AppleLiveTranscriber: @unchecked Sendable {
     private var impl: LiveImpl?
     /// Audio received while the engine gets ready: replayed as soon as it is, so the first words count (#18).
     private var early: [AVAudioPCMBuffer]? = []
+    /// Stands in for the recognizers below (tests). Set before `start`.
+    var replacement: (@Sendable (@escaping Update) -> any LiveImpl)?
 
     public init(language: DictationLanguage, vocabulary: [String], lastDetected: DictationLanguage?, onUpdate: @escaping Update) {
         self.language = language; self.vocabulary = vocabulary; self.lastDetected = lastDetected; self.onUpdate = onUpdate
@@ -172,8 +174,8 @@ public final class AppleLiveTranscriber: @unchecked Sendable {
     }
 
     private func open(inputFormat: AVAudioFormat) async throws {
-        var made: LiveImpl?
-        if #available(iOS 26, macOS 26, *), AppleSpeech.modernAvailable {
+        var made: LiveImpl? = replacement?(onUpdate)
+        if made == nil, #available(iOS 26, macOS 26, *), AppleSpeech.modernAvailable {
             var langs: [DictationLanguage] = []
             if language == .auto { langs = await AppleSpeech.installedOf([.fr, .en]) }
             if langs.isEmpty {
@@ -219,6 +221,13 @@ public final class AppleLiveTranscriber: @unchecked Sendable {
         return await i?.finish() ?? ([], DictationLanguage.resolve(language, lastDetected: lastDetected))
     }
 
+    /// End of the last recognized word (s, 0 without any) when the recognition stopped before the audio did: its
+    /// words say nothing about the rest. Nil while it runs, and when it went to the end.
+    public var stoppedAt: Double? {
+        let i = lock.withLock { impl }
+        return i?.stoppedAt
+    }
+
     public func cancel() {
         lock.lock(); let i = impl; impl = nil; early = nil; lock.unlock()
         i?.cancel()
@@ -228,6 +237,8 @@ public final class AppleLiveTranscriber: @unchecked Sendable {
 protocol LiveImpl: AnyObject, Sendable {
     func append(_ buffer: AVAudioPCMBuffer)
     func finish() async -> (words: [TimedWord], language: DictationLanguage)
+    /// See `AppleLiveTranscriber.stoppedAt`.
+    var stoppedAt: Double? { get }
     func cancel()
 }
 
@@ -263,6 +274,9 @@ final class AnalyzerLive: LiveImpl, @unchecked Sendable {
     /// Par langue : résultats définitifs (clé = début en secondes) et résultat provisoire.
     private var finals: [DictationLanguage: [Double: ([TimedWord], [Double])]] = [:]
     private var volatile: [DictationLanguage: ([TimedWord], [Double])] = [:]
+    private var finishing = false
+    /// Languages whose results ended before the audio (error, analysis stopped by the system).
+    private var stopped: Set<DictationLanguage> = []
 
     init(languages: [DictationLanguage], vocabulary: [String], onUpdate: @escaping AppleLiveTranscriber.Update) {
         self.languages = languages; self.vocabulary = vocabulary; self.onUpdate = onUpdate
@@ -291,17 +305,37 @@ final class AnalyzerLive: LiveImpl, @unchecked Sendable {
         }
         for (l, t) in modules {
             collectors.append(Task { [weak self] in
+                var failed = false
                 do {
                     for try await r in t.results {
                         self?.receive(l, words: timedWords(r.text, fallback: r.range), final: r.isFinal, start: r.range.start.seconds)
                     }
-                } catch {}
+                } catch { failed = true }
+                self?.ended(l, failed: failed)
             })
         }
         try await a.start(inputSequence: stream)
     }
 
-    private func receive(_ l: DictationLanguage, words: ([TimedWord], [Double]), final: Bool, start: Double) {
+    /// The results of a language ended: normal once `finish` asked for it, too early otherwise.
+    func ended(_ l: DictationLanguage, failed: Bool) {
+        lock.lock()
+        if failed || !finishing { stopped.insert(l) }
+        // Nobody listens any more: the audio to come does not pile up in memory.
+        let unused = stopped.count == languages.count ? continuation : nil
+        if unused != nil { continuation = nil }
+        lock.unlock()
+        unused?.finish()
+    }
+
+    var stoppedAt: Double? {
+        lock.withLock { () -> Double? in
+            let best = current()
+            return stopped.contains(best.language) ? best.words.map(\.end).max() ?? 0 : nil
+        }
+    }
+
+    func receive(_ l: DictationLanguage, words: ([TimedWord], [Double]), final: Bool, start: Double) {
         lock.lock()
         if final {
             finals[l, default: [:]][start.isFinite ? start : 0] = words
@@ -358,10 +392,10 @@ final class AnalyzerLive: LiveImpl, @unchecked Sendable {
 
     func finish() async -> (words: [TimedWord], language: DictationLanguage) {
         let (a, cont) = lock.withLock { () -> (SpeechAnalyzer?, AsyncStream<AnalyzerInput>.Continuation?) in
-            let r = (analyzer, continuation); continuation = nil; return r
+            let r = (analyzer, continuation); continuation = nil; finishing = true; return r
         }
         cont?.finish()
-        try? await a?.finalizeAndFinishThroughEndOfInput()
+        do { try await a?.finalizeAndFinishThroughEndOfInput() } catch { lock.withLock { stopped = Set(languages) } }
         for c in collectors { _ = await c.value }
         return lock.withLock { current() }
     }
@@ -390,6 +424,8 @@ final class LegacyLive: LiveImpl, @unchecked Sendable {
     private var segmentStart: Double = 0     // début de la tâche en cours
     private var finishing = false
     private var finished: CheckedContinuation<Void, Never>?
+    /// The last task failed and no word came since.
+    private var failed = false
 
     init(language: DictationLanguage, vocabulary: [String], onUpdate: @escaping AppleLiveTranscriber.Update) {
         self.language = language; self.vocabulary = vocabulary; self.onUpdate = onUpdate
@@ -417,7 +453,15 @@ final class LegacyLive: LiveImpl, @unchecked Sendable {
         }
     }
 
-    private func handle(_ res: SFSpeechRecognitionResult?, _ err: Error?, base: Double) {
+    var stoppedAt: Double? { lock.withLock { () -> Double? in failed ? (done + partial).last?.end ?? 0 : nil } }
+
+    /// "No speech detected" ends a task too: it heard the audio.
+    private static func heardNothing(_ err: Error) -> Bool {
+        let e = err as NSError
+        return e.domain == "kAFAssistantErrorDomain" && e.code == 1110
+    }
+
+    func handle(_ res: SFSpeechRecognitionResult?, _ err: Error?, base: Double) {
         lock.lock()
         if let res {
             let segs = res.bestTranscription.segments
@@ -432,6 +476,7 @@ final class LegacyLive: LiveImpl, @unchecked Sendable {
                 partial[0] = TimedWord(text: first.text.prefix(1).uppercased() + first.text.dropFirst(), start: first.start, end: first.end)
             }
         }
+        if let err, !Self.heardNothing(err) { failed = true } else if !partial.isEmpty { failed = false }
         let isFinal = res?.isFinal ?? false
         if isFinal || err != nil {
             done += partial

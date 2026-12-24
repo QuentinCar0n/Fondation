@@ -48,6 +48,28 @@ extension DictationRecording {
     }
 }
 
+extension DictationJournal {
+    /// The stretches with sound between two moments of a take, as missing pieces: what the live recognizer did
+    /// not hear because it stopped early. Read by the minute: a take can be hours long.
+    func unheard(_ id: UUID, after start: Double, before end: Double = .infinity) -> [DictationPiece] {
+        var chunker = AudioChunker()
+        var pieces: [DictationPiece] = []
+        func keep(_ chunk: AudioChunk) {
+            guard chunk.hasSpeech else { return }
+            pieces.append(DictationPiece(start: start + chunk.start, end: start + chunk.end, state: .missing))
+        }
+        var at = start
+        while at < end {
+            let audio = samples(id, from: at, to: min(at + 60, end))
+            guard !audio.isEmpty else { break }
+            for chunk in chunker.append(audio) { keep(chunk) }
+            at += 60
+        }
+        if let last = chunker.flush() { keep(last) }
+        return pieces
+    }
+}
+
 /// Puts the words found by a retry at their place in a draft.
 public enum DictationMerge {
     /// `draft` with the words of `take` it does not have yet: next to the nearest words of the same take

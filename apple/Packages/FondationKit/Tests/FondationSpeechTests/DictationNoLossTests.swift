@@ -44,7 +44,7 @@ struct DictationNoLossTests {
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent("dictation-noloss-\(UUID().uuidString)", isDirectory: true)
 
     /// 7 s of sound then 1 s of silence per word: one segment each, at 24 kHz for the scripted microphone.
-    private static func speech(_ amps: [Float], rate: Int = 24_000) -> [Float] {
+    nonisolated static func speech(_ amps: [Float], rate: Int = 24_000) -> [Float] {
         amps.flatMap { amp in
             (0..<(7 * rate)).map { amp * sin(Float($0) * 2 * .pi * 220 / Float(rate)) } + [Float](repeating: 0, count: rate)
         }

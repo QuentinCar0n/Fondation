@@ -34,17 +34,28 @@ struct DictationResumeIntent: LiveActivityIntent, AudioRecordingIntent {
     static let description = IntentDescription("Resumes a paused dictation.", categoryName: "Dictation", searchKeywords: ["voice", "microphone"])
     init() {}
     func perform() async throws -> some IntentResult {
-        try await DictationIntentError.run(.resume)
+        try await DictationIntentError.resume()
         return .result()
     }
 }
 
 enum DictationIntentError: Error, CustomLocalizedStringResourceConvertible {
-    case notDictating
+    case notDictating, microphoneRefused
 
-    var localizedStringResource: LocalizedStringResource { "No dictation is running." }
+    var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .notDictating: "No dictation is running."
+        case .microphoneRefused: "Microphone unavailable. The dictation is still paused."
+        }
+    }
 
     @MainActor static func run(_ action: FondationDictationAction) throws {
         guard FondationDictationBridge.handler?(action) == true else { throw notDictating }
+    }
+
+    /// Waits for the microphone: a background app opens it under the action, which must not end first (#19).
+    @MainActor static func resume() async throws {
+        guard let open = await FondationDictationBridge.resume?() else { return try run(.resume) }
+        guard open else { throw microphoneRefused }
     }
 }

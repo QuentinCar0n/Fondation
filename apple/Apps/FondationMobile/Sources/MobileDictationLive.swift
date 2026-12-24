@@ -24,10 +24,19 @@ final class MSDictationLive {
     /// Dictées en cours de transcription (id).
     private(set) var transcribing: Set<UUID> = []
     private(set) var lastMessage: String?
+    /// Why the last take ended when nobody stopped it: said by the Live Activity, and by the app until the banner is
+    /// closed or a new take starts (#19). On disk, because iOS may evict the app before the person is back.
+    private(set) var endReason: String? = UserDefaults.standard.string(forKey: MSDictationLive.endReasonKey)
+    static let endReasonKey = "fondation.dictation.endReason"
 
     @ObservationIgnored private var activity: Activity<FondationDictationAttributes>?
     @ObservationIgnored private var lastState: FondationDictationAttributes.ContentState?
     @ObservationIgnored private var lastPush = Date.distantPast
+    @ObservationIgnored private var lastStale: Date?
+    /// Last time the activity lit up to say why a take ended.
+    @ObservationIgnored private var alertedAt = Date.distantPast
+    /// The person stopped the take in progress: its end needs no reason.
+    @ObservationIgnored private var stopAsked = false
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var lastWarning: String?
     @ObservationIgnored private var wasConnected = false
@@ -38,6 +47,13 @@ final class MSDictationLive {
     @ObservationIgnored private let recoveryHold = MSBackgroundHold("dictation-recovery")
 
     let journal = DictationDraftTakes.shared.journal
+    /// The session of the app, another one in tests.
+    private let session: DictationSession
+
+    init(session: DictationSession = MobileDictation.shared.session) {
+        self.session = session
+        watchPhase()
+    }
 
     /// Branche les boutons de la Live Activity et le suivi de la dictée. Appelé une fois au lancement.
     func start(_ store: FondationStoreViewModel) {
@@ -66,7 +82,11 @@ final class MSDictationLive {
     private(set) var issuesOffer: IssuesOffer?
 
     /// Juste avant une prise : la Live Activity précédente (« Transcribed ») laisse la place.
-    func willStart() { lastWarning = nil; issuesOffer = nil }
+    func willStart() {
+        lastWarning = nil; issuesOffer = nil; stopAsked = false
+        if activity != nil { endActivity(session) } // each take has its own, named after its chat
+        dismissEnd()
+    }
 
     /// A take ended in a thread's draft: offer to turn it into issues. A new-chat draft has no thread yet.
     func offerIssues(marked: String, key: String, label: String?) {
@@ -88,11 +108,54 @@ final class MSDictationLive {
 
     func dismissIssues() { issuesOffer = nil }
 
-    /// Stop was asked (button, Live Activity, auto end): the process stays alive until the text is final.
-    func holdWhileFinishing() { finishHold.begin() }
+    /// Stop was asked (button, Live Activity): the process stays alive until the text is final.
+    func holdWhileFinishing() { stopAsked = true; finishHold.begin() }
+
+    /// Follows each phase of a take at once, not at the next `tick`: iOS refuses an activity asked for after the app
+    /// left the front, and suspends an app soon after its microphone is gone (#19).
+    private func watchPhase() {
+        let s = session
+        withObservationTracking { _ = s.phase } onChange: { [weak self] in
+            // Called just before the change, on the main actor like every change of the session. A take that ends by
+            // itself has its reason in `notice` at this instant; the transcription may replace it right after.
+            let reason = MainActor.assumeIsolated { s.phase == .recording ? s.notice : nil }
+            Task { @MainActor in
+                guard let self else { return }
+                self.watchPhase()
+                if s.phase == .finishing, !self.stopAsked, let reason = reason ?? s.notice { self.takeEnded(reason) }
+                self.tick()
+            }
+        }
+    }
+
+    /// Away, the activity lights up with the reason. In the app, or with no activity: the same signal as a silent mic.
+    private func takeEnded(_ reason: String) {
+        setEndReason(reason)
+        guard activity == nil || !away else { return }
+        Haptics.error()
+        AudioServicesPlayAlertSound(SystemSoundID(kSystemSoundID_Vibrate))
+        AccessibilityNotification.Announcement(FondationDictationText.ended(reason)).post()
+    }
+
+    /// The banner was closed, or a new take starts: the Lock Screen stops saying it too.
+    func dismissEnd() {
+        setEndReason(nil)
+        Task.detached {
+            for a in Activity<FondationDictationAttributes>.activities where a.content.state.status == "stopped" {
+                await a.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+    }
+
+    private func setEndReason(_ reason: String?) {
+        endReason = reason
+        UserDefaults.standard.set(reason, forKey: Self.endReasonKey)
+    }
+
+    private var away: Bool { UIApplication.shared.applicationState != .active }
 
     private func tick() {
-        let s = MobileDictation.shared.session
+        let s = session
         if s.phase == .finishing { finishHold.begin() } else if s.phase == .idle, finishHold.isHeld, activity == nil { finishHold.end() }
         syncActivity(s)
         // Fin d'une prise : la dictée gardée sans texte rejoint la liste « Transcribe / Retry ».
@@ -114,19 +177,30 @@ final class MSDictationLive {
 
     // MARK: Live Activity
 
-    private func status(_ s: DictationSession) -> String? {
+    func status(_ s: DictationSession) -> String? {
         switch s.phase {
         // Le point rouge n'apparaît qu'une fois le micro confirmé (premier tampon non nul), sinon alerte.
-        case .recording: s.isPaused ? "paused" : s.micWarning != nil ? "warning" : s.micConfirmed ? "recording" : nil
-        case .finishing: "transcribing"
-        case .preparing, .idle: nil
+        case .recording: s.isPaused ? "paused" : s.micWarning != nil ? "warning" : s.micConfirmed ? "recording" : "starting"
+        case .preparing: stopAsked ? "transcribing" : "starting"
+        case .finishing: endReason == nil ? "transcribing" : "stopped"
+        // A start that fails goes straight to idle: its reason is said once before the activity ends.
+        case .idle: activity != nil && reason(s) != nil && lastState?.status != "stopped" ? "stopped" : nil
         }
+    }
+
+    /// Why the take is over: `endReason`, or the error of a start that failed once the person had left. In the app,
+    /// also under the alert that asks for the microphone, the composer shows that error.
+    private func reason(_ s: DictationSession) -> String? {
+        if let endReason { return endReason }
+        guard UIApplication.shared.applicationState == .background, s.phase == .idle, s.recordingStartedAt == nil else { return nil }
+        return s.error.flatMap { MobileVoiceError(rawValue: $0.rawValue)?.shortLabel }
     }
 
     private func syncActivity(_ s: DictationSession) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         guard let status = status(s) else {
-            if s.phase == .idle, activity != nil { endActivity(s) }
+            // An activity that ends leaves the Dynamic Island: the reason it just lit up with stays there some seconds.
+            if s.phase == .idle, activity != nil, Date().timeIntervalSince(alertedAt) > 6 { endActivity(s) }
             return
         }
         let level = Double(s.levels.suffix(4).max() ?? 0)
@@ -135,36 +209,51 @@ final class MSDictationLive {
         var state = FondationDictationAttributes.ContentState(
             status: status, startedAt: started,
             level: (level * 10).rounded() / 10, segments: s.pendingSegments,
-            message: status == "paused" || status == "warning" ? (s.micWarning ?? s.notice) : nil)
+            message: status == "stopped" ? reason(s) : status == "paused" || status == "warning" ? (s.micWarning ?? s.notice) : nil)
         state.pausedAt = status == "paused" ? s.pausedSince : nil
         state.takeId = s.recordingId?.uuidString
+        // Past this date with no update, the activity says that the recording stopped (a kill, #19).
+        let stale = FondationDictationFreshness.staleDate(status, pausedAt: state.pausedAt, maxPause: s.maxPauseSeconds, now: .now)
         if activity == nil {
             let attrs = FondationDictationAttributes(label: MSGlobalVoice.shared.label ?? "Dictation")
-            activity = try? Activity.request(attributes: attrs, content: ActivityContent(state: state, staleDate: nil))
+            activity = try? Activity.request(attributes: attrs, content: ActivityContent(state: state, staleDate: stale))
             lastState = state
+            lastStale = stale
             lastPush = .now
             return
         }
         // Changement d'état : tout de suite. Niveau seul : au plus une mise à jour par seconde.
+        // iOS limits the updates: the level goes only while the activity can be seen, and every update carries the date.
         let changed = state.status != lastState?.status || state.segments != lastState?.segments || state.message != lastState?.message
             || state.startedAt != lastState?.startedAt
-        guard changed || (state.level != lastState?.level && Date().timeIntervalSince(lastPush) >= 1) else { return }
+        guard changed || FondationDictationFreshness.mustRenew(stale, sent: lastStale)
+            || (away && state.level != lastState?.level && Date().timeIntervalSince(lastPush) >= 1) else { return }
+        let alert = away && status == "stopped" && lastState?.status != "stopped"
+            ? AlertConfiguration(title: "\(FondationDictationText.headline(status))", body: "\(state.message ?? "")", sound: .default) : nil
+        if alert != nil { alertedAt = .now; finishHold.begin() } // until `endActivity`
         lastState = state
+        lastStale = stale
         lastPush = .now
         let id = activity?.id
-        Task.detached { await Self.find(id)?.update(ActivityContent(state: state, staleDate: nil)) }
+        Task.detached { await Self.find(id)?.update(ActivityContent(state: state, staleDate: stale), alertConfiguration: alert) }
     }
 
     private func endActivity(_ s: DictationSession) {
         // A take whose text is ready (`transcribed`) is done: its audio only waits for the draft to take it.
         let kept = s.recordingId.map { id in journal.pending().contains { $0.id == id && $0.state != .transcribed } } ?? false
-        let final = FondationDictationAttributes.ContentState(status: kept ? "saved" : "done", startedAt: lastState?.startedAt ?? .now)
+        // Cancelled, or never started: no audio and no text to announce.
+        let empty = s.recordingStartedAt == nil || (s.recordingId == nil && s.text.isEmpty)
+        let end = FondationDictationEnd(reason: reason(s), empty: empty, kept: kept, away: away)
+        let final = FondationDictationAttributes.ContentState(status: end.status, startedAt: lastState?.startedAt ?? .now, message: end.message)
         let id = activity?.id
         activity = nil
         lastState = nil
+        lastStale = nil
+        alertedAt = .distantPast
         let hold = finishHold
         Task {
-            await Self.find(id)?.end(ActivityContent(state: final, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(4)))
+            await Self.find(id)?.end(ActivityContent(state: final, staleDate: nil),
+                                     dismissalPolicy: end.stays > 0 ? .after(.now.addingTimeInterval(end.stays)) : .immediate)
             hold.end() // the text is final and the Live Activity says so: iOS may suspend the app now
         }
         refreshSaved()
@@ -213,10 +302,11 @@ final class MSDictationLive {
     }
 
     /// "Retry" on the error pill. A failed transcription has its audio: that audio is transcribed again,
-    /// never a new recording in its place (#18). Any other error starts a new take.
-    func retryAfterError() {
+    /// never a new recording in its place (#18). Any other error starts a new take, for the draft on screen
+    /// (`record`): the one that failed can belong to another chat (#19).
+    func retryAfterError(record: () -> Void) {
         let d = MobileDictation.shared
-        guard d.error == .transcriptionFailed, let id = d.session.recordingId, journal.recording(id) != nil else { d.retry(); return }
+        guard d.error == .transcriptionFailed, let id = d.session.recordingId, journal.recording(id) != nil else { record(); return }
         d.dismissError()
         transcribe(id)
     }
@@ -263,11 +353,18 @@ struct MSDictationLiveBanners: ViewModifier {
     @State private var live = MSDictationLive.shared
     @State private var dictation = MobileDictation.shared
     @State private var showSaved = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .top) {
                 VStack(spacing: 6) {
+                    if let reason = live.endReason {
+                        banner(icon: "exclamationmark.triangle.fill", text: FondationDictationText.ended(reason), tint: .orange) {
+                            Button { live.dismissEnd() } label: { Image(systemName: "xmark") }
+                                .accessibilityLabel("Dismiss")
+                        }
+                    }
                     if dictation.session.phase == .recording, let w = dictation.session.micWarning {
                         banner(icon: "mic.slash.fill", text: w, tint: .orange) { EmptyView() }
                             .accessibilityAddTraits(.isStaticText)
@@ -301,6 +398,7 @@ struct MSDictationLiveBanners: ViewModifier {
                 .padding(.horizontal, 12)
                 .animation(MobileMotion.snappy, value: dictation.session.micWarning)
                 .animation(MobileMotion.snappy, value: live.saved.count)
+                .animation(MobileMotion.snappy, value: live.endReason)
             }
             .sheet(isPresented: $showSaved) { MSSavedDictationsSheet() }
             .onReceive(NotificationCenter.default.publisher(for: MSDictationLaunch.openReview)) { _ in showSaved = true }
@@ -323,7 +421,7 @@ struct MSDictationLiveBanners: ViewModifier {
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
     }
 }
 

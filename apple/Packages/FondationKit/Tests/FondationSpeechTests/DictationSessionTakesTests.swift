@@ -7,6 +7,8 @@ import Testing
 final class ScriptedAudioSource: DictationAudioSource, @unchecked Sendable {
     let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24_000, channels: 1, interleaved: false)!
     private let samples: [Float]
+    /// Seconds between two buffers. 0: all the audio at once.
+    private let pace: Double
     private let lock = NSLock()
     private var running = false
     private(set) var startCount = 0
@@ -18,9 +20,9 @@ final class ScriptedAudioSource: DictationAudioSource, @unchecked Sendable {
     var onPause: (@Sendable (Bool, String) -> Void)?
     var name: String { "scripted" }
     func pause() { onPause?(true, "Paused") }
-    func resume() { onPause?(false, "Resumed") }
+    func resume() async -> Bool { onPause?(false, "Resumed"); return true }
 
-    init(samples: [Float]) { self.samples = samples }
+    init(samples: [Float], pace: Double = 0.02) { self.samples = samples; self.pace = pace }
 
     /// Sinus 220 Hz (au-dessus du seuil de parole) pendant `seconds`.
     static func sine(seconds: Double, amp: Float = 0.2) -> ScriptedAudioSource {
@@ -30,7 +32,7 @@ final class ScriptedAudioSource: DictationAudioSource, @unchecked Sendable {
     func start(buffers: @escaping Buffers, samples cb: @escaping Samples) throws -> AVAudioFormat {
         lock.withLock { running = true; startCount += 1 }
         let down = DictationDownsampler(from: format)
-        let all = samples, fmt = format
+        let all = samples, fmt = format, pace = self.pace
         Thread.detachNewThread { [weak self] in
             var off = 0
             while off < all.count {
@@ -42,7 +44,7 @@ final class ScriptedAudioSource: DictationAudioSource, @unchecked Sendable {
                 buffers(b)
                 if let (a, l) = down.convert(b) { cb(a, l) }
                 off += n
-                Thread.sleep(forTimeInterval: 0.02)
+                if pace > 0 { Thread.sleep(forTimeInterval: pace) }
             }
             self?.lock.withLock { self?.sentAll = true }
         }
@@ -148,7 +150,7 @@ final class LostDuringPrepareSource: DictationAudioSource, @unchecked Sendable {
     var onPause: (@Sendable (Bool, String) -> Void)?
     var name: String { "lost" }
     func pause() {}
-    func resume() {}
+    func resume() async -> Bool { false }
     func start(buffers: @escaping Buffers, samples: @escaping Samples) throws -> AVAudioFormat {
         onInterrupted?("Microphone stopped sending audio")
         return AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24_000, channels: 1, interleaved: false)!

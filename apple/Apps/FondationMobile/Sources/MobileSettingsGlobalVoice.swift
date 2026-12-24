@@ -28,9 +28,17 @@ final class MSGlobalVoice {
     func toggle(key: String, label: String) {
         let d = MobileDictation.shared
         if d.recording { d.stop(); return }
+        guard claim(key, label: label, phase: d.session.phase) else { return }
+        d.start(onText: { [weak self] text in self?.deliver(text) }, onPartial: { [weak self] in self?.setLive($0) })
+    }
+
+    /// The next take writes to `key`. Refused while a take gets ready or becomes text: its words belong to the
+    /// draft that started it (#19).
+    func claim(_ key: String, label: String, phase: DictationSession.Phase) -> Bool {
+        guard phase == .idle else { return false }
         ownerKey = key
         self.label = label
-        d.start(onText: { [weak self] text in self?.deliver(text) }, onPartial: { [weak self] in self?.setLive($0) })
+        return true
     }
 
     /// Words on their way to a draft. A live take goes at the end of the field. A take transcribed again

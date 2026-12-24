@@ -28,6 +28,8 @@ struct DictationHardware: Sendable {
     var segmentEngines: [any ChunkTranscriber]?
     /// Last resort for a segment that no other engine transcribed.
     var deviceTranscriber: any ChunkTranscriber = AppleFileTranscriber()
+    /// Stands in for Apple live (tests). Nil: the recognizer of the system.
+    var liveEngine: (@Sendable (@escaping AppleLiveTranscriber.Update) -> any LiveImpl)?
     /// Runs once the microphone is open and before the take counts as recording (tests).
     var whilePreparing: (@Sendable () async -> Void)?
 
@@ -113,7 +115,7 @@ public final class DictationSession {
 
     /// Micro en pause (appel, Siri, bouton Pause) : la dictée continue après la reprise.
     public private(set) var isPaused = false
-    /// Start of the current pause (Live Activity clock frozen, auto end after `maxPauseSeconds`).
+    /// Start of the current pause, or last tap on Resume (Live Activity clock frozen, auto end after `maxPauseSeconds`).
     public private(set) var pausedSince: Date?
     /// Seconds paused in this take before the current pause (the Live Activity clock skips them).
     public private(set) var pausedTotal: Double = 0
@@ -142,7 +144,9 @@ public final class DictationSession {
     @ObservationIgnored public var micSilenceAlertSeconds: Double = 2.5
     /// A take paused this long ends by itself, saved, so the mic indicator does not linger (owner
     /// decision, #19: 10 minutes).
-    @ObservationIgnored public var maxPauseSeconds: Double = 600
+    @ObservationIgnored public var maxPauseSeconds: Double = DictationPauseLimit.seconds
+    /// Clock of the pauses (tests move it).
+    @ObservationIgnored var now: () -> Date = { Date() }
     public var isRecording: Bool { phase == .recording }
     public var isBusy: Bool { phase == .preparing || phase == .finishing }
 
@@ -305,6 +309,7 @@ public final class DictationSession {
             live = AppleLiveTranscriber(language: settings.language, vocabulary: vocabulary, lastDetected: lastDetected) { [weak self] words, lang in
                 Task { @MainActor in self?.receivePreview(words, lang, gen: gen) }
             }
+            live?.replacement = hardware.liveEngine
         }
         recorder.onInterrupted = { [weak self] reason in
             stats.interrupted(reason)
@@ -321,10 +326,10 @@ public final class DictationSession {
             Task { @MainActor in
                 guard let self, self.generation == gen, self.phase == .recording || self.phase == .preparing else { return }
                 if paused, !self.isPaused {
-                    self.pausedSince = Date()
+                    self.pausedSince = self.now()
                     self.writer?.markPause() // a new audio part after each pause (#19)
                 } else if !paused, let since = self.pausedSince {
-                    self.pausedTotal += Date().timeIntervalSince(since)
+                    self.pausedTotal += self.now().timeIntervalSince(since)
                     self.pausedSince = nil
                 }
                 self.isPaused = paused
@@ -370,13 +375,14 @@ public final class DictationSession {
         monitor?.cancel()
         let started = Date()
         monitor = Task { [weak self] in
+            var limit = DictationPauseLimit()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(250))
                 guard let self, gen == self.generation, self.phase == .recording else { return }
                 if self.isPaused {
                     self.micWarning = nil
                     // Paused too long (call never ended, forgotten Pause): the take ends, audio and text kept.
-                    if let since = self.pausedSince, Date().timeIntervalSince(since) >= self.maxPauseSeconds {
+                    if let since = self.pausedSince, limit.isOver(since: since, limit: self.maxPauseSeconds, now: self.now()) {
                         self.notice = "Paused for \(Int(self.maxPauseSeconds / 60)) minutes, dictation saved"
                         self.stop()
                         return
@@ -397,7 +403,30 @@ public final class DictationSession {
     /// Pause demandée par l'utilisateur : le micro s'arrête, la dictée reste ouverte.
     public func pause() { guard phase == .recording, !isPaused else { return }; recorder?.pause() }
     /// Reprise après une pause (bouton, ou interruption que le système n'a pas levée).
-    public func resume() { guard phase == .recording, isPaused else { return }; recorder?.resume() }
+    public func resume() {
+        guard let source = sourceToResume() else { return }
+        Task { _ = await source.resume() }
+    }
+
+    /// Same as `resume()`, and waits for the microphone. False when the system refused it, the take then stays
+    /// paused with its audio, or when no take is recording. For a caller that must say it (Live Activity, Siri).
+    public func resumeAndWait() async -> Bool {
+        guard let source = sourceToResume() else { return phase == .recording }
+        let open = await source.resume()
+        return open && phase == .recording
+    }
+
+    /// Nil when nothing is paused. The limit of the pause counts again from this tap: the microphone answers
+    /// later, or refuses, and the take must not end in between (#19). The clock on screen does not move.
+    private func sourceToResume() -> (any DictationAudioSource)? {
+        guard phase == .recording, isPaused, let recorder else { return nil }
+        if let since = pausedSince {
+            let tap = now()
+            pausedTotal += tap.timeIntervalSince(since)
+            pausedSince = tap
+        }
+        return recorder
+    }
 
     // ── Flux ──
 
@@ -424,7 +453,7 @@ public final class DictationSession {
         var until = 0.0
         var i = 0
         while confirmed[i] != nil { parts.append(segmentText(i)); until = chunkEnds[i] ?? until; i += 1 }
-        let raw = engine == .apple ? TranscriptText.join(preview.map(\.text))
+        let raw = engine == .apple ? TranscriptText.join(preview.map(\.text) + parts)
             : TranscriptText.display(confirmed: parts, preview: final ? [] : preview, confirmedUntil: until)
         text = raw
         onText?(raw, final)
@@ -436,6 +465,7 @@ public final class DictationSession {
         let text = confirmed[i] ?? ""
         switch outcomes[i] {
         case .engine, .device: return text
+        case _ where engine == .apple: return text // these start where its live words end (`enqueueUnheard`)
         case .notSent where !live: return ""
         case .preview, .silent, .failed, .notSent, nil:
             let last = chunkEnds[i + 1] == nil && phase == .finishing
@@ -545,6 +575,13 @@ public final class DictationSession {
         var prompt = ""
         while let t = confirmed[i], i < chunk.index { prompt += " " + t; i += 1 }
         let language = stickyLanguage ?? settings.language
+        // Apple was chosen and its live recognition stopped before this segment: it reads the audio first. No
+        // words found is its answer.
+        if engine == .apple, let r = try? await hardware.deviceTranscriber.transcribe(wav: wav, language: language, vocabulary: vocabulary, prompt: prompt) {
+            guard gen == generation else { return ("", .failed) }
+            let text = TranscriptText.finish(r.text, language: r.language ?? language, vocabulary: vocabulary, removeFillers: settings.removeFillers)
+            return (text, text.isEmpty ? .silent : .device)
+        }
         var lost = false
         for kind in order where kind != .apple {
             guard let t = transcribers[kind] else { continue }
@@ -565,9 +602,11 @@ public final class DictationSession {
             }
         }
         // Repli sur l'appareil : mots Apple de ce segment, sinon transcription Apple du segment.
-        guard gen == generation else { return ("", .failed) }
+        guard gen == generation, engine != .apple else { return ("", .failed) }
         if lost { noteConnection(false) }
-        let words = TranscriptText.words(preview, from: chunk.start, to: chunk.end)
+        // Apple live stopped inside the segment: its words are only the beginning.
+        let cut = live?.stoppedAt.map { $0 < chunk.end } ?? false
+        let words = cut ? "" : TranscriptText.words(preview, from: chunk.start, to: chunk.end)
         var found = TranscriptText.finish(words, language: language, vocabulary: vocabulary, removeFillers: settings.removeFillers)
         var outcome = SegmentOutcome.preview
         if found.isEmpty, let r = try? await hardware.deviceTranscriber.transcribe(wav: wav, language: language, vocabulary: vocabulary, prompt: "") {
@@ -620,11 +659,16 @@ public final class DictationSession {
             enqueueRetry(gen: gen)
         }
         let live = self.live
-        let queue = self.queue
         Task {
             let liveResult = await live?.finish()
             guard gen == generation else { return }
             if let liveResult { preview = liveResult.words; if engine == .apple { detectedLanguage = liveResult.language } }
+            if let at = live?.stoppedAt {
+                stats.interrupted("live stopped at \(Int(at)) s")
+                if engine == .apple { await enqueueUnheard(after: at, gen: gen) }
+                guard gen == generation else { return }
+            }
+            let queue = self.queue
             // Le texte des segments ne doit pas faire attendre plus de 20 s : au-delà, aperçu Apple. A task
             // group would wait for the hanging request anyway: the first of the two answers wins here.
             let timeout = finishTimeout
@@ -640,6 +684,18 @@ public final class DictationSession {
         }
     }
 
+    /// Apple live, the chosen engine, stopped before the end of the take: its words are not the whole text (#18).
+    /// The audio after its last word goes through `retryFailed`, read from the journal like the segments a lost
+    /// connection leaves. What still has no text then stays a missing piece, with its audio.
+    private func enqueueUnheard(after start: Double, gen: Int) async {
+        guard heard else { return }
+        guard let w = writer else { notice = "Some words could not be transcribed"; return }
+        let pieces = await Task.detached { w.journal.unheard(w.id, after: start) }.value
+        guard gen == generation, !pieces.isEmpty else { return }
+        for (i, p) in pieces.enumerated() { chunkStarts[i] = p.start; chunkEnds[i] = p.end; outcomes[i] = .failed }
+        queue = Task { [weak self] in await self?.retryFailed(gen: gen) }
+    }
+
     /// The live engine is still not ready long after the stop (model download on a bad network): the take
     /// ends without it, its audio is kept.
     private func endPreparing(gen: Int) {
@@ -653,15 +709,26 @@ public final class DictationSession {
     private func finishUp(timedOut: Bool) {
         let vocabulary = DictationBuiltinVocabulary.merged(settings.vocabulary)
         let segments = chunkEnds.keys.sorted()
-        var pieces = segments.map { i -> DictationPiece in
+        var pieces = segments.flatMap { i -> [DictationPiece] in
             let text = segmentText(i)
             let state: DictationPiece.State = !text.isEmpty || unsent.contains(i) ? .done : outcomes[i] == .silent ? .silent : .missing
-            return DictationPiece(start: chunkStarts[i] ?? 0, end: chunkEnds[i] ?? 0, text: text, state: state, handedOver: !text.isEmpty)
+            var piece = DictationPiece(start: chunkStarts[i] ?? 0, end: chunkEnds[i] ?? 0, text: text, state: state, handedOver: !text.isEmpty)
+            let rest = unheardRest(of: piece, segment: i)
+            if let first = rest.first { piece.end = first.start }
+            return [piece] + rest
         }
+        // Segments of a take with Apple: what its live recognition did not hear, after its words.
+        let unheard = engine == .apple ? pieces : []
         var final: String
         if engine == .apple {
             final = TranscriptText.finish(TranscriptText.join(preview.map(\.text)), language: detectedLanguage ?? settings.language,
                                           vocabulary: vocabulary, removeFillers: settings.removeFillers)
+            if let first = unheard.first {
+                if !final.isEmpty {
+                    pieces.insert(DictationPiece(start: 0, end: first.start, text: final, state: .done, handedOver: true), at: 0)
+                }
+                final = TranscriptText.join(pieces.map(\.text))
+            }
         } else {
             final = TranscriptText.join(pieces.map(\.text))
         }
@@ -671,13 +738,15 @@ public final class DictationSession {
         if fromPreview {
             final = TranscriptText.finish(TranscriptText.join(preview.map(\.text)), language: detectedLanguage ?? settings.language,
                                           vocabulary: vocabulary, removeFillers: settings.removeFillers)
+            // Without any text no segment was split above: one piece each.
             for (n, i) in segments.enumerated() {
                 pieces[n].text = segmentText(i, live: true)
                 pieces[n].handedOver = !pieces[n].text.isEmpty
             }
         }
         if let at = stopRequestedAt { lastLatencyMs = Int(Date().timeIntervalSince(at) * 1000) }
-        lastMarkedText = final.isEmpty ? nil : markedText(pieces: engine == .apple || fromPreview ? nil : pieces, vocabulary: vocabulary)
+        let fromLive = engine == .apple || fromPreview
+        lastMarkedText = final.isEmpty ? nil : markedText(live: fromLive, fromLive ? unheard : pieces, vocabulary: vocabulary)
         text = final
         live = nil
         queue = nil
@@ -690,7 +759,8 @@ public final class DictationSession {
         if let ms = lastLatencyMs { d.set(ms, forKey: DictationPrefs.lastLatencyMs) }
         if let e = engine { d.set(e.rawValue, forKey: DictationPrefs.lastEngine) }
         if final.isEmpty {
-            if !heard { error = .noSpeech } else if engine != .apple { error = .transcriptionFailed } else { error = .noSpeech }
+            let missing = pieces.contains { $0.state == .missing }
+            if !heard { error = .noSpeech } else if engine != .apple || missing { error = .transcriptionFailed } else { error = .noSpeech }
         }
         // Journal : l'audio reste tant qu'aucun texte n'est confirmé dans un brouillon (Retry plus tard, Mac
         // revenu en ligne…). Un texte complet attend l'app (`lastTranscribedId`), qui retire la prise une fois
@@ -725,16 +795,22 @@ public final class DictationSession {
         onText = nil
     }
 
-    /// The take's text with `[mm:ss]` markers: segments of the chosen engine with their start, or the live
-    /// words grouped by 30 s window.
-    private func markedText(pieces: [DictationPiece]?, vocabulary: [String]) -> String {
-        if let pieces {
-            return DictationTimestamps.annotate(pieces.map { TimedWord(text: $0.text, start: $0.start, end: $0.end) })
-        }
+    /// What Apple live did not hear of a segment it stood in for, when it stopped inside it: its words are there,
+    /// the rest is still to transcribe.
+    private func unheardRest(of piece: DictationPiece, segment i: Int) -> [DictationPiece] {
+        guard engine != .apple, !piece.text.isEmpty, outcomes[i] == .preview || outcomes[i] == .failed || outcomes[i] == nil,
+              let stop = live?.stoppedAt, stop < piece.end, let w = writer else { return [] }
+        return w.journal.unheard(w.id, after: max(stop, piece.start), before: piece.end)
+    }
+
+    /// The take's text with `[mm:ss]` markers: the live words grouped by 30 s window (`live`), and the segments
+    /// with their start.
+    private func markedText(live: Bool, _ pieces: [DictationPiece], vocabulary: [String]) -> String {
         let language = detectedLanguage ?? settings.language, removeFillers = settings.removeFillers
-        return DictationTimestamps.annotate(DictationTimestamps.windows(preview) {
+        let words = DictationTimestamps.windows(live ? preview : []) {
             TranscriptText.finish($0, language: language, vocabulary: vocabulary, removeFillers: removeFillers)
-        })
+        }
+        return DictationTimestamps.annotate(words + pieces.map { TimedWord(text: $0.text, start: $0.start, end: $0.end) })
     }
 
     /// The text is final (or the take is gone): the audio session goes back to other apps and features.

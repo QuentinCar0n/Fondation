@@ -21,6 +21,11 @@ enum MSDictationLaunch {
         guard !installed else { return }
         installed = true
         FondationDictationBridge.handler = { handle($0) }
+        FondationDictationBridge.resume = {
+            let session = MobileDictation.shared.session
+            guard session.phase == .recording else { return nil }
+            return await session.resumeAndWait()
+        }
         // A fresh process has no take recording: one left `recording` on disk was cut by a kill.
         MSDictationLive.shared.journal.sealInterrupted()
         endOrphanActivities()
@@ -30,17 +35,21 @@ enum MSDictationLaunch {
     }
 
     #if DEBUG
-    /// Simulator proof of the Live Activity with no microphone: `FONDATION_DICTATION_DEMO=recording|paused`
-    /// shows a dictation Live Activity this process does not drive (the next launch ends it as an orphan).
+    /// Simulator proof of the Live Activity with no microphone:
+    /// `FONDATION_DICTATION_DEMO=starting|recording|paused|stopped|killed` shows a dictation Live Activity this
+    /// process does not drive (the next launch ends it as an orphan). `killed`: a recording with no more news.
     private static func demoActivity() {
         let d = UserDefaults.standard
-        guard let status = d.string(forKey: "FONDATION_DICTATION_DEMO") ?? ProcessInfo.processInfo.environment["FONDATION_DICTATION_DEMO"] else { return }
-        let start = Date().addingTimeInterval(-83)
-        let state = FondationDictationAttributes.ContentState(status: status, startedAt: start, level: 0.6,
-                                                             message: status == "paused" ? "Paused by a call or another app" : nil,
+        guard let demo = d.string(forKey: "FONDATION_DICTATION_DEMO") ?? ProcessInfo.processInfo.environment["FONDATION_DICTATION_DEMO"] else { return }
+        let killed = demo == "killed"
+        let status = killed ? "recording" : demo
+        let start = Date().addingTimeInterval(-623) // 10:23, a wide clock
+        let message = ["paused": "Paused by a call or another app", "stopped": "Microphone stopped sending audio"][status]
+        let state = FondationDictationAttributes.ContentState(status: status, startedAt: start, level: 0.6, message: message,
                                                              pausedAt: status == "paused" ? Date() : nil)
+        let stale = killed ? FondationDictationFreshness.staleDate(status, pausedAt: nil, maxPause: 0, now: .now) : nil
         _ = try? Activity.request(attributes: FondationDictationAttributes(label: "Bug bash on Settings"),
-                                  content: ActivityContent(state: state, staleDate: nil))
+                                  content: ActivityContent(state: state, staleDate: stale))
     }
     #endif
 
@@ -50,13 +59,15 @@ enum MSDictationLaunch {
         guard d.session.phase != .idle else {
             // No take in this process (cold launch after a kill, or the take already ended): its audio is in
             // the journal. Stop seals it, then the activity says so instead of showing a running clock.
-            let orphan = Activity<FondationDictationAttributes>.activities.contains { !["done", "saved"].contains($0.content.state.status) }
+            let orphan = Activity<FondationDictationAttributes>.activities.contains { !FondationDictationText.isFinal($0.content.state.status) }
             MSDictationLive.shared.journal.sealInterrupted()
             endOrphanActivities()
             return orphan
         }
         switch action {
-        case .stop: d.stop()
+        case .stop:
+            MSDictationLive.shared.holdWhileFinishing() // also while the microphone gets ready: this end was asked
+            d.stop()
         case .pause: d.pause()
         case .resume: d.resume()
         }
@@ -68,21 +79,25 @@ enum MSDictationLaunch {
         guard MobileDictation.shared.session.phase == .idle else { return }
         for a in Activity<FondationDictationAttributes>.activities {
             let old = a.content.state
-            guard old.status != "done" && old.status != "saved" else { continue }
-            var final = FondationDictationAttributes.ContentState(status: "saved", startedAt: old.startedAt)
-            final.message = "Transcribes when you open Fondation"
+            // One that already says why its take stopped keeps that text, even when its process never ended it.
+            let stopped = old.status == "stopped"
+            guard stopped ? a.activityState != .ended : !FondationDictationText.isFinal(old.status) else { continue }
+            let final = stopped ? old : FondationDictationAttributes.ContentState(status: "saved", startedAt: old.startedAt,
+                                                                                 message: FondationDictationText.onOpen)
+            let empty = old.status == "starting" // the microphone gave nothing yet: nothing was saved
             let id = a.id
             Task.detached {
                 let activity = Activity<FondationDictationAttributes>.activities.first { $0.id == id }
-                await activity?.end(ActivityContent(state: final, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(30)))
+                await activity?.end(ActivityContent(state: final, staleDate: nil), dismissalPolicy: empty ? .immediate : .after(.now.addingTimeInterval(30)))
             }
         }
     }
 
-    /// `fondation://dictation`: the draft of the take in progress, else Saved dictations when some wait.
+    /// `fondation://dictation`: the draft of the take in progress, or of the one the activity says has stopped,
+    /// else Saved dictations when some wait.
     static func open(_ url: URL) {
         let d = MobileDictation.shared
-        if d.session.phase != .idle, let key = MSGlobalVoice.shared.ownerKey {
+        if d.session.phase != .idle || MSDictationLive.shared.endReason != nil, let key = MSGlobalVoice.shared.ownerKey {
             openDraft(key)
             return
         }

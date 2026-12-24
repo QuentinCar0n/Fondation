@@ -151,7 +151,7 @@ struct MobileComposerVoiceControl: View {
                     dictation.dismissError()
                     onOpenSettings()
                 } else {
-                    MSDictationLive.shared.retryAfterError()
+                    MSDictationLive.shared.retryAfterError(record: onStartDictation)
                 }
             }, onDismiss: { dictation.dismissError() })
         } else if rawAudioMic {
@@ -161,6 +161,7 @@ struct MobileComposerVoiceControl: View {
                 MobileComposerMicGlyph(dictation: dictation, isPad: isPad)
             }
             .buttonStyle(.plain)
+            .disabled(dictation.preparing) // one take at a time, in every chat (#19)
             .accessibilityLabel(dictation.recording ? "Stop voice input" : "Start voice input")
             .accessibilityValue(dictation.voiceState.accessibilityValue)
             .alert("Raw audio", isPresented: $rawAudioHint) {

@@ -58,6 +58,8 @@ enum MobileLaunchRoute {
     private(set) static var autoPath: [MobileRoute]?
     private static var backgroundedAt: Date?
     private static var pathAtBackground: [MobileRoute]?
+    /// The draft a dictation was writing to at that time.
+    private static var dictatedAtBackground: String?
 
     /// Routes the app put on the stack by itself (opening screen, return after 10 minutes, a chat started
     /// on one of them): no row was tapped, so they open with the standard push instead of the zoom.
@@ -217,20 +219,41 @@ enum MobileLaunchRoute {
         return t.runState.isWorking || t.runState.isAwaitingInput || t.pendingApprovals > 0 || (t.queuedTurns ?? 0) > 0
     }
 
-    static func didEnterBackground(path: [MobileRoute]) {
-        backgroundedAt = Date()
+    /// The draft of a chat or of a new chat, nil for the other pages.
+    private static func voiceKey(_ route: MobileRoute) -> String? {
+        switch route {
+        case .thread(let id): id
+        case .draft(let pid), .home(let pid): MobileVoiceKey.draft(pid)
+        case .chooseProject, .chatsList, .screen: nil
+        }
+    }
+
+    /// True when `path` holds the chat of a dictation (#19): `owner`, whose take records or becomes text, `left`,
+    /// whose take did when the person left, or one of `waiting`, whose dictated words are not sent yet.
+    static func keepsDictation(_ path: [MobileRoute], owner: String?, phase: DictationSession.Phase, left: String?, waiting: Set<String>) -> Bool {
+        let drafts = waiting.union([phase == .idle ? nil : owner, left].compactMap { $0 })
+        return path.contains { route in voiceKey(route).map { drafts.contains($0) } ?? false }
+    }
+
+    static func didEnterBackground(path: [MobileRoute], at date: Date = Date()) {
+        backgroundedAt = date
         pathAtBackground = path
+        dictatedAtBackground = MobileDictation.shared.session.phase == .idle ? nil : MSGlobalVoice.shared.ownerKey
     }
 
     /// Retour au premier plan : au-delà de 10 minutes, l'écran d'ouverture remplace la pile, sauf si un
     /// lien entrant l'a déjà changée, si l'utilisateur est sur l'accueil ou un brouillon, ou en mode « Last chat ».
     /// The open thread always stays when `isLive` says it is working or waits for the user, whatever the setting.
+    /// So does the chat of a dictation, also under a page opened from it (`keepsDictation`).
     static func resumeState(current: [MobileRoute], isLive: (String) -> Bool) -> [MobileRoute]? {
-        defer { backgroundedAt = nil; pathAtBackground = nil }
+        defer { backgroundedAt = nil; pathAtBackground = nil; dictatedAtBackground = nil }
         guard let since = backgroundedAt, Date().timeIntervalSince(since) > resetAfter,
               current == pathAtBackground, MobileOpenOnLaunch.current != .lastChat, !current.isEmpty else { return nil }
         switch current.last { case .draft?, .home?: return nil; default: break }
         if case .thread(let id)? = current.last, isLive(id) { return nil }
+        let voice = MSGlobalVoice.shared
+        if keepsDictation(current, owner: voice.ownerKey, phase: MobileDictation.shared.session.phase, left: dictatedAtBackground,
+                          waiting: Set(voice.pending.keys).union(DictationDraftTakes.shared.held.keys)) { return nil }
         autoPath = nil
         return []
     }

@@ -47,7 +47,7 @@ struct WelcomeSetupChecklist<AgentRows: View, FoundProjects: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Welcome to Fondation").font(.title.weight(.medium)).foregroundStyle(OnbColor.strong(scheme))
+                Text("Welcome to Fondation").textFont(.style(.title, weight: .medium)).foregroundStyle(OnbColor.strong(scheme))
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 12)
                 if progress.current == nil {
@@ -61,7 +61,7 @@ struct WelcomeSetupChecklist<AgentRows: View, FoundProjects: View>: View {
             }
             .padding(.bottom, 24)
             card(SetupStep.required)
-            Text("Optional").font(.callout).foregroundStyle(OnbColor.muted(scheme))
+            Text("Optional").textFont(.style(.callout)).foregroundStyle(OnbColor.muted(scheme))
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, 24).padding(.bottom, 8).padding(.leading, 16)
             card(SetupStep.optional)
@@ -114,11 +114,11 @@ struct WelcomeSetupChecklist<AgentRows: View, FoundProjects: View>: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 mark(state).frame(width: 20, alignment: .leading)
-                Text(step.title).font(.body)
+                Text(step.title).textFont(.style(.body))
                     .foregroundStyle(state == .waiting ? OnbColor.muted(scheme) : OnbColor.strong(scheme))
                 Spacer(minLength: 12)
                 if state == .done, let value = value(step) {
-                    Text(value).font(.callout).foregroundStyle(OnbColor.muted(scheme)).lineLimit(1).monospacedDigit()
+                    Text(value).textFont(.style(.callout)).foregroundStyle(OnbColor.muted(scheme)).lineLimit(1).monospacedDigit()
                 }
                 actions(step, state)
             }
@@ -141,7 +141,7 @@ struct WelcomeSetupChecklist<AgentRows: View, FoundProjects: View>: View {
             case .waiting, .optional: Image(systemName: "circle").foregroundStyle(OnbColor.muted(scheme))
             }
         }
-        .font(.body)
+        .textFont(.style(.body))
         .accessibilityHidden(true)
     }
 
@@ -190,7 +190,7 @@ struct WelcomeSetupChecklist<AgentRows: View, FoundProjects: View>: View {
                     Button("Choose folder…") { chooseFolder() }
                     Button("Find my projects") { findProjects() }
                 }
-                .menuStyle(.borderlessButton).fixedSize().font(.callout)
+                .menuStyle(.borderlessButton).fixedSize().textFont(.style(.callout))
                 .disabled(addingFolder || findingProjects)
                 .accessibilityLabel("Add a project")
             }
@@ -249,10 +249,10 @@ struct WelcomeSetupChecklist<AgentRows: View, FoundProjects: View>: View {
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text("Open Fondation on your iPhone or iPad, then scan this code.").font(.body).foregroundStyle(OnbColor.strong(scheme))
+                Text("Open Fondation on your iPhone or iPad, then scan this code.").textFont(.style(.body)).foregroundStyle(OnbColor.strong(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                 if let p = store.pairingInfo {
-                    Text("Fingerprint \(p.fingerprint)").font(.callout.monospaced()).foregroundStyle(OnbColor.muted(scheme))
+                    Text("Fingerprint \(p.fingerprint)").textFont(.style(.callout, design: .monospaced)).foregroundStyle(OnbColor.muted(scheme))
                         .textSelection(.enabled)
                     OnbButton("Copy link", kind: .outline, size: .sm) {
                         NSPasteboard.general.clearContents()

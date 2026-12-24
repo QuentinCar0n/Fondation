@@ -170,9 +170,9 @@ struct MobileBotTodayTab: View {
                         .frame(width: 30, height: 30)
                         .background(DataHue.accent.wash(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .accessibilityHidden(true)
-                    Text("Let \(bot.name) speak first").font(DataType.cardTitle).foregroundStyle(DataSurface.primary(scheme))
+                    Text("Let \(bot.name) speak first").textFont(DataType.cardTitle).foregroundStyle(DataSurface.primary(scheme))
                 }
-                Text("It checks in on its own every 30 minutes, outside quiet hours, and only writes when something deserves you.")
+                Text("It checks in on its own and writes only when something deserves you.")
                     .textFont(MSType.footnote).foregroundStyle(DataSurface.secondary(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
@@ -471,7 +471,7 @@ struct MobileTodayHeader: View {
 
     var body: some View {
         Text(title)
-            .font(DataType.section)
+            .textFont(DataType.section)
             .foregroundStyle(DataSurface.primary(scheme))
             .textCase(nil)
             .padding(.bottom, 4)

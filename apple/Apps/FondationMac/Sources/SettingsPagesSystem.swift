@@ -85,7 +85,7 @@ struct SourceControlSettingsPage: View {
             }
             SRow("Jujutsu") { SMuted("Coming Soon") }
             if gitVersion != "Checking…", !gitVersion.hasPrefix("git version"), !probes.isEmpty, probes.values.allSatisfy(\.isEmpty) {
-                SRow("Nothing detected yet", "Install Git on the server, add optional hosting integrations or credentials your workspace needs, then rescan.")
+                SRow("Nothing detected yet", "Install Git on the server, then rescan.", info: "Add the hosting integrations or credentials your workspace needs before you rescan.")
             }
         }
         SSection("Source control providers", accessory: {
@@ -153,7 +153,7 @@ struct SourceControlSettingsPage: View {
                     if !h.issues {
                         if let status, !status.isEmpty, h.id == "github", !status.lowercased().contains("logged in") {
                             let tool = "gh"
-                            SMuted("\(h.name) is not authenticated on this server. Sign in or configure credentials using the \(tool) tool on the server host to enable change request features.")
+                            SNote(h.name, "\(h.name) is not authenticated on this server. Sign in or configure credentials using the \(tool) tool on the server host to enable change request features.")
                         } else if let status, !status.isEmpty {
                             SMuted(hideAccounts ? status.components(separatedBy: "\n").first ?? status : status)
                         } else {
@@ -698,8 +698,7 @@ struct EnvironmentsSettingsPage: View {
     private var addSheet: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Add computer").textFont(16, weight: .semibold)
-            Text("Paste the pairing link of another machine (Settings > Sharing & access > Create link on that machine).")
-                .textFont(12.5).foregroundStyle(.secondary)
+            SNote("Paste the pairing link of another machine. To get it, open Settings > Sharing & access > Create link on that machine.")
             STextField(placeholder: "fondation://pair?env=…&endpoint=…&pk=…", text: $pairURI, width: 440, mono: true)
             HStack {
                 Spacer()
@@ -713,6 +712,7 @@ struct EnvironmentsSettingsPage: View {
             }
         }
         .padding(20)
+        .pageInfoHost("Add computer")
     }
 
     private func parse(_ uri: String) -> (env: String, endpoint: String, pk: String, name: String, secret: String?)? {
@@ -834,7 +834,7 @@ struct SharingSettingsPage: View {
                 HStack(alignment: .top, spacing: 20) {
                     QRCodeView(payload: pair.uri).frame(width: 180, height: 180)
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Scan with Fondation on iPhone or iPad, or paste the link in Add environment on another Mac.")
+                        Text("Scan with Fondation on iPhone or iPad, or paste the link on another Mac.")
                             .textFont(13).fixedSize(horizontal: false, vertical: true)
                         Text("Fingerprint \(pair.fingerprint)").textFont(12, design: .monospaced).foregroundStyle(.secondary)
                         SButton("Copy pairing link") { SettingsShell.copy(pair.uri) }

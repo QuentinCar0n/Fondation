@@ -108,7 +108,7 @@ struct BotTodayTab: View {
             TodayTile(symbol: BotProactiveStyle.sparkle, tint: DataHue.accent.mark(scheme), size: 36)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Let \(bot.name) speak first").textFont(14, weight: .semibold).foregroundStyle(FStyle.fg(scheme))
-                Text("A proactive bot checks in on its own every 30 minutes, outside quiet hours, and only writes when something deserves you. Everything else stays a quiet check.")
+                Text("It checks in on its own and writes only when something deserves you.")
                     .textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
@@ -352,9 +352,9 @@ struct TodayHeader: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(title).font(DataType.section).foregroundStyle(DataSurface.primary(scheme))
+            Text(title).textFont(DataType.section).foregroundStyle(DataSurface.primary(scheme))
             if let count, count > 0 {
-                Text("\(count)").font(DataType.smallNumber).foregroundStyle(DataSurface.secondary(scheme))
+                Text("\(count)").textFont(DataType.smallNumber).foregroundStyle(DataSurface.secondary(scheme))
                     .contentTransition(.numericText())
             }
         }

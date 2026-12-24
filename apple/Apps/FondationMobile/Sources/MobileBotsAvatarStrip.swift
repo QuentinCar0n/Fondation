@@ -86,6 +86,7 @@ struct MobileBotsAvatarStrip: View {
         .mobileZoomSource(.bot(bot.id), cornerRadius: Self.avatar / 2) // [motion]
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(bot.name), \(word.label)")
+        .accessibilityShowsLargeContentViewer { Text(bot.name) } // the name under the avatar stays small
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("fd.chats.bot.\(bot.id)")
     }
@@ -110,6 +111,7 @@ struct MobileBotsAvatarStrip: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("New bot")
+        .accessibilityShowsLargeContentViewer { Label("New bot", systemImage: "plus") }
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("fd.chats.bots.new")
     }

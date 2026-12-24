@@ -14,7 +14,7 @@ struct HealthCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 DataCardHeader(title: title, symbol: symbol, hue: hue)
-                if let subtitle { Text(subtitle).font(.system(.footnote)).foregroundStyle(DataSurface.secondary(scheme)) }
+                if let subtitle { Text(subtitle).textFont(.style(.footnote)).foregroundStyle(DataSurface.secondary(scheme)) }
             }
             .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 8)
             content
@@ -37,7 +37,7 @@ struct HealthChatsTab: View {
             if chats.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("No health chats yet. Pick a suggestion on Home.")
-                        .font(.system(.subheadline)).foregroundStyle(DataSurface.secondary(scheme))
+                        .textFont(.style(.subheadline)).foregroundStyle(DataSurface.secondary(scheme))
                     Button("Go to Home", action: onStart)
                         .healthButton()
                 }
@@ -47,10 +47,10 @@ struct HealthChatsTab: View {
                 Button { onOpen(c.id) } label: {
                     HStack(spacing: 10) {
                         Text(c.title.hasPrefix(healthChatTitlePrefix) ? String(c.title.dropFirst(healthChatTitlePrefix.count)) : c.title)
-                            .font(.system(.subheadline)).foregroundStyle(DataSurface.primary(scheme)).lineLimit(1)
+                            .textFont(.style(.subheadline)).foregroundStyle(DataSurface.primary(scheme)).lineLimit(1)
                         Spacer()
                         Text(Date(timeIntervalSince1970: Double(c.updatedAtMs) / 1000).formatted(.relative(presentation: .named)))
-                            .font(.system(.footnote)).foregroundStyle(DataSurface.secondary(scheme))
+                            .textFont(.style(.footnote)).foregroundStyle(DataSurface.secondary(scheme))
                     }
                     .padding(.horizontal, 16).padding(.vertical, 12)
                     .contentShape(Rectangle())
@@ -72,18 +72,18 @@ struct HealthRecordsTab: View {
                 let days = model.snapshot.days(m)
                 HStack(spacing: 12) {
                     Image(systemName: m.symbol)
-                        .font(.system(.footnote, weight: .semibold))
+                        .textFont(.style(.footnote, weight: .semibold))
                         .foregroundStyle(m.hue.ink(scheme))
                         .frame(width: 30, height: 30)
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(m.hue.wash(scheme)))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(m.title).font(.system(.subheadline)).foregroundStyle(DataSurface.primary(scheme))
+                        Text(m.title).textFont(.style(.subheadline)).foregroundStyle(DataSurface.primary(scheme))
                         Text(days.isEmpty ? "Nothing synced" : "\(days.first?.date ?? "") to \(days.last?.date ?? "")")
-                            .font(.system(.footnote).monospacedDigit()).foregroundStyle(DataSurface.secondary(scheme))
+                            .textFont(.style(.footnote).monospacedDigit()).foregroundStyle(DataSurface.secondary(scheme))
                     }
                     Spacer()
-                    Text("\(days.count) days").font(.system(.footnote).monospacedDigit()).foregroundStyle(DataSurface.secondary(scheme))
+                    Text("\(days.count) days").textFont(.style(.footnote).monospacedDigit()).foregroundStyle(DataSurface.secondary(scheme))
                 }
                 .padding(.horizontal, 16).padding(.vertical, 8)
                 .accessibilityElement(children: .combine)
@@ -103,17 +103,17 @@ struct HealthAccountsTab: View {
         VStack(alignment: .leading, spacing: 16) {
             HealthCard(title: "Sources", symbol: "antenna.radiowaves.left.and.right", hue: .teal) {
                 HStack(spacing: 12) {
-                    Image(systemName: "heart.fill").font(.system(.body, weight: .semibold)).foregroundStyle(DataHue.red.ink(scheme))
+                    Image(systemName: "heart.fill").textFont(.style(.body, weight: .semibold)).foregroundStyle(DataHue.red.ink(scheme))
                         .frame(width: 36, height: 36)
                         .background(Circle().fill(DataHue.red.wash(scheme)))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Apple Health\(model.snapshot.device.map { " on \($0)" } ?? "")").font(.system(.subheadline, weight: .medium))
+                        Text("Apple Health\(model.snapshot.device.map { " on \($0)" } ?? "")").textFont(.style(.subheadline, weight: .medium))
                             .foregroundStyle(DataSurface.primary(scheme))
                         Text(model.snapshot.lastSyncMs > 0
                              ? "Last sync \(Date(timeIntervalSince1970: Double(model.snapshot.lastSyncMs) / 1000).formatted(.relative(presentation: .named)))"
                              : platform == .mac ? "Connect from Fondation on your iPhone" : "Not synced yet")
-                            .font(.system(.footnote)).foregroundStyle(DataSurface.secondary(scheme))
+                            .textFont(.style(.footnote)).foregroundStyle(DataSurface.secondary(scheme))
                     }
                     Spacer()
                     if model.phoneSync != nil {
@@ -128,9 +128,9 @@ struct HealthAccountsTab: View {
                 ForEach(HealthMetric.allCases) { m in
                     Toggle(isOn: Binding(get: { model.snapshot.allowed(m) }, set: { on in Task { await model.setAccess(m, on) } })) {
                         HStack(spacing: 10) {
-                            Image(systemName: m.symbol).font(.system(.footnote, weight: .semibold)).foregroundStyle(m.hue.ink(scheme))
+                            Image(systemName: m.symbol).textFont(.style(.footnote, weight: .semibold)).foregroundStyle(m.hue.ink(scheme))
                                 .frame(width: 22).accessibilityHidden(true)
-                            Text(m.title).font(.system(.subheadline)).foregroundStyle(DataSurface.primary(scheme))
+                            Text(m.title).textFont(.style(.subheadline)).foregroundStyle(DataSurface.primary(scheme))
                             Spacer(minLength: 8)
                         }
                     }
@@ -142,7 +142,7 @@ struct HealthAccountsTab: View {
             }
             HealthCard(title: "Agent reads", subtitle: "Every time an agent or a chat read your health data. Values are never logged.", symbol: "list.bullet.clipboard.fill", hue: .graphite) {
                 if model.snapshot.reads.isEmpty {
-                    Text("No reads yet.").font(.system(.subheadline)).foregroundStyle(DataSurface.secondary(scheme))
+                    Text("No reads yet.").textFont(.style(.subheadline)).foregroundStyle(DataSurface.secondary(scheme))
                         .padding(.horizontal, 16).padding(.bottom, 8)
                 }
                 let reads = Array(model.snapshot.reads.prefix(40))
@@ -159,9 +159,8 @@ struct HealthAccountsTab: View {
             }
             HealthCard(title: "Privacy", symbol: "hand.raised.fill", hue: .mint) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Health data is kept in the Fondation data folder on this Mac, readable by your user only. It is never sent to Fondation's servers, never written to logs, and never used for anything but this page and the agents you allow.")
-                        .font(.system(.footnote)).foregroundStyle(DataSurface.secondary(scheme))
-                        .fixedSize(horizontal: false, vertical: true)
+                    PageNote("Privacy", "Health data stays on \(platform == .mac ? "this Mac" : "your Mac"). It is kept in the Fondation data folder, readable by your user only. It is never sent to Fondation's servers, never written to logs, and never used for anything but this page and the agents you allow.")
+                        .textFont(.style(.footnote)).foregroundStyle(DataSurface.secondary(scheme))
                     HStack(spacing: 8) {
                         Button(role: .destructive, action: onDelete) { Text("Delete data") }
                             .healthButton()

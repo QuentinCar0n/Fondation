@@ -77,7 +77,7 @@ public struct NoticeBanner: View {
                     Text("\u{00D7}\(record.count)")
                         .textFont(11, weight: .semibold).monospacedDigit()
                         .foregroundStyle(FStyle.fgMuted(scheme))
-                        .padding(.horizontal, 5).frame(height: 16)
+                        .padding(.horizontal, 5).padding(.vertical, 1).frame(minHeight: 16)
                         .background(FStyle.pill(scheme), in: Capsule())
                         .accessibilityLabel("\(record.count) times")
                 }

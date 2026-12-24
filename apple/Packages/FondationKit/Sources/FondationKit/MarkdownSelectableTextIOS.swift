@@ -63,7 +63,7 @@ enum MarkdownInlineAttributedIOS {
         )) ?? AttributedString(s)
         let out = NSMutableAttributedString()
         let para = NSMutableParagraphStyle()
-        para.lineSpacing = size * 0.43
+        para.lineSpacing = size * ReadingMetrics.lineSpacing
         let base = style.uiFont(size: size, weight: weight)
         let color: UIColor = muted ? .secondaryLabel : textColor
         for run in parsed.runs {

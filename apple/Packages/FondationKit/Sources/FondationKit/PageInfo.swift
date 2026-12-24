@@ -120,6 +120,64 @@ extension View {
     }
 }
 
+/// The explanation of a field or of a whole sheet. On a page with an info button, a long one keeps its
+/// first sentence here (`PageInfo.split`) and goes whole behind the button; elsewhere all of it stays.
+public struct PageNote: View {
+    @Environment(\.pageInfoHosted) private var hosted
+    let title: String
+    let text: String
+
+    /// `title`: what the text is about, shown above it behind the button. Without it, the text is about the page itself.
+    public init(_ title: String, _ text: String) {
+        self.title = title
+        self.text = text
+    }
+
+    public init(_ text: String) { self.init("", text) }
+
+    public var body: some View {
+        let parts = hosted ? PageInfo.split(text) : (inline: text, more: nil)
+        Group {
+            if let inline = parts.inline {
+                Text(inline).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+            }
+        }
+        .pageInfoNote(title, parts.more)
+    }
+}
+
+/// `pageInfoHost(_:inset:)`.
+private struct PageInfoHostModifier: ViewModifier {
+    let pageTitle: String
+    let inset: CGFloat
+    @State private var notes = PageInfoNotes()
+
+    func body(content: Content) -> some View {
+        content
+            .pageInfoHost(notes)
+            .overlay(alignment: .topTrailing) {
+                PageInfoNotesButton(pageTitle: pageTitle, notes: notes).padding(inset)
+            }
+    }
+}
+
+extension View {
+    /// Makes a sheet a page of its own: its explanations go behind an info button at its top right.
+    public func pageInfoHost(_ pageTitle: String, inset: CGFloat = 16) -> some View {
+        modifier(PageInfoHostModifier(pageTitle: pageTitle, inset: inset))
+    }
+
+    /// The same for a page that puts `PageInfoNotesButton` in its own header or toolbar.
+    public func pageInfoHost(_ notes: PageInfoNotes) -> some View {
+        environment(\.pageInfoHosted, true)
+            .onPreferenceChange(PageInfoNotesKey.self) { [notes] new in notes.set(new) }
+            // The notes are for this page only: the one behind it does not show them too.
+            .transformPreference(PageInfoNotesKey.self) { $0 = [] }
+    }
+}
+
 /// `PageInfoButton` for notes that live in a `PageInfoNotes`; nothing while the page has none.
 public struct PageInfoNotesButton: View {
     let pageTitle: String

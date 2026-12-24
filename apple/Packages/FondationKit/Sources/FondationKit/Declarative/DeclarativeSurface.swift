@@ -186,7 +186,7 @@ public struct DeclarativeSurface: View {
             VStack(alignment: .leading, spacing: DataMetrics.gridSpacing) {
                 if let stale = model.stale {
                     Label(stale, systemImage: "wifi.exclamationmark")
-                        .font(DataType.caption)
+                        .textFont(DataType.caption)
                         .foregroundStyle(DataSurface.secondary(scheme))
                         .accessibilityIdentifier("fd.declarative.stale")
                 }

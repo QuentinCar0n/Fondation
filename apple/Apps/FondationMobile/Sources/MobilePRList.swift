@@ -512,7 +512,7 @@ struct MobilePRListRow: View, Equatable {
                 HStack(spacing: 6) {
                     MobilePRAvatar(login: item.author)
                     (Text(item.repository).foregroundStyle(MStyle.muted) + Text(" #\(item.number)").foregroundStyle(MStyle.tertiary))
-                        .textFont(12).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                        .textFont(12).textLines(1, large: 3).frame(maxWidth: .infinity, alignment: .leading)
                     if item.visibility == "private" { Image(systemName: "lock.fill").glyphFont(10).foregroundStyle(MStyle.muted) }
                     if let s = item.stack {
                         HStack(spacing: 3) {

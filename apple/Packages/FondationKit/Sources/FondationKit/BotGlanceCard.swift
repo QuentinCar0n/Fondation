@@ -31,10 +31,10 @@ public struct BotGlanceCard: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(BotDayText.sentence(digest.pace))
-                        .font(DataType.sentence).foregroundStyle(DataSurface.primary(scheme))
+                        .textFont(DataType.sentence).foregroundStyle(DataSurface.primary(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                     if let caption {
-                        Text(caption).font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                        Text(caption).textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -66,11 +66,11 @@ public struct BotGlanceCard: View {
         RingGauge(rings, diameter: diameter) {
             VStack(spacing: 0) {
                 Text("\(digest.doneCount)")
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold).monospacedDigit())
+                    .textFont(.style(.largeTitle, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(DataSurface.primary(scheme))
                     .contentTransition(.numericText())
                     .minimumScaleFactor(0.5).lineLimit(1)
-                Text("done").font(.system(.caption, design: .rounded, weight: .semibold))
+                Text("done").textFont(.style(.caption, weight: .semibold, design: .rounded))
                     .foregroundStyle(DataSurface.secondary(scheme))
             }
             // The centre has a fixed room inside the ring: cap its type so it never runs over the stroke.
@@ -148,11 +148,11 @@ public struct BotGlanceCard: View {
             ForEach(list) { fact in factRow(fact) }
             if calm {
                 HStack(spacing: 8) {
-                    Image(systemName: "checkmark.circle.fill").font(.system(.subheadline, weight: .semibold))
+                    Image(systemName: "checkmark.circle.fill").textFont(.style(.subheadline, weight: .semibold))
                         .foregroundStyle(DataHue.mint.ink(scheme))
                         .accessibilityHidden(true)
                     Text(list.isEmpty ? "Nothing waiting, nothing planned" : "Nothing waiting")
-                        .font(.system(.subheadline, weight: .medium)).foregroundStyle(DataSurface.secondary(scheme))
+                        .textFont(.style(.subheadline, weight: .medium)).foregroundStyle(DataSurface.secondary(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
@@ -162,17 +162,17 @@ public struct BotGlanceCard: View {
 
     private func factRow(_ f: Fact) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: f.symbol).font(.system(.footnote, weight: .semibold))
+            Image(systemName: f.symbol).textFont(.style(.footnote, weight: .semibold))
                 .foregroundStyle(f.tone == .needsYou ? BotStyle.amber : f.hue.ink(scheme))
                 .frame(minWidth: 18) // grows with the text size: a fixed width let it run into the value
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 Text(f.value)
-                    .font(DataType.smallNumber)
+                    .textFont(DataType.smallNumber)
                     .foregroundStyle(f.tone == .needsYou ? BotStyle.amber : DataSurface.primary(scheme))
                     .contentTransition(.numericText())
                     .lineLimit(1).minimumScaleFactor(0.7)
-                Text(f.label).font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                Text(f.label).textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
         }

@@ -101,8 +101,8 @@ struct ArcTick: Shape {
     HStack(spacing: 24) {
         ProgressArc(fraction: 0.72, hue: .mint, ticks: [0.33, 0.66], label: "Recovery") {
             VStack(spacing: 0) {
-                Text("72").font(DataType.number)
-                Text("Recovery").font(DataType.caption).foregroundStyle(.secondary)
+                Text("72").textFont(DataType.number)
+                Text("Recovery").textFont(DataType.caption).foregroundStyle(.secondary)
             }
         }
         .frame(width: 120, height: 120)

@@ -199,8 +199,7 @@ struct SharingAccessRows: View {
     private var tailscaleSheet: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Enable Tailscale HTTPS").textFont(16, weight: .semibold)
-            Text("Runs tailscale serve so devices on your tailnet reach this machine over HTTPS. Requires Tailscale with HTTPS certificates turned on.")
-                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
+            SNote("Runs tailscale serve so devices on your tailnet reach this machine over HTTPS. Requires Tailscale with HTTPS certificates turned on.")
             Text("HTTPS port").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
             STextField(placeholder: "443", text: $portDraft, width: 120, mono: true).accessibilityLabel("HTTPS port")
             Text(tailscaleCommand).textFont(12, design: .monospaced).padding(8).frame(maxWidth: .infinity, alignment: .leading).sField()
@@ -218,6 +217,7 @@ struct SharingAccessRows: View {
             }
         }
         .padding(20).frame(width: 440)
+        .pageInfoHost("Tailscale HTTPS")
     }
 
     private var tailscaleCommand: String {

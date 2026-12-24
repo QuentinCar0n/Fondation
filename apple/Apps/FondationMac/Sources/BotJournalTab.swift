@@ -34,7 +34,7 @@ struct BotJournalTab: View {
                 }
                 if !queue.isEmpty { queueSection.padding(.bottom, 20) }
                 HStack(spacing: 10) {
-                    Text("Actions").font(DataType.section).foregroundStyle(DataSurface.primary(scheme))
+                    Text("Actions").textFont(DataType.section).foregroundStyle(DataSurface.primary(scheme))
                     Spacer()
                     turnMenu
                 }
@@ -93,7 +93,7 @@ struct BotJournalTab: View {
     private var queueSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                Text("Queue").font(DataType.section).foregroundStyle(DataSurface.primary(scheme))
+                Text("Queue").textFont(DataType.section).foregroundStyle(DataSurface.primary(scheme))
                 Text("\(queue.count)").textFont(12).monospacedDigit().foregroundStyle(FStyle.textMuted(scheme))
             }
             .padding(.bottom, 8)
@@ -197,7 +197,7 @@ struct BotJournalTab: View {
                 Image(systemName: "list.bullet.rectangle").glyphFont(24, weight: .light).foregroundStyle(FStyle.textDim(scheme))
                 Text(turnFilter == nil ? "No actions yet" : "No actions in this turn")
                     .textFont(14, weight: .medium).foregroundStyle(FStyle.fg(scheme))
-                Text("Each time \(bot.name) looks at or acts on the Mac, the action shows here with its decision and result.")
+                Text("Each time \(bot.name) looks at or acts on the Mac, the action shows here.")
                     .textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
                     .multilineTextAlignment(.center).frame(maxWidth: 380)
             }

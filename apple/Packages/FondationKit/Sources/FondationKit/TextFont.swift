@@ -19,11 +19,13 @@ public struct TextFont: Equatable, Sendable {
 
     private enum Kind: Equatable, Sendable {
         case size(CGFloat, Font.Weight, Font.Design?)
+        case style(Font.TextStyle, Font.Weight?, Font.Design?)
         case native(Font)
     }
 
     private let kind: Kind
     private let growth: Growth
+    private var tabularDigits = false
 
     public init(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design? = nil, growth: Growth = .text) {
         kind = .size(size, weight, design)
@@ -40,13 +42,38 @@ public struct TextFont: Equatable, Sendable {
         TextFont(size, weight: weight, design: design)
     }
 
-    /// A system text style, or a font that already follows the text size.
+    /// A system text style that follows the person's text size on every platform: as the system draws it
+    /// on the iPhone and iPad, scaled by the Text size setting on the Mac, where the system styles stay
+    /// at one size.
+    public static func style(_ style: Font.TextStyle, weight: Font.Weight? = nil, design: Font.Design? = nil) -> TextFont {
+        TextFont(kind: .style(style, weight, design))
+    }
+
+    /// Digits of one width, so a changing value never jitters.
+    public func monospacedDigit() -> TextFont {
+        var f = self
+        f.tabularDigits = true
+        return f
+    }
+
+    /// A font that already follows the text size.
     public static func native(_ font: Font) -> TextFont { TextFont(kind: .native(font)) }
 
     /// `points` maps the size at the default text size to the size on screen.
     func font(monoName: String?, points: (CGFloat, Growth) -> CGFloat) -> Font {
+        let font = plainFont(monoName: monoName, points: points)
+        return tabularDigits ? font.monospacedDigit() : font
+    }
+
+    private func plainFont(monoName: String?, points: (CGFloat, Growth) -> CGFloat) -> Font {
         switch kind {
         case .native(let font): return font
+        case .style(let style, let weight, let design):
+            #if os(macOS)
+            return .system(size: points(TextGrowth.macSize(style), growth), weight: weight ?? (style == .headline ? .bold : .regular), design: design)
+            #else
+            return .system(style, design: design, weight: weight)
+            #endif
         case .size(let size, let weight, let design):
             let grown = points(size, growth)
             if design == .monospaced, let monoName { return .custom(monoName, fixedSize: grown).weight(weight) }
@@ -80,6 +107,20 @@ public enum TextGrowth {
         return growth == .glyph ? min(grown, size * glyphLimit) : grown
     }
     #endif
+
+    /// Points of a system text style on the Mac, the same at every setting of the system.
+    static func macSize(_ style: Font.TextStyle) -> CGFloat {
+        switch style {
+        case .largeTitle: 26
+        case .title: 22
+        case .title2: 17
+        case .title3: 15
+        case .callout: 12
+        case .subheadline: 11
+        case .footnote, .caption, .caption2: 10
+        default: 13 // headline, body
+        }
+    }
 
     /// Mac: `scale` is the Text size setting over its default. Text of 10 pt or more never goes
     /// under 10 pt; smaller text keeps its size.
@@ -191,6 +232,20 @@ extension View {
     /// text sizes. `fixed`: exactly `height` at the usual sizes.
     public func textRow(height: CGFloat, fixed: Bool = false) -> some View {
         modifier(TextRowHeight(height: height, fixed: fixed))
+    }
+}
+
+/// A bar of menus and buttons that scrolls sideways at the accessibility text sizes instead of
+/// being cut at its edge.
+struct ScrollsAtLargeText: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        if typeSize.isAccessibilitySize {
+            ScrollView(.horizontal) { content }.scrollIndicators(.hidden)
+        } else {
+            content
+        }
     }
 }
 

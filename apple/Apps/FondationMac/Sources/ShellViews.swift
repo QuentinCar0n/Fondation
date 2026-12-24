@@ -506,7 +506,7 @@ struct ContinueElsewhereDialog: View {
                         Button("Link one in Settings", action: onLinkMachine).buttonStyle(.plain)
                             .textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                     }
-                    Text("Link another machine running Fondation, such as a VPS, so agents here can launch and drive chats there.")
+                    Text("Link another machine that runs Fondation, such as a VPS.")
                         .textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
                 }
             } else {

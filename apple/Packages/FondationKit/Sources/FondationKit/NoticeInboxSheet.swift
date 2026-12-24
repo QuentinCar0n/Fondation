@@ -43,8 +43,8 @@ public struct NoticeInboxSheet: View {
                         HStack(spacing: 12) {
                             NoticeSymbolTile(symbol: "checkmark", tint: FStyle.done)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text("All clear").font(.body.weight(.medium)).foregroundStyle(.primary)
-                                Text("Requests and approvals show up here.").font(.subheadline).foregroundStyle(FStyle.fgMuted(scheme))
+                                Text("All clear").textFont(.style(.body, weight: .medium)).foregroundStyle(.primary)
+                                Text("Requests and approvals show up here.").textFont(.style(.subheadline)).foregroundStyle(FStyle.fgMuted(scheme))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -85,7 +85,7 @@ public struct NoticeInboxSheet: View {
                             }
                     }
                     if !hasRecent {
-                        Text("No recent notifications").font(.subheadline).foregroundStyle(FStyle.fgMuted(scheme))
+                        Text("No recent notifications").textFont(.style(.subheadline)).foregroundStyle(FStyle.fgMuted(scheme))
                     }
                 } header: {
                     sectionTitle("Recent")
@@ -134,7 +134,7 @@ public struct NoticeInboxSheet: View {
     /// Section title in sentence case, muted at 5.9:1 (light) and 7:1 (dark) on the page.
     private func sectionTitle(_ text: String) -> some View {
         Text(text)
-            .font(.subheadline.weight(.semibold))
+            .textFont(.style(.subheadline, weight: .semibold))
             .foregroundStyle(FStyle.fgMuted(scheme))
             .textCase(nil)
             .accessibilityAddTraits(.isHeader)
@@ -195,7 +195,7 @@ struct NoticeRecentRow: View {
                         }
                     }
                     Text(detail)
-                        .font(.subheadline)
+                        .textFont(.style(.subheadline))
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         // The whole sentence, at its full height: a cut or squeezed line reads as
                         // clipped text in the accessibility audit (host-pressure notice, NT1).
@@ -218,12 +218,12 @@ struct NoticeRecentRow: View {
     }
 
     private var titleText: some View {
-        Text(title).font(.body.weight(unread ? .semibold : .regular)).foregroundStyle(.primary)
+        Text(title).textFont(.style(.body, weight: unread ? .semibold : .regular)).foregroundStyle(.primary)
     }
 
     private var timeText: some View {
         Text(date, format: .relative(presentation: .named, unitsStyle: .abbreviated))
-            .font(.subheadline).monospacedDigit()
+            .textFont(.style(.subheadline).monospacedDigit())
             .foregroundStyle(FStyle.fgMuted(scheme))
     }
 }
@@ -243,15 +243,15 @@ struct NoticeRequestRow: View {
             HStack(alignment: .top, spacing: 12) {
                 NoticeSymbolTile(symbol: notice.kind.systemImage, tint: tint)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(notice.title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                    Text(notice.title).textFont(.style(.body, weight: .semibold)).foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
                     if !notice.body.isEmpty {
-                        Text(notice.body).font(.subheadline).foregroundStyle(FStyle.fgMuted(scheme))
+                        Text(notice.body).textFont(.style(.subheadline)).foregroundStyle(FStyle.fgMuted(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityLabel(ApprovalCode.spoken(in: notice.body))
                     }
                     if let error = center.answerErrors[notice.id] {
-                        Text(error).font(.subheadline).foregroundStyle(.red)
+                        Text(error).textFont(.style(.subheadline)).foregroundStyle(.red)
                     }
                     // At accessibility sizes the time goes under the text: beside it, it squeezed the title.
                     if typeSize.isAccessibilitySize { requestTime }
@@ -281,7 +281,7 @@ struct NoticeRequestRow: View {
         if busy { ProgressView().controlSize(.small) }
         ForEach(AppNoticeAction.displayOrder(notice.actions)) { a in
             Button { Task { await center.perform(a.id, on: notice.id) } } label: {
-                Text(a.title).font(.subheadline.weight(.semibold))
+                Text(a.title).textFont(.style(.subheadline, weight: .semibold))
                     .lineLimit(oneLine ? 1 : nil)
                     .fixedSize(horizontal: oneLine, vertical: false)
                     .frame(maxWidth: .infinity).frame(minHeight: 30)
@@ -293,7 +293,7 @@ struct NoticeRequestRow: View {
 
     private var requestTime: some View {
         Text(notice.createdAt, format: .relative(presentation: .named, unitsStyle: .abbreviated))
-            .font(.subheadline).foregroundStyle(FStyle.fgMuted(scheme))
+            .textFont(.style(.subheadline)).foregroundStyle(FStyle.fgMuted(scheme))
     }
 
     private struct RequestButtonStyle: ViewModifier {

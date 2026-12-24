@@ -119,7 +119,7 @@ struct AddUsageLimitSourceSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(http ? "Add an HTTP quota source" : "Add a CLIProxyAPI hub").settingsFont(15, .semibold)
                 .foregroundStyle(SettingsColors.strong(scheme))
-            SMuted(http ? "Read quotas from an endpoint on \(environmentName)."
+            SNote(http ? "Read quotas from an endpoint on \(environmentName)."
                         : "Show the quota of every Codex, Claude, and Grok account the hub pools, next to the providers on \(environmentName). The key stays on that server.")
             field(http ? "Endpoint URL" : "Hub URL") { STextField(placeholder: "https://hub.example.ts.net:8318", text: $url, width: nil, mono: true) }
             field(http ? "Bearer token (optional)" : "Management key") {
@@ -140,6 +140,7 @@ struct AddUsageLimitSourceSheet: View {
             }
         }
         .padding(20).frame(width: 440)
+        .pageInfoHost(http ? "HTTP quota source" : "CLIProxyAPI hub")
     }
 
     private func field<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
@@ -180,7 +181,7 @@ struct TextGeneratorsSection: View {
         SSection("Text generators", accessory: {
             SSmallButton("Add generator", icon: "plus") { adding = true }
         }) {
-            if generators.isEmpty { SRow("No text generators yet", "Add a model API to write chat titles, commit messages, and other short text without starting a coding agent.") }
+            if generators.isEmpty { SRow("No text generators yet", info: "Add a model API to write chat titles, commit messages, and other short text without starting a coding agent.") }
             ForEach(generators) { g in
                 SRow(g.enabled ? g.name : "\(g.name) · Disabled", g.baseUrl) {
                     HStack(spacing: 6) {
@@ -243,7 +244,7 @@ struct AddTextGeneratorSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Add a text generator").settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme))
-            SMuted("Writes chat titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this environment.")
+            SNote("Writes chat titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this environment.")
             if let (g, count) = connected {
                 SMuted("\(g.name) is connected and lists \(count) models. Switch any of these to it, or keep what they use now.")
                 HStack { Spacer(); SButton("Done", prominent: true) { onDone(g) } }
@@ -272,6 +273,7 @@ struct AddTextGeneratorSheet: View {
             }
         }
         .padding(20).frame(width: 480)
+        .pageInfoHost("Text generator")
     }
 
     private func connect() async {

@@ -76,7 +76,7 @@ public struct BotSegmentedTabs<ID: Hashable>: View {
                     .minimumScaleFactor(0.8)
                 if s.badge > 0 {
                     Text("\(s.badge)")
-                        .font(.system(.caption2, design: .rounded, weight: .bold).monospacedDigit())
+                        .textFont(.style(.caption2, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(scheme == .dark ? Color.black : Color.white)
                         .padding(.horizontal, 5)
                         .frame(minWidth: 16, minHeight: 16)

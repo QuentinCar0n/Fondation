@@ -44,8 +44,7 @@ struct SidebarRowLayoutSheet: View {
                 spacerSource
             }
             ForEach(SidebarRowLayout.lines, id: \.self) { lineRow($0) }
-            Text("A chat’s status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.")
-                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
+            SNote("Time and status", "A chat’s status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.")
             rowHeight
             HStack {
                 SButton("Reset") { layout = .standard }
@@ -56,6 +55,7 @@ struct SidebarRowLayoutSheet: View {
         }
         .padding(20)
         .frame(width: 680)
+        .pageInfoHost("Sidebar chat rows")
         .onAppear { layout = SidebarRowLayout.decode(layoutJSON) }
     }
 

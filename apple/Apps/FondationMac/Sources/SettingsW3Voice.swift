@@ -103,7 +103,8 @@ struct ReadAloudHostedRows: View {
     @State private var previewing = false
 
     var body: some View {
-        SRow("API key", hasKey ? "Stored in this Mac's keychain. Replies are sent to OpenAI only when you read one aloud." : "This environment has no OpenAI API key. Add one with the key button.") {
+        SRow("API key", hasKey ? "Stored in this Mac's keychain." : "This environment has no OpenAI API key. Add one with the key button.",
+             info: hasKey ? "Replies are sent to OpenAI only when you read one aloud." : "") {
             SButton("Manage key", systemImage: "key") { managing = true }
                 .accessibilityLabel("Manage read-aloud key")
         }
@@ -172,8 +173,7 @@ struct ReadAloudKeySheet: View {
             if confirmRemove {
                 Text("Read aloud turns off until you add a key again.").settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
             } else {
-                Text("Reply text is sent to OpenAI with your key when you read it aloud. The key stays in this Mac's keychain.")
-                    .settingsFont(13).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
+                SNote("Reply text is sent to OpenAI with your key when you read it aloud. The key stays in this Mac's keychain.")
                 Text("API key").settingsFont(12, .medium)
                 SecureField("", text: $key, prompt: Text("Enter API key"))
                     .textFieldStyle(.plain).settingsFont(13)
@@ -208,5 +208,6 @@ struct ReadAloudKeySheet: View {
         }
         .padding(20)
         .frame(width: 440)
+        .pageInfoHost("OpenAI key")
     }
 }

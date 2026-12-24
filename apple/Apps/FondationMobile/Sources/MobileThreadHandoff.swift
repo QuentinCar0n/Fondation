@@ -30,7 +30,7 @@ struct MobileThreadHandoffSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("The chat moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.")
+                    PageNote("The chat moves with its code, and this copy becomes read-only. The move includes the conversation, commits you have not pushed and uncommitted changes.")
                         .textFont(14).foregroundStyle(MStyle.muted).padding(.bottom, 8)
                     if outboxWaiting {
                         Text("A message is still waiting to send from this device. Send or discard it first.")
@@ -69,6 +69,7 @@ struct MobileThreadHandoffSheet: View {
                 }
                 .padding(.horizontal, 20).padding(.top, 12)
             }
+            .msPageInfo()
             .navigationTitle("Continue on another machine")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }

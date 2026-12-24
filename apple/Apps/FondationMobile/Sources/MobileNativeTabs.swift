@@ -145,8 +145,8 @@ struct MobileChooseProjectScreen: View {
             HStack(spacing: 12) {
                 icon.frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).textFont(16, weight: .bold).foregroundStyle(MStyle.fg).lineLimit(1)
-                    Text(subtitle).textFont(13).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle)
+                    Text(title).textFont(16, weight: .bold).foregroundStyle(MStyle.fg).textLines(1, large: 3)
+                    Text(subtitle).textFont(13).foregroundStyle(MStyle.muted).textLines(1, large: 3).truncationMode(.middle)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right").glyphFont(14, weight: .semibold).foregroundStyle(MStyle.chevron)

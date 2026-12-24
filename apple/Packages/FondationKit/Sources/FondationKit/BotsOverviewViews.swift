@@ -127,8 +127,8 @@ public struct BotsEmptyHero: View {
             BotsHeroMark(size: 148)
                 .padding(.top, 8)
             VStack(spacing: 8) {
-                headline.font(.system(.title2, weight: .bold)).multilineTextAlignment(.center)
-                pitch.font(.system(.body)).multilineTextAlignment(.center)
+                headline.textFont(.style(.title2, weight: .bold)).multilineTextAlignment(.center)
+                pitch.textFont(.style(.body)).multilineTextAlignment(.center)
             }
             VStack(alignment: .leading, spacing: 14) {
                 benefit("tray.full.fill", Self.benefits[0])
@@ -147,12 +147,12 @@ public struct BotsEmptyHero: View {
     /// blocks and the button fit together.
     private var compact: some View {
         VStack(alignment: .leading, spacing: 12) {
-            headline.font(.system(.title3, weight: .bold))
-            pitch.font(.system(.subheadline))
+            headline.textFont(.style(.title3, weight: .bold))
+            pitch.textFont(.style(.subheadline))
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Self.benefits, id: \.self) { line in
                     Text(line)
-                        .font(.system(.footnote))
+                        .textFont(.style(.footnote))
                         .foregroundStyle(DataSurface.primary(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -185,12 +185,12 @@ public struct BotsEmptyHero: View {
     private func benefit(_ symbol: String, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Image(systemName: symbol)
-                .font(.system(.subheadline, weight: .semibold))
+                .textFont(.style(.subheadline, weight: .semibold))
                 .foregroundStyle(.tint)
                 .frame(width: 24)
                 .accessibilityHidden(true)
             Text(text)
-                .font(.system(.subheadline))
+                .textFont(.style(.subheadline))
                 .foregroundStyle(DataSurface.primary(scheme))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -211,7 +211,7 @@ public struct BotsCreateButton: View {
             // The theme accent with its readable label (white or ink, at least 4.5:1): white on
             // the light dark-mode indigo failed the contrast audit.
             Label("Create a bot", systemImage: "plus")
-                .font(.system(.body, weight: .semibold))
+                .textFont(.style(.body, weight: .semibold))
                 .foregroundStyle(FStyle.onAccent(scheme))
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(Capsule().fill(FStyle.accent(scheme)))
@@ -321,12 +321,12 @@ public struct BotOverviewCard: View {
             BotAvatar(bot: bot, size: 48, needsYou: word.isNeedsYou, ringGap: DataSurface.card(scheme))
             VStack(alignment: .leading, spacing: 4) {
                 Text(bot.name)
-                    .font(.system(.headline))
+                    .textFont(.style(.headline))
                     .foregroundStyle(DataSurface.primary(scheme))
                     .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 status
                 if let detail {
-                    Text(detail).font(.system(.footnote)).foregroundStyle(DataSurface.secondary(scheme))
+                    Text(detail).textFont(.style(.footnote)).foregroundStyle(DataSurface.secondary(scheme))
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
                 if typeSize.isAccessibilitySize, !channels.isEmpty { channelIcons }
@@ -334,7 +334,7 @@ public struct BotOverviewCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if !typeSize.isAccessibilitySize, !channels.isEmpty { channelIcons }
             Image(systemName: "chevron.right")
-                .font(.system(.footnote, weight: .semibold))
+                .textFont(.style(.footnote, weight: .semibold))
                 .foregroundStyle(DataSurface.tertiary(scheme))
         }
     }
@@ -351,13 +351,13 @@ public struct BotOverviewCard: View {
         HStack(spacing: 6) {
             Circle().fill(dot).frame(width: 7, height: 7)
             Text(Self.statusText(word))
-                .font(.system(.subheadline, weight: word.isNeedsYou ? .semibold : .medium))
+                .textFont(.style(.subheadline, weight: word.isNeedsYou ? .semibold : .medium))
                 .foregroundStyle(word.isNeedsYou ? BotStyle.amber : DataSurface.secondary(scheme))
                 .fixedSize()
                 .botShimmer(word == .working)
             if done, digest.doneCount > 0 {
                 Text("· \(digest.doneCount) done today")
-                    .font(.system(.subheadline))
+                    .textFont(.style(.subheadline))
                     .foregroundStyle(DataSurface.secondary(scheme))
                     .fixedSize()
                     .monospacedDigit()
@@ -382,11 +382,11 @@ public struct BotOverviewCard: View {
     private func meta(_ title: String, _ value: String, symbol: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Label(title, systemImage: symbol)
-                .font(.system(.caption, weight: .medium))
+                .textFont(.style(.caption, weight: .medium))
                 .foregroundStyle(DataSurface.secondary(scheme))
                 .labelStyle(.titleAndIcon)
             Text(value)
-                .font(.system(.subheadline))
+                .textFont(.style(.subheadline))
                 .foregroundStyle(DataSurface.primary(scheme))
                 .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -453,7 +453,7 @@ public struct BotsActivityList: View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Activity")
-                    .font(.system(.title3, weight: .bold))
+                    .textFont(.style(.title3, weight: .bold))
                     .foregroundStyle(DataSurface.primary(scheme))
                     .accessibilityAddTraits(.isHeader)
                 VStack(spacing: 0) {
@@ -475,18 +475,18 @@ public struct BotsActivityList: View {
             BotAvatar(botId: item.botId, avatar: item.avatar, size: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
-                    .font(.system(.subheadline))
+                    .textFont(.style(.subheadline))
                     .foregroundStyle(DataSurface.primary(scheme))
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("\(item.botName) · \(BotJournalText.time(item.at, now: now))")
-                    .font(.system(.caption))
+                    .textFont(.style(.caption))
                     .foregroundStyle(DataSurface.secondary(scheme))
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: style.symbol)
-                .font(.system(.caption, weight: .semibold))
+                .textFont(.style(.caption, weight: .semibold))
                 .foregroundStyle(style.hue.ink(scheme))
                 .accessibilityHidden(true)
         }

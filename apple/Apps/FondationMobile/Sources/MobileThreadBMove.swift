@@ -159,7 +159,7 @@ struct MobileThreadBHandoffCard: View {
                         button("Try again") { retrySheet = store.shell?.activeThreads.first { $0.id == threadId } }
                         Button("Dismiss") { dismiss(h) }
                             .textFont(14, weight: .semibold).foregroundStyle(MStyle.fg)
-                            .frame(height: 34).padding(.horizontal, 12).buttonStyle(.plain)
+                            .padding(.vertical, 4).frame(minHeight: 34).padding(.horizontal, 12).buttonStyle(.plain)
                     }
                 default: EmptyView()
                 }

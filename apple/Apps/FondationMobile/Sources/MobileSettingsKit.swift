@@ -417,6 +417,15 @@ struct MSSwitch: View {
     }
 }
 
+/// The hint of an action or link row: a sentence that explains goes behind the info button, a few
+/// words that only repeat the label stay with VoiceOver.
+enum MSRowHint {
+    static func note(_ hint: String?) -> String? {
+        guard let hint, hint.count > 45 else { return nil }
+        return PageInfoText.localized(hint)
+    }
+}
+
 /// SettingsRow : ligne qui pousse une page, valeur à droite et chevron.
 struct MSLinkRow<Destination: View>: View {
     var icon: String? = nil
@@ -442,6 +451,7 @@ struct MSLinkRow<Destination: View>: View {
             .accessibilityHint(hint ?? "")
             .accessibilityAddTraits(.isButton)
         }
+        .pageInfoNote(PageInfoText.localized(label), MSRowHint.note(hint))
     }
 }
 
@@ -474,6 +484,7 @@ struct MSActionRow: View {
             .accessibilityHint(hint ?? "")
             .accessibilityAddTraits(.isButton)
         }
+        .pageInfoNote(PageInfoText.localized(label), MSRowHint.note(hint))
     }
 }
 

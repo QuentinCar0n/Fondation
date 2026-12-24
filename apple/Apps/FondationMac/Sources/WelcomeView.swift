@@ -140,7 +140,7 @@ struct WelcomeView: View {
             HStack(spacing: 14) {
                 OnbCheckbox(isOn: $usageStats)
                     .accessibilityLabel("Show usage stats from agent logs on this Mac")
-                Text("Show usage stats from agent logs on this Mac").font(.body).foregroundStyle(OnbColor.strong(scheme))
+                Text("Show usage stats from agent logs on this Mac").textFont(.style(.body)).foregroundStyle(OnbColor.strong(scheme))
                     .onTapGesture { usageStats.toggle() }
             }
             .padding(.leading, 2).frame(minHeight: 48)
@@ -158,7 +158,7 @@ struct WelcomeView: View {
     private var agentRows: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let catalogError {
-                Text(catalogError).font(.callout).foregroundStyle(FStyle.stop)
+                Text(catalogError).textFont(.style(.callout)).foregroundStyle(FStyle.stop)
             }
             if catalog.isEmpty && catalogError == nil { ProgressView().controlSize(.small) }
             ForEach(core) { a in agentRow(a) }
@@ -465,7 +465,7 @@ struct WelcomeView: View {
     @ViewBuilder private var foundProjects: some View {
         if let discoverError {
             HStack(spacing: 8) {
-                Text("Could not check projects. \(discoverError)").font(.callout).foregroundStyle(FStyle.stop).lineLimit(2)
+                Text("Could not check projects. \(discoverError)").textFont(.style(.callout)).foregroundStyle(FStyle.stop).lineLimit(2)
                 Spacer()
                 OnbButton("Retry", kind: .outline, size: .sm) { Task { await discover() } }
             }
@@ -476,8 +476,8 @@ struct WelcomeView: View {
                 discoveredBlock(d)
                 if let importError {
                     VStack(alignment: .leading, spacing: 2) {
-                        if let importErrorTitle { Text(importErrorTitle).font(.callout.weight(.medium)).foregroundStyle(FStyle.stop) }
-                        Text(importError).font(.callout).foregroundStyle(OnbColor.muted(scheme)).lineLimit(3).textSelection(.enabled)
+                        if let importErrorTitle { Text(importErrorTitle).textFont(.style(.callout, weight: .medium)).foregroundStyle(FStyle.stop) }
+                        Text(importError).textFont(.style(.callout)).foregroundStyle(OnbColor.muted(scheme)).lineLimit(3).textSelection(.enabled)
                     }
                 }
             }
@@ -493,7 +493,7 @@ struct WelcomeView: View {
                     .foregroundStyle(OnbColor.muted(scheme))
                     .frame(width: 16, height: 16).padding(.leading, 2).frame(width: 32, alignment: .leading)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(d.isEmpty ? "No projects found" : "Your recent projects are already added").font(.body)
+                    Text(d.isEmpty ? "No projects found" : "Your recent projects are already added").textFont(.style(.body))
                         .foregroundStyle(OnbColor.strong(scheme))
                 }
                 Spacer()
@@ -618,10 +618,10 @@ struct WelcomeView: View {
     private var terminalSection: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 0) {
-                Image(systemName: "terminal").font(.body).foregroundStyle(OnbColor.muted(scheme))
+                Image(systemName: "terminal").textFont(.style(.body)).foregroundStyle(OnbColor.muted(scheme))
                     .frame(width: 32, alignment: .leading)
                 Text(cliAdded ? "Added to ~/.zshrc. Open a new terminal to use fondationd." : "Use fondationd from any terminal. Adds one line to ~/.zshrc.")
-                    .font(.body).foregroundStyle(OnbColor.strong(scheme))
+                    .textFont(.style(.body)).foregroundStyle(OnbColor.strong(scheme))
                 Spacer()
                 if let s = cliState, !(s.installed && s.onPath), !cliAdded {
                     OnbButton(s.installed ? "Add to PATH" : "Install", kind: .outline, size: .sm) {
@@ -636,20 +636,20 @@ struct WelcomeView: View {
                 }
             }
             .frame(minHeight: 48)
-            if let cliError { Text(cliError).font(.callout).foregroundStyle(FStyle.stop).padding(.leading, 32) }
+            if let cliError { Text(cliError).textFont(.style(.callout)).foregroundStyle(FStyle.stop).padding(.leading, 32) }
         }
         .task { cliState = await CliCommandRow.probe() }
     }
 
     private var footer: some View {
         Button("Privacy policy") { showPrivacy = true }
-            .buttonStyle(.plain).font(.callout).underline().foregroundStyle(OnbColor.muted(scheme))
+            .buttonStyle(.plain).textFont(.style(.callout)).underline().foregroundStyle(OnbColor.muted(scheme))
             .accessibilityAddTraits(.isLink)
             .padding(.vertical, 12).frame(maxWidth: .infinity)
             .background(OnbColor.canvas(scheme))
             .popover(isPresented: $showPrivacy, arrowEdge: .top) {
                 Text("Fondation runs entirely on this Mac. It reads agent history and logs locally to find projects and usage, and never uploads analytics.")
-                    .font(.callout).frame(width: 300).padding(12)
+                    .textFont(.style(.callout)).frame(width: 300).padding(12)
             }
     }
 

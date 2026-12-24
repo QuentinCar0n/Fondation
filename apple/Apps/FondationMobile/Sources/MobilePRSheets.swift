@@ -144,8 +144,12 @@ struct MobilePRReviewersScreen: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let result, !result.listCandidates { idEntry } else { candidateList }
+                if let result, !result.listCandidates { idEntry } else {
+                    candidateList
+                        .pageInfoNote("", "Tap someone to request a review. Tap a requested reviewer to remove the request. Changes are sent when you close this sheet.")
+                }
             }
+            .msPageInfo()
             .navigationTitle("Request review").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -171,7 +175,7 @@ struct MobilePRReviewersScreen: View {
         let shown = people.filter { q.isEmpty || $0.login.localizedCaseInsensitiveContains(q) || ($0.name ?? "").localizedCaseInsensitiveContains(q) }
         return List {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Tap someone to request a review. Tap a requested reviewer to remove the request. Changes are sent when you close this sheet.")
+                Text("Changes are sent when you close this sheet.")
                     .textFont(12).foregroundStyle(MStyle.muted)
                 if !allowed {
                     Text("Requesting reviews requires write access and an open pull request.").textFont(12).foregroundStyle(MStyle.muted)

@@ -147,7 +147,7 @@ public struct UsageLimitCard: View {
                 }
             }
             if let error {
-                Text(error).font(.callout).foregroundStyle(FStyle.stop)
+                Text(error).textFont(.style(.callout)).foregroundStyle(FStyle.stop)
             }
             if showDetails, let details {
                 FErrorDetailsBox(details)

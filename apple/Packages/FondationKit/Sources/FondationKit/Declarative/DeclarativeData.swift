@@ -84,11 +84,11 @@ struct DeclarativeSection<Content: View>: View {
     }
 
     private var name: some View {
-        Text(title).font(DataType.cardTitle).foregroundStyle(DataSurface.secondary(scheme))
+        Text(title).textFont(DataType.cardTitle).foregroundStyle(DataSurface.secondary(scheme))
     }
 
     @ViewBuilder private var value: some View {
-        if let trailing { Text(trailing).font(DataType.smallNumber).foregroundStyle(DataSurface.primary(scheme)) }
+        if let trailing { Text(trailing).textFont(DataType.smallNumber).foregroundStyle(DataSurface.primary(scheme)) }
     }
 }
 
@@ -141,7 +141,7 @@ struct DeclarativeBars: View {
                 }
             }
         }
-        .font(DataType.caption)
+        .textFont(DataType.caption)
         .foregroundStyle(DataSurface.secondary(scheme))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(["Chart", bars.period].compactMap { $0 }.joined(separator: ", "))

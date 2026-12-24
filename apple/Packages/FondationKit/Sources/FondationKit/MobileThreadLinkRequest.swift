@@ -141,6 +141,7 @@ struct MobileLinkRequestSheet: View {
         if let machine { return machine.label }
         return url.map(mobileLinkDestination)
     }
+    @State private var infoNotes = PageInfoNotes()
     private var targetKey: String { "\(selected ?? "none")\n\(needsAddress ? address.trimmingCharacters(in: .whitespaces) : "")" }
     private var pairingCode: String { codeFor == targetKey ? code : "" }
     /// Machine connue mais non jointe : `LinkPairingWait` tant qu'on n'a pas choisi de coller un code.
@@ -157,7 +158,7 @@ struct MobileLinkRequestSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Agents here can then launch, message and wait on chats there. It appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
+                        PageNote("Agents here can then launch, message and wait on chats there. It appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
                             .font(.subheadline).foregroundStyle(.secondary)
                         if let url, machine != nil {
                             Text(url).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -187,7 +188,7 @@ struct MobileLinkRequestSheet: View {
                             .accessibilityLabel("Address")
                     }
                     if useExisting, let targetName {
-                        Text("This environment is already linked to \(targetName). The agent can use that link as it is; change its access in Settings → Environments.")
+                        PageNote("Existing link", "This environment is already linked to \(targetName). The agent can use that link as it is; change its access in Settings → Environments.")
                             .font(.subheadline).foregroundStyle(.secondary)
                     } else if selected != nil {
                         if waiting, let machine {
@@ -206,7 +207,7 @@ struct MobileLinkRequestSheet: View {
                             }
                         }
                         accessSection
-                        Text("An agent here never gets more there than its own mode here either. Chats it starts there cannot change that environment's own chats, projects or settings.")
+                        PageNote("Access", "An agent here never gets more there than its own mode here either. Chats it starts there cannot change that environment's own chats, projects or settings.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if let error {
@@ -231,6 +232,12 @@ struct MobileLinkRequestSheet: View {
                     .buttonBorderShape(.capsule)
                 }
                 .padding(20)
+            }
+            .pageInfoHost(infoNotes)
+            .toolbar {
+                if !infoNotes.notes.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) { PageInfoNotesButton(pageTitle: "About this page", notes: infoNotes) }
+                }
             }
             .navigationTitle(pickMachine || targetName == nil ? "Link a machine" : "Link \(targetName!)")
             .navigationBarTitleDisplayMode(.inline)

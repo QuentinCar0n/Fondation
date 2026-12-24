@@ -63,7 +63,7 @@ struct MobileQueuedEditBanner: View {
         HStack(spacing: 8) {
             Image(systemName: "pencil").glyphFont(12).foregroundStyle(MStyle.muted)
             Text("Editing queued message")
-                .textFont(12).foregroundStyle(MStyle.muted).lineLimit(1)
+                .textFont(12).foregroundStyle(MStyle.muted).textLines(1, large: 3)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Cancel", action: onCancel)
                 .textFont(14, weight: .medium)
@@ -98,7 +98,7 @@ struct MobileQueuedAttachmentChip: View {
             }
             .frame(width: 24, height: 24)
             .clipShape(RoundedRectangle(cornerRadius: 6))
-            Text(name).textFont(12).foregroundStyle(MStyle.fg).lineLimit(1) // [w4] « Audio »
+            Text(name).textFont(12).foregroundStyle(MStyle.fg).textLines(1, large: 3) // [w4] « Audio »
             Button(action: onRemove) {
                 Image(systemName: "xmark.circle.fill").glyphFont(14).foregroundStyle(MStyle.muted)
             }

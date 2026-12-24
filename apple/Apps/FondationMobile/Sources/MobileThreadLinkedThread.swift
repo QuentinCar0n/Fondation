@@ -45,6 +45,7 @@ struct MobileLinkedThreadView: View {
     @Bindable var store: FondationStoreViewModel
     let target: MobileLinkedThreadTarget
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.timelineReplyScale) private var replyScale
     @State private var page: TimelinePage?
     @State private var items: [TurnItem] = []
     @State private var failure: (title: String, detail: String?, retryable: Bool)?
@@ -140,19 +141,22 @@ struct MobileLinkedThreadView: View {
         }
     }
 
+    /// The size of the messages of every other chat.
+    private var messageSize: CGFloat { ReadingMetrics.mobileMessage * replyScale }
+
     @ViewBuilder private func row(_ item: TurnItem) -> some View {
         switch item.kind.type {
         case "user_message":
             HStack {
                 Spacer(minLength: 40)
                 Text(HealthSummaryAttachment.extract(item.kind.text ?? "").rest)
-                    .font(.subheadline)
+                    .textFont(messageSize)
                     .textSelection(.enabled)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.tertiarySystemFill)))
             }
         case "assistant_message":
-            MarkdownView(item.kind.text ?? "", textSize: 15)
+            MarkdownView(item.kind.text ?? "", textSize: messageSize)
         default:
             let open = expanded.contains(item.id)
             Button {

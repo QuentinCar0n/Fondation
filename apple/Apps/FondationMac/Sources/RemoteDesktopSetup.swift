@@ -275,15 +275,14 @@ struct RemoteDesktopSetupSheetContent: View {
         }
         .padding(22)
         .frame(width: 540)
+        .pageInfoHost("Remote desktop")
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Set up remote desktop").textFont(16, weight: .semibold)
                 .foregroundStyle(SettingsColors.strong(scheme))
-            Text(subtitle)
-                .settingsFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
-                .fixedSize(horizontal: false, vertical: true)
+            if summary == .helperOff { SMuted(subtitle) } else { SNote(subtitle) }
         }
         .accessibilityElement(children: .combine)
     }

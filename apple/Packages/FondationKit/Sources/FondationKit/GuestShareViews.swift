@@ -181,9 +181,8 @@ public struct GuestShareCreateView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Share with guest").textFont(FStyle.heading(15))
                 .foregroundStyle(FStyle.textStrong(scheme))
-            Text("The guest sees the chat as you do, including command output and the agent's reasoning. Each message they send waits for you.")
+            PageNote("The guest sees the chat as you do. That includes command output and the agent's reasoning. Each message they send waits for you.")
                 .textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
-                .fixedSize(horizontal: false, vertical: true)
             if let url {
                 HStack(spacing: 8) {
                     Text(url)
@@ -226,6 +225,7 @@ public struct GuestShareCreateView: View {
         }
         .padding(20)
         .frame(width: 440)
+        .pageInfoHost("Share with guest")
         .task { active = try? await store.guestShare(threadId: threadId) }
     }
 

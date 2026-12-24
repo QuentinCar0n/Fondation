@@ -205,7 +205,7 @@ struct MobileSettingsProviders: View {
                 if p.available && p.models.isEmpty && p.authRequired == "credentials" && cfg?.enabled != false {
                     Button("Connect") { connecting = p }
                         .textFont(15, weight: .semibold).foregroundStyle(.white)
-                        .padding(.horizontal, 14).frame(height: 36).background(MStyle.primary, in: Capsule())
+                        .padding(.horizontal, 14).padding(.vertical, 4).frame(minHeight: 36).background(MStyle.primary, in: Capsule())
                         .buttonStyle(.plain)
                         .accessibilityLabel("Connect to \(p.label)")
                 }

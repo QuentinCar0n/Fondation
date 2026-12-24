@@ -469,14 +469,14 @@ struct MobileScheduledTasksSettings: View {
             HStack(alignment: .top, spacing: 4) {
                 Button { editing = t.id } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(t.title).textFont(MSType.body).foregroundStyle(MStyle.fg).lineLimit(1)
+                        Text(t.title).textFont(MSType.body).foregroundStyle(MStyle.fg).textLines(1, large: 3)
                         Text(subtitle)
-                            .textFont(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(2)
+                            .textFont(MSType.footnote).foregroundStyle(MStyle.muted).textLines(2, large: 4)
                         // [ios-parity2] Échec du dernier lancement, sinon la prochaine exécution.
                         if let e = lastErrors[t.id] {
                             Text("Last run failed: \(e)").textFont(MSType.footnote).foregroundStyle(MStyle.danger).lineLimit(2)
                         } else if t.enabled, let next = MSTaskNextRun.next(t, options[t.id]) {
-                            Text(MSTaskNextRun.format(next)).textFont(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
+                            Text(MSTaskNextRun.format(next)).textFont(MSType.footnote).foregroundStyle(MStyle.muted).textLines(1, large: 3)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -750,9 +750,11 @@ struct MSProviderRow: View {
             HStack(spacing: 12) {
                 HStack(spacing: MSMetrics.rowIconGap) {
                     Image(systemName: icon).glyphFont(17).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
-                    Text(label).textFont(MSType.body).lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(ready ? (detail ?? "") : "Not installed").textFont(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
+                    TextStack(spacing: 4) { // the state goes under the name at the accessibility sizes (#21)
+                        Text(label).textFont(MSType.body).textLines(1, large: 3)
+                        Spacer(minLength: 0)
+                        Text(ready ? (detail ?? "") : "Not installed").textFont(MSType.footnote).foregroundStyle(MStyle.muted).textLines(1, large: 3)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)

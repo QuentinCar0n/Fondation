@@ -14,6 +14,8 @@ public enum ReadingMetrics {
     public static let macListTitle: CGFloat = 14
     /// Space between two timeline rows (messages, tool groups, cards) on both platforms.
     public static let timelineGap: CGFloat = 22
+    /// Space added between two lines of a message or a reply, as a part of its size.
+    public static let lineSpacing: CGFloat = 0.43
     /// Space between a reply and its action bar.
     public static let replyActionsGap: (mobile: CGFloat, mac: CGFloat) = (12, 8)
 }

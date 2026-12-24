@@ -41,7 +41,7 @@ struct MobileTriggerMenu: View {
                                         .textFont(12, weight: .medium)
                                         .foregroundStyle(secondary)
                                         .padding(.horizontal, 8)
-                                        .frame(height: 28, alignment: .bottomLeading)
+                                        .frame(minHeight: 28, alignment: .bottomLeading)
                                         .accessibilityAddTraits(.isHeader)
                                 }
                                 row(item, kind: trigger.kind, highlighted: idx == controller.highlighted)
@@ -50,7 +50,7 @@ struct MobileTriggerMenu: View {
                         .padding(8)
                     }
                     .scrollIndicators(.never)
-                    .frame(height: min(288, CGFloat(controller.items.count) * 36 + 16))
+                    .modifier(MobileTriggerMenuHeight.Frame(rows: controller.items.count))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -75,7 +75,7 @@ struct MobileTriggerMenu: View {
                 glyph(item.glyph)
                 (Text(item.titlePrefix ?? "").foregroundColor(secondary) + Text(item.title).foregroundColor(FStyle.fg(scheme)))
                     .textFont(12, weight: .medium)
-                    .lineLimit(1)
+                    .textLines(1, large: 2)
                     .layoutPriority(1)
                 if let sub = item.subtitle {
                     Text(sub).textFont(12).foregroundStyle(secondary).lineLimit(1).truncationMode(.tail)
@@ -86,7 +86,7 @@ struct MobileTriggerMenu: View {
                         .textFont(11, weight: .medium)
                         .foregroundStyle(secondary)
                         .padding(.horizontal, 6)
-                        .frame(height: 18)
+                        .frame(minHeight: 18)
                         .background(FStyle.pill(scheme))
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                 }

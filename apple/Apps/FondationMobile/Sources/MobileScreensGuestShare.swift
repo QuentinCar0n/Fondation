@@ -54,6 +54,7 @@ struct MobileScreensGuestShareSheet: View {
                 }
                 .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 24)
             }
+            .msPageInfo()
             .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle("Share with guest")
             .navigationBarTitleDisplayMode(.inline)
@@ -80,7 +81,7 @@ struct MobileScreensGuestShareSheet: View {
                     .background(MStyle.card, in: Circle())
                     .overlay(Circle().stroke(MStyle.borderSubtle))
                     .accessibilityHidden(true)
-                Text("The guest sees the chat as you do, including command output and the agent's reasoning. Each message they send waits for you.")
+                PageNote("The guest sees the chat as you do. That includes command output and the agent's reasoning. Each message they send waits for you.")
                     .textFont(14).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }

@@ -27,7 +27,7 @@ public struct BotWorkCard: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .bottom, spacing: 12) {
                     Text(sentence)
-                        .font(DataType.sentence).foregroundStyle(DataSurface.primary(scheme))
+                        .textFont(DataType.sentence).foregroundStyle(DataSurface.primary(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if chart == nil {

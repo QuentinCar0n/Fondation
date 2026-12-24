@@ -25,6 +25,7 @@ struct AutomationPage: View {
     @Binding var tab: AutomationTab
     var onClose: () -> Void = {}
     @State private var previewURL: URL?
+    @State private var infoNotes = PageInfoNotes()
     @Environment(\.colorScheme) private var scheme
 
     private var detail: AutomationDetail? { automations.details[automationId] }
@@ -32,7 +33,7 @@ struct AutomationPage: View {
     var body: some View {
         VStack(spacing: 0) {
             if let d = detail {
-                AutomationPageHeader(automations: automations, detail: d, tab: $tab)
+                AutomationPageHeader(automations: automations, detail: d, notes: infoNotes, tab: $tab)
                 ScrollView {
                     Group {
                         switch tab {
@@ -48,6 +49,7 @@ struct AutomationPage: View {
                     .frame(maxWidth: 920, alignment: .topLeading)
                     .frame(maxWidth: .infinity, alignment: .top)
                 }
+                .pageInfoHost(infoNotes)
             } else {
                 Spacer()
                 ProgressView().controlSize(.small)
@@ -77,6 +79,7 @@ struct AutomationPage: View {
 struct AutomationPageHeader: View {
     var automations: AutomationsStore
     let detail: AutomationDetail
+    let notes: PageInfoNotes
     @Binding var tab: AutomationTab
     @Environment(\.colorScheme) private var scheme
 
@@ -105,6 +108,7 @@ struct AutomationPageHeader: View {
                     SSmallButton("Stop", icon: "stop.fill") { Task { await automations.stopNight(a.id) } }
                         .help("Stop the current night after cancelling the agent's turn")
                 }
+                PageInfoNotesButton(pageTitle: a.name, notes: notes)
             }
             .padding(.top, 10)
             if detail.stopped {
@@ -290,7 +294,7 @@ struct AutomationOverviewTab: View {
                                         trailing: detail.review.isEmpty ? nil : "from last night")
                 AutomationCard {
                     if detail.review.isEmpty {
-                        AutomationEmptyRow(text: "Nothing to review. Fixed issues show up here in the morning with their PDF report and draft PR.")
+                        AutomationEmptyRow(text: "Nothing to review. Fixed issues show up here in the morning.")
                     }
                     ForEach(Array(detail.review.enumerated()), id: \.element.id) { i, item in
                         if i > 0 { Divider().overlay(FStyle.hairline(scheme)) }
@@ -500,7 +504,7 @@ struct AutomationQueueTab: View {
                     }
                 }
             }
-            Text("A removed issue stays out until you requeue it from a run. An issue that loses its label leaves the queue at the next refresh.")
+            PageNote("Queue", "A removed issue stays out until you requeue it from a run. An issue that loses its label leaves the queue at the next refresh.")
                 .textFont(11.5).foregroundStyle(FStyle.textDim(scheme))
         }
     }
@@ -741,7 +745,7 @@ struct AutomationSettingsTab: View {
                 row("Draft pull request") {
                     Toggle("", isOn: $draft).toggleStyle(.switch).labelsHidden()
                 }
-                Text("The agent works in a fresh worktree of the project, never merges, and opens a pull request only when its tests pass.")
+                PageNote("Agent", "The agent never merges. It works in a fresh worktree of the project and opens a pull request only when its tests pass.")
                     .textFont(11.5).foregroundStyle(FStyle.textDim(scheme))
             }
             HStack(spacing: 8) {

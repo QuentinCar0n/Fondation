@@ -77,7 +77,7 @@ struct MobileComposerPromptField: View {
     var body: some View {
         TextField(placeholder, text: $text, axis: .vertical)
             .textFieldStyle(.plain)
-            .font(isPad ? .subheadline : .body)
+            .font(.body) // the size of a message, on iPad too (#21)
             .foregroundStyle(FStyle.fg(scheme))
             .lineLimit(1...(typeSize.isAccessibilitySize ? 3 : (isPad ? 8 : 6)))
             .focused(focused)

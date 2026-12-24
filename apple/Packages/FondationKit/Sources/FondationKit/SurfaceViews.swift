@@ -146,9 +146,9 @@ public struct DiffInspectorView: View {
             .padding(.horizontal, 12)
             // minWidth 0 : un en-tête trop large ne dicte plus la largeur du panneau (sinon toute la
             // vue s'élargit, se centre et déborde à gauche sous le scroller du fil).
+            .modifier(ScrollsAtLargeText())
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            .frame(height: 40)
-            .clipped()
+            .textRow(height: 40, fixed: true)
             .onChange(of: store.diffScope) { _, _ in refresh() }
             .onChange(of: store.diffBase) { _, _ in refresh() }
             .onChange(of: store.diffIgnoreWhitespace) { _, _ in refresh() }
@@ -323,7 +323,7 @@ public struct DiffInspectorView: View {
             }
         } label: { DropdownLabel(title: scopeTitle) }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .frame(height: 28)
+            .frame(minHeight: 28)
             .help("Diff scope")
             .accessibilityLabel("Diff scope: \(scopeTitle)")
     }
@@ -352,7 +352,7 @@ public struct DiffInspectorView: View {
             // Largeur à la taille du libellé (borné à 24 caractères) : pas de vide ni de troncature
             // arbitraire ; quand la place manque, ViewThatFits passe à une variante plus compacte.
             .fixedSize()
-            .frame(height: 28)
+            .frame(minHeight: 28)
             .disabled(!targetApplies)
             .help("Change comparison target")
             .accessibilityLabel("Change comparison target. Currently \(baseTitle)")
@@ -476,7 +476,7 @@ public struct DiffInspectorView: View {
         } label: { DropdownLabel(title: Self.clipped(title, 20), strong: false) }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
             .fixedSize()
-            .frame(height: 28)
+            .frame(minHeight: 28)
             .help("Repository: \(title)")
             .accessibilityLabel("Repository: \(title)")
     }
@@ -596,7 +596,7 @@ public struct DiffInspectorView: View {
                     Text(file.path)
                         .textFont(13)
                         .foregroundStyle(FStyle.text(scheme))
-                        .lineLimit(1)
+                        .textLines(1, large: 3)
                         .truncationMode(.middle)
                     Spacer(minLength: 6)
                 }
@@ -619,7 +619,7 @@ public struct DiffInspectorView: View {
             DiffStat(added: file.added, removed: file.removed)
         }
         .padding(.horizontal, 12)
-        .frame(height: 32)
+        .textRow(height: 32, fixed: true)
         .contextMenu {
             Button(open ? "Collapse file" : "Expand file") {
                 if open { expanded.remove(file.path) } else { expanded.insert(file.path) }
@@ -2603,7 +2603,7 @@ public struct PullRequestsSurfaceView: View {
                                         Spacer(minLength: 4)
                                         if hasUpdate(pr) {
                                             Text("Updated").textFont(10.5, weight: .medium).foregroundStyle(FStyle.working)
-                                                .padding(.horizontal, 6).frame(height: 16)
+                                                .padding(.horizontal, 6).padding(.vertical, 1).frame(minHeight: 16)
                                                 .background(FStyle.working.opacity(0.14), in: Capsule())
                                         } else if isWatched(pr) {
                                             Image(systemName: "eye").glyphFont(10.5).foregroundStyle(FStyle.textMuted(scheme))
@@ -2665,7 +2665,7 @@ public struct PullRequestsSurfaceView: View {
                                             Text(issue.author).textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                                             ForEach(issue.labels.prefix(3), id: \.self) { l in
                                                 Text(l).textFont(11).foregroundStyle(FStyle.text(scheme))
-                                                    .padding(.horizontal, 6).frame(height: 16)
+                                                    .padding(.horizontal, 6).padding(.vertical, 1).frame(minHeight: 16)
                                                     .background(FStyle.pill(scheme), in: Capsule())
                                             }
                                             Spacer()

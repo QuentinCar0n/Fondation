@@ -76,7 +76,7 @@ struct SourceHostDetails: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SMuted(host.hint)
+            SNote(host.name, host.hint)
             if !host.issues, signedInHosts.count > 0 {
                 ForEach(signedInHosts, id: \.self) { h in
                     HStack {

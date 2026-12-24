@@ -33,7 +33,7 @@ struct MobileBotJournalTab: View {
                 if !entries.isEmpty { BotJournalSummaryCard(summary: BotJournalSummary(entries), filtered: turnFilter != nil) }
                 if !queue.isEmpty { queueSection }
                 HStack(spacing: 10) {
-                    Text("Actions").font(DataType.section).foregroundStyle(DataSurface.primary(scheme))
+                    Text("Actions").textFont(DataType.section).foregroundStyle(DataSurface.primary(scheme))
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
                     turnMenu
@@ -98,7 +98,7 @@ struct MobileBotJournalTab: View {
     private var queueSection: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
-                Text("Queue").font(DataType.section).foregroundStyle(DataSurface.primary(scheme))
+                Text("Queue").textFont(DataType.section).foregroundStyle(DataSurface.primary(scheme))
                 Text("\(queue.count)").textFont(13).monospacedDigit().foregroundStyle(MStyle.tertiary)
             }
             .padding(.horizontal, 4)

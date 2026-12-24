@@ -410,9 +410,8 @@ struct MobileScreensLinkSeveralSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text("Agents here can then launch, message and wait on chats on each machine you pick. Each appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
+                    PageNote("Agents here can then launch, message and wait on chats on each machine you pick. Each appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
                         .textFont(14).foregroundStyle(MStyle.muted)
-                        .fixedSize(horizontal: false, vertical: true)
                     if machines.isEmpty {
                         Text("This app knows no other machines. Add them under Environments first.")
                             .textFont(14).foregroundStyle(MStyle.muted)
@@ -472,6 +471,7 @@ struct MobileScreensLinkSeveralSheet: View {
                 }
                 .padding(20)
             }
+            .msPageInfo()
             .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle("Link several environments")
             .navigationBarTitleDisplayMode(.inline)

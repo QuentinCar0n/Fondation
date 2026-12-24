@@ -24,12 +24,12 @@ struct HealthSyncFlow: View {
             ForEach(steps, id: \.title) { s in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Image(systemName: s.symbol)
-                        .font(.system(.subheadline))
+                        .textFont(.style(.subheadline))
                         .foregroundStyle(DataSurface.secondary(scheme))
                         .frame(width: 24)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(s.title).font(.system(.subheadline, weight: .semibold)).foregroundStyle(DataSurface.primary(scheme))
-                        Text(s.text).font(.system(.footnote)).foregroundStyle(DataSurface.secondary(scheme))
+                        Text(s.title).textFont(.style(.subheadline, weight: .semibold)).foregroundStyle(DataSurface.primary(scheme))
+                        Text(s.text).textFont(.style(.footnote)).foregroundStyle(DataSurface.secondary(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
@@ -114,7 +114,7 @@ struct HealthPromptCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Image(systemName: prompt.symbol)
-                        .font(.system(.body, weight: .semibold))
+                        .textFont(.style(.body, weight: .semibold))
                         .foregroundStyle(prompt.hue.ink(scheme))
                         .frame(width: 36, height: 36)
                         .background(Circle().fill(prompt.hue.wash(scheme)))
@@ -123,17 +123,17 @@ struct HealthPromptCard: View {
                         ProgressView().controlSize(.small)
                     } else {
                         Image(systemName: "arrow.up.right")
-                            .font(.system(.footnote, weight: .bold))
+                            .textFont(.style(.footnote, weight: .bold))
                             .foregroundStyle(DataSurface.tertiary(scheme))
                     }
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(prompt.title)
-                        .font(.system(.subheadline, weight: .semibold))
+                        .textFont(.style(.subheadline, weight: .semibold))
                         .foregroundStyle(DataSurface.primary(scheme))
                         .lineLimit(1)
                     Text(prompt.detail)
-                        .font(DataType.caption)
+                        .textFont(DataType.caption)
                         .foregroundStyle(DataSurface.secondary(scheme))
                         .lineLimit(2, reservesSpace: true)
                         .multilineTextAlignment(.leading)

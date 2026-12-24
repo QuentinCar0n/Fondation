@@ -224,7 +224,7 @@ struct MobileChatRow: View, Equatable {
                 }
                 .foregroundStyle(s.color)
             } else if let (text, color) = statusText {
-                Text(text).foregroundStyle(color).lineLimit(1).layoutPriority(-1)
+                Text(text).foregroundStyle(color).textLines(1, large: 3).layoutPriority(-1)
             }
             if data.shelf != .snoozed && data.status?.timerStartMs == nil && shows.shows("time") {
                 if statusText != nil { dot }
@@ -232,14 +232,14 @@ struct MobileChatRow: View, Equatable {
             }
             if context == .flat, let name = data.projectName, t.projectId != Project.noProjectId {
                 dot
-                Text(name).foregroundStyle(MStyle.muted).lineLimit(1)
+                Text(name).foregroundStyle(MStyle.muted).textLines(1, large: 3)
             }
             Spacer(minLength: 0)
             if !data.issues.isEmpty { MobileThreadAIssueChip(links: data.issues, onOpen: onOpenIssues) }
             if let pr = data.pullRequest, shows.shows("pullRequest") { pullRequestChip(pr) }
         }
         .textFont(13)
-        .frame(height: MobileChatRowMetrics.subtitleHeight)
+        .frame(height: MobileChatRowMetrics.large ? nil : MobileChatRowMetrics.subtitleHeight)
     }
 
     /// Separator only, drawn as a shape: a "·" text was its own accessibility element, too thin for the

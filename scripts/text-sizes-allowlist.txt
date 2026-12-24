@@ -10,6 +10,3 @@ apple/Apps/FondationMobile/Widgets/FondationDictationLiveActivity.swift 8 # widg
 apple/Apps/FondationMobile/Widgets/FondationTurnLiveActivity.swift 10 # widget extension (no FondationKit): the system fixes its height
 apple/Apps/FondationMobile/Widgets/FondationWidgets.swift 13 # widget extension (no FondationKit): the system fixes its height
 apple/Packages/FondationKit/Sources/FondationKit/MarkdownExtras.swift 2 # labels inside a drawn diagram, zoomed as a whole
-# Owned by other work in progress: move to .textFont(...), then drop the lines.
-apple/Packages/FondationKit/Sources/FondationKit/MarkdownImageBlock.swift 2
-apple/Packages/FondationKit/Sources/FondationKit/TimelineMessageAttachments.swift 4

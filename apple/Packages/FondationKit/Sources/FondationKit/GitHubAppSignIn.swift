@@ -245,6 +245,7 @@ public struct GitHubAppSignInCard: View {
         .accessibilityIdentifier("github-app-card")
     }
 
+    private static let limit = "GitHub requests use the app's higher rate limit, in repositories where the app is installed."
     private static let why = "A far higher API rate limit than a personal token or CLI login."
 
     private var header: some View {
@@ -270,8 +271,8 @@ public struct GitHubAppSignInCard: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(model.notConfiguredText, systemImage: "exclamationmark.triangle")
                 .textFont(13, weight: .semibold).foregroundStyle(FStyle.text(scheme))
-            Text("Create the app on github.com, then paste its client ID, slug and name here. Until then, GitHub requests use \(fallbackText).")
-                .textFont(12).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+            PageNote("Set up the app", "Create the app on github.com, then paste its client ID, slug and name here. Until then, GitHub requests use \(fallbackText).")
+                .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
             HStack(spacing: 8) {
                 pill("Setup guide", icon: "book") { Task { await model.loadGuide(); showGuide = true } }
                 pill(configuring ? "Close" : "Configure", icon: "slider.horizontal.3") { toggleConfig() }
@@ -327,8 +328,8 @@ public struct GitHubAppSignInCard: View {
                 .textFont(13, weight: .semibold).foregroundStyle(FStyle.text(scheme))
                 .accessibilityLabel("Signed-in GitHub account")
                 .accessibilityValue(s.login ?? "")
-            Text("Signed in. GitHub requests use the app's higher rate limit, in repositories where the app is installed.")
-                .textFont(12).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                .pageInfoNote("Rate limit", infoHosted ? Self.limit : nil)
+            if !infoHosted { Text(Self.limit).textFont(12).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true) }
             HStack(spacing: 8) {
                 if let u = s.installUrl.flatMap(URL.init(string:)) {
                     pill("Install on an organization", icon: "building.2") { openURL(u) }

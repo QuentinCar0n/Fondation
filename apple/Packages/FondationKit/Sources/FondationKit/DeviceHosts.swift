@@ -47,7 +47,7 @@ struct DeviceHostSections: View {
                 Label(h.label, systemImage: h.kind == "ssh" ? "server.rack" : "cloud")
                     .textFont(14).foregroundStyle(FStyle.text(scheme)).lineLimit(1)
                 Text(h.kindTitle).textFont(11, weight: .medium).foregroundStyle(FStyle.textMuted(scheme))
-                    .padding(.horizontal, 6).frame(height: 18)
+                    .padding(.horizontal, 6).padding(.vertical, 1).frame(minHeight: 18)
                     .background(Capsule().fill(FStyle.pill(scheme)))
                 Spacer()
                 HStack(spacing: 5) {

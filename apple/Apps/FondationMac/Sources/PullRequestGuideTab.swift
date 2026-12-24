@@ -75,9 +75,9 @@ struct PullRequestGuideTab: View {
             Text(guide.running ? "Writing a review guide" : (failure == nil ? "No review guide yet" : "Could not write a review guide"))
                 .textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
             Text(guide.running
-                 ? (guide.error ?? "An agent is reading the change. A large one takes a few minutes. You can leave; you will be told when it is ready.")
+                 ? (guide.error ?? "You can leave. You will be told when it is ready.")
                  : (failure == nil
-                    ? (guide.error ?? "A guide is a tour of the change: stops through the code in reading order, with the calls only a maintainer can make.")
+                    ? (guide.error ?? "A guide is a tour of the change, in reading order.")
                     : "Check the review guide model in Settings → Source control & issues."))
                 .textFont(12).foregroundStyle(AU.muted(scheme))
                 .multilineTextAlignment(.center).frame(maxWidth: 448)

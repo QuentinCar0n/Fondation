@@ -28,8 +28,14 @@ enum MobileAccountPresentation {
         case .connecting?: return "Available · Checking relay status..."
         case .approvalRequired(let host)?: return "Approve this device on \(host) if it shows code \(AccountStore.shared.approvalCode). If it shows a shorter code, update Fondation there."
         case .failed(let m)?: return m + " On \(h.name), check Settings > Fondation Connect or run `fondationd connect status`."
-        default: return h.online ? "Available · Relay online" : "Relay is offline: other devices cannot reach this environment. On \(h.name), check Settings > Fondation Connect or run `fondationd connect status`. It stays on your Fondation Connect account and keeps its host space. Deregister it under Fondation Account → Registered servers to free it."
+        default: return h.online ? "Available · Relay online" : "Relay is offline"
         }
+    }
+
+    /// What to do about a machine whose relay is offline, for the page's info button (#14). Nil otherwise.
+    static func hostHelp(_ h: AccountHostRecord, phase: AccountRelayTunnel.Phase?) -> String? {
+        guard phase == nil || phase == .idle, !h.online else { return nil }
+        return "Other devices cannot reach this environment. On \(h.name), check Settings > Fondation Connect or run `fondationd connect status`. It stays on your Fondation Connect account and keeps its host space. Deregister it under Fondation Account → Registered servers to free it."
     }
 
     // [connect] Saved environments opened through the relay remember their machine, so a machine
@@ -717,6 +723,7 @@ struct MobileAccountEnvironmentsSection: View {
                     .buttonStyle(MSPressStyle())
                     .accessibilityLabel("\(h.name), \(ApprovalCode.spoken(in: status))")
                     .accessibilityIdentifier("account.host.\(h.name)")
+                    .pageInfoNote(h.name, MobileAccountPresentation.hostHelp(h, phase: account.tunnelPhases[h.id]))
                     .overlay(alignment: .trailing) {
                         // CloudEnvironmentRows « Manage <environnement> » : fiche du compte.
                         NavigationLink { MobileAccountScreen(store: store) } label: {

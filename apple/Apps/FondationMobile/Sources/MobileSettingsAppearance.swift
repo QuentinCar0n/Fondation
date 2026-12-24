@@ -64,15 +64,15 @@ struct MobileAppearanceSettings: View {
             }
             MSSection("Text") {
                 Text("The quick brown fox jumps over the lazy dog.")
-                    .textFont(16 * MobilePref.replyScale(baseFontSize: baseFontSize))
+                    .textFont(MobilePref.messagePoints(baseFontSize: baseFontSize))
                     .foregroundStyle(MStyle.fg)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.vertical, 14)
                     .accessibilityElement(children: .combine)
                 MSSeparator()
-                MSSliderRow(icon: "textformat.size", label: "Text size", value: $baseFontSize, range: MobilePref.baseFontSizeRange,
-                            step: 1, valueLabel: "\(Int(baseFontSize)) pt")
-                    .pageInfoNote(PageInfoText.localized("Text size"), PageInfoText.localized("Size of the agent's replies in chats."))
+                MSSliderRow(icon: "textformat.size", label: "Message text size", value: $baseFontSize, range: MobilePref.baseFontSizeRange,
+                            step: 1, valueLabel: "\(Int(MobilePref.messagePoints(baseFontSize: baseFontSize).rounded())) pt")
+                    .pageInfoNote(PageInfoText.localized("Message text size"), PageInfoText.localized("Size of the agent's replies in chats."))
                 if uiMode == .advanced {
                     MSSeparator(icon: true)
                     MSMenuRow(icon: "textformat", label: "Font", options: MobilePref.fonts.map { ($0.id, $0.label, $0.detail) },

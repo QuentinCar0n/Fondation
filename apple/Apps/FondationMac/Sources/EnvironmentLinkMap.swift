@@ -616,8 +616,7 @@ struct LinkSeveralSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(preset.count == 1 && candidates.count == 1 ? "Link \(sourceName) to \(candidates[0].name)" : "Link several machines from \(sourceName)")
                     .textFont(16, weight: .semibold)
-                Text("Agents here can then launch, message and wait on chats on each machine you pick. Each appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
-                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
+                SNote("Agents here can then launch, message and wait on chats on each machine you pick. Each appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
             }
             if candidates.isEmpty {
                 Text(preset.isEmpty ? "This app knows no other machines. Add them under Environments first." : "This app is not connected to any of the machines you picked.")
@@ -661,6 +660,7 @@ struct LinkSeveralSheet: View {
         }
         .padding(20)
         .frame(width: 460)
+        .pageInfoHost("Link machines")
         .onAppear {
             selected = preset.isEmpty ? [] : preset
             myAddress = Self.defaultAddress(store)
@@ -752,8 +752,7 @@ struct LinkSeveralSheet: View {
             }
             .labelsHidden().pickerStyle(.menu).frame(width: 200).disabled(busy)
             Text(MachineLinkAccess.levels.first { $0.value == access }?.detail ?? "").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
-            Text("An agent never gets more access there than its own mode here. Below full access, it can change only chats this link started, not that machine's own chats, projects or settings.")
-                .settingsFont(11).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
+            SNote("Access", "An agent never gets more access there than its own mode here. Below full access, it can change only chats this link started, not that machine's own chats, projects or settings.")
         }
     }
 

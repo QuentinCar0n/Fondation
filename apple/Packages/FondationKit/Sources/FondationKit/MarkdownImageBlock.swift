@@ -109,7 +109,7 @@ public struct MarkdownImageBlock: View {
         VStack(alignment: .leading, spacing: 6) {
             imageContent
             if !alt.isEmpty {
-                Text(alt).font(.system(size: 12)).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(alt).textFont(12).foregroundStyle(.secondary).textSelection(.enabled)
             }
         }
         #if os(iOS)
@@ -171,7 +171,7 @@ public struct MarkdownImageBlock: View {
                 }
             #endif
         } else {
-            placeholder { Text("Image unavailable").font(.system(size: 12)).foregroundStyle(.secondary) }
+            placeholder { Text("Image unavailable").textFont(12).foregroundStyle(.secondary) }
         }
     }
 

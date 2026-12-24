@@ -302,6 +302,7 @@ struct UsagePricesDialog: View {
     @State private var status: String?
     @State private var error: String?
     @State private var newCounter = 0
+    @State private var infoNotes = PageInfoNotes()
 
     static let rateLabels = ["Input", "Output", "Cache read", "Cache write"]
     /// Noms accessibles des cellules de prix.
@@ -316,6 +317,7 @@ struct UsagePricesDialog: View {
                         .textFont(13).foregroundStyle(AU.muted(scheme))
                 }
                 Spacer()
+                PageInfoNotesButton(pageTitle: "Custom model prices", notes: infoNotes)
                 AUGhostIconButton(glyph: .x, size: 16, axLabel: "Close", action: onClose)
             }
             HStack(spacing: 8) {
@@ -333,7 +335,7 @@ struct UsagePricesDialog: View {
                 Text("USD / million tokens").textFont(12).foregroundStyle(AU.muted(scheme))
             }
             table
-            Text("Blank cache rates use the input price. Enter 0 for free tokens. A mapped model\u{2019}s usage counts as the model it maps to.")
+            PageNote("Rates", "Blank cache rates use the input price. Enter 0 for free tokens. A mapped model\u{2019}s usage counts as the model it maps to.")
                 .textFont(12).foregroundStyle(AU.muted(scheme))
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let error {
@@ -353,6 +355,7 @@ struct UsagePricesDialog: View {
         .frame(width: 896)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(FStyle.canvas(scheme)))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(AU.hairline(scheme), lineWidth: 1))
+        .pageInfoHost(infoNotes)
         .task { await load() }
     }
 

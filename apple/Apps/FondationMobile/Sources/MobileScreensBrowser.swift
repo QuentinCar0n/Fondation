@@ -118,7 +118,7 @@ struct MobileScreensThreadPreviewControls: View {
                             label: "Model unavailable", hint: "Opens the model picker", action: onModel)
                 }
                 .padding(.horizontal, 4)
-                .frame(height: 32)
+                .frame(minHeight: 32)
                 // Même Liquid Glass que le composer, capsule basse : la pilule reste secondaire.
                 .mobileComposerGlass(Capsule(), fallback: MStyle.groupedCard.opacity(0.9), border: MStyle.border)
                 .padding(.bottom, 8)
@@ -1180,7 +1180,7 @@ struct MobileDevicesSurface: View {
                     }
                 }
                 .textFont(14, weight: .semibold).foregroundStyle(MStyle.fg)
-                .padding(.horizontal, 14).frame(height: 34)
+                .padding(.horizontal, 14).padding(.vertical, 4).frame(minHeight: 34)
                 .mobileScreensGlass(Capsule(), interactive: true)
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(booted ? "Open" : "Start") \(d.name)")

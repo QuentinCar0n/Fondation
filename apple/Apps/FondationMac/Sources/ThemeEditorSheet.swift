@@ -23,6 +23,7 @@ struct ThemeEditorSheet: View {
     @State private var colorFilter = ""
     @State private var css = ""
     @State private var minimized = false
+    @State private var infoNotes = PageInfoNotes()
     @State private var inspecting = false
     @State private var picked: String?
     @State private var error: String?
@@ -80,8 +81,7 @@ struct ThemeEditorSheet: View {
                                 .sField()
                                 .accessibilityLabel("Custom CSS")
                                 .accessibilityHint("Tab moves to the next control.")
-                            Text("Saved with this theme and included when you export it. Web and desktop only. Rules that load remote files are ignored.")
-                                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
+                            SNote("Custom CSS", "Saved with this theme and included when you export it. Web and desktop only. Rules that load remote files are ignored.")
                         }
                     }
                 }
@@ -106,6 +106,7 @@ struct ThemeEditorSheet: View {
         }
         .padding(20)
         .frame(width: 440)
+        .pageInfoHost(infoNotes)
         .onAppear(perform: load)
     }
 
@@ -113,6 +114,7 @@ struct ThemeEditorSheet: View {
         HStack {
             Text(editing == nil ? "Create theme" : "Edit theme").textFont(16, weight: .semibold)
             Spacer()
+            PageInfoNotesButton(pageTitle: "Theme editor", notes: infoNotes)
             iconButton(minimized ? "chevron-up" : "chevron-down", minimized ? "Expand the theme editor" : "Minimize the theme editor") { minimized.toggle() }
             iconButton("x", "Close the theme editor", onClose)
         }

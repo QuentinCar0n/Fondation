@@ -569,9 +569,12 @@ struct MobileSettingsTaskEditor: View {
 
     private func selectLabel(_ label: String, _ value: String) -> some View {
         HStack(spacing: 12) {
-            Text(label).textFont(MSType.body).foregroundStyle(MStyle.fg)
-            Spacer(minLength: 8)
-            Text(value).textFont(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
+            TextStack(spacing: 4) {
+                Text(label).textFont(MSType.body).foregroundStyle(MStyle.fg)
+                Spacer(minLength: 0)
+                Text(value).textFont(MSType.footnote).foregroundStyle(MStyle.muted).textLines(1, large: 3)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.down").glyphFont(13, weight: .semibold).foregroundStyle(MStyle.chevron)
         }
         .padding(.horizontal, MSMetrics.hig.hPad).frame(minHeight: MSMetrics.hig.minRow).contentShape(Rectangle())

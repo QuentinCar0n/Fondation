@@ -154,6 +154,7 @@ struct SidebarCardContent {
 /// Rendu des lignes d'une carte selon la mise en page (`YL` : sans hauteur fixe, une ligne
 /// Middle / Bottom sans contenu disparaît et son logo de provider rejoint la ligne du titre).
 struct SidebarCardLines: View {
+    @Environment(\.appFonts) private var fonts
     @Environment(\.colorScheme) private var scheme
     let layout: SidebarRowLayout
     let content: SidebarCardContent
@@ -210,7 +211,7 @@ struct SidebarCardLines: View {
         switch SidebarRowLayout.id(token) {
         case "projectIcon": if content.projectName != nil { content.projectIcon }
         case "projectName": if let name = content.projectName { Text(name).textFont(12).foregroundStyle(muted).lineLimit(1) }
-        case "title": content.title(SidebarRowLayout.form(token) == "wrap")
+        case "title": content.title(SidebarRowLayout.form(token) == "wrap" || (token == "title" && fonts.wrapsListTitles))
         case "environment":
             if let env = content.environment {
                 if afterProjectName && SidebarRowLayout.form(token) != "compact" {

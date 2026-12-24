@@ -198,13 +198,14 @@ struct BackgroundActivityAdvancedSheet: View {
         }
         .padding(20)
         .frame(width: 520)
+        .pageInfoHost("Background activity")
     }
 
     private func item<C: View>(_ title: String, _ detail: String, @ViewBuilder _ control: () -> C) -> some View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
-                Text(detail).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
+                SNote(title, detail)
             }
             Spacer(minLength: 8)
             control()

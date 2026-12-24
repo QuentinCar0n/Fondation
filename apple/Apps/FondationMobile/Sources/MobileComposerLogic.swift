@@ -685,3 +685,21 @@ private extension UITextView {
         return false
     }
 }
+
+/// Height of the list of suggestions: the rows it holds, up to a limit that leaves the composer on
+/// screen. A row follows its line of text (36 pt at the default size).
+enum MobileTriggerMenuHeight {
+    static func of(rows: Int, line: CGFloat, large: Bool) -> CGFloat {
+        min(large ? 360 : 288, CGFloat(rows) * max(36, line) + 16)
+    }
+
+    struct Frame: ViewModifier {
+        let rows: Int
+        @Environment(\.dynamicTypeSize) private var typeSize
+        private let points = TextPoints()
+
+        func body(content: Content) -> some View {
+            content.frame(height: MobileTriggerMenuHeight.of(rows: rows, line: points(12) * 1.25, large: typeSize.isAccessibilitySize))
+        }
+    }
+}

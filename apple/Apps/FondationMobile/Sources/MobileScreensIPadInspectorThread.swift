@@ -81,6 +81,7 @@ struct MobileScreensInspectorThreadView: View {
     @Bindable var store: FondationStoreViewModel
     let threadId: String
     let presentation: MobileScreensThreadInspectorHeader.Presentation
+    @Environment(\.timelineReplyScale) private var replyScale
     @State private var page: TimelinePage?
     @State private var failed = false
 
@@ -116,6 +117,9 @@ struct MobileScreensInspectorThreadView: View {
 
     private var title: String { summary?.title ?? "" }
 
+    /// The size of the messages of the chat next to it.
+    private var messageSize: CGFloat { ReadingMetrics.mobileMessage * replyScale }
+
     private var subtitle: String {
         guard let t = summary else { return "" }
         return [store.shell?.projects.first { $0.id == t.projectId }?.name, store.shell?.environment.name]
@@ -129,12 +133,12 @@ struct MobileScreensInspectorThreadView: View {
         case "user_message":
             HStack {
                 Spacer(minLength: 32)
-                Text(HealthSummaryAttachment.extract(item.kind.text ?? "").rest).textFont(15).foregroundStyle(MStyle.fg)
+                Text(HealthSummaryAttachment.extract(item.kind.text ?? "").rest).textFont(messageSize).foregroundStyle(MStyle.fg)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(MStyle.chip, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
         case "assistant_message":
-            MarkdownView(item.kind.text ?? "", textSize: 15)
+            MarkdownView(item.kind.text ?? "", textSize: messageSize)
         default:
             Text(MobileLinkedThreadView.summary(item))
                 .textFont(12, design: .monospaced).foregroundStyle(MStyle.muted).lineLimit(1)

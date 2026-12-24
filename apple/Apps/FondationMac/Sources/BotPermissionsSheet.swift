@@ -73,9 +73,7 @@ struct BotPermissionsSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Let bots use this Mac").textFont(16, weight: .semibold)
-                Text("Bots see and drive the screen through Fondation Computer Helper. Allow it in System Settings, then run the test.")
-                    .settingsFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
-                    .fixedSize(horizontal: false, vertical: true)
+                SNote("Bots see and drive the screen through Fondation Computer Helper. Allow it in System Settings, then run the test.")
             }
             if loaded, status?.running != true {
                 notice("Fondation Computer Helper is not running. Fondation tries to start it; if it stays off, open Fondation again.",
@@ -104,6 +102,7 @@ struct BotPermissionsSheet: View {
         }
         .padding(20)
         .frame(width: 540)
+        .pageInfoHost("Let bots use this Mac")
         .task { await refresh() }
         .onReceive(poll) { _ in Task { await refresh() } }
     }

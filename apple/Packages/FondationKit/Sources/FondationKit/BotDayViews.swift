@@ -28,15 +28,15 @@ public struct BotGlanceStat: View {
             HStack(spacing: 5) {
                 if tone == .needsYou { Circle().fill(BotStyle.amber).frame(width: 6, height: 6) }
                 if tone == .live { Circle().fill(DataHue.orange.mark(scheme)).frame(width: 6, height: 6) }
-                Text(label).font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme)).lineLimit(1)
+                Text(label).textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme)).lineLimit(1)
             }
             Text(value)
-                .font(DataType.smallNumber)
+                .textFont(DataType.smallNumber)
                 .foregroundStyle(tone == .needsYou ? BotStyle.amber : DataSurface.primary(scheme))
                 .contentTransition(.numericText())
                 .lineLimit(1).minimumScaleFactor(0.7)
             if let caption {
-                Text(caption).font(.system(.caption2)).foregroundStyle(DataSurface.secondary(scheme)).lineLimit(1)
+                Text(caption).textFont(.style(.caption2)).foregroundStyle(DataSurface.secondary(scheme)).lineLimit(1)
             }
         }
         .accessibilityElement(children: .combine)
@@ -106,10 +106,10 @@ public struct BotNeedsYouBanner: View {
             Circle().fill(BotStyle.amber).frame(width: 8, height: 8).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
             VStack(alignment: .leading, spacing: 2) {
                 Text(count == 1 ? "1 thing needs you" : "\(count) things need you")
-                    .font(DataType.sentence).foregroundStyle(BotStyle.amber)
+                    .textFont(DataType.sentence).foregroundStyle(BotStyle.amber)
                     .contentTransition(.numericText())
                 if let sentence {
-                    Text(sentence).font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                    Text(sentence).textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
                 }
             }
             Spacer(minLength: 0)
@@ -142,7 +142,7 @@ public struct BotDayTimelineCard: View {
                  timestamp: hidden > 0 ? "\(hidden) earlier" : nil, content: {
             VStack(alignment: .leading, spacing: 0) {
                 if past.isEmpty && next.isEmpty {
-                    Text("Nothing yet today.").font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                    Text("Nothing yet today.").textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
                 } else {
                     ForEach(Array(past.enumerated()), id: \.element.id) { i, e in
                         row(e, first: i == 0, last: false)
@@ -163,7 +163,7 @@ public struct BotDayTimelineCard: View {
                         detail: e.past ? e.detail : BotDayDigest.when(e.at, now: now).capitalizedFirst,
                         hue: style.hue, symbol: style.symbol, isFirst: first, isLast: last) {
             if e.kind == .waiting {
-                Text("Needs you").font(.system(.caption2, weight: .semibold)).foregroundStyle(BotStyle.amber)
+                Text("Needs you").textFont(.style(.caption2, weight: .semibold)).foregroundStyle(BotStyle.amber)
                     .padding(.horizontal, 7).frame(minHeight: 20)
                     .background(Capsule().fill(BotStyle.amber.opacity(scheme == .dark ? 0.2 : 0.12)))
             }
@@ -172,10 +172,10 @@ public struct BotDayTimelineCard: View {
 
     private var nowMark: some View {
         HStack(spacing: 8) {
-            Text("Now").font(DataType.captionStrong).foregroundStyle(DataHue.accent.ink(scheme))
+            Text("Now").textFont(DataType.captionStrong).foregroundStyle(DataHue.accent.ink(scheme))
             Rectangle().fill(DataHue.accent.mark(scheme).opacity(0.6)).frame(height: 1)
             Text(BotProactiveText.clock(Int64(now.timeIntervalSince1970 * 1000)))
-                .font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                .textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
@@ -249,7 +249,7 @@ public struct BotSummaryCard: View {
             if needsYou { Circle().fill(BotStyle.amber).frame(width: 6, height: 6) }
             else if working { Circle().fill(DataHue.orange.mark(scheme)).frame(width: 6, height: 6) }
             Text(statusText)
-                .font(.system(.footnote, weight: needsYou ? .semibold : .regular))
+                .textFont(.style(.footnote, weight: needsYou ? .semibold : .regular))
                 .foregroundStyle(needsYou ? BotStyle.amber : DataSurface.secondary(scheme))
                 .lineLimit(lines)
                 .fixedSize(horizontal: false, vertical: true)
@@ -259,8 +259,8 @@ public struct BotSummaryCard: View {
 
     private var doneLine: some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
-            Text("\(digest.doneCount)").font(DataType.smallNumber).foregroundStyle(DataSurface.primary(scheme))
-            Text("done today").font(.system(.caption, weight: .medium)).foregroundStyle(DataSurface.secondary(scheme))
+            Text("\(digest.doneCount)").textFont(DataType.smallNumber).foregroundStyle(DataSurface.primary(scheme))
+            Text("done today").textFont(.style(.caption, weight: .medium)).foregroundStyle(DataSurface.secondary(scheme))
                 .lineLimit(1)
         }
     }
@@ -273,7 +273,7 @@ public struct BotSummaryCard: View {
                 BotActivityBars(values: bars).frame(width: 52, height: 22).padding(.top, 6)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(bot.name).font(.system(.subheadline, weight: .semibold)).foregroundStyle(DataSurface.primary(scheme))
+                Text(bot.name).textFont(.style(.subheadline, weight: .semibold)).foregroundStyle(DataSurface.primary(scheme))
                     .lineLimit(1)
                 status
             }
@@ -288,10 +288,10 @@ public struct BotSummaryCard: View {
         HStack(spacing: 14) {
             BotAvatar(bot: bot, size: 44, needsYou: needsYou, ringGap: DataSurface.card(scheme))
             VStack(alignment: .leading, spacing: 3) {
-                Text(bot.name).font(.system(.body, weight: .semibold)).foregroundStyle(DataSurface.primary(scheme)).lineLimit(1)
+                Text(bot.name).textFont(.style(.body, weight: .semibold)).foregroundStyle(DataSurface.primary(scheme)).lineLimit(1)
                 status
                 if let detail {
-                    Text(detail).font(.system(.footnote)).foregroundStyle(DataSurface.secondary(scheme)).lineLimit(1)
+                    Text(detail).textFont(.style(.footnote)).foregroundStyle(DataSurface.secondary(scheme)).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -299,7 +299,7 @@ public struct BotSummaryCard: View {
                 BotActivityBars(values: bars).frame(width: 72, height: 26)
                 doneLine
             }
-            Image(systemName: "chevron.right").font(.system(.footnote, weight: .semibold))
+            Image(systemName: "chevron.right").textFont(.style(.footnote, weight: .semibold))
                 .foregroundStyle(DataSurface.tertiary(scheme))
         }
         .padding(DataMetrics.cardPadding)

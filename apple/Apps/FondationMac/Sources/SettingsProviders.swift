@@ -295,7 +295,8 @@ struct ProvidersSettingsPage: View {
                     .frame(height: 20)
                     HStack(alignment: .top, spacing: 6) {
                         Circle().fill(p.available ? FStyle.hex(0x00C950) : FStyle.hex(0xFB2C36)).frame(width: 6, height: 6).padding(.top, 5)
-                        Text(p.available ? "Installed · \(p.modelStatusText)" : "Not found · `\(cfg.binaryPath ?? p.binary ?? p.driverKind)` is not on this Mac's PATH or in the usual install folders. Set its binary path below.")
+                        Text(p.available ? "Installed · \(p.modelStatusText)" : "Not found · Set its binary path below.")
+                            .pageInfoNote(p.label, p.available ? nil : "`\(cfg.binaryPath ?? p.binary ?? p.driverKind)` is not on this Mac's PATH or in the usual install folders.")
                             .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme).opacity(0.8)).lineLimit(2).lineSpacing(3)
                     }
                 }
@@ -381,7 +382,8 @@ struct ProvidersSettingsPage: View {
                 }
                 .frame(height: 16)
                 if !p.available {
-                    SText(text: "· `\(binary.isEmpty ? (p.binary ?? p.driverKind) : binary)` was not found on the server's PATH or in the usual install folders (Homebrew, ~/.local/bin, ~/.bun/bin, ~/.opencode/bin). Set its full path in Binary path below.", size: 12, lineHeight: 16)
+                    SText(text: "Set its full path in Binary path below.", size: 12, lineHeight: 16)
+                        .pageInfoNote(p.label, "`\(binary.isEmpty ? (p.binary ?? p.driverKind) : binary)` was not found on the server's PATH or in the usual install folders (Homebrew, ~/.local/bin, ~/.bun/bin, ~/.opencode/bin).")
                         .foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
                     SSmallButton("Retry", icon: "refresh-cw") { Task { await refresh() } }
                         .padding(.top, 4)

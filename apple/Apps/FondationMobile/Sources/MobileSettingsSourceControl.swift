@@ -112,9 +112,12 @@ struct MSManagedProviderRow<Destination: View>: View {
                 NavigationLink { destination.modifier(MobileHidesDock()) } label: {
                     HStack(spacing: MSMetrics.rowIconGap) {
                         Image(systemName: icon).glyphFont(17).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
-                        Text(label).textFont(MSType.body).lineLimit(1)
-                        Spacer(minLength: 8)
-                        Text(ready ? (detail ?? "") : "Not installed").textFont(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
+                        TextStack(spacing: 4) { // the state goes under the name at the accessibility sizes (#21)
+                            Text(label).textFont(MSType.body).textLines(1, large: 3)
+                            Spacer(minLength: 0)
+                            Text(ready ? (detail ?? "") : "Not installed").textFont(MSType.footnote).foregroundStyle(MStyle.muted).textLines(1, large: 3)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         MSChevron()
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

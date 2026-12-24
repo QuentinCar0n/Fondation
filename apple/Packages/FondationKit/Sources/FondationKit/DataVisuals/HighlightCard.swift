@@ -56,7 +56,7 @@ public struct HighlightCard: View {
         DataCard(title: title, symbol: symbol, hue: hue, content: {
             VStack(alignment: .leading, spacing: 14) {
                 Text(sentence)
-                    .font(DataType.sentence)
+                    .textFont(DataType.sentence)
                     .foregroundStyle(DataSurface.primary(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                 switch visual {
@@ -98,9 +98,9 @@ struct HighlightBars: View {
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
                                                       : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
             layout {
-                Text(value).font(DataType.smallNumber)
+                Text(value).textFont(DataType.smallNumber)
                     .foregroundStyle(strong ? hue.ink(scheme) : DataSurface.primary(scheme))
-                Text(label).font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                Text(label).textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
             }
             GeometryReader { geo in
                 Capsule().fill(fill).frame(width: max(8, geo.size.width * fraction))

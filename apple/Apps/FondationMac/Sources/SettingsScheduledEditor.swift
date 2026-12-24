@@ -235,12 +235,10 @@ struct ScheduledTaskEditorSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(task == nil ? "New task" : "Edit task").textFont(16, weight: .semibold)
-                Text("Run a prompt automatically on an interval, at a fixed time, once at a set date, or when a webhook is called.")
-                    .settingsFont(13).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(20)
+            Text(task == nil ? "New task" : "Edit task").textFont(16, weight: .semibold)
+                .frame(maxWidth: .infinity, minHeight: PageInfoButton.diameter, alignment: .leading)
+                .pageInfoNote("", "Run a prompt automatically on an interval, at a fixed time, once at a set date, or when a webhook is called.")
+                .padding(20)
             Divider().opacity(0.5)
             ScrollView { form.padding(20) }
             Divider().opacity(0.5)
@@ -253,6 +251,7 @@ struct ScheduledTaskEditorSheet: View {
             .padding(16)
         }
         .frame(width: 560, height: 680)
+        .pageInfoHost(task == nil ? "New task" : "Edit task", inset: 20)
         .alert(failure?.0 ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(failure?.1 ?? "") }
@@ -412,7 +411,7 @@ struct ScheduledTaskEditorSheet: View {
                 }
             }
             if !toBot {
-                SMuted(detail)
+                SNote("Destination", detail)
                 if o.threadMode != "new_thread" { SMuted("Deleting the chat also deletes this task.") }
             }
         }
@@ -422,7 +421,7 @@ struct ScheduledTaskEditorSheet: View {
     @ViewBuilder private var schedule: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let t = task, (o.mode == "interval"), t.intervalSecs > 0, t.intervalSecs < 60 {
-                SMuted("This task uses a legacy interval below one minute. Saving updates it to at least one minute.")
+                SNote("Interval", "This task uses a legacy interval below one minute. Saving updates it to at least one minute.")
             }
             HStack {
                 Text("Schedule").settingsFont(13, .medium)
@@ -517,14 +516,14 @@ struct ScheduledTaskEditorSheet: View {
                             Task { try? await Task.sleep(for: .seconds(1.5)); relayCopied = false }
                         }
                     }
-                    SMuted(r.online
+                    SNote("Public URL", r.online
                            ? "Public URL through Fondation Connect. While this Mac is offline the relay keeps requests sealed for 24 hours and replays them in order."
-                           : "Fondation Connect is unreachable right now, so a hosted agent can use this URL after the tunnel recovers: \(r.url)")
+                           : "Fondation Connect is unreachable right now. A hosted agent can use this URL after the tunnel recovers.")
                 }
             } else {
                 SMuted("The URL appears after you save.")
             }
-            SMuted("Each request runs the prompt. Use {{body.path}}, {{headers.name}}, {{query.name}}, {{body}} or {{request}} in the prompt; only what it names reaches the agent.")
+            SNote("Prompt", "Each request runs the prompt. Use {{body.path}}, {{headers.name}}, {{query.name}}, {{body}} or {{request}} in the prompt; only what it names reaches the agent.")
             SchedField(label: "Skip requests older than", hint: "minutes, optional") {
                 STextField(placeholder: "Run every request", text: $maxAgeText, width: 180).accessibilityLabel("Skip requests older than")
             }
@@ -541,7 +540,7 @@ struct ScheduledTaskEditorSheet: View {
                     STextField(placeholder: "120", text: $windowText, width: 120).accessibilityLabel("Coalesce window")
                 }
             }
-            SMuted("Coalescing runs the latest payload once when the window from the first delivery closes. Empty keys run normally.")
+            SNote("Coalesce key", "Coalescing runs the latest payload once when the window from the first delivery closes. Empty keys run normally.")
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Require signature").settingsFont(13, .medium)
@@ -578,7 +577,7 @@ struct ScheduledTaskEditorSheet: View {
             SButton(o.signature?.header == "x-fondation-signature" ? "New secret" : "Generate secret") {
                 Task { await generateSecret(id) }
             }
-            SMuted("Send x-fondation-timestamp (unix seconds) and x-fondation-signature: sha256= followed by the hex HMAC-SHA256 of \"timestamp.body\". Requests more than 5 minutes old are refused.")
+            .pageInfoNote("Generate secret", "Send x-fondation-timestamp (unix seconds) and x-fondation-signature: sha256= followed by the hex HMAC-SHA256 of \"timestamp.body\". Requests more than 5 minutes old are refused.")
         }
         if let secret = generatedSecret {
             HStack(spacing: 6) {
@@ -631,7 +630,7 @@ struct ScheduledTaskEditorSheet: View {
                 }
             }
             if !o.filters.isEmpty {
-                SMuted("Runs only when every filter matches. Other requests are logged as filtered. Separate “is one of” values with commas; a value can't contain a comma.")
+                SNote("Filters", "Runs only when every filter matches. Other requests are logged as filtered. Separate “is one of” values with commas; a value can't contain a comma.")
             }
         }
     }

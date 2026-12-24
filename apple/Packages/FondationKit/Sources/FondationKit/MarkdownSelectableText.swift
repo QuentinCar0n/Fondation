@@ -57,7 +57,7 @@ enum MarkdownInlineAttributed {
         )) ?? AttributedString(s)
         let out = NSMutableAttributedString()
         let para = NSMutableParagraphStyle()
-        para.lineSpacing = size * 0.43
+        para.lineSpacing = size * ReadingMetrics.lineSpacing
         let base = NSFont.systemFont(ofSize: size, weight: weight)
         for run in parsed.runs {
             let piece = String(parsed[run.range].characters)

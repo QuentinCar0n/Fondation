@@ -98,26 +98,26 @@ struct TimelineMessageAttachments: View {
                     // Carte de document : pastille teintée du type (PDF, code, archive...), nom, type et taille.
                     let kind = AttachmentKind.of(a)
                     Image(systemName: kind.symbol)
-                        .font(.system(size: 13, weight: .semibold))
+                        .glyphFont(13, weight: .semibold)
                         .foregroundStyle(kind.tint)
                         .frame(width: 30, height: 30)
                         .background(kind.tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     Button { Task { await preview(a) } } label: {
                         Text(a.filename)
-                            .font(.system(size: 12))
-                            .lineLimit(1)
+                            .textFont(12)
+                            .textLines(1, large: 3)
                             .truncationMode(.middle)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(a.mime.hasPrefix("video/") ? "Play \(a.filename)" : Self.fileLabel(a))
                     .accessibilityValue(Self.fileValue(a))
                     Text("\(AttachmentKind.badge(filename: a.filename, mime: a.mime)) · \(ByteCountFormatter.string(fromByteCount: Int64(a.sizeBytes), countStyle: .file))")
-                        .font(.system(size: 11))
+                        .textFont(11)
                         .foregroundStyle(.secondary)
                     Button { Task { await download(a) } } label: {
                         Image(systemName: downloaded.contains(a.hashBlake3) ? "checkmark" : "arrow.down.to.line")
-                            .font(.system(size: 11))
-                            .frame(width: 20, height: 20)
+                            .textFont(11)
+                            .frame(minWidth: 20, minHeight: 20)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

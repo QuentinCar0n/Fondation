@@ -401,9 +401,9 @@ struct MobileFileNavigator: View {
                     .glyphFont(14).foregroundStyle(MobileFileIcon.tint(for: e))
                     .frame(width: 20)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(e.name).textFont(15).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
+                    Text(e.name).textFont(15).foregroundStyle(MStyle.fg).textLines(1, large: 3).truncationMode(.middle)
                     if hits != nil, e.path != e.name {
-                        Text(e.path).textFont(11).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.head)
+                        Text(e.path).textFont(11).foregroundStyle(MStyle.muted).textLines(1, large: 3).truncationMode(.head)
                     }
                 }
                 Spacer(minLength: 8)

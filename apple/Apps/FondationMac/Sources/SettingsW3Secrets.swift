@@ -105,7 +105,7 @@ struct SecretsSettingsPage: View {
                 }
             }
             if model.loaded && !model.opInstalled {
-                SMuted("The 1Password CLI (op) is not installed on this environment. Variables that read from it stay unset until it is.")
+                SNote("1Password", "The 1Password CLI (op) is not installed on this environment. Variables that read from it stay unset until it is.")
                     .padding(.horizontal, 16).padding(.bottom, 10)
             }
         }

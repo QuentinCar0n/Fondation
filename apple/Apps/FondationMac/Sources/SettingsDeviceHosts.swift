@@ -140,7 +140,7 @@ struct SimlockHostSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(isNew ? "Add Simlock host" : "Edit Simlock host").settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme))
-            SMuted("Each selected environment's server leases devices from your Simlock gateway with its own agent token, and releases them when they close.")
+            SNote("Each selected environment's server leases devices from your Simlock gateway with its own agent token, and releases them when they close.")
             SMuted("Connect from \(environmentName).")
             field("Label") { STextField(placeholder: "Office Mac mini", text: $host.label, width: nil) }
             field("Gateway origin") { STextField(placeholder: "https://gateway.example.ts.net:4700", text: $host.origin, width: nil, mono: true) }
@@ -166,6 +166,7 @@ struct SimlockHostSheet: View {
             }
         }
         .padding(20).frame(width: 460)
+        .pageInfoHost("Simlock host")
     }
 
     private func field<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
@@ -230,7 +231,7 @@ struct ExpoHostSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(isNew ? "Add Expo host" : "Edit Expo host").settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme))
-            SMuted("The environment's server signs in to Expo and starts the sessions. Without a token here it uses EXPO_TOKEN, then its eas login.")
+            SNote("The environment's server signs in to Expo and starts the sessions. Without a token here it uses EXPO_TOKEN, then its eas login.")
             field("Label") { STextField(placeholder: "Expo", text: $host.label, width: nil) }
             field("Access token") {
                 HStack(spacing: 6) {
@@ -248,7 +249,7 @@ struct ExpoHostSheet: View {
                         width: 300, label: "Expo project")
                     .disabled(!signedIn)
             }
-            SMuted("Sessions bill the project's Expo account. \"From the chat's project\" reads extra.eas.projectId from the project's app config.")
+            SNote("Expo project", "Sessions bill the project's Expo account. \"From the chat's project\" reads extra.eas.projectId from the project's app config.")
             HStack(spacing: 16) {
                 HostLimitField(title: "Sessions at once", value: $host.maxConcurrentSessions, range: 1...20)
                 HostLimitField(title: "Session minutes", value: $host.maxSessionMinutes, range: 5...115)
@@ -263,6 +264,7 @@ struct ExpoHostSheet: View {
             }
         }
         .padding(20).frame(width: 500)
+        .pageInfoHost("Expo host")
     }
 
     private func field<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {

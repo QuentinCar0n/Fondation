@@ -394,7 +394,7 @@ struct MobileAddEnvironmentSheet: View {
                         Text("Code").textFont(13, weight: .semibold).foregroundStyle(MStyle.muted)
                         field("Pairing code", text: $code, label: "Pairing code")
                     }
-                    Text(linkedLabel.map { "Create a pairing code on \($0), in its Settings → Sharing & access or with `fondationd pair`, and enter it here." }
+                    PageNote("Pairing code", linkedLabel.map { "Create a pairing code on \($0) and enter it here. It is in Settings → Sharing & access, or run `fondationd pair`." }
                          ?? "For machines on your local network or tailnet. The machine keeps its own provider credentials.")
                         .textFont(13).foregroundStyle(MStyle.muted)
                     if let error { Text(error).textFont(13).foregroundStyle(MStyle.danger).accessibilityIdentifier("fd.pair.error") } // E2E contract
@@ -423,6 +423,7 @@ struct MobileAddEnvironmentSheet: View {
                 }
                 .padding(20)
             }
+            .msPageInfo()
             .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle(linkedLabel.map { "Connect to \($0)" } ?? "Add computer")
             .navigationBarTitleDisplayMode(.inline)

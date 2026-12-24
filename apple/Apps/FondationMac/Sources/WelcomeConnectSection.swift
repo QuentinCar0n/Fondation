@@ -24,11 +24,11 @@ struct WelcomeConnectSection: View {
         case .loading:
             HStack(spacing: 6) {
                 ProgressView().controlSize(.mini)
-                Text("Connecting to Fondation Connect").font(.body).foregroundStyle(OnbColor.strong(scheme))
+                Text("Connecting to Fondation Connect").textFont(.style(.body)).foregroundStyle(OnbColor.strong(scheme))
             }
         case .unreachable:
             Text("Fondation Connect sign-in did not load. Check your connection, then try again.")
-                .font(.body).foregroundStyle(OnbColor.strong(scheme))
+                .textFont(.style(.body)).foregroundStyle(OnbColor.strong(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             OnbButton("Check Fondation Connect", kind: .outline, size: .sm) { Task { await check() } }
         case .ready:
@@ -40,17 +40,17 @@ struct WelcomeConnectSection: View {
         if a.isSignedIn {
             Text(a.isApproved ? "Sign in to the iPhone app with the same account to reach this Mac."
                               : "Approve this Mac from a device already on your account.")
-                .font(.callout).foregroundStyle(OnbColor.muted(scheme))
+                .textFont(.style(.callout)).foregroundStyle(OnbColor.muted(scheme))
             if !a.isApproved {
-                ApprovalCodeText(a.approvalCode).font(.title3.monospaced().weight(.semibold))
+                ApprovalCodeText(a.approvalCode).textFont(.style(.title3, weight: .semibold, design: .monospaced))
                     .foregroundStyle(OnbColor.strong(scheme))
             }
         } else {
             Text("Reach this Mac from anywhere. Use the same account in the iPhone app.")
-                .font(.body).foregroundStyle(OnbColor.strong(scheme))
+                .textFont(.style(.body)).foregroundStyle(OnbColor.strong(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             if let pending = a.emailPendingAddress {
-                Text("Enter the code sent to \(pending).").font(.callout).foregroundStyle(OnbColor.muted(scheme))
+                Text("Enter the code sent to \(pending).").textFont(.style(.callout)).foregroundStyle(OnbColor.muted(scheme))
                 HStack(spacing: 8) {
                     TextField("Sign-in code", text: $code).textFieldStyle(.roundedBorder).frame(width: 160)
                         .accessibilityLabel("Sign-in code")
@@ -69,7 +69,7 @@ struct WelcomeConnectSection: View {
                 }
             }
             if let err = a.errorMessage {
-                Text(err).font(.callout).foregroundStyle(FStyle.stop).lineLimit(2)
+                Text(err).textFont(.style(.callout)).foregroundStyle(FStyle.stop).lineLimit(2)
             }
         }
     }

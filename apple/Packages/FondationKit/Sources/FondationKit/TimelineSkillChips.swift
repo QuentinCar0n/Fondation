@@ -49,6 +49,8 @@ struct SkillMentionMessageText: View {
     let onViewInstructions: (String) -> Void
     /// Same size as the replies (ReadingMetrics).
     private let messageSize = TimelineMessageSize()
+    /// Same space between two lines as the replies.
+    private var lineSpacing: CGFloat { messageSize.points * ReadingMetrics.lineSpacing }
 
     private var ranges: [(Range<String.Index>, String)] {
         SkillMentionText.ranges(in: text, skills: Set(skills.map(\.name)))
@@ -59,13 +61,14 @@ struct SkillMentionMessageText: View {
         if r.isEmpty {
             Text(text)
                 .font(messageSize.font())
+                .lineSpacing(lineSpacing)
                 .foregroundStyle(color)
                 .lineLimit(lineLimit)
                 .textSelection(.enabled)
         } else {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: lineSpacing) {
                 ForEach(Array(lines(r).enumerated()), id: \.offset) { _, line in
-                    MentionFlowLayout(spacing: 0, lineSpacing: 2) {
+                    MentionFlowLayout(spacing: 0, lineSpacing: lineSpacing) {
                         ForEach(Array(line.enumerated()), id: \.offset) { _, token in
                             switch token {
                             case .word(let w):

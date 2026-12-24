@@ -1830,7 +1830,7 @@ struct MobileShellView: View {
             }
         }
         rows.append(.init(id: "b2-thinking", content: wrap(MobileThreadB2ThinkingRow(page: page, connected: store.isConnected)))) // [threads-B2] IOS-1312
-        rows.append(.init(id: "compacting", content: wrap(TimelineCompactingFooter(thread: page.thread))))
+        rows.append(.init(id: "compacting", content: wrap(TimelineCompactingFooter(page: page, shownItems: MobileThreadB2ThinkingRow.shown(page)))))
         rows.append(.init(id: "guest-share", content: wrap(MobileGuestShareBar(store: store, threadId: threadId)))) // [guest]
         if let settled = page.thread.settledAtMs {
             rows.append(.init(id: "settled", content: wrap(settledFooter(threadId: threadId, settledAtMs: settled))))
@@ -2017,7 +2017,7 @@ struct MobileShellView: View {
                                 }
                             }
                             MobileThreadB2ThinkingRow(page: page, connected: store.isConnected) // [threads-B2] IOS-1312
-                            TimelineCompactingFooter(thread: page.thread)
+                            TimelineCompactingFooter(page: page, shownItems: MobileThreadB2ThinkingRow.shown(page))
                             MobileGuestShareBar(store: store, threadId: threadId) // [guest]
                             if let settled = page.thread.settledAtMs {
                                 settledFooter(threadId: threadId, settledAtMs: settled)

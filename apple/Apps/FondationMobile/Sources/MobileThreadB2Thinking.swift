@@ -31,13 +31,15 @@ private struct MobileThreadB2ThinkingLine: View {
 
     var body: some View {
         if !connected {
-            HStack(spacing: 7) {
-                Image(systemName: "clock").glyphFont(12).frame(width: 16)
-                Text("Last seen working").textFont(13.5)
+            FStepsToggle(page: page, shownItems: MobileThreadB2ThinkingRow.shown(page)) {
+                HStack(spacing: 7) {
+                    Image(systemName: "clock").glyphFont(12).frame(width: 16)
+                    Text("Last seen working").textFont(13.5)
+                }
+                .foregroundStyle(MStyle.muted)
+                .frame(minHeight: 44, alignment: .leading)
+                .accessibilityElement(children: .combine)
             }
-            .foregroundStyle(MStyle.muted)
-            .frame(minHeight: 32, alignment: .leading)
-            .accessibilityElement(children: .combine)
             .accessibilityIdentifier("b2-thinking-row")
         } else if FActivity.usesActivityRow(mode) {
             // Simple mode, "Auto" indicator: "Running a command 29s", same row as the Mac.

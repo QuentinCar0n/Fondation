@@ -820,13 +820,21 @@ struct TimelineReasoningRow: View {
 
 /// Foot of the timeline while the context is compacted: the same live line as a turn, with its own words.
 public struct TimelineCompactingFooter: View {
-    let thread: ThreadSummary
-    public init(thread: ThreadSummary) { self.thread = thread }
+    @UIModeSetting private var mode
+    let page: TimelinePage
+    let shownItems: [TurnItem]
+    private var thread: ThreadSummary { page.thread }
+    /// `shownItems`: the items of the chat after its filter; the steps of the turn stay behind the chevron.
+    public init(page: TimelinePage, shownItems: [TurnItem]) {
+        self.page = page
+        self.shownItems = shownItems
+    }
     public var body: some View {
         // FONDATION_FORCE_RUNSTATE=compacting : état figé pour les preuves (le compactage réel dure moins d'une seconde en replay).
         if thread.runState.kind == "compacting" || ProcessInfo.processInfo.environment["FONDATION_FORCE_RUNSTATE"] == "compacting" {
-            FActivityRow(label: TimelineWorkLabels.compaction(active: true, before: nil, after: nil),
-                         startedAtMs: thread.runState.startedAtMs)
+            // In Advanced mode the steps have their own header.
+            FPageActivityRow(page: page, shownItems: FActivity.usesActivityRow(mode) ? shownItems : [],
+                             words: TimelineWorkLabels.compaction(active: true, before: nil, after: nil))
         }
     }
 }

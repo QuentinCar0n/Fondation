@@ -55,7 +55,9 @@ public struct ThreadWorkingIndicator: View {
         let page = livePage
         if !store.isConnected {
             // The only Working signal of the thread (issue #5): offline it says "last seen".
-            InlineLastSeenWorking(color: palette.muted, fontSize: fontSize)
+            FStepsToggle(page: page, shownItems: TimelineToolCallFilter.shownNow(page)) {
+                InlineLastSeenWorking(color: palette.muted, fontSize: fontSize)
+            }
         } else if FActivity.usesActivityRow(mode) {
             // Simple mode, "Auto" indicator: "Running a command 29s" (FondationTimelineStyle.swift).
             FPageActivityRow(page: page, shownItems: TimelineToolCallFilter.shownNow(page), fontSize: fontSize - 1)

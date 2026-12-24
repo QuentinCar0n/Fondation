@@ -318,11 +318,58 @@ public struct FActivityRow: View {
                                        dim: FStyle.textDim(scheme))
             }
             if onToggle != nil {
-                Image(systemName: "chevron.right")
-                    .glyphFont(9, weight: .semibold)
-                    .foregroundStyle(FStyle.textDim(scheme))
-                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                StepsChevron(isOpen: isOpen)
             }
+        }
+    }
+}
+
+private struct StepsChevron: View {
+    @Environment(\.colorScheme) private var scheme
+    let isOpen: Bool
+
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .glyphFont(9, weight: .semibold)
+            .foregroundStyle(FStyle.textDim(scheme))
+            .rotationEffect(.degrees(isOpen ? 90 : 0))
+    }
+}
+
+/// The steps of a page's turn behind a line that is not the activity row ("Last seen working"): the line gets the
+/// same chevron and opens and closes them. In Advanced mode they have their own header.
+public struct FStepsToggle<Line: View>: View {
+    @UIModeSetting private var mode
+    @Environment(\.timelineStepsAreFlat) private var flat
+    let page: TimelinePage
+    let shownItems: [TurnItem]
+    let line: Line
+    @State private var folds = WorkFoldExpansion.shared
+
+    public init(page: TimelinePage, shownItems: [TurnItem], @ViewBuilder line: () -> Line) {
+        self.page = page
+        self.shownItems = shownItems
+        self.line = line()
+    }
+
+    public var body: some View {
+        let runId = page.thread.runState.runId
+        let open = folds.isActivityOpen(runId: runId)
+        if FActivity.usesActivityRow(mode), !flat, open || TimelinePlanRows.hasSteps(shownItems, runId: runId) {
+            Button {
+                withAnimation(.snappy(duration: 0.22)) { folds.setActivityOpen(!open, runId: runId) }
+            } label: {
+                HStack(spacing: 7) {
+                    line
+                    StepsChevron(isOpen: open)
+                }
+                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+        } else {
+            line
         }
     }
 }
@@ -331,14 +378,17 @@ public struct FActivityRow: View {
 public struct FPageActivityRow: View {
     let page: TimelinePage
     let shownItems: [TurnItem]
+    let words: String?
     let fontSize: CGFloat
     @State private var folds = WorkFoldExpansion.shared
     @Environment(\.timelineStepsAreFlat) private var flat
     @Environment(\.liveLineLook) private var look
 
-    /// `shownItems`: the items the timeline shows, after the "Tool calls in chat" setting.
-    public init(page: TimelinePage, shownItems: [TurnItem]? = nil, fontSize: CGFloat = 13) {
+    /// `shownItems`: the items the timeline shows, after the "Tool calls in chat" setting. `words`: said in
+    /// place of the current step.
+    public init(page: TimelinePage, shownItems: [TurnItem]? = nil, words: String? = nil, fontSize: CGFloat = 13) {
         self.page = page
+        self.words = words
         self.shownItems = shownItems ?? page.items
         self.fontSize = fontSize
     }
@@ -347,7 +397,7 @@ public struct FPageActivityRow: View {
         let starting = page.thread.runState.kind == "starting"
         let runId = page.thread.runState.runId
         let open = folds.isActivityOpen(runId: runId)
-        FActivityRow(label: starting ? "Setting up" : look == .textStopped ? "Working" : FActivity.label(in: page.items, runId: runId, naming: !open && !flat),
+        FActivityRow(label: words ?? (starting ? "Setting up" : look == .textStopped ? "Working" : FActivity.label(in: page.items, runId: runId, naming: !open && !flat)),
                      startedAtMs: page.thread.runState.startedAtMs, fontSize: fontSize, isOpen: open,
                      chevronOnly: look == .chevron,
                      onToggle: !flat && (open || TimelinePlanRows.hasSteps(shownItems, runId: runId))

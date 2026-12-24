@@ -2282,7 +2282,7 @@ struct FondationMacRootView: View {
                                     .minimapVisibility(minimapState, id: block.id)
                             }
                         }
-                        TimelineCompactingFooter(thread: page.thread)
+                        TimelineCompactingFooter(page: page, shownItems: TimelineToolCallFilter.shownNow(page))
                         GuestPendingMessagesView(monitor: guestMonitor, store: store) // GuestPendingMessages
                     } else {
                         emptyState
@@ -2461,7 +2461,7 @@ struct FondationMacRootView: View {
         model.ordinal = { info.firstOrdinal($0) }
         model.version = { info.version($0) }
         model.tail.append(MacTimelineFixedRow(id: "compacting", key: AnyHashable(page.thread.runState.kind)) {
-            AnyView(timelineRowEnvironment(TimelineCompactingFooter(thread: page.thread), page: page))
+            AnyView(timelineRowEnvironment(TimelineCompactingFooter(page: page, shownItems: TimelineToolCallFilter.shownNow(page)), page: page))
         })
         model.tail.append(MacTimelineFixedRow(id: "guest-pending", key: AnyHashable(threadId)) {
             AnyView(timelineRowEnvironment(GuestPendingMessagesView(monitor: guestMonitor, store: store), page: page)) // GuestPendingMessages

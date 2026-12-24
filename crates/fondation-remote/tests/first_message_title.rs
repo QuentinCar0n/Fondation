@@ -22,46 +22,66 @@ struct Bench {
     rt: Arc<FondationRuntime>,
 }
 
+/// A fake CLI of the bench: `script` runs with its prompt already read into `$DIR/prompt`.
+struct Cli<'a> {
+    id: &'a str,
+    kind: &'a str,
+    args: &'a [&'a str],
+    script: &'a str,
+}
+
 impl Bench {
     /// A daemon whose chats run on the replay agent and whose titles come from `script`, the
     /// body of a fake `claude` that has read its prompt into `$DIR/prompt`. Any other call of
     /// the daemon to that CLI fails.
     fn new(script: &str) -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let cli = dir.path().join("fake-claude");
-        let body = format!(
-            "#!/bin/sh\nDIR='{}'\ncase \"$*\" in *'conversation titles'*) ;; *) exit 1 ;; esac\n\
-             cat > \"$DIR/prompt\"\n{script}\n",
-            dir.path().display()
-        );
-        std::fs::write(&cli, body).unwrap();
-        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cli = Cli {
+            id: "titles",
+            kind: "claude",
+            args: &[],
+            script,
+        };
+        Self::with(&[cli], json!({ "instance_id": "titles" }))
+    }
 
+    /// A daemon with these signed-in CLIs and this "Title generation model" setting. Every
+    /// script is written before the daemon starts: Linux refuses to run a file still open.
+    fn with(clis: &[Cli], setting: serde_json::Value) -> Self {
+        let dir = tempfile::tempdir().unwrap();
         let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
         let store = Arc::new(FondationStore::open(dir.path()).unwrap());
         let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
-        store
-            .upsert_provider_config(
-                &ProviderInstanceConfig {
-                    instance_id: "titles".into(),
-                    label: "Titles".into(),
-                    driver_kind: "claude".into(),
-                    binary_path: Some(cli.display().to_string()),
-                    args: vec![],
-                    default_model: None,
-                    enabled: true,
-                    appearance: Default::default(),
-                },
-                1,
-            )
-            .unwrap();
-        store
-            .put_kv(
-                "text_generation_model",
-                &json!({ "instance_id": "titles" }),
-                1,
-            )
-            .unwrap();
+        for c in clis {
+            let cli = dir.path().join(format!("fake-{}", c.id));
+            let only = match c.kind {
+                "claude" => "*'conversation titles'*",
+                _ => "exec*title.txt*",
+            };
+            let body = format!(
+                "#!/bin/sh\nDIR='{}'\ncase \"$*\" in {only}) ;; *) exit 1 ;; esac\n\
+                 cat > \"$DIR/prompt\"\n{}\n",
+                dir.path().display(),
+                c.script
+            );
+            std::fs::write(&cli, body).unwrap();
+            std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+            store
+                .upsert_provider_config(
+                    &ProviderInstanceConfig {
+                        instance_id: c.id.into(),
+                        label: c.id.into(),
+                        driver_kind: c.kind.into(),
+                        binary_path: Some(cli.display().to_string()),
+                        args: c.args.iter().map(|a| a.to_string()).collect(),
+                        default_model: None,
+                        enabled: true,
+                        appearance: Default::default(),
+                    },
+                    1,
+                )
+                .unwrap();
+        }
+        store.put_kv("text_generation_model", &setting, 1).unwrap();
         let reg = Arc::new(ProviderRegistry::default());
         reg.register(Arc::new(ReplayAdapter::new("replay")));
         let rt = FondationRuntime::new(id, store, assets, reg, 0);
@@ -90,11 +110,15 @@ impl Bench {
     }
 
     fn chat(&self, id: &str, title: &str) {
+        self.chat_on(id, title, "replay");
+    }
+
+    fn chat_on(&self, id: &str, title: &str, provider: &str) {
         self.dispatch(OrchestrationCommand::CreateThread {
             thread_id: id.into(),
             project_id: "p".into(),
             title: title.into(),
-            provider_instance_id: "replay".into(),
+            provider_instance_id: provider.into(),
             model_id: None,
             runtime_mode: RuntimeMode::Auto,
             interaction_mode: InteractionMode::Default,
@@ -193,7 +217,8 @@ async fn the_first_message_renames_the_chat() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_first_message_with_only_files_is_titled_by_the_file() {
-    let b = Bench::new(ANSWER);
+    // The model does not answer: the name of the file is the title that stays.
+    let b = Bench::new("exit 1");
     b.chat("t_one", "1 attachment");
     b.send("t_one", "", &["Quarterly report.pdf"]);
     b.wait_title("t_one", "Quarterly report.pdf").await;
@@ -206,8 +231,117 @@ async fn a_first_message_with_only_files_is_titled_by_the_file() {
     b.send("t_mine", "", &["plan.pdf"]);
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(b.title("t_mine"), "1 attachment");
-    // A file name needs no model.
-    assert!(!b.path("prompt").exists());
+}
+
+/// A photo alone says nothing: the model names the chat once the agent has answered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_that_starts_with_a_photo_is_named_after_the_first_reply() {
+    let b = Bench::new(ANSWER);
+    b.chat("t", "1 attachment");
+    b.send("t", "", &["Photo1.jpg"]);
+    b.wait_title("t", "Repair the login page").await;
+    let prompt = std::fs::read_to_string(b.path("prompt")).unwrap();
+    assert!(prompt.contains("Photo1.jpg"), "{prompt}");
+    assert!(prompt.contains("<assistant_reply>"), "{prompt}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_photo_chat_renamed_by_hand_keeps_its_name() {
+    let b = Bench::new(&format!(
+        "while [ ! -f \"$DIR/go\" ]; do sleep 0.05; done\n{ANSWER}\ntouch \"$DIR/done\""
+    ));
+    b.chat("t", "1 attachment");
+    b.send("t", "", &["Photo1.jpg"]);
+    wait_file(&b.path("prompt")).await;
+    b.rename("t", "My own name");
+    std::fs::write(b.path("go"), "").unwrap();
+    wait_file(&b.path("done")).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(b.title("t"), "My own name");
+}
+
+/// The Mac sends one prompt to several models and names each chat "<start> (<model>)".
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_of_the_model_picker_keeps_the_name_of_its_model() {
+    let b = Bench::new(ANSWER);
+    b.chat("t", "Please fix the login (GLM 5.3 (free))");
+    b.send("t", "Please fix the login page of the site", &[]);
+    b.wait_title("t", "Repair the login page (GLM 5.3 (free))")
+        .await;
+}
+
+const CODEX_ANSWER: &str = r#"while [ $# -gt 0 ]; do [ "$1" = -o ] && OUT="$2"; shift; done
+echo "Repair the login page" > "$OUT""#;
+
+/// The chat's agent cannot write a title, and the first account that could is signed out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_of_another_agent_tries_every_account_that_writes_titles() {
+    let b = Bench::with(
+        &[
+            Cli {
+                id: "claude-default",
+                kind: "claude",
+                args: &[],
+                script: "echo 'Not logged in' >&2; exit 1",
+            },
+            Cli {
+                id: "codex-work",
+                kind: "codex",
+                args: &[],
+                script: CODEX_ANSWER,
+            },
+        ],
+        json!({}),
+    );
+    b.chat("t", "New chat");
+    b.send("t", "Please fix the login page of the site", &[]);
+    b.wait_title("t", "Repair the login page").await;
+}
+
+/// A chat on a second Codex account: its own account, a small model, none of the person's
+/// configuration (large model, high effort, MCP servers).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_codex_title_runs_on_the_account_of_the_chat_with_a_small_model() {
+    let script = format!("echo \"$CODEX_HOME $*\" > \"$DIR/call\"\n{CODEX_ANSWER}");
+    let b = Bench::with(
+        &[Cli {
+            id: "codex-work",
+            kind: "codex",
+            args: &["CODEX_HOME=/tmp/fd-codex-work"],
+            script: &script,
+        }],
+        json!({}),
+    );
+    b.chat_on("t", "New chat", "codex-work");
+    b.send("t", "Please fix the login page of the site", &[]);
+    b.wait_title("t", "Repair the login page").await;
+    let call = std::fs::read_to_string(b.path("call")).unwrap();
+    assert!(call.starts_with("/tmp/fd-codex-work exec"), "{call}");
+    assert!(call.contains("-m gpt-6-luna"), "{call}");
+    assert!(call.contains("model_reasoning_effort=\"low\""), "{call}");
+    assert!(call.contains("--ignore-user-config"), "{call}");
+}
+
+/// The account has no small model, or its provider lives in the configuration the first call
+/// skips: the title comes from the model of the person, as before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_codex_account_without_the_small_model_still_writes_a_title() {
+    let script = format!(
+        "case \"$*\" in *ignore-user-config*) echo 'model is not supported' >&2; exit 1 ;; esac\n\
+         {CODEX_ANSWER}"
+    );
+    let b = Bench::with(
+        &[Cli {
+            id: "codex-work",
+            kind: "codex",
+            args: &[],
+            script: &script,
+        }],
+        json!({}),
+    );
+    b.chat_on("t", "New chat", "codex-work");
+    b.send("t", "Please fix the login page of the site", &[]);
+    b.wait_title("t", "Repair the login page").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -233,4 +367,32 @@ async fn a_failed_title_call_leaves_the_first_line() {
         b.send(id, "Fix the login page\nand the footer", &[]);
         b.wait_title(id, "Fix the login page").await;
     }
+}
+
+/// A chat whose own account is signed out: its message is not sent to another account.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_message_of_a_chat_goes_to_no_other_account() {
+    let b = Bench::with(
+        &[
+            Cli {
+                id: "claude-work",
+                kind: "claude",
+                args: &[],
+                script: "touch \"$DIR/asked\"; exit 1",
+            },
+            Cli {
+                id: "codex-home",
+                kind: "codex",
+                args: &[],
+                script: &format!("touch \"$DIR/leaked\"\n{CODEX_ANSWER}"),
+            },
+        ],
+        json!({}),
+    );
+    b.chat_on("t", "New chat", "claude-work");
+    b.send("t", "Please fix the login page of the site", &[]);
+    wait_file(&b.path("asked")).await;
+    b.wait_title("t", "Please fix the login page of the site")
+        .await;
+    assert!(!b.path("leaked").exists());
 }

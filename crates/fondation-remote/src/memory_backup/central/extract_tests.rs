@@ -64,6 +64,7 @@ pub(super) fn target() -> Target {
         config_dir: None,
         model: Some("haiku".into()),
         instance_id: "claude".into(),
+        quick: false,
     }
 }
 

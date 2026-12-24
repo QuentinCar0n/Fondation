@@ -94,7 +94,7 @@ impl TitleHook {
                 let Some(title) = state
                     .threads
                     .get(thread_id)
-                    // The main chat (#28) keeps its name.
+                    // The main chat (#28) and the chat of a bot keep their name.
                     .filter(|t| t.id != fondation_protocol::main_chat::MAIN_CHAT_ID)
                     .filter(|t| !fondation_bots::guard::is_bot_home_thread(t))
                     .map(|t| &t.title)
@@ -221,6 +221,11 @@ impl DispatchExecutor for RemoteDispatch {
         {
             return Err(reason);
         }
+        if let Some(rt) = self.rt.upgrade()
+            && let Some(reason) = thread_titles::auto_title_refusal(&rt, state, envelope)
+        {
+            return Err(reason);
+        }
         Ok(Box::new(notes))
     }
 
@@ -307,6 +312,7 @@ impl DispatchExecutor for RemoteDispatch {
         }
         if let Some(thread_id) = &notes.ended_thread {
             artifacts::settle_thread(&rt, thread_id);
+            thread_titles::spawn_title_after_reply(&rt, thread_id);
         }
         match notes.title_hook {
             TitleHook::FirstMessage(id, text) => thread_titles::spawn_auto_title(&rt, id, text),

@@ -94,7 +94,7 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     ToolSpec {
         toolkit: "orchestrator",
         name: "create_threads",
-        description: "Create one or more top-level threads.",
+        description: "Create one top-level thread. `title` is optional: without one the thread is named from its `prompt`.",
         eager: false,
     },
     ToolSpec {
@@ -294,7 +294,7 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     ToolSpec {
         toolkit: "project",
         name: "fondation_thread_launch",
-        description: "Launch a new thread with an initial prompt. It runs in the runtime mode of `sender_thread_id` (your thread), Supervised without one.",
+        description: "Launch a new thread with an initial prompt. `title` is optional: without one the thread is named from its prompt. It runs in the runtime mode of `sender_thread_id` (your thread), Supervised without one.",
         eager: false,
     },
     ToolSpec {

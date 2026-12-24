@@ -1484,19 +1484,14 @@ struct FondationMacRootView: View {
     }
 
     private func regenerateTitles(_ ids: [String]) {
-        let base = store.baseURL
         sb.regenerating.formUnion(ids)
         Task {
-            var failed = 0
-            for id in ids {
-                let current = visibleThreads.first { $0.id == id }?.title
-                if let t = await SidebarAPI.suggestedTitle(base, id) {
-                    if t == current { ToastCenter.shared.show(.info, "Title kept", description: "The current title already fits this chat.") }
-                    else { await store.updateThread(threadId: id, title: t) }
-                } else { failed += 1 }
-                sb.regenerating.remove(id)
-            }
-            if failed > 0 { ToastCenter.shared.show(.error, "Failed to regenerate \(failed) of \(ids.count) chat titles") }
+            // The daemon asks the model, as on iPhone; a rename from here would mark the chats as named by hand (#22).
+            let r = await store.regenerateThreadTitles(ids)
+            sb.regenerating.subtract(ids)
+            guard let first = r.failures.values.sorted().first else { return }
+            let n = r.failures.count
+            ToastCenter.shared.show(.error, n == 1 ? "Could not regenerate title" : "Could not regenerate \(n) titles", description: first)
         }
     }
 

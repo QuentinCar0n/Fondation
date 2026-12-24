@@ -921,17 +921,6 @@ enum SidebarAPI {
         guard let (data, _) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/threads/\(threadId)")) else { return nil }
         return try? JSONDecoder().decode(TimelinePage.self, from: data)
     }
-    /// Titre court tiré du premier message (pas de route LLM côté serveur pour "Regenerate title").
-    static func suggestedTitle(_ base: URL, _ threadId: String) async -> String? {
-        guard let page = await page(base, threadId),
-              let first = page.items.first(where: { $0.kind.type == "user_message" })?.kind.text else { return nil }
-        let line = first.split(whereSeparator: \.isNewline).first.map(String.init) ?? first
-        let words = line.split(separator: " ").prefix(7).joined(separator: " ")
-        var t = String(words.prefix(60)).trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
-        guard !t.isEmpty else { return nil }
-        t = t.prefix(1).uppercased() + t.dropFirst()
-        return t
-    }
     static func transcript(_ base: URL, _ threadId: String) async -> String {
         guard let page = await page(base, threadId) else { return "" }
         return page.items.compactMap { i -> String? in

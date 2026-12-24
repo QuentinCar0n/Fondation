@@ -21,7 +21,8 @@ struct ThreadsSettingsPage: View {
     @AppStorage(Pref.textGenerationModel) private var textGenModel = ""
     @AppStorage(Pref.textGenerationEffort) private var textGenEffort = "low"
     @AppStorage(Pref.threadTitleInstructions) private var titleInstructions = ""
-    @State private var titleSettingLoaded = false
+    /// What the daemon has: nil until it answered, and the controls stay off until then (#22).
+    @State private var savedTitleSetting: TitleGenerationSetting?
     @AppStorage(Pref.responseStreaming) private var responseStreaming = "live"
     @UIModeSetting private var uiMode
 
@@ -195,17 +196,19 @@ struct ThreadsSettingsPage: View {
         SSection("Text generation") {
             Color.clear.frame(height: 0)
                 // Réglage du démon (thread_titles.rs) : lu à l'ouverture, renvoyé à chaque changement.
-                .task { await loadTitleSetting() }
-                .task(id: "\(textGenModel)|\(titleInstructions)") {
-                    guard titleSettingLoaded else { return }
+                .task(id: store.baseURL) { await loadTitleSetting() }
+                // The connection is in the id: a change made during a cut is sent when it is back.
+                .task(id: "\(textGenModel)|\(titleInstructions)|\(store.isConnected)") {
+                    guard savedTitleSetting != nil else { return }
                     try? await Task.sleep(for: .milliseconds(400))
                     var s = TitleGenerationSetting(instructions: titleInstructions)
                     s.setSelection(textGenModel)
-                    await store.saveTitleGenerationSetting(s)
+                    guard !Task.isCancelled, s != savedTitleSetting else { return }
+                    if await store.saveTitleGenerationSetting(s) { savedTitleSetting = s }
                 }
             SRow("Text generation model", info: "For chat titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.") {
                 HStack(spacing: 6) {
-                    titleModelMenu
+                    titleModelMenu.disabled(savedTitleSetting == nil)
                     SPicker(value: $textGenEffort, options: [("low", "low"), ("medium", "medium"), ("high", "high")], width: 80, label: textGenEffort)
                         .unwiredSetting("The title generation setting sent to the daemon has no effort.")
                 }
@@ -215,6 +218,7 @@ struct ThreadsSettingsPage: View {
                     SResetIcon(!titleInstructions.isEmpty, label: "Reset chat title instructions to default") { titleInstructions = "" }
                 }) {
                     STextArea(placeholder: "Keep titles to a few words. Lead with the main subject.", text: $titleInstructions, height: 80, label: "Chat title instructions")
+                        .disabled(savedTitleSetting == nil)
                 }
                 SRow("Response streaming") {
                     SPicker(value: $responseStreaming, options: [("live", "Show text as it arrives"), ("paragraph", "Show finished paragraphs"), ("turn", "Wait for the full response")], width: 224, label: "Response streaming")
@@ -252,10 +256,11 @@ struct ThreadsSettingsPage: View {
     }
 
     private func loadTitleSetting() async {
-        let s = await store.loadTitleGenerationSetting()
+        savedTitleSetting = nil
+        guard let s = await store.waitForTitleGenerationSetting() else { return }
         textGenModel = s.selection
         titleInstructions = s.instructions
-        titleSettingLoaded = true
+        savedTitleSetting = s
     }
 
     /// « Same as the thread » (défaut), « Off », ou un modèle d'un fournisseur.

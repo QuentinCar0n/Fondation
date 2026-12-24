@@ -16,8 +16,9 @@ public struct ThreadBulkResult: Sendable, Equatable {
 }
 
 extension FondationStoreViewModel {
-    private func bulkPost(_ path: String, _ body: [String: Any]) async -> (ThreadBulkResult, [String: String]) {
+    private func bulkPost(_ path: String, _ body: [String: Any], timeout: TimeInterval = 60) async -> (ThreadBulkResult, [String: String]) {
         var req = URLRequest(url: baseURL.appendingPathComponent(path))
+        req.timeoutInterval = timeout
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -58,9 +59,10 @@ extension FondationStoreViewModel {
         return r
     }
 
-    /// Titre recalculé par le démon depuis le premier message.
+    /// New titles written by the model of the daemon. A chat whose title could not be written keeps
+    /// it and is in `failures`. The daemon may try two accounts, one minute each.
     public func regenerateThreadTitles(_ ids: [String]) async -> ThreadBulkResult {
-        let (r, _) = await bulkPost("api/threads/regenerate-titles", ["thread_ids": ids])
+        let (r, _) = await bulkPost("api/threads/regenerate-titles", ["thread_ids": ids], timeout: 130)
         await refreshShell()
         return r
     }

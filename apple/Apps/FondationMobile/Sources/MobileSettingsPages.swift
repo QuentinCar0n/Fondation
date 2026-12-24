@@ -1318,15 +1318,18 @@ struct MobileTitleGenerationSection: View {
             MSMenuRow(icon: "textformat.abc", label: "Text generation model", options: options, selection: Binding(
                 get: { setting.selection },
                 set: { v in
+                    let before = setting
                     setting.setSelection(v)
-                    let s = setting
-                    Task { await store.saveTitleGenerationSetting(s) }
+                    // The instructions typed on the Mac stay: only the model changes (#22).
+                    Task { setting = await store.changeTitleGenerationSetting { $0.setSelection(v) } ?? before }
                 }
             ))
-            .disabled(!loaded)
+            .disabled(!loaded || !store.isConnected)
         }
-        .task {
-            setting = await store.loadTitleGenerationSetting()
+        .task(id: "\(store.baseURL.absoluteString)|\(store.isConnected)") {
+            loaded = false
+            guard let saved = await store.waitForTitleGenerationSetting() else { return }
+            setting = saved
             loaded = true
         }
     }

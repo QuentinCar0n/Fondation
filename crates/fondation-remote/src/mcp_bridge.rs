@@ -242,11 +242,15 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                             })
                     })
                     .ok_or_else(|| "no project registered".to_string())?;
+                // Without a title: the start of the prompt, which the model then shortens (#22).
+                let prompt = args.get("prompt").and_then(Value::as_str);
                 let title = args
                     .get("title")
                     .and_then(Value::as_str)
-                    .unwrap_or("Launched thread")
-                    .to_string();
+                    .filter(|t| !t.trim().is_empty())
+                    .map(String::from)
+                    .or_else(|| prompt.and_then(crate::thread_bulk::derive_title))
+                    .unwrap_or_else(|| "New thread".into());
                 let provider = args
                     .get("provider_instance_id")
                     .and_then(Value::as_str)
@@ -282,7 +286,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                         is_side_chat: false,
                     },
                 })?;
-                if let Some(prompt) = args.get("prompt").and_then(Value::as_str) {
+                if let Some(prompt) = prompt {
                     let run_id = format!("run_{}", uuid::Uuid::now_v7().simple());
                     let _ = rt.dispatch(CommandEnvelope {
                         idempotency_key: format!("st_{run_id}"),

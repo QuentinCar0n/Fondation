@@ -28,7 +28,9 @@ struct ArtifactPDFDocument: FileDocument {
 
     init(data: Data) { self.data = data }
     init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { file }
+    /// What the system writes at the place the person chose.
+    var file: FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 
 @MainActor

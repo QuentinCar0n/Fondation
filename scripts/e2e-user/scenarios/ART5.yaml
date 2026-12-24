@@ -4,7 +4,7 @@ persona: P2
 lane: [nightly]
 optional_devices: [mac]
 # Issue #31. iPhone: Save as PDF through the Files sheet, the file is found on the simulator, then the share sheet
-# opens on a file. Mac: Save as PDF through the save panel, into the folder of the run.
+# opens on a file. Mac: the menu of the viewer, up to "Save as PDF".
 steps:
   - simulator: { appearance: "light", content_size: "large" }
   - daemon: { create_thread: { title: "ART5 files ${uid}" } }
@@ -43,22 +43,18 @@ steps:
   - ios: { gone: "Save as PDF", timeout_ms: 1000 }
   - ios: { visible: "Save to Files" }
   - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
-  - mac: { press: "fd.artifact.card" }
-  - mac: { visible: "fd.artifact.share", timeout_ms: 8000 }
+  # The capture takes the largest window: the viewer, not the chat.
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 500
+  - mac: { resize: [1120, 700] }
+  - mac: { press: "fd.artifact.card", then: { visible: "fd.artifact.share" }, timeout_ms: 8000 }
+  - mac: { resize: [860, 1000] }
   - sleep: 1500
-  - mac: { press: "fd.artifact.share" }
-  - sleep: 600
-  - mac: { press: "Save as PDF" }
-  - sleep: 3000
-  - mac: { screenshot: "ART5-save-panel" }
-  # A path typed in the name field: the panel opens "Go to folder" on the first slash.
-  - mac: { type: "saveAsNameTextField", text: "${out}/ART5-mac.pdf" }
-  - mac: { key: "return" }
-  - sleep: 1200
-  - mac: { key: "return" }
-  - sleep: 2500
-  # On a lane without the Mac app its steps are skipped, and so there is no picture of the panel and no file.
-  - sh: "test ! -e '${out}/shots/mac-ART5-save-panel.png' || find '${out}' -name 'ART5-mac*.pdf' | head -1 | xargs -I{} head -c 5 '{}' | grep -q '%PDF-'"
+  - mac: { press: "fd.artifact.share", then: { visible: "Save as PDF" } }
+  - mac: { visible: "Copy as Image" }
+  # Not further: the save panel shows the folders of the person at this Mac. ArtifactSavedFileTests writes the file.
+  - mac: { key: "esc" }
+  - mac: { screenshot: "ART5-viewer" }
 teardown:
   - mac: { launch: true, env: {} }
   - simulator: { appearance: "dark" }

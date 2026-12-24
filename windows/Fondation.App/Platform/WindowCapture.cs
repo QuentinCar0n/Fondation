@@ -30,6 +30,19 @@ internal static class WindowCapture
         return process == Environment.ProcessId ? 0 : window;
     }
 
+    /// <summary>
+    /// Runs what brings our window in front. Windows refuses it to a program that did not get the last key itself, and a
+    /// hook of the keyboard only looks on: for that moment this thread shares the input of the window in front.
+    /// </summary>
+    public static void WithInputOfForeground(Action show)
+    {
+        var mine = GetCurrentThreadId();
+        var theirs = GetWindowThreadProcessId(GetForegroundWindow(), out _);
+        var joined = theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true);
+        try { show(); }
+        finally { if (joined) AttachThreadInput(mine, theirs, false); }
+    }
+
     /// <summary>Null: the window is gone, too small, or gives no picture.</summary>
     public static CapturedWindow? Take(nint window)
     {
@@ -91,6 +104,8 @@ internal static class WindowCapture
     [StructLayout(LayoutKind.Sequential)]
     private struct BitmapInfo { public int Size, Width, Height; public short Planes, Bits; public int Compression, ImageSize, X, Y, Used, Important; public int Color; }
 
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint thread, uint to, bool on);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint process);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);

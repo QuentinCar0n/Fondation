@@ -334,8 +334,10 @@ public sealed class SettingsUiTest(ITestOutputHelper output)
             var folder = Path.Combine(AppDriver.Home, "app", "SnapShots");
             var picture = AppDriver.Until("the picture", () => Directory.Exists(folder) ? Directory.GetFiles(folder, "*.png").OrderBy(f => f).FirstOrDefault(f => !Path.GetFileName(f).StartsWith("Fondation")) : null, 20);
             File.Copy(picture, Path.Combine(Environment.GetEnvironmentVariable("FONDATION_UI_SHOTS")!, "captured-window.png"), true);
+            AppDriver.Until("our window in front", () => GetForegroundWindow() == app.Window.Properties.NativeWindowHandle.Value, 10);
             Thread.Sleep(1500);
             AppDriver.Shot("captured-in-the-draft", app.Window);
+            AppDriver.Until("the picture in the draft", () => app.Window.FindAllDescendants().Any(e => e.Properties.Name.ValueOrDefault?.Contains(Path.GetFileName(picture)) == true), 10);
             Note(string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFileName)));
             Assert.Contains("A line that another program shows", File.ReadAllText(Path.ChangeExtension(picture, ".txt")));
             app.Quit();

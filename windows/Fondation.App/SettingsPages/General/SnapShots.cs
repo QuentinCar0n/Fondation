@@ -140,7 +140,7 @@ public sealed class SnapShots : IDisposable
             if (services.Prefs.Bool(FlashKey) && !Theme.Motion.Reduced) CaptureEffects.Flash(shot);
             if (!own)
             {
-                services.ShowWindow();
+                WindowCapture.WithInputOfForeground(services.ShowWindow);
                 if (services.Prefs.Bool(Animations) && !Theme.Motion.Reduced) CaptureEffects.Fly(shot, services.MainWindowHandle());
                 foreach (var f in files) (services.Conversation.Composer as IComposerDoor)?.Attach(f);
             }

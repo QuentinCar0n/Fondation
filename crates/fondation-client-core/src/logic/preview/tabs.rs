@@ -27,11 +27,11 @@ pub fn preview_tabs(json: String) -> Option<Vec<PreviewTab>> {
     let read = |v| {
         let f = Fields::of(v)?;
         Some(PreviewTab {
-            id: f.text("tabId")?,
+            id: f.text("tab_id")?,
             url: f.text("url").unwrap_or_default(),
             title: f.text("title").unwrap_or_default(),
             headless: f.flag("headless") == Some(true),
-            thread_id: f.text("threadId").filter(|t| !t.is_empty()),
+            thread_id: f.text("thread_id").filter(|t| !t.is_empty()),
         })
     };
     v.as_array()?.iter().map(read).collect()
@@ -116,10 +116,10 @@ mod tests {
     #[test]
     fn the_last_tab_of_the_thread_shows() {
         let list = tabs(
-            r#"[{"tabId":"a","url":"https://a","title":"A","headless":true,"threadId":"t1"},
-                {"tabId":"b","url":"https://b","headless":true},
-                {"tabId":"c","url":"https://c","headless":true,"threadId":"t2"},
-                {"tabId":"d","url":"https://d","threadId":"t1"}]"#,
+            r#"[{"tab_id":"a","url":"https://a","title":"A","headless":true,"thread_id":"t1"},
+                {"tab_id":"b","url":"https://b","headless":true},
+                {"tab_id":"c","url":"https://c","headless":true,"thread_id":"t2"},
+                {"tab_id":"d","url":"https://d","thread_id":"t1"}]"#,
         );
         let shown = |asked: Option<&str>, thread: Option<&str>| {
             shown_preview_tab(list.clone(), asked.map(Into::into), thread.map(Into::into))

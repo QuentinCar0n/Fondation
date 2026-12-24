@@ -180,6 +180,20 @@ pub(crate) fn has_unfinished(state: &OrchestratorState, parent: &str) -> bool {
         .any(|t| thread_is_working(&t.run_state) || task_waits(state, t))
 }
 
+/// The sub-agents of `parent` whose agent did not start: their task waits for a place in the chat
+/// or on the account.
+pub(crate) fn not_started(state: &OrchestratorState, parent: &str) -> Vec<ThreadSummary> {
+    state
+        .threads
+        .values()
+        .filter(|t| t.parent_thread_id.as_deref() == Some(parent) && is_subagent(t))
+        .filter(|t| {
+            task_waits(state, t) || card_status(state, &t.id) == Some(status::WAITING_FOR_SLOT)
+        })
+        .cloned()
+        .collect()
+}
+
 pub(crate) fn delegate(
     state: &OrchestratorState,
     cmd: Delegate,

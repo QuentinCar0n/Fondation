@@ -1,7 +1,7 @@
 use super::*;
 use crate::decide;
 use crate::tests::{base_state, run};
-use fondation_protocol::OrchestrationCommand;
+use fondation_protocol::{OrchestrationCommand, RuntimeMode, TurnChoices};
 
 fn delegate_cmd(child: &str, parent: &str) -> OrchestrationCommand {
     OrchestrationCommand::DelegateSubagent {
@@ -530,4 +530,99 @@ fn a_chat_with_sub_agents_at_work_is_not_deleted() {
     assert!(decide(&s, delete(), 2200).is_err(), "c5 is about to start");
     run(&mut s, stop("c5"), 2210);
     assert!(decide(&s, delete(), 2220).is_ok());
+}
+
+/// The person picks a stricter mode in the chat: the sub-agents that did not start go down to it,
+/// with the messages that wait for them. A wider mode raises none, and the ones at work keep theirs.
+#[test]
+fn a_stricter_mode_of_the_chat_holds_for_the_sub_agents_that_wait() {
+    let pick = |mode| OrchestrationCommand::UpdateThread {
+        thread_id: "t1".into(),
+        title: None,
+        provider_instance_id: None,
+        model_id: None,
+        runtime_mode: Some(mode),
+        interaction_mode: None,
+        pinned: None,
+        group_name: None,
+        project_id: None,
+    };
+    let sent = |mode| OrchestrationCommand::QueueTurn {
+        thread_id: "t1".into(),
+        run_id: "run_next".into(),
+        text: "Then the changelog".into(),
+        attachments: vec![],
+        sender: None,
+        choices: TurnChoices {
+            runtime_mode: Some(mode),
+            ..Default::default()
+        },
+    };
+    for by_message in [false, true] {
+        let mut s = base_state();
+        s.threads.get_mut("t1").unwrap().runtime_mode = RuntimeMode::FullAccess;
+        for i in 1..=MAX_RUNNING_CHILDREN + 1 {
+            run(
+                &mut s,
+                delegate_cmd(&format!("c{i}"), "t1"),
+                2000 + i as i64,
+            );
+        }
+        let slot = OrchestrationCommand::MarkAccountSlotWait {
+            thread_id: "c4".into(),
+            waiting: true,
+        };
+        run(&mut s, slot, 2050);
+        let more = OrchestrationCommand::QueueTurn {
+            thread_id: "c5".into(),
+            run_id: "run_more".into(),
+            text: "Read the footer too".into(),
+            attachments: vec![],
+            sender: None,
+            choices: TurnChoices {
+                runtime_mode: Some(RuntimeMode::FullAccess),
+                ..Default::default()
+            },
+        };
+        run(&mut s, more, 2060);
+        if by_message {
+            crate::tests::send_and_start(&mut s, "r1", 2090);
+            run(&mut s, sent(RuntimeMode::Supervised), 2100);
+        } else {
+            run(&mut s, pick(RuntimeMode::Supervised), 2100);
+        }
+        run(&mut s, pick(RuntimeMode::FullAccess), 2110);
+        let modes = |s: &OrchestratorState| ["c1", "c4", "c5"].map(|c| s.threads[c].runtime_mode);
+        assert_eq!(
+            modes(&s),
+            [
+                RuntimeMode::FullAccess,
+                RuntimeMode::Supervised,
+                RuntimeMode::Supervised
+            ],
+            "by_message: {by_message}"
+        );
+        assert_eq!(card_status(&s, "c4"), status::WAITING_FOR_SLOT);
+        assert_eq!(card_status(&s, "c5"), status::WAITING_TO_START);
+        assert_eq!(
+            s.queued_turns["c5"][1].choices.runtime_mode,
+            Some(RuntimeMode::Supervised)
+        );
+        // Its turn comes: the agent starts with the lowered mode.
+        run(&mut s, stop("c1"), 2200);
+        let task = s.queued_turns["c5"][0].clone();
+        let d = run(
+            &mut s,
+            task.choices
+                .send_turn("c5".into(), task.run_id, task.text, vec![], None),
+            2210,
+        );
+        assert!(d.effects.iter().any(|e| matches!(
+            e,
+            OutboxEffect::StartProviderTurn {
+                runtime_mode: RuntimeMode::Supervised,
+                ..
+            }
+        )));
+    }
 }

@@ -5,7 +5,7 @@ use fondation_protocol::{
     DomainEvent, QueuedTurn, RunState, RuntimeMode, ThreadSummary, TurnChoices,
 };
 
-use crate::{Decision, OrchestratorState};
+use crate::{Decision, OrchestratorState, subagents};
 
 /// The choices a waiting message keeps. "Default" and empty model names mean the chat's own.
 /// Its provider is kept only when the chat will not be on it when its turn comes: an earlier
@@ -39,8 +39,8 @@ pub(crate) fn for_queue(
 }
 
 /// `mode` is the newest permission mode the person picked. The messages still waiting and the
-/// steers not read yet never run with a wider one. A wider pick changes nothing here: it counts
-/// for its own message only.
+/// steers not read yet never run with a wider one, nor do the sub-agents that wait to start (#12).
+/// A wider pick changes nothing here: it counts for its own message only.
 pub(crate) fn narrow_waiting(
     state: &OrchestratorState,
     thread: &mut ThreadSummary,
@@ -74,6 +74,13 @@ pub(crate) fn narrow_waiting(
     {
         for s in steers.iter_mut().filter(|s| wider(&s.choices)) {
             s.choices.runtime_mode = Some(mode);
+        }
+    }
+    for mut child in subagents::not_started(state, &thread.id) {
+        narrow_waiting(state, &mut child, mode, d);
+        if child.runtime_mode > mode {
+            child.runtime_mode = mode;
+            d.events.push(DomainEvent::ThreadUpserted(child));
         }
     }
 }

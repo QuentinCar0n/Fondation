@@ -1034,7 +1034,7 @@ impl FondationRuntime {
                 } else {
                     None
                 };
-                let req = TurnRequest {
+                let mut req = TurnRequest {
                     thread_id: thread_id.clone(),
                     run_id: run_id.clone(),
                     cwd,
@@ -1077,12 +1077,15 @@ impl FondationRuntime {
                 );
                 // B13: a force stop (or any end) that landed while the environment resolved:
                 // the CLI must not start and write into the chat.
-                let still_waiting = self
-                    .store
-                    .load_orchestrator_state()
-                    .ok()
-                    .and_then(|st| st.threads.get(&thread_id).map(|t| t.run_state.clone()))
-                    .is_some_and(|s| turn_watchdog::run_is_waiting(&s, &run_id));
+                let state = self.store.load_orchestrator_state().ok();
+                let still_waiting = state
+                    .and_then(|st| {
+                        let t = st.threads.get(&thread_id)?;
+                        // A stricter mode picked while the turn waited holds for it too (#12).
+                        req.runtime_mode = req.runtime_mode.min(t.runtime_mode);
+                        Some(turn_watchdog::run_is_waiting(&t.run_state, &run_id))
+                    })
+                    .unwrap_or(false);
                 if !still_waiting {
                     info!(thread_id = %thread_id, run_id = %run_id, "provider_turn_skipped_run_ended");
                     memory_backup::central::inject::turn_not_started(&thread_id);

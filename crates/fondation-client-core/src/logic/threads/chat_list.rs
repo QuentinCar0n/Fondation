@@ -203,11 +203,16 @@ pub struct ChatListInput {
     pub now_ms: i64,
 }
 
-/// The threads of `GET /api/shell/archived` (settled) and `GET /api/threads/archived`. A thread
-/// this version cannot read is left out. Their `unread` is not known here.
+/// The threads of `GET /api/shell/archived` (settled, a list) and `GET /api/threads/archived`
+/// (`{"threads": [...]}`). A thread this version cannot read is left out. Their `unread` is not
+/// known here.
 #[uniffi::export]
 pub fn thread_list(body: String) -> Vec<ThreadView> {
-    let rows: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap_or_default();
+    let mut answer: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+    if let Some(threads) = answer.get_mut("threads") {
+        answer = threads.take();
+    }
+    let rows = answer.as_array().cloned().unwrap_or_default();
     rows.into_iter()
         .filter_map(|v| serde_json::from_value::<ThreadSummary>(v).ok())
         .map(|t| ThreadView::from(&t))

@@ -317,5 +317,23 @@ fn rows_name_their_pull_request_and_their_error() {
 #[test]
 fn a_list_with_an_unknown_thread_keeps_the_others() {
     assert!(thread_list("not json".into()).is_empty());
-    assert!(thread_list(json!([{"id": "x"}]).to_string()).is_empty());
+    // As a real fondationd writes one.
+    let good = json!({"archived_at_ms": 7, "branch": "master", "diff_added": 0, "diff_removed": 0, "group_name": null,
+        "id": "t1", "interaction_mode": "default", "is_side_chat": false, "last_seq": 22, "link_origin": null,
+        "model_id": null, "parent_thread_id": null, "pending_approvals": 0, "pinned": false, "project_id": "p1",
+        "provider_instance_id": "claude-default", "provider_session_id": null, "queued_turns": 0,
+        "run_state": {"kind": "idle"}, "runtime_mode": "auto", "settled_at_ms": 6, "snoozed_until_ms": null,
+        "title": "Chat 1", "updated_at_ms": 7, "worktree_path": null});
+    let list = json!([{"id": "x"}, good]);
+    for body in [
+        list.clone(),
+        json!({"thread_ids": ["x", "t1"], "threads": list}),
+    ] {
+        let threads = thread_list(body.to_string());
+        assert_eq!(threads.len(), 1, "{body}");
+        assert_eq!(
+            (threads[0].title.as_str(), threads[0].archived_at_ms),
+            ("Chat 1", Some(7))
+        );
+    }
 }

@@ -2,6 +2,7 @@
 
 mod actions;
 mod activity;
+mod add_project;
 mod changed_files;
 mod clone;
 pub mod clone_names;
@@ -16,6 +17,7 @@ mod review_guide;
 
 pub use actions::*;
 pub use activity::*;
+pub use add_project::*;
 pub use changed_files::*;
 pub use clone::*;
 pub use conflicts::*;

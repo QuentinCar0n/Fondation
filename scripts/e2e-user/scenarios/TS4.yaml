@@ -1,0 +1,42 @@
+id: TS4
+title: Titles of the three steps of a new bot, at the largest iPhone text size and at the normal one
+persona: P1
+lane: [nightly]
+devices: [ios]
+# The button of step two shows "Create" and VoiceOver says "Create Assistant": the bar keeps room for the title.
+steps:
+  - simulator: { appearance: "light", content_size: "accessibility-extra-extra-extra-large" }
+  - daemon: { settings: { theme: "light" } }
+  - ios: { launch: ["-FONDATION_SCREEN", "bots-new", "-FONDATION_BOT_PAGE", "none", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Choose a starting point", timeout_ms: 30000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS4-start-AX5" }
+  - ios: { tap: { label: "Next" } }
+  - ios: { visible: "Create Assistant", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS4-personalize-AX5" }
+  - ios: { visible: "Make it yours", timeout_ms: 3000 }
+  - ios: { tap: { label: "Create Assistant" } }
+  - ios: { visible: "Reach it from", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS4-channels-AX5" }
+  - daemon: { delete_bot: "all" }
+  - simulator: { content_size: "large" }
+  - ios: { launch: ["-FONDATION_SCREEN", "bots-new", "-FONDATION_BOT_PAGE", "none", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Choose a starting point", timeout_ms: 30000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS4-start-large" }
+  - ios: { tap: { label: "Next" } }
+  - ios: { visible: "Create Assistant", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS4-personalize-large" }
+  - ios: { visible: "Make it yours", timeout_ms: 3000 }
+  - ios: { tap: { label: "Create Assistant" } }
+  - ios: { visible: "Reach it from", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS4-channels-large" }
+teardown:
+  # Leave no bot behind: a retry starts from the empty page again.
+  - daemon: { delete_bot: "all" }
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "dark" } }

@@ -1,0 +1,33 @@
+id: TS5
+title: The words of the message field while a request waits, in full at the largest iPhone text size
+persona: P1
+lane: [nightly]
+devices: [ios]
+# Captures to look at: "Answer above" in full at the largest size, the usual sentence at the normal one.
+# A new request for each size: the first one may have expired.
+steps:
+  - simulator: { appearance: "light", content_size: "accessibility-extra-extra-extra-large" }
+  - daemon: { settings: { theme: "light" } }
+  - daemon: { create_thread: { title: "TS5 permission largest ${uid}", mode: supervised }, as: largest }
+  - set: { thread: "${largest}" }
+  - daemon: { send: "/approve push" }
+  - wait: { daemon: "thread.pending_request_kind != null", timeout_ms: 10000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${largest}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 30000 }
+  - sleep: 2000
+  - ios: { screenshot: "TS5-answer-above-largest" }
+  - ios: { type: "fd.composer.field", text: "Not yet" }
+  - sleep: 1000
+  - ios: { screenshot: "TS5-typed-largest" }
+  - simulator: { content_size: "large" }
+  - daemon: { create_thread: { title: "TS5 permission normal ${uid}", mode: supervised }, as: normal }
+  - set: { thread: "${normal}" }
+  - daemon: { send: "/approve push" }
+  - wait: { daemon: "thread.pending_request_kind != null", timeout_ms: 10000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${normal}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 30000 }
+  - sleep: 2000
+  - ios: { screenshot: "TS5-answer-above-normal" }
+teardown:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "dark" } }

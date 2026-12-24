@@ -41,6 +41,7 @@ import { CutProxy } from "./lib/proxy.mjs";
 import { linesOnScreen } from "./lib/lines.mjs";
 import { appInFront, rowsApart } from "./lib/rows.mjs";
 import { place, samePlace } from "./lib/place.mjs";
+import { menuShot } from "./lib/menu-shot.mjs";
 import { scrollRounds } from "./lib/scroll-rounds.mjs";
 import { pressThen } from "./lib/press.mjs";
 import { SEED_THREADS, seed } from "./fixtures/seed.mjs";
@@ -397,6 +398,11 @@ async function uiAction(name, drv, a, vars, mark) {
   // `place: <targets>, as: <name>`, then `same_place: <name>, within: <pt>`: the page did not move (lib/place.mjs).
   else if (a.place !== undefined) { r = await place(name, drv, a.place); vars[a.as ?? "place"] = r.value; }
   else if (a.same_place !== undefined) r = await samePlace(name, drv, vars[a.same_place], a.within);
+  // `menu_shot: <target>, item: <row>, name: <picture>`: an open menu, the value is the height of the row (lib/menu-shot.mjs).
+  else if (a.menu_shot !== undefined) {
+    r = name === "mac" ? await menuShot(drv, { target: a.menu_shot, item: a.item, file: a.name ? path.join(SHOTS, `mac-${a.name}.png`) : null, tallerThan: a.taller_than }) : { ok: false, error: "menu_shot: Mac only" };
+    if (a.as) vars[a.as] = r.value;
+  }
   // `lines: "line 001", at_least | at_most | exactly: <n>`: the numbered lines of an output, none missing or doubled (lib/lines.mjs).
   else if (a.lines !== undefined) r = await linesOnScreen(name, drv, a, { timeoutMs: timeout, sleep });
   // `rows: "apart"`: no row of the chat is drawn over the next one (lib/rows.mjs).

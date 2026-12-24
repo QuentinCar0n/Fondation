@@ -19,6 +19,7 @@
 //   mac-ax <pid> value <text> [nth]           prints the element's AXValue (or its title)
 //   mac-ax <pid> count <text>                 prints the number of matching elements
 //   mac-ax <pid> windowid [onscreen]          prints the CGWindowID of the app's largest window (screencapture -l)
+//   mac-ax <pid> windowid menu                prints the CGWindowID of the menu that is open
 //   mac-ax <pid> serve                        one JSON command per stdin line ({"cmd":"press","args":["=fd.x"]}),
 //                                             one JSON answer per line: {"ok":true,"ms":12,"value":"..."} or
 //                                             {"ok":false,"ms":3,"code":2,"error":"not found"}; never exits on an error
@@ -429,6 +430,15 @@ func run(_ a: [String]) throws -> String {
         let mine = windows.filter {
             ($0[kCGWindowOwnerPID as String] as? pid_t) == pid && ($0[kCGWindowLayer as String] as? Int) == 0
                 && (($0[kCGWindowBounds as String] as? [String: Double])?["Height"] ?? 0) > 100
+        }
+        // `windowid menu`: a menu is a window of its own, on the level of the pop-up menus.
+        if a.count > 1, a[1] == "menu" {
+            let menus = windows.filter {
+                ($0[kCGWindowOwnerPID as String] as? pid_t) == pid && ($0[kCGWindowIsOnscreen as String] as? Bool) == true
+                    && ($0[kCGWindowLayer as String] as? Int) == Int(CGWindowLevelForKey(.popUpMenuWindow))
+            }
+            guard let id = menus.max(by: { area($0) < area($1) })?[kCGWindowNumber as String] as? Int else { throw Failure(code: 2, message: "no menu on screen") }
+            return String(id)
         }
         let onScreen = mine.filter { ($0[kCGWindowIsOnscreen as String] as? Bool) == true }
         // `windowid onscreen`: an on-screen window or nothing (captures), never a hidden one.

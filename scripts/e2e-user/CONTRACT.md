@@ -379,6 +379,10 @@ ends further than that from the bottom of the screen (HB1: the new chat's compos
 targets on screen is in the open chat; `same_place: <name>` with `within: <pt>` (default 2) fails when it moved
 or is gone (ET1 at the end of a turn, RC1 and RC2 after a 10 s cut).
 
+**Open menu** (Mac step, TS6). `menu_shot: <target>` with `item: <row>` opens the menu, waits for the row and closes the
+menu without a choice. `name: <picture>` takes the menu, which `screenshot` never shows. The value is the height of the row:
+`as: <name>` keeps it, `taller_than: <pt>` fails when the row is not higher.
+
 **Frames lost in a scroll** (Mac step, ART6). `scroll_rounds: { base, with, probe, at_end }` scrolls two chats of the
 sidebar in turn, up and back to the end, and compares the late frames that `FONDATION_FRAME_PROBE` counted. It passes when
 the second chat loses at most `max_diff` ms per second more (default 5). A round during which a build runs (the build lock,

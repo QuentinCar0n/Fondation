@@ -26,6 +26,10 @@ public final class DictationDraftTakes {
 
     public var ids: Set<UUID> { Set(held.values.joined()) }
 
+    /// Takes whose words left their draft and are not with the host yet: words found since can't join them.
+    public var onTheirWay: Set<UUID> { Set(held.filter { $0.key.hasPrefix("message:") || $0.key.hasPrefix(Self.aside) }.values.joined()) }
+    private static let aside = "answer:"
+
     /// The words of `id` are now in the draft `key`.
     public func hold(_ id: UUID, in key: String) {
         guard held[key]?.contains(id) != true else { return }
@@ -39,6 +43,20 @@ public final class DictationDraftTakes {
         guard key != other, let ids = held.removeValue(forKey: key) else { return }
         held[other, default: []] += ids.filter { held[other]?.contains($0) != true }
         persist()
+    }
+
+    /// An answer goes straight to the host, not through the outbox (approval, side question, question card,
+    /// queued message). Called before the field is emptied: its takes wait under the key it returns, until
+    /// `settle` says what became of the answer.
+    public func setAside(_ key: String) -> String {
+        let answer = Self.aside + UUID().uuidString
+        move(from: key, to: answer)
+        return answer
+    }
+
+    /// The host has the answer: its audio can go. Else the text is in the draft `key` again, with its takes.
+    public func settle(_ answer: String, delivered: Bool, backTo key: String) {
+        if delivered { confirm(answer) } else { move(from: answer, to: key) }
     }
 
     /// The message was delivered, or the draft was thrown away: the words are safe or no longer wanted. The

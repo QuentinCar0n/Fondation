@@ -717,15 +717,10 @@ final class MobileDictation {
     /// Texte de la dictée en cours (partiel), affiché dans le champ par MSGlobalVoiceOwner.
     var partial: String { session.text }
     var levels: [Float] { session.levels }
-    /// État visuel de la pastille du micro (DictationVoiceVisuals) : écoute, préparation ou transcription.
+    /// État visuel de la pastille du micro (DictationVoiceVisuals) : écoute, pause, préparation ou transcription.
     var voiceState: DictationVoiceState {
-        if recording { return .listening }
-        if debugPreparing { return .preparing }
-        switch session.phase {
-        case .preparing: return .preparing
-        case .finishing: return .transcribing
-        default: return .idle
-        }
+        let state = DictationVoiceState(session.phase, paused: session.isPaused)
+        return state == .idle && debugPreparing ? .preparing : state
     }
     private var debugPreparing = false
     private var injectedError: MobileVoiceError?
@@ -783,10 +778,11 @@ final class MobileDictation {
         }
     }
 
-    /// Stopped from the Live Activity while another app is in front: alive until the text is final (#19).
-    func stop() { if session.isRecording { MSDictationLive.shared.holdWhileFinishing() }; session.stop() }
+    /// Stopped from the Live Activity while another app is in front: alive until the text is final (#19). Also while the
+    /// microphone gets ready: this end was asked for, and what it caught becomes text.
+    func stop() { if session.phase != .idle { MSDictationLive.shared.holdWhileFinishing() }; session.stop() }
 
-    /// Pause / reprise (bouton Pause de la Live Activity, bannière de pause).
+    /// Pause / reprise (bouton Pause de la Live Activity, « Resume » du compositeur).
     func pause() { session.pause() }
     func resume() { session.resume() }
     /// Environnement connecté pour les moteurs du Mac (récupération des dictées enregistrées).

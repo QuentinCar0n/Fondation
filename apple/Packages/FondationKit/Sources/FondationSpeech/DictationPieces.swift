@@ -48,6 +48,19 @@ extension DictationRecording {
     }
 }
 
+extension Array where Element == DictationPiece {
+    /// The disk refused the audio after `saved` seconds: the pieces end there, because a later try would find nothing
+    /// to read. True when a stretch that nobody transcribed goes with it.
+    mutating func cut(at saved: Double) -> Bool {
+        var lost = false
+        for i in indices where self[i].state != .done && self[i].end > saved {
+            if self[i].state == .missing { lost = true }
+            if self[i].start < saved { self[i].end = saved } else { self[i].state = .done }
+        }
+        return lost
+    }
+}
+
 extension DictationJournal {
     /// The stretches with sound between two moments of a take, as missing pieces: what the live recognizer did
     /// not hear because it stopped early. Read by the minute: a take can be hours long.

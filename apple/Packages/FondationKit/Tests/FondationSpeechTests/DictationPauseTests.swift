@@ -6,15 +6,23 @@ import Testing
 /// Microphone that answers a tap on Resume when the test says so.
 private final class LateSource: DictationAudioSource, @unchecked Sendable {
     let answer = Gate()
+    private let lock = NSLock()
+    private var receive: Samples?
     var onInterrupted: (@Sendable (String) -> Void)?
     var onPause: (@Sendable (Bool, String) -> Void)?
     var name: String { "late" }
     func pause() { onPause?(true, "Paused") }
     func resume() async -> Bool { await answer.wait(); onPause?(false, "Resumed"); return true }
     func start(buffers: @escaping Buffers, samples: @escaping Samples) throws -> AVAudioFormat {
-        AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24_000, channels: 1, interleaved: false)!
+        lock.withLock { receive = samples }
+        return AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24_000, channels: 1, interleaved: false)!
     }
     func stop() {}
+    /// One buffer of sound.
+    func say(_ level: Float) {
+        let receive = lock.withLock { self.receive }
+        receive?([Float](repeating: level, count: 320), level)
+    }
 }
 
 /// #19: a paused take loses nothing and waits for the person, with the whole session.
@@ -97,6 +105,32 @@ struct DictationPauseTests {
         #expect(final == "One. Two.")
         #expect(s.journal?.recording(id)?.state == .transcribed)
         #expect(await s.resumeAndWait() == false, "no take is recording")
+    }
+
+    // MARK: Meter
+
+    /// #10: the last sounds do not stay on the meter, and a buffer already on its way does not move it.
+    @Test func theMeterIsFlatDuringAPause() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = LateSource()
+        let s = session(source)
+        s.start(settings: settings, backends: backends) { _, _ in }
+        try await wait("recording") { s.phase == .recording }
+        for _ in 0..<3 { source.say(0.1) }
+        try await wait("three sounds") { s.levels.filter { $0 > 0 }.count == 3 }
+        s.pause()
+        try await wait("paused") { s.isPaused }
+        #expect(s.levels.allSatisfy { $0 == 0 })
+        source.say(0.1)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(s.levels.allSatisfy { $0 == 0 })
+
+        await source.answer.open()
+        #expect(await s.resumeAndWait())
+        try await wait("resumed") { !s.isPaused }
+        source.say(0.1)
+        try await wait("the meter moves again") { s.levels.contains { $0 > 0 } }
+        s.cancel()
     }
 
     // MARK: Limit of a pause

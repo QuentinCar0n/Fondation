@@ -34,6 +34,13 @@ public enum CloudSpeechProvider: String, CaseIterable, Codable, Sendable {
 
 public enum CloudSpeechError: Error, Equatable, Sendable {
     case missingKey, rejectedKey, rateLimited, unavailable(Int), badResponse
+
+    /// Nobody answered, or the Mac answers for a provider that it can't reach (502, 503, 504). A refused key or a
+    /// server error is not a lost connection.
+    var isLostConnection: Bool {
+        guard case .unavailable(let code) = self else { return false }
+        return [0, 502, 503, 504].contains(code)
+    }
 }
 
 /// Construction des requêtes et lecture des réponses. Aucune clé n'est journalisée.

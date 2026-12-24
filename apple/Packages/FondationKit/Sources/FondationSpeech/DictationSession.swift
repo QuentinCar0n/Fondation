@@ -29,9 +29,11 @@ struct DictationHardware: Sendable {
     /// Last resort for a segment that no other engine transcribed.
     var deviceTranscriber: any ChunkTranscriber = AppleFileTranscriber()
     /// Stands in for Apple live (tests). Nil: the recognizer of the system.
-    var liveEngine: (@Sendable (@escaping AppleLiveTranscriber.Update) -> any LiveImpl)?
+    var liveEngine: (@Sendable (@escaping AppleLiveTranscriber.Update) throws -> any LiveImpl)?
     /// Runs once the microphone is open and before the take counts as recording (tests).
     var whilePreparing: (@Sendable () async -> Void)?
+    /// Writes the audio of the journal. A test can fill the disk.
+    var writeAudio: DictationAudioWriter.Write = DictationAudioWriter.toDisk
 
     static let live = DictationHardware(makeSource: { DictationRecorder() },
                                         microphoneAllowed: { await DictationPermission.microphone() },
@@ -150,9 +152,11 @@ public final class DictationSession {
     public var isRecording: Bool { phase == .recording }
     public var isBusy: Bool { phase == .preparing || phase == .finishing }
 
-    /// One calm line while the connection to the engine is lost during a take, nil otherwise. It stays until
-    /// the connection has been back for a few seconds, so nothing flashes when it comes and goes (#18).
-    public private(set) var connectionMessage: String?
+    /// What the person has to know while the take goes on, the most serious first. Nil: nothing. A lost connection
+    /// stays until it has been back for a few seconds, so nothing flashes when it comes and goes (#18).
+    public private(set) var trouble: DictationTrouble?
+    /// The full sentence of `trouble`: the line above the field is on screen exactly when this is not nil.
+    public var connectionMessage: String? { trouble?.message }
 
     /// Ligne de diagnostic de la dernière prise (moteur, source, tampons, niveau max, mots).
     public private(set) var lastDiagnostics: String?
@@ -184,11 +188,21 @@ public final class DictationSession {
     @ObservationIgnored private var outcomes: [Int: SegmentOutcome] = [:]
     /// Segments without speech, never sent to an engine.
     @ObservationIgnored private var unsent: Set<Int> = []
-    /// Audio of the segments no engine transcribed, when no journal holds it.
+    /// Audio of the segments no engine transcribed, when it is not in the journal (none, or the disk is full).
     @ObservationIgnored private var failedAudio: [Int: [Float]] = [:]
+    /// Apple on this device can be asked for a segment: speech recognition is allowed, and its model is not still on its way.
+    @ObservationIgnored private var appleUsable = false
+    /// Causes of `trouble`.
+    @ObservationIgnored private var storageTrouble: DictationTrouble?
+    @ObservationIgnored private var connectionLost = false
+    @ObservationIgnored private var noEngine = false
+    /// Audio that nobody transcribed is in no file: its words are gone, and the end of the take says so.
+    @ObservationIgnored private var wordsLost = false
     @ObservationIgnored private var inbox: DictationInbox?
     /// Stop asked while the engine gets ready, with the microphone already open: done as soon as it is.
     @ObservationIgnored private var stopWhenReady = false
+    /// Nobody asked for the stop: the notice of the take says why it ended.
+    @ObservationIgnored private var endedByItself = false
     @ObservationIgnored private var steadyConnection: Task<Void, Never>?
     /// Time without a new loss before the connection message goes (s): it never flashes.
     @ObservationIgnored var connectionSteadySeconds: Double = 3
@@ -196,6 +210,8 @@ public final class DictationSession {
     @ObservationIgnored private var onText: ((String, Bool) -> Void)?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var heard = false
+    /// A stretch with speech went by, whatever the engine.
+    @ObservationIgnored private var spoke = false
     @ObservationIgnored private var stickyLanguage: DictationLanguage?
     @ObservationIgnored private var stopRequestedAt: Date?
     /// Longest wait for the segments after the stop (s): the text found so far is then handed over.
@@ -231,7 +247,8 @@ public final class DictationSession {
         self.settings = settings
         self.onText = onText
         error = nil; notice = nil; text = ""; preview = []; confirmed = [:]; chunkEnds = [:]; chunkStarts = [:]; heard = false
-        outcomes = [:]; unsent = []; failedAudio = [:]; inbox = nil; stopWhenReady = false; clearConnectionMessage()
+        outcomes = [:]; unsent = []; failedAudio = [:]; inbox = nil; stopWhenReady = false; clearTrouble()
+        spoke = false; wordsLost = false; endedByItself = false
         lastTranscribedId = nil; lastMarkedText = nil
         isPaused = false; pausedSince = nil; pausedTotal = 0; pendingInterruption = nil; micConfirmed = false; micWarning = nil
         recordingStartedAt = nil; recordingId = nil
@@ -248,41 +265,22 @@ public final class DictationSession {
     }
 
     private func begin(gen: Int, appleAuthorized: Bool, backends: DictationBackends) async {
-        // Disponibilités : le démon n'est interrogé que si un moteur en dépend.
-        var env: EnvironmentVoiceStatus?
-        if settings.engine != .apple || backends.isMac, let client = backends.environment {
-            env = await client.status(timeout: 1.5)
-        }
+        let found = await DictationEngines.find(settings, backends, apple: appleAuthorized, timeout: 1.5)
         guard gen == generation else { return }
-        let deviceKey = CloudSpeechKeychain.key(settings.cloudProvider)
-        let vaultKey = env?.cloud[settings.cloudProvider.rawValue] == true
-        let availability = DictationAvailability(
-            apple: appleAuthorized, network: true,
-            mac: env != nil && (settings.macEngine == "apple" ? env?.apple.available == true : env?.localModel == true),
-            localModel: env?.localModel == true,
-            cloudKey: deviceKey != nil || vaultKey)
-        var plan = DictationFallback.order(preferred: settings.engine, availability: availability)
-        if backends.isMac { plan.removeAll { $0 == .mac } }
-        order = plan
-        guard let primary = hardware.segmentEngines?.first?.kind ?? plan.first else { return fail(.unavailable, gen) }
+        // Nothing can transcribe now, but the chosen engine can come back: the take records for it, and its audio
+        // waits in the journal (#18). When Apple is the chosen one, only its permission helps.
+        let waits = found.order.isEmpty && settings.engine != .apple && journal != nil && hardware.segmentEngines == nil
+        order = waits ? [settings.engine] : found.order
+        guard let primary = hardware.segmentEngines?.first?.kind ?? order.first else { return fail(.unavailable, gen) }
         engine = primary
+        appleUsable = appleAuthorized
         // Whisper du Mac : chargement du modèle pendant que l'on parle.
         if let client = backends.environment, order.contains(.local) || (primary == .mac && settings.macEngine == "whisper") {
             Task.detached { await client.prepare() }
         }
         if primary != settings.engine { notice = "\(settings.engine.label) unavailable, using \(primary.label)" }
 
-        transcribers = [:]
-        if let client = backends.environment {
-            transcribers[.local] = EnvironmentTranscriber(client: client, kind: .local)
-            transcribers[.mac] = EnvironmentTranscriber(client: client, kind: .mac, macEngine: settings.macEngine)
-        }
-        if let deviceKey {
-            transcribers[.cloud] = DirectCloudTranscriber(provider: settings.cloudProvider, model: settings.cloudModel, key: deviceKey)
-        } else if vaultKey, let client = backends.environment {
-            transcribers[.cloud] = EnvironmentTranscriber(client: client, kind: .cloud, provider: settings.cloudProvider, model: settings.cloudModel)
-        }
-
+        transcribers = found.transcribers
         if let fakes = hardware.segmentEngines, let first = fakes.first {
             transcribers = Dictionary(fakes.map { ($0.kind, $0) }, uniquingKeysWith: { a, _ in a })
             order = fakes.map(\.kind)
@@ -294,11 +292,20 @@ public final class DictationSession {
         var writer: DictationAudioWriter?
         if let journal {
             let rec = DictationRecording(originKey: originKey, originLabel: originLabel, language: settings.language)
-            writer = try? DictationAudioWriter(journal: journal, recording: rec)
-            if writer == nil { notice = "Couldn\u{2019}t save audio to disk" }
+            do {
+                writer = try DictationAudioWriter(journal: journal, recording: rec, write: hardware.writeAudio, onFailure: { [weak self] error in
+                    let full = error.isDiskFull
+                    Task { @MainActor in self?.audioNotSaved(diskFull: full, gen: gen) }
+                })
+            } catch {
+                notice = "Couldn\u{2019}t save audio to disk"
+                audioNotSaved(diskFull: error.isDiskFull, gen: gen)
+            }
             self.writer = writer
             recordingId = writer?.id
         }
+        if waits { if found.status == nil { connectionLost = true } else { noEngine = true } }
+        updateTrouble()
         let stats = DictationTakeStats()
         self.stats = stats
         takes += 1
@@ -316,7 +323,7 @@ public final class DictationSession {
             Task { @MainActor in
                 guard let self, self.generation == gen else { return }
                 switch self.phase {
-                case .recording: self.notice = reason; self.stop()
+                case .recording: self.end(reason)
                 case .preparing: self.pendingInterruption = reason
                 default: break
                 }
@@ -333,6 +340,8 @@ public final class DictationSession {
                     self.pausedSince = nil
                 }
                 self.isPaused = paused
+                // The last sounds would stay on the meter until the take goes on.
+                if paused { self.levels = Array(repeating: 0, count: self.levels.count) }
                 self.notice = reason
             }
         }
@@ -353,7 +362,14 @@ public final class DictationSession {
                 do {
                     try await live.start(inputFormat: format)
                     if gen == generation, phase == .preparing { self.live = live }
-                } catch { if primary == .apple { recorder.stop(); return fail(.unavailable, gen) } }
+                } catch {
+                    if primary == .apple {
+                        // No language model and no Internet: the take goes on without live words, its audio waits in
+                        // the journal. Without a journal nothing could ever come of it.
+                        guard writer != nil else { recorder.stop(); return fail(.unavailable, gen) }
+                        if gen == generation, order == [.apple] { noEngine = true; updateTrouble() }
+                    }
+                }
             }
         } catch {
             recorder.stop(); recorder.releaseSession()
@@ -365,7 +381,7 @@ public final class DictationSession {
         recordingStartedAt = Date()
         startMonitor(gen: gen, stats: stats)
         // Micro perdu pendant la préparation : jamais d'écoute muette, la prise s'arrête et le dit.
-        if let reason = pendingInterruption { pendingInterruption = nil; notice = reason; stop() }
+        if let reason = pendingInterruption { pendingInterruption = nil; end(reason) }
         else if stopWhenReady { stop() }
     }
 
@@ -383,8 +399,8 @@ public final class DictationSession {
                     self.micWarning = nil
                     // Paused too long (call never ended, forgotten Pause): the take ends, audio and text kept.
                     if let since = self.pausedSince, limit.isOver(since: since, limit: self.maxPauseSeconds, now: self.now()) {
-                        self.notice = "Paused for \(Int(self.maxPauseSeconds / 60)) minutes, dictation saved"
-                        self.stop()
+                        self.end("Paused for \(Int(self.maxPauseSeconds / 60)) minutes, dictation "
+                            + (self.storageTrouble == nil ? "saved" : "stopped"))
                         return
                     }
                     continue
@@ -433,11 +449,18 @@ public final class DictationSession {
     private func receiveSamples(_ level: Float, gen: Int) {
         guard gen == generation, phase == .recording || phase == .preparing else { return }
         levels.removeFirst()
-        levels.append(min(1, level * 12))
+        levels.append(isPaused ? 0 : min(1, level * 12)) // a late buffer does not move the flat meter of a pause
         if level > 0.015 { heard = true }
-        let samples = inbox?.take() ?? []
-        guard engine != .apple else { return }
-        for chunk in chunker.append(samples) { enqueue(chunk, gen: gen) }
+        cutSegments(inbox?.take() ?? [], gen: gen)
+    }
+
+    /// Cuts the audio received since the last call. The segments go to the engine, except with Apple, which hears
+    /// the audio live. `last`: the microphone is closed, what is left is a segment too.
+    private func cutSegments(_ samples: [Float], last: Bool = false, gen: Int) {
+        var chunks = chunker.append(samples)
+        if last, let rest = chunker.flush() { chunks.append(rest) }
+        if chunks.contains(where: \.hasSpeech) { spoke = true }
+        if engine != .apple { for chunk in chunks { enqueue(chunk, gen: gen) } }
     }
 
     private func receivePreview(_ words: [TimedWord], _ lang: DictationLanguage, gen: Int) {
@@ -466,10 +489,12 @@ public final class DictationSession {
         switch outcomes[i] {
         case .engine, .device: return text
         case _ where engine == .apple: return text // these start where its live words end (`enqueueUnheard`)
-        case .notSent where !live: return ""
         case .preview, .silent, .failed, .notSent, nil:
             let last = chunkEnds[i + 1] == nil && phase == .finishing
-            let words = TranscriptText.words(preview, from: chunkStarts[i] ?? 0, to: last ? .infinity : chunkEnds[i] ?? 0)
+            // Too quiet to be sent: only its live words can say what it holds.
+            let placed = outcomes[i] == .notSent && !live
+                ? TranscriptText.quiet(preview, until: chunkEnds[i] ?? 0, next: outcomes[i + 1] == .engine ? confirmed[i + 1] : nil) : preview
+            let words = TranscriptText.words(placed, from: chunkStarts[i] ?? 0, to: last ? .infinity : chunkEnds[i] ?? 0)
             guard !words.isEmpty else { return text }
             return TranscriptText.finish(words, language: stickyLanguage ?? settings.language,
                                          vocabulary: DictationBuiltinVocabulary.merged(settings.vocabulary), removeFillers: settings.removeFillers)
@@ -494,11 +519,18 @@ public final class DictationSession {
 
     private func process(_ chunk: AudioChunk, settings: DictationSettings, gen: Int) async {
         let (text, outcome) = await transcribe(chunk, settings: settings, gen: gen)
+        let kept = outcome == .failed ? await isSaved(until: chunk.end) : true
         guard gen == generation else { return }
         confirmed[chunk.index] = text
         outcomes[chunk.index] = outcome
-        failedAudio[chunk.index] = outcome == .failed && writer == nil ? chunk.samples : nil
+        failedAudio[chunk.index] = kept ? nil : chunk.samples
         publish(final: false)
+    }
+
+    /// The journal has the audio up to `end` (s). Not so without a journal, and after the disk refused a write.
+    private func isSaved(until end: Double) async -> Bool {
+        guard let w = writer else { return false }
+        return await Task.detached { w.framesWritten >= Int((end * Double(dictationSampleRate)).rounded()) }.value
     }
 
     /// Sends the segments no engine transcribed again, in order, and stops at the first new failure.
@@ -531,9 +563,15 @@ public final class DictationSession {
 
     /// The app says when the connection to the Mac changes. A loss shows `connectionMessage`; the return
     /// sends the missed segments again. Without effect when the take does not need the Mac.
-    public func connectionChanged(_ connected: Bool) {
+    /// `environment`: the Mac that is back, for a take that began without it.
+    public func connectionChanged(_ connected: Bool, environment: EnvironmentSpeechClient? = nil) {
         guard phase == .recording || phase == .preparing, let engine, engine != .apple,
               !(transcribers[engine] is DirectCloudTranscriber) else { return }
+        if connected, transcribers[engine] == nil {
+            // Nobody to send the segments to: the audio still waits, and the line still says so.
+            guard let environment else { return }
+            transcribers = DictationEngines.makeTranscribers(settings, environment: environment, deviceKey: nil)
+        }
         noteConnection(connected)
         if connected, outcomes.values.contains(.failed) {
             let gen = generation, previous = queue
@@ -548,23 +586,40 @@ public final class DictationSession {
     private func noteConnection(_ ok: Bool) {
         if !ok {
             steadyConnection?.cancel(); steadyConnection = nil
-            let message = writer != nil
-                ? "Connection unstable. Your audio is saved and will be transcribed when the connection is back."
-                : "Connection unstable. The missing words come when the connection is back."
-            if connectionMessage != message { connectionMessage = message }
-        } else if connectionMessage != nil, steadyConnection == nil {
+            connectionLost = true
+            updateTrouble()
+        } else if connectionLost, steadyConnection == nil {
             let delay = connectionSteadySeconds
             steadyConnection = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(delay))
-                guard !Task.isCancelled else { return }
-                self?.clearConnectionMessage()
+                guard !Task.isCancelled, let self else { return }
+                self.steadyConnection = nil
+                self.connectionLost = false
+                self.updateTrouble()
             }
         }
     }
 
-    private func clearConnectionMessage() {
+    /// The disk refused the audio, at the start or in the middle of the take. The take goes on, because its words can
+    /// still come, and the line says it until the end: the audio of the journal stops there for good.
+    private func audioNotSaved(diskFull: Bool, gen: Int) {
+        guard gen == generation, phase != .idle else { return }
+        storageTrouble = .storage(full: diskFull)
+        updateTrouble()
+    }
+
+    /// One line for all of them, the most serious cause first. "No engine" stays true when the connection drops too.
+    private func updateTrouble() {
+        var now = storageTrouble
+        if now == nil, noEngine { now = .engine }
+        if now == nil, connectionLost { now = .connection(saved: writer != nil) }
+        if trouble != now { trouble = now }
+    }
+
+    private func clearTrouble() {
         steadyConnection?.cancel(); steadyConnection = nil
-        if connectionMessage != nil { connectionMessage = nil }
+        storageTrouble = nil; connectionLost = false; noEngine = false
+        updateTrouble()
     }
 
     private func transcribe(_ chunk: AudioChunk, settings: DictationSettings, gen: Int) async -> (String, SegmentOutcome) {
@@ -577,9 +632,10 @@ public final class DictationSession {
         let language = stickyLanguage ?? settings.language
         // Apple was chosen and its live recognition stopped before this segment: it reads the audio first. No
         // words found is its answer.
-        if engine == .apple, let r = try? await hardware.deviceTranscriber.transcribe(wav: wav, language: language, vocabulary: vocabulary, prompt: prompt) {
+        if engine == .apple, appleUsable,
+           let r = try? await hardware.deviceTranscriber.transcribe(wav: wav, language: language, vocabulary: vocabulary, prompt: prompt) {
             guard gen == generation else { return ("", .failed) }
-            let text = TranscriptText.finish(r.text, language: r.language ?? language, vocabulary: vocabulary, removeFillers: settings.removeFillers)
+            let text = TranscriptText.finish(r, language: r.language ?? language, vocabulary: vocabulary, removeFillers: settings.removeFillers)
             return (text, text.isEmpty ? .silent : .device)
         }
         var lost = false
@@ -589,15 +645,16 @@ public final class DictationSession {
                 let r = try await t.transcribe(wav: wav, language: language, vocabulary: vocabulary, prompt: prompt)
                 guard gen == generation else { return ("", .failed) }
                 noteConnection(true)
+                if noEngine { noEngine = false; updateTrouble() }
                 if kind != engine { notice = "\(engine?.label ?? "Engine") failed, used \(kind.label)" }
                 // Langue retenue dès un segment assez long : évite qu'un mot anglais fasse basculer une dictée française.
                 if settings.language == .auto, stickyLanguage == nil, chunk.duration >= 2.5,
                    let l = r.language ?? DictationLanguage.detect(r.text) { stickyLanguage = l; detectedLanguage = l }
-                let text = TranscriptText.finish(r.text, language: stickyLanguage ?? settings.language, vocabulary: vocabulary, removeFillers: settings.removeFillers)
+                let text = TranscriptText.finish(r, live: TranscriptText.words(preview, from: chunk.start, to: chunk.end),
+                                                 language: stickyLanguage ?? settings.language, vocabulary: vocabulary, removeFillers: settings.removeFillers)
                 return (text, text.isEmpty ? .silent : .engine)
             } catch {
-                // A refused key or a server error is not a lost connection.
-                lost = lost || (error as? CloudSpeechError).map { $0 == .unavailable(0) } ?? true
+                lost = lost || (error as? CloudSpeechError).map(\.isLostConnection) ?? true
                 continue
             }
         }
@@ -609,8 +666,9 @@ public final class DictationSession {
         let words = cut ? "" : TranscriptText.words(preview, from: chunk.start, to: chunk.end)
         var found = TranscriptText.finish(words, language: language, vocabulary: vocabulary, removeFillers: settings.removeFillers)
         var outcome = SegmentOutcome.preview
-        if found.isEmpty, let r = try? await hardware.deviceTranscriber.transcribe(wav: wav, language: language, vocabulary: vocabulary, prompt: "") {
-            found = TranscriptText.finish(r.text, language: language, vocabulary: vocabulary, removeFillers: settings.removeFillers)
+        if found.isEmpty, appleUsable,
+           let r = try? await hardware.deviceTranscriber.transcribe(wav: wav, language: language, vocabulary: vocabulary, prompt: "") {
+            found = TranscriptText.finish(r, language: language, vocabulary: vocabulary, removeFillers: settings.removeFillers)
             outcome = .device
         }
         guard gen == generation, !found.isEmpty else { return ("", .failed) }
@@ -653,17 +711,16 @@ public final class DictationSession {
         if AudioChunker.rms(rest[...]) > 0.015 { heard = true }
         // Audio complet sur le disque avant la transcription, qui peut être lente.
         writer?.close(state: .stopped)
-        if engine != .apple {
-            for chunk in chunker.append(rest) { enqueue(chunk, gen: gen) }
-            if let last = chunker.flush() { enqueue(last, gen: gen) }
-            enqueueRetry(gen: gen)
-        }
+        cutSegments(rest, last: true, gen: gen)
+        if engine != .apple { enqueueRetry(gen: gen) }
         let live = self.live
         Task {
             let liveResult = await live?.finish()
             guard gen == generation else { return }
             if let liveResult { preview = liveResult.words; if engine == .apple { detectedLanguage = liveResult.language } }
-            if let at = live?.stoppedAt {
+            // Apple, the chosen engine, never got ready: it heard nothing of the take.
+            let stopped: Double? = live == nil && engine == .apple ? 0 : live?.stoppedAt
+            if let at = stopped {
                 stats.interrupted("live stopped at \(Int(at)) s")
                 if engine == .apple { await enqueueUnheard(after: at, gen: gen) }
                 guard gen == generation else { return }
@@ -684,12 +741,20 @@ public final class DictationSession {
         }
     }
 
+    /// The take ends by itself: microphone lost, or a pause that lasts too long.
+    private func end(_ reason: String) {
+        notice = reason
+        endedByItself = true
+        stop()
+    }
+
     /// Apple live, the chosen engine, stopped before the end of the take: its words are not the whole text (#18).
     /// The audio after its last word goes through `retryFailed`, read from the journal like the segments a lost
     /// connection leaves. What still has no text then stays a missing piece, with its audio.
     private func enqueueUnheard(after start: Double, gen: Int) async {
-        guard heard else { return }
-        guard let w = writer else { notice = "Some words could not be transcribed"; return }
+        guard heard || spoke else { return }
+        guard let w = writer else { wordsLost = true; return }
+        if w.hasFailed { wordsLost = true } // the audio it misses was heard by nobody
         let pieces = await Task.detached { w.journal.unheard(w.id, after: start) }.value
         guard gen == generation, !pieces.isEmpty else { return }
         for (i, p) in pieces.enumerated() { chunkStarts[i] = p.start; chunkEnds[i] = p.end; outcomes[i] = .failed }
@@ -700,7 +765,10 @@ public final class DictationSession {
     /// ends without it, its audio is kept.
     private func endPreparing(gen: Int) {
         guard gen == generation, phase == .preparing, stopWhenReady else { return }
-        if engine == .apple { fail(.unavailable, gen); return }
+        if engine == .apple {
+            guard writer != nil else { fail(.unavailable, gen); return }
+            appleUsable = false // a segment would wait for the same model
+        }
         phase = .recording
         recordingStartedAt = recordingStartedAt ?? Date()
         stop()
@@ -752,28 +820,39 @@ public final class DictationSession {
         queue = nil
         phase = .idle
         generation += 1 // a late answer never touches this take again
-        clearConnectionMessage()
+        clearTrouble()
         failedAudio = [:]
         let d = UserDefaults.standard
         if let l = detectedLanguage ?? stickyLanguage { d.set(l.rawValue, forKey: DictationPrefs.lastDetected) }
         if let ms = lastLatencyMs { d.set(ms, forKey: DictationPrefs.lastLatencyMs) }
         if let e = engine { d.set(e.rawValue, forKey: DictationPrefs.lastEngine) }
-        if final.isEmpty {
-            let missing = pieces.contains { $0.state == .missing }
-            if !heard { error = .noSpeech } else if engine != .apple || missing { error = .transcriptionFailed } else { error = .noSpeech }
-        }
+        let unanswered = pieces.contains { $0.state == .missing }
+        if final.isEmpty { error = unanswered || (spoke && engine != .apple) ? .transcriptionFailed : .noSpeech }
+        // The disk refused the end of the audio: what nobody transcribed there is lost.
+        if let w = writer, w.hasFailed, pieces.cut(at: Double(w.framesWritten) / Double(dictationSampleRate)) { wordsLost = true }
+        let missing = pieces.contains { $0.state == .missing }
         // Journal : l'audio reste tant qu'aucun texte n'est confirmé dans un brouillon (Retry plus tard, Mac
         // revenu en ligne…). Un texte complet attend l'app (`lastTranscribedId`), qui retire la prise une fois
         // le texte inséré ; un texte partiel garde l'audio et la liste de ses segments pour un nouvel essai (issue #18).
         let complete = !final.isEmpty && !pieces.contains { $0.state != .done }
-        if !final.isEmpty, pieces.contains(where: { $0.state == .missing }) {
-            notice = writer != nil ? "Part of the audio is not transcribed yet, it is saved"
-                : "Some words could not be transcribed"
+        if wordsLost || (writer == nil && missing && !final.isEmpty) {
+            notice = "Some words could not be transcribed"
+        } else if writer != nil, missing, !final.isEmpty {
+            notice = "Part of the audio is not transcribed yet, it is saved"
+        } else if writer != nil, missing, timedOut || !endedByItself { // a take that ended by itself keeps its reason
+            notice = "The audio is not transcribed yet, it is saved"
         }
         if let w = writer {
-            if final.isEmpty {
+            if final.isEmpty, w.hasFailed, w.framesWritten == 0 {
+                w.journal.remove(w.id) // no audio for a retry
+            } else if final.isEmpty {
                 let err = error?.rawValue
-                w.journal.update(w.id) { $0.state = .failed; $0.attempts += 1; $0.lastError = err }
+                let silent = !spoke && !unanswered && !preview.contains { $0.text.contains { $0.isLetter || $0.isNumber } }
+                w.journal.update(w.id) {
+                    $0.state = .failed; $0.attempts += 1; $0.lastError = err
+                    if missing { $0.pieces = pieces }
+                    if silent { $0.silent = true }
+                }
             } else if complete {
                 w.journal.markTranscribed(w.id, text: final)
                 lastTranscribedId = w.id
@@ -799,7 +878,9 @@ public final class DictationSession {
     /// the rest is still to transcribe.
     private func unheardRest(of piece: DictationPiece, segment i: Int) -> [DictationPiece] {
         guard engine != .apple, !piece.text.isEmpty, outcomes[i] == .preview || outcomes[i] == .failed || outcomes[i] == nil,
-              let stop = live?.stoppedAt, stop < piece.end, let w = writer else { return [] }
+              let stop = live?.stoppedAt, stop < piece.end else { return [] }
+        guard let w = writer else { wordsLost = true; return [] }
+        if w.hasFailed, Double(w.framesWritten) / Double(dictationSampleRate) < piece.end { wordsLost = true }
         return w.journal.unheard(w.id, after: max(stop, piece.start), before: piece.end)
     }
 
@@ -833,7 +914,7 @@ public final class DictationSession {
         live?.cancel(); live = nil
         queue?.cancel(); queue = nil
         inbox = nil; stopWhenReady = false; failedAudio = [:]
-        clearConnectionMessage()
+        clearTrouble()
         onText = nil
         text = ""
         phase = .idle
@@ -856,7 +937,7 @@ public final class DictationSession {
         releaseAudio()
         monitor?.cancel(); monitor = nil
         stopWhenReady = false
-        clearConnectionMessage()
+        clearTrouble()
         if let w = writer {
             w.close(state: .failed)
             if w.framesWritten == 0 { w.journal.remove(w.id) } else { w.journal.update(w.id) { $0.lastError = e.rawValue } }
@@ -872,7 +953,7 @@ public final class DictationSession {
 public enum DictationRecovery {
     public enum Failure: Error, Equatable { case noAudio, noSpeech, allEnginesFailed }
 
-    /// Transcrit l'audio enregistré : moteur choisi puis replis, et Apple sur l'appareil en dernier recours.
+    /// Transcrit l'audio enregistré : mêmes moteurs qu'une prise en direct, dans le même ordre (`DictationEngines`).
     /// En cas d'échec, l'audio reste dans le journal (état `failed`) pour un nouvel essai.
     /// Gives the words the draft does not have yet: the whole text, or only the segments that were missing
     /// when the rest is already in the draft. `DictationMerge.insert` puts them at their place.
@@ -903,6 +984,10 @@ public enum DictationRecovery {
         let replaces = recording.replaces ?? (recording.pieces == nil && recording.lastError == "partial" ? recording.text : nil)
         let partial = replaces != nil || pieces.contains(where: \.handedOver)
         let engines = await engines()
+        guard !engines.isEmpty else { // nobody was asked: not a try, the automatic ones are counted
+            journal.update(id) { $0.state = .failed; $0.lastError = partial ? "partial" : "transcription-failed" }
+            throw Failure.allEnginesFailed
+        }
         let vocabulary = DictationBuiltinVocabulary.merged(settings.vocabulary)
         for i in pieces.indices where pieces[i].state != .done {
             let wav = WAVCodec.encode(journal.samples(id, from: pieces[i].start, to: pieces[i].end))
@@ -910,7 +995,7 @@ public enum DictationRecovery {
             var answer: (text: String, kind: DictationEngineKind)?
             for e in engines {
                 if let r = try? await e.transcribe(wav: wav, language: recording.language, vocabulary: vocabulary, prompt: prompt) {
-                    answer = (TranscriptText.finish(r.text, language: r.language ?? recording.language, vocabulary: vocabulary,
+                    answer = (TranscriptText.finish(r, language: r.language ?? recording.language, vocabulary: vocabulary,
                                                     removeFillers: settings.removeFillers), e.kind)
                     break
                 }
@@ -940,25 +1025,9 @@ public enum DictationRecovery {
         return new
     }
 
-    /// Engines that can be reached now, the chosen one first, Apple on this device last.
+    /// Engines that can be reached now, best first.
     private static func engines(_ settings: DictationSettings, _ backends: DictationBackends) async -> [any ChunkTranscriber] {
-        var env: EnvironmentVoiceStatus?
-        if let client = backends.environment { env = await client.status(timeout: 3) }
-        let deviceKey = CloudSpeechKeychain.key(settings.cloudProvider)
-        let vaultKey = env?.cloud[settings.cloudProvider.rawValue] == true
-        var engines: [any ChunkTranscriber] = []
-        if let client = backends.environment, env != nil {
-            if !backends.isMac { engines.append(EnvironmentTranscriber(client: client, kind: .mac, macEngine: settings.macEngine)) }
-            if env?.localModel == true { engines.append(EnvironmentTranscriber(client: client, kind: .local)) }
-        }
-        if let deviceKey { engines.append(DirectCloudTranscriber(provider: settings.cloudProvider, model: settings.cloudModel, key: deviceKey)) }
-        else if vaultKey, let client = backends.environment {
-            engines.append(EnvironmentTranscriber(client: client, kind: .cloud, provider: settings.cloudProvider, model: settings.cloudModel))
-        }
-        // Le moteur préféré d'abord.
-        engines.sort { a, _ in a.kind == settings.engine }
-        engines.append(AppleFileTranscriber())
-        return engines
+        await DictationEngines.find(settings, backends, apple: !AppleSpeech.refused, timeout: 3).inOrder
     }
 }
 

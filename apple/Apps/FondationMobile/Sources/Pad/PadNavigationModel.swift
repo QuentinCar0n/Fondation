@@ -67,8 +67,10 @@ enum PadEntry: Equatable {
             lastUnavailableThread = nil
             chatsPath = []
         case .dictationDraft(let key, let homeProjectId):
-            if key == Self.draftKey(homeProjectId) { route(.compose); return }
-            select(.draft(MobileVoiceKey.projectId(ofDraft: key)))
+            let draft = MobileRoute.draft(MobileVoiceKey.projectId(ofDraft: key))
+            // The start page can hold that draft too: the page already open on it stays (#18).
+            if key == Self.draftKey(homeProjectId), chatsSelection != draft { route(.compose); return }
+            select(draft)
         case .screen(let r):
             tab = .chats
             chatsPath.append(.screen(r))

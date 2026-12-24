@@ -64,30 +64,29 @@ enum MobileMessageSend {
 /// Keeps what the composer holds on this device, per chat (#16). The text of a new chat stays in
 /// MobilePendingTasks, one draft per project, with its "Draft" row in the list; its files are here.
 struct MobileDraftKeeper: ViewModifier {
-    /// MobileVoiceKey of the composer.
+    /// MobileVoiceKey of the composer, or the queued message being edited.
     let key: String
+    /// The draft whose dictated words the field shows, and which composer this is (MSGlobalVoice).
+    let voiceKey: String
+    let composer: UUID
     let text: String
     let attachments: [AssetRef]
-    /// The field holds something else than the draft (a queued message being edited).
+    /// The composer keeps nothing (the new chat of the web shell).
     let paused: Bool
     @State private var voice = MSGlobalVoice.shared
     @Environment(\.scenePhase) private var scenePhase
-
-    /// While the person speaks, the field shows words that can still change: the draft keeps the text from
-    /// before, and the audio is in the journal.
-    private var speaking: Bool { voice.live[key]?.isEmpty == false }
 
     func body(content: Content) -> some View {
         content
             .onChange(of: text) { _, _ in save() }
             .onChange(of: attachments) { _, _ in save() }
-            .onChange(of: speaking) { _, now in if !now { save(); ComposerDraftStore.shared.flush() } }
             .onChange(of: scenePhase) { _, phase in if phase != .active { save(); ComposerDraftStore.shared.flush() } }
             .onDisappear { ComposerDraftStore.shared.flush() }
     }
 
+    /// While the person speaks, the field shows words that can still change: the draft keeps the rest (#18).
     private func save() {
-        guard !paused, !speaking else { return }
-        ComposerDraftStore.shared.save(key, .init(text: key.hasPrefix("draft:") ? "" : text, attachments: attachments))
+        guard !paused, let typed = voice.typed(text, in: voiceKey, by: composer) else { return }
+        MobileKeptDraft.save(key, text: typed, files: attachments)
     }
 }

@@ -1942,6 +1942,12 @@ final class PendingQuestionModel {
     var responding = false
     /// Un champ "Other" du questionnaire a le focus : les chiffres y sont tapés, pas choisis.
     var otherFocused = false
+    /// Dictations in the typed answers of a form, per request: their audio stays until the host has them (#18).
+    @ObservationIgnored private var takes: [String: [String]] = [:]
+
+    func setAside(_ draft: String, for requestId: String) { takes[requestId, default: []].append(DictationDraftTakes.shared.setAside(draft)) }
+
+    private func closed(_ requestId: String) { for k in takes.removeValue(forKey: requestId) ?? [] { DictationDraftTakes.shared.confirm(k) } }
 
     /// Réponse des options : l'option choisie, ou les options cochées jointes par ", " (ordre des options).
     func optionAnswer(_ item: TurnItem) -> String? {
@@ -1971,7 +1977,7 @@ final class PendingQuestionModel {
         error = nil
         Task {
             let err = await store.respondUserInput(threadId: item.threadId, requestId: rid, answers: answers)
-            if let err { self.error = err; self.responding = false } else { AnswerDraftStore.shared.drop(rid) }
+            if let err { self.error = err; self.responding = false } else { AnswerDraftStore.shared.drop(rid); self.closed(rid) }
         }
     }
 
@@ -1979,7 +1985,7 @@ final class PendingQuestionModel {
     func dismissForm(_ store: FondationStoreViewModel, item: TurnItem) {
         guard let rid = item.kind.requestId, !responding else { return }
         responding = true
-        Task { if let e = await store.dismissUserInput(threadId: item.threadId, requestId: rid) { self.error = e; self.responding = false } }
+        Task { if let e = await store.dismissUserInput(threadId: item.threadId, requestId: rid) { self.error = e; self.responding = false } else { self.closed(rid) } }
     }
 }
 
@@ -2012,8 +2018,9 @@ enum PendingQuestion {
     }
 
     /// Réponse = texte tapé, sinon option choisie. Renvoie true si la question a pris l'envoi.
+    /// `draft`: the draft of that text, whose dictations keep their audio until the host has the answer (#18).
     @discardableResult
-    static func submit(_ store: FondationStoreViewModel, text: inout String) -> Bool {
+    static func submit(_ store: FondationStoreViewModel, text: inout String, from draft: String) -> Bool {
         guard let q = current(store), let rid = q.kind.requestId else { return false }
         let m = PendingQuestionModel.shared
         if let mq = m.question(q) {
@@ -2022,6 +2029,7 @@ enum PendingQuestion {
             let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !typed.isEmpty, mq.allowsCustomAnswer {
                 m.drafts[mq.id] = PendingUserInput.setCustom(mq, m.drafts[mq.id], typed)
+                m.setAside(draft, for: rid)
                 text = ""
             }
             advance(store, item: q)
@@ -2030,8 +2038,9 @@ enum PendingQuestion {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let value = typed.isEmpty ? (m.optionAnswer(q) ?? "") : typed
         guard !value.isEmpty, !m.responding else { return true }
+        let takes = typed.isEmpty ? nil : DictationDraftTakes.shared.setAside(draft)
         text = ""
-        answer(store, requestId: rid, threadId: q.threadId, value: value, typed: !typed.isEmpty)
+        answer(store, requestId: rid, threadId: q.threadId, value: value, typed: !typed.isEmpty, takes: takes)
         return true
     }
 
@@ -2039,13 +2048,14 @@ enum PendingQuestion {
     /// option delay). A refused or lost answer leaves the question open and usable again: the
     /// window says why (MacActionFailureToast), the options and the close button come back for a retry, and
     /// typed words return to the field of that chat (#16).
-    static func answer(_ store: FondationStoreViewModel, requestId: String, threadId: String?, value: String, typed: Bool = false) {
+    static func answer(_ store: FondationStoreViewModel, requestId: String, threadId: String?, value: String, typed: Bool = false, takes: String? = nil) {
         let m = PendingQuestionModel.shared
         guard !m.responding else { return }
         m.responding = true
         Task {
             let ok = await store.respondUserInput(threadId: threadId, requestId: requestId, answer: value)
             if !ok, m.requestId == requestId { m.responding = false }
+            if let takes, let threadId { DictationDraftTakes.shared.settle(takes, delivered: ok, backTo: threadId) }
             if !ok, typed, let threadId { MessageOutbox.shared.reject(threadId, RejectedMessage(text: value, reason: "")) }
         }
     }
@@ -2143,8 +2153,7 @@ struct ComposerPendingQuestionPanel: View {
             Button {
                 guard let rid = item.kind.requestId else { return }
                 if item.kind.dismissible == true {
-                    model.responding = true
-                    Task { if let e = await store.dismissUserInput(threadId: item.threadId, requestId: rid) { model.error = e; model.responding = false } }
+                    model.dismissForm(store, item: item)
                 } else {
                     PendingQuestion.answer(store, requestId: rid, threadId: item.threadId, value: "")
                 }

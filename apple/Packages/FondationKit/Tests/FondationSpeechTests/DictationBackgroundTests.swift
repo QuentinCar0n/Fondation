@@ -148,15 +148,17 @@ struct DictationBackgroundTests {
     @Test func aLongPauseEndsTheTakeAndKeepsTheAudio() async throws {
         let root = tempRoot(); defer { try? FileManager.default.removeItem(at: root) }
         let source = ScriptedAudioSource.sine(seconds: 1)
-        let s = DictationSession(hardware: DictationHardware(makeSource: { source }, microphoneAllowed: { true }, speechAuthorized: { true }))
+        // Stand-ins for Apple: the language models of this machine play no part.
+        var hardware = DictationHardware(makeSource: { source }, microphoneAllowed: { true }, speechAuthorized: { true })
+        hardware.liveEngine = { ScriptedLive([], stopsAt: 60, onUpdate: $0) }
+        hardware.deviceTranscriber = ScriptedEngine(.apple, online: false)
+        let s = DictationSession(hardware: hardware)
         s.journal = DictationJournal(root: root)
         s.maxPauseSeconds = 0.6
         let arbiter = AudioSessionArbiter()
         s.arbiter = arbiter
         s.start(settings: DictationSettings(engine: .apple, language: .en), backends: DictationBackends(environment: nil, isMac: false)) { _, _ in }
-        try await waitUntil { s.phase == .recording || s.phase == .idle }
-        // Without on-device speech (CI) the take ends at once as unavailable: only run the pause part when it records.
-        guard s.phase == .recording else { return }
+        try await waitUntil { s.phase == .recording }
         #expect(arbiter.dictationActive)
         let id = try #require(s.recordingId)
         s.pause()

@@ -6,13 +6,14 @@ import SwiftUI
 /// - écoute : niveau-mètre qui défile de droite à gauche (barres fines arrondies), chaque barre au vrai
 ///   niveau du micro quand il a été capté, avec un halo doux à l'accent du thème ;
 /// - préparation : barres à plat qui respirent ;
+/// - pause (appel, Siri, bouton Pause) : barres à plat, immobiles ;
 /// - transcription : trois points qui ondulent pendant que le dernier segment se termine.
 ///
 /// Performance : les niveaux sont lus par une fermeture DANS le `TimelineView` (via `Canvas`). Le corps
-/// du bouton et le composer ne sont pas redessinés à chaque échantillon. « Réduire les animations » :
-/// rendu statique, sans horloge.
+/// du bouton et le composer ne sont pas redessinés à chaque échantillon. « Réduire les animations » : une
+/// forme fixe à la hauteur de la voix, relue deux à trois fois par seconde, rien ne défile.
 public enum DictationVoiceState: Equatable, Sendable {
-    case idle, preparing, listening, transcribing
+    case idle, preparing, listening, paused, transcribing
 
     /// Valeur VoiceOver de la pastille.
     public var accessibilityValue: String {
@@ -20,6 +21,7 @@ public enum DictationVoiceState: Equatable, Sendable {
         case .idle: ""
         case .preparing: "Preparing voice input"
         case .listening: "Listening"
+        case .paused: "Paused"
         case .transcribing: "Transcribing"
         }
     }
@@ -34,16 +36,23 @@ extension EnvironmentValues {
 public enum DictationWaveMath {
     /// Hauteurs (0...1) des barres, en niveau-mètre qui défile (issue #10) : la barre de droite porte le
     /// niveau le plus récent, les autres remontent l'historique vers la gauche, comme Mémos vocaux. Le
-    /// silence donne des points à plat, la voix des barres à sa hauteur ; rien ne bouge tout seul.
+    /// silence donne des points à plat, la voix des barres à sa hauteur ; rien ne bouge tout seul. One bar for
+    /// each level, whatever the width: with every other level, a loud one showed one time out of two.
     public static func targets(levels: [Float], bars: Int) -> [CGFloat] {
         guard bars > 0 else { return [] }
-        // Peu de barres : un échantillon sur deux (l'historique couvre plus de temps). Onde large : chacun.
-        let step = bars > 12 ? 1 : 2
         return (0..<bars).map { i in
-            let idx = levels.count - 1 - (bars - 1 - i) * step
+            let idx = levels.count - 1 - (bars - 1 - i)
             let raw = idx >= 0 && idx < levels.count ? CGFloat(max(0, min(1, levels[idx]))) : 0
             // Courbe perceptive : les voix douces restent visibles.
             return min(1, pow(raw, 0.7))
+        }
+    }
+
+    /// Reduce Motion: the same small shape at the height of the voice. Flat in silence, nothing scrolls.
+    public static func still(levels: [Float], bars: Int) -> [CGFloat] {
+        let height = energy(levels: levels), middle = CGFloat(bars - 1) / 2
+        return (0..<max(0, bars)).map { i in
+            height * (1 - (middle > 0 ? 0.6 * abs(CGFloat(i) - middle) / middle : 0))
         }
     }
 
@@ -117,8 +126,14 @@ public struct DictationVoiceGlyph: View {
 
     public var body: some View {
         Group {
-            if reduceMotion || staticRendering || state == .idle {
-                Canvas { gc, size in draw(&gc, size: size, t: 0, values: Self.staticShape(bars), animated: false) }
+            if state == .listening, reduceMotion, !staticRendering {
+                TimelineView(.periodic(from: .now, by: 0.4)) { _ in
+                    let values = DictationWaveMath.still(levels: levels(), bars: bars)
+                    Canvas { gc, size in draw(&gc, size: size, t: 0, values: values, animated: false) }
+                }
+            } else if reduceMotion || staticRendering || state == .idle || state == .paused {
+                let values = state == .listening ? DictationWaveMath.still(levels: levels(), bars: bars) : []
+                Canvas { gc, size in draw(&gc, size: size, t: 0, values: values, animated: false) }
             } else {
                 TimelineView(.animation) { ctx in
                     let now = ctx.date
@@ -132,15 +147,6 @@ public struct DictationVoiceGlyph: View {
         }
         .frame(width: width, height: maxHeight)
         .accessibilityHidden(true)
-    }
-
-    /// Forme fixe (Réduire les animations) : petite onde symétrique.
-    static func staticShape(_ n: Int) -> [CGFloat] {
-        let c = CGFloat(n - 1) / 2
-        return (0..<n).map { i in
-            let d = c > 0 ? abs(CGFloat(i) - c) / c : 0
-            return 0.75 - 0.5 * d
-        }
     }
 
     private func draw(_ gc: inout GraphicsContext, size: CGSize, t: Double, values: [CGFloat], animated: Bool) {
@@ -160,12 +166,12 @@ public struct DictationVoiceGlyph: View {
                 let r = CGRect(x: x0 + CGFloat(i) * (d + gap), y: y - d / 2, width: d, height: d)
                 gc.fill(Path(ellipseIn: r), with: .color(tint.opacity(0.35 + 0.65 * bump)))
             }
-        case .idle, .preparing, .listening:
+        case .idle, .preparing, .listening, .paused:
             let breathing = state == .preparing && animated ? 0.45 + 0.4 * (0.5 + 0.5 * sin(t * 3.2)) : 1
             for i in 0..<bars {
                 let v = i < values.count ? values[i] : 0
                 // Seul le micro fait bouger les barres : silence = points à plat, aucune boucle factice (issue #10).
-                let h = state == .preparing ? minH : minH + (size.height - minH) * min(1, v)
+                let h = state == .listening ? minH + (size.height - minH) * min(1, v) : minH
                 let x = CGFloat(i) * (barWidth + spacing)
                 let r = CGRect(x: x, y: midY - h / 2, width: barWidth, height: h)
                 let alpha = state == .listening ? 0.7 + 0.3 * min(1, v * 1.5) : 1
@@ -256,4 +262,6 @@ public struct DictationPillBackground: View {
 /// Ressort commun repos vers écoute et retour.
 public extension Animation {
     static var dictationMorph: Animation { .spring(response: 0.34, dampingFraction: 0.82) }
+    /// Reduce Motion: a short fade, nothing grows. The parts then use a plain `.opacity` transition.
+    static func dictationMorph(reduceMotion: Bool) -> Animation { reduceMotion ? .easeOut(duration: 0.15) : .dictationMorph }
 }

@@ -92,5 +92,20 @@ struct DictationAutoScrollTests {
         DictationAutoScroll.begin(in: p.window)
         #expect(p.cardField.currentEditor() != nil)
     }
+
+    /// Esc is for the take only where it writes: not in the field of a card, nor in an answer (#18).
+    @Test func onlyTheComposerOfTheTakeCountsAsEdited() {
+        let p = Page()
+        p.window.makeFirstResponder(p.composer)
+        DictationAutoScroll.begin(in: p.window)
+        #expect(DictationAutoScroll.isEdited(in: p.window))
+        p.window.makeFirstResponder(p.cardField)
+        #expect(!DictationAutoScroll.isEdited(in: p.window))
+        p.window.makeFirstResponder(p.answer)
+        #expect(!DictationAutoScroll.isEdited(in: p.window))
+        let other = Page() // another window
+        other.window.makeFirstResponder(other.cardField)
+        #expect(!DictationAutoScroll.isEdited(in: other.window))
+    }
 }
 #endif

@@ -44,6 +44,29 @@ final class DictationReturnTests: XCTestCase {
         XCTAssertNil(back(to: "thr_other", after: 9))
     }
 
+    /// The Live Activity of a take made in a new chat opens the composer that has it: only what is above it closes.
+    func testTheActivityOfANewChatOpensItsComposer() {
+        func back(_ path: [MobileRoute], owner: String? = "draft:p", homeShows: Bool = false) -> [MobileRoute] {
+            MobileLaunchRoute.back(to: owner, in: path, homeShows: homeShows)
+        }
+        XCTAssertEqual(back([.chatsList, .draft("p"), .screen(.review(threadId: "a"))]), [.chatsList, .draft("p")])
+        XCTAssertEqual(back([.chatsList, .draft("p")], homeShows: true), [.chatsList, .draft("p")], "it is on screen")
+        XCTAssertEqual(back([.chatsList, .thread("a")], homeShows: true), [])
+        XCTAssertEqual(back([.thread("a")]), [.draft("p")], "the home shows another project")
+        XCTAssertEqual(back([.thread("a")], owner: "draft:"), [.draft(nil)])
+        XCTAssertEqual(back([.thread("a")], owner: nil), [])
+    }
+
+    /// The home can be built again under a chat while the person speaks: it stays the new chat being dictated.
+    func testTheHomeStaysTheNewChatBeingDictated() {
+        for phase in [DictationSession.Phase.preparing, .recording, .finishing] {
+            XCTAssertTrue(MobileLaunchRoute.isDictated("draft:p", phase: phase, waiting: []))
+        }
+        XCTAssertTrue(MobileLaunchRoute.isDictated("draft:p", phase: .idle, waiting: ["draft:p"]), "its last words wait for it")
+        XCTAssertFalse(MobileLaunchRoute.isDictated("draft:p", phase: .idle, waiting: ["draft:q"]))
+        XCTAssertFalse(MobileLaunchRoute.isDictated("thr_a", phase: .recording, waiting: []), "a chat is not a new chat")
+    }
+
     /// The microphone of another chat, tapped while the last take becomes text: the words go to the first chat.
     func testATakeKeepsItsChatUntilItsTextIsThere() {
         let voice = MSGlobalVoice()

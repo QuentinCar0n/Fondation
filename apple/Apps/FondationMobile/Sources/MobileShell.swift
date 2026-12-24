@@ -70,6 +70,7 @@ struct MobileShellView: View {
     /// [ios-screens] Files of the draft and those on their way, kept outside the view: they outlive it (MobileScreensUploads.swift, #25).
     private var uploads: MobileScreensUploadQueue { .of(voiceKey) }
     @State private var composerId = UUID() // which composer is on screen (#25)
+    @State private var draftShown = false // its draft was in the field before (claimStore, #18)
     /// "Reply to this response" : puce de citation au-dessus du composer, retirée par "Cancel reply".
     @State private var replyQuote: String?
     /// [threads-B2] Position choisie du passage cité (feuille « Choose quote source »), nil = première occurrence.
@@ -92,9 +93,13 @@ struct MobileShellView: View {
     @State private var triggers = ComposerTriggerController()
     @State private var dictation = MobileDictation.shared
     /// Brouillon de ce composer pour la dictée globale (MobileSettingsGlobalVoice.swift).
-    private var voiceKey: String { MobileVoiceKey.key(embeddedThreadId: embeddedThreadId, openThreadId: openThreadId, projectId: draftProjectId ?? embeddedProjectId) }
-    /// This composer owns the take in progress: only it shows the recording bar (issue #10).
-    private var ownsTake: Bool { MobileVoiceKey.showsBar(key: voiceKey, owner: MSGlobalVoice.shared.ownerKey, recording: dictation.recording) }
+    /// A new chat of the native shell stays its own draft under a chat opened over it: that one has its composer (#18).
+    private var voiceKey: String { MobileVoiceKey.key(embeddedThreadId: embeddedThreadId, openThreadId: embedded ? nil : openThreadId, projectId: draftProjectId ?? embeddedProjectId) }
+    /// This composer owns the take in progress: only it shows the recording bar (issue #10), from the tap on (#18).
+    private var ownsTake: Bool {
+        MobileVoiceKey.showsBar(key: voiceKey, owner: MSGlobalVoice.shared.ownerKey,
+                                recording: MobileVoiceKey.listens(dictation.session.phase, stopAsked: MSGlobalVoice.shared.stopAsked))
+    }
     /// Account of the open thread, shown when its provider has more than one account and the
     /// thread is not on the default one (the main account or the project's default instance), or
     /// when its account was deleted. On the default account the header stays title and project.
@@ -118,6 +123,7 @@ struct MobileShellView: View {
     /// File d'attente (MobileThreadQueue.swift) : feuille "Queued" ouverte, message en cours d'édition.
     @State private var queueSheetThread: String?
     @State private var queuedEdit: MobileQueuedEdit?
+    private var editKey: String? { queuedEdit.map { ComposerDraftStore.editKey($0.runId) } }
     @State private var queuedEditSaving = false
     @State private var approvalFeedbackAlert = false // [ios-threads] ThreadDetailScreen "Approval feedback"
     @AppStorage("fondation.mobile.effort") private var effort = "medium"
@@ -291,10 +297,18 @@ struct MobileShellView: View {
                                                   "Remove attachments from the draft before restoring this message. Messages can contain at most \(AttachmentLimits.maxCount) attachments.")
                         return
                     }
-                    queuedEdit = MobileQueuedEdit(threadId: tid, runId: run.runId, originalText: run.text, attachments: run.attachments)
-                    promptText = ComposerDraftStore.shared.editText(run.runId, original: run.text) // or an edit cut by a kill (#16)
-                    composerExpanded = true
-                    composerFocused = true
+                    let edit: @MainActor () -> Void = {
+                        queuedEdit = MobileQueuedEdit(threadId: tid, runId: run.runId, originalText: run.text, attachments: run.attachments)
+                        promptText = ComposerDraftStore.shared.editText(run.runId, original: run.text) // or an edit cut by a kill (#16)
+                        composerExpanded = true
+                        composerFocused = true
+                    }
+                    guard MSGlobalVoice.shared.ownerKey == voiceKey, dictation.session.phase != .idle else { return edit() }
+                    Task { // the words being dictated go to the draft of the chat, not to this message (#18)
+                        await MobileSendAfterDictation.endOfTake()
+                        takeWords()
+                        edit()
+                    }
                 }
             }
         }
@@ -310,20 +324,17 @@ struct MobileShellView: View {
                 }
             }
         }
-        .onChange(of: covered) { _, now in if !now { claimStore() } }
+        .modifier(MSGlobalVoiceScreen(key: voiceKey, covered: covered, focused: composerFocused, claim: claimStore, leave: leaveDraft,
+                                      focus: claimAgain, move: moveDraft))
         .onAppear {
             if !covered { claimStore() }
             applyDebugEnvironment()
         }
         .onReceive(NotificationCenter.default.publisher(for: MobileComposerInbox.changed)) { _ in takeComposerInbox() }
-        .modifier(MobileDraftKeeper(key: queuedEdit.map { ComposerDraftStore.editKey($0.runId) } ?? voiceKey, text: promptText, attachments: pendingAttachments, paused: false)) // #16
-        .modifier(MobileQuoteKeeper(key: voiceKey, text: $replyQuote, start: $replyQuoteStart, comment: $replyComment))
         // [threads-A] Brouillon d'un nouveau fil gardé sur l'appareil (ligne « Draft » de la liste).
-        .onChange(of: promptText) { _, text in
-            if embedded && embeddedThreadId == nil && openThreadId == nil { // the home keeps its draft under a chat too (#16)
-                MobilePendingTasks.shared.saveDraft(projectId: draftProjectId ?? embeddedProjectId, text: text)
-            }
-        }
+        .modifier(MobileDraftKeeper(key: editKey ?? voiceKey, voiceKey: voiceKey, composer: composerId, text: promptText, attachments: pendingAttachments,
+                                    paused: !embedded && openThreadId == nil)) // #16
+        .modifier(MobileQuoteKeeper(key: voiceKey, text: $replyQuote, start: $replyQuoteStart, comment: $replyComment))
         .onReceive(NotificationCenter.default.publisher(for: .mobilePaletteCommand)) { n in // [ios-misc] palette
             switch n.object as? String {
             case "files": rightSurface = .files; withAnimation(.easeOut(duration: 0.2)) { showRightPanel = true }
@@ -535,7 +546,7 @@ struct MobileShellView: View {
         }
         // [ios-screens] Brouillon de triage (MobileScreensTriage) : texte posé à l'ouverture du brouillon sans projet.
         .onAppear { if promptText.isEmpty, let t = MobileScreensTriage.takeDraft(projectId: embeddedProjectId) { promptText = t } }
-        .modifier(MSGlobalVoiceOwner(key: voiceKey, text: $promptText))
+        .modifier(MSGlobalVoiceOwner(key: voiceKey, composer: composerId, editing: editKey, text: $promptText))
         .modifier(uploadWaitEdits) // #25
         .onChange(of: promptText) { old, text in
             // [ios-screens] collage de contexte copié.
@@ -722,7 +733,7 @@ struct MobileShellView: View {
 
     /// Text a PR action left for this screen (MobileComposerInbox), appended to the draft.
     private func takeComposerInbox() {
-        guard embedded else { return }
+        guard embedded, MSGlobalVoice.shared.shows(voiceKey, composerId) else { return } // else its draft is not back yet (#18)
         let pid = embeddedThreadId == nil ? (draftProjectId ?? embeddedProjectId) : nil
         let action = MobileComposerInbox.takeAction(threadId: embeddedThreadId, projectId: pid)
         let text = MobileComposerInbox.take(threadId: embeddedThreadId, projectId: pid)
@@ -738,7 +749,7 @@ struct MobileShellView: View {
             case .send: if !promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { submit() }
             case .model: showModelPicker = true
             case .attach: showAttachTray = true
-            case .dictate: MSGlobalVoice.shared.toggle(key: voiceKey, label: voiceLabel)
+            case .dictate: dictate()
             }
         }
     }
@@ -1245,6 +1256,7 @@ struct MobileShellView: View {
             composerAccessoryRow
         }
         .animation(MobileMotion.snappy, value: ownsTake)
+        .animation(MobileMotion.snappy, value: dictation.session.connectionMessage) // the line above the field (#18)
         .animation(MobileMotion.snappy, value: openThread?.runState.isPausedLimit)
         .mobileComposerGlass(RoundedRectangle(cornerRadius: isPad ? 20 : 26, style: .continuous),
                              fallback: FStyle.newComposerBg(scheme), border: FStyle.newComposerBorder(scheme))
@@ -1255,7 +1267,8 @@ struct MobileShellView: View {
     private var composerAccessoryRow: some View {
         if ownsTake { DictationConnectionLine(dictation.session).padding(.horizontal, 16).padding(.bottom, 6) }
         if !isPad && ownsTake {
-            dictationRow
+            MobileDictationRow(dictation: dictation, sendLabel: openThreadId == nil ? "Submit message" : "Send message",
+                               onSend: { submit() }) // waits for the end of the take (issue #16)
                 .padding(.horizontal, 4)
                 .padding(.bottom, 4)
                 .transition(.opacity)
@@ -1279,23 +1292,23 @@ struct MobileShellView: View {
                 Spacer(minLength: 4)
                 if isPad { modelChip }
                 MobileComposerVoiceControl(
-                    store: store, dictation: dictation, isPad: isPad,
+                    store: store, dictation: dictation, isPad: isPad, draft: voiceKey,
                     rawAudioMic: W4RawAudio.handlesMic(model: shownModelRaw) || W4RawAudio.shared.recording,
                     rawAudioCount: pendingAttachments.count + uploads.items.count,
                     rawAudioHint: $rawAudioHint, showVoiceSettings: $showVoiceSettings,
-                    onRawAudioFile: { f in Task { await ingest([f]) } },
+                    onRawAudioFile: { f in let queue = uploads; Task { await queue.attach(MobileAttachmentIntake.sources(files: [f]), store: store) } },
                     onOpenSettings: { showSettings = true },
                     onMicTap: {
                         composerExpanded = true
-                        if W4RawAudio.needsHint(model: shownModelRaw) && !dictation.recording {
+                        if W4RawAudio.needsHint(model: shownModelRaw) && dictation.session.phase == .idle {
                             // [w4] Un modèle qui accepte l'audio propose le réglage une fois.
                             UserDefaults.standard.set("off", forKey: W4RawAudio.key)
                             rawAudioHint = true
                         } else {
-                            MSGlobalVoice.shared.toggle(key: voiceKey, label: voiceLabel)
+                            dictate()
                         }
                     },
-                    onStartDictation: { MSGlobalVoice.shared.toggle(key: voiceKey, label: voiceLabel) })
+                    onStartDictation: { dictate() })
                 MobileComposerSendControl(
                     store: store, canSend: canSend, followUp: MobileFollowUp(rawValue: store.followUpSetting) ?? .auto,
                     blockedReason: sendBlockedReason, // [threads-B1]
@@ -1329,47 +1342,6 @@ struct MobileShellView: View {
         }
     }
 
-    /// Dictée en cours sur iPhone (référence app Claude) : annuler, forme d'onde des derniers niveaux,
-    /// arrêter (le texte reste dans le champ), envoyer (arrête puis envoie dès que le texte est écrit).
-    private var dictationRow: some View {
-        HStack(spacing: 6) {
-            Button { dictation.cancel() } label: {
-                Image(systemName: "xmark").glyphFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
-                    .frame(width: 36, height: 36)
-                    .background(MStyle.fg.opacity(0.1), in: Circle())
-                    .frame(width: 44, height: 44).contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Cancel dictation")
-            // Onde large au vrai niveau du micro, halo à l'accent du thème (DictationVoiceVisuals).
-            DictationVoiceGlyph(state: .listening, levels: { dictation.levels }, tint: FStyle.accent(scheme),
-                                bars: 29, barWidth: 3, spacing: 3, maxHeight: 24)
-                .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36)
-                .background { DictationPillBackground(state: .listening, levels: { dictation.levels }, tint: FStyle.accent(scheme)) }
-                .accessibilityElement()
-                .accessibilityLabel("Listening")
-            Button { dictation.stop() } label: {
-                Image(systemName: "stop.fill").glyphFont(13, weight: .semibold).foregroundStyle(MStyle.fg)
-                    .frame(width: 36, height: 36)
-                    .background(MStyle.fg.opacity(0.1), in: Circle())
-                    .frame(width: 44, height: 44).contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Stop voice input")
-            Button {
-                // submit() waits for the take to end and its text to reach the field (issue #16).
-                submit()
-            } label: {
-                Image(systemName: "arrow.up").glyphFont(16, weight: .semibold).foregroundStyle(MStyle.onPrimary)
-                    .frame(width: 36, height: 36)
-                    .background(MStyle.primary, in: Circle())
-                    .frame(width: 44, height: 44).contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(openThreadId == nil ? "Submit message" : "Send message")
-        }
-    }
-
     /// Puce modèle compacte du composer iPhone (une ligne) ; ouvre "Thread settings" (modèle, effort, Fast).
     private var compactModelChip: some View {
         Button { showModelPicker = true } label: {
@@ -1400,8 +1372,10 @@ struct MobileShellView: View {
     private func closeQueuedEdit() {
         guard let e = queuedEdit else { return }
         ComposerDraftStore.shared.dropEdit(e.runId)
+        MSGlobalVoice.shared.letGo(voiceKey) // a take in progress goes on in the draft (#18)
         queuedEdit = nil
         promptText = ComposerDraftStore.shared.draft(voiceKey)?.text ?? ""
+        takeRefused(voiceKey) // refused during the edit
     }
 
     private func clearQuoteAndChips() {
@@ -1478,15 +1452,16 @@ struct MobileShellView: View {
         // text. Stop, wait for the take to end (the slowest engine gives up after 20 s) and for its text to
         // reach the field, then send that. Sending at once, or after a fixed 3 s, sent a field the final
         // text then rewrote, or an empty one: the message was lost (issue #16).
-        if MSGlobalVoice.shared.ownerKey == voiceKey, dictation.recording || dictation.session.phase == .finishing {
-            let key = voiceKey, late = messageWhileDictating(followUp)
-            dictation.stop()
+        if MSGlobalVoice.shared.ownerKey == voiceKey, dictation.session.phase != .idle {
+            let key = voiceKey, chat = openThreadId, late = messageWhileDictating(followUp), quote = quoteAndComment
+            let sent = Set(queue.items.filter { $0.failed == nil }.map(\.id)) // on their way: they go with it (#25)
             Task {
-                for _ in 0..<250 where dictation.recording || dictation.preparing {
-                    try? await Task.sleep(for: .milliseconds(100))
+                await MobileSendAfterDictation.endOfTake()
+                guard openThreadId == chat, MSGlobalVoice.shared.shows(key, composerId) else {
+                    return MobileSendAfterDictation.finish(key, message: late, quote: quote, sent: sent, store: store)
                 }
-                try? await Task.sleep(for: .milliseconds(150)) // MSGlobalVoiceOwner writes it on the next update
-                if voiceKey == key, !MobileSendAfterDictation.left(key) { submit(followUp) } else { MobileSendAfterDictation.finish(key, message: late, store: store) }
+                takeWords()
+                if MobileSendAfterDictation.lost(sent, queue) { MobileSendAfterDictation.stays() } else { submit(followUp) }
             }
             return
         }
@@ -1526,14 +1501,19 @@ struct MobileShellView: View {
             }
             let mode = RuntimeModes.validated(permission)
             let plan = sendPlan(threadId: parent.id, threadProvider: parent.providerInstanceId)
-            queue.send(words: promptText, quote: quoteAndComment, needsFile: parsed.argument.isEmpty, empty: { emptyComposer() }) { files in Task {
-                if let f = await MobileThreadBSideChat.start(store: store, parent: parent, question: parsed.argument, attachments: files,
-                                                             runtimeMode: mode, provider: plan.provider, model: plan.model) {
-                    // Before what was typed since, in this chat even if another one is open (#16).
-                    MessageOutbox.shared.reject(parent.id, RejectedMessage(text: text, reason: "", attachments: files))
-                    sideChatAlert = f
+            queue.send(words: promptText, quote: quoteAndComment, needsFile: parsed.argument.isEmpty, empty: { emptyComposer() }) { files in
+                let takes = DictationDraftTakes.shared.setAside(parent.id) // the audio stays until the host has the question (#18)
+                Task {
+                    let failure = await MobileThreadBSideChat.start(store: store, parent: parent, question: parsed.argument, attachments: files,
+                                                                    runtimeMode: mode, provider: plan.provider, model: plan.model)
+                    if let failure {
+                        // Before what was typed since, in this chat even if another one is open (#16).
+                        MessageOutbox.shared.reject(parent.id, RejectedMessage(text: text, reason: "", attachments: files))
+                        sideChatAlert = failure
+                    }
+                    DictationDraftTakes.shared.settle(takes, delivered: failure == nil, backTo: parent.id)
                 }
-            } }
+            }
             return
         }
         // [ios-threads] `/usage-limits` et `/feedback [raison]` ne partent pas comme un tour.
@@ -1643,9 +1623,11 @@ struct MobileShellView: View {
         if m.create != nil { MobileScreensUploadQueue.of(key).move(to: .of(m.threadId)) } // a file that failed keeps its Retry
     }
 
-    /// The host refused a message for good: its words and files come back to this composer, with the reason.
+    /// The host refused a message for good: its words and files come back to this composer, with the reason. They wait in
+    /// the outbox while the field does not show the draft of the chat: that draft would come back over them (#18).
     private func takeRefused(_ threadId: String) {
-        guard let r = MessageOutbox.shared.takeRejected(threadId, into: voiceKey) else { return }
+        guard queuedEdit == nil, MSGlobalVoice.shared.shows(threadId, composerId),
+              let r = MessageOutbox.shared.takeRejected(threadId, into: voiceKey) else { return }
         promptText = [r.text, promptText].filter { !$0.isEmpty }.joined(separator: "\n\n")
         pendingAttachments = r.attachments + pendingAttachments.filter { !r.attachments.contains($0) }
         if !r.reason.isEmpty { sendRefusal = r.reason }
@@ -2270,7 +2252,7 @@ struct MobileShellView: View {
                     // Keep the message draft in the shell. Only the request card edits
                     // and submits an answer (including attachments and multi-part forms).
                     // The recording bar goes with the composer: the take ends, its words in the draft (#16).
-                    Color.clear.frame(height: 0).onAppear { if MSGlobalVoice.shared.ownerKey == voiceKey, dictation.recording { dictation.stop() } }
+                    Color.clear.frame(height: 0).onAppear { if ownsTake { MSGlobalVoice.shared.stop() } }
                 } else {
                     // Composer iPhone à deux niveaux (style app Claude) : champ arrondi en haut, rangée d'accessoires
                     // dessous ; replié ou non, le champ est directement saisissable.
@@ -2334,9 +2316,9 @@ struct MobileShellView: View {
         let there = MobileScreensUploadQueue.of(MobileVoiceKey.draft(pid ?? embeddedProjectId))
         // The files come along (#25). A message that waited there comes back, words first.
         if let words = uploads.move(to: there) { promptText = [words, promptText].filter { !$0.isEmpty }.joined(separator: "\n\n") }
-        MobileVoiceKey.moveDraft(from: old, to: pid ?? embeddedProjectId, text: promptText, files: pendingAttachments)
+        let text = MobileVoiceKey.moveDraft(from: old, to: pid ?? embeddedProjectId, text: promptText, files: pendingAttachments, by: composerId)
         draftProjectId = pid
-        if promptText.isEmpty, let kept = MobilePendingTasks.shared.draftText(projectId: pid ?? embeddedProjectId) { promptText = kept } // with its files (#25)
+        showDraft(there.draft, text) // the words of a take come along (#18)
         there.show(in: composerId) { emptyComposer() }
         MobileLaunchRoute.recordProject(pid) // dernier projet utilisé (écran d'ouverture New chat)
     }
@@ -2429,6 +2411,8 @@ struct MobileShellView: View {
 
     /// The embedded screen takes the store: its thread (or none, for a draft), its page, its drafts.
     private func claimStore() {
+        let mine = MSGlobalVoice.shared.shows(voiceKey, composerId) // claimed twice in a row: its field is newer than the kept draft
+        var text = MSGlobalVoice.shared.leave(voiceKey, promptText, by: composerId) ?? promptText
         if embedded {
             // Offline-first: the cached transcript is on screen from the first frame.
             if let id = embeddedThreadId { store.showCachedPage(threadId: id) }
@@ -2436,20 +2420,53 @@ struct MobileShellView: View {
             if embeddedThreadId == nil {
                 let pid = draftProjectId ?? embeddedProjectId // the project picked here stays, the files are kept under it (#25)
                 store.currentPage = nil; draftProjectId = pid
-                // [threads-A] Composer drafts : le brouillon gardé du projet revient dans le composer.
-                if promptText.isEmpty, let saved = MobilePendingTasks.shared.draftText(projectId: pid) { promptText = saved }
             }
-            if queuedEdit == nil, let d = ComposerDraftStore.shared.draft(voiceKey) { // the chat's own unsent words and files (#16)
-                if promptText.isEmpty { promptText = d.text }
-                if pendingAttachments.isEmpty { pendingAttachments = d.attachments }
-            }
-            uploads.show(in: composerId) { emptyComposer() }
-            takeComposerInbox()
-            if embeddedThreadId == nil {
-                // [threads-A] DraftThreadHeader reads the project folder's git status.
-                if let pid = draftProjectId ?? embeddedProjectId { Task { await store.refreshGit(projectId: pid) } }
-            }
+            // The unsent words of the chat, of the new chat of the project or of the message being edited come back
+            // before those of a take (#16, #18).
+            let kept = editKey.map { ComposerDraftStore.shared.draft($0)?.text ?? text } ?? MobileKeptDraft.text(voiceKey)
+            if !mine { text = MobileKeptDraft.restored(field: text, kept: kept, again: draftShown) }
+            draftShown = true
+            if queuedEdit == nil, pendingAttachments.isEmpty, let d = ComposerDraftStore.shared.draft(voiceKey) { pendingAttachments = d.attachments }
         }
+        showDraft(voiceKey, text)
+        guard embedded else { return }
+        uploads.show(in: composerId) { emptyComposer() }
+        takeComposerInbox()
+        if embeddedThreadId == nil {
+            // [threads-A] DraftThreadHeader reads the project folder's git status.
+            if let pid = draftProjectId ?? embeddedProjectId { Task { await store.refreshGit(projectId: pid) } }
+        }
+    }
+
+    /// The field holds the draft `key` again, `text`, with the words of a take that waited for it (#18).
+    private func showDraft(_ key: String, _ text: String) {
+        let full = MSGlobalVoice.shared.show(key, in: composerId, text, kept: editKey) { emptyComposer() }
+        if promptText != full { promptText = full }
+        takeRefused(key) // a message refused meanwhile
+    }
+
+    /// Another screen covers this one, or it goes away: what is said from now on waits for its return.
+    private func leaveDraft(covered: Bool) {
+        if let text = MSGlobalVoice.shared.leave(voiceKey, promptText, by: composerId, covered: covered), text != promptText { promptText = text }
+    }
+
+    /// This composer shows another draft without `b1PickProject`: the web shell has one composer for every chat.
+    private func moveDraft(from old: String, to key: String) {
+        if let text = MSGlobalVoice.shared.leave(old, promptText, by: composerId) { showDraft(key, text) }
+    }
+
+    /// The person writes or speaks here: the draft, and the words of a take, come to this composer (the same chat can be
+    /// open in two windows of the iPad).
+    private func claimAgain() { if !covered, !MSGlobalVoice.shared.shows(voiceKey, composerId) { claimStore() } }
+
+    private func dictate() {
+        claimAgain()
+        MSGlobalVoice.shared.toggle(key: voiceKey, label: voiceLabel)
+    }
+
+    /// The final words of a take are in the field now, not at the next update.
+    private func takeWords() {
+        if let text = MSGlobalVoice.shared.fill(voiceKey, promptText, by: composerId, kept: editKey), text != promptText { promptText = text }
     }
 
     // MARK: - Navigation

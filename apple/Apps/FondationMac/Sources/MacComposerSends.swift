@@ -80,14 +80,18 @@ enum MacThreadCommand {
         if !r.reason.isEmpty { ToastCenter.shared.show(.error, "Message not sent", description: r.reason) }
     }
 
-    /// "/side <question>". Not taken by the host: the command goes back to its chat, with the reason (#16).
-    static func side(_ question: String, typed: String, store: FondationStoreViewModel) {
-        guard let project = store.activeProject?.id, let parent = store.selectedThreadId else { return }
+    /// "/side <question>". Not taken by the host: the command goes back to its chat, with the reason (#16) and the
+    /// audio of its words, kept until then (#18). False: no chat to ask about, the command stays in the field.
+    static func side(_ question: String, typed: String, from draft: String, store: FondationStoreViewModel) -> Bool {
+        guard let project = store.activeProject?.id, let parent = store.selectedThreadId else { return false }
         let m = SideChatMessage(text: question, files: [], parent: parent, project: project, provider: "claude-default", new: true)
+        let takes = DictationDraftTakes.shared, words = takes.setAside(draft)
         Task {
-            guard let back = await store.sendSideChat(m) else { return }
-            MessageOutbox.shared.reject(parent, RejectedMessage(text: typed, reason: back.failure ?? ""))
+            let back = await store.sendSideChat(m)
+            takes.settle(words, delivered: back == nil, backTo: parent)
+            if let back { MessageOutbox.shared.reject(parent, RejectedMessage(text: typed, reason: back.failure ?? "")) }
         }
+        return true
     }
 
     /// The other way to send during a turn: ⌘ Return, or ⌘ ⇧ Return when ⌘ Return already sends.

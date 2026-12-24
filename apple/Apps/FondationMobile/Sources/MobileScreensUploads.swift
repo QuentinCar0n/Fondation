@@ -157,12 +157,14 @@ final class MobileScreensUploadQueue {
     /// Hands the files over in the order they were picked: two uploads that ended the other way round
     /// swapped their thumbnails (issue #25). A failed one holds nobody back.
     private func settle() {
-        var ready: [AssetRef] = []
+        var ready: [AssetRef] = [], names: [String] = []
         while let i = items.firstIndex(where: { $0.failed == nil }), let ref = items[i].ref {
+            names.append(items[i].filename)
             items.remove(at: i)
             ready.append(ref)
         }
         if !ready.isEmpty { keep(Self.kept(draft) + ready) }
+        for name in names { W4RawAudio.shared.done(name) } // the draft has it: the file of a recording can go (#18)
         leave()
     }
 
@@ -170,6 +172,7 @@ final class MobileScreensUploadQueue {
         // Retirée pendant l'envoi : la pièce n'entre pas dans le brouillon.
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         if (Self.kept(draft) + items.compactMap(\.ref)).contains(where: { $0.isSameFile(as: ref) }) {
+            W4RawAudio.shared.done(items[i].filename)
             items.remove(at: i) // added twice: one file for the daemon, so one chip (#25)
         } else {
             MobileAttachmentMedia.shared.promote(upload: id, ref: ref, data: items[i].data)
@@ -191,6 +194,7 @@ final class MobileScreensUploadQueue {
     }
 
     func remove(_ asset: AssetRef) {
+        for i in items where i.ref == asset { W4RawAudio.shared.done(i.filename) }
         items.removeAll { $0.ref == asset }
         keep(files.filter { $0 != asset })
         settle()
@@ -240,6 +244,7 @@ final class MobileScreensUploadQueue {
     @discardableResult
     func move(to other: MobileScreensUploadQueue) -> String? {
         guard other !== self else { return nil }
+        W4RawAudio.shared.move(from: draft, to: other.draft)
         release()
         let words = other.release()
         other.items += items

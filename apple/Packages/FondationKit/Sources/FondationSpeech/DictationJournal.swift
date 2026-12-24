@@ -51,6 +51,12 @@ public struct DictationRecording: Codable, Equatable, Sendable, Identifiable {
     public var sentAt: Date?
     /// Incomplete text that `text` replaces: take saved without `pieces`, transcribed again as a whole.
     public var replaces: String?
+    /// True when the take ended with no live word, no stretch with speech and nothing left to transcribe. Nil in old
+    /// manifests, and when the app was killed before the end.
+    public var silent: Bool?
+
+    /// Nothing at all was heard: a take started by mistake.
+    public var heardNothing: Bool { silent == true }
 
     public init(id: UUID = UUID(), createdAt: Date = .now, originKey: String?, originLabel: String?, language: DictationLanguage) {
         self.id = id; self.createdAt = createdAt; self.updatedAt = createdAt
@@ -114,7 +120,7 @@ public struct DictationJournal: Sendable {
 
     /// The text of a take is ready: kept in the manifest with its audio until a draft has it (#18, #19).
     public func markTranscribed(_ id: UUID, text: String) {
-        update(id) { $0.state = .transcribed; $0.text = text; $0.transcribedAt = .now; $0.lastError = nil }
+        update(id) { $0.state = .transcribed; $0.text = text; $0.transcribedAt = .now; $0.lastError = nil; $0.silent = nil }
     }
 
     /// What to do with the journal at launch or when the Mac comes back (#19):
@@ -188,27 +194,47 @@ public struct DictationJournal: Sendable {
         write(r)
     }
 
-    func write(_ r: DictationRecording) {
-        try? FileManager.default.createDirectory(at: folder(r.id), withIntermediateDirectories: true)
-        if let data = try? Self.encoder.encode(r) { try? data.write(to: manifestURL(r.id), options: .atomic) }
+    func write(_ r: DictationRecording) { try? save(r) }
+
+    /// Throws when the disk refuses the manifest.
+    func save(_ r: DictationRecording) throws {
+        try FileManager.default.createDirectory(at: folder(r.id), withIntermediateDirectories: true)
+        try Self.encoder.encode(r).write(to: manifestURL(r.id), options: .atomic)
     }
 
-    /// The message that held the words of this take was sent, or its field was cleared. A complete take goes;
-    /// one with segments still to transcribe keeps its audio, and later gives only the words found since.
+    /// The message that held the words of this take was sent, or its field was cleared. A complete take goes, also
+    /// when an engine found no word in one of its segments (a noise); one with segments still to transcribe keeps its
+    /// audio, and later gives only the words found since.
     public func confirmSent(_ id: UUID) {
         guard let r = recording(id) else { return }
-        if r.state == .transcribed { remove(id) } else { update(id) { $0.sentAt = .now } }
+        let complete = r.pieces.map { !$0.isEmpty && r.missingPieces.isEmpty } ?? false
+        // Words found while the message with the first ones was on its way: they wait here until a draft has them.
+        let foundSince = r.state == .transcribed && r.pieces != nil && r.deliveredAt.map { $0 < (r.transcribedAt ?? .distantPast) } == true
+        if (r.state == .transcribed || complete) && !foundSince { remove(id) } else { update(id) { $0.sentAt = .now } }
     }
 
     /// Supprime la dictée et son audio : texte confirmé, ou suppression demandée.
     public func remove(_ id: UUID) { try? FileManager.default.removeItem(at: folder(id)) }
+
+    /// Removes the takes that heard nothing (`heardNothing`) and are older than `age` seconds. For the launch of the app.
+    public func removeSilent(olderThan age: TimeInterval) {
+        let limit = Date().addingTimeInterval(-age)
+        for r in pending() where r.heardNothing && r.createdAt < limit { remove(r.id) }
+    }
 
     static let encoder: JSONEncoder = { let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; return e }()
     static let decoder: JSONDecoder = { let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601; return d }()
 }
 
 /// Écrit l'audio d'une dictée au fil de l'eau. Appelé depuis le fil audio : tout passe par une file série.
+///
+/// The first write that the disk refuses is the last one (#18): nothing is written or counted after it, because the
+/// stretches of a take are found by their place in the files. A hole would shift every later one.
 final class DictationAudioWriter: @unchecked Sendable {
+    /// Adds the bytes at the end of the open part (tests make it fail).
+    typealias Write = @Sendable (FileHandle, Data) throws -> Void
+    static let toDisk: Write = { try $0.write(contentsOf: $1) }
+
     let journal: DictationJournal
     let id: UUID
     private let queue = DispatchQueue(label: "fondation.dictation.journal")
@@ -221,25 +247,56 @@ final class DictationAudioWriter: @unchecked Sendable {
     /// The current part is forced to disk at most every `syncSeconds` (power loss, OS crash: #19 G10).
     private let syncSeconds: Double
     private var lastSync = Date()
+    private let write: Write
+    /// Told once, on the queue of the writer, with the first error.
+    private let onFailure: (@Sendable (any Error) -> Void)?
+    private var failed = false
+    /// Room given back to a full disk, so that the manifest can still say what became of the take: without it, words
+    /// already in a draft would be transcribed and offered again.
+    private var spare: URL { journal.folder(id).appendingPathComponent("spare") }
 
-    init(journal: DictationJournal, recording: DictationRecording, partSeconds: Double = 10, syncSeconds: Double = 2) throws {
+    /// Throws when the take can't be saved at all, and leaves nothing behind.
+    init(journal: DictationJournal, recording: DictationRecording, partSeconds: Double = 10, syncSeconds: Double = 2,
+         write: @escaping Write = DictationAudioWriter.toDisk, onFailure: (@Sendable (any Error) -> Void)? = nil) throws {
         self.journal = journal
         self.id = recording.id
         self.syncSeconds = syncSeconds
         self.partFrames = max(1600, Int(partSeconds * Double(dictationSampleRate)))
-        try FileManager.default.createDirectory(at: journal.folder(id), withIntermediateDirectories: true)
-        journal.write(recording)
-        try queue.sync { try openNextPart() }
+        self.write = write
+        self.onFailure = onFailure
+        do {
+            try journal.save(recording)
+            try queue.sync { try openNextPart() }
+        } catch {
+            journal.remove(id)
+            throw error
+        }
+        try? Data(count: 64 * 1024).write(to: spare)
     }
 
     private func openNextPart() throws {
         if let h = handle { try? h.synchronize(); try? h.close() }
+        handle = nil
         part += 1
         framesInPart = 0
         let url = journal.folder(id).appendingPathComponent(String(format: "part-%04d.pcm", part))
-        FileManager.default.createFile(atPath: url.path, contents: nil)
+        try Data().write(to: url)
         handle = try FileHandle(forWritingTo: url)
         lastSync = Date()
+    }
+
+    /// Does one write, unless an earlier one failed. False when the audio stops here.
+    @discardableResult
+    private func attempt(_ step: () throws -> Void) -> Bool {
+        guard !failed else { return false }
+        do { try step(); return true } catch {
+            failed = true
+            // A buffer can be written in part: the file ends where the count does.
+            try? handle?.truncate(atOffset: UInt64(framesInPart * 2))
+            try? FileManager.default.removeItem(at: spare)
+            onFailure?(error)
+            return false
+        }
     }
 
     /// A pause (call, Siri, Pause button): the next audio goes to a new part, so the parts follow the
@@ -247,7 +304,7 @@ final class DictationAudioWriter: @unchecked Sendable {
     func markPause() {
         queue.async { [self] in
             guard !closed else { return }
-            if framesInPart > 0 { try? openNextPart() }
+            if framesInPart > 0 { attempt { try openNextPart() } }
             let seconds = Double(frames) / Double(dictationSampleRate)
             journal.update(id) { $0.pausedAt = ($0.pausedAt ?? []) + [.now]; $0.seconds = seconds }
         }
@@ -260,7 +317,7 @@ final class DictationAudioWriter: @unchecked Sendable {
             var rest = samples[...]
             while !rest.isEmpty {
                 if framesInPart >= partFrames {
-                    try? openNextPart()
+                    guard attempt({ try openNextPart() }) else { return }
                     let seconds = Double(frames) / Double(dictationSampleRate)
                     journal.update(id) { $0.seconds = seconds }
                 }
@@ -272,7 +329,7 @@ final class DictationAudioWriter: @unchecked Sendable {
                         raw.storeBytes(of: v.littleEndian, toByteOffset: i * 2, as: Int16.self)
                     }
                 }
-                try? handle?.write(contentsOf: data)
+                guard attempt({ if let handle { try write(handle, data) } }) else { return }
                 if Date().timeIntervalSince(lastSync) >= syncSeconds { try? handle?.synchronize(); lastSync = Date() }
                 framesInPart += n
                 frames += n
@@ -288,6 +345,7 @@ final class DictationAudioWriter: @unchecked Sendable {
             closed = true
             if let h = handle { try? h.synchronize(); try? h.close() }
             handle = nil
+            try? FileManager.default.removeItem(at: spare)
             let seconds = Double(frames) / Double(dictationSampleRate)
             journal.update(id) { $0.state = state; $0.seconds = seconds }
         }
@@ -297,4 +355,6 @@ final class DictationAudioWriter: @unchecked Sendable {
     func flush() { queue.sync {} }
 
     var framesWritten: Int { queue.sync { frames } }
+    /// The disk refused a write: the end of the take is in no file.
+    var hasFailed: Bool { queue.sync { failed } }
 }

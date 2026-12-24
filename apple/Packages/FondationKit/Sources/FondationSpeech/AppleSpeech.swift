@@ -24,6 +24,9 @@ public enum AppleSpeech {
         }
     }
 
+    /// The person, or a profile, refused speech recognition. Never asks: a retry in the background has nobody to ask.
+    static var refused: Bool { [.denied, .restricted].contains(SFSpeechRecognizer.authorizationStatus()) }
+
     public static func locale(_ l: DictationLanguage) -> Locale { Locale(identifier: l.localeIdentifier ?? "en-US") }
 
     /// État du modèle de la langue sur l'appareil.
@@ -158,8 +161,8 @@ public final class AppleLiveTranscriber: @unchecked Sendable {
     private var impl: LiveImpl?
     /// Audio received while the engine gets ready: replayed as soon as it is, so the first words count (#18).
     private var early: [AVAudioPCMBuffer]? = []
-    /// Stands in for the recognizers below (tests). Set before `start`.
-    var replacement: (@Sendable (@escaping Update) -> any LiveImpl)?
+    /// Stands in for the recognizers below (tests), and throws like them when nothing can recognize. Set before `start`.
+    var replacement: (@Sendable (@escaping Update) throws -> any LiveImpl)?
 
     public init(language: DictationLanguage, vocabulary: [String], lastDetected: DictationLanguage?, onUpdate: @escaping Update) {
         self.language = language; self.vocabulary = vocabulary; self.lastDetected = lastDetected; self.onUpdate = onUpdate
@@ -174,7 +177,7 @@ public final class AppleLiveTranscriber: @unchecked Sendable {
     }
 
     private func open(inputFormat: AVAudioFormat) async throws {
-        var made: LiveImpl? = replacement?(onUpdate)
+        var made: LiveImpl? = try replacement?(onUpdate)
         if made == nil, #available(iOS 26, macOS 26, *), AppleSpeech.modernAvailable {
             var langs: [DictationLanguage] = []
             if language == .auto { langs = await AppleSpeech.installedOf([.fr, .en]) }

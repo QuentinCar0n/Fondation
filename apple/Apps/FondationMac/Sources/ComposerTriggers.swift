@@ -1025,10 +1025,13 @@ final class QueuedMessagesStore {
             queues[e.threadId]?[i].attachments = keep
         }
         guard let store, !ephemeral else { return }
+        let takes = DictationDraftTakes.shared, words = takes.setAside(ComposerDraftStore.editKey(e.id)) // audio kept until the host has them (#18)
         Task {
-            if !(await store.editQueuedTurn(threadId: e.threadId, runId: e.id, text: whole, keepAttachments: keep)) {
-                let words = links.take(whole, for: e.threadId)
-                giveBack(e.threadId) { [words, $0].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+            let saved = await store.editQueuedTurn(threadId: e.threadId, runId: e.id, text: whole, keepAttachments: keep)
+            takes.settle(words, delivered: saved, backTo: e.threadId)
+            if !saved {
+                let back = links.take(whole, for: e.threadId)
+                giveBack(e.threadId) { [back, $0].filter { !$0.isEmpty }.joined(separator: "\n\n") }
                 ToastCenter.shared.show(.error, "Queued message not updated", description: "Your edit is in the composer.")
             }
             await refresh(threadId: e.threadId)
@@ -1038,10 +1041,14 @@ final class QueuedMessagesStore {
     func cancelEdit() { editing = nil }
 
     /// The edit is over. Its message started meanwhile: the words go to the draft of the chat, else nothing stays.
+    /// What was dictated in an edit that nobody sent is offered again above the composer (#18).
     func closeEdit(_ runId: String) {
+        let takes = DictationDraftTakes.shared, key = ComposerDraftStore.editKey(runId)
+        defer { takes.reconcile { $0 != key } }
         guard let m = startedWhileEdited, m.id == runId else { ComposerDraftStore.shared.dropEdit(runId); return }
         startedWhileEdited = nil
         if ComposerDraftStore.shared.giveBackEdit(runId, original: m.text, to: m.threadId) {
+            takes.move(from: key, to: m.threadId)
             ToastCenter.shared.show(.info, "This message already started", description: "Your edit is in the composer.")
         }
     }
@@ -1364,11 +1371,24 @@ final class StashStore {
 
     var count: Int { items.count }
 
+    /// Dictées d'un prompt mis de côté (`DictationDraftTakes`) : leur audio reste avec lui (#18).
+    static func takesKey(_ id: UUID) -> String { "stash:" + id.uuidString }
+
+    /// Mots retrouvés plus tard pour le prompt `key`. Faux si `key` n'est pas un prompt mis de côté.
+    func edit(_ key: String, _ change: (String) -> String) -> Bool {
+        guard let i = items.firstIndex(where: { Self.takesKey($0.id) == key }) else { return false }
+        items[i].text = change(items[i].text)
+        save()
+        return true
+    }
+
     /// ⌘S : met le prompt de côté. Renvoie faux si rien à stasher (l'hôte ne vide alors pas le composer).
+    /// `draft` : le brouillon d'où il vient, dont les dictées le suivent.
     @discardableResult
-    func stash(text: String, attachments: [AssetRef] = []) -> Bool {
+    func stash(text: String, attachments: [AssetRef] = [], from draft: String? = nil) -> Bool {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty else { return false }
         items.insert(StashedPrompt(text: text, attachments: attachments), at: 0)
+        if let draft { DictationDraftTakes.shared.move(from: draft, to: Self.takesKey(items[0].id)) }
         if items.count > Self.limit { items.removeLast(items.count - Self.limit) }
         pulseKey += 1
         save()
@@ -1376,12 +1396,14 @@ final class StashStore {
     }
 
     /// Restore : retire l'entrée et la renvoie. Si le composer contient déjà un prompt, il est stashé à sa place.
-    func restore(_ id: UUID, current: String = "", currentAttachments: [AssetRef] = []) -> StashedPrompt? {
+    func restore(_ id: UUID, current: String = "", currentAttachments: [AssetRef] = [], into draft: String? = nil) -> StashedPrompt? {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return nil }
-        let entry = items.remove(at: i)
+        let entry = items.remove(at: i), takes = DictationDraftTakes.shared
         if !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !currentAttachments.isEmpty {
             items.insert(StashedPrompt(text: current, attachments: currentAttachments), at: 0)
+            if let draft { takes.move(from: draft, to: Self.takesKey(items[0].id)) }
         }
+        if let draft { takes.move(from: Self.takesKey(id), to: draft) }
         if items.isEmpty { menuOpen = false }
         save()
         return entry
@@ -1389,6 +1411,7 @@ final class StashStore {
 
     func delete(_ id: UUID) {
         items.removeAll { $0.id == id }
+        DictationDraftTakes.shared.confirm(Self.takesKey(id))
         if items.isEmpty { menuOpen = false }
         save()
     }

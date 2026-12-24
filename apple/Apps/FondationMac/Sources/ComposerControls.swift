@@ -1885,6 +1885,9 @@ final class DictationController {
     var isRecording: Bool { session.isRecording || simulated }
     /// Préparation (autorisations) ou fin de transcription après l'arrêt.
     var isBusy: Bool { session.isBusy }
+    /// A click on the microphone ends the take, already while the engine gets ready: what was said stays (#18).
+    var canStop: Bool { isRecording || (session.phase == .preparing && !stopAsked) }
+    private var stopAsked = false
     var transcript: String { session.text }
     var levels: [Float] { simulated ? Self.simulatedLevels() : session.levels }
     /// État visuel de la pastille : écoute, préparation (autorisations, moteur) ou transcription du dernier segment.
@@ -1892,7 +1895,7 @@ final class DictationController {
         if isRecording { return .listening }
         if let id = session.recordingId, MacDictationTakes.shared.transcribing.contains(id) { return .transcribing }
         switch session.phase {
-        case .preparing: return .preparing
+        case .preparing: return stopAsked ? .transcribing : .preparing
         case .finishing: return .transcribing
         default: return .idle
         }
@@ -1916,9 +1919,12 @@ final class DictationController {
     /// Draft that gets the words of the next take, and its title: kept with the audio (#18).
     @ObservationIgnored var originKey = ""
     @ObservationIgnored var originLabel = ""
+    /// What the field held when the take started, that draft or a queued message edited in it: it holds the audio too.
+    @ObservationIgnored var fieldKey = ""
     @ObservationIgnored private var lastPartial = ""
     @ObservationIgnored private var onText: ((String) -> Void)?
     @ObservationIgnored private var simulated = false
+    @ObservationIgnored private var simulatedSince: Date?
     @ObservationIgnored private var watcher: Task<Void, Never>?
 
     init() {
@@ -1976,12 +1982,38 @@ final class DictationController {
     }
 
     func toggle(onText: @escaping (String) -> Void) {
-        if isRecording { stop() } else if !isBusy { start(onText: onText) }
+        if canStop { stop() } else if !isBusy { start(onText: onText) }
     }
 
     /// "Esc discards" : arrête la dictée sans garder le texte dicté (`onDiscard` remet le composer).
     @ObservationIgnored var onDiscard: (() -> Void)?
+    /// Something in the window closes with Esc (completion list, palette, file picker...). Set by the composer.
+    @ObservationIgnored var escapeWaits: () -> Bool = { false }
+    /// "Discard this dictation?" is on screen.
+    var asksDiscard = false
     @ObservationIgnored private var escMonitor: Any?
+    /// Window the take started in.
+    @ObservationIgnored private weak var window: NSWindow?
+
+    /// Length of the take so far, without its pauses. The microphone is open before the take counts as recording (the
+    /// engine gets ready, #18), and closed after the stop: the audio of the journal counts too.
+    private var seconds: Double {
+        let audio = session.recordingId.flatMap { MacDictationTakes.shared.journal.recording($0)?.seconds }
+        if session.phase == .finishing, let audio { return audio }
+        guard let start = simulated ? simulatedSince : session.recordingStartedAt else { return audio ?? 0 }
+        return max(audio ?? 0, (session.pausedSince ?? Date()).timeIntervalSince(start) - session.pausedTotal)
+    }
+
+    /// The cross of the pill: a long take asks first (#18).
+    func cancel() { apply(DictationEscape.cross(seconds: seconds)) }
+
+    private func apply(_ key: DictationEscape) {
+        switch key {
+        case .pass: break
+        case .discard: discard()
+        case .ask: asksDiscard = true
+        }
+    }
 
     func discard() {
         guard isRecording || isBusy else { return }
@@ -1993,20 +2025,39 @@ final class DictationController {
 
     private func installEscape() {
         guard escMonitor == nil else { return }
+        window = NSApp.keyWindow ?? NSApp.mainWindow
         escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
-            guard ev.keyCode == 53 else { return ev }
-            let handled = MainActor.assumeIsolated { () -> Bool in
-                guard let self, self.isRecording || self.isBusy else { return false }
-                self.discard()
-                return true
-            }
+            guard ev.keyCode == 53, let self else { return ev }
+            nonisolated(unsafe) let e = ev
+            let handled = MainActor.assumeIsolated { self.takesEscape(e) }
             return handled ? nil : ev
         }
+    }
+
+    /// Who gets Esc (`DictationEscape`). A key held down is one Esc: the one that closed a menu never takes the take too.
+    private func takesEscape(_ ev: NSEvent) -> Bool {
+        guard !ev.isARepeat, ev.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]),
+              let window, ev.window === window else { return false }
+        let key = DictationEscape.key(voiceState, seconds: seconds, composerFocused: DictationAutoScroll.isEdited(in: window),
+                                      somethingOpen: escapeWaits() || Self.systemWaits(in: window))
+        guard key != .pass else { return false }
+        // As AppKit does before a focused field gets Esc: the Cancel button of what is open in the window goes first
+        // (a popover, a dialog, the selection of the sidebar), and the take stays.
+        if !window.performKeyEquivalent(with: ev) { apply(key) }
+        return true
+    }
+
+    /// A sheet, a popover in its own window, or a character still being composed.
+    private static func systemWaits(in window: NSWindow) -> Bool {
+        window.attachedSheet != nil
+            || (window.childWindows ?? []).contains { $0.isVisible && $0.className.contains("Popover") }
+            || (window.firstResponder as? NSTextView)?.hasMarkedText() == true
     }
 
     private func removeEscape() {
         if let m = escMonitor { NSEvent.removeMonitor(m) }
         escMonitor = nil
+        if asksDiscard { asksDiscard = false } // the take is over: nothing left to ask
     }
 
     /// Démarre la dictée. `onText` reçoit le texte complet de la dictée à chaque mise à jour (partiel puis final).
@@ -2014,9 +2065,11 @@ final class DictationController {
         guard !isRecording, !isBusy else { return }
         self.onText = onText
         dismissError()
+        stopAsked = false
         // FONDATION_VOICE_SIMULATE="texte" : dictée simulée sans micro (preuve robot, aucune autorisation demandée).
         if let text = ProcessInfo.processInfo.environment["FONDATION_VOICE_SIMULATE"] {
             simulated = true
+            simulatedSince = Date()
             installEscape()
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(300))
@@ -2027,7 +2080,7 @@ final class DictationController {
         }
         installEscape()
         DictationAutoScroll.begin() // the composer this take writes to is followed until the end (#20)
-        MacDictationTakes.shared.prepare(session, key: originKey, label: originLabel)
+        MacDictationTakes.shared.prepare(session, key: originKey, label: originLabel) { [weak self] in self?.dismissError() }
         lastPartial = ""
         let env = baseURL.map(EnvironmentSpeechClient.init(baseURL:))
         session.start(settings: MacDictation.settings(projectId: projectId), backends: DictationBackends(environment: env, isMac: true)) { [weak self] text, final in
@@ -2035,7 +2088,7 @@ final class DictationController {
             // An empty end never wipes the words the composer already shows (#18).
             if !text.isEmpty || self.lastPartial.isEmpty { DictationAutoScroll.follow { self.onText?(text) } } // #20
             if !text.isEmpty { self.lastPartial = text }
-            if final { self.removeEscape(); MacDictationTakes.shared.ended(self.session) }
+            if final { self.removeEscape(); MacDictationTakes.shared.ended(self.session, in: self.fieldKey) }
         }
         watcher?.cancel()
         watcher = Task { @MainActor [weak self] in
@@ -2045,6 +2098,7 @@ final class DictationController {
                     self.errorCode = e.rawValue
                     self.errorMessage = Self.message(e.rawValue)
                     self.removeEscape()
+                    MacDictationTakes.shared.refresh() // a take that failed to start can have caught audio
                     return
                 }
                 if self.session.phase == .idle && !self.isRecording { self.removeEscape(); return }
@@ -2056,6 +2110,7 @@ final class DictationController {
     /// Valide : arrête le micro, le texte final remplace le partiel.
     func stop() {
         if simulated { simulated = false; removeEscape(); return }
+        if session.phase == .preparing { stopAsked = true }
         session.stop()
     }
 

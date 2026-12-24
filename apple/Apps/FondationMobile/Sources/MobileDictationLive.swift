@@ -8,10 +8,11 @@ import UIKit
 // Dictée sur l'iPhone, partie « rien ne se perd » :
 // 1. MSDictationLive : Live Activity et Dynamic Island (point rouge, durée, niveau, Stop / Pause, puis
 //    « Transcribing… n segments »), alerte immédiate (haptique + Live Activity) quand le micro ne capte
-//    rien, pause visible (appel, Siri) avec reprise.
+//    rien. Une pause se voit dans le compositeur et la Live Activity, jamais au-dessus de l'app (#10).
 // 2. Dictées enregistrées : l'audio de chaque prise est dans le journal (FondationSpeech/DictationJournal).
-//    Au lancement et au retour du Mac, les dictées sans texte confirmé apparaissent avec « Transcribe » ou
-//    « Retry » ; le texte va au brouillon d'origine. L'audio n'est supprimé qu'après le texte, ou à la demande.
+//    Au lancement, au retour du Mac ou du réseau, les dictées à qui il manque du texte sont transcrites sans
+//    geste (règles : MobileDictationRetries.swift) et restent dans la liste avec « Transcribe » ou « Retry » ;
+//    le texte va au brouillon qui tient la prise. L'audio n'est supprimé qu'après le texte, ou à la demande.
 // L'app garde le micro en arrière-plan (UIBackgroundModes audio, InfoExtra.plist).
 
 @MainActor
@@ -45,14 +46,37 @@ final class MSDictationLive {
     /// Keeps the process running after Stop until the text is final, and while saved takes are transcribed (#19).
     @ObservationIgnored private let finishHold = MSBackgroundHold("dictation-finish")
     @ObservationIgnored private let recoveryHold = MSBackgroundHold("dictation-recovery")
+    /// Saved takes (#18): when they are tried again, whether one is at work, the ones the person asked for, and those
+    /// whose new words are on their way to a draft.
+    @ObservationIgnored private var clock: MSDictationRetryClock
+    @ObservationIgnored private var working = false
+    @ObservationIgnored private var asked: Set<UUID> = []
+    @ObservationIgnored private var handing: Set<UUID> = []
+    /// Stand-ins of the engines, of the host and of the clipboard (tests).
+    @ObservationIgnored var engines: (@MainActor (UUID) async throws -> String)?
+    @ObservationIgnored var askIfGone: (@MainActor (String) async -> Bool)?
+    @ObservationIgnored var copy: @MainActor (String) -> Void = { UIPasteboard.general.string = $0 }
 
-    let journal = DictationDraftTakes.shared.journal
-    /// The session of the app, another one in tests.
+    let journal: DictationJournal
+    /// The session of the app and what holds the words of its takes, other ones in tests.
     private let session: DictationSession
+    private let takes: DictationDraftTakes
+    private let voice: MSGlobalVoice
+    private let outbox: MessageOutbox
+    private let networkReturns: @MainActor () -> Int
 
-    init(session: DictationSession = MobileDictation.shared.session) {
+    init(session: DictationSession = MobileDictation.shared.session, takes: DictationDraftTakes = .shared,
+         voice: MSGlobalVoice = .shared, outbox: MessageOutbox = .shared,
+         networkReturns: @escaping @MainActor () -> Int = { NetworkReturn.shared.count }) {
         self.session = session
+        self.takes = takes
+        self.voice = voice
+        self.outbox = outbox
+        self.networkReturns = networkReturns
+        journal = takes.journal
+        clock = MSDictationRetryClock(returns: networkReturns())
         watchPhase()
+        watchTakes()
     }
 
     /// Branche les boutons de la Live Activity et le suivi de la dictée. Appelé une fois au lancement.
@@ -60,14 +84,11 @@ final class MSDictationLive {
         self.store = store
         MSDictationLaunch.install() // normally done by the app delegate already
         // A draft that did not survive the last run no longer holds its takes: they come back as saved.
-        DictationDraftTakes.shared.reconcile { key in
-            key.hasPrefix("message:") ? MessageOutbox.shared.messages.contains { DictationDraftTakes.message($0.runId ?? $0.id) == key }
-                : !key.hasPrefix("draft:") ? ComposerDraftStore.shared.hasDraft(key)
-                : MobilePendingTasks.shared.draftText(projectId: MobileVoiceKey.projectId(ofDraft: key)) != nil
-        }
+        DictationDraftTakes.shared.reconcile { Self.holdsText($0) }
         finishHold.onExpire = { [weak self] in self?.lastMessage = "Saved, transcribes when you open Fondation" }
+        journal.removeSilent(olderThan: 3 * 86_400) // nothing was heard: a tap by mistake
         refreshSaved()
-        recoverOnLaunch()
+        clock.returned(now: .now)
         loop?.cancel()
         loop = Task { [weak self] in
             while !Task.isCancelled {
@@ -75,6 +96,17 @@ final class MSDictationLive {
                 try? await Task.sleep(for: .milliseconds(400))
             }
         }
+    }
+
+    /// At launch: the words of the takes under `key` are still in a draft or in a message. One that the host refused gives
+    /// its takes back with its text when its chat opens.
+    private static func holdsText(_ key: String) -> Bool {
+        let outbox = MessageOutbox.shared
+        if key.hasPrefix(DictationDraftTakes.message("")) {
+            return !outbox.rejected.isEmpty || outbox.messages.contains { DictationDraftTakes.message($0.runId ?? $0.id) == key }
+        }
+        guard key.hasPrefix("draft:") else { return ComposerDraftStore.shared.hasDraft(key) }
+        return MobilePendingTasks.shared.draftText(projectId: MobileVoiceKey.projectId(ofDraft: key)) != nil
     }
 
     /// "Make issues" for the last take of a thread (#19): its text with `[mm:ss]` markers.
@@ -154,12 +186,18 @@ final class MSDictationLive {
 
     private var away: Bool { UIApplication.shared.applicationState != .active }
 
-    private func tick() {
+    /// `now`: a test does not wait for the next try of a saved take.
+    func tick(now: Date = .now) {
         let s = session
         if s.phase == .finishing { finishHold.begin() } else if s.phase == .idle, finishHold.isHeld, activity == nil { finishHold.end() }
         syncActivity(s)
+        let connected = store?.isConnected ?? false
         // Fin d'une prise : la dictée gardée sans texte rejoint la liste « Transcribe / Retry ».
-        if s.phase == .idle && lastPhase != .idle { refreshSaved() }
+        if s.phase == .idle && lastPhase != .idle {
+            refreshSaved()
+            // What it missed is asked for once more, unless its engine is the one of a Mac that is away.
+            if let id = s.recordingId, connected || s.engine == .apple || s.engine == .cloud { clock.ended(id, now: now) }
+        }
         lastPhase = s.phase
         // Alerte micro : tout de suite, avec un retour haptique (aussi en arrière-plan : vibration).
         if let w = s.micWarning, w != lastWarning {
@@ -167,12 +205,17 @@ final class MSDictationLive {
             AudioServicesPlayAlertSound(SystemSoundID(kSystemSoundID_Vibrate))
         }
         lastWarning = s.micWarning
-        // Retour du Mac : nouvel essai des dictées dont la transcription a échoué. The take in progress is
+        // Retour du Mac ou du réseau : nouvel essai des dictées dont la transcription a échoué. The take in progress is
         // told too: it says so in one calm line, and sends its missed segments again on the return (#18).
-        let connected = store?.isConnected ?? false
-        if connected != wasConnected { s.connectionChanged(connected) }
-        if connected && !wasConnected { retryFailed() }
+        let back = clock.links(connected: connected, returns: networkReturns(), now: now)
+        if connected != wasConnected || (connected && back) {
+            s.connectionChanged(connected, environment: connected ? MobileDictation.shared.backends.environment : nil)
+        }
         wasConnected = connected
+        if clock.takesAll(now: now) { recoverAll(now: now) } else {
+            let due = clock.due(now: now, away: moving)
+            if !due.isEmpty { recoverAll(only: due, now: now) }
+        }
     }
 
     // MARK: Live Activity
@@ -265,40 +308,165 @@ final class MSDictationLive {
 
     // MARK: Dictées enregistrées
 
-    func refreshSaved() {
-        let current = MobileDictation.shared.session.phase == .idle ? nil : MobileDictation.shared.session.recordingId
-        // A transcribed take on its way to the field is not "saved" (no banner flash); after a kill it is.
-        let inFlight = MSGlobalVoice.shared.inFlightTakes
-        saved = journal.pending().filter { $0.id != current && $0.seconds > 0.3 && !inFlight.contains($0.id) }
+    /// The take in progress.
+    private var current: UUID? { session.phase == .idle ? nil : session.recordingId }
+    /// Takes whose words are between two places: they wait for their draft (`voice.pending`), or are in a message that
+    /// the host does not have yet. Nothing can join them there.
+    private var moving: Set<UUID> { waiting.union(takes.onTheirWay) }
+    private var waiting: Set<UUID> { Set(voice.pending.values.joined().compactMap(\.take)) }
+    /// Its first words are in a draft, or in a message.
+    func holds(_ id: UUID) -> Bool { takes.ids.contains(id) }
+    private func chat(_ id: String) -> ThreadSummary? {
+        ((store?.shell?.activeThreads ?? []) + (store?.settledThreads ?? [])).first { $0.id == id }
     }
 
-    /// Transcrit une dictée enregistrée et insère le texte dans son brouillon d'origine.
-    func transcribe(_ id: UUID) {
-        guard !transcribing.contains(id) else { return }
-        transcribing.insert(id)
-        let journal = journal
-        let backends = MobileDictation.shared.backends
-        Task {
-            defer { transcribing.remove(id); refreshSaved() }
-            let rec = journal.recording(id)
-            do {
-                // Text already written (app killed before the draft took it): no second transcription.
-                let text: String
-                if rec?.state == .transcribed, let ready = rec?.text, !ready.isEmpty { text = ready }
-                else { text = try await DictationRecovery.transcribe(id, journal: journal, settings: DictationSettings.load(), backends: backends) }
-                if let key = rec?.originKey, let done = journal.recording(id) {
-                    // The audio stays until the text leaves the draft (sent or cleared), as for a live take (#18).
-                    MSGlobalVoice.shared.deliver(done, to: key)
-                    lastMessage = "Added to \(rec?.originLabel ?? "the draft")"
-                } else {
-                    // No draft to receive it: the text stays in Saved dictations, and is on the clipboard.
-                    UIPasteboard.general.string = text
-                    lastMessage = "Copied to the clipboard"
-                }
-            } catch {
-                lastMessage = "Couldn\u{2019}t transcribe yet, the audio is kept"
+    func refreshSaved() {
+        // Words found by a retry have arrived in their draft: they are not given again after a kill.
+        for id in handing.subtracting(waiting) {
+            handing.remove(id)
+            journal.update(id) { $0.deliveredAt = .now }
+        }
+        let list = MSSavedTakes.listed(journal.pending(), away: moving.union(current.map { [$0] } ?? []), held: takes.ids)
+        if list != saved { saved = list }
+    }
+
+    /// The words of a take go from a draft to a message, then to the host: the list follows at once.
+    private func watchTakes() {
+        let takes = takes, voice = voice
+        withObservationTracking { _ = takes.held; _ = voice.pending } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.watchTakes()
+                self.followMessages()
+                self.refreshSaved()
             }
         }
+    }
+
+    /// The first message of a new chat took a take along: what a retry finds later is for that chat, not for the next
+    /// new chat of the project.
+    private func followMessages() {
+        for m in outbox.messages {
+            for id in takes.held[DictationDraftTakes.message(m.runId ?? m.id)] ?? [] where journal.recording(id)?.originKey != m.threadId {
+                let title = chat(m.threadId)?.title ?? m.create?.title ?? ""
+                journal.update(id) { $0.originKey = m.threadId; if !title.isEmpty { $0.originLabel = title } }
+            }
+        }
+    }
+
+    /// Transcrit une dictée enregistrée et insère le texte dans son brouillon, à la demande (bouton).
+    func transcribe(_ id: UUID) {
+        asked.insert(id)
+        enqueue([id])
+    }
+
+    /// One take after the other, the oldest first: the words of several takes arrive in the order they were said (#18).
+    /// One that fails does not stop the next ones.
+    private func enqueue(_ ids: Set<UUID>) {
+        transcribing.formUnion(ids)
+        guard !working else { return }
+        working = true
+        Task {
+            while let take = journal.pending().first(where: { transcribing.contains($0.id) }) {
+                recoveryHold.begin() // one for them all, asked for again when iOS took it back
+                await recover(take)
+                transcribing.remove(take.id)
+                asked.remove(take.id)
+                refreshSaved()
+            }
+            transcribing = []
+            asked = []
+            working = false
+            recoveryHold.end()
+        }
+    }
+
+    private func recover(_ take: DictationRecording) async {
+        let id = take.id, held = holds(id)
+        guard !moving.contains(id) else { clock.postpone([id], now: .now); return }
+        guard !(held && MSSavedTakes.isWhole(take)) else { clearError(of: id); return }
+        do {
+            var found = take
+            // Text already written (app killed before the draft took it): no second transcription.
+            if take.state != .transcribed || (take.text ?? "").isEmpty {
+                found = try await Self.retry(take, journal, .load(), MobileDictation.shared.backends, engines: engines)
+            }
+            clearError(of: id)
+            let gone = await isGone(target(found))
+            guard transcribing.contains(id) else { return } // deleted meanwhile
+            let key = target(found) // the draft may have become a message during the question
+            if let key, !gone { return hand(found, to: key, held: held) }
+            // No draft to receive it: the text stays in Saved dictations, and is on the clipboard of the person who asked.
+            guard asked.contains(id) else { return }
+            copy(found.fullText)
+            guard let key else { lastMessage = "Copied to the clipboard"; return }
+            lastMessage = "\(key.hasPrefix("draft:") ? "Project" : "Chat") deleted, copied to the clipboard"
+        } catch DictationRecovery.Failure.noSpeech {
+            if asked.contains(id) { lastMessage = "No words found, the audio is kept" }
+        } catch {
+            guard transcribing.contains(id) else { return }
+            lastMessage = "Couldn\u{2019}t transcribe yet, the audio is kept"
+        }
+    }
+
+    /// The take with the words found, read at once, not when the main actor is free: the message that holds its first
+    /// words can reach the host at that moment, and the take then leaves the journal.
+    nonisolated private static func retry(_ take: DictationRecording, _ journal: DictationJournal, _ settings: DictationSettings,
+                                          _ backends: DictationBackends, engines: (@MainActor (UUID) async throws -> String)?) async throws -> DictationRecording {
+        var found = take
+        if let engines { found.text = try await engines(take.id) } else {
+            found.text = try await DictationRecovery.transcribe(take.id, journal: journal, settings: settings, backends: backends)
+        }
+        if let now = journal.recording(take.id) { return now }
+        found.pieces = nil; found.replaces = nil // nothing but the new words is left to give
+        return found
+    }
+
+    /// Where the words of a take go now: its draft can have moved, or left in a message, since the take was read.
+    private func target(_ take: DictationRecording) -> String? {
+        followMessages()
+        var take = take
+        if let now = journal.recording(take.id) { take.originKey = now.originKey }
+        return MSSavedTakes.target(of: take, held: takes.held, onTheirWay: takes.onTheirWay)
+    }
+
+    /// The audio stays until the text leaves the draft (sent or cleared), as for a live take (#18). `held`: a draft had
+    /// the first words of the take when it was tried again.
+    private func hand(_ take: DictationRecording, to key: String, held: Bool) {
+        var take = take
+        if held {
+            take.sentAt = take.sentAt ?? .now // in this copy only: wherever these words are now, they are not added again
+            handing.insert(take.id)
+        }
+        voice.deliver(take, to: key)
+        let name = (key == take.originKey ? take.originLabel : chat(key)?.title) ?? ""
+        lastMessage = "Added to \(name.isEmpty ? "the draft" : name)"
+    }
+
+    /// The microphone says that this take failed: not once its words are found, or its audio thrown away.
+    private func clearError(of id: UUID) {
+        if session.error != nil, session.recordingId == id { session.dismissError() }
+    }
+
+    /// Nothing can open the draft `key` any more: its chat, or the project of its new chat, was deleted.
+    private func isGone(_ key: String?) async -> Bool {
+        guard let key else { return false }
+        if let askIfGone { return await askIfGone(key) }
+        guard let store, store.isConnected else { return false }
+        let elsewhere = MobileEnvironmentStore.shared.saved.count > 1
+        if key.hasPrefix("draft:") {
+            guard let project = MobileVoiceKey.projectId(ofDraft: key), project != Project.noProjectId, !elsewhere,
+                  !store.shellIsStale, let shell = store.shell else { return false }
+            return !shell.projects.contains { $0.id == project } && MobilePendingTasks.shared.draftText(projectId: project) == nil
+        }
+        let shown = chat(key) != nil || store.currentPage?.thread.id == key
+        let known = shown || store.isThreadArchived(key) || store.isCreating(key) || outbox.has(key)
+        guard !known, !elsewhere else { return false } // no need to ask
+        let page = store.baseURL.appendingPathComponent("api/threads").appendingPathComponent(key)
+        var request = URLRequest(url: page.appending(queryItems: [URLQueryItem(name: "limit", value: "1")]))
+        request.timeoutInterval = 5
+        let (status, body) = await DaemonClient.shared.statusAndData(for: request)
+        return MSSavedTakes.isGone(known: known, elsewhere: elsewhere, answer: (status, String(decoding: body, as: UTF8.self)))
     }
 
     /// "Retry" on the error pill. A failed transcription has its audio: that audio is transcribed again,
@@ -314,40 +482,31 @@ final class MSDictationLive {
     /// Suppression demandée par l'utilisateur.
     func delete(_ id: UUID) {
         journal.remove(id)
+        transcribing.remove(id)
+        asked.remove(id)
+        clearError(of: id)
         refreshSaved()
     }
 
-    private func retryFailed() { recoverAll() }
-
-    /// At launch: wait a little for the Mac (better engines), then transcribe what a kill or a failure left.
-    private func recoverOnLaunch() {
-        Task { [weak self] in
-            for _ in 0..<16 where !(self?.store?.isConnected ?? true) { try? await Task.sleep(for: .milliseconds(500)) }
-            self?.recoverAll()
-        }
-    }
-
-    /// Transcribes every saved take that needs it, with no tap (#19 G9). A take whose text is ready is
+    /// Transcribes every saved take that needs it, or `only` these, with no tap (#19 G9). A take whose text is ready is
     /// never put in a draft on its own (the draft may already hold it): it waits in Saved dictations.
-    private func recoverAll() {
+    func recoverAll(only: Set<UUID>? = nil, now: Date = .now) {
         refreshSaved()
-        let current = MobileDictation.shared.session.phase == .idle ? nil : MobileDictation.shared.session.recordingId
-        let busy = transcribing.union(MSGlobalVoice.shared.inFlightTakes).union(current.map { [$0] } ?? [])
-        let plan = journal.recoveryPlan(excluding: busy)
-        guard !plan.transcribe.isEmpty else { return }
-        recoveryHold.begin()
-        lastMessage = plan.transcribe.count == 1 ? "Transcribing a recovered dictation" : "Transcribing \(plan.transcribe.count) recovered dictations"
-        for id in plan.transcribe { transcribe(id) }
-        Task { [weak self] in
-            while !(self?.transcribing.isEmpty ?? true) { try? await Task.sleep(for: .milliseconds(300)) }
-            self?.recoveryHold.end()
-        }
+        let planned = journal.recoveryPlan(maxAttempts: MSSavedTakes.maxAttempts).transcribe
+        let ids = MSSavedTakes.toRetry(journal.pending(), planned: planned, held: takes.ids, busy: transcribing.union(current.map { [$0] } ?? []))
+            .filter { only?.contains($0) != false }
+        clock.postpone(ids.intersection(moving), now: now)
+        let ready = ids.subtracting(moving)
+        guard !ready.isEmpty else { return }
+        lastMessage = ready.count == 1 ? "Transcribing a recovered dictation" : "Transcribing \(ready.count) recovered dictations"
+        enqueue(ready)
     }
 
     func dismissMessage() { lastMessage = nil }
 }
 
-/// Bannières de dictée au-dessus de l'app : micro qui ne capte rien, pause, dictées enregistrées.
+/// Bannières de dictée au-dessus de l'app : fin d'une prise, micro qui ne capte rien, dictées enregistrées. Aucun
+/// contrôle d'enregistrement ici (#10) : la pause et sa reprise sont dans le compositeur.
 struct MSDictationLiveBanners: ViewModifier {
     let store: FondationStoreViewModel
     @State private var live = MSDictationLive.shared
@@ -368,12 +527,8 @@ struct MSDictationLiveBanners: ViewModifier {
                     if dictation.session.phase == .recording, let w = dictation.session.micWarning {
                         banner(icon: "mic.slash.fill", text: w, tint: .orange) { EmptyView() }
                             .accessibilityAddTraits(.isStaticText)
-                    } else if dictation.session.isPaused {
-                        banner(icon: "pause.circle.fill", text: dictation.session.notice ?? "Recording paused", tint: .orange) {
-                            Button("Resume") { dictation.resume() }.textFont(13, weight: .semibold)
-                        }
                     }
-                    if !live.saved.isEmpty && dictation.session.phase == .idle {
+                    if !offered.isEmpty && dictation.session.phase == .idle {
                         banner(icon: "waveform.badge.exclamationmark", text: savedTitle, tint: FStyle.accentAuto) {
                             Button("Review") { showSaved = true }.textFont(13, weight: .semibold)
                         }
@@ -392,12 +547,13 @@ struct MSDictationLiveBanners: ViewModifier {
                             Button { live.dismissMessage() } label: { Image(systemName: "xmark") }
                                 .accessibilityLabel("Dismiss")
                         }
-                        .task { try? await Task.sleep(for: .seconds(4)); live.dismissMessage() }
+                        // Several takes: one message follows the other, each for its own 4 s.
+                        .task(id: m) { try? await Task.sleep(for: .seconds(4)); if !Task.isCancelled { live.dismissMessage() } }
                     }
                 }
                 .padding(.horizontal, 12)
                 .animation(MobileMotion.snappy, value: dictation.session.micWarning)
-                .animation(MobileMotion.snappy, value: live.saved.count)
+                .animation(MobileMotion.snappy, value: offered.count)
                 .animation(MobileMotion.snappy, value: live.endReason)
             }
             .sheet(isPresented: $showSaved) { MSSavedDictationsSheet() }
@@ -405,11 +561,14 @@ struct MSDictationLiveBanners: ViewModifier {
             .task { live.start(store) }
     }
 
+    private var offered: [DictationRecording] { MSSavedTakes.offered(live.saved, transcribing: live.transcribing) }
+
     private var savedTitle: String {
-        let ready = live.saved.filter { $0.state == .transcribed }.count
-        let n = live.saved.count
+        let ready = offered.filter { $0.state == .transcribed }.count
+        let n = offered.count
         if ready == n { return n == 1 ? "1 dictation ready to add" : "\(n) dictations ready to add" }
-        return n == 1 ? "1 dictation not transcribed" : "\(n) dictations not transcribed"
+        let how = offered.allSatisfy { $0.lastError == "partial" } ? "partly" : "not"
+        return n == 1 ? "1 dictation \(how) transcribed" : "\(n) dictations \(how) transcribed"
     }
 
     private func banner<A: View>(icon: String, text: String, tint: Color, @ViewBuilder action: () -> A) -> some View {
@@ -461,7 +620,7 @@ struct MSSavedDictationsSheet: View {
                                 titleVisibility: .visible) {
                 Button("Delete recording", role: .destructive) { if let id = confirmDelete { live.delete(id) } }
             } message: {
-                Text("The audio has no transcript yet. It can't be recovered after deletion.")
+                Text("This recording can't be recovered after deletion.")
             }
             .onAppear { live.refreshSaved() }
         }
@@ -473,7 +632,7 @@ struct MSSavedDictationsSheet: View {
         let when = r.createdAt.formatted(date: .abbreviated, time: .shortened)
         switch r.state {
         case .recording: return "\(len) · \(when) · interrupted"
-        case .failed where r.lastError == "partial": return "\(len) · \(when) · partly transcribed, text in the draft"
+        case .failed where r.lastError == "partial": return "\(len) · \(when) · partly transcribed" + (live.holds(r.id) ? ", text in the draft" : "")
         case .failed: return "\(len) · \(when) · failed\(r.attempts > 1 ? " \(r.attempts)×" : "")"
         case .transcribed: return "\(len) · \(when) · text ready"
         case .stopped: return "\(len) · \(when)"

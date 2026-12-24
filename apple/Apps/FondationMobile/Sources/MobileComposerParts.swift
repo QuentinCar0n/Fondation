@@ -132,6 +132,8 @@ struct MobileComposerVoiceControl: View {
     let store: FondationStoreViewModel
     let dictation: MobileDictation
     let isPad: Bool
+    /// MobileVoiceKey of the composer.
+    var draft = ""
     /// [w4] Voice > Raw audio : le micro joint un enregistrement.
     let rawAudioMic: Bool
     let rawAudioCount: Int
@@ -142,7 +144,24 @@ struct MobileComposerVoiceControl: View {
     let onMicTap: () -> Void
     let onStartDictation: () -> Void
 
+    /// A take in progress comes first, in every chat: its microphone shows it and stops it (#10).
+    static func showsRawAudio(_ rawAudioMic: Bool, _ state: DictationVoiceState) -> Bool { rawAudioMic && state == .idle }
+
+    /// iPad: the pause and its "Resume" show in the composer the take writes to. The iPhone has its recording row.
+    static func showsPause(isPad: Bool, _ state: DictationVoiceState, draft: String, owner: String?) -> Bool {
+        isPad && state == .paused && (draft.isEmpty || owner == draft)
+    }
+
+    private var paused: Bool {
+        Self.showsPause(isPad: isPad, dictation.voiceState, draft: draft, owner: MSGlobalVoice.shared.ownerKey)
+    }
+
     var body: some View {
+        control.modifier(W4RawAudioHandover(draft: draft, count: rawAudioCount, connected: store.isConnected, onFile: onRawAudioFile))
+    }
+
+    @ViewBuilder
+    private var control: some View {
         if !MSGlobalVoice.isAvailable {
             if let e = dictation.error, e != .noSpeech { MSVoiceSettingsButton(store: store) }
         } else if let err = dictation.error {
@@ -154,15 +173,15 @@ struct MobileComposerVoiceControl: View {
                     MSDictationLive.shared.retryAfterError(record: onStartDictation)
                 }
             }, onDismiss: { dictation.dismissError() })
-        } else if rawAudioMic {
-            W4RawAudioMicButton(existingCount: rawAudioCount, onFile: onRawAudioFile)
+        } else if Self.showsRawAudio(rawAudioMic, dictation.voiceState) {
+            W4RawAudioMicButton(draft: draft, existingCount: rawAudioCount)
         } else {
             Button(action: onMicTap) {
-                MobileComposerMicGlyph(dictation: dictation, isPad: isPad)
+                MobileComposerMicGlyph(dictation: dictation, isPad: isPad, pill: !paused)
             }
             .buttonStyle(.plain)
-            .disabled(dictation.preparing) // one take at a time, in every chat (#19)
-            .accessibilityLabel(dictation.recording ? "Stop voice input" : "Start voice input")
+            .disabled(dictation.voiceState == .transcribing) // one take at a time, in every chat (#19)
+            .accessibilityLabel(dictation.voiceState.stops ? "Stop voice input" : "Start voice input")
             .accessibilityValue(dictation.voiceState.accessibilityValue)
             .alert("Raw audio", isPresented: $rawAudioHint) {
                 Button("Cancel", role: .cancel) {}
@@ -170,7 +189,58 @@ struct MobileComposerVoiceControl: View {
                 Button("Start dictation", action: onStartDictation)
             } message: { Text("This model accepts audio. You can turn on raw audio in Voice settings.") }
             .sheet(isPresented: $showVoiceSettings) { NavigationStack { MobileSettingsVoice(store: store) } }
+            .modifier(MobileComposerPausePill(dictation: dictation, paused: paused))
         }
+    }
+}
+
+extension DictationVoiceState {
+    /// What the microphone of a composer shows of a take. Paused (a call, Siri, the Pause button), it is not listening.
+    init(_ phase: DictationSession.Phase, paused: Bool) {
+        switch phase {
+        case .idle: self = .idle
+        case .preparing: self = .preparing
+        case .recording: self = paused ? .paused : .listening
+        case .finishing: self = .transcribing
+        }
+    }
+
+    /// A tap on the microphone ends the take, also while its engine gets ready (#18).
+    var stops: Bool { self == .preparing || self == .listening || self == .paused }
+}
+
+/// The microphone of the iPad during a pause: its pill grows to say so and to hold "Resume" (#10).
+private struct MobileComposerPausePill: ViewModifier {
+    let dictation: MobileDictation
+    let paused: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        HStack(spacing: 0) {
+            content
+            if paused {
+                HStack(spacing: 0) {
+                    Text("Paused").textFont(14).foregroundStyle(FStyle.fgMuted(scheme))
+                        .padding(.leading, 4)
+                        .accessibilityHidden(true) // the value of the microphone says it
+                    Button { dictation.resume() } label: {
+                        Text("Resume").textFont(14, weight: .medium).foregroundStyle(FStyle.fg(scheme))
+                            .padding(.horizontal, 12)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Resume dictation")
+                    .padding(.vertical, -6) // a target of 44 pt in a row of 32 pt: the composer keeps its height
+                }
+                .lineLimit(1)
+                .fixedSize()
+                .transition(.opacity)
+            }
+        }
+        .background { if paused { DictationPillBackground(state: .paused, levels: { [] }, tint: FStyle.accent(scheme)) } }
+        .animation(.dictationMorph(reduceMotion: reduceMotion), value: paused)
     }
 }
 
@@ -178,13 +248,15 @@ struct MobileComposerVoiceControl: View {
 struct MobileComposerMicGlyph: View {
     let dictation: MobileDictation
     let isPad: Bool
+    /// Its own background, unless it sits in a larger pill.
+    var pill = true
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         glyph
             .frame(width: isPad ? 32 : 44, height: isPad ? 32 : 44)
             .background {
-                if dictation.voiceState != .idle {
+                if pill, dictation.voiceState != .idle {
                     DictationPillBackground(state: dictation.voiceState, levels: { dictation.levels }, tint: FStyle.accent(scheme))
                         .padding(isPad ? 0 : 4)
                 }

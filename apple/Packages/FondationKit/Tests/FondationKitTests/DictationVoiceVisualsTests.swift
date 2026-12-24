@@ -19,10 +19,23 @@ struct DictationVoiceVisualsTests {
         var t = DictationWaveMath.targets(levels: levels, bars: 7)
         #expect(t[6] == 1)
         #expect(t[0..<6].allSatisfy { $0 == 0 })
-        // Two new samples later (7 bars read every other sample), the loud one has moved one bar left.
-        levels.append(contentsOf: [0, 0]); levels.removeFirst(2)
-        t = DictationWaveMath.targets(levels: levels, bars: 7)
-        #expect(t[5] == 1 && t[6] == 0)
+        // At each new level the loud one moves one bar left. It never disappears on the way (#10).
+        for place in (0..<6).reversed() {
+            levels.append(0); levels.removeFirst()
+            t = DictationWaveMath.targets(levels: levels, bars: 7)
+            #expect(t.indices.filter { t[$0] == 1 } == [place])
+        }
+    }
+
+    /// Reduce Motion: no bar moves sideways, and the height says if the microphone hears the voice (#10).
+    @Test func theStillShapeFollowsTheVoice() {
+        #expect(DictationWaveMath.still(levels: Array(repeating: 0, count: 32), bars: 7).allSatisfy { $0 == 0 })
+        let quiet = DictationWaveMath.still(levels: Array(repeating: 0.1, count: 32), bars: 7)
+        let loud = DictationWaveMath.still(levels: Array(repeating: 1, count: 32), bars: 7)
+        #expect(zip(quiet, loud).allSatisfy { $0 < $1 })
+        #expect(loud == loud.reversed() && loud.max() == 1)
+        #expect(DictationWaveMath.still(levels: [1], bars: 0).isEmpty)
+        #expect(DictationWaveMath.still(levels: [1], bars: 1) == [1])
     }
 
     @Test func equalLevelsGiveEqualBarsWithNoEnvelope() {
@@ -58,6 +71,7 @@ struct DictationVoiceVisualsTests {
     @Test func voiceOverValues() {
         #expect(DictationVoiceState.listening.accessibilityValue == "Listening")
         #expect(DictationVoiceState.transcribing.accessibilityValue == "Transcribing")
+        #expect(DictationVoiceState.paused.accessibilityValue == "Paused")
         #expect(DictationVoiceState.idle.accessibilityValue.isEmpty)
     }
 
@@ -98,7 +112,7 @@ struct DictationVoiceVisualsTests {
                 let scheme: ColorScheme = dark ? .dark : .light
                 let rows: [(String, DictationVoiceState, [Float])] = [
                     ("Idle", .idle, []), ("Preparing", .preparing, []), ("Listening, quiet", .listening, quiet),
-                    ("Listening, speaking", .listening, speech), ("Transcribing", .transcribing, []),
+                    ("Listening, speaking", .listening, speech), ("Paused", .paused, []), ("Transcribing", .transcribing, []),
                     ("Reduce motion", .listening, speech),
                 ]
                 let view = VStack(alignment: .leading, spacing: 16) {

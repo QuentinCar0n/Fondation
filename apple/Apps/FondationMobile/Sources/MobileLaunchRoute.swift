@@ -149,7 +149,13 @@ enum MobileLaunchRoute {
     }
 
     /// Projet du brouillon de l'accueil au lancement : celui du brouillon non envoyé, sinon le dernier projet.
+    /// The new chat being dictated comes first: rebuilt under a chat of another project, the home came back without
+    /// the words said since (#18).
     static var homeProjectId: String? {
+        let voice = MSGlobalVoice.shared
+        if let owner = voice.ownerKey, isDictated(owner, phase: MobileDictation.shared.session.phase, waiting: Set(voice.pending.keys)) {
+            return MobileVoiceKey.projectId(ofDraft: owner)
+        }
         if hasUnsentDraft { return projectId(UserDefaults.standard.string(forKey: draftProjectKey)) }
         return newChatProjectId
     }
@@ -240,6 +246,25 @@ enum MobileLaunchRoute {
     static func keepsDictation(_ path: [MobileRoute], owner: String?, phase: DictationSession.Phase, left: String?, waiting: Set<String>) -> Bool {
         let drafts = waiting.union([phase == .idle ? nil : owner, left].compactMap { $0 })
         return path.contains { route in voiceKey(route).map { drafts.contains($0) } ?? false }
+    }
+
+    /// A new chat whose take runs, or whose last words still wait for a composer.
+    static func isDictated(_ owner: String, phase: DictationSession.Phase, waiting: Set<String>) -> Bool {
+        owner.hasPrefix("draft:") && (phase != .idle || waiting.contains(owner))
+    }
+
+    /// The Live Activity of a take made in a new chat was tapped. `home`: project of the home's new chat.
+    static func backToDictation(from path: [MobileRoute], home: String?) -> [MobileRoute] {
+        let voice = MSGlobalVoice.shared, owner = voice.ownerKey
+        return back(to: owner, in: path, homeShows: owner == MobileVoiceKey.draft(home) || owner.map { voice.isHeld($0) } == true)
+    }
+
+    /// `path` without the routes above the composer of `owner`. When no route holds that draft it is the home,
+    /// `homeShows`, else it opens over the home, as on the iPad.
+    static func back(to owner: String?, in path: [MobileRoute], homeShows: Bool) -> [MobileRoute] {
+        guard let owner, owner.hasPrefix("draft:") else { return [] }
+        if let i = path.lastIndex(where: { voiceKey($0) == owner }) { return Array(path[...i]) }
+        return homeShows ? [] : [.draft(MobileVoiceKey.projectId(ofDraft: owner))]
     }
 
     static func didEnterBackground(path: [MobileRoute], at date: Date = Date()) {

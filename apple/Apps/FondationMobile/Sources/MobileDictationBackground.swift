@@ -67,7 +67,7 @@ enum MSDictationLaunch {
         switch action {
         case .stop:
             MSDictationLive.shared.holdWhileFinishing() // also while the microphone gets ready: this end was asked
-            d.stop()
+            MSGlobalVoice.shared.stop() // the recording row of its composer goes at once (#18)
         case .pause: d.pause()
         case .resume: d.resume()
         }

@@ -40,6 +40,23 @@ import Testing
         #expect(journal.pending().count == 2)
     }
 
+    /// A reply to an approval, a side question: the field empties before the host answers.
+    @Test func theAudioOfADirectAnswerWaitsForTheHost() {
+        let t = takes(), a = take("Yes"), b = take("No")
+        t.hold(a, in: "t1")
+        let refused = t.setAside("t1")
+        t.confirm("t1") // the field is empty now
+        #expect(journal.recording(a) != nil)
+        #expect(t.onTheirWay == [a])
+        t.settle(refused, delivered: false, backTo: "t1")
+        #expect(t.held["t1"] == [a])
+        #expect(t.onTheirWay.isEmpty)
+        t.hold(b, in: "t2")
+        t.settle(t.setAside("t2"), delivered: true, backTo: "t2")
+        #expect(journal.recording(b) == nil)
+        #expect(journal.recording(a) != nil)
+    }
+
     @Test func theListSurvivesAKillAndAnEmptyDraftGivesItsTakesBack() {
         let kept = take("Kept"), lost = take("Lost")
         let first = takes()
@@ -62,6 +79,35 @@ import Testing
         t.hold(id, in: "t1")
         t.confirm("t1")
         #expect(journal.recording(id)?.sentAt != nil)
+    }
+
+    /// A retry ended while the message with the first words was on its way: the words it found are in no draft yet.
+    @Test func wordsFoundDuringTheSendStayInTheJournal() {
+        let id = take("One.", pieces: [
+            DictationPiece(start: 0, end: 1, text: "One.", state: .done, handedOver: true),
+            DictationPiece(start: 1, end: 2, state: .missing),
+        ])
+        let t = takes()
+        t.hold(id, in: "t1")
+        journal.update(id) { $0.pieces?[1].text = "Two."; $0.pieces?[1].state = .done; $0.deliveredAt = .now - 5 }
+        journal.markTranscribed(id, text: "One. Two.")
+        t.confirm("t1")
+        #expect(journal.recording(id)?.textToAdd == "Two.")
+        t.hold(id, in: "t1")
+        t.confirm("t1")
+        #expect(journal.recording(id) == nil)
+    }
+
+    /// A noise in the middle: an engine answered, and there is no word to find in it. Nothing is left to transcribe.
+    @Test func aTakeWithOnlyANoiseLeftGoesWithItsMessage() {
+        let id = take("One.", pieces: [
+            DictationPiece(start: 0, end: 1, text: "One.", state: .done, handedOver: true),
+            DictationPiece(start: 1, end: 2, state: .silent),
+        ])
+        let t = takes()
+        t.hold(id, in: "t1")
+        t.confirm("t1")
+        #expect(journal.recording(id) == nil)
     }
 
     @Test func theMacJournalHasItsOwnFolder() {

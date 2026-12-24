@@ -1,15 +1,16 @@
+import FondationKit
 import XCTest
 import FondationKit
 @testable import FondationMobile
 
 /// Issue #10: a composer dictates into its own draft, and only that composer shows the recording bar.
 final class MobileVoiceKeyTests: XCTestCase {
-    /// Another project picked in a new chat: the photo and the take in progress stay with the text (#16).
+    /// Another project picked in a new chat: the photo and the take in progress stay with the text (#16). Its live words
+    /// are written once there, and what was typed after them stays (#18).
     @MainActor func testTheDraftOfANewChatFollowsItsProject() throws {
         let file = try JSONDecoder().decode(AssetRef.self, from: Data(#"{"hash_blake3":"h","filename":"a.png","mime":"image/png","size_bytes":1}"#.utf8))
-        let voice = MSGlobalVoice.shared, a = MobileVoiceKey.draft("prj_a"), b = MobileVoiceKey.draft("prj_b")
+        let voice = MSGlobalVoice(), composer = UUID(), a = MobileVoiceKey.draft("prj_a"), b = MobileVoiceKey.draft("prj_b")
         defer {
-            voice.ownerKey = nil; voice.live = [:]
             for p in ["prj_a", "prj_b"] {
                 MobilePendingTasks.shared.saveDraft(projectId: p, text: "")
                 ComposerDraftStore.shared.save(MobileVoiceKey.draft(p), .init(text: ""))
@@ -17,15 +18,39 @@ final class MobileVoiceKeyTests: XCTestCase {
         }
         MobilePendingTasks.shared.saveDraft(projectId: "prj_a", text: "typed")
         ComposerDraftStore.shared.save(a, .init(text: "", attachments: [file]))
-        voice.ownerKey = a
-        voice.live[a] = "spoken words"
-        MobileVoiceKey.moveDraft(from: "prj_a", to: "prj_b", text: "typed spoken words", files: [file])
+        XCTAssertTrue(voice.claim(a, label: "New chat", phase: .idle))
+        var field = voice.show(a, in: composer, "typed") {}
+        voice.setLive("spoken")
+        field = try XCTUnwrap(voice.fill(a, field, by: composer)) + " and more"
+
+        let moved = MobileVoiceKey.moveDraft(from: "prj_a", to: "prj_b", text: field, files: [file], by: composer, voice: voice)
         XCTAssertNil(MobilePendingTasks.shared.draftText(projectId: "prj_a"))
-        XCTAssertEqual(MobilePendingTasks.shared.draftText(projectId: "prj_b"), "typed")
+        XCTAssertEqual(MobilePendingTasks.shared.draftText(projectId: "prj_b"), moved)
+        XCTAssertFalse(moved.contains("spoken"), "words that can still change are kept")
         XCTAssertNil(ComposerDraftStore.shared.draft(a))
         XCTAssertEqual(ComposerDraftStore.shared.draft(b)?.attachments, [file])
         XCTAssertEqual(voice.ownerKey, b)
-        XCTAssertEqual(voice.live[b], "spoken words")
+
+        field = voice.show(b, in: composer, moved) {}
+        XCTAssertEqual(field, "typed spoken and more")
+        voice.setLive("spoken words")
+        XCTAssertEqual(voice.fill(b, field, by: composer), "typed spoken words and more")
+    }
+
+    /// Nothing written yet: the text the other project kept comes back, as before (#16).
+    @MainActor func testAnEmptyNewChatTakesTheTextOfTheProjectPicked() {
+        defer { MobilePendingTasks.shared.saveDraft(projectId: "prj_b", text: "") }
+        MobilePendingTasks.shared.saveDraft(projectId: "prj_b", text: "kept there")
+        XCTAssertEqual(MobileVoiceKey.moveDraft(from: "prj_a", to: "prj_b", text: "", files: [], by: UUID(), voice: MSGlobalVoice()), "kept there")
+    }
+
+    /// The microphone opens before the engine is ready: the recording row shows from the tap on, until a stop (#18).
+    func testATakeListensFromTheTapOn() {
+        XCTAssertTrue(MobileVoiceKey.listens(.preparing, stopAsked: false))
+        XCTAssertTrue(MobileVoiceKey.listens(.recording, stopAsked: false))
+        XCTAssertFalse(MobileVoiceKey.listens(.preparing, stopAsked: true))
+        XCTAssertFalse(MobileVoiceKey.listens(.finishing, stopAsked: false))
+        XCTAssertFalse(MobileVoiceKey.listens(.idle, stopAsked: false))
     }
 
     func testTheScreenOfAThreadIsThatThread() {

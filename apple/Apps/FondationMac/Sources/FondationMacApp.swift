@@ -181,7 +181,7 @@ struct FondationMacRootView: View {
     /// Composer text: held by an @Observable model read at body time only inside the composer subtree
     /// and the sidebar draft row, so a keystroke does not re-evaluate this `body` (ComposerDraftModel.swift).
     @State private var composerDraft = ComposerDraftModel()
-    private var promptText: String {
+    var promptText: String {
         get { composerDraft.text }
         nonmutating set { composerDraft.text = newValue }
     }
@@ -196,18 +196,18 @@ struct FondationMacRootView: View {
 
     @State private var openTabs: [RightSurface] = [.diff]
     @State private var rightSurface: RightSurface = .diff
-    @State private var showRightPanel = RightPanelChoice.atLaunch // closed, then as last left
+    @State var showRightPanel = RightPanelChoice.atLaunch // closed, then as last left
     @State private var showSidebar = true
     @State private var showEnvCard = true
     /// Carte de détails du thread montrée à la demande quand le panneau droit est ouvert : la carte
     /// permanente est alors masquée, le bouton la fait apparaître sous lui comme un popover.
     /// FONDATION_OPEN_MENU=envcard : ouverte au lancement (captures).
-    @State private var envCardPeek = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "envcard"
+    @State var envCardPeek = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "envcard"
     /// Cadres globaux du bouton panelList et de la zone de contenu : la carte à la demande s'aligne sous le bouton.
     @State private var envCardButtonFrame: CGRect = .zero
     @State private var envCardHostFrame: CGRect = .zero
     @FocusState private var paletteFocused: Bool
-    @State private var showSearchSheet = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "palette"
+    @State var showSearchSheet = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "palette"
     /// UseInAnotherAppDialog (UseInAnotherAppSheet.swift).
     @State private var showUseInAnotherApp = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "mcp"
     @State private var showSettledDrawer = ProcessInfo.processInfo.environment["FONDATION_SETTLED_OPEN"] == "1"
@@ -220,7 +220,7 @@ struct FondationMacRootView: View {
     @State private var searchQuery = ""
     @State private var newBranchName = ""
     @State private var didApplyLaunchState = false
-    @State private var showSettings = false
+    @State var showSettings = false
     @State private var searchActive = false
     @State private var showWorkingDrawer = false
     @State private var flatOverride = false
@@ -264,12 +264,12 @@ struct FondationMacRootView: View {
     @State private var fast = false
     @State private var ultracode = false
     @State private var useWorktree = false
-    @State private var dictation = DictationController()
-    @State private var dictationField = DictationField()
+    @State var dictation = DictationController()
+    @State var dictationField = DictationField()
     /// Thread où la dictée a commencé (nil = nouveau chat) : le texte y reste même si on change de thread.
-    @State private var dictationKey = ComposerDraftStore.newThreadKey
+    @State var dictationKey = ComposerDraftStore.newThreadKey
     /// The chat whose text the composer holds: the open chat can change a moment before the text does.
-    @State private var shownDraftKey: String?
+    @State var shownDraftKey: String?
     @State private var draftProjectId: String?
 
     // Carte env
@@ -290,7 +290,7 @@ struct FondationMacRootView: View {
     @State private var scriptsRevision = 0
 
     // Pages plein écran (pied de sidebar) et navigation
-    @State private var page: MainPage?
+    @State var page: MainPage?
     /// Bot page (BotPage.swift): the bot shown and its open tab.
     @State private var selectedBotId: String?
     @State private var botTab: BotTab = .conversation
@@ -301,7 +301,7 @@ struct FondationMacRootView: View {
     @State private var addSource: AddProjectSource?
     /// Palette Add project ouverte en choix de dossier ("Use folder"), ex. Move thread to project > Choose folder.
     @State private var useFolderAction: ((String) -> Void)?
-    @State private var showWelcome = false
+    @State var showWelcome = false
     @State private var welcomeGate = SetupGuideLaunchGate() // cached guess, then the live shell settles it
     @State private var backStack: [String] = []
     @State private var forwardStack: [String] = []
@@ -345,16 +345,16 @@ struct FondationMacRootView: View {
     private var sidebarNow: Date { sidebarClock.now }
     @FocusState private var renameFocused: Bool
     @AppStorage(Pref.confirmArchive) private var confirmArchive = true
-    @State private var triggers = ComposerTriggerController()
-    @State private var queued = QueuedMessagesStore()
-    @State private var stash = StashStore()
-    @State private var cx = ComposerExtras()
+    @State var triggers = ComposerTriggerController()
+    @State var queued = QueuedMessagesStore()
+    @State var stash = StashStore()
+    @State var cx = ComposerExtras()
     @AppStorage(Pref.followUpBehavior) private var followUp = "steer"
     // Shell : raccourcis, palette, dialogues, bannières (Palette.swift, ShellCommands.swift, ShellViews.swift)
     @State private var keyRouter = ShellKeyRouter()
     @State private var banners = ShellBannerState()
-    @State private var showFilePicker = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "filepicker"
-    @State private var showProjectSearch = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "projectsearch"
+    @State var showFilePicker = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "filepicker"
+    @State var showProjectSearch = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "projectsearch"
     @State private var pickerFromPalette = false
     @State private var paletteStart: String?
     @State private var rightMaximized = false
@@ -2489,7 +2489,7 @@ struct FondationMacRootView: View {
     }
 
     /// Écran "nouveau thread" : question centrée, composer centré, ligne de contexte dessous.
-    private var draftProject: Project? {
+    var draftProject: Project? {
         if let id = draftProjectId, let p = store.shell?.projects.first(where: { $0.id == id }) { return p }
         // A bot's project is reserved for its bot: a new chat never starts there (the daemon refuses it,
         // "Bot projects are reserved for their bot"), even when the bot's thread was the last one active.
@@ -2790,8 +2790,8 @@ struct FondationMacRootView: View {
             .padding(.top, composerField.fileCount == 0 && ComposerDebug.attachments.isEmpty ? 0 : 12)
 
             SavedDictationLine(draftKey: draftKey)
-            MacOutboxLines(store: store, onEdit: { m in if MessageOutbox.shared.take(m.id, into: draftKey) != nil { restoreUnsent(m.text, m.attachments ?? []) } }) { tid in
-                if let r = MessageOutbox.shared.takeRejected(tid, into: draftKey) { restoreUnsent(r.text, r.attachments); MacThreadCommand.tell(r) }
+            MacOutboxLines(store: store, onEdit: { m in if MessageOutbox.shared.take(m.id, into: composerKey) != nil { restoreUnsent(m.text, m.attachments ?? []) } }) { tid in
+                if let r = MessageOutbox.shared.takeRejected(tid, into: composerKey) { restoreUnsent(r.text, r.attachments); MacThreadCommand.tell(r) }
             }
             DictationConnectionLine(dictation.session).padding(.horizontal, 16).padding(.top, 10)
             ArtifactDraftChip(draftKey: composerKey, store: store)
@@ -2815,7 +2815,7 @@ struct FondationMacRootView: View {
                 .accessibilityIdentifier("fd.composer.field") // AXValue is the text itself
                 .onAppear { ComposerAutocomplete.install() } // prédictions en ligne du système
                 .onChange(of: promptText) { old, t in
-                    if t.isEmpty, !old.isEmpty { DictationDraftTakes.shared.confirm(draftKey) } // thrown away: a sent message took its takes (#16, #18)
+                    if ComposerDraftStore.shared.wasCleared(composerKey, from: old, to: t) { DictationDraftTakes.shared.confirm(composerKey) } // thrown away by hand (#16, #18)
                     keepDraft()
                     triggers.update(text: t, store: store, projectId: store.activeProject?.id ?? draftProjectId)
                 }
@@ -2839,9 +2839,9 @@ struct FondationMacRootView: View {
                         .contentShape(Circle())
                 }
                 StashBadge(stash: stash,
-                    onStash: { if stash.stash(text: promptText, attachments: pendingAttachments) { composerField.fill("") } },
+                    onStash: { if stash.stash(text: promptText, attachments: pendingAttachments, from: composerKey) { composerField.fill("") } },
                     onRestore: { s in
-                        if let e = stash.restore(s.id, current: promptText, currentAttachments: pendingAttachments) {
+                        if let e = stash.restore(s.id, current: promptText, currentAttachments: pendingAttachments, into: composerKey) {
                             composerField.fill(e.text, e.attachments)
                         }
                     })
@@ -2864,14 +2864,9 @@ struct FondationMacRootView: View {
                     // Récents du sélecteur partagés avec l'iPhone (KV du démon).
                     .task(id: store.baseURL) { await ModelRecents.shared.sync(store) }
 
-                    DictationMicButton(controller: dictation, onWillStart: {
-                        dictation.baseURL = store.baseURL // moteurs Whisper local et cloud du démon
-                        dictation.projectId = store.shell?.activeThreads.first { $0.id == store.selectedThreadId }?.projectId ?? draftProject?.id
-                        dictationField = DictationField(promptText)
-                        dictationKey = composerKey; dictation.originKey = draftKey; dictation.originLabel = store.selectedThread?.title ?? "New chat"
-                        // "Esc discards" : le composer revient au texte d'avant la dictée.
-                        dictation.onDiscard = { editDraft(dictationKey) { dictationField.discard(from: $0) } }
-                    }) { t in editDraft(dictationKey) { dictationField.write(t, over: $0) } } // what was typed since stays (#16)
+                    DictationMicButton(controller: dictation, onWillStart: dictationWillStart) { t in
+                        editDraft(dictationKey) { dictationField.write(t, over: $0) } // what was typed since stays (#16)
+                    }
                         .keyboardShortcut("d", modifiers: [.command, .shift])
 
                     if PendingQuestion.current(store) != nil {
@@ -2936,6 +2931,7 @@ struct FondationMacRootView: View {
         }
         // Verre dépoli (MacChrome.swift) : le fil défile dessous, flouté mais deviné.
         .frostedComposerSurface(radius: 16)
+        .animation(FMotion.spring, value: dictation.session.connectionMessage) // its line pushes the field down (#18)
         .composerAttachedDrawer(ComposerAttachedDrawer(
             triggers: triggers,
             onSelect: { item in if let cmd = triggers.accept(item, text: &promptText) { runBuiltin(cmd) } },
@@ -2945,7 +2941,7 @@ struct FondationMacRootView: View {
             onSendQueued: { m in Task { await queued.sendNow(m.id, store: store, isWorking: isWorking) } },
             stash: stash,
             onRestore: { s in
-                if let e = stash.restore(s.id, current: promptText, currentAttachments: pendingAttachments) {
+                if let e = stash.restore(s.id, current: promptText, currentAttachments: pendingAttachments, into: composerKey) {
                     composerField.fill(e.text, e.attachments)
                 }
             },
@@ -3799,7 +3795,7 @@ struct FondationMacRootView: View {
         ShellRightClick.shared.install()
         QuitShortcutGuard.shared.install()
         Task { await ProviderUpdateToasts.run(store: store) }
-        MacDictationTakes.shared.attach(store, holdsText: { key in ComposerDraftStore.shared.hasDraft(key) || MessageOutbox.shared.messages.contains { DictationDraftTakes.message($0.runId ?? $0.id) == key } }) { take in editDraft(take.originKey ?? draftKey) { DictationMerge.insert(take, into: $0) } }
+        MacDictationTakes.shared.attach(store, stash: stash) { insertTake($0, in: $1) }
     }
 
     private func shellThreadChanged(from old: String?, to new: String?) {
@@ -3815,8 +3811,8 @@ struct FondationMacRootView: View {
         headerRenaming = false
     }
 
-    private var draftKey: String { store.selectedThreadId ?? ComposerDraftStore.newThreadKey }
-    private var composerKey: String { composerKey(store.selectedThreadId) }
+    var draftKey: String { store.selectedThreadId ?? ComposerDraftStore.newThreadKey }
+    var composerKey: String { composerKey(store.selectedThreadId) }
     /// What the field of this chat holds: its draft, or the queued message edited in it (#16).
     private func composerKey(_ chat: String?) -> String {
         ComposerDraftStore.composerKey(chat: chat ?? ComposerDraftStore.newThreadKey, editing: queued.editing.map { ($0.threadId, $0.id) })
@@ -3827,21 +3823,21 @@ struct FondationMacRootView: View {
     private func fieldShows(_ key: String) -> Bool? { ComposerDraftStore.shows(key, open: composerKey, field: shownDraftKey) }
 
     /// Texte d'un brouillon : dans le composer si son chat est ouvert, sinon dans le brouillon gardé (jamais dans le chat ouvert entre-temps).
-    private func editDraft(_ key: String, _ change: (String) -> String) {
-        if key == composerKey { promptText = change(promptText); return }
+    func editDraft(_ key: String, _ change: (String) -> String) {
+        if key == shownDraftKey ?? composerKey { promptText = change(promptText); return }
         ComposerDraftStore.shared.edit(key, projectId: key == ComposerDraftStore.newThreadKey ? draftProjectId : nil, change)
     }
 
     /// The text and files not sent, kept on this Mac as they change (#16). Not while the person speaks: the
     /// words still move, and the audio is in the journal.
-    private func keepDraft(_ of: String? = nil) {
+    func keepDraft(_ of: String? = nil) {
         let key = of ?? composerKey
         guard key == shownDraftKey, of != nil || dictationKey != key || !(dictation.isRecording || dictation.isBusy) else { return }
         ComposerDraftStore.shared.save(key, .init(text: promptText, attachments: pendingAttachments,
                                                   projectId: key == ComposerDraftStore.newThreadKey ? draftProjectId : nil))
     }
 
-    private func loadDraft(_ key: String) {
+    func loadDraft(_ key: String) {
         shownDraftKey = key
         let edited = queued.editing.flatMap { ComposerDraftStore.editKey($0.id) == key ? ComposerDraftStore.Draft(text: ComposerDraftStore.shared.editText($0.id, original: $0.text), attachments: $0.attachments) : nil }
         let d = ComposerDraftStore.shared.draft(key) ?? edited
@@ -3854,14 +3850,6 @@ struct FondationMacRootView: View {
     private func showQueuedEdit() {
         if cx.heldFlags != nil { cx.leaveHeld() }; if let shownDraftKey { keepDraft(shownDraftKey) }
         loadDraft(composerKey)
-    }
-
-    /// Saved, cancelled, removed or started: the draft of the chat is back in the field.
-    private func queuedEditEnded(_ runId: String) {
-        let key = ComposerDraftStore.editKey(runId), shown = shownDraftKey == key
-        if shown { keepDraft(key) }
-        queued.closeEdit(runId)
-        if shown { loadDraft(composerKey) }
     }
 
     private func discardDraft() {
@@ -4282,8 +4270,8 @@ struct FondationMacRootView: View {
             queuedEditEnded(edit.id); return
         }
         if let (cmd, arg) = ComposerBuiltinCommand.parse(trimmed), cmd == .side || cmd == .btw {
-            promptText = ""; open(.sideChat)
-            if !arg.isEmpty { MacThreadCommand.side(arg, typed: trimmed, store: store) }
+            open(.sideChat)
+            if arg.isEmpty || MacThreadCommand.side(arg, typed: trimmed, from: key, store: store) { promptText = "" }
             return
         }
         if approval, let tid = store.selectedThreadId {
@@ -4332,7 +4320,7 @@ struct FondationMacRootView: View {
     private func submitAnswer() -> Bool {
         guard PendingQuestion.current(store) != nil else { return false }
         if afterDictation(nil, { submitAnswer() }) { return true }
-        return PendingQuestion.submit(store, text: &promptText)
+        return PendingQuestion.submit(store, text: &promptText, from: composerKey)
     }
 
     private func threadMessage(_ tid: String, text: String, followUp chosen: String? = nil) -> OutboxMessage {

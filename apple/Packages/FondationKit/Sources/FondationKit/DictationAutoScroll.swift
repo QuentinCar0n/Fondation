@@ -80,6 +80,14 @@ public enum DictationAutoScroll {
         return f
     }
 
+    /// The person writes in the composer this take writes to: Esc is for the take there, and nowhere else (#18).
+    /// Until the first words, the composer is told apart from the field of a card by its name.
+    public static func isEdited(in window: NSWindow) -> Bool {
+        guard let edited = composerField(in: window) else { return false }
+        if let field, field.window === window { return edited === field }
+        return isMessageField(edited) || window.contentView.flatMap { find(under: $0, isMessageField) } == nil
+    }
+
     /// Label « Message … », or a field on several lines that is not a search: SwiftUI does not always give
     /// its label to the AppKit field (same rule as ComposerAutocomplete).
     private static func isComposer(_ f: NSTextField) -> Bool {

@@ -24,6 +24,11 @@ final class PadNavigationModelTests: XCTestCase {
         m.route(.dictationDraft(key: "draft:p2", homeProjectId: "p2")) // the start page holds that draft
         XCTAssertNil(m.chatsSelection)
         XCTAssertTrue(m.chatsPath.isEmpty)
+        m.route(.draft(projectId: "p2"))
+        m.route(.screen(.terminal(threadId: "t1", terminalId: nil)))
+        m.route(.dictationDraft(key: "draft:p2", homeProjectId: "p2"))
+        XCTAssertEqual(m.chatsSelection, .draft("p2"), "its own page is open")
+        XCTAssertTrue(m.chatsPath.isEmpty)
     }
 
     func test_compose_clearsSelection() {

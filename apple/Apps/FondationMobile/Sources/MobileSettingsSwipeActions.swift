@@ -173,6 +173,9 @@ enum W4OpenThreads {
 // MARK: - Raw audio
 
 /// rawAudio.ts / ComposerDictationControl : enregistrement joint au message au lieu d'une transcription.
+/// A recording is a file of the app from its first sound (#18). It goes once the host has it, or when the person removes
+/// its chip. What a kill, or an upload that never ended, leaves behind is a chip again in the composer of its chat at the
+/// next launch.
 @MainActor
 @Observable
 final class W4RawAudio {
@@ -182,12 +185,34 @@ final class W4RawAudio {
     /// Nom des enregistrements joints : la bande du composer les montre comme « Audio ».
     static let filePrefix = "Voice message"
 
-    private(set) var recording = false
+    /// File name of the recording in progress.
+    private(set) var current: String?
+    var recording: Bool { current != nil }
     private(set) var startedAt: Date?
     var error: String?
+    /// File name of each recording that the host does not have yet, with its draft (MobileVoiceKey). On disk.
+    private var waiting: [String: String]
+    /// Given to an upload queue since the launch: it has their Retry.
+    private var given: Set<String> = []
+    /// Left by an earlier run.
+    @ObservationIgnored private let earlier: Set<String>
     @ObservationIgnored private var recorder: AVAudioRecorder?
-    @ObservationIgnored private var fileURL: URL?
+    @ObservationIgnored private var ending: W4RecorderEnd?
+    @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var lease: UUID?
+    @ObservationIgnored private let folder: URL
+    @ObservationIgnored private let defaults: UserDefaults
+    static let waitingKey = "fondation.mobile.rawAudio.waiting"
+
+    init(folder: URL = URL.applicationSupportDirectory.appendingPathComponent("RawAudio", isDirectory: true),
+         defaults: UserDefaults = .standard) {
+        let known = defaults.dictionary(forKey: Self.waitingKey) as? [String: String] ?? [:]
+        let left = known.filter { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0.key).path) }
+        self.folder = folder
+        self.defaults = defaults
+        waiting = left
+        earlier = Set(left.keys)
+    }
 
     static var preference: String { UserDefaults.standard.string(forKey: key) ?? "" }
     static var enabled: Bool { preference == "on" }
@@ -214,23 +239,30 @@ final class W4RawAudio {
         isVoiceMessage(filename: filename, mime: mime) ? "Audio" : filename
     }
 
-    /// Démarre ou arrête l'enregistrement. À l'arrêt, le fichier part dans `onFile` si la limite le permet.
-    func toggle(existingCount: Int, onFile: @escaping (MobileIncomingFile) -> Void) {
-        if recording { stop(existingCount: existingCount, onFile: onFile) } else { start() }
+    /// Démarre un enregistrement pour `draft`, ou arrête celui en cours, dont le fichier va au brouillon où il a commencé.
+    /// `count` : pièces jointes que le message a déjà.
+    func toggle(draft: String, count: Int) {
+        if let current { finish(current) } else { start(draft: draft, count: count) }
     }
 
-    private func start() {
+    private func start(draft: String, count: Int) {
         error = nil
+        // rawAudio.ts : refus quand le message a déjà toutes ses pièces jointes. Before a word is said (#18).
+        guard count < AttachmentLimits.maxCount else {
+            error = "You can attach up to \(AttachmentLimits.maxCount) attachments per message."
+            return
+        }
         // Bloc appelé sur une file quelconque : `@Sendable` pour qu'il n'hérite pas du main actor (sinon plantage Swift 6).
         AVAudioApplication.requestRecordPermission { @Sendable granted in
             Task { @MainActor in
                 guard granted else { self.error = "Turn on microphone access for Fondation in Settings to use voice input."; return }
-                self.begin()
+                self.begin(draft: draft)
             }
         }
     }
 
-    private func begin() {
+    private func begin(draft: String) {
+        guard !recording else { return } // a second tap while the permission was read
         if let reason = AudioSessionArbiter.shared.refusal(for: .audioRecorder) { error = reason; return } // dictation wins (#19)
         // The recorder needs the session as much as a dictation: the sound of the conversations stops (#29).
         lease = AudioSessionArbiter.shared.acquireDictation()
@@ -240,19 +272,54 @@ final class W4RawAudio {
             try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.duckOthers, .allowBluetoothHFP, .defaultToSpeaker])
             try session.setActive(true)
             MicrophonePreference.apply(to: session)
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("raw-audio-\(UUID().uuidString).m4a")
-            let r = try AVAudioRecorder(url: url, settings: [
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let name = newName()
+            let r = try AVAudioRecorder(url: file(name), settings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
                 AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue,
             ])
-            guard r.record() else { error = "The microphone could not start."; return }
+            waiting[name] = draft
+            save()
+            guard r.record() else { done(name); error = "The microphone could not start."; return }
             recorder = r
-            fileURL = url
-            startedAt = Date()
-            recording = true
+            follow(name)
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    /// The name of a file is its key: never the one of a recording that waits. AAC in its own stream (`.aac`): cut by a
+    /// kill, it still plays, where an `.m4a` without its end does not.
+    private func newName() -> String {
+        let stamp = Date().formatted(.dateTime.hour().minute().second())
+            .replacingOccurrences(of: ":", with: ".").replacingOccurrences(of: "/", with: ".")
+        var name = "\(Self.filePrefix) \(stamp).aac", n = 2
+        while waiting[name] != nil { name = "\(Self.filePrefix) \(stamp) \(n).aac"; n += 1 }
+        return name
+    }
+
+    /// The recording `name` runs. What ends it besides its button: a call or another app that takes the microphone, a
+    /// dictation that starts (it wins, #19), a recorder that stops by itself (a test has none). What was said until then
+    /// is attached (#18).
+    func follow(_ name: String) {
+        startedAt = Date()
+        current = name
+        let end: @MainActor @Sendable () -> Void = { [weak self] in self?.finish(name) }
+        ending = W4RecorderEnd { Task { @MainActor in end() } }
+        recorder?.delegate = ending
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { n in
+                let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+                if raw == AVAudioSession.InterruptionType.began.rawValue { MainActor.assumeIsolated { end() } }
+            },
+            center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { end() }
+            },
+            center.addObserver(forName: AudioSessionArbiter.dictationBegan, object: AudioSessionArbiter.shared, queue: .main) { _ in
+                MainActor.assumeIsolated { end() }
+            },
+        ]
     }
 
     private func release() {
@@ -260,25 +327,86 @@ final class W4RawAudio {
         lease = nil
     }
 
-    private func stop(existingCount: Int, onFile: (MobileIncomingFile) -> Void) {
+    /// Closes the recording `name`, whatever ended it. The composer of its draft takes the file (W4RawAudioHandover).
+    private func finish(_ name: String) {
+        guard name == current else { return }
+        for o in observers { NotificationCenter.default.removeObserver(o) }
+        observers = []
         recorder?.stop()
         recorder = nil
-        recording = false
+        ending = nil
+        current = nil
         startedAt = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         release()
-        guard let url = fileURL else { return }
-        fileURL = nil
-        defer { try? FileManager.default.removeItem(at: url) }
-        // rawAudio.ts : refus quand le message a déjà toutes ses pièces jointes.
-        if existingCount >= AttachmentLimits.maxCount {
-            error = "You can attach up to \(AttachmentLimits.maxCount) attachments per message."
-            return
+        // Not when a dictation has just taken the microphone.
+        _ = AudioSessionArbiter.shared.unlessDictating {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
-        guard let data = try? Data(contentsOf: url), !data.isEmpty else { error = "The recording is empty."; return }
-        let stamp = Date().formatted(.dateTime.hour().minute().second())
-        onFile(MobileIncomingFile(filename: "\(Self.filePrefix) \(stamp).m4a".replacingOccurrences(of: ":", with: "."),
-                                  mime: "audio/mp4", data: data))
+        let size = (try? FileManager.default.attributesOfItem(atPath: file(name).path))?[.size] as? Int
+        if size ?? 0 == 0 { done(name); error = "The recording is empty." }
+    }
+
+    // MARK: Files
+
+    private func file(_ name: String) -> URL { folder.appendingPathComponent(name) }
+    private func save() { defaults.set(waiting, forKey: Self.waitingKey) }
+
+    /// Recordings to attach to `draft` now, within the room its message has left. One of an earlier run waits for the
+    /// host: at launch its upload would only fail.
+    func ready(for draft: String, count: Int, connected: Bool) -> [String] {
+        let names = waiting.filter { name, key in
+            key == draft && name != current && !given.contains(name) && (connected || !earlier.contains(name))
+        }.keys.sorted()
+        return Array(names.prefix(max(0, AttachmentLimits.maxCount - count)))
+    }
+
+    /// The file of a recording, once per launch. Its upload queue says when it is over (`done`).
+    func give(_ name: String) -> MobileIncomingFile? {
+        guard waiting[name] != nil, name != current, given.insert(name).inserted,
+              let data = try? Data(contentsOf: file(name)) else { return nil }
+        guard !data.isEmpty else { done(name); return nil }
+        return MobileIncomingFile(filename: name, mime: "audio/aac", data: data)
+    }
+
+    /// The host has the recording and its draft holds it, or the person removed its chip: its file goes. Another file name
+    /// changes nothing.
+    func done(_ name: String) {
+        guard waiting[name] != nil, name != current else { return }
+        ComposerDraftStore.shared.flush() // on the disk first: a kill in between would lose the chip
+        waiting[name] = nil
+        save()
+        try? FileManager.default.removeItem(at: file(name))
+    }
+
+    /// The files of a draft follow it: a new chat changes its project, or its first message opens its chat.
+    func move(from draft: String, to other: String) {
+        let names = waiting.filter { $0.value == draft }.keys
+        guard !names.isEmpty else { return }
+        for name in names { waiting[name] = other }
+        save()
+    }
+}
+
+/// The recorder stopped by itself: no room left on the disk, encoder error.
+private final class W4RecorderEnd: NSObject, AVAudioRecorderDelegate {
+    private let ended: @Sendable () -> Void
+    init(_ ended: @escaping @Sendable () -> Void) { self.ended = ended }
+    func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) { ended() }
+    func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: (any Error)?) { ended() }
+}
+
+/// Gives the recordings of a draft to its composer: the one that just ended, and what an earlier run left.
+struct W4RawAudioHandover: ViewModifier {
+    @State private var audio = W4RawAudio.shared
+    let draft: String
+    let count: Int
+    let connected: Bool
+    let onFile: (MobileIncomingFile) -> Void
+
+    func body(content: Content) -> some View {
+        content.onChange(of: audio.ready(for: draft, count: count, connected: connected), initial: true) { _, names in
+            for name in names { if let file = audio.give(name) { onFile(file) } }
+        }
     }
 }
 
@@ -298,11 +426,11 @@ struct W4RawAudioSection: View {
 /// Bouton micro du composer en mode « Raw audio » : enregistrement, durée, arrêt qui joint le fichier.
 struct W4RawAudioMicButton: View {
     @State private var audio = W4RawAudio.shared
+    let draft: String
     let existingCount: Int
-    let onFile: (MobileIncomingFile) -> Void
 
     var body: some View {
-        Button { audio.toggle(existingCount: existingCount, onFile: onFile) } label: {
+        Button { audio.toggle(draft: draft, count: existingCount) } label: {
             Group {
                 if audio.recording, let start = audio.startedAt {
                     TimelineView(.periodic(from: start, by: 1)) { ctx in

@@ -111,7 +111,12 @@ struct MobileAttachmentChipRow: View {
 
     private func remove(_ chip: Chip) {
         withAnimation(MobileMotion.spring) {
-            if let a = chip.asset { queue.remove(a) } else if let item = chip.upload { queue.remove(item.id) }
+            if let a = chip.asset {
+                queue.remove(a)
+            } else if let item = chip.upload {
+                W4RawAudio.shared.done(item.filename) // thrown away on purpose: it does not come back (#18)
+                queue.remove(item.id)
+            }
         }
     }
 }

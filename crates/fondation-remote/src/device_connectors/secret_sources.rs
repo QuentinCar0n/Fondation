@@ -186,6 +186,9 @@ impl SecretSource for VaultSource {
     }
 }
 
+/// The status of a source whose manager is locked.
+const LOCKED: &str = "locked";
+
 struct OnePasswordSource {
     hub: Arc<Hub>,
     /// Another `op` than the installed one (tests).
@@ -197,6 +200,23 @@ impl OnePasswordSource {
         self.op.clone().or_else(ps::find_op).ok_or_else(|| {
             SourceFailure::new("cli_missing", "The 1Password CLI (op) is not installed.")
         })
+    }
+
+    /// Keeps "locked" for Settings, which reads the state without asking 1Password: the status
+    /// command answers while the app is locked. The next use that works clears it.
+    fn note_lock(&self, result: &Result<Vec<SavedItem>, SourceFailure>) {
+        {
+            let mut sources = self.hub.sources.lock();
+            let probe = &mut sources.onepassword.probe;
+            match result {
+                Err(e) if e.status == LOCKED => {
+                    *probe = Some(ps::Probe::new(LOCKED, Some(e.message.clone())));
+                }
+                Ok(_) if probe.as_ref().is_some_and(|p| p.status == LOCKED) => *probe = None,
+                _ => return,
+            }
+        }
+        self.hub.persist_sources();
     }
 }
 
@@ -212,7 +232,9 @@ impl SecretSource for OnePasswordSource {
         self.hub.sources.lock().onepassword.enabled
     }
     async fn items(&self) -> Result<Vec<SavedItem>, SourceFailure> {
-        ps::onepassword_items(&self.op()?).await
+        let items = ps::onepassword_items(&self.op()?).await;
+        self.note_lock(&items);
+        items
     }
     async fn read(
         &self,
@@ -317,9 +339,19 @@ impl Hub {
     /// Sources of the Passwords connector, for the apps: toggles, statuses and counts only.
     pub async fn password_sources(&self) -> Value {
         let vault_items = self.visible_vault_list().len();
-        let op = self.op_status(false).await;
+        let mut op = self.op_status(false).await;
         let launch = ps::onepass_launch();
         let src = self.sources.lock().clone();
+        // The status command does not see a lock: the last test or use does.
+        if let Some(last) = src
+            .onepassword
+            .probe
+            .as_ref()
+            .filter(|p| p.status == LOCKED)
+            && op.status == "connected"
+        {
+            op = last.clone();
+        }
         let onepass_status = if !launch.installed() {
             "not_installed".to_string()
         } else {
@@ -492,6 +524,37 @@ mod tests {
         assert_eq!(visible.len(), 1);
         h.set_vault_enabled(false);
         assert!(!VaultSource(h).enabled());
+    }
+
+    #[tokio::test]
+    async fn a_locked_1password_stays_locked_in_the_list_until_a_use_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let locked = script(
+            dir.path(),
+            "locked",
+            "#!/bin/sh\necho '[ERROR] 2026/12/23 10:00:00 account is not signed in' >&2\nexit 1\n",
+        );
+        let open = script(dir.path(), "op", FAKE_OP);
+        let h = hub();
+        h.sources.lock().onepassword.enabled = true;
+        let status = async || {
+            // `op account list` answers "connected" while 1Password is locked.
+            *h.op_status.lock() =
+                Some((std::time::Instant::now(), ps::Probe::new("connected", None)));
+            h.password_sources().await["sources"][2].clone()
+        };
+        let source = |op: &PathBuf| OnePasswordSource {
+            hub: Arc::clone(&h),
+            op: Some(op.clone()),
+        };
+        assert_eq!(status().await["status"], "connected");
+        assert!(source(&locked).items().await.is_err());
+        let s = status().await;
+        assert_eq!(s["status"], "locked");
+        assert_eq!(s["status_label"], ps::status_label("locked"));
+        assert_eq!(s["vaults_label"], Value::Null);
+        assert!(source(&open).items().await.is_ok());
+        assert_eq!(status().await["status"], "connected");
     }
 
     const FAKE_OP: &str = r#"#!/bin/sh

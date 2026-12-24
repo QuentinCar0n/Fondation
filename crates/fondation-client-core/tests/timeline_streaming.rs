@@ -138,11 +138,13 @@ async fn chunked_reply_ends_complete() {
             .next_back()
     };
     loop {
-        follow();
+        let shown = follow();
         let items = c.timeline("thr_1".into());
-        if items
-            .iter()
-            .any(|i| i.kind == TimelineKind::Assistant && !i.streaming && i.text == reply)
+        // The reply ends a moment before its turn, and has its own row once the turn ended.
+        if shown.as_deref() == Some(reply.as_str())
+            && items
+                .iter()
+                .any(|i| i.kind == TimelineKind::Assistant && !i.streaming && i.text == reply)
         {
             break;
         }

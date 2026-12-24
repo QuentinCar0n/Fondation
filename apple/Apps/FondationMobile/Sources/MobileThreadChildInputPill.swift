@@ -11,12 +11,8 @@ struct MobileThreadChildInputPill: View {
     let store: FondationStoreViewModel
     let threadId: String
 
-    static func waiting(_ threads: [ThreadSummary], parent: String) -> [ThreadSummary] {
-        threads.filter { $0.parentThreadId == parent && $0.waitsOnAnswer }
-    }
-
     var body: some View {
-        let children = Self.waiting(store.shell?.activeThreads ?? [], parent: threadId)
+        let children = WaitingChats.below(threadId, in: store.shell?.activeThreads ?? [])
             .filter { !ChildRequestsInline.shared.isShown($0.id, in: threadId) }
         if let first = children.first {
             Button {

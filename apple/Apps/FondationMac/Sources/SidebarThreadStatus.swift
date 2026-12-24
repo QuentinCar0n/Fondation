@@ -5,13 +5,13 @@ import SwiftUI
 /// "Working" with the spinner, "Failed" in red, "Done" in discreet green for a chat that just finished
 /// and that the person has not opened since, else the age. A finished chat they have read says nothing,
 /// as on the iPhone. "Expired": the turn ended before an answer to its request, until the chat is opened.
-/// So "Needs you" and "Failed" stand out.
+/// So "Needs you" and "Failed" stand out. A chat whose sub-agent or side chat waits needs you too (#12).
 /// Words, symbols and tones come from the shared `FStatus` (FondationKit); "Working" keeps the Mac spinner.
 enum SidebarThreadStatus: Equatable {
     case needsYou, working, failed, expired, done, age
 
-    init(_ thread: ThreadSummary, seen: Bool = false, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
-        if thread.pendingApprovals > 0 || thread.runState.isAwaitingInput {
+    init(_ thread: ThreadSummary, childWaits: Bool = false, seen: Bool = false, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
+        if thread.waitsOnAnswer || childWaits {
             self = .needsYou
         } else if thread.runState.isWorking {
             self = .working
@@ -60,9 +60,11 @@ final class SeenChats {
 struct ThreadStatusLabel: View {
     @Environment(\.colorScheme) private var scheme
     let thread: ThreadSummary
+    /// A chat under it waits for an answer (`WaitingChats`).
+    var childWaits = false
 
     var body: some View {
-        let status = SidebarThreadStatus(thread, seen: SeenChats.shared.seen(thread))
+        let status = SidebarThreadStatus(thread, childWaits: childWaits, seen: SeenChats.shared.seen(thread))
         Group {
             switch status {
             case .needsYou:

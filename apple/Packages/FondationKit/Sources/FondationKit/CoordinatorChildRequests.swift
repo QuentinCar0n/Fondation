@@ -157,7 +157,7 @@ struct ChildRequestsCard: View {
     }
 
     private var waitingChildren: Set<String> {
-        Set((store.shell?.activeThreads ?? []).filter { $0.parentThreadId == threadId && $0.waitsOnAnswer }.map(\.id))
+        Set(WaitingChats.below(threadId, in: store.shell?.activeThreads ?? []).map(\.id))
     }
 
     @ViewBuilder private func card(_ entry: ChildRequestEntry) -> some View {

@@ -256,7 +256,7 @@ enum MobileThreadAFolders {
         var failed = false, done = false, working = false
         for r in rows {
             let t = r.thread
-            if t.pendingApprovals > 0 || t.runState.isAwaitingInput || t.runState.isPausedLimit { return ("needs you", MStyle.warning) }
+            if t.waitsOnAnswer || t.runState.isPausedLimit || r.status?.label == FStatus.needsYou.label { return ("needs you", MStyle.warning) }
             if t.runState.kind == "failed" || t.runState.kind == "error" { failed = true }
             else if r.status?.label == "Done" { done = true }
             else if t.runState.isWorking { working = true }

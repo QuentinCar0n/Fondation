@@ -165,7 +165,6 @@ final class ShellBannerState {
 struct ThreadBannerStack: View {
     @Bindable var store: FondationStoreViewModel
     @Bindable var state: ShellBannerState
-    let children: [ThreadSummary]
     let onOpenItem: (String) -> Void
     let onOpenThread: (ThreadSummary) -> Void
     let onOpenSettings: (SettingsPage) -> Void
@@ -344,8 +343,8 @@ struct ThreadBannerStack: View {
         // action "Open approval" / "Open question" sur le premier. A question says that it is one
         // ("Subagent has a question", ChildWaitingWords.swift).
         // A request answered inline above the composer (#12) needs no banner: the banner is the fallback.
-        let waiting = children.filter { $0.waitsOnAnswer
-            && !ChildRequestsInline.shared.isShown($0.id, in: t.id) }
+        let waiting = WaitingChats.below(t.id, in: store.shell?.activeThreads ?? [])
+            .filter { !ChildRequestsInline.shared.isShown($0.id, in: t.id) }
         if !t.runState.isAwaitingInput, let child = waiting.first {
             ShellBanner(tone: .neutral, icon: child.waitsOnApproval ? "shield.lefthalf.filled" : ChildWaitingWords.questionSymbol,
                         title: !waiting.contains(where: \.waitsOnApproval) ? ChildWaitingWords.title(waiting)
@@ -866,6 +865,7 @@ struct ThreadHoverCard: View {
     let thread: ThreadSummary
     let projectName: String
     let base: URL
+    var childWaits = false
     @State private var preview: [String] = []
 
     var body: some View {
@@ -876,7 +876,7 @@ struct ThreadHoverCard: View {
                 Text(projectName).textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                 if let b = thread.branch { Text("· \(b)").textFont(12).foregroundStyle(FStyle.fgMuted(scheme)) }
                 Spacer()
-                ThreadStatusLabel(thread: thread)
+                ThreadStatusLabel(thread: thread, childWaits: childWaits)
             }
             if !preview.isEmpty {
                 Divider()
@@ -933,7 +933,8 @@ struct ThreadHoverPreview: ViewModifier {
                 } else if card == thread.id { card = nil }
             }
             .popover(isPresented: Binding(get: { card == thread.id }, set: { if !$0, card == thread.id { card = nil } }), arrowEdge: .trailing) {
-                ThreadHoverCard(thread: thread, projectName: projectName, base: store.baseURL)
+                ThreadHoverCard(thread: thread, projectName: projectName, base: store.baseURL,
+                                childWaits: WaitingChats.above(store.shell?.activeThreads ?? []).contains(thread.id))
             }
     }
 }

@@ -1231,8 +1231,12 @@ struct FondationMacRootView: View {
     private var snoozedThreads: [ThreadSummary] {
         scopedThreads.filter(isSnoozed).sorted { ($0.snoozedUntilMs ?? 0) < ($1.snoozedUntilMs ?? 0) }
     }
+    /// The chats whose sub-agent or side chat waits for an answer (#12): "Needs you", out of the Working section.
+    private var chatsWithAWaitingChild: Set<String> { WaitingChats.above(store.shell?.activeThreads ?? []) }
     private var workingThreads: [ThreadSummary] {
-        workingSection && !(boringSidebar && !flatOverride) ? scopedThreads.filter { !isSnoozed($0) && $0.runState.isWorking && $0.pinned != true } : []
+        guard workingSection, !(boringSidebar && !flatOverride) else { return [] }
+        let asked = chatsWithAWaitingChild
+        return scopedThreads.filter { !isSnoozed($0) && $0.runState.isWorking && $0.pinned != true && !$0.waitsOnAnswer && !asked.contains($0.id) }
     }
     private var pinnedThreads: [ThreadSummary] {
         sb.orderPinned(scopedThreads.filter { !isSnoozed($0) && $0.pinned == true })
@@ -1624,7 +1628,7 @@ struct FondationMacRootView: View {
                                     Image(systemName: "memorychip").glyphFont(10).foregroundStyle(FondationPalette.amber)
                                         .help(msg).accessibilityLabel(msg)
                                 }
-                                ThreadStatusLabel(thread: thread)
+                                ThreadStatusLabel(thread: thread, childWaits: chatsWithAWaitingChild.contains(thread.id))
                             }
                         }
             })
@@ -1711,7 +1715,7 @@ struct FondationMacRootView: View {
                     GroupedRowHoverActions(snooze: { snoozeChoices([thread.id]) }, settle: { settle([thread.id]) })
                 } else {
                     if store.selectedThreadId != thread.id { UnsentDraftIndicator(threadId: thread.id) }
-                    ThreadStatusLabel(thread: thread)
+                    ThreadStatusLabel(thread: thread, childWaits: chatsWithAWaitingChild.contains(thread.id))
                 }
             }
         }
@@ -2564,7 +2568,7 @@ struct FondationMacRootView: View {
             if home {
                 homeGreeting.frame(width: width).transition(.opacity)
             } else {
-                ThreadBannerStack(store: store, state: banners, children: childThreads,
+                ThreadBannerStack(store: store, state: banners,
                                   onOpenItem: { id in scrollTarget = id },
                                   onOpenThread: { open($0) },
                                   onOpenSettings: { openSettings($0) })

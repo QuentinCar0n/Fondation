@@ -14,7 +14,9 @@ struct MobileHomeContinueCard: View {
 
     static func pick(_ threads: [ThreadSummary]) -> Pick? {
         let open = threads.filter { $0.isSideChat != true && $0.archivedAtMs == nil }
-        let needs = open.filter { $0.pendingApprovals > 0 || $0.runState.isAwaitingInput }
+        // A sub-agent that waits is answered in its chat (#12): that chat is the one to open.
+        let asked = WaitingChats.above(threads)
+        let needs = open.filter { ($0.waitsOnAnswer || asked.contains($0.id)) && !$0.isListedInItsChat(among: threads) }
             .max { $0.updatedAtMs < $1.updatedAtMs }
         if let needs { return Pick(thread: needs, needsYou: true) }
         let working = open.filter { $0.runState.isWorking }.max { $0.updatedAtMs < $1.updatedAtMs }

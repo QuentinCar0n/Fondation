@@ -93,7 +93,7 @@ struct MobileListStatus: Equatable {
     var timerStartMs: Int64? = nil
 
     static func of(_ t: ThreadSummary, unread: Bool, connection: MobileConnectionPhase = .connected,
-                   goalActive: Bool = false) -> MobileListStatus? {
+                   goalActive: Bool = false, childWaits: Bool = false) -> MobileListStatus? {
         let k = t.runState.kind
         // [ios-parity2] Un fil au travail suit la connexion de son environnement.
         if t.runState.isWorking || k == "starting" {
@@ -104,8 +104,8 @@ struct MobileListStatus: Equatable {
             case .connected: break
             }
         }
-        // One "Needs you" (FStatus, CORE-2) for an approval or a question.
-        if t.waitsOnApproval || t.runState.isAwaitingInput || t.pendingRequestKind == "user_input" {
+        // One "Needs you" (FStatus, CORE-2) for an approval or a question, its own or of a chat under it.
+        if t.waitsOnAnswer || t.pendingRequestKind == "user_input" || childWaits {
             return .init(label: FStatus.needsYou.label, symbol: FStatus.needsYou.symbol, color: FStatus.needsYouColor)
         }
         if k == "starting" { return .init(label: "Setting up", symbol: "circle.dashed", color: MStyle.sky, timerStartMs: t.runState.startedAtMs) }
@@ -228,7 +228,7 @@ struct MobileChatsListModel {
         for pr in pullRequests where prByBranch[pr.headRef] == nil { prByBranch[pr.headRef] = pr }
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        let visits = MobileThreadVisits.shared
+        let visits = MobileThreadVisits.shared, asked = WaitingChats.above(shell.activeThreads)
         // [bots] Bots' home threads and their projects' threads live on the bot pages, not in the lists.
         func hidden(_ t: ThreadSummary) -> Bool {
             MobileBotsData.hidesThread(projectId: t.projectId, threadId: t.id, homeThreadIds: botHomeThreadIds) || MainChatCenter.shared.owns(t) // #28: its own row
@@ -253,7 +253,7 @@ struct MobileChatsListModel {
             var data = MobileListRowData(
                 thread: t, projectName: names[t.projectId],
                 status: shelf == .settled || shelf == .snoozed ? nil
-                    : MobileListStatus.of(t, unread: visits.isUnread(t), connection: connection, goalActive: goals.contains(t.id)),
+                    : MobileListStatus.of(t, unread: visits.isUnread(t), connection: connection, goalActive: goals.contains(t.id), childWaits: asked.contains(t.id)),
                 shelf: shelf,
                 // Un corps JSON de fournisseur se résume à son message (même règle que la bannière du fil).
                 error: MessageOutbox.shared.holdsUnsent(t.id) ? "Not sent" : failed ? (t.runState.message?.isEmpty == false ? t.runState.message.flatMap(HumanErrors.cause(from:)) : nil) : nil,
@@ -269,7 +269,7 @@ struct MobileChatsListModel {
             + MobileThreadArrange.activeOrdered(visible.filter({ $0.pinned != true })) {
             if (t.snoozedUntilMs ?? 0) > now {
                 snoozed.append(row(t, .snoozed))
-            } else if workingSection && t.runState.isWorking && t.pendingApprovals == 0 {
+            } else if workingSection && t.runState.isWorking && t.pendingApprovals == 0 && !asked.contains(t.id) {
                 working.append(row(t, .working))
             } else {
                 active.append(row(t, .active))

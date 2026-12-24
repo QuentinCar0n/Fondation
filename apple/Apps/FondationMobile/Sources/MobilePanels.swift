@@ -194,7 +194,7 @@ struct MobileSidebar: View {
                     .foregroundStyle(settled ? FStyle.fgMuted(scheme) : FStyle.fg(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 6)
-                MobileThreadStatus(thread: t)
+                MobileThreadStatus(thread: t, childWaits: WaitingChats.above(store.shell?.activeThreads ?? []).contains(t.id))
             }
             .padding(.horizontal, 10)
             .frame(minHeight: 36)
@@ -230,15 +230,16 @@ struct MobileSidebar: View {
     }
 }
 
-/// Statut d'un thread dans la sidebar : Waiting, Working, Done ou âge.
+/// Statut d'un thread dans la sidebar : Needs you (le sien ou celui d'un sous-agent, #12), Working, Done ou âge.
 struct MobileThreadStatus: View {
     @Environment(\.colorScheme) private var scheme
     let thread: ThreadSummary
+    var childWaits = false
     var body: some View {
         Group {
-            if thread.pendingApprovals > 0 || thread.runState.isAwaitingInput {
-                HStack(spacing: 4) { Image(systemName: "circle.dashed").glyphFont(11); Text("Waiting") }
-                    .foregroundStyle(FStyle.textMuted(scheme))
+            if thread.waitsOnAnswer || childWaits {
+                HStack(spacing: 4) { Image(systemName: FStatus.needsYou.symbol).glyphFont(11); Text(FStatus.needsYou.label) }
+                    .foregroundStyle(FStatus.needsYouColor)
             } else if thread.runState.isWorking {
                 HStack(spacing: 4) { ProgressView().controlSize(.mini).tint(FStyle.working); Text("Working") }
                     .foregroundStyle(FStyle.working)

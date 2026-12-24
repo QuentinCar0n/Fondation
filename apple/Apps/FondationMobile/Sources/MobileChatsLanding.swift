@@ -226,9 +226,10 @@ struct MobileHomeRecents: View {
     }
 
     private func rows(_ items: [ThreadSummary]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let asked = WaitingChats.above(store.shell?.activeThreads ?? [])
+        return VStack(alignment: .leading, spacing: 0) {
             ForEach(items) { t in
-                MobileHomeRecentRow(thread: t) { onOpen(t.id) }
+                MobileHomeRecentRow(thread: t, childWaits: asked.contains(t.id)) { onOpen(t.id) }
             }
         }
     }
@@ -236,12 +237,14 @@ struct MobileHomeRecents: View {
 
 struct MobileHomeRecentRow: View {
     let thread: ThreadSummary
+    /// A sub-agent or a side chat of it waits for an answer (`WaitingChats`, #12).
+    var childWaits = false
     let action: () -> Void
 
     /// The main chat (#28) needs you when any chat does.
     private var isMain: Bool { MainChatCenter.shared.owns(thread) }
     private var needsYou: Bool {
-        thread.runState.isAwaitingInput || thread.pendingApprovals > 0 || (isMain && (MainChatCenter.shared.overview?.counts["waiting"] ?? 0) > 0)
+        thread.waitsOnAnswer || childWaits || (isMain && (MainChatCenter.shared.overview?.counts["waiting"] ?? 0) > 0)
     }
     private var working: Bool { thread.runState.isWorking }
     /// Text of the person that did not leave (#16).

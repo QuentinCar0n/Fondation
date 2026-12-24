@@ -109,7 +109,7 @@ class ComposerShots {
 
     @Test fun menusOfTheField() {
         val h = open(true, advanced = true)
-        for ((sign, name) in listOf("/" to "commands", "$" to "skills", "#" to "pulls", "@que" to "files", "```ru" to "languages")) {
+        for ((sign, name) in listOf("/" to "commands", "$" to "skills", "#" to "pulls", "```ru" to "languages", "@que" to "files")) {
             compose.onNode(field).performTextInput(sign)
             wait(hasTestTag("fd.composer.menu"))
             // The files are asked for a moment after the last letter.

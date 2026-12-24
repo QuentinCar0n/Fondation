@@ -150,6 +150,24 @@ struct ThreadStatusLineTests {
         #expect(ThreadStatusLine.openingQuestion(thread: waiting, items: [Self.item("live", ordinal: 5, request), outside])?.id == "live")
     }
 
+    @Test func aChatOpensAtTheApprovalOfASavedPassword() {
+        let request = ["type": "approval_request", "request_id": "secapr_1", "title": "1Password: Fondation would like to use \"X\" for x.test"]
+        let page = Self.item("page", run: PendingRequest.standaloneRunId, ordinal: 2, request)
+        let idle = Self.thread(run: ["kind": "idle"], pending: 1, requestKind: "approval")
+        #expect(ThreadStatusLine.openingQuestion(thread: idle, items: [page, Self.item("after", ordinal: 3, ["type": "assistant_message", "text": "ok"])])?.id == "page")
+        let waiting = Self.thread(run: ["kind": "awaiting_input", "run_id": "r1"], pending: 1, requestKind: "approval")
+        #expect(ThreadStatusLine.openingQuestion(thread: waiting, items: [Self.item("live", ordinal: 5, request), page])?.id == "live")
+        // Decided, in a turn that works, or of another turn: the chat opens at its end.
+        let decided = Self.item("done", run: PendingRequest.standaloneRunId, ordinal: 4, request.merging(["decision": "approve_once"]) { $1 })
+        #expect(ThreadStatusLine.openingQuestion(thread: idle, items: [decided]) == nil)
+        #expect(ThreadStatusLine.openingQuestion(thread: Self.thread(run: ["kind": "running", "run_id": "r1"]), items: [page]) == nil)
+        #expect(ThreadStatusLine.openingQuestion(thread: waiting, items: [Self.item("old", run: "r0", ordinal: 6, request)]) == nil)
+        // The approval of a command keeps its place at the end, and no approval takes the composer.
+        let command = Self.item("command", ordinal: 7, ["type": "approval_request", "request_id": "a1", "command": "ls"])
+        #expect(ThreadStatusLine.openingQuestion(thread: waiting, items: [command]) == nil)
+        #expect(ThreadStatusLine.answerCard(thread: waiting, items: [Self.item("live", ordinal: 5, request)]) == nil)
+    }
+
     @MainActor @Test func answerWaitsForAllItsAttachmentsButNotOtherQuestions() {
         let drafts = QuestionAnswerAttachments()
         drafts.beginUpload("first")

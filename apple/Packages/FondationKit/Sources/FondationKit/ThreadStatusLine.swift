@@ -133,11 +133,17 @@ public struct ThreadStatusLine: Equatable, Sendable {
     }
 
     /// The question a chat opens at, its title on screen: the one of the turn, or one asked outside a
-    /// turn while no turn works. The composer stays for the second one.
+    /// turn while no turn works. The composer stays for the second one. The approval of a saved password
+    /// counts as a question: its item and its site are read before its buttons.
     public static func openingQuestion(thread: ThreadSummary, items: [TurnItem]) -> TurnItem? {
         if let card = answerCard(thread: thread, items: items) { return card }
-        guard !thread.runState.isWorking, !thread.runState.isAwaitingInput else { return nil }
-        return items.last { $0.threadId == thread.id && $0.runId == PendingRequest.standaloneRunId && isOpenQuestion($0) }
+        guard !thread.runState.isWorking else { return nil }
+        let waiting = thread.runState.isAwaitingInput
+        let run = waiting ? thread.runState.runId : PendingRequest.standaloneRunId
+        return items.last {
+            $0.threadId == thread.id && $0.runId == run
+                && ($0.isSecretApproval && isOpenApproval($0) || !waiting && isOpenQuestion($0))
+        }
     }
 
     /// The thread waits on a question (the daemon also counts it in pending_approvals).
@@ -166,7 +172,11 @@ public struct ThreadStatusLine: Equatable, Sendable {
 
     /// The open approval request of the page (no decision yet), latest first.
     public static func openApproval(_ items: [TurnItem]) -> TurnItem? {
-        items.last { $0.kind.type == "approval_request" && $0.kind.requestId != nil && $0.kind.decision == nil }
+        items.last(where: isOpenApproval)
+    }
+
+    private static func isOpenApproval(_ item: TurnItem) -> Bool {
+        item.kind.type == "approval_request" && item.kind.requestId != nil && item.kind.decision == nil
     }
 
     static func openQuestion(_ items: [TurnItem]) -> TurnItem? {

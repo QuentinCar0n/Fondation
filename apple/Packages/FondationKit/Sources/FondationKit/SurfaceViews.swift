@@ -963,8 +963,6 @@ public struct FilesExplorerView: View {
     @State private var query = ""
     @State private var children: [String: [FileEntry]] = [:]
     @State private var expandedDirs: Set<String> = []
-    @State private var editedText = ""
-    @State private var isEditing = false
     @State private var nameHits: [FileEntry] = []
     @State private var searching = false
     @State private var contentSearched = false
@@ -1066,7 +1064,7 @@ public struct FilesExplorerView: View {
 
     private func openPreview(_ path: String) {
         guard let pid else { return }
-        isEditing = false
+        store.closeUntouchedFileEdits()
         closeFind()
         imageZoom = 1
         imageFit = true
@@ -1109,7 +1107,7 @@ public struct FilesExplorerView: View {
     /// Ouvre le dossier dans l'arbre : ferme l'aperçu et déplie chaque parent.
     private func browse(to dir: String) {
         store.selectedFileContent = nil
-        isEditing = false
+        store.closeUntouchedFileEdits()
         query = ""
         let parts = dir.split(separator: "/").map(String.init)
         Task {
@@ -1498,6 +1496,7 @@ public struct FilesExplorerView: View {
     @ViewBuilder
     private func filePreview(_ file: FileContent) -> some View {
         let isMD = Self.isMarkdown(file.path)
+        let edit = store.fileEdit(projectId: pid, path: file.path)
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Button { explorerBeside.toggle() } label: {
@@ -1510,17 +1509,12 @@ public struct FilesExplorerView: View {
                 .accessibilityLabel(explorerBeside ? "Hide file explorer" : "Show file explorer")
                 breadcrumbs(file.path)
                 Spacer(minLength: 4)
-                if isEditing, let pid {
-                    Button("Cancel") { isEditing = false }
+                if let edit {
+                    Button("Cancel") { store.cancelFileEdit(edit) }
                         .buttonStyle(.plain).textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
-                    Button("Save") {
-                        Task {
-                            await store.saveFile(projectId: pid, path: file.path, content: editedText)
-                            await store.readFile(projectId: pid, path: file.path)
-                            isEditing = false
-                        }
-                    }
+                    Button("Save") { Task { await store.saveFileEdit(edit) } }
                     .buttonStyle(.plain).textFont(12.5, weight: .medium)
+                    .disabled(edit.isSaving)
                     .keyboardShortcut("s", modifiers: .command)
                 } else {
                     if isMD && !file.isBinary {
@@ -1576,7 +1570,7 @@ public struct FilesExplorerView: View {
                         if !file.isBinary {
                             Button("Copy contents") { fondationCopyToPasteboard(file.content) }
                             Divider()
-                            Button("Edit file") { editedText = file.content; isEditing = true }
+                            if let pid { Button("Edit file") { store.startFileEdit(projectId: pid, file: file) } }
                         }
                         Button("Refresh") { openPreview(file.path) }
                         hostMenu(file.path, isDir: false)
@@ -1624,8 +1618,12 @@ public struct FilesExplorerView: View {
                         .textFont(13).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if isEditing {
-                TextEditor(text: $editedText).textFont(12, design: .monospaced).scrollContentBackground(.hidden)
+            } else if let edit {
+                if let failure = edit.failure {
+                    Text(failure).textFont(12).foregroundStyle(FStyle.removed)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 5)
+                }
+                TextEditor(text: Bindable(edit).text).textFont(12, design: .monospaced).scrollContentBackground(.hidden)
             } else if renderRich, let kind = Self.richKind(file.path) {
                 richPreview(kind, file.content).frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).clipped()
             } else if isMD && renderMarkdown {

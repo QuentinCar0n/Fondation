@@ -111,6 +111,8 @@ public final class FondationStoreViewModel {
     public var currentDirPath: String = ""
     public var fileEntries: [FileEntry] = []
     public var selectedFileContent: FileContent?
+    /// Files being edited and not saved yet (FondationAPI+FileSave.swift).
+    public var fileEdits: [FileEdit] = []
     public var fileSearchHits: [ContentSearchMatch] = []
     public var gitStatus: GitStatusInfo?
     public var gitRefs: [GitBranchRef] = []
@@ -1489,17 +1491,6 @@ public final class FondationStoreViewModel {
            let (data, _) = try? await daemonData(from: url),
            let content = try? JSONDecoder().decode(FileContent.self, from: data) {
             selectedFileContent = content
-        }
-    }
-
-    public func saveFile(projectId: String, path: String, content: String) async {
-        var req = URLRequest(url: baseURL.appendingPathComponent("api/projects/\(projectId)/file"))
-        req.httpMethod = "PUT"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["path": path, "content": content])
-        _ = try? await daemonData(for: req)
-        if let tid = selectedThreadId {
-            await refreshDiff(threadId: tid)
         }
     }
 

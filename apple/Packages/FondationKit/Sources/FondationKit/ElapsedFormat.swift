@@ -24,6 +24,11 @@ public enum ElapsedFormat {
         return "\(s / 86_400)d"
     }
 
+    /// How long one command took, on its row: "850 ms", "100.4s". The Mac and the iPhone both read this.
+    public static func exact(ms: UInt64) -> String {
+        ms < 1000 ? "\(ms) ms" : String(format: "%.1fs", Double(ms) / 1000)
+    }
+
     /// `short` between two instants in milliseconds since 1970.
     public static func short(fromMs start: Int64, to now: Date) -> String {
         short(Int((now.timeIntervalSince1970 * 1000 - Double(start)) / 1000))

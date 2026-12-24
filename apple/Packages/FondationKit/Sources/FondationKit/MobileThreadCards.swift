@@ -383,7 +383,7 @@ struct MobileCommandRow: View {
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let ms = item.kind.durationMs, ms >= 1000 || expanded {
-                        Text(ms < 1000 ? "\(ms) ms" : String(format: "%.1fs", Double(ms) / 1000))
+                        Text(ElapsedFormat.exact(ms: ms))
                             .textFont(11).monospacedDigit()
                             .foregroundStyle(MThread.tertiaryFg(scheme))
                     }

@@ -462,7 +462,7 @@ public struct TurnItemRow: View {
                                 .foregroundStyle(FondationPalette.diffRed)
                         }
                         if let ms = item.kind.durationMs {
-                            Text("\(ms) ms")
+                            Text(ElapsedFormat.exact(ms: ms))
                                 .textFont(10.5, design: .monospaced)
                                 .foregroundStyle(.tertiary)
                         }
@@ -472,6 +472,7 @@ public struct TurnItemRow: View {
                             .foregroundStyle(.tertiary)
                     }
                     .padding(.vertical, 4)
+                    .contentShape(Rectangle()) // the empty middle of the row takes the click too
                 }
                 .buttonStyle(.plain)
 

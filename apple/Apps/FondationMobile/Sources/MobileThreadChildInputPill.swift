@@ -18,7 +18,7 @@ struct MobileThreadChildInputPill: View {
         let children = Self.waiting(store.shell?.activeThreads ?? [], parent: threadId)
         if let first = children.first {
             Button {
-                NotificationCenter.default.post(name: .mobileOpenThreadFromIssue, object: first.id)
+                MobileSubagents.openWaiting(first.id)
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: first.waitsOnApproval ? "checkmark.shield" : ChildWaitingWords.questionSymbol)

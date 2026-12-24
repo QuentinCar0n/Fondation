@@ -31,9 +31,9 @@ struct SubagentTimelineCard: View {
         .accessibilityLabel("Subagent, \(card.title)")
         // [ios-parity2] Thread-work-log: agent row, long press to copy.
         .accessibilityHint(item.kind.childThreadId != nil ? "Opens this agent's chat. Long press for more." : "Long press to copy.")
-        // Long press or right click: Retry, "Open as Chat" (#12) and Copy.
+        // Long press or right click: Stop, Retry, "Open as Chat" (#12) and Copy.
         .contextMenu {
-            SubagentCardActions(childThreadId: card.childThreadId, canPromote: card.canPromote, canRetry: card.canRetry,
+            SubagentCardActions(childThreadId: card.childThreadId, canPromote: card.canPromote, canRetry: card.canRetry, canStop: card.canStop,
                                 copyText: "Subagent · \(card.title)", store: store)
         }
     }

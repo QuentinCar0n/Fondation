@@ -513,6 +513,7 @@ struct MobileNativeRoot: View {
         if instant {
             switch path.last { case .draft?, .home?: break; default: return }
         }
+        if !instant, let next = MobileLaunchRoute.related(id, over: n.userInfo?["over"] as? Bool == true, in: path) { path = next; return }
         var t = Transaction()
         t.disablesAnimations = instant
         if let top = path.last { MobileLaunchRoute.inheritTransition(from: top, to: .thread(id)) }

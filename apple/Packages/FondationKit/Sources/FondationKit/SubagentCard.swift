@@ -17,6 +17,8 @@ public struct SubagentCard: Equatable, Sendable {
     public let canPromote: Bool
     /// The agent failed or was stopped: its task can start again in a new agent.
     public let canRetry: Bool
+    /// The agent has not ended, also when it waits for an answer or for its turn.
+    public var canStop: Bool { canPromote && state.canStop }
 
     public var startedAt: Date? { startedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) } }
     public var endedAt: Date? { endedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) } }
@@ -48,6 +50,26 @@ public struct SubagentCard: Equatable, Sendable {
         }
         canPromote = SubagentCardState.canPromote(kind)
         canRetry = canPromote && (state == .failed || state == .stopped)
+    }
+}
+
+/// Which cards of a turn's sub-agents show on iPhone and iPad.
+public enum SubagentGroup {
+    /// Every agent that has not ended or that failed, and the first two of the others. `more`: how
+    /// many the "Show N more" button adds.
+    public static func shown(_ states: [AgentRunState], all: Bool) -> (indices: [Int], more: Int) {
+        let ended = states.indices.filter { !states[$0].canStop && states[$0] != .failed }
+        let folded = Set(ended.dropFirst(2))
+        return (states.indices.filter { all || !folded.contains($0) }, folded.count)
+    }
+}
+
+extension ThreadSummary {
+    /// A sub-agent of a chat of the list: it shows in that chat, not as a row of its own. "Open as
+    /// Chat" gives it one. A pinned one, or one whose chat is gone, stays in the list.
+    public func isListedInItsChat(among threads: [ThreadSummary]) -> Bool {
+        guard linkOrigin == "delegate", pinned != true, let parentThreadId else { return false }
+        return threads.contains { $0.id == parentThreadId }
     }
 }
 
@@ -123,6 +145,15 @@ extension FondationStoreViewModel {
         return subagentAction(ok)
     }
 
+    /// "Stop" on a sub-agent, also while it waits for an answer.
+    @discardableResult
+    public func stopSubagent(threadId: String) async -> Bool {
+        let ok = await postDispatch(failure: "Couldn't stop the agent",
+                                    ["type": "cancel_run", "thread_id": threadId, "reason": "user_stop"])
+        if ok { await refreshShell() }
+        return subagentAction(ok)
+    }
+
     /// Passes a failure to the Mac's toasts.
     func subagentAction(_ ok: Bool) -> Bool {
         #if os(macOS)
@@ -135,24 +166,31 @@ extension FondationStoreViewModel {
     }
 }
 
-/// The actions of a sub-agent's card, in its context menu: Retry, Open as Chat, Copy.
+/// The actions of a sub-agent's card, in its context menu: Stop, Retry, Open as Chat, Copy.
 public struct SubagentCardActions: View {
     let childThreadId: String?
     let canPromote: Bool
     let canRetry: Bool
+    let canStop: Bool
     let copyText: String?
     let store: FondationStoreViewModel?
 
-    public init(childThreadId: String?, canPromote: Bool, canRetry: Bool, copyText: String? = nil, store: FondationStoreViewModel?) {
+    public init(childThreadId: String?, canPromote: Bool, canRetry: Bool, canStop: Bool, copyText: String? = nil, store: FondationStoreViewModel?) {
         self.childThreadId = childThreadId
         self.canPromote = canPromote
         self.canRetry = canRetry
+        self.canStop = canStop
         self.copyText = copyText
         self.store = store
     }
 
     public var body: some View {
         if let childThreadId, let store {
+            if canStop {
+                Button(role: .destructive) { Task { await store.stopSubagent(threadId: childThreadId) } } label: {
+                    Label("Stop", systemImage: "stop.circle")
+                }
+            }
             if canRetry {
                 Button { Task { await store.retrySubagent(threadId: childThreadId) } } label: {
                     Label("Retry", systemImage: "arrow.clockwise")

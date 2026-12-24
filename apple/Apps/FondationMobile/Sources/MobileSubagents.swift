@@ -45,7 +45,18 @@ enum MobileSubagents {
         let isChild = store.shell?.activeThreads.first { $0.id == id }?.parentThreadId != nil
         if embedded && isChild && MobileScreensInspectorThread.shared.open(id) { return }
         store.selectedThreadId = id
-        if embedded { NotificationCenter.default.post(name: .mobileReplaceThread, object: id) }
+        // A sub-agent or side chat opens over its chat: Back returns to it (#12).
+        if embedded { NotificationCenter.default.post(name: .mobileReplaceThread, object: id, userInfo: ["over": isChild]) }
+    }
+
+    /// A chat that waits for the person, opened from its parent. iPhone: over the parent.
+    @MainActor
+    static func openWaiting(_ id: String) {
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            NotificationCenter.default.post(name: .mobileReplaceThread, object: id, userInfo: ["over": true])
+        } else {
+            NotificationCenter.default.post(name: .mobileOpenThreadFromIssue, object: id)
+        }
     }
 }
 

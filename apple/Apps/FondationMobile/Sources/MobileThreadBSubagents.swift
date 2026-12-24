@@ -26,6 +26,7 @@ struct MobileThreadBAgent: Identifiable, Equatable {
     var cardNote: String? = nil
     var canPromote = false
     var canRetry = false
+    var canStop = false
 
     /// The status line's note: what it asks for, and the machine it runs on.
     var note: String? {
@@ -86,7 +87,7 @@ enum MobileThreadBAgents {
                                   provider: child?.providerInstanceId, startedAtMs: card.startedAtMs, completedAtMs: card.endedAtMs,
                                   linkedEnvironmentId: remote?.environmentId, linkedLabel: remote?.label, cardNote: card.note,
                                   // An agent on another machine is that machine's to change.
-                                  canPromote: card.canPromote && remote == nil, canRetry: card.canRetry && remote == nil)
+                                  canPromote: card.canPromote && remote == nil, canRetry: card.canRetry && remote == nil, canStop: card.canStop && remote == nil)
     }
 
     static func status(of state: AgentRunState) -> String {
@@ -171,14 +172,14 @@ struct MobileThreadBStopButton: View {
     }
 }
 
-/// Long press on an agent: Retry, Open as Chat and Copy, as on the Mac's card (#12).
+/// Long press on an agent: Stop, Retry, Open as Chat and Copy, as on the Mac's card (#12).
 private struct MobileThreadBAgentMenu: ViewModifier {
     let store: FondationStoreViewModel
     let agent: MobileThreadBAgent
 
     func body(content: Content) -> some View {
         content.contextMenu {
-            SubagentCardActions(childThreadId: agent.childThreadId, canPromote: agent.canPromote, canRetry: agent.canRetry,
+            SubagentCardActions(childThreadId: agent.childThreadId, canPromote: agent.canPromote, canRetry: agent.canRetry, canStop: agent.canStop,
                                 copyText: "Subagent · \(agent.title)", store: store)
         }
     }
@@ -190,7 +191,7 @@ private struct MobileThreadBDot: View {
     var body: some View { Circle().fill(color).frame(width: 7, height: 7).accessibilityHidden(true) }
 }
 
-/// thread-subagent-group: the subagent cards of a turn, first two routine ones plus failed/waiting.
+/// thread-subagent-group: the subagent cards of a turn, all that have not ended, the failed ones and two others.
 struct MobileThreadBSubagentGroup: View {
     let store: FondationStoreViewModel
     let items: [TurnItem]
@@ -199,16 +200,14 @@ struct MobileThreadBSubagentGroup: View {
 
     var body: some View {
         let agents = items.map { MobileThreadBAgents.agent($0, store: store) }
-        let always = agents.filter { $0.status == "failed" || $0.status == "waiting" }
-        let routine = agents.filter { $0.live } + agents.filter { !$0.live && $0.status != "failed" && $0.status != "waiting" }
-        let shownIds = Set(always.map(\.id) + (showAll ? routine : Array(routine.prefix(2))).map(\.id))
-        let shown = agents.filter { shownIds.contains($0.id) }
+        let group = SubagentGroup.shown(agents.map { AgentRunState(cardStatus: $0.status) }, all: showAll)
+        let shown = group.indices.map { agents[$0] }
         TimelineView(.periodic(from: .now, by: agents.contains(where: \.live) ? 1 : 3600)) { ctx in
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(shown) { a in row(a, now: ctx.date) }
-                if routine.count > 2 {
+                if group.more > 0 {
                     Button { showAll.toggle() } label: {
-                        Text(showAll ? "Show less" : "Show \(routine.count - 2) more")
+                        Text(showAll ? "Show less" : "Show \(group.more) more")
                             .textFont(14).foregroundStyle(MStyle.muted)
                             .frame(minHeight: 44).padding(.leading, 32)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -289,7 +288,7 @@ struct MobileThreadBAgentsChip: View {
     }
 }
 
-/// ThreadAgentsSheet: "Agents", "N running", one row per subagent card, Stop on live ones.
+/// ThreadAgentsSheet: "Agents", "N running", one row per subagent card, Stop on those that have not ended.
 struct MobileThreadBAgentsSheet: View {
     let store: FondationStoreViewModel
     let threadId: String
@@ -383,7 +382,7 @@ struct MobileThreadBAgentsSheet: View {
             .accessibilityElement(children: .combine)
             .accessibilityHint(a.childThreadId == nil ? "Provider-managed agent. Its work appears in the transcript." : "Opens this agent's chat")
             .modifier(MobileThreadBAgentMenu(store: store, agent: a))
-            if a.live, a.childThreadId != nil { MobileThreadBStopButton(store: store, agent: a) }
+            if a.live || a.canStop, a.childThreadId != nil { MobileThreadBStopButton(store: store, agent: a) }
         }
         .padding(.horizontal, 14)
     }

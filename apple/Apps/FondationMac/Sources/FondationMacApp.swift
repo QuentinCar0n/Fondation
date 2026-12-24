@@ -1194,7 +1194,8 @@ struct FondationMacRootView: View {
     private var columnPage: MainPage? { page == .usage || page == .bot ? nil : page }
 
     private var visibleThreads: [ThreadSummary] {
-        (store.shell?.activeThreads ?? []).filter { $0.isSideChat != true && !store.archivedThreadIds.contains($0.id) && !isBotProject($0.projectId) && !botHomeThreadIds.contains($0.id) }
+        let all = store.shell?.activeThreads ?? [] // a sub-agent shows in its chat (#12)
+        return all.filter { $0.isSideChat != true && !$0.isListedInItsChat(among: all) && !store.archivedThreadIds.contains($0.id) && !isBotProject($0.projectId) && !botHomeThreadIds.contains($0.id) }
     }
 
     private var scopedProject: Project? {

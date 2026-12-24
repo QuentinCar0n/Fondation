@@ -235,7 +235,7 @@ struct MobileChatsListModel {
         }
         func keep(_ t: ThreadSummary) -> Bool {
             // Project filter: the scoped project and the projects grouped with it (Project grouping).
-            t.isSideChat != true && !hidden(t) && (scope == "all" || (scopeProjects?.contains(t.projectId) ?? (t.projectId == scope)))
+            t.isSideChat != true && !t.isListedInItsChat(among: shell.activeThreads) && !hidden(t) && (scope == "all" || (scopeProjects?.contains(t.projectId) ?? (t.projectId == scope)))
                 && (q.isEmpty || t.title.lowercased().contains(q) || (t.branch?.lowercased().contains(q) ?? false)
                     || messageHits.contains(t.id)) // [ios-screens] Fils dont un message correspond
         }

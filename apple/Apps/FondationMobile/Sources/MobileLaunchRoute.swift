@@ -212,6 +212,13 @@ enum MobileLaunchRoute {
         }
     }
 
+    /// A chat opened from another one: over it (`over`), or back to it when it is already in the stack
+    /// ("Open parent"). Nil: it takes the place of the top one.
+    static func related(_ id: String, over: Bool, in path: [MobileRoute]) -> [MobileRoute]? {
+        if let i = path.lastIndex(of: .thread(id)) { return Array(path.prefix(i + 1)) }
+        return over ? path + [.thread(id)] : nil
+    }
+
     /// A thread with a turn running or waiting for the user (approval, question): a return goes back to it.
     /// Reads the last known state, the one the user left (the shell refreshes after the return).
     static func isLive(_ threadId: String, store: FondationStoreViewModel) -> Bool {

@@ -503,7 +503,7 @@ struct EnvLineageBlock: View {
                     if expanded {
                         ForEach(subs) { c in
                             HStack(spacing: 0) {
-                                EnvCardRow(title: c.title, axLabel: "Open subagent \(c.title)") {
+                                EnvCardRow(title: AgentRunText.cleanTitle(c.title, role: nil), axLabel: "Open subagent \(c.title)") {
                                     EnvGlyph(system: "arrow.turn.down.right", size: 11)
                                 } trailing: {
                                     // Statut du sous-agent ("Working 4m", "Idle · resumable"), lu "<model> subagent: <status>".
@@ -512,7 +512,7 @@ struct EnvLineageBlock: View {
                                             .accessibilityLabel(SubagentStatus.accessibility(c, now: ctx.date))
                                     }
                                 } action: { onOpen(c) }
-                                if c.runState.isWorking {
+                                if AgentRunState(c).canStop {
                                     Button { onStop(c) } label: { EnvGlyph(system: "stop.circle", size: 12).frame(width: 24, height: 32).contentShape(Rectangle()) }
                                         .buttonStyle(FRowButtonStyle())
                                         .help("Stop subagent")

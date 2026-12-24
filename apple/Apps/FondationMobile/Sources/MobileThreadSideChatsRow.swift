@@ -53,7 +53,7 @@ struct MobileThreadSideChatsRow: View {
     private func chip(_ chat: ThreadSummary) -> some View {
         let need = Self.need(chat)
         return Button {
-            NotificationCenter.default.post(name: .mobileOpenThreadFromIssue, object: chat.id)
+            MobileSubagents.openWaiting(chat.id)
         } label: {
             HStack(spacing: 6) {
                 if let need {

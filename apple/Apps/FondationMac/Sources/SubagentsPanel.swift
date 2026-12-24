@@ -166,7 +166,7 @@ struct SubagentsPanelView: View {
         .onHover { hovered = $0 ? t.id : (hovered == t.id ? nil : hovered) }
         .contextMenu {
             if let card = card(t) {
-                SubagentCardActions(childThreadId: t.id, canPromote: card.canPromote, canRetry: card.canRetry, store: store)
+                SubagentCardActions(childThreadId: t.id, canPromote: card.canPromote, canRetry: card.canRetry, canStop: card.canStop, store: store)
             }
         }
     }

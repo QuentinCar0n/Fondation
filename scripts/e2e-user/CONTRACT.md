@@ -319,6 +319,12 @@ answered it meanwhile, then answers. `hold_approval: { ms, timeout_ms }` never a
 for the approval and checks it is still pending after `ms` (sets `${approval}`). A thread created
 in Auto-accept or Full access approves by itself: hold approvals on `mode: supervised` threads.
 
+**A command that prints for a while** (CMD1, WK5). `fixtures/command-agent.mjs` is an agent that speaks ACP: it is
+registered with `daemon: { post: "/api/providers" }`, and `/build <n>` in a message makes it print n numbered lines, one per
+half second. `lines: "line 001"` with `at_least`, `at_most` or `exactly` reads that output on screen, Mac or iPhone, and fails
+when a line is missing, doubled or out of order. A hole that closes within `timeout_ms` passes, with its time in the journal.
+`${proxy}` is the address of the cut proxy: a Mac app launched with `FONDATION_DAEMON_URL: "${proxy}"` is cut by `net` too.
+
 **Touch targets** (iOS step). `min_size: <target>` with `size` (default 44) fails unless the
 element's frame is at least that wide and tall (BT1).
 

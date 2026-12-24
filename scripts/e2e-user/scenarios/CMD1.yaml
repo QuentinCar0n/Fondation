@@ -1,0 +1,68 @@
+id: CMD1
+title: The output of a long command, line by line and across a 10 s cut (Mac and iPhone)
+persona: P2
+lane: [nightly]
+devices: [mac, ios]
+# Issue #9. Simple mode. Closed, the live line names the command that runs and nothing else shows it: the row of
+# the command has its whole text, the live line cuts it, so the whole text tells one from the other. Open, the output
+# grows. Both apps then lose the daemon for 10 s: the Mac app goes through the cut proxy here too.
+# The agent is fixtures/command-agent.mjs: 200 lines in 100 s, then 30 s without a word.
+steps:
+  - check: { daemon: "vars.proxy" }
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "light" } }
+  - sh: "install -m 755 scripts/e2e-user/fixtures/command-agent.mjs '${root}/command-agent.mjs'"
+  - daemon: { post: "/api/providers", body: { instance_id: "bench-commands", label: "Bench commands", driver_kind: "acp", binary_path: "${root}/command-agent.mjs", args: [], default_model: null, enabled: true } }
+  - daemon: { create_thread: { title: "CMD1 long command", provider: "bench-commands" } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_DAEMON_URL: "${proxy}" } }
+  - mac: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - daemon: { send: "Build the site /build 200" }
+  - wait: { daemon: "count(items where kind=='command_execution') == 1", timeout_ms: 15000 }
+  - let: { cmd: "items.find((i) => i.kind.type === 'command_execution').kind.command_id" }
+  # Closed.
+  - both: { visible: "Running npm run build", timeout_ms: 5000 }
+  - mac: { value: "thinking-row", equals: "Collapsed" }
+  - ios: { value: "#b2-thinking-row", equals: "Collapsed" }
+  - both: { count: "npm run build -- --mode production --report verbose", equals: 0 }
+  - both: { count: "line 001", equals: 0 }
+  - mac: { screenshot: "CMD1-closed" }
+  - ios: { screenshot: "CMD1-closed" }
+  # Open: the steps, then the command.
+  - mac: { press: "thinking-row" }
+  - mac: { press: "npm run build -- --mode production --report verbose" }
+  - mac: { visible: "line 001", timeout_ms: 5000 }
+  - ios: { tap: "#b2-thinking-row" }
+  - ios: { tap: "npm run build -- --mode production --report verbose" }
+  - ios: { visible: "line 001", timeout_ms: 5000 }
+  - daemon: { get: "/api/command-output/${cmd}", as: out }
+  - let: { had: "vars.out.json.output.trim().split('\\n').length" }
+  - both: { lines: "line 001", at_least: "${had}", timeout_ms: 5000 }
+  - mac: { screenshot: "CMD1-open" }
+  - ios: { screenshot: "CMD1-open" }
+  # The cut. Seven seconds are fourteen lines: a screen that has them was never cut.
+  - net: { cut_ms: 10000 }
+  - sleep: 7000
+  - daemon: { get: "/api/command-output/${cmd}", as: out }
+  - let: { cut_at_most: "vars.out.json.output.trim().split('\\n').length - 8" }
+  - both: { lines: "line 001", at_most: "${cut_at_most}", timeout_ms: 0 }
+  - sleep: 4000
+  - daemon: { get: "/api/command-output/${cmd}", as: out }
+  - let: { had: "vars.out.json.output.trim().split('\\n').length" }
+  - both: { lines: "line 001", at_least: "${had}", timeout_ms: 25000 }
+  - check: { daemon: "items.some((i) => i.kind.type === 'command_execution' && i.kind.exit_code == null)" }
+  - mac: { screenshot: "CMD1-after-cut" }
+  - ios: { screenshot: "CMD1-after-cut" }
+  # The end of the command, with the turn still open.
+  - wait: { daemon: "items.some((i) => i.kind.type === 'command_execution' && i.kind.exit_code === 0)", timeout_ms: 110000 }
+  - both: { lines: "line 001", exactly: 200, timeout_ms: 5000 }
+  - mac: { screenshot: "CMD1-ended" }
+  - ios: { screenshot: "CMD1-ended" }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${thread}", reason: "bench" } }
+  - daemon: { delete: "/api/providers/bench-commands", optional: true }
+  - daemon: { settings: { theme: "dark" } }
+  - simulator: { appearance: "dark", content_size: "large" }
+  # The next scenarios expect a Mac app that talks to the daemon itself.
+  - mac: { launch: true }

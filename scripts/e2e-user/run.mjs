@@ -38,6 +38,7 @@ import { Daemon, evalOracle, oracleContext, sleep, uid, waitFor } from "./lib/da
 import { MacDriver, appExecutable, findApp } from "./lib/mac.mjs";
 import { IOSDriver, SIMULATOR, SIMULATORS, simulatorState } from "./lib/ios.mjs";
 import { CutProxy } from "./lib/proxy.mjs";
+import { linesOnScreen } from "./lib/lines.mjs";
 import { place, samePlace } from "./lib/place.mjs";
 import { SEED_THREADS, seed } from "./fixtures/seed.mjs";
 import { acquireDirLock, agentsLockDirs, describeOwner, aggregateScores, buildFreshness, crashBelongs, crashOwner, LEGACY_E2E_LOCK, lanePort, lastDurations, mergeLaneResults, releaseDirLock, scoreDrops, settledCapture, shardScenarios, slug } from "./lib/bench.mjs";
@@ -375,6 +376,8 @@ async function uiAction(name, drv, a, vars, mark) {
   // `place: <targets>, as: <name>`, then `same_place: <name>, within: <pt>`: the page did not move (lib/place.mjs).
   else if (a.place !== undefined) { r = await place(name, drv, a.place); vars[a.as ?? "place"] = r.value; }
   else if (a.same_place !== undefined) r = await samePlace(name, drv, vars[a.same_place], a.within);
+  // `lines: "line 001", at_least | at_most | exactly: <n>`: the numbered lines of an output, none missing or doubled (lib/lines.mjs).
+  else if (a.lines !== undefined) r = await linesOnScreen(name, drv, a, { timeoutMs: timeout, sleep });
   else if (a.background) r = await drv.background?.() ?? { ok: false, error: "background: iOS only" };
   else if (a.foreground) r = await drv.foreground?.() ?? { ok: false, error: "foreground: iOS only" };
   else if (a.terminate) r = name === "ios" ? await drv.terminate() : (await drv.quit(), { ok: true });
@@ -817,7 +820,7 @@ async function invariants(vars) {
 
 // ── Scenario runner ─────────────────────────────────────────────────────────────────────────
 async function runScenario(s, attempt) {
-  const vars = { scenario: s.id, attempt, uid: uid(), seed: ctx.seed.threads, repos: ctx.seed.repos, port: O.port, daemon: ctx.daemon.base, tokenFile: ctx.daemon.tokenFile, root: RUN, out: OUT, daemonBin: DAEMON_BIN, rnd: O.seed, ...(s.vars ?? {}) };
+  const vars = { scenario: s.id, attempt, uid: uid(), seed: ctx.seed.threads, repos: ctx.seed.repos, port: O.port, daemon: ctx.daemon.base, tokenFile: ctx.daemon.tokenFile, root: RUN, out: OUT, daemonBin: DAEMON_BIN, proxy: ctx.proxy?.base ?? null, rnd: O.seed, ...(s.vars ?? {}) };
   const state = { lastAction: Date.now() };
   // `optional_devices: [mac]`: without that driver its steps are skipped (A2 on a lane without
   // the Mac app pairs the iPhone and checks the daemon only).

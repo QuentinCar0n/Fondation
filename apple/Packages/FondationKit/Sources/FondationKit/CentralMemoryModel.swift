@@ -182,6 +182,10 @@ public final class CentralMemoryModel {
     public var history: [CentralMemory] = []
     /// Hidden after 90 days without use, newest first.
     public var hidden: [CentralMemory] = []
+    /// Replaced, or marked no longer true, newest first.
+    public var past: [CentralMemory] = []
+    /// What took the place of a past memory, by its id.
+    var newer: [String: String] = [:]
     /// The memories pending corrections would replace, by id.
     var replaced: [String: CentralMemory] = [:]
     /// Rows asked for; « Show more » asks for more.
@@ -192,6 +196,8 @@ public final class CentralMemoryModel {
     @ObservationIgnored private var lastProblem: Problem?
     @ObservationIgnored private var baseURL: URL?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
+    /// The pages that are open, told when the daemon says the memories changed.
+    @ObservationIgnored private var pages: [UUID: AsyncStream<Void>.Continuation] = [:]
 
     /// Tests answer in place of the daemon with their own session.
     @ObservationIgnored private let session: URLSession?
@@ -205,6 +211,26 @@ public final class CentralMemoryModel {
         await refresh()
     }
 
+    /// Loads the lists, then reads them again each time the daemon says they changed, until the page closes.
+    func follow(_ base: URL) async {
+        let id = UUID()
+        let (changes, page) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        pages[id] = page
+        defer { pages[id] = nil }
+        await load(base)
+        for await _ in changes { await refresh() }
+    }
+
+    /// `memories.updated` of the daemon at `base`, or, without an event, its stream that is back after a cut.
+    func changed(on base: URL, _ event: [String: Any] = [:]) {
+        guard base == baseURL else { return }
+        if summarized {
+            if let n = event["active"] as? NSNumber { activeCount = n.intValue }
+            if let n = event["pending"] as? NSNumber { pendingCount = n.intValue }
+        }
+        for page in pages.values { page.yield() }
+    }
+
     /// Another Mac: nothing of the one before stays on the page.
     private func use(_ base: URL) {
         guard base != baseURL else { return }
@@ -212,7 +238,7 @@ public final class CentralMemoryModel {
         guard baseURL != nil else { return }
         pollTask?.cancel()
         pollTask = nil
-        memories = []; pending = []; hidden = []; history = []; replaced = [:]
+        memories = []; pending = []; hidden = []; past = []; history = []; replaced = [:]; newer = [:]
         projects = [:]; names = [:]
         activeCount = 0; pendingCount = 0
         config = CentralMemoryConfig(); phase = .missing; modelBytes = 0
@@ -259,6 +285,7 @@ public final class CentralMemoryModel {
             applyHistory(Self.decode(list))
             addNames(h)
         }
+        if let c: [String: AnyCodableValue] = await request("api/memories?status=active&closed=true&limit=\(limit)") { applyPast(c) }
         await loadReplaced()
         guard base == baseURL else { return }
         problem = nil
@@ -294,6 +321,15 @@ public final class CentralMemoryModel {
     func applyHistory(_ list: [CentralMemory]) {
         hidden = list.filter(\.isHidden).sorted { ($0.hiddenAt ?? 0) > ($1.hiddenAt ?? 0) }
         for m in list { replaced[m.id] = m }
+    }
+
+    /// An older daemon does not know `closed` and sends the memories in use: none is past.
+    private func applyPast(_ obj: [String: AnyCodableValue]) {
+        guard case .array(let list)? = obj["memories"] else { return }
+        past = Self.decode(list).filter(\.isHistory)
+        newer = [:]
+        if case .object(let n)? = obj["newer"] { newer = n.compactMapValues { if case .string(let s) = $0 { return s }; return nil } }
+        addNames(obj)
     }
 
     /// The history above has most of them; a store past its limit is asked for the others.
@@ -377,6 +413,12 @@ public final class CentralMemoryModel {
     /// sent as it is, so its text and its source stay the same.
     public func restore(_ m: CentralMemory) async {
         if await patch(m, ["pinned": m.pinned]), let i = history.firstIndex(where: { $0.id == m.id }) { history[i].hiddenAt = nil }
+    }
+
+    /// Agents get a hidden or a past memory again. The one that took its place becomes past.
+    func useAgain(_ m: CentralMemory) async {
+        guard m.isHistory else { return await restore(m) }
+        if await act("api/memories/\(m.id)/approve", "POST", [:]), history.contains(where: { $0.id == m.id }) { await loadHistory(m) }
     }
 
     public func delete(_ m: CentralMemory) async {

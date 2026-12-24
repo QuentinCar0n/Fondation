@@ -103,6 +103,7 @@ final class CentralMemoryTests: XCTestCase {
                            CentralMemory(id: "p2", scope: "user", text: "The office is in Lyon", source: "extraction", status: "pending", replaces: "old")]
         pending.applyHistory([CentralMemory(id: "old", scope: "user", text: "The office is in Paris")])
         list.applyHistory([CentralMemory(id: "h1", scope: "user", text: "The demo is on Friday", source: "extraction", hiddenAt: 1_766_500_000_000)])
+        list.past = [CentralMemory(id: "o1", scope: "user", text: "The office is in Paris", validTo: 2), CentralMemory(id: "o2", scope: "user", text: "The demo is on Monday", validTo: 1)]
         pending.importPreview = CentralMemoryImportPreview(byOrigin: ["claude-memory": 4, "agents-md": 2], added: 0, already: 7, refused: 0)
         let base = URL(string: "http://127.0.0.1:9")!
         for dark in [true, false] {

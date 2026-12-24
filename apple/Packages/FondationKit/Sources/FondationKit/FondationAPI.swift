@@ -777,6 +777,7 @@ public final class FondationStoreViewModel {
                 // Bot events are live only (sequence 0): fetch the bots missed meanwhile.
                 requestBotsRefresh()
                 extensionsStreamOpened()
+                CentralMemoryModel.shared.changed(on: baseURL)
             }
 
         case "event_delta":
@@ -807,6 +808,8 @@ public final class FondationStoreViewModel {
                 applyBotEvent(evType, ev)
             case "settings_updated":
                 applySettingsEvent(ev)
+            case "memories.updated":
+                CentralMemoryModel.shared.changed(on: baseURL, ev)
             default:
                 applyExtensionEvent(evType, ev)
             }

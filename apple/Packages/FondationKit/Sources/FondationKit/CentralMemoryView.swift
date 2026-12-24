@@ -15,7 +15,7 @@ public struct CentralMemorySection: View {
     @Environment(\.colorScheme) private var scheme
     @State private var editing: CentralMemoryEditTarget?
     @State private var historyOf: CentralMemory?
-    @State private var showsHidden = false
+    @State private var unused: CentralMemoryUnusedSheet.Kind?
     @State private var confirmDelete: CentralMemory?
     @State private var confirmForget: String?
     @State private var searchTask: Task<Void, Never>?
@@ -46,17 +46,18 @@ public struct CentralMemorySection: View {
                 CentralMemorySettingsCards(model: model, compact: compact)
             }
         }
-        .task(id: baseURL) { await model.load(baseURL) }
+        .task(id: baseURL) { await model.follow(baseURL) }
         .sheet(item: $editing) { target in
             CentralMemoryEditor(model: model, target: target, projects: projects)
         }
         .sheet(item: $historyOf) { m in
             CentralMemoryHistorySheet(model: model, memory: m)
         }
-        .sheet(isPresented: $showsHidden) { CentralMemoryHiddenSheet(model: model) }
+        .sheet(item: $unused) { CentralMemoryUnusedSheet(model: model, kind: $0) }
         .confirmationDialog("Delete this memory?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
                             titleVisibility: .visible, presenting: confirmDelete) { m in
             Button("Delete", role: .destructive) { Task { await model.delete(m) } }
+                .accessibilityIdentifier("central-memory-delete-confirm")
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("Agents stop reading it on their next turn. This cannot be undone.")
@@ -166,23 +167,32 @@ public struct CentralMemorySection: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("central-memory-more")
         }
-        if !model.hidden.isEmpty, model.query.isEmpty {
-            CentralMemoryCard(title: nil, info: "Not used for 90 days, so agents no longer get them.", compact: compact) {
-                Button { showsHidden = true } label: {
-                    CentralMemoryRow(compact: compact) {
-                        Text(model.hidden.count == 1 ? "1 hidden memory" : "\(model.hidden.count) hidden memories")
-                            .textFont(14).foregroundStyle(FStyle.text(scheme))
-                        Spacer(minLength: 6)
-                        Image(systemName: "chevron.right").glyphFont(11, weight: .semibold).foregroundStyle(FStyle.textMuted(scheme))
-                            .accessibilityHidden(true)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+        let kinds = CentralMemoryUnusedSheet.Kind.allCases.filter { !$0.list(model).isEmpty }
+        if !kinds.isEmpty, model.query.isEmpty {
+            CentralMemoryCard(title: nil, info: "Agents no longer get them: hidden after 90 days without use, past once replaced or no longer true.",
+                              compact: compact) {
+                ForEach(kinds) { kind in
+                    if kind != kinds.first { CentralMemoryDivider() }
+                    unusedRow(kind)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("central-memory-hidden")
             }
         }
+    }
+
+    private func unusedRow(_ kind: CentralMemoryUnusedSheet.Kind) -> some View {
+        Button { unused = kind } label: {
+            CentralMemoryRow(compact: compact) {
+                Text(kind.count(kind.list(model).count))
+                    .textFont(14).foregroundStyle(FStyle.text(scheme))
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.right").glyphFont(11, weight: .semibold).foregroundStyle(FStyle.textMuted(scheme))
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("central-memory-\(kind.rawValue)")
     }
 
     private func memoryRow(_ m: CentralMemory) -> some View {

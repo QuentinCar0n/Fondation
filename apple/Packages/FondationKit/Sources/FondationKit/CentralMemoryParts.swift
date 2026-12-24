@@ -395,7 +395,7 @@ struct CentralMemoryHistorySheet: View {
     }
 }
 
-/// One version of a memory: replaced (struck through), hidden (with the way back) or in use.
+/// One version of a memory: past (struck through), hidden or in use. The first two have a way back.
 private struct CentralMemoryHistoryRow: View {
     let model: CentralMemoryModel
     let memory: CentralMemory
@@ -408,34 +408,51 @@ private struct CentralMemoryHistoryRow: View {
                     .foregroundStyle(memory.isHistory || memory.isHidden ? FStyle.textMuted(scheme) : FStyle.text(scheme))
                     .strikethrough(memory.isHistory)
                     .fixedSize(horizontal: false, vertical: true)
+                if let newer = model.newer[memory.id] {
+                    Text("Replaced by: \(newer)").textFont(13).foregroundStyle(FStyle.textMuted(scheme))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text(CentralMemoryHistorySheet.when(memory, from: model.sourceLabel(memory.source))).textFont(12).foregroundStyle(FStyle.textMuted(scheme))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if memory.isHidden {
-                CentralMemoryPill(title: "Use again") { Task { await model.restore(memory) } }
+            if memory.isHidden || (memory.isHistory && memory.status == "active") {
+                CentralMemoryPill(title: "Use again") { Task { await model.useAgain(memory) } }
                     .accessibilityIdentifier("central-memory-restore")
             }
         }
     }
 }
 
-/// The memories nobody used for 90 days, each with its way back.
-struct CentralMemoryHiddenSheet: View {
+/// The memories agents no longer get, each with its way back.
+struct CentralMemoryUnusedSheet: View {
+    enum Kind: String, CaseIterable, Identifiable {
+        /// Not used for 90 days.
+        case hidden
+        /// Replaced, or marked no longer true.
+        case past
+        var id: Self { self }
+        var title: String { self == .hidden ? "Hidden memories" : "Past memories" }
+        func count(_ n: Int) -> String { n == 1 ? "1 \(rawValue) memory" : "\(n) \(rawValue) memories" }
+        @MainActor func list(_ model: CentralMemoryModel) -> [CentralMemory] { self == .hidden ? model.hidden : model.past }
+    }
+
     @Bindable var model: CentralMemoryModel
+    let kind: Kind
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let list = kind.list(model)
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Hidden memories").textFont(17, weight: .semibold)
+                Text(kind.title).textFont(17, weight: .semibold)
                 Spacer()
                 CentralMemoryIconButton(icon: "xmark", label: "Close") { dismiss() }
             }
             if let e = model.error { Text(e).textFont(12).foregroundStyle(.red) }
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(model.hidden) { CentralMemoryHistoryRow(model: model, memory: $0) }
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    ForEach(list) { CentralMemoryHistoryRow(model: model, memory: $0) }
                 }
             }
         }
@@ -445,6 +462,6 @@ struct CentralMemoryHiddenSheet: View {
         #else
         .presentationDetents([.medium, .large])
         #endif
-        .onChange(of: model.hidden.isEmpty) { _, empty in if empty { dismiss() } }
+        .onChange(of: list.isEmpty) { _, empty in if empty { dismiss() } }
     }
 }

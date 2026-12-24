@@ -100,6 +100,67 @@ struct CentralMemoryPageStateTests {
         #expect(daemon.requests.contains("GET /api/memories?status=active&limit=600"))
     }
 
+    @Test func anOpenPageReadsItsListsAgainWhenTheMacSaysTheyChanged() async throws {
+        let waiting = #"{"id":"p1","scope":"user","text":"Prefers tea.","status":"pending","source":"t1","validFrom":1}"#
+        let later = Flag()
+        later.on = false
+        let (base, daemon) = Page.daemon { _, path in (200, Page.list(path.contains("status=pending") && later.on ? waiting : "")) }
+        let m = CentralMemoryModel(session: MemoryStub.session)
+        let page = Task { await m.follow(base) }
+        try await until { m.loaded }
+        #expect(m.pending.isEmpty)
+        later.on = true
+        m.changed(on: URL(string: "http://another.test")!, ["pending": 9])
+        #expect(m.pendingCount == 0, "another Mac")
+        m.changed(on: base, ["type": "memories.updated", "active": 1, "pending": 1])
+        #expect(m.pendingCount == 1)
+        try await until { m.pending.map(\.id) == ["p1"] }
+        page.cancel()
+        await page.value
+        let asked = daemon.requests.count
+        m.changed(on: base, ["pending": 2])
+        #expect(m.pendingCount == 2, "the Settings row still follows")
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(daemon.requests.count == asked, "a closed page asks for nothing")
+    }
+
+    @Test func thePageHearsTheEventOfItsMac() async throws {
+        let (base, _) = Page.daemon { _, _ in (200, Page.list()) }
+        let shared = CentralMemoryModel.shared
+        let store = FondationStoreViewModel(baseURL: base)
+        await shared.loadSummary(base)
+        shared.apply(["counts": .object(["active": .number(1), "pending": .number(0)])])
+        let line = #"{"payload":{"frame":"event_delta","seq":0,"event":{"type":"memories.updated","active":3,"pending":2}}}"#
+        await store.applyWireFrame(try #require(DecodedWireFrame.decode(Data(line.utf8))))
+        #expect(shared.pendingCount == 2)
+        #expect(shared.rowValue == "2 to review")
+    }
+
+    @Test func aPastMemorySaysWhatReplacedItAndComesBack() async {
+        let old = #"{"id":"o1","scope":"user","text":"Lives in Lyon.","validFrom":1,"validTo":5,"supersededBy":"m1"}"#
+        let (base, daemon) = Page.daemon { _, path in
+            path.contains("closed=true") ? (200, Page.list(old, more: #","newer":{"o1":"Lives in Nantes."}"#)) : (200, Page.list())
+        }
+        let m = CentralMemoryModel(session: MemoryStub.session)
+        await m.load(base)
+        #expect(m.past.map(\.id) == ["o1"])
+        #expect(m.newer["o1"] == "Lives in Nantes.")
+        await m.useAgain(m.past[0])
+        #expect(daemon.requests.contains("POST /api/memories/o1/approve"))
+    }
+
+    @Test func anOlderMacHasNoPastMemories() async {
+        let (base, _) = Page.daemon { _, _ in (200, Page.list()) }
+        let m = CentralMemoryModel(session: MemoryStub.session)
+        await m.load(base)
+        #expect(m.past.isEmpty)
+    }
+
+    private func until(_ done: () -> Bool) async throws {
+        for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(done())
+    }
+
     @Test func learningThatCannotRunIsSaid() throws {
         let m = CentralMemoryModel(session: MemoryStub.session)
         m.apply(try Self.object(Page.list(more: #","learning":{"failedAt":1,"reason":"The account is at its limit."}"#)))

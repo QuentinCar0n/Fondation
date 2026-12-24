@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use fondation_protocol::{ApprovalDecision, SECRET_APPROVAL_PREFIX};
@@ -25,12 +25,13 @@ const LIST_TIMEOUT: Duration = Duration::from_secs(70);
 const MAX_CHOICES: usize = 12;
 const SHOWN_CHARS: usize = 120;
 
-/// The approval card of one use, or the "which one" card. Names only, never a value.
+/// The approval card of one use, the "which one" card, or the card that asks to unlock a source.
+/// Names only, never a value.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct SecretCard {
     /// `secapr_...`, also the `request_id` of the card in the chat.
     pub request_id: String,
-    /// `approve` or `choose`.
+    /// `approve`, `choose` or `unlock`.
     pub kind: &'static str,
     /// The chat, or `extension:<id>`.
     pub session: String,
@@ -46,7 +47,7 @@ pub struct SecretCard {
     /// `page` or `process`.
     pub destination: &'static str,
     pub fields: Vec<String>,
-    /// Answers to offer on an approval card: `once`, `session`, `always`, `deny`.
+    /// Answers to offer: `once`, `session`, `always`, `deny`, or `unlock`, `deny`.
     pub choices: Vec<&'static str>,
     /// Items to offer on a "which one" card, in order.
     pub items: Vec<CardItem>,
@@ -84,6 +85,10 @@ pub enum Pick {
 #[async_trait]
 pub trait Approver: Send + Sync {
     async fn approve(&self, card: &SecretCard, timeout: Duration) -> Reply;
+    /// Any approval means "unlock it". By default nobody can be asked.
+    async fn unlock(&self, _card: &SecretCard, _timeout: Duration) -> Reply {
+        Reply::NoAnswer
+    }
     async fn choose(&self, _card: &SecretCard, _timeout: Duration) -> Pick {
         Pick::Unsupported
     }
@@ -115,6 +120,12 @@ impl Found {
             title: &self.item.title,
         }
     }
+}
+
+/// A locked source that may hold the item no other source has.
+struct Locked {
+    source: Arc<dyn SecretSource>,
+    message: String,
 }
 
 /// Removes the card from the pending list however the wait ends.
@@ -187,6 +198,27 @@ impl SecretBroker {
         cards
     }
 
+    /// The answer the card `request_id` really gives: "for this session" and "always" count as
+    /// once when the card does not offer them, whatever the app sent.
+    pub(crate) fn narrow(&self, request_id: &str, decision: ApprovalDecision) -> ApprovalDecision {
+        let choice = match decision {
+            ApprovalDecision::ApproveSession => "session",
+            ApprovalDecision::ApproveAlways => "always",
+            _ => return decision,
+        };
+        let offered = !request_id.starts_with(SECRET_APPROVAL_PREFIX)
+            || self
+                .cards
+                .lock()
+                .get(request_id)
+                .is_some_and(|c| c.choices.contains(&choice));
+        if offered {
+            decision
+        } else {
+            ApprovalDecision::ApproveOnce
+        }
+    }
+
     pub fn always(&self) -> Vec<AlwaysGrant> {
         self.grants.always()
     }
@@ -232,7 +264,21 @@ impl SecretBroker {
         }
         let gate = self.gate(&ask);
         let _one_at_a_time = gate.lock().await;
-        let outcome = self.settle(&ask, approver).await;
+        let deadline = Instant::now() + ask.timeout;
+        let mut still_locked = None;
+        let outcome = loop {
+            let locked = match self.settle(&ask, approver).await {
+                Ok(outcome) => break outcome,
+                Err(locked) => locked,
+            };
+            let again = still_locked.replace(locked.source.id().to_string());
+            let again = again.as_deref() == Some(locked.source.id());
+            if !self.ask_unlock(&ask, &locked, again, approver).await {
+                break locked.outcome();
+            }
+            locked.source.unlock().await;
+            ask.timeout = deadline.saturating_duration_since(Instant::now());
+        };
         tracing::info!(
             requester = ask.requester.key.split(':').next().unwrap_or(""),
             outcome = outcome_name(&outcome),
@@ -241,7 +287,8 @@ impl SecretBroker {
         outcome
     }
 
-    async fn settle(&self, ask: &Ask, approver: &dyn Approver) -> Outcome {
+    /// `Err`: a locked source hides whether the item exists.
+    async fn settle(&self, ask: &Ask, approver: &dyn Approver) -> Result<Outcome, Locked> {
         let sources: Vec<_> = self
             .sources
             .read()
@@ -257,6 +304,7 @@ impl SecretBroker {
         .await;
         let mut found = Vec::new();
         let mut blocked = None;
+        let mut locked = None;
         for (source, list) in sources.iter().zip(lists) {
             match list {
                 Ok(items) => found.extend(items.into_iter().map(|item| Found {
@@ -266,6 +314,12 @@ impl SecretBroker {
                 Err(e) if e.absent() => {}
                 Err(e) => {
                     tracing::info!(source = source.id(), status = %e.status, "secret_source_unavailable");
+                    if e.locked() && locked.is_none() {
+                        locked = Some(Locked {
+                            source: Arc::clone(source),
+                            message: e.message.clone(),
+                        });
+                    }
                     blocked.get_or_insert_with(|| unavailable(source.as_ref(), e));
                 }
             }
@@ -280,12 +334,15 @@ impl SecretBroker {
         };
         if candidates.is_empty() {
             if let Some(item) = matched.other_site {
-                return Outcome::OtherSite { item };
+                return Ok(Outcome::OtherSite { item });
             }
-            return blocked.unwrap_or(Outcome::NotFound);
+            return match locked {
+                Some(l) => Err(l),
+                None => Ok(blocked.unwrap_or(Outcome::NotFound)),
+            };
         }
         if matches!(&ask.destination, Destination::Page(s) if !s.secure()) {
-            return Outcome::NotSecure;
+            return Ok(Outcome::NotSecure);
         }
         let candidates: Vec<&Found> = candidates.into_iter().map(|i| &found[i]).collect();
         // A "no" is not asked again under another card.
@@ -293,7 +350,7 @@ impl SecretBroker {
             .iter()
             .any(|f| self.grants.refused(ask, f.reference()))
         {
-            return Outcome::Refused;
+            return Ok(Outcome::Refused);
         }
         let mut allowed = candidates
             .iter()
@@ -302,12 +359,54 @@ impl SecretBroker {
             && allowed.next().is_none()
         {
             tracing::info!(source = one.source.id(), scope = ?scope, "secret_use_allowed_before");
-            return self.read(ask, one).await;
+            return Ok(self.read(ask, one).await);
         }
-        if certain && candidates.len() == 1 {
-            return self.ask_use(ask, candidates[0], approver).await;
+        Ok(if certain && candidates.len() == 1 {
+            self.ask_use(ask, candidates[0], approver).await
+        } else {
+            self.ask_which(ask, &candidates, approver).await
+        })
+    }
+
+    /// Asks to unlock the source. `again`: the last attempt left it locked.
+    async fn ask_unlock(
+        &self,
+        ask: &Ask,
+        locked: &Locked,
+        again: bool,
+        approver: &dyn Approver,
+    ) -> bool {
+        let source = locked.source.as_ref();
+        if ask.timeout.is_zero() || self.grants.unlock_refused(ask, source.id()) {
+            return false;
         }
-        self.ask_which(ask, &candidates, approver).await
+        let mut lines = Vec::new();
+        if again {
+            lines.push(format!("Still locked: {}", shown(&locked.message)));
+        }
+        lines.push(format!("Needed for: {}", destination_title(ask)));
+        lines.push(values_line(ask));
+        lines.extend(common_lines(ask));
+        let title = format!("{} is locked", source.title());
+        let mut card = self.card(ask, "unlock", title, lines.join("\n"));
+        card.request_id = format!(
+            "{SECRET_APPROVAL_PREFIX}unlock_{}",
+            uuid::Uuid::new_v4().simple()
+        );
+        card.source = Some(source.id().into());
+        card.source_title = Some(source.title().into());
+        card.choices = vec!["unlock", "deny"];
+        let shown = self.show(&card);
+        let reply = approver.unlock(&card, ask.timeout).await;
+        drop(shown);
+        match reply {
+            Reply::NoAnswer => false,
+            Reply::Decision(ApprovalDecision::Deny { .. }) => {
+                self.grants.refuse_unlock(ask, source.id());
+                false
+            }
+            Reply::Decision(_) => true,
+        }
     }
 
     async fn read(&self, ask: &Ask, found: &Found) -> Outcome {
@@ -382,16 +481,9 @@ impl SecretBroker {
             "{}: Fondation would like to use \"{}\" for {}",
             found.source.title(),
             shown(&found.item.title),
-            ask.destination.title()
+            destination_title(ask)
         );
-        let mut lines = vec![format!(
-            "Values: {}",
-            ask.fields
-                .iter()
-                .map(field_title)
-                .collect::<Vec<_>>()
-                .join(", ")
-        )];
+        let mut lines = vec![values_line(ask)];
         if let Some(v) = &found.item.vault {
             lines.push(format!("Vault: {}", shown(v)));
         }
@@ -435,7 +527,7 @@ impl SecretBroker {
         let found = &found[..found.len().min(MAX_CHOICES)];
         let title = format!(
             "Which item should Fondation use for {}?",
-            ask.destination.title()
+            destination_title(ask)
         );
         let mut card = self.card(ask, "choose", title, common_lines(ask).join("\n"));
         card.items = found
@@ -478,6 +570,21 @@ impl SecretBroker {
     }
 }
 
+/// An extension reads its file itself: the card names it instead of a command.
+fn destination_title(ask: &Ask) -> String {
+    match ask.destination {
+        Destination::Process if ask.requester.key.starts_with("extension:") => {
+            shown(&ask.requester.title)
+        }
+        _ => ask.destination.title(),
+    }
+}
+
+fn values_line(ask: &Ask) -> String {
+    let fields: Vec<_> = ask.fields.iter().map(field_title).collect();
+    format!("Values: {}", fields.join(", "))
+}
+
 fn common_lines(ask: &Ask) -> Vec<String> {
     let mut lines = Vec::new();
     if let (Destination::Process, Some(site)) = (&ask.destination, &ask.site) {
@@ -489,6 +596,13 @@ fn common_lines(ask: &Ask) -> Vec<String> {
         lines.push(format!("Reason it gave: {reason}"));
     }
     lines
+}
+
+impl Locked {
+    fn outcome(&self) -> Outcome {
+        let e = SourceFailure::new("locked", self.message.clone());
+        unavailable(self.source.as_ref(), e)
+    }
 }
 
 fn unavailable(source: &dyn SecretSource, e: SourceFailure) -> Outcome {

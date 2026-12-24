@@ -126,12 +126,14 @@ impl WantedField {
 /// Who asks. `key` is what an "always" approval is bound to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Requester {
-    /// `project:<id>`, `bot:<id>`, `automation:<id>`, `schedule:<id>` or `extension:<id>`.
+    /// `project:<id>`, `bot:<id>`, `automation:<id>`, `schedule:<id>`, `thread:<id>` or
+    /// `extension:<id>`.
     pub key: String,
     pub title: String,
 }
 
-/// Where the value goes. The daemon enforces a page; a process is the requester's own command.
+/// Where the value goes. The daemon enforces a page. It only writes a file for a process: which
+/// command reads that file is the requester's choice, and the daemon never sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Destination {
     Page(Site),
@@ -154,13 +156,14 @@ impl Destination {
         match self {
             Self::Page(s) => s.host.clone(),
             Self::AnyPage => "a page in the browser".into(),
-            Self::Process => "a command".into(),
+            Self::Process => "a command the agent runs".into(),
         }
     }
 
-    /// One use only when the destination is not known well enough to remember an answer.
+    /// An answer is remembered only for a destination the daemon enforces. Anything else is
+    /// allowed one use at a time.
     pub(super) fn bound(&self) -> bool {
-        !matches!(self, Self::AnyPage)
+        matches!(self, Self::Page(_))
     }
 }
 
@@ -225,6 +228,10 @@ impl SourceFailure {
         }
     }
 
+    pub(super) fn locked(&self) -> bool {
+        self.status == "locked"
+    }
+
     /// The source is not on this computer, so it cannot hold the item.
     pub fn absent(&self) -> bool {
         matches!(self.status.as_str(), "not_installed" | "cli_missing")
@@ -251,6 +258,9 @@ pub trait SecretSource: Send + Sync {
     fn release(&self) -> Release {
         Release::Fondation
     }
+    /// The user agreed to unlock the source: whatever has to happen before [`Self::items`] is
+    /// asked again. Nothing when listing shows the prompt of the manager by itself.
+    async fn unlock(&self) {}
     /// Every item the source lets Fondation see, without any value.
     async fn items(&self) -> Result<Vec<SavedItem>, SourceFailure>;
     /// Values by wanted field name, after the user approved. A field the item lacks is left out.

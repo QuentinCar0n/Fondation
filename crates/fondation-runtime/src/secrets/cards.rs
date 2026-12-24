@@ -295,6 +295,11 @@ impl Approver for ThreadApprover {
         }
     }
 
+    /// The same timeline item: its `request_id` says that it unlocks and allows no secret.
+    async fn unlock(&self, card: &SecretCard, timeout: Duration) -> Reply {
+        self.approve(card, timeout).await
+    }
+
     async fn choose(&self, card: &SecretCard, timeout: Duration) -> Pick {
         let kind = TurnItemKind::UserInputRequest {
             request_id: card.request_id.clone(),

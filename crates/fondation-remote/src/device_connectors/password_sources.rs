@@ -34,6 +34,7 @@ pub const ONEPASSWORD: &str = "onepassword";
 /// `onepass-mcp install` and the user's `~/.claude.json`.
 pub const ONEPASS_SERVER_NAME: &str = "onepass";
 
+const ONEPASS_APP: &str = "/Applications/OnePass.app";
 const ONEPASS_HELPER: &str = "/Applications/OnePass.app/Contents/Helpers/onepass-mcp";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 const OP_TIMEOUT: Duration = Duration::from_secs(60);
@@ -153,6 +154,19 @@ pub fn onepass_launch() -> OnePassLaunch {
                 })
         })
         .clone()
+}
+
+/// Brings the installed OnePass to the front, where the user unlocks it.
+pub async fn open_onepass() {
+    if cfg!(target_os = "macos") {
+        let opened = tokio::process::Command::new("/usr/bin/open")
+            .args(["-a", ONEPASS_APP])
+            .status()
+            .await;
+        if !opened.is_ok_and(|s| s.success()) {
+            tracing::warn!("onepass_open_failed");
+        }
+    }
 }
 
 /// `mcpServers.onepass` of a Claude config, only when it runs OnePass's own relay.

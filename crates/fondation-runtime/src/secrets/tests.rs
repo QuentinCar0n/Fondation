@@ -129,6 +129,7 @@ fn supabase() -> SavedItem {
 struct Script {
     replies: Mutex<Vec<Reply>>,
     picks: Mutex<Vec<Pick>>,
+    unlocks: Mutex<Vec<Reply>>,
     cards: Mutex<Vec<SecretCard>>,
 }
 
@@ -161,6 +162,10 @@ impl Approver for Script {
     async fn choose(&self, card: &SecretCard, _: Duration) -> Pick {
         self.cards.lock().push(card.clone());
         self.picks.lock().pop().expect("an unexpected question")
+    }
+    async fn unlock(&self, card: &SecretCard, _: Duration) -> Reply {
+        self.cards.lock().push(card.clone());
+        self.unlocks.lock().pop().unwrap_or(Reply::NoAnswer)
     }
 }
 
@@ -399,6 +404,147 @@ async fn a_session_approval_stays_in_its_session() {
     let user = Script::says([deny()]);
     b.resolve(&ask, &user).await;
     assert_eq!(user.shown(), 1);
+}
+
+/// Nobody can say which command will read the file: an approval is good for one use.
+#[tokio::test]
+async fn a_command_is_approved_one_use_at_a_time() {
+    let src = FakeSource::with(
+        "fake",
+        vec![item("t1", "Deploy token", ItemKind::Token, &[])],
+    );
+    let b = broker(&[&src]);
+    let ask = token_ask("Deploy token");
+    for answer in [
+        ApprovalDecision::ApproveAlways,
+        ApprovalDecision::ApproveSession,
+        ApprovalDecision::ApproveOnce,
+    ] {
+        let user = Script::says([answer.clone()]);
+        assert!(approved(&b.resolve(&ask, &user).await));
+        assert_eq!(user.shown(), 1, "{answer:?}: asked again");
+        let card = user.cards.lock()[0].clone();
+        assert_eq!(card.choices, ["once", "deny"]);
+        assert_eq!(
+            card.title,
+            "FakePass: Fondation would like to use \"Deploy token\" for a command the agent runs"
+        );
+        assert!(b.always().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn always_approvals_already_given_to_commands_stop_applying() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(FondationStore::open(dir.path()).unwrap());
+    let grant = |id: &str, item: &str, destination: &str| {
+        json!({ "id": id, "requester": "project:p1", "requester_title": "an agent in Soma",
+            "source": "fake", "source_title": "FakePass", "item_id": item, "item": item,
+            "destination": destination, "destination_title": "a command",
+            "fields": ["password", "token", "username"], "created_ms": 1 })
+    };
+    let kept = json!([
+        grant("sag_command", "t1", "process"),
+        grant("sag_page", "it_supa", "page:supabase.com"),
+    ]);
+    store.put_kv("secret_approvals.always", &kept, 1).unwrap();
+    let src = FakeSource::with(
+        "fake",
+        vec![item("t1", "Deploy token", ItemKind::Token, &[]), supabase()],
+    );
+    let b = SecretBroker::new(Some(Arc::clone(&store)));
+    b.set_sources(vec![src]);
+    let user = Script::says([deny()]);
+    let out = b.resolve(&token_ask("Deploy token"), &user).await;
+    assert_eq!((out, user.shown()), (Outcome::Refused, 1));
+    // The approval for a page stays; the other one is gone from the list and from the disk.
+    let page = login_ask("https://supabase.com");
+    assert!(approved(&b.resolve(&page, &Script::default()).await));
+    let ids: Vec<String> = b.always().into_iter().map(|g| g.id).collect();
+    assert_eq!(ids, ["sag_page"]);
+    let stored = store.get_kv("secret_approvals.always").unwrap().unwrap();
+    assert!(!stored.to_string().contains("sag_command"));
+}
+
+#[tokio::test]
+async fn a_locked_manager_asks_to_be_unlocked_then_goes_on() {
+    let src = FakeSource::failing("fake", "locked");
+    let b = broker(&[&src]);
+    let ask = login_ask("https://app.supabase.com");
+
+    // Unlock pressed while it stays locked: a second card says so, then "Not now".
+    let user = Script {
+        unlocks: Mutex::new(vec![
+            Reply::Decision(deny()),
+            Reply::Decision(ApprovalDecision::ApproveOnce),
+        ]),
+        ..Default::default()
+    };
+    let out = b.resolve(&ask, &user).await;
+    assert!(
+        matches!(&out, Outcome::Unavailable { status, .. } if status == "locked"),
+        "{out:?}"
+    );
+    let cards = user.cards.lock().clone();
+    assert_eq!(cards.len(), 2);
+    assert_eq!(cards[0].kind, "unlock");
+    assert_eq!(cards[0].title, "FakePass is locked");
+    assert_eq!(
+        cards[0].detail,
+        "Needed for: app.supabase.com\nValues: username, password\nAsked by: an agent in Soma\nReason it gave: Open the project"
+    );
+    assert_eq!(cards[0].choices, ["unlock", "deny"]);
+    assert!(cards[0].request_id.starts_with("secapr_unlock_"));
+    assert!(
+        cards[1]
+            .detail
+            .starts_with("Still locked: Unlock it, then try again.\n")
+    );
+    // Refused: no other card in this turn, for any page or command.
+    let user = Script::default();
+    let out = b.resolve(&token_ask("Deploy token"), &user).await;
+    assert!(matches!(out, Outcome::Unavailable { .. }));
+    assert_eq!(user.shown(), 0);
+
+    // The next turn: unlocked by the time the user answers, the usual approval follows.
+    struct Unlocks(Arc<FakeSource>, Script);
+    #[async_trait]
+    impl Approver for Unlocks {
+        async fn approve(&self, card: &SecretCard, t: Duration) -> Reply {
+            self.1.approve(card, t).await
+        }
+        async fn unlock(&self, card: &SecretCard, _: Duration) -> Reply {
+            self.1.cards.lock().push(card.clone());
+            *self.0.items.lock() = Ok(vec![supabase()]);
+            Reply::Decision(ApprovalDecision::ApproveOnce)
+        }
+    }
+    let mut next = ask.clone();
+    next.run = Some("run_2".into());
+    let user = Unlocks(
+        Arc::clone(&src),
+        Script::says([ApprovalDecision::ApproveOnce]),
+    );
+    assert!(approved(&b.resolve(&next, &user).await));
+    let kinds: Vec<_> = user.1.cards.lock().iter().map(|c| c.kind).collect();
+    assert_eq!(kinds, ["unlock", "approve"]);
+}
+
+#[tokio::test]
+async fn only_a_lock_that_hides_the_item_asks_to_be_unlocked() {
+    let ask = login_ask("https://supabase.com");
+    for status in ["approve", "integration_off", "error"] {
+        let user = Script::default();
+        broker(&[&FakeSource::failing("fake", status)])
+            .resolve(&ask, &user)
+            .await;
+        assert_eq!(user.shown(), 0, "{status}");
+    }
+    let locked = FakeSource::failing("locked", "locked");
+    let ok = FakeSource::with("fake", vec![supabase()]);
+    let user = Script::says([ApprovalDecision::ApproveOnce]);
+    broker(&[&locked, &ok]).resolve(&ask, &user).await;
+    assert_eq!(user.cards.lock()[0].kind, "approve");
 }
 
 #[tokio::test]
@@ -765,13 +911,54 @@ async fn refused_or_locked_never_falls_back_to_the_entry_card() {
     assert_eq!(again["status"], "declined");
 
     *src.items.lock() = Err(SourceFailure::new("locked", "FakePass is locked."));
-    let out = ask_in_chat(&rt, args).await.unwrap().unwrap();
+    let call = ask_in_chat(&rt, args);
+    let card = next_card(&mut events).await;
+    let TurnItemKind::ApprovalRequest {
+        request_id, title, ..
+    } = &card
+    else {
+        panic!("{card:?}");
+    };
+    assert!(request_id.starts_with("secapr_unlock_"));
+    assert_eq!(title, "FakePass is locked");
+    respond(&rt, &card, deny());
+    let out = call.await.unwrap().unwrap();
     assert_eq!(out["status"], "source_unavailable");
     assert_eq!(out["state"], "locked");
     assert_eq!(out["source"], "FakePass");
     let page = rt.store.get_thread_page(THREAD, None, 100).unwrap();
     let shown = serde_json::to_string(&page).unwrap();
     assert!(!shown.contains("secret_request"), "{shown}");
+}
+
+/// An app that still offers more than the card does: the answer is kept, and shown, as once.
+#[tokio::test]
+async fn an_answer_the_card_does_not_offer_is_stored_as_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = FakeSource::with(
+        "fake",
+        vec![item("t1", "Deploy token", ItemKind::Token, &[])],
+    );
+    let rt = chat(dir.path(), &[&src]);
+    let mut events = rt.events_tx.subscribe();
+    let answers = [
+        ApprovalDecision::ApproveAlways,
+        ApprovalDecision::ApproveSession,
+    ];
+    for (n, answer) in answers.into_iter().enumerate() {
+        let call = ask_in_chat(&rt, json!({ "label": "Deploy token", "delivery": "file" }));
+        let card = next_card(&mut events).await;
+        respond(&rt, &card, answer);
+        let out = call.await.unwrap().unwrap();
+        assert_eq!(out["status"], "approved");
+        let file = std::path::PathBuf::from(out["file"].as_str().unwrap());
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
+        let page = rt.store.get_thread_page(THREAD, None, 100).unwrap();
+        let shown = serde_json::to_string(&page).unwrap();
+        assert_eq!(shown.matches("\"approve_once\"").count(), n + 1, "{shown}");
+        assert!(!shown.contains("approve_always") && !shown.contains("approve_session"));
+    }
+    assert!(rt.secrets.always().is_empty());
 }
 
 #[tokio::test]
@@ -898,7 +1085,7 @@ async fn an_extension_gets_an_approval_or_an_answer_never_a_field() {
     assert_eq!(ev["source"], "approval_request");
     assert_eq!(
         ev["message"],
-        "FakePass: Fondation would like to use \"DEPLOY_TOKEN\" for a command"
+        "FakePass: Fondation would like to use \"DEPLOY_TOKEN\" for the extension dev.x"
     );
     let id = ev["request_id"].as_str().unwrap().to_string();
     assert!(approvals.resolve("dev.x", &id, true).is_some());
@@ -909,8 +1096,16 @@ async fn an_extension_gets_an_approval_or_an_answer_never_a_field() {
     let file = std::path::PathBuf::from(out["file"].as_str().unwrap());
     assert_eq!(std::fs::read_to_string(&file).unwrap(), VALUE);
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
-    // The session approval holds.
-    let out = ask("DEPLOY_TOKEN").await.unwrap();
+    // One use: the next one asks again, whatever the first answer was.
+    let call = ask("DEPLOY_TOKEN");
+    let id = loop {
+        let ev = serde_json::to_value(live.recv().await.unwrap().1).unwrap();
+        if ev["source"] == "approval_request" {
+            break ev["request_id"].as_str().unwrap().to_string();
+        }
+    };
+    assert!(approvals.answer_waiting(&id, ApprovalDecision::ApproveOnce));
+    let out = call.await.unwrap();
     assert_eq!(out["status"], "approved");
     let file = std::path::PathBuf::from(out["file"].as_str().unwrap());
     let _ = std::fs::remove_dir_all(file.parent().unwrap());

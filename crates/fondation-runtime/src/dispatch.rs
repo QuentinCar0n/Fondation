@@ -187,6 +187,14 @@ impl CoreRuntime {
             let now = now_ms();
             let notes = executor.begin(&state, &envelope)?;
             let mut command = envelope.command;
+            if let OrchestrationCommand::RespondApproval {
+                request_id,
+                decision,
+                ..
+            } = &mut command
+            {
+                *decision = self.secrets.narrow(request_id, decision.clone());
+            }
             item_ordinal::normalize(&self.store, &state, &mut command);
             branch::fill_initial_branch(&state, &mut command);
             // Issue #6: a turn for a provider instance that is not registered (a removed account,

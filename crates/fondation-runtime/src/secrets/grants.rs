@@ -15,6 +15,8 @@ use crate::sys::now_ms;
 const KV_ALWAYS: &str = "secret_approvals.always";
 /// How long a refusal holds when the request belongs to no turn.
 const REFUSAL_WITHOUT_TURN: Duration = Duration::from_secs(10 * 60);
+/// Destination of a refusal that is about a whole source.
+const UNLOCK: &str = "unlock";
 const REFUSAL_IN_TURN: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// An "Always allow" the user gave. Names only, never a value.
@@ -28,7 +30,7 @@ pub struct AlwaysGrant {
     pub source_title: String,
     pub item_id: String,
     pub item: String,
-    /// `page:<registrable domain>` or `process`.
+    /// `page:<registrable domain>`.
     pub destination: String,
     pub destination_title: String,
     pub fields: Vec<String>,
@@ -85,17 +87,26 @@ fn field_keys(ask: &Ask) -> Vec<String> {
 
 impl Grants {
     pub fn new(store: Option<Arc<FondationStore>>) -> Self {
-        let always = store
+        let mut always: Vec<AlwaysGrant> = store
             .as_ref()
             .and_then(|s| s.get_kv(KV_ALWAYS).ok().flatten())
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default();
-        Self {
+        let before = always.len();
+        // An earlier version kept approvals for "a command", which covered any command.
+        always.retain(|g| g.destination.starts_with("page:"));
+        let dropped = before - always.len();
+        let grants = Self {
             store,
             always: Mutex::new(always),
             session: Mutex::new(HashSet::new()),
             refused: Mutex::new(Vec::new()),
+        };
+        if dropped > 0 {
+            tracing::info!(count = dropped, "secret_approvals_for_commands_dropped");
+            grants.persist(&grants.always());
         }
+        grants
     }
 
     fn persist(&self, list: &[AlwaysGrant]) {
@@ -205,6 +216,15 @@ impl Grants {
     }
 
     pub fn refuse(&self, ask: &Ask, item: ItemRef<'_>) {
+        self.refuse_for(ask, item.source, item.id, ask.destination.key());
+    }
+
+    /// The user said no to unlocking this source.
+    pub fn refuse_unlock(&self, ask: &Ask, source: &str) {
+        self.refuse_for(ask, source, "", UNLOCK.into());
+    }
+
+    fn refuse_for(&self, ask: &Ask, source: &str, item_id: &str, destination: String) {
         let now = Instant::now();
         let hold = if ask.run.is_some() {
             REFUSAL_IN_TURN
@@ -216,23 +236,30 @@ impl Grants {
         refused.push(Refusal {
             session: ask.session.clone(),
             run: ask.run.clone(),
-            source: item.source.into(),
-            item_id: item.id.into(),
-            destination: ask.destination.key(),
+            source: source.into(),
+            item_id: item_id.into(),
+            destination,
             until: now + hold,
         });
     }
 
     /// The user already said no to this item for this destination in this turn.
     pub fn refused(&self, ask: &Ask, item: ItemRef<'_>) -> bool {
+        self.refused_for(ask, item.source, item.id, &ask.destination.key())
+    }
+
+    pub fn unlock_refused(&self, ask: &Ask, source: &str) -> bool {
+        self.refused_for(ask, source, "", UNLOCK)
+    }
+
+    fn refused_for(&self, ask: &Ask, source: &str, item_id: &str, destination: &str) -> bool {
         let now = Instant::now();
-        let destination = ask.destination.key();
         self.refused.lock().iter().any(|r| {
             r.until > now
                 && r.session == ask.session
                 && r.run == ask.run
-                && r.source == item.source
-                && r.item_id == item.id
+                && r.source == source
+                && r.item_id == item_id
                 && r.destination == destination
         })
     }

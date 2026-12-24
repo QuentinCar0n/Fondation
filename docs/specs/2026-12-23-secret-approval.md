@@ -2,8 +2,8 @@
 
 Owner request: when a secret exists in a password manager, an agent, a bot, an automation or
 the driven browser never shows a "type your password" field. Fondation asks to use the saved
-item, the user approves (once, for the session, always), and the value goes to the page or to
-the process. It never goes through the model or the logs.
+item, the user approves (once, for the session, always; for a command, once only), and the value
+goes to the page or to the process. It never goes through the model or the logs.
 
 The daemon side is written. This page is the contract for the apps: sections 2 to 6 are what
 the daemon sends and accepts, section 7 names the Swift files to change.
@@ -26,8 +26,9 @@ One function decides: `SecretBroker::resolve` (`crates/fondation-runtime/src/sec
 3. One certain match: approval card. A doubt (several items, or an item without a site): a
    question that asks which item. Fondation never guesses.
 4. No match in any source: the entry card `secret_request`, as before.
-5. A source that is on but locked or broken: a clear state, no entry card, because the secret
-   may be saved there.
+5. A source that is on but locked: the unlock card (section 3b), then the search again. A source
+   that is broken, or stays locked: a clear state. Never an entry card, because the secret may be
+   saved there.
 6. A refusal holds for the turn. The same item is not proposed again under another card.
 
 Approvals:
@@ -35,12 +36,17 @@ Approvals:
 | Answer | Bound to | Kept |
 | --- | --- | --- |
 | Once | this request | not kept |
-| Session | chat, requester, item, destination, kinds of fields | in memory, until the daemon restarts |
-| Always | requester, item, destination, kinds of fields | KV `secret_approvals.always`, until revoked |
+| Session | chat, requester, item, page, kinds of fields | in memory, until the daemon restarts |
+| Always | requester, item, page, kinds of fields | KV `secret_approvals.always`, until revoked |
 
-The destination is `page:<registrable domain>` or `process`. The requester is `bot:<id>`,
-`automation:<id>`, `schedule:<id>`, `extension:<id>`, `project:<id>`, or `thread:<id>` for a
-chat without a project. Turning a source off removes its approvals.
+Session and always exist only for `page:<registrable domain>`, because the daemon enforces the
+page. A command (`process`) and a page that nobody named are allowed one use at a time. The daemon
+refuses more: it offers `["once", "deny"]`, it stores and shows any wider answer as `approve_once`,
+and at its start it drops the "always" approvals that an earlier version kept for commands. The
+reason is in section 10.
+
+The requester is `bot:<id>`, `automation:<id>`, `schedule:<id>`, `extension:<id>`, `project:<id>`,
+or `thread:<id>` for a chat without a project. Turning a source off removes its approvals.
 
 ## 2. Approval card in a chat
 
@@ -61,7 +67,8 @@ It is the existing `approval_request` timeline item. What tells it apart is the 
 Card texts, in English, written by the daemon:
 
 - Title: `<Source>: Fondation would like to use "<item>" for <destination>`. The destination is
-  the host of the page, `a command`, or `a page in the browser`.
+  the host of the page, `a command the agent runs`, `a page in the browser`, or the name of the
+  extension (`the extension <id>`).
 - Detail, one line each, in this order. A line without a value is left out.
   - `Values: username, password` (also `API token`, or the label of the field)
   - `Vault: <name>`
@@ -80,8 +87,10 @@ Buttons for a `secapr_` card:
 | Always allow | `"approve_always"` |
 | Don't allow | `{"deny":{"feedback":null}}` |
 
-- Show only the answers in `choices` of the card (section 4). A page that the agent did not name
-  gives `["once", "deny"]`.
+- Show only the answers in `choices` of the card (section 4). A command, an extension, and a page
+  that the agent did not name give `["once", "deny"]`.
+- The card never names a program. The daemon writes a file and does not see which command reads
+  it, so a name could only be the agent's own text.
 - `approve_always` exists only for `secapr_` cards. Any other card reads it as once.
 - An unanswered card closes itself with `{"deny":{"feedback":"timeout"}}`.
 - Only the user answers this card. A parent agent cannot answer it for its sub-agent.
@@ -114,6 +123,32 @@ It is the existing `user_input_request` item, with a `secapr_` id, one question,
   typed there would stay in the chat.
 - Picking an item allows one use of it. `none` opens the entry card. Dismiss is a refusal.
 - At most 12 items.
+
+## 3b. "Unlock" card in a chat
+
+When a source that is on is locked, and no other source has the item, the chat gets an
+`approval_request` with a `secapr_unlock_` id. It allows the use of nothing.
+
+```json
+{
+  "type": "approval_request",
+  "request_id": "secapr_unlock_5f0c...",
+  "title": "1Password is locked",
+  "command": "Needed for: app.supabase.com\nValues: username, password\nAsked by: an agent in Soma\nReason it gave: Open the dashboard",
+  "decision": null
+}
+```
+
+- Buttons: `Unlock` (`Unlock on Mac` on the iPhone and the iPad) sends `"approve_once"`. `Not now`
+  sends `{"deny":{"feedback":null}}`. No other button, and no way to type the value instead.
+- `Unlock` starts the manager's own unlock on the Mac: 1Password shows its prompt when it is asked
+  for its items, and OnePass opens its window (Fondation waits up to 60 seconds for it). The usual
+  approval card follows when the item is there.
+- Still locked: a new card, with `Still locked: <message>` as its first line.
+- `Not now` holds for the turn, for every item of this source. The requester gets
+  `source_unavailable`, as it does when nobody answers.
+- An answered card reads `Unlock requested`, never `Allowed`.
+- An extension has no chat: it gets `source_unavailable` at once.
 
 ## 4. Pending cards and "always" approvals
 
@@ -148,7 +183,8 @@ It is the existing `user_input_request` item, with a `secapr_` id, one question,
 }
 ```
 
-- `kind` is `approve` or `choose`. On `choose`, `items` holds
+- `kind` is `approve`, `unlock` or `choose`. On `unlock`, `choices` is `["unlock", "deny"]` and
+  `item` is `null`. On `choose`, `items` holds
   `{title, source, source_title, vault, account}` and `choices` is empty.
 - `vault`, `site`, `source`, `source_title`, `item` and `account` can be `null`.
 - `destination` of a pending card is `page` or `process`.
@@ -194,7 +230,7 @@ An agent reads these states. The apps do not have to show them, but a transcript
 | `saved` | as before | the user typed it |
 | `declined` | `note` | refused: not asked again in this turn |
 | `timed_out`, `cancelled` | `note` | no answer |
-| `source_unavailable` | `source`, `state`, `message` | locked, or another problem |
+| `source_unavailable` | `source`, `state`, `message` | locked and not unlocked from the card, or another problem |
 | `use_manager` | `source`, `server`, `item` | the manager delivers the value itself (OnePass) |
 | `site_mismatch` | `item` | the named item is for another site |
 | `insecure_page` | `note` | the page is not HTTPS |
@@ -213,9 +249,9 @@ In the driven browser, `preview_status` and the other tab tools return
 `use_manager`, `source_unavailable` or `by_hand`. The "Password needed" card shows only for
 `by_hand`.
 
-An extension card uses the notice of the extension approvals.
-`POST /api/extensions/{id}/approvals/{request_id}` accepts `{"approved": true}` as before, or
-`{"decision": "approve_session"}`.
+An extension card uses the notice of the extension approvals, with `Allow once` and `Not now`.
+`POST /api/extensions/{id}/approvals/{request_id}` accepts `{"approved": true}` as before. The
+wider `{"decision": "approve_session"}` counts as once.
 
 ## 7. Swift files to change
 
@@ -268,10 +304,23 @@ Fondation, after the approval of OnePass, would close the second and third gaps.
   page can still encode it in a script, or see it in a screenshot of a text field. An agent that
   gets a file can read this file.
 
-## 10. Open questions
+## 10. Decisions
 
-1. A source that is on and locked blocks the entry card. The way out is to unlock it or to turn
-   it off. Is a "Type it instead" button wanted on that state?
-2. "Always" from a plain chat covers every agent of the project. Should it be the chat only?
-3. "Always" for a command is bound to "a command", not to one program. Should it be offered at
-   all for commands?
+Settled on 2026-12-23:
+
+1. No "Type it instead" on a locked source. The unlock card is the way out.
+2. A command is approved one use at a time. With `delivery: "file"` the daemon writes a file and
+   returns its path; the agent then runs a command in its own shell. The daemon never sees this
+   command, so it cannot bind an approval to it, and it cannot check a name that the agent gives.
+   A session approval would cover every later command of the chat, whatever it does.
+
+Defaults that the owner can still change: the words "Not now", and the project as the scope of
+"Always" from a chat (every agent of the project, not the chat only).
+
+Open, for the owner:
+
+- **A tool that runs the command (option C).** The daemon would run the command itself, with the
+  value in its environment. Then the program on the card would be the real one, "for this session"
+  could mean this exact command, and no file would be needed. The cost: the command would run
+  outside the sandbox and the permission mode of the agent's provider, so Fondation would need its
+  own rules for it. Not built.

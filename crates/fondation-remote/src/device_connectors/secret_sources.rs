@@ -14,6 +14,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use axum::Json;
@@ -279,6 +280,10 @@ struct OnePassSource {
     launch: Option<ps::OnePassLaunch>,
 }
 
+/// How long the user has to unlock OnePass once its window is open, and how often to look.
+const ONEPASS_UNLOCK: Duration = Duration::from_secs(60);
+const ONEPASS_LOOK: Duration = Duration::from_secs(2);
+
 #[async_trait]
 impl SecretSource for OnePassSource {
     fn id(&self) -> &str {
@@ -293,6 +298,16 @@ impl SecretSource for OnePassSource {
     fn release(&self) -> Release {
         Release::Manager {
             server: ps::ONEPASS_SERVER_NAME.into(),
+        }
+    }
+    /// OnePass is unlocked in its own window: opens it and waits for the user.
+    async fn unlock(&self) {
+        if self.launch.is_none() && ps::onepass_launch().installed() {
+            ps::open_onepass().await;
+        }
+        let end = Instant::now() + ONEPASS_UNLOCK;
+        while matches!(self.items().await, Err(e) if e.status == LOCKED) && Instant::now() < end {
+            tokio::time::sleep(ONEPASS_LOOK).await;
         }
     }
     async fn items(&self) -> Result<Vec<SavedItem>, SourceFailure> {
@@ -440,7 +455,6 @@ pub(super) async fn api_revoke_secret_approvals(State(st): State<DcState>) -> Js
 #[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
-    use std::time::Duration;
 
     use fondation_protocol::ApprovalDecision;
     use fondation_runtime::secrets::{
@@ -539,8 +553,7 @@ mod tests {
         h.sources.lock().onepassword.enabled = true;
         let status = async || {
             // `op account list` answers "connected" while 1Password is locked.
-            *h.op_status.lock() =
-                Some((std::time::Instant::now(), ps::Probe::new("connected", None)));
+            *h.op_status.lock() = Some((Instant::now(), ps::Probe::new("connected", None)));
             h.password_sources().await["sources"][2].clone()
         };
         let source = |op: &PathBuf| OnePasswordSource {
@@ -622,6 +635,43 @@ esac
             matches!(&out, Outcome::Unavailable { source, status, .. } if source == "1Password" && status == "locked"),
             "{out:?}"
         );
+    }
+
+    /// OnePass shows no prompt when it is asked for its items: the wait ends once the user
+    /// unlocked it in its own window.
+    #[tokio::test]
+    async fn the_unlock_of_onepass_waits_for_its_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let relay = script(
+            dir.path(),
+            "relay.sh",
+            r#"#!/bin/sh
+here="$(dirname "$0")"
+while IFS= read -r line; do
+  case "$line" in
+    *'"id":1'*) echo '{"jsonrpc":"2.0","id":1,"result":{}}' ;;
+    *list_vaults*)
+      if [ -f "$here/looked" ]; then
+        echo '{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"untrusted_vault_data\":[{\"id\":\"a\"}]}"}]}}'
+      else
+        touch "$here/looked"
+        echo '{"jsonrpc":"2.0","id":2,"result":{"isError":true,"content":[{"type":"text","text":"OnePass is locked or not running"}]}}'
+      fi ;;
+    *list_items*) echo '{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"untrusted_vault_data\":[]}"}]}}' ;;
+  esac
+done
+"#,
+        );
+        let source = OnePassSource {
+            hub: hub(),
+            launch: Some(ps::OnePassLaunch {
+                command: relay,
+                args: vec![],
+            }),
+        };
+        source.unlock().await;
+        assert!(dir.path().join("looked").exists());
+        assert!(source.items().await.is_ok());
     }
 
     #[tokio::test]

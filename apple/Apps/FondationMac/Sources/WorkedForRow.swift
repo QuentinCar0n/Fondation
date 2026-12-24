@@ -5,6 +5,7 @@ import SwiftUI
 struct WorkedForRow: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.timelineContext) private var context
+    @Environment(\.timelineStore) private var store
     @UIModeSetting private var mode
     let items: [TurnItem]
     let durationMs: Int64
@@ -13,10 +14,11 @@ struct WorkedForRow: View {
     /// Open or closed, kept outside the row so a rebuild while the turn streams keeps it (issue #7).
     @State private var folds = WorkFoldExpansion.shared
     private var expanded: Bool {
-        folds.isExpanded(runId: items.first?.runId ?? "", firstItemId: items.first?.id, running: running)
+        folds.isExpanded(items, running: running)
     }
     private func toggle() {
-        folds.set(!expanded, runId: items.first?.runId ?? "", firstItemId: items.first?.id, running: running)
+        let waiting = store?.currentPage?.thread.runState.waitingRunId
+        folds.set(!expanded, items, waiting: waiting != nil && waiting == items.first?.runId && FActivity.usesActivityRow(mode))
     }
 
     /// Simple mode: the working row under the thread opened these steps and closes them (issue #7),

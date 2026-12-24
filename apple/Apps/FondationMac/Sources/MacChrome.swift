@@ -1530,12 +1530,15 @@ struct TimelineMinimapOverlay: View {
     }
 }
 
-/// Perf: the minimap entries of the last build, kept while the items, the working run, the thread's
+/// Perf: the minimap entries of the last build, kept while the timeline's blocks, the thread's
 /// provider and the provider marks used are the same (`==` on the same array storage is a pointer check).
 @MainActor
 private enum TimelineMinimapEntryCache {
     private static var items: [TurnItem] = []
     private static var workingRunId: String?
+    /// The steps opened or closed, and "Tool calls in chat": they change the rows, so the marks too (#7).
+    private static var runningWork = TimelineRunningWork.fold
+    private static var toolCalls: String?
     private static var threadProvider: String?
     /// `driverKind` of each provider the last build asked for.
     private static var drivers: [String: String] = [:]
@@ -1543,7 +1546,10 @@ private enum TimelineMinimapEntryCache {
 
     static func entries(_ items: [TurnItem], workingRunId: String?, threadProvider: String?,
                         driverKind: (String) -> String) -> [TimelineMinimapEntry] {
+        let running = TimelineRunningWork.current(runId: workingRunId)
+        let toolCalls = UserDefaults.standard.string(forKey: Pref.toolCallsInChat)
         if !ChatPerfFlags.legacy, workingRunId == Self.workingRunId, threadProvider == Self.threadProvider,
+           running == runningWork, toolCalls == Self.toolCalls,
            items == Self.items, drivers.allSatisfy({ driverKind($0.key) == $0.value }) {
             return entries
         }
@@ -1556,6 +1562,8 @@ private enum TimelineMinimapEntryCache {
         }
         Self.items = items
         Self.workingRunId = workingRunId
+        Self.runningWork = running
+        Self.toolCalls = toolCalls
         Self.threadProvider = threadProvider
         Self.drivers = used
         Self.entries = built

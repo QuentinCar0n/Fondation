@@ -55,7 +55,8 @@ struct SentDraftKillTests {
         app.drafts.save("A", .init(text: "words"))
         app.drafts.flush()
         app.outbox.add(OutboxMessage(threadId: "A", text: "words"), from: "A")
-        #expect(launch().drafts.draft("A") == nil, "the draft is over before anything goes to the host")
+        // The disk as it is, without the repair of a launch: the draft is over before anything goes to the host.
+        #expect(ComposerDraftStore(disk: disk).draft("A") == nil)
         await app.outbox.run("A", host: host)
         let next = launch()
         #expect(next.drafts.draft("A") == nil && next.outbox.messages.isEmpty && host.ran.map(\.text) == ["words"])

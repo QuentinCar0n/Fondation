@@ -50,7 +50,25 @@ steps:
   - mac: { gone: "thinking-row", timeout_ms: 5000 }
   - mac: { press: "npm run build -- --mode production --report verbose" }
   - mac: { gone: "line 001", timeout_ms: 3000 }
+  - mac: { visible: "fd.sidechat.send", timeout_ms: 3000 }
+  - mac: { count: "fd.sidechat.stop", equals: 0 }
   - mac: { screenshot: "SD1-over" }
+  # Stop, in the place of the send button while a turn is open and the field is empty.
+  - daemon: { send: "Build it again /build 40" }
+  - wait: { daemon: "count(items where kind=='command_execution') == 2", timeout_ms: 15000 }
+  - mac: { visible: "fd.sidechat.stop", timeout_ms: 3000 }
+  - mac: { count: "fd.sidechat.send", equals: 0 }
+  - mac: { screenshot: "SD1-stop" }
+  - mac: { type: "fd.sidechat.field", text: "Also check the tests" }
+  - mac: { visible: "fd.sidechat.send", timeout_ms: 2000 }
+  - mac: { count: "fd.sidechat.stop", equals: 0 }
+  - mac: { key: "cmd+a" }
+  - mac: { key: "delete" }
+  - mac: { visible: "fd.sidechat.stop", timeout_ms: 2000 }
+  - mac: { press: "fd.sidechat.stop" }
+  - wait: { daemon: "run.state == 'cancelled'", timeout_ms: 10000 }
+  - mac: { visible: "fd.sidechat.send", timeout_ms: 5000 }
+  - mac: { screenshot: "SD1-stopped" }
 teardown:
   - daemon: { dispatch: { type: cancel_run, thread_id: "${side}", reason: "bench" } }
   - daemon: { delete: "/api/providers/bench-commands", optional: true }

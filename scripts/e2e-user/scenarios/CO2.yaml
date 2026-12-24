@@ -22,7 +22,10 @@ steps:
   - mac: { press: "Retry Check the links" }
   - wait: { daemon: "count(items where kind=='subagent') == 3", timeout_ms: 10000 }
   - wait: { daemon: "count(items where kind=='subagent' && status=='failed') == 2", timeout_ms: 20000 }
+  - mac: { count: "Subagent, Check the links", equals: 2 }
   - sleep: 1000
+  # The pointer rests on the row of this chat, which then shows Archive in place of "Needs you": CO7 checks the list of the Mac.
+  - mac: { count: "Needs you" }
   - mac: { screenshot: "CO2-retried-light" }
   - daemon: { send: "And these\n/coordinate\nIndex the docs /hang\nRun the tests /hang\nBuild the site /hang" }
   - wait: { daemon: "count(items where kind=='subagent' && status=='waiting_for_slot') >= 1", timeout_ms: 20000 }
@@ -44,6 +47,9 @@ steps:
   - ios: { screenshot: "CO2-question-dark-large" }
   - simulator: { appearance: "light", content_size: "large" }
   - sleep: 1500
+  # The answer field is one line high again.
+  - ios: { screenshot: "CO2-question-back-to-large-light" }
+  - ios: { visible: "CO2 cards, Needs you", timeout_ms: 3000 }
   - ios: { swipe: "down" }
   - sleep: 1500
   - ios: { tap: "Show 1 more", timeout_ms: 2000, optional: true }
@@ -57,30 +63,104 @@ steps:
   - simulator: { content_size: "accessibility-extra-large" }
   - sleep: 1500
   - ios: { screenshot: "CO2-cards-dark-large" }
-  # A second question comes under the first one, out of the list's sight: the pill tells of it. The first one ends, the second is seen, the pill goes.
+  # Several questions: one card at a time, "1 of 2" in its header, the next one after the answer, and no pill nor banner beside it. The
+  # one on screen keeps its place and the words typed in it when a third one comes. The button of the new messages is above the card.
   - simulator: { appearance: "light", content_size: "large" }
   - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.3}", reason: "bench" } }
   - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.4}", reason: "bench" } }
   - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.5}", reason: "bench" } }
   - daemon: { send: "One more\n/coordinate\nName the release /question" }
   - wait: { daemon: "count(items where kind=='subagent' && status=='waiting_for_input') == 2", timeout_ms: 20000 }
-  - ios: { visible: "Subagent has a question", timeout_ms: 8000 }
-  - ios: { visible: "Pick the transport asks", timeout_ms: 5000 }
+  - both: { visible: "Request 1 of 2", timeout_ms: 5000 }
+  - both: { visible: "Pick the transport asks", timeout_ms: 2000 }
+  - both: { count: "Name the release asks", equals: 0 }
+  - both: { count: "Subagent has a question", equals: 0 }
   - sleep: 1000
-  - ios: { screenshot: "CO2-second-question-light" }
-  - ios: { swipe: "up", on: "fd.child.question" }
+  - ios: { visible: "fd.thread.newMessages", timeout_ms: 2000 }
+  - ios: { above: "fd.thread.newMessages", below: "fd.child.question" }
+  - mac: { screenshot: "CO2-first-of-two-light" }
+  - ios: { screenshot: "CO2-first-of-two-light" }
+  - ios: { type: "fd.child.question.field", text: "Use QUIC" }
+  - daemon: { send: "Another one\n/coordinate\nSign the build /question" }
+  - wait: { daemon: "count(items where kind=='subagent' && status=='waiting_for_input') == 3", timeout_ms: 20000 }
+  - let: { more: "items.filter((i) => i.kind.type === 'subagent').slice(6).map((i) => i.kind.child_thread_id)" }
+  - both: { visible: "Request 1 of 3", timeout_ms: 5000 }
+  - ios: { visible: "Pick the transport asks", timeout_ms: 2000 }
+  - ios: { value: "fd.child.question.field", equals: "Use QUIC" }
+  - both: { count: "Subagent has a question", equals: 0 }
+  - ios: { screenshot: "CO2-first-of-three-light" }
+  # The answer ends the sub-agent that asked, and no other one.
+  - ios: { tap: "fd.child.question.send" }
+  - wait: { daemon: "items.some((i) => i.kind.type === 'subagent' && i.kind.child_thread_id === vars.kids[1] && i.kind.status === 'completed')", timeout_ms: 8000 }
+  # Which sub-agent got which answer, as the daemon has it: `answers` goes to the journal of the run.
+  - let: { answer: "(r) => r.json.thread.title + ': ' + r.json.items.filter((i) => i.kind.type === 'user_input_request').map((i) => i.kind.answer || 'no answer').join(' / ')" }
+  - daemon: { get: "/api/threads/${kids.1}?limit=400", as: q1 }
+  - daemon: { get: "/api/threads/${more.0}?limit=400", as: q2 }
+  - daemon: { get: "/api/threads/${more.1}?limit=400", as: q3 }
+  - let: { answers: "[vars.q1, vars.q2, vars.q3].map(vars.answer)" }
+  - check: { daemon: "/Pick the transport.*: Use QUIC$/.test(vars.answers[0]) && /Name the release.*: no answer$/.test(vars.answers[1]) && /Sign the build.*: no answer$/.test(vars.answers[2])", blocking: true }
+  - check: { daemon: "vars.more.every((k) => items.some((i) => i.kind.type === 'subagent' && i.kind.child_thread_id === k && i.kind.status === 'waiting_for_input'))", blocking: true }
+  - both: { visible: "Name the release asks", timeout_ms: 5000 }
+  - both: { visible: "Request 1 of 2", timeout_ms: 2000 }
+  - both: { count: "Pick the transport asks", equals: 0 }
+  - ios: { value: "fd.child.question.field", equals: "" }
+  - sleep: 1000
+  - mac: { screenshot: "CO2-next-after-answer-light" }
+  - ios: { screenshot: "CO2-next-after-answer-light" }
+  # Withdrawn, not answered: the last one takes the place, alone.
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${more.0}", reason: "bench" } }
+  - both: { visible: "Sign the build asks", timeout_ms: 5000 }
+  - both: { gone: "Request 1 of", timeout_ms: 2000 }
+  - both: { count: "Name the release asks", equals: 0 }
+  - both: { count: "Subagent has a question", equals: 0 }
+  - check: { daemon: "items.some((i) => i.kind.type === 'subagent' && i.kind.child_thread_id === vars.more[1] && i.kind.status === 'waiting_for_input')", blocking: true }
+  - sleep: 1000
+  - mac: { screenshot: "CO2-last-one-light" }
+  - ios: { screenshot: "CO2-last-one-light" }
+  # Answered from the Mac, by an option: it reaches the last sub-agent, and the two others keep what they had.
+  - mac: { press: "WebSocket binaire zstd" }
+  - wait: { daemon: "items.some((i) => i.kind.type === 'subagent' && i.kind.child_thread_id === vars.more[1] && i.kind.status === 'completed')", timeout_ms: 8000 }
+  - both: { gone: "Sign the build asks", timeout_ms: 5000 }
+  - daemon: { get: "/api/threads/${kids.1}?limit=400", as: q1 }
+  - daemon: { get: "/api/threads/${more.0}?limit=400", as: q2 }
+  - daemon: { get: "/api/threads/${more.1}?limit=400", as: q3 }
+  - let: { answers: "[vars.q1, vars.q2, vars.q3].map(vars.answer)" }
+  - check: { daemon: "/Pick the transport.*: Use QUIC$/.test(vars.answers[0]) && /Name the release.*: The question closed before it was answered.$/.test(vars.answers[1]) && /Sign the build.*: WebSocket binaire zstd$/.test(vars.answers[2])", blocking: true }
+  # Nothing waits any more: the list says so.
+  - ios: { gone: "CO2 cards, Needs you", timeout_ms: 5000 }
+  - mac: { count: "Needs you" }
+  - mac: { screenshot: "CO2-list-after-light" }
+  # An approval, then a form, at the largest text: each answer can be read and tapped, and the messages stay above the card.
+  - daemon: { create_thread: { title: "CO2 requests", mode: "supervised" } }
+  - daemon: { dispatch: { type: set_thread_mode, thread_id: "${thread}", mode: coordinator } }
+  - simulator: { content_size: "accessibility-extra-large" }
+  - daemon: { send: "Split this up\n/coordinate\nPush the branch /approve push" }
+  - wait: { daemon: "count(items where kind=='subagent' && status=='waiting_for_input') == 1", timeout_ms: 20000 }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", E2E_TEXT_SIZE: "20" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - both: { visible: "git push origin main", timeout_ms: 15000 }
   - sleep: 1500
-  - ios: { screenshot: "CO2-second-question-scrolled-light" }
-  - ios: { visible: "Subagent has a question", timeout_ms: 5000 }
-  - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.1}", reason: "bench" } }
-  - let: { last: "items.filter((i) => i.kind.type === 'subagent').at(-1).kind.child_thread_id" }
-  - ios: { gone: "Pick the transport asks", timeout_ms: 8000 }
-  - ios: { visible: "Name the release asks", timeout_ms: 5000 }
-  - ios: { gone: "Subagent has a question", timeout_ms: 5000 }
-  - sleep: 1000
-  - ios: { screenshot: "CO2-second-question-alone-light" }
+  - mac: { screenshot: "CO2-approval-largest" }
+  - ios: { screenshot: "CO2-approval-largest" }
+  - ios: { tap: "fd.approval.approve" }
+  - wait: { daemon: "count(items where kind=='subagent' && status=='completed') == 1", timeout_ms: 10000 }
+  - daemon: { send: "One more\n/coordinate\nPrepare the release /question form" }
+  - wait: { daemon: "count(items where kind=='subagent' && status=='waiting_for_input') == 1", timeout_ms: 20000 }
+  - both: { visible: "fd.child.form", timeout_ms: 10000 }
+  - sleep: 1500
+  - mac: { screenshot: "CO2-form-largest" }
+  - ios: { screenshot: "CO2-form-largest" }
+  - ios: { swipe: "up", on: "fd.child.form" }
+  - sleep: 800
+  - ios: { screenshot: "CO2-form-end-largest" }
+  - simulator: { content_size: "large" }
+  - sleep: 1500
+  - ios: { screenshot: "CO2-form-back-to-large" }
 teardown:
-  - daemon: { dispatch: { type: cancel_run, thread_id: "${last}", reason: "bench" } }
+  - let: { reqs: "items.filter((i) => i.kind.type === 'subagent').map((i) => i.kind.child_thread_id)" }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${reqs.1}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${more.0}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${more.1}", reason: "bench" } }
   - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.1}", reason: "bench" } }
   - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.3}", reason: "bench" } }
   - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.4}", reason: "bench" } }

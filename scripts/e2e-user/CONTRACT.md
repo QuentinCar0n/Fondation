@@ -134,7 +134,7 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.mainChat.request` / `.next` / `.fold` / `.panel` | Main chat, above the message field: the chat whose request waits, the next request (from two on), hide or show the card, the whole panel. The card is the usual `fd.question.card`, `fd.approval.card` or `fd.plan.card` | |
 | `fd.child.question` / `.field` / `.option` / `.send`, `fd.child.form`, `fd.child.approval` | Above the message field of a chat: the request of one of its sub-agents, one card at a time | request id |
 | `fd.child.place` | In the header of that card, from two requests on: "1 of 2", spoken "Request 1 of 2" | |
-| `fd.sidechat.field` / `.send` / `.queued` / `.failure` | Side chat: message field, Send, one waiting message (repeated), why a message did not leave | |
+| `fd.sidechat.field` / `.send` / `.stop` / `.queued` / `.failure` | Side chat: message field, Send, Stop in its place during a turn with an empty field, one waiting message (repeated), why a message did not leave | |
 | `fd.mainChat.status` | Main chat: the line above the message field, opens the live view | |
 | `fd.mainChat.live.section` | Live view: header of one state | `<state> <count>` |
 | `fd.mainChat.live.chat` / `.close` / `.empty` | Live view: one chat (repeated), Close, no chat active | |

@@ -22,6 +22,8 @@ steps:
   - let: { again: "items.filter((i) => i.kind.type === 'subagent').at(-1).kind.child_thread_id" }
   - daemon: { get: "/api/threads/${kids.0}?limit=400", as: first }
   - daemon: { get: "/api/threads/${again}?limit=400", as: second }
+  # The new card has the title of the first one.
+  - check: { daemon: "vars.first.json.thread.title === vars.second.json.thread.title", blocking: true }
   - let: { task: "(r) => r.json.items.find((i) => i.kind.type === 'user_message').kind.text" }
   - check: { daemon: "vars.again !== vars.kids[0] && vars.task(vars.first) === vars.task(vars.second)", blocking: true }
   - check: { daemon: "items.some((i) => i.kind.type === 'subagent' && i.kind.child_thread_id === vars.kids[1] && i.kind.status === 'running')", blocking: true }

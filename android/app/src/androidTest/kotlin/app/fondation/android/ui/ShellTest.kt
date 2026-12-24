@@ -7,6 +7,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -223,7 +226,8 @@ class ShellTest {
         // The rows of the empty field are still there for a moment.
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Ctrl+9").fetchSemanticsNodes().isEmpty() && compose.onAllNodesWithText("Ctrl+1").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
-        text("Ctrl+1").performClick()
+        // By its action, not by a touch: the keyboard may still be moving the row.
+        compose.onNode(hasText("Ctrl+1") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntil(5_000) { h.shell.state.value.tab == Tab.Usage }
         assertFalse(h.shell.state.value.palette)
     }

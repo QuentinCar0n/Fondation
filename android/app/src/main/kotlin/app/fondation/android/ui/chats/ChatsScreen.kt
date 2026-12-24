@@ -138,6 +138,9 @@ fun ChatsScreen(viewModel: ChatsViewModel, navigator: Navigator, modifier: Modif
     ) { padding ->
         val direction = LocalLayoutDirection.current
         PullToRefreshBox(state.refreshing, viewModel::refresh, Modifier.fillMaxSize()) {
+            // The rows of this composition: the list measures them again and again, they must not change under it.
+            val shown = state
+            val waiting = unsent.filter { state.projectFilter == null || it.projectId == state.projectFilter }.takeIf { state.shell != null && state.query.isBlank() && state.selection == null }.orEmpty()
             LazyColumn(
                 Modifier.fillMaxSize(), list,
                 contentPadding = PaddingValues(
@@ -145,8 +148,8 @@ fun ChatsScreen(viewModel: ChatsViewModel, navigator: Navigator, modifier: Modif
                     bottom = padding.calculateBottomPadding() + LocalTabBarHeight.current + if (state.selection != null || state.undo != null) 150.dp else 12.dp,
                 ),
             ) {
-                if (state.shell != null && state.query.isBlank() && state.selection == null) unsentTasks(unsent.filter { state.projectFilter == null || it.projectId == state.projectFilter }, controller, swipes) { discarding = it }
-                chatsContent(state, controller, swipes, tablet, opened)
+                unsentTasks(waiting, controller, swipes) { discarding = it }
+                chatsContent(shown, controller, swipes, tablet, opened)
             }
         }
         BottomBar(state, controller, Modifier.align(Alignment.BottomCenter).padding(bottom = padding.calculateBottomPadding() + LocalTabBarHeight.current + 12.dp))

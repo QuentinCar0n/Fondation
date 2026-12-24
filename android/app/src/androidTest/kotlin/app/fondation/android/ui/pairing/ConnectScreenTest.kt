@@ -161,7 +161,8 @@ class ConnectScreenTest {
         waitFor("Scan Mac QR code")
         compose.onNodeWithText("Pair now").assertIsNotEnabled()
         field().performTextInput("fondation://pair?env=e&endpoint=http")
-        compose.onNodeWithText("Pair now").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Pair now").performScrollTo().assertIsEnabled().performClick()
         waitFor("This pairing link is incomplete.")
     }
 

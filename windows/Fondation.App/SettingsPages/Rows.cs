@@ -25,7 +25,13 @@ internal sealed class Rows(AppServices services)
 
     public Source<bool> Bool(string key) => Pref(key, () => Prefs.Bool(key), v => Prefs.Set(key, v));
     public Source<string> Text(string key) => Pref(key, () => Prefs.Text(key), v => Prefs.Set(key, v));
-    public Source<int> Int(string key) => Pref(key, () => (int)Prefs.Number(key), v => Prefs.Set(key, v));
+    /// <param name="usual">For a setting whose usual value is not in the registry of the core.</param>
+    public Source<int> Int(string key, int usual = 0)
+    {
+        int Get() => (int)Prefs.Number(key, usual);
+        var pref = Pref(key, Get, v => Prefs.Set(key, v));
+        return Rust.SettingSpec(key)?.defaultValue is null ? pref with { Changed = () => Get() != usual } : pref;
+    }
 
     private Source<T> Pref<T>(string key, Func<T> get, Action<T> set)
     {
@@ -107,8 +113,8 @@ internal sealed class Rows(AppServices services)
     }
 
     /// <summary>SIntPicker.</summary>
-    public FrameworkElement Numbers(string key, int from, int to, string text, string label, double width = 110) =>
-        Live(Int(key), (v, set) => Wide(Fields.Picker(v.ToString(), [.. Enumerable.Range(from, to - from + 1).Select(n => new PickerOption(n.ToString(), text.Fill(("n", n))))], s => set(int.Parse(s)), label, false), width));
+    public FrameworkElement Numbers(string key, int from, int to, string text, string label, double width = 110, int usual = 0) =>
+        Live(Int(key, usual), (v, set) => Wide(Fields.Picker(v.ToString(), [.. Enumerable.Range(from, to - from + 1).Select(n => new PickerOption(n.ToString(), text.Fill(("n", n))))], s => set(int.Parse(s)), label, false), width));
 
     /// <summary>A slider with its value beside it.</summary>
     public FrameworkElement Slider(string key, double from, double to, double step, string text, string label, double width = 148)

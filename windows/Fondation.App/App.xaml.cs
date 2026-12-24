@@ -38,10 +38,13 @@ public partial class App : Application
         var platform = new WindowsPlatform(log.Write);
         var services = new AppServices(core, session, settings, prefs, platform, Post, log.Write);
         AreaList.Register(services.Registry);
+        Speak(prefs.Text("pref.language"));
 
         window = new MainWindow(services);
         services.MainWindowHandle = () => WinRT.Interop.WindowNative.GetWindowHandle(window);
         services.MainRoot = () => window.Content.XamlRoot;
+        services.ShowWindow = window.ShowInFront;
+        services.SnapShots = new SettingsPages.SnapShots(services);
         // Later: the window must not go while it handles the key that ends it.
         platform.QuitNow = () => ui.TryEnqueue(window.Quit);
         platform.FocusPane = window.FocusPane;
@@ -55,6 +58,7 @@ public partial class App : Application
             AppDomain.CurrentDomain.FirstChanceException += (_, e) => log.Write($"after the end: {e.Exception.GetType().Name} {e.Exception.Message} {new System.Diagnostics.StackTrace(1)}");
 #endif
             services.Quit.End();
+            services.SnapShots.Dispose();
             services.Launch.End();
             services.CloseSurfaceWindows();
             session.Dispose();
@@ -84,12 +88,28 @@ public partial class App : Application
         {
             if (!part.StartsWith("fondation:", StringComparison.OrdinalIgnoreCase) || !Uri.TryCreate(part, UriKind.Absolute, out var link)) continue;
             if (link.Host == "thread" && link.AbsolutePath.Trim('/') is { Length: > 0 } id) services.Shell.Open(Uri.UnescapeDataString(id));
+            else if (link.Host == "settings") services.OpenSettings(Uri.UnescapeDataString(link.AbsolutePath.Trim('/')));
             else services.Commands.Run("link:" + link.AbsoluteUri);
             return;
         }
         // Only what the jump list offers: a link of a web page must not run any command.
         var words = arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim('"')).ToList();
         if (words.IndexOf("--command") is >= 0 and var at && at + 1 < words.Count && words[at + 1] is "chat.new" or "settings") services.Commands.Run(words[at + 1]);
+    }
+
+    /// <summary>
+    /// Settings > General > Language: the texts of Windows inside the app (dialogs, menus of the fields) take it before
+    /// the first window. The texts of the app are in English only.
+    /// </summary>
+    private void Speak(string language)
+    {
+        try
+        {
+            // Kept by Windows from one start to the next: "" gives it back.
+            Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = language is "en" or "fr" ? language : "";
+            if (language is "en" or "fr") System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = System.Globalization.CultureInfo.CurrentUICulture = new(language);
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or ArgumentException or InvalidOperationException) { log.Write($"language: {e.Message}"); }
     }
 
     private void SetJumpList()

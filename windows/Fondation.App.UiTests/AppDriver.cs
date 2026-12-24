@@ -214,7 +214,7 @@ public sealed class AppDriver : IDisposable
         var before = Shows("fd.settings.nav.data");
         SetAdvanced(true);
         OpenSettings("general");
-        Until("the switch of the folders", () => Window.FindFirstDescendant("srow:project grouping"))!.FindFirstDescendant(c => c.ByControlType(FlaUI.Core.Definitions.ControlType.Button))!.AsToggleButton().Toggle();
+        Until("the switch of the folders", () => Window.FindFirstDescendant(c => c.ByClassName("ToggleSwitch").And(c.ByName("Project grouping")))).AsToggleButton().Toggle();
         SetAdvanced(before);
         OpenSettings("general");
     }

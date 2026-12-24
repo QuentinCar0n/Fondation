@@ -102,13 +102,13 @@ public sealed partial class AppearancePage : UserControl
         return Rows.Live(rows.Bool(Separate), (separate, _) =>
         {
             var mono = rows.Text(Mono);
-            var size = rows.Int(CodeSize);
+            var size = rows.Int(CodeSize, 13);
             var both = new Source<(string, int)>(() => (mono.Get(), size.Get()), _ => { }, (e, act) => { mono.Follow(e, act); size.Follow(e, act); },
                 () => mono.Changed!() || size.Changed!(), () => { mono.Reset!(); size.Reset!(); });
             var section = new SettingsSection(Texts.Look_Typography)
             {
                 rows.Row(both, separate ? Texts.Look_Code : Texts.Look_Mono, separate ? Texts.Look_CodeDetail : Texts.Look_MonoDetail,
-                    Kit.Row(8, new FontPicker(services, rows, Mono, "Cascadia Mono", Texts.Look_MonoFamily), rows.Numbers(CodeSize, 10, 18, Texts.Look_Px, Texts.Look_CodeSize)),
+                    Kit.Row(8, new FontPicker(services, rows, Mono, "Cascadia Mono", Texts.Look_MonoFamily), rows.Numbers(CodeSize, 10, 18, Texts.Look_Px, Texts.Look_CodeSize, usual: 13)),
                     separate ? Texts.Look_CodeReset : Texts.Look_MonoReset),
                 Rows.Live(both, (_, _) => new Border
                 {
@@ -119,9 +119,9 @@ public sealed partial class AppearancePage : UserControl
             if (separate)
             {
                 section.Add(new SettingsRow(Texts.Look_Prompt, Texts.Look_PromptDetail, Kit.Row(8, new FontPicker(services, rows, "pref.appearance.promptFontFamily", Texts.Look_SameAsMono, Texts.Look_PromptFamily),
-                    rows.Numbers("pref.appearance.promptFontSize", 10, 20, Texts.Look_Px, Texts.Look_PromptSize))));
+                    rows.Numbers("pref.appearance.promptFontSize", 10, 20, Texts.Look_Px, Texts.Look_PromptSize, usual: 14))));
                 section.Add(new SettingsRow(Texts.Look_Terminal, Texts.Look_TerminalDetail, Kit.Row(8, new FontPicker(services, rows, "pref.appearance.terminalFontFamily", Texts.Look_SameAsMono, Texts.Look_TerminalFamily),
-                    rows.Numbers("pref.appearance.terminalFontSize", 9, 20, Texts.Look_Px, Texts.Look_TerminalSize))));
+                    rows.Numbers("pref.appearance.terminalFontSize", 9, 20, Texts.Look_Px, Texts.Look_TerminalSize, usual: 12))));
             }
             section.Add(rows.Switch("pref.appearance.wordWrap", Texts.Look_Wrap, Texts.Look_WrapDetail, Texts.Look_WrapName, Texts.Look_WrapReset));
             // "Font smoothing" of the Mac has no counterpart: WinUI always draws text in shades of gray.

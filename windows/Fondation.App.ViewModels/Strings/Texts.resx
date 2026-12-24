@@ -1983,6 +1983,79 @@ New thread in current project: Shift+click</value></data>
   <data name="ImportPrefs_Kept" xml:space="preserve"><value>Kept</value></data>
   <data name="ImportPrefs_UiState" xml:space="preserve"><value>UI state</value></data>
   <data name="ImportPrefs_Unsupported" xml:space="preserve"><value>Unsupported</value></data>
+  <data name="Settings_PageFailed" xml:space="preserve"><value>This page could not be shown</value></data>
+  <data name="Snap_Title" xml:space="preserve"><value>SnapShots</value></data>
+  <data name="Snap_Detail" xml:space="preserve"><value>Capture a window and attach it to your current draft.</value></data>
+  <data name="Snap_Enable" xml:space="preserve"><value>Enable snapshots</value></data>
+  <data name="Snap_Manage" xml:space="preserve"><value>Manage capture</value></data>
+  <data name="Snap_TurnOn" xml:space="preserve"><value>Turn this on to set up snapshots.</value></data>
+  <data name="Snap_SetUp" xml:space="preserve"><value>Set up active-window snapshots</value></data>
+  <data name="Snap_Ready" xml:space="preserve"><value>Ready to capture</value></data>
+  <data name="Snap_FinishShortcut" xml:space="preserve"><value>Finish shortcut setup</value></data>
+  <data name="Snap_Text" xml:space="preserve"><value>App text</value></data>
+  <data name="Snap_TextDetail" xml:space="preserve"><value>Include text and controls when the app makes them available.</value></data>
+  <data name="Snap_TextName" xml:space="preserve"><value>Include app text in snapshots</value></data>
+  <data name="Snap_Shortcut" xml:space="preserve"><value>Shortcut</value></data>
+  <data name="Snap_ShortcutDetail" xml:space="preserve"><value>Capture the window you're using without switching apps.</value></data>
+  <data name="Snap_RecordName" xml:space="preserve"><value>Record snapshot shortcut, currently {label}</value></data>
+  <data name="Snap_Press" xml:space="preserve"><value>Press shortcut…</value></data>
+  <data name="Snap_ChangeShortcut" xml:space="preserve"><value>Change shortcut</value></data>
+  <data name="Snap_ChangeName" xml:space="preserve"><value>Change snapshot shortcut</value></data>
+  <data name="Snap_RemoveShortcut" xml:space="preserve"><value>Remove shortcut</value></data>
+  <data name="Snap_PressEsc" xml:space="preserve"><value>Press your shortcut. Esc cancels.</value></data>
+  <data name="Snap_Removed" xml:space="preserve"><value>Shortcut removed.</value></data>
+  <data name="Snap_SaveFailed" xml:space="preserve"><value>Couldn't save capture settings. {error}</value></data>
+  <data name="Snap_AlreadySet" xml:space="preserve"><value>This shortcut is already set up.</value></data>
+  <data name="Snap_Conflict" xml:space="preserve"><value>Fondation already uses this for "{command}".</value></data>
+  <data name="Snap_ReadyToSave" xml:space="preserve"><value>Ready to save.</value></data>
+  <data name="Snap_EnableFirst" xml:space="preserve"><value>Enable capture to continue</value></data>
+  <data name="Snap_Use" xml:space="preserve"><value>Use {label} from another app to capture a window.</value></data>
+  <data name="Snap_NeedsModifier" xml:space="preserve"><value>Add a letter, number, or function key to your shortcut.</value></data>
+  <data name="Snap_Taken" xml:space="preserve"><value>Another app already uses this shortcut.</value></data>
+  <data name="Snap_CheckFailed" xml:space="preserve"><value>Could not check this shortcut.</value></data>
+  <data name="Snap_BothShift" xml:space="preserve"><value>Both Shift keys</value></data>
+  <data name="Snap_Sound" xml:space="preserve"><value>Sound</value></data>
+  <data name="Snap_SoundDetail" xml:space="preserve"><value>Choose the sound played when capture starts.</value></data>
+  <data name="Snap_SoundName" xml:space="preserve"><value>Snapshot sound: {name}</value></data>
+  <data name="Snap_Off" xml:space="preserve"><value>Off</value></data>
+  <data name="Snap_Whoosh" xml:space="preserve"><value>Whoosh (Default)</value></data>
+  <data name="Snap_WhooshName" xml:space="preserve"><value>Whoosh</value></data>
+  <data name="Snap_Click" xml:space="preserve"><value>Click</value></data>
+  <data name="Snap_PlayWhoosh" xml:space="preserve"><value>Play Whoosh</value></data>
+  <data name="Snap_PlayClick" xml:space="preserve"><value>Play Click</value></data>
+  <data name="Snap_Flash" xml:space="preserve"><value>Flash</value></data>
+  <data name="Snap_FlashDetail" xml:space="preserve"><value>Show a gentle cue on the captured window.</value></data>
+  <data name="Snap_FlashName" xml:space="preserve"><value>Flash captured window</value></data>
+  <data name="Snap_Animation" xml:space="preserve"><value>Animation</value></data>
+  <data name="Snap_AnimationDetail" xml:space="preserve"><value>Animate captured windows into your draft.</value></data>
+  <data name="Snap_AnimationName" xml:space="preserve"><value>Animate snapshots</value></data>
+  <data name="Snap_OwnWindow" xml:space="preserve"><value>Switch to the app you want to capture, then use your shortcut.</value></data>
+  <data name="Snap_NoWindow" xml:space="preserve"><value>No window to capture.</value></data>
+  <data name="Snap_NotSaved" xml:space="preserve"><value>Couldn't save the snapshot.</value></data>
+  <data name="Snap_Failed" xml:space="preserve"><value>Couldn't capture this window. {error}</value></data>
+  <data name="Snap_Window" xml:space="preserve"><value>Window</value></data>
+  <data name="Snap_SetupTitle" xml:space="preserve"><value>Set up snapshots</value></data>
+  <data name="Snap_Access" xml:space="preserve"><value>Access</value></data>
+  <data name="Snap_Back" xml:space="preserve"><value>Back</value></data>
+  <data name="Snap_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Snap_Later" xml:space="preserve"><value>Finish later</value></data>
+  <data name="Snap_CaptureReady" xml:space="preserve"><value>Capture is ready</value></data>
+  <data name="Snap_Allow" xml:space="preserve"><value>Allow snapshots</value></data>
+  <data name="Snap_Next" xml:space="preserve"><value>Next, choose your shortcut.</value></data>
+  <data name="Snap_AllowDetail" xml:space="preserve"><value>Test the capture, then continue.</value></data>
+  <data name="Snap_WindowCapture" xml:space="preserve"><value>Window capture</value></data>
+  <data name="Snap_WindowCaptureDetail" xml:space="preserve"><value>Capture the window you're using.</value></data>
+  <data name="Snap_Allowed" xml:space="preserve"><value>{title} allowed</value></data>
+  <data name="Snap_Test" xml:space="preserve"><value>Test capture and continue</value></data>
+  <data name="Snap_Working" xml:space="preserve"><value>Working…</value></data>
+  <data name="Snap_TryAgain" xml:space="preserve"><value>Try again</value></data>
+  <data name="Snap_TryAgainTitle" xml:space="preserve"><value>Let's try that again</value></data>
+  <data name="Snap_TestFailed" xml:space="preserve"><value>Couldn't check capture setup. {error}</value></data>
+  <data name="Snap_TestFailedPlain" xml:space="preserve"><value>Couldn't check snapshots. Try again to continue.</value></data>
+  <data name="Snap_Choose" xml:space="preserve"><value>Choose your shortcut</value></data>
+  <data name="Snap_ChooseDetail" xml:space="preserve"><value>Use both Shift keys, or record a different shortcut.</value></data>
+  <data name="Snap_ChooseHint" xml:space="preserve"><value>Click the shortcut, then press the keys you want.</value></data>
+  <data name="Snap_SaveFinish" xml:space="preserve"><value>Save and finish</value></data>
 
   <!-- area: browser -->
 

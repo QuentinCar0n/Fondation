@@ -32,7 +32,7 @@ public sealed partial class SettingsSheet : UserControl
         void Close() => services.Shell.Overlays.Close(OverlayIds.Settings);
 
         services.Scope.Set("");
-        restore = SoftButton.Ghost(Texts.Settings_Restore, () => _ = RestoreAsync(), AppIcon.Reset, 13).Shown(false).Id("fd.settings.restore");
+        restore = SoftButton.Ghost(Texts.Settings_Restore, AskRestore, AppIcon.Reset, 13).Shown(false).Id("fd.settings.restore");
         info = SoftButton.OfIcon(AppIcon.Info, Texts.Settings_AboutPage, null, rest: "SettingsNavIcon").Shown(false).Id("fd.settings.info");
         info.Click += (_, _) => new Flyout
         {
@@ -125,6 +125,8 @@ public sealed partial class SettingsSheet : UserControl
 
     private void ShowPage()
     {
+        // The switch of the advanced interface makes the page again: the keyboard stays on it.
+        var focused = XamlRoot is null ? "" : Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(XamlRoot) is FrameworkElement e && Find(page, AutomationProperties.GetAutomationId(e)) == e ? AutomationProperties.GetAutomationId(e) : "";
         page.Children.Clear();
         groups.Clear();
         PageNotes.List.Clear();
@@ -136,7 +138,7 @@ public sealed partial class SettingsSheet : UserControl
         {
             var first = page.Children.Count == 0;
             var view = Kit.Column(0, first ? null : Kit.Rule("SettingsHairline").Pad(16, 8, 16, 0), first ? null : Title(nav.Advanced ? g.NavTitle : g.SimpleNavTitle).Pad(16, 28, 16, 14),
-                services.Registry.SettingsOf(g)).Id("fd.settings.group." + g.Slug);
+                Make(g)).Id("fd.settings.group." + g.Slug);
             groups[g.Slug] = view;
             page.Children.Add(view);
         }
@@ -146,28 +148,35 @@ public sealed partial class SettingsSheet : UserControl
             page.Children.Add(Kit.Row(8, Kit.Text(nav.Current.Advanced ? Texts.Settings_PartAdvanced : Texts.Settings_MoreAdvanced, 12.5, "SettingsMuted"), more).Pad(16, 4, 16, 0));
         }
         info.Shown(PageNotes.List.Count > 0);
+        if (focused.Length > 0) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => (Find(page, focused) as Control)?.Focus(FocusState.Programmatic));
         Restorable();
         scroller.ChangeView(null, 0, null, true);
         this.Named(Texts.Settings_View.Fill(("page", nav.Current.Title)), "fd.settings.view");
         AutomationProperties.SetItemStatus(this, nav.Current.Slug);
     }
 
+    /// <summary>A page that cannot be made does not take the others with it.</summary>
+    private UIElement Make(SettingsGroup group)
+    {
+        try { return services.Registry.SettingsOf(group); }
+        catch (Exception e)
+        {
+            services.Log($"settings page {group.Slug}: {e}");
+            return new InlineError(Texts.Settings_PageFailed, e.Message, retry: ShowPage).Pad(12, 0, 12, 24);
+        }
+    }
+
     private void Restorable() => restore.Shown(nav.Advanced && new DeviceDefaults(services).Changed(nav.Groups));
 
-    private async Task RestoreAsync()
+    private void AskRestore()
     {
         var model = new DeviceDefaults(services);
-        var dialog = new ContentDialog
+        SettingsPages.Sheets.Show(services, close =>
         {
-            XamlRoot = XamlRoot, Title = Texts.Settings_RestoreTitle, Content = Kit.Text(model.Message(), 14, "FgMuted", wrap: true), PrimaryButtonText = Texts.Settings_Restore,
-            SecondaryButtonText = Texts.Settings_RestoreBoth, CloseButtonText = Texts.Setting_Cancel, DefaultButton = ContentDialogButton.Close, RequestedTheme = ActualTheme,
-        };
-        // Its second button is longer than the usual dialog leaves room for.
-        dialog.Resources["ContentDialogMaxWidth"] = 720d;
-        var answer = await dialog.ShowAsync();
-        if (answer == ContentDialogResult.None) return;
-        await model.RestoreAsync(answer == ContentDialogResult.Secondary);
-        ShowPage();
+            SoftButton Button(string title, bool machine, string id) => SoftButton.Action(title, async () => { close(); await model.RestoreAsync(machine); ShowPage(); }, destructive: true).Id(id);
+            return SettingsPages.Sheets.Frame(620, Texts.Settings_RestoreTitle, "", Kit.Text(model.Message(), 14, "SettingsMuted", wrap: true), SoftButton.Action(Texts.Setting_Cancel, close),
+                Button(Texts.Settings_Restore, false, "fd.settings.restore.device"), Button(Texts.Settings_RestoreBoth, true, "fd.settings.restore.both"));
+        });
     }
 
     /// <summary>The group first, then the row when one has exactly this title.</summary>

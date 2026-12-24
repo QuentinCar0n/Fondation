@@ -50,6 +50,12 @@ public sealed class AppServices : AppModel
     /// <summary>The handle of the main window, for the dialogs of Windows.</summary>
     internal Func<nint> MainWindowHandle { get; set; } = () => 0;
 
+    /// <summary>Brings the main window in front of the others.</summary>
+    internal Action ShowWindow { get; set; } = () => { };
+
+    /// <summary>The captures of windows and their shortcut; made once the main window is there.</summary>
+    public SettingsPages.SnapShots? SnapShots { get; internal set; }
+
     /// <summary>Where the main window shows its dialogs.</summary>
     internal Func<Microsoft.UI.Xaml.XamlRoot?> MainRoot { get; set; } = () => null;
 

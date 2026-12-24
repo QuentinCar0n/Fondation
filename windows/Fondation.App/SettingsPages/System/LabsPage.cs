@@ -43,7 +43,7 @@ public sealed partial class LabsPage : UserControl
         const string Path = "/api/guest-shares/settings";
         var kept = rows.Bool(Guests);
         static bool? On(CoreAnswer a) => a.Json is { ValueKind: JsonValueKind.Object } j && j.TryGetProperty("enabled", out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? j.GetProperty("enabled").GetBoolean() : null;
-        async Task Read() { if (On(await services.Core.GetAsync(Path)) is { } on) kept.Set(on); }
+        async Task Read() { if (On(await services.Core.GetAsync(Path)) is { } on && on != kept.Get()) kept.Set(on); }
         async Task Ask(bool on)
         {
             kept.Set(on);

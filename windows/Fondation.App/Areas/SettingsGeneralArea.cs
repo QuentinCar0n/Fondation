@@ -15,6 +15,7 @@ internal static class SettingsGeneralArea
         app.SettingsPage("threads", s => new ThreadsPage(s));
         app.SettingsPage("tools", s => new ServersPage(s));
         app.SettingsPage("customize", s => new CustomizePage(s));
+        app.SettingsPage("snap-shot", s => new SnapShotsPage(s));
         Sheets.Register(app);
     }
 }

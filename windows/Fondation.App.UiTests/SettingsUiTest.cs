@@ -13,11 +13,9 @@ public sealed class SettingsUiTest(ITestOutputHelper output)
 {
     private void Note(string text) => output.WriteLine($"{DateTime.Now:HH:mm:ss} {text}");
 
-    /// <summary>A row by its title: the switch, the button or the field in it.</summary>
-    private static AutomationElement Row(AppDriver app, string title) => AppDriver.Until("the row " + title, () => app.Window.FindFirstDescendant("srow:" + title.ToLowerInvariant()));
-
-    private static ToggleButton Switch(AppDriver app, string title) =>
-        AppDriver.Until("the switch of " + title, () => Row(app, title).FindFirstDescendant(c => c.ByClassName("ToggleSwitch"))).AsToggleButton();
+    /// <summary>A switch by the name a screen reader says.</summary>
+    private static ToggleButton Switch(AppDriver app, string name) =>
+        AppDriver.Until("the switch " + name, () => app.Window.FindFirstDescendant(c => c.ByClassName("ToggleSwitch").And(c.ByName(name)))).AsToggleButton();
 
     private static async Task<JsonElement> Machine() => await AppDriver.Api(HttpMethod.Get, "/api/settings");
 
@@ -28,18 +26,28 @@ public sealed class SettingsUiTest(ITestOutputHelper output)
     }
 
     /// <summary>Every part of the open page, one picture for each height of the window.</summary>
-    private static void Shots(AppDriver app, string name)
+    private static void Shots(AppDriver app, string name, int most = 9)
     {
         var scroll = app.Find("fd.settings.page").Patterns.Scroll.Pattern;
         if (!scroll.VerticallyScrollable) { AppDriver.Shot(name, app.Window); return; }
         var part = scroll.VerticalViewSize.Value;
         var count = (int)Math.Ceiling(100 / part);
-        for (var i = 0; i < count; i++)
+        for (var i = 0; i < Math.Min(most, count); i++)
         {
             scroll.SetScrollPercent(-1, Math.Min(100, i * 100.0 / (count - 1)));
             AppDriver.Shot($"{name}-{i + 1}", app.Window);
         }
         scroll.SetScrollPercent(-1, 0);
+    }
+
+    /// <summary>No page failed while it was made: the app says so in its log.</summary>
+    private void Pages()
+    {
+        using var log = new StreamReader(new FileStream(Path.Combine(AppDriver.Home, "app", "app.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        var text = log.ReadToEnd();
+        var at = text.IndexOf("settings page ", StringComparison.Ordinal);
+        if (at >= 0) Note(text.Substring(at, Math.Min(4000, text.Length - at)));
+        Assert.Equal(-1, at);
     }
 
     private static async Task Start(AppDriver app)
@@ -76,14 +84,14 @@ public sealed class SettingsUiTest(ITestOutputHelper output)
 
             app.OpenSettings("general");
             Assert.False(app.Shows("fd.settings.restore"));
-            Switch(app, "Unpin confirmation").Toggle();
+            Switch(app, "Confirm thread unpinning").Toggle();
             app.Find("fd.settings.restore");
             Shots(app, "general-dark");
             app.OpenSettings("agents");
             Switch(app, "Auto-settle merged threads").Toggle();
             await Told("auto-settle in the daemon", async () => (await AppDriver.Api(HttpMethod.Get, "/api/kv/settings.autoSettleMerged")).ToString() == "False");
             app.Click("fd.settings.snooze.add");
-            AppDriver.Until("the new choice", () => app.Find("fd.settings.snooze.now").Name.Contains("In 1 day"));
+            AppDriver.Until("the new choice", () => app.Window.FindFirstDescendant(c => c.ByName("Remove snooze option 6")));
             Shots(app, "agents-dark");
             Note("auto-settle is in the daemon, the snooze menu has its new line");
 
@@ -96,15 +104,16 @@ public sealed class SettingsUiTest(ITestOutputHelper output)
 
             app.OpenSettings("general");
             app.Click("fd.settings.restore");
-            AppDriver.Until("the question", () => app.Window.FindFirstDescendant(c => c.ByName("Restore device defaults?")));
+            app.Find("fd.settings.restore.both");
             AppDriver.Shot("restore-light", app.Window);
-            AppDriver.Until("its button", () => app.Window.FindFirstDescendant("PrimaryButton")).AsButton().Invoke();
+            app.Click("fd.settings.restore.device");
             AppDriver.Until("nothing to restore", () => !app.Shows("fd.settings.restore"));
-            Assert.Equal(ToggleState.Off, Switch(app, "Unpin confirmation").ToggleState);
+            Assert.Equal(ToggleState.Off, Switch(app, "Confirm thread unpinning").ToggleState);
             Note("the defaults are back");
             app.CloseSettings();
             app.Quit();
         }
         catch { AppDriver.Shot("failure", app.Window); throw; }
+        finally { Pages(); }
     }
 }

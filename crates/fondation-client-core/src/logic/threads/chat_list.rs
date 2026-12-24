@@ -4,8 +4,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fondation_protocol::ThreadSummary;
-
 use crate::ffi_types::{ProjectView, ThreadView};
 use crate::logic::composer::send::is_run_working;
 use crate::logic::network::ConnectionPhase;
@@ -203,27 +201,15 @@ pub struct ChatListInput {
     pub now_ms: i64,
 }
 
-/// The threads of `GET /api/shell/archived` (settled, a list) and `GET /api/threads/archived`
-/// (`{"threads": [...]}`). A thread this version cannot read is left out. Their `unread` is not
-/// known here.
-#[uniffi::export]
-pub fn thread_list(body: String) -> Vec<ThreadView> {
-    let mut answer: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
-    if let Some(threads) = answer.get_mut("threads") {
-        answer = threads.take();
-    }
-    let rows = answer.as_array().cloned().unwrap_or_default();
-    rows.into_iter()
-        .filter_map(|v| serde_json::from_value::<ThreadSummary>(v).ok())
-        .map(|t| ThreadView::from(&t))
-        .collect()
-}
-
 pub(crate) fn project_of(t: &ThreadView) -> &str {
     t.project_id.as_deref().unwrap_or(NO_PROJECT_ID)
 }
 
-fn sort_key(t: &ThreadView) -> ThreadSortKey {
+pub(super) fn is_bot_project(t: &ThreadView) -> bool {
+    project_of(t).starts_with(BOT_PROJECT_PREFIX)
+}
+
+pub(super) fn sort_key(t: &ThreadView) -> ThreadSortKey {
     ThreadSortKey {
         id: t.id.clone(),
         project_id: project_of(t).into(),
@@ -319,7 +305,7 @@ struct Builder<'a> {
 
 impl Builder<'_> {
     fn is_bot(&self, t: &ThreadView) -> bool {
-        project_of(t).starts_with(BOT_PROJECT_PREFIX) || self.bots.contains(t.id.as_str())
+        is_bot_project(t) || self.bots.contains(t.id.as_str())
     }
 
     fn matches(&self, t: &ThreadView) -> bool {

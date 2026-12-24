@@ -2,7 +2,6 @@
 //! `SendTurn`, the title hook, the title command (a fake CLI, a shell script) and the rename.
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,6 +15,10 @@ use fondation_providers::{ProviderRegistry, ReplayAdapter};
 use fondation_remote::FondationRuntime;
 use fondation_store::FondationStore;
 use serde_json::json;
+
+#[path = "../src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
 
 struct Bench {
     dir: tempfile::TempDir,
@@ -63,8 +66,7 @@ impl Bench {
                 dir.path().display(),
                 c.script
             );
-            std::fs::write(&cli, body).unwrap();
-            std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+            write_script(&cli, &body);
             store
                 .upsert_provider_config(
                     &ProviderInstanceConfig {

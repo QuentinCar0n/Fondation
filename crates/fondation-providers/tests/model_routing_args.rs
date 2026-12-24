@@ -12,6 +12,10 @@ use fondation_providers::{
 };
 use serde_json::Value;
 
+#[path = "../../fondation-remote/src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 const FAKE_CLI: &str = r#"#!/usr/bin/env python3
 import json, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
@@ -83,13 +87,8 @@ impl Drop for TempDir {
 
 fn fake(dir: &Path, name: &str) -> PathBuf {
     let p = dir.join(name);
-    std::fs::write(&p, FAKE_CLI).unwrap();
+    write_script(&p, FAKE_CLI);
     std::fs::write(dir.join("catalog.json"), CATALOG).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
     p
 }
 
@@ -413,12 +412,7 @@ fn methods(records: &[(String, Value)]) -> Vec<String> {
 async fn opencode_publishes_its_models_over_acp_and_the_pick_reaches_the_session() {
     let dir = TempDir::new();
     let bin = dir.0.join("opencode");
-    std::fs::write(&bin, FAKE_OPENCODE).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_script(&bin, FAKE_OPENCODE);
     let oc = AcpStdioAdapter::new(
         "opencode-acp",
         "OpenCode (ACP)",
@@ -518,12 +512,7 @@ async fn opencode_publishes_its_models_over_acp_and_the_pick_reaches_the_session
 async fn acp_session_updates_are_liveness_and_retry_notices_a_status() {
     let dir = TempDir::new();
     let bin = dir.0.join("opencode");
-    std::fs::write(&bin, FAKE_OPENCODE).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_script(&bin, FAKE_OPENCODE);
     let oc = AcpStdioAdapter::new(
         "opencode-acp",
         "OpenCode",

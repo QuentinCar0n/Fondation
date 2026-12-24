@@ -21,6 +21,10 @@ use fondation_store::FondationStore;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
+#[path = "../src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 const THREAD: &str = "thr_ask";
 const VALUE: &str = "fake-key-never-shown";
 
@@ -92,12 +96,7 @@ for line in sys.stdin:
 
 fn fake_agent(dir: &Path) -> PathBuf {
     let p = dir.join("fake-agent");
-    std::fs::write(&p, FAKE_AGENT).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_script(&p, FAKE_AGENT);
     p
 }
 

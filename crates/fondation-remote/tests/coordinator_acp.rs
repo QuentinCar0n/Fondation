@@ -5,7 +5,6 @@
 mod app_auth;
 
 use std::net::SocketAddr;
-use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -22,6 +21,10 @@ use fondation_store::FondationStore;
 use serde_json::json;
 use tower::ServiceExt;
 
+#[path = "../src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 /// Answers `initialize` with `capabilities`, or nothing at all without them. It never answers
 /// `session/new`: the switch must not wait for the model list.
 fn agent(dir: &std::path::Path, capabilities: Option<&str>) -> AcpStdioAdapter {
@@ -32,8 +35,7 @@ fn agent(dir: &std::path::Path, capabilities: Option<&str>) -> AcpStdioAdapter {
         ),
         None => "#!/bin/sh\nexit 1\n".to_string(),
     };
-    std::fs::write(&path, body).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(&path, &body);
     AcpStdioAdapter::new("fake", "Fake Agent", path.display().to_string(), vec![])
 }
 

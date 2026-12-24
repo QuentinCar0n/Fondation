@@ -3,7 +3,6 @@
 //! the same store, does not count as a change and does not hide one.
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,6 +15,10 @@ use fondation_providers::{AcpStdioAdapter, ProviderAdapter, ProviderRegistry};
 use fondation_remote::FondationRuntime;
 use fondation_store::{FondationStore, SESSION_NOTES_KEY};
 use serde_json::json;
+
+#[path = "../src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
 
 /// Takes HTTP MCP servers, loads sessions, and writes each prompt on a line of `prompts`.
 const AGENT: &str = r#"#!/usr/bin/env python3
@@ -111,8 +114,7 @@ async fn a_restart_sends_the_notes_again_only_when_they_changed() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let agent = dir.join("fake-acp");
-    std::fs::write(&agent, AGENT).unwrap();
-    std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(&agent, AGENT);
     let store = Arc::new(FondationStore::open(dir).unwrap());
     let row = format!("{SESSION_NOTES_KEY}t");
     let (rt, adapter) = start(dir, &store);

@@ -17,6 +17,10 @@ use fondation_store::FondationStore;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
+#[path = "../src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 const FAKE_CLAUDE: &str = r#"#!/usr/bin/env python3
 import json, os, sys, urllib.request
 here = os.path.dirname(os.path.abspath(__file__))
@@ -51,12 +55,7 @@ const FAKE_SIMCTL: &str = "#!/bin/sh\necho '{\"devices\":{}}'\n";
 /// without `Library/Android/sdk`). Set before the runtime starts any thread that reads them.
 fn hermetic_devices(dir: &Path) {
     let simctl = dir.join("fake-simctl");
-    std::fs::write(&simctl, FAKE_SIMCTL).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&simctl, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_script(&simctl, FAKE_SIMCTL);
     let path = std::env::var_os("PATH").unwrap_or_default();
     let path =
         std::env::join_paths(std::env::split_paths(&path).filter(|p| !p.join("adb").exists()))
@@ -76,12 +75,7 @@ fn hermetic_devices(dir: &Path) {
 async fn spawn(dir: &Path) -> Arc<FondationRuntime> {
     hermetic_devices(dir);
     let bin = dir.join("fake-claude");
-    std::fs::write(&bin, FAKE_CLAUDE).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_script(&bin, FAKE_CLAUDE);
     let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
     let store = Arc::new(FondationStore::open(dir).unwrap());
     let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());

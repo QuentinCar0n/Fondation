@@ -6,12 +6,15 @@
 
 use std::collections::BTreeMap;
 use std::net::TcpListener;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
+
+#[path = "../../fondation-remote/src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
 
 /// Keeps the prompt of each turn, one JSON string a line, and answers.
 const FAKE_CLAUDE: &str = r#"#!/usr/bin/env python3
@@ -43,9 +46,7 @@ impl Home {
         let dir = tempfile::tempdir().unwrap();
         let bin = dir.path().join("bin");
         std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(bin.join("claude"), FAKE_CLAUDE).unwrap();
-        let run = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(bin.join("claude"), run).unwrap();
+        write_script(bin.join("claude"), FAKE_CLAUDE);
         let free = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = free.local_addr().unwrap().port();
         drop(free);

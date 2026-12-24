@@ -26,6 +26,10 @@ use fondation_providers::ProviderRegistry;
 use fondation_remote::FondationRuntime;
 use fondation_store::FondationStore;
 
+#[path = "../src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 /// First-event limit of every turn of this binary (seconds).
 const FIRST_EVENT_LIMIT: &str = "3";
 
@@ -332,9 +336,7 @@ impl Agent {
 }
 
 fn write_exec(path: &Path, body: &str) {
-    std::fs::write(path, body).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(path, body);
 }
 
 fn bin_dir(root: &Path) -> PathBuf {

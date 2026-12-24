@@ -12,6 +12,10 @@ use fondation_providers::{
 };
 use serde_json::Value;
 
+#[path = "../../fondation-remote/src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 const FAKE_CLAUDE: &str = r#"#!/usr/bin/env python3
 import json, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
@@ -66,12 +70,7 @@ impl Drop for TempDir {
 
 fn fake(dir: &Path) -> PathBuf {
     let p = dir.join("claude");
-    std::fs::write(&p, FAKE_CLAUDE).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_script(&p, FAKE_CLAUDE);
     p
 }
 

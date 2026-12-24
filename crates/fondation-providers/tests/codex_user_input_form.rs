@@ -14,6 +14,10 @@ use fondation_protocol::{
 use fondation_providers::{CodexAppServerAdapter, ProviderAdapter, ProviderEvent, TurnRequest};
 use serde_json::{Value, json};
 
+#[path = "../../fondation-remote/src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 const FAKE_CODEX: &str = r#"#!/usr/bin/env python3
 import json, os, sys
 mode = os.environ.get("FAKE_MODE", "answer")
@@ -66,9 +70,7 @@ fn setup(mode: &str) -> (TempDir, TurnRequest, PathBuf) {
     let d = std::env::temp_dir().join(format!("fu-codex-form-{}", uuid::Uuid::now_v7().simple()));
     std::fs::create_dir_all(&d).unwrap();
     let bin = d.join("codex");
-    std::fs::write(&bin, FAKE_CODEX).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(&bin, FAKE_CODEX);
     let req = TurnRequest {
         thread_id: "t".into(),
         run_id: "r".into(),

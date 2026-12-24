@@ -16,6 +16,10 @@ use fondation_providers::{
 };
 use serde_json::json;
 
+#[path = "../../fondation-remote/src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 /// Fake app-server. `FAKE_MODE` picks the ending; the `turn/start` request is written to
 /// `$FAKE_OUT` so the test can read the prompt Codex got.
 const FAKE_CODEX: &str = r#"#!/usr/bin/env python3
@@ -97,9 +101,7 @@ fn temp_dir() -> TempDir {
 
 fn fake(dir: &Path) -> PathBuf {
     let p = dir.join("codex");
-    std::fs::write(&p, FAKE_CODEX).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(&p, FAKE_CODEX);
     p
 }
 

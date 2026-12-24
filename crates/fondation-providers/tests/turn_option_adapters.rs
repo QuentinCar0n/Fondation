@@ -10,6 +10,10 @@ use fondation_providers::{
     AcpStdioAdapter, ClaudeCliAdapter, CodexAppServerAdapter, ProviderAdapter, TurnRequest,
 };
 
+#[path = "../../fondation-remote/src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 const FAKE_AGENT: &str = r#"#!/usr/bin/env python3
 import json, os, sys
 log = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "log"), "a")
@@ -68,12 +72,7 @@ impl Drop for TempDir {
 
 fn fake_agent(dir: &Path) -> PathBuf {
     let p = dir.join("fake-agent");
-    std::fs::write(&p, FAKE_AGENT).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_script(&p, FAKE_AGENT);
     p
 }
 

@@ -10,6 +10,10 @@ use std::time::Duration;
 use fondation_protocol::{ApprovalDecision, InteractionMode, RuntimeMode, TurnItemKind};
 use fondation_providers::{AcpStdioAdapter, ProviderAdapter, ProviderEvent, TurnRequest};
 
+#[path = "../../fondation-remote/src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 const FAKE_AGENT: &str = r#"#!/usr/bin/env python3
 import json, os, sys
 mode = os.environ.get("FAKE_MODE", "ok")
@@ -91,9 +95,7 @@ fn temp_dir() -> TempDir {
 
 fn adapter(dir: &Path) -> Arc<AcpStdioAdapter> {
     let p = dir.join("fake-agent");
-    std::fs::write(&p, FAKE_AGENT).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(&p, FAKE_AGENT);
     Arc::new(AcpStdioAdapter::new(
         "fake-acp",
         "Fake",

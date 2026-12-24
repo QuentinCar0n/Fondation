@@ -8,6 +8,10 @@ use std::time::{Duration, Instant};
 use fondation_protocol::{InteractionMode, RuntimeMode, TurnModelOptions};
 use fondation_providers::{ClaudeCliAdapter, ProviderAdapter, TurnRequest};
 
+#[path = "../../fondation-remote/src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 /// `mode` file next to the script: `ok` (default), `hang`, `exit`, `garbage`. `answer.json` is
 /// the `response.response` object it sends back.
 const FAKE: &str = r#"#!/usr/bin/env python3
@@ -90,13 +94,8 @@ impl Drop for TempDir {
 
 fn fake(dir: &Path, answer: &str) -> PathBuf {
     let p = dir.join("claude");
-    std::fs::write(&p, FAKE).unwrap();
+    write_script(&p, FAKE);
     std::fs::write(dir.join("answer.json"), answer).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
     p
 }
 

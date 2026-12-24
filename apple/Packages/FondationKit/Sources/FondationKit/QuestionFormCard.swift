@@ -256,6 +256,7 @@ public struct QuestionFormCard: View {
                 .textFieldStyle(.plain)
                 .textFont(phone ? .native(.callout) : .scaled(13))
                 .lineLimit(1...4)
+                .fieldHeightFollowsTextSize()
                 .focused($focusedOther, equals: q.id)
                 .onSubmit { if case .show(let n) = QuestionFormStep.after(i, questions, drafts) { active = n } }
                 .disabled(locked || responding)

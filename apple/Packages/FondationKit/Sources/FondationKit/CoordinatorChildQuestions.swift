@@ -215,6 +215,7 @@ struct ChildQuestionRow: View {
                         .textFont(15)
                         .textFieldStyle(.plain)
                         .lineLimit(1...4)
+                        .fieldHeightFollowsTextSize()
                         .focused($focused)
                         .submitLabel(.send)
                         .onSubmit { send(text) }

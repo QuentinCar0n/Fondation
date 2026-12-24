@@ -497,7 +497,7 @@ enum MobileThreadCards {
     @MainActor
     static func isLive(_ item: TurnItem, _ store: FondationStoreViewModel?) -> Bool {
         guard let page = store?.currentPage, page.thread.id == item.threadId else { return true }
-        return page.thread.runState.isAwaitingInput && page.thread.runState.runId == item.runId
+        return PendingRequest.isLive(item, runState: page.thread.runState)
     }
 
     static func handles(_ type: String) -> Bool {

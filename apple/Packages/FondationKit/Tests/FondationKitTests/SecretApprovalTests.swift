@@ -156,6 +156,18 @@ struct SecretApprovalTests {
 
     // MARK: Routes
 
+    @Test func aQuestionOutsideAnyTurnIsStillOpen() throws {
+        func item(_ run: String) throws -> TurnItem {
+            try JSONDecoder().decode(TurnItem.self, from: Data(#"{"id":"i","thread_id":"t","run_id":"\#(run)","ordinal":1,"created_at_ms":1,"updated_at_ms":1,"kind":{"type":"user_input_request","request_id":"secapr_w"}}"#.utf8))
+        }
+        func state(_ json: String) throws -> RunStateDTO { try JSONDecoder().decode(RunStateDTO.self, from: Data(json.utf8)) }
+        let idle = try state(#"{"kind":"idle"}"#), waiting = try state(#"{"kind":"awaiting_input","run_id":"r1"}"#)
+        #expect(PendingRequest.isLive(try item("secret"), runState: idle))
+        #expect(PendingRequest.isLive(try item("r1"), runState: waiting))
+        #expect(!PendingRequest.isLive(try item("r1"), runState: idle))
+        #expect(!PendingRequest.isLive(try item("r0"), runState: waiting))
+    }
+
     private func service(_ replies: @escaping (URLRequest) -> (Int, String)) -> SecretApprovals {
         let s = SecretApprovals()
         s.send = { req in

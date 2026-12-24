@@ -377,3 +377,46 @@ fn a_scheduled_task_may_go_to_a_bot() {
     assert_eq!(serde_json::from_str::<Value>(&set).unwrap(), want);
     assert_eq!(schedule_options_with_bot(set, None), r#"{"model":"m"}"#);
 }
+
+#[test]
+fn the_page_names_projects_and_nights() {
+    let b = book(1);
+    let mut d = b.detail("aut_01".into()).unwrap();
+    assert_eq!(automation_projects_text(d.clone()), "beta");
+    d.projects.push(AutomationProject {
+        id: "gamma".into(),
+        name: "gamma".into(),
+        repo: None,
+    });
+    let text = |ids: &[&str]| {
+        let mut d = d.clone();
+        d.automation.scope = AutomationScope::Projects {
+            project_ids: ids.iter().map(|i| i.to_string()).collect(),
+        };
+        automation_projects_text(d)
+    };
+    assert_eq!(text(&["alpha", "beta", "gamma"]), "alpha +2");
+    assert_eq!(text(&["alpha", "beta"]), "alpha, beta");
+    assert_eq!(text(&["gone"]), "1 project");
+    let mut run = d.automation.last_run.unwrap();
+    run.started_at = utc(2026, 12, 24, 1, 5).now_ms;
+    let clock = LocalClock {
+        hour24: false,
+        ..utc(2026, 12, 24, 9, 0)
+    };
+    assert_eq!(
+        automation_night_text(run, clock),
+        "Thu 24 Dec · 01:05 · Run now"
+    );
+}
+
+#[test]
+fn a_night_is_announced_once() {
+    let state = crate::logic::state::DeviceState::in_memory();
+    let list = book(1).view().automations;
+    let first = automation_digests_to_announce(&state, list.clone()).unwrap();
+    assert_eq!(first[0].title, "Nightly issue fixer: night finished");
+    let again = automation_digests_to_announce(&state, list).unwrap();
+    assert!(again.is_empty());
+    assert!(automation_usual_templates()[0].available);
+}

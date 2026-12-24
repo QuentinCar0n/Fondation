@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
-import { COMMANDS } from "../fixtures/command-agent.mjs";
+import { COMMANDS, FILE, SEARCH } from "../fixtures/command-agent.mjs";
 import { checkLines } from "./lines.mjs";
 
 /// Plays one turn as the daemon does; what the agent sent, up to its last answer.
@@ -50,4 +50,18 @@ test("an answer is written number by number after the command", async () => {
 test("a new session gets the earlier messages too: the last request counts", async () => {
   const got = (await turn("Build the site /build 2 write 5\nBuild the site /build 1 write 2")).map((m) => m.params?.update).filter(Boolean);
   assert.deepEqual(got.filter((u) => u.sessionUpdate === "agent_message_chunk").map((u) => u.content.text), ["Pages checked:", " 1", " 2"]);
+});
+
+test("a mixed turn searches, edits, then runs two commands at once: the second one fails first", async () => {
+  const got = calls(await turn("Build the site /mixed 3"));
+  const at = (id, status) => got.findIndex((u) => u.toolCallId === id && u.status === status);
+  assert.equal(got[0].rawInput.pattern, SEARCH);
+  assert.ok(at("search", "completed") < at("edit", "in_progress"));
+  assert.equal(got[at("edit", "completed")].content[0].path, FILE);
+  assert.ok(at("call-1", "in_progress") < got.findIndex((u) => u.toolCallId === "call-0" && u.content));
+  const failed = at("call-1", "failed"), ended = at("call-0", "completed");
+  assert.ok(failed > 0 && failed < ended);
+  assert.equal(got[failed].rawOutput.metadata.exit, 1);
+  const last = (id) => checkLines(got.filter((u) => u.toolCallId === id && u.content).at(-1).content[0].content.text);
+  assert.deepEqual([last("call-1").last, last("call-0").last, last("call-0").whole], [3, 9, true]);
 });

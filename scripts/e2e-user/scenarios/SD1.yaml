@@ -1,0 +1,58 @@
+id: SD1
+title: A running command in the side chat of the Mac, its output closed and open
+persona: P2
+lane: [nightly]
+devices: [mac]
+# Issues #7 and #9. A side chat shows its steps as a flat list: no fold and no chevron on its live line, each command opens its own
+# output. The agent is fixtures/command-agent.mjs: 40 lines in 20 s, then 30 s without a word. The main chat beside it is at rest.
+steps:
+  - daemon: { settings: { theme: "light" } }
+  - sh: "install -m 755 scripts/e2e-user/fixtures/command-agent.mjs '${root}/command-agent.mjs'"
+  - daemon: { post: "/api/providers", body: { instance_id: "bench-commands", label: "Bench commands", driver_kind: "acp", binary_path: "${root}/command-agent.mjs", args: [], default_model: null, enabled: true } }
+  - daemon: { create_thread: { title: "SD1 main chat" } }
+  - daemon: { send: "/echo ready" }
+  - daemon: { settle: true }
+  - let: { main: "vars.thread", side: "vars.thread + '_side'" }
+  - daemon: { dispatch: { type: create_thread, thread_id: "${side}", project_id: "notes-app", title: "SD1 side chat", provider_instance_id: "bench-commands", model_id: null, runtime_mode: "auto", interaction_mode: "default", use_worktree: false, base_branch: null, parent_thread_id: "${main}", link_origin: null, is_side_chat: true } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${main}", FONDATION_SURFACE: "sidechat" } }
+  - mac: { visible: "fd.sidechat.field", timeout_ms: 15000 }
+  - mac: { visible: "SD1 side chat", timeout_ms: 5000 }
+  # From here the daemon steps and checks are about the side chat.
+  - let: { thread: "vars.side" }
+  - daemon: { send: "Build the site /build 40" }
+  - wait: { daemon: "count(items where kind=='command_execution') == 1", timeout_ms: 15000 }
+  - let: { cmd: "items.find((i) => i.kind.type === 'command_execution').kind.command_id" }
+  # Closed: the command, and a live line that says it runs.
+  - mac: { visible: "npm run build -- --mode production --report verbose", timeout_ms: 5000 }
+  - mac: { visible: "Running a command", timeout_ms: 3000 }
+  - mac: { count: "line 001", equals: 0 }
+  - mac: { screenshot: "SD1-closed" }
+  # Open: the output grows.
+  - mac: { press: "npm run build -- --mode production --report verbose" }
+  - mac: { visible: "line 001", timeout_ms: 5000 }
+  - daemon: { get: "/api/command-output/${cmd}", as: out }
+  - let: { had: "vars.out.json.output.trim().split('\\n').length" }
+  - mac: { lines: "line 001", at_least: "${had}", timeout_ms: 5000 }
+  - mac: { screenshot: "SD1-open" }
+  - mac: { press: "npm run build -- --mode production --report verbose" }
+  - mac: { gone: "line 001", timeout_ms: 3000 }
+  - mac: { press: "npm run build -- --mode production --report verbose" }
+  - mac: { visible: "line 001", timeout_ms: 5000 }
+  - check: { daemon: "items.some((i) => i.kind.type === 'command_execution' && i.kind.exit_code == null)", blocking: true }
+  # The command ends, the turn is still open.
+  - wait: { daemon: "items.some((i) => i.kind.type === 'command_execution' && i.kind.exit_code === 0)", timeout_ms: 30000 }
+  - mac: { lines: "line 001", exactly: 40, timeout_ms: 5000 }
+  - mac: { gone: "Running a command", timeout_ms: 3000 }
+  - mac: { visible: "thinking-row", timeout_ms: 2000 }
+  - mac: { screenshot: "SD1-ended" }
+  - wait: { daemon: "items.some((i) => i.kind.type === 'assistant_message') && run.state != 'running'", timeout_ms: 45000 }
+  - mac: { visible: "The site is built.", timeout_ms: 5000 }
+  - mac: { gone: "thinking-row", timeout_ms: 5000 }
+  - mac: { press: "npm run build -- --mode production --report verbose" }
+  - mac: { gone: "line 001", timeout_ms: 3000 }
+  - mac: { screenshot: "SD1-over" }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${side}", reason: "bench" } }
+  - daemon: { delete: "/api/providers/bench-commands", optional: true }
+  - daemon: { settings: { theme: "dark" } }
+  - mac: { launch: true }

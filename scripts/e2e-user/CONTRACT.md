@@ -132,6 +132,9 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.mainChat.row` | First row of the chats list (iPhone, iPad, Mac): the main chat, or the offer to open it | |
 | `fd.mainChat.updates` / `.update` | Main chat: one `chat_updates` item, one line per chat in it (repeated) | |
 | `fd.mainChat.request` / `.next` / `.fold` / `.panel` | Main chat, above the message field: the chat whose request waits, the next request (from two on), hide or show the card, the whole panel. The card is the usual `fd.question.card`, `fd.approval.card` or `fd.plan.card` | |
+| `fd.child.question` / `.field` / `.option` / `.send`, `fd.child.form`, `fd.child.approval` | Above the message field of a chat: the request of one of its sub-agents, one card at a time | request id |
+| `fd.child.place` | In the header of that card, from two requests on: "1 of 2", spoken "Request 1 of 2" | |
+| `fd.sidechat.field` / `.send` / `.queued` / `.failure` | Side chat: message field, Send, one waiting message (repeated), why a message did not leave | |
 | `fd.mainChat.status` | Main chat: the line above the message field, opens the live view | |
 | `fd.mainChat.live.section` | Live view: header of one state | `<state> <count>` |
 | `fd.mainChat.live.chat` / `.close` / `.empty` | Live view: one chat (repeated), Close, no chat active | |
@@ -338,9 +341,10 @@ per layout pass that moves or resizes it. `checks/places.mjs <file> --from <ms> 
 
 **The service away** (daemon step). `service: stop`, then `service: start` on the same data. `freeze` keeps the connections open instead.
 
-**A command that prints for a while** (CMD1, WK3, WK4, WK5). `fixtures/command-agent.mjs` is an agent that speaks ACP: it is
+**A command that prints for a while** (CMD1, SD1, WK3, WK4, WK5, WK6). `fixtures/command-agent.mjs` is an agent that speaks ACP: it is
 registered with `daemon: { post: "/api/providers" }`, and `/build <n>` in a message makes it print n numbered lines, one per
 half second. `/build <n> write <m>` then makes it write an answer that counts to m at the same pace.
+`/mixed <n>` makes it search, edit a file, then run two commands at once, of which the second one fails after n lines (WK6).
 `lines: "line 001"` with `at_least`, `at_most` or `exactly` reads that output on screen, Mac or iPhone, and fails
 when a line is missing, doubled or out of order. A hole that closes within `timeout_ms` passes, with its time in the journal.
 `${proxy}` is the address of the cut proxy: a Mac app launched with `FONDATION_DAEMON_URL: "${proxy}"` is cut by `net` too.

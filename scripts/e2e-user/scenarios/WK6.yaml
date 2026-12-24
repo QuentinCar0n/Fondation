@@ -1,0 +1,95 @@
+id: WK6
+title: A search, an edit and two commands at once, one of them fails, block closed and open (Mac and iPhone)
+persona: P2
+lane: [nightly]
+devices: [mac, ios]
+# Issues #7 and #9. Simple mode. The agent (fixtures/command-agent.mjs) searches, edits a file, then starts two commands together.
+# The second one fails after 30 s, the first one ends well 60 s later, then the turn stays quiet for 30 s.
+# Closed, the live line names what runs. Open, the header is in the present tense while a step runs, in the past once all have ended.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "light" } }
+  - sh: "install -m 755 scripts/e2e-user/fixtures/command-agent.mjs '${root}/command-agent.mjs'"
+  - daemon: { post: "/api/providers", body: { instance_id: "bench-commands", label: "Bench commands", driver_kind: "acp", binary_path: "${root}/command-agent.mjs", args: [], default_model: null, enabled: true } }
+  - daemon: { create_thread: { title: "WK6 mixed", provider: "bench-commands" } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - mac: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - daemon: { send: "Build the site /mixed 60" }
+  - both: { visible: "Searching files", timeout_ms: 5000 }
+  - ios: { screenshot: "WK6-search-closed" }
+  - wait: { daemon: "count(items where kind=='command_execution') == 2", timeout_ms: 15000 }
+  # Closed: the last command that started, and none of the steps.
+  - both: { visible: "Running npm run deploy", timeout_ms: 3000 }
+  - mac: { value: "thinking-row", equals: "Collapsed" }
+  - ios: { value: "#b2-thinking-row", equals: "Collapsed" }
+  - both: { count: "loadPages", equals: 0 }
+  - both: { count: "src/pages.ts", equals: 0 }
+  - mac: { screenshot: "WK6-two-closed" }
+  - ios: { screenshot: "WK6-two-closed" }
+  # Open: all the steps, and the output of the second command.
+  - mac: { press: "thinking-row" }
+  - ios: { tap: "#b2-thinking-row" }
+  - both: { visible: "Running 2 commands, editing 1 file, using 1 tool", timeout_ms: 3000 }
+  - both: { count: "Ran 2 commands", equals: 0 }
+  - both: { visible: "loadPages", timeout_ms: 2000 }
+  - both: { visible: "src/pages.ts", timeout_ms: 2000 }
+  - both: { visible: "npm run build -- --mode production --report verbose", timeout_ms: 2000 }
+  - mac: { press: "npm run deploy -- --target staging --report verbose" }
+  - ios: { tap: "npm run deploy -- --target staging --report verbose" }
+  - both: { lines: "line 001", at_least: 1, timeout_ms: 5000 }
+  - ios: { rows: "apart" }
+  - check: { daemon: "items.filter((i) => i.kind.type === 'command_execution' && i.kind.exit_code == null).length === 2", blocking: true }
+  - mac: { screenshot: "WK6-two-open" }
+  - ios: { screenshot: "WK6-two-open" }
+  # One fails, the other one still runs.
+  - wait: { daemon: "items.some((i) => i.kind.type === 'command_execution' && i.kind.exit_code === 1)", timeout_ms: 40000 }
+  - both: { visible: "Running 2 commands, editing 1 file, using 1 tool, 1 failed", timeout_ms: 3000 }
+  - both: { lines: "line 001", exactly: 60, timeout_ms: 5000 }
+  - ios: { value: "npm run deploy -- --target staging --report verbose", equals: "Failed" }
+  - ios: { value: "npm run build -- --mode production --report verbose", equals: "Running" }
+  - ios: { rows: "apart" }
+  - mac: { screenshot: "WK6-failed-open" }
+  - ios: { screenshot: "WK6-failed-open" }
+  - mac: { press: "thinking-row", then: { value: "Collapsed" } }
+  - ios: { tap: "#b2-thinking-row" }
+  - both: { gone: "loadPages", timeout_ms: 3000 }
+  - both: { visible: "Running npm run build", timeout_ms: 3000 }
+  - check: { daemon: "items.filter((i) => i.kind.type === 'command_execution' && i.kind.exit_code == null).length === 1", blocking: true }
+  - mac: { screenshot: "WK6-failed-closed" }
+  - ios: { screenshot: "WK6-failed-closed" }
+  # Both have ended, the turn is still open.
+  - wait: { daemon: "items.some((i) => i.kind.type === 'command_execution' && i.kind.exit_code === 0)", timeout_ms: 80000 }
+  - both: { gone: "Running npm run build", timeout_ms: 3000 }
+  - mac: { press: "thinking-row", then: { value: "Expanded" } }
+  - ios: { tap: "#b2-thinking-row" }
+  - both: { visible: "Ran 2 commands, edited 1 file, used 1 tool, 1 failed", timeout_ms: 3000 }
+  - ios: { value: "npm run build -- --mode production --report verbose", equals: "Done" }
+  - check: { daemon: "run.state == 'running'", blocking: true }
+  - mac: { screenshot: "WK6-ended-open" }
+  - ios: { screenshot: "WK6-ended-open" }
+  - mac: { press: "thinking-row", then: { value: "Collapsed" } }
+  - ios: { tap: "#b2-thinking-row" }
+  - both: { gone: "loadPages", timeout_ms: 3000 }
+  # The turn is over: the same words, and the same steps behind them.
+  - wait: { daemon: "items.some((i) => i.kind.type === 'assistant_message') && run.state != 'running'", timeout_ms: 45000 }
+  - both: { visible: "The site is built.", timeout_ms: 5000 }
+  - mac: { value: "Ran 2 commands, edited 1 file", equals: "Collapsed", timeout_ms: 5000 }
+  - ios: { value: "Ran 2 commands, edited 1 file", equals: "Collapsed", timeout_ms: 5000 }
+  - mac: { press: "Ran 2 commands, edited 1 file", then: { value: "Expanded" } }
+  - ios: { tap: "Ran 2 commands, edited 1 file" }
+  - both: { visible: "loadPages", timeout_ms: 3000 }
+  - ios: { rows: "apart" }
+  - mac: { screenshot: "WK6-over-open" }
+  - simulator: { appearance: "dark" }
+  - sleep: 1500
+  - ios: { screenshot: "WK6-over-open-dark" }
+  - mac: { press: "Ran 2 commands, edited 1 file", then: { value: "Collapsed" } }
+  - ios: { tap: "Ran 2 commands, edited 1 file" }
+  - both: { gone: "loadPages", timeout_ms: 3000 }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${thread}", reason: "bench" } }
+  - daemon: { delete: "/api/providers/bench-commands", optional: true }
+  - daemon: { settings: { theme: "dark" } }
+  - simulator: { appearance: "dark", content_size: "large" }

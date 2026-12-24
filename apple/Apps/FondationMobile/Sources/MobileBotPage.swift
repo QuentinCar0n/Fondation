@@ -327,6 +327,7 @@ struct MobileBotPage: View {
             MobileShellView(store: store, voice: voice, embeddedThreadId: bot.homeThreadId, embedded: true)
                 .environment(\.mobileBotChrome, MobileBotChrome(name: bot.name, avatar: bot.avatar, id: bot.id))
                 .id(bot.homeThreadId)
+                .mobileConnectionStatus(store, threadId: bot.homeThreadId)
         } else {
             ProgressView().frame(maxWidth: .infinity, minHeight: 200)
                 .onAppear { spareVoice = VoiceController() }

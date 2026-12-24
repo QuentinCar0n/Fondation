@@ -803,8 +803,8 @@ struct MobileChatsListScreen: View {
     /// iPad sidebar header: brand, recent searches, Health, search, bell, Mac screen, usage, New chat.
     @ToolbarContentBuilder private var sidebarToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            MobileWorkspaceConnectionTitle(store: store, onPress: { showEnvironments = true }) { MobileBrandTitle() }
-                .modifier(MobileScreensSidebarHeaderLabel(on: true))
+            MobileWorkspaceConnectionTitle(store: store, onPress: { showEnvironments = true }) {
+                MobileBrandTitle().modifier(MobileScreensSidebarHeaderLabel(on: true)) } // the pill speaks for itself (#8)
         }.withoutGlass()
         if uiMode == .advanced {
             // [ui-mode] Recent searches: advanced only (the search field keeps its own history).

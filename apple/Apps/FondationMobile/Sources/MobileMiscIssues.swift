@@ -248,7 +248,11 @@ struct MobileIssuesListContent: View {
         .sheet(item: Binding(get: { filterSearch.map { MobileIssueFilterKind(id: $0) } }, set: { filterSearch = $0?.id })) { kind in
             MobileIssueFilterSearchScreen(kind: kind.id, items: items, selectedLabels: $filters.labels, selectedAssignee: $filters.assignee)
         }
-        .task(id: filters.state) { await load() }
+        // Again when the Mac is back (#8), as the pull requests do; a cut leaves the list as it is.
+        .task(id: "\(filters.state)|\(store.baseURL.absoluteString)|\(store.isConnected)") {
+            guard store.isConnected || items.isEmpty || loadedState != filters.state else { return }
+            await load()
+        }
         .onChange(of: filters.state) {
             moreTask?.cancel(); moreTask = nil
             limit = 50; loadingMore = false; moreFailure = nil

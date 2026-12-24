@@ -210,7 +210,7 @@ struct MobileWorkflowsScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if !store.isConnected {
+                if MobileReconnectRules.replacesPage(connected: store.isConnected, loaded: !runs.isEmpty) {
                     empty("No environment connected", "Connect an environment to see its workflow runs.")
                 } else if failed && runs.isEmpty {
                     VStack(spacing: 12) {
@@ -266,6 +266,7 @@ struct MobileWorkflowsScreen: View {
             }
             .padding(.bottom, 96)
         }
+        .mobileConnectionStatus(store, visible: !runs.isEmpty)
         .background(MStyle.screen)
         .pageInfoNote("", "A workflow ties agents, code, schedules and questions to you into one run that survives restarts. Write one on your computer, under Workflows, then Definitions.")
         .msPageInfo()

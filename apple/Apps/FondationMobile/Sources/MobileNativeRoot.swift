@@ -419,6 +419,7 @@ struct MobileNativeRoot: View {
                                 MobileChooseProjectScreen(store: store) { path.append(.draft($0)) }
                             case .draft(let pid):
                                 MobileShellView(store: store, voice: voice, embeddedProjectId: pid, embedded: true)
+                                    .mobileConnectionStatus(store)
                             case .home(let pid):
                                 // A new chat pushed over the stack (unsent draft at launch): Back returns to the root.
                                 MobileHomeScreen(store: store, voice: voice, projectId: pid, showsAccount: false)

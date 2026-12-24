@@ -57,7 +57,7 @@ struct MobileSettingsProviders: View {
                 .msCard()
             }
             MSSection(host) {
-                if !store.isConnected {
+                if MobileReconnectRules.replacesPage(connected: store.isConnected, loaded: loaded && !store.providers.isEmpty) {
                     Text("Select a connected environment.").textFont(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
                 } else if !loaded || MSTest.on("providers-discovering") {
                     Text("Discovering sign-in methods…").textFont(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
@@ -71,10 +71,10 @@ struct MobileSettingsProviders: View {
                     offRow(c, separated: i > 0 || !store.providers.isEmpty)
                 }
             }
-            if store.isConnected && loaded && !store.providerAccounts.isEmpty {
+            if loaded && !store.providerAccounts.isEmpty {
                 MobileAccountsSection(store: store)
             }
-            if store.isConnected && loaded && (store.providers.contains(where: { $0.driverKind == "claude" }) || !claudeAccounts.isEmpty) {
+            if loaded && (store.providers.contains(where: { $0.driverKind == "claude" }) || !claudeAccounts.isEmpty) {
                 MSSection("Claude accounts", info: "Uses a config folder already signed in on \(host).") {
                     ForEach(Array(claudeAccounts.enumerated()), id: \.element.id) { i, c in
                         let dir = claude_dir(c)
@@ -268,7 +268,9 @@ struct MobileSettingsProviders: View {
 
     private func reload() async {
         await store.refreshProviders()
-        configs = await store.fetchProviderConfigs()
+        let fresh = await store.fetchProviderConfigs()
+        guard store.isConnected || configs.isEmpty else { return } // the accounts shown stay through a cut
+        configs = fresh
         loaded = true
     }
 }

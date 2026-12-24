@@ -289,6 +289,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
         private var prewarmScheduled = false
         private var lastWidth: CGFloat = 0
         private var lastHeight: CGFloat = 0
+        private var lastTopInset: CGFloat?
         /// [chat-ui] Collé à la fin au dernier défilement (avant un changement de hauteur du cadre).
         private var stuckToEnd = true
 
@@ -807,6 +808,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
         private func scrollWillLayout() {
             guard let sv = scroll, sv.bounds.width > 0, !adjusting else { return }
             if abs(sv.contentInset.bottom - max(0, floatingInset)) > 0.5 { setBottomInset(floatingInset) }
+            followTopInset(sv)
             // [chat-ui] Cadre plus court ou plus haut (clavier, composer) : on reste collé à la fin si on y était.
             if abs(sv.bounds.height - lastHeight) > 0.5 {
                 let wasStuck = stuckToEnd
@@ -940,6 +942,16 @@ struct MobileTimelineCollection: UIViewRepresentable {
 
         private func endOffset(_ s: UIScrollView) -> CGFloat {
             max(-s.adjustedContentInset.top, s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height)
+        }
+
+        /// The connection chip opens or closes above the messages (#8): a chat at rest at its top moves with it,
+        /// so its first message is never under the chip.
+        private func followTopInset(_ sv: UIScrollView) {
+            let now = sv.adjustedContentInset.top
+            defer { lastTopInset = now }
+            guard let before = lastTopInset, abs(now - before) > 0.5, !pendingEnd, !sv.isTracking, !sv.isDecelerating,
+                  sv.contentOffset.y <= 1 - before else { return }
+            sv.contentOffset.y = -now
         }
 
         /// A row above or on screen got shorter (an image going from its 4:3 placeholder to its real

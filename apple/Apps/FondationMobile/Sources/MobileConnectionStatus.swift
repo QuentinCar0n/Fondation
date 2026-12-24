@@ -46,9 +46,10 @@ enum MobilePairingState {
 }
 
 extension View {
-    /// The connection chip under this page's header (landing, full list, thread).
-    func mobileConnectionStatus(_ store: FondationStoreViewModel, threadId: String? = nil) -> some View {
-        safeAreaInset(edge: .top, spacing: 0) { MobileConnectionStatusBar(store: store, threadId: threadId) }
+    /// The connection chip under this page's header (landing, full list, thread). `visible` false: the
+    /// page has nothing loaded and says itself that the Mac does not answer.
+    func mobileConnectionStatus(_ store: FondationStoreViewModel, threadId: String? = nil, visible: Bool = true) -> some View {
+        safeAreaInset(edge: .top, spacing: 0) { if visible { MobileConnectionStatusBar(store: store, threadId: threadId) } }
     }
 }
 

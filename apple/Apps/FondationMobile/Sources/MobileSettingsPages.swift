@@ -415,6 +415,7 @@ struct MobileScheduledTasksSettings: View {
     }
 
     private func loadOptions() async {
+        guard store.isConnected else { return } // the options shown stay through a cut
         var map: [String: MSTaskOptions] = [:]
         for t in store.schedules {
             if let o = await MSTaskOptions.load(store, t.id) { map[t.id] = o }
@@ -433,7 +434,7 @@ struct MobileScheduledTasksSettings: View {
     private var page: some View {
         MSPage(spacing: 17.5) {
             // Aucun environnement connecté (la copie locale du shell ne compte pas).
-            if !store.isConnected {
+            if MobileReconnectRules.replacesPage(connected: store.isConnected, loaded: !store.schedules.isEmpty) {
                 MSNote("Connect an environment to view and create scheduled tasks.")
             } else if let pid = filter.projectId, store.shell?.projects.contains(where: { $0.id == pid }) == false {
                 // Le projet du filtre n'a de checkout sur aucun environnement connecté.
@@ -514,6 +515,7 @@ struct MobileScheduledTasksSettings: View {
 
     private func chrome<V: View>(_ content: V) -> some View {
         content
+            .mobileConnectionStatus(store, visible: !store.schedules.isEmpty)
             .navigationTitle("Scheduled tasks")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

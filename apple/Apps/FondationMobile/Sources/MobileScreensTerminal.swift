@@ -65,6 +65,7 @@ struct MobileScreensTerminalScreen: View {
 
     var body: some View {
         content
+            .mobileConnectionStatus(store, visible: screenLoaded)
             .background(Color.black.ignoresSafeArea())
             // The terminal is a dark surface in every color scheme: its tokens resolve as dark.
             .environment(\.colorScheme, .dark)
@@ -129,11 +130,14 @@ struct MobileScreensTerminalScreen: View {
 
     private var subtitle: String { [thread?.title, folderName.isEmpty ? nil : folderName].compactMap { $0 }.joined(separator: " · ") }
 
+    /// A terminal is on screen: a cut leaves it there.
+    private var screenLoaded: Bool { terminalId.map { store.terminalSnapshots[$0] != nil } ?? false }
+
     private var closeTitle: String { "Close terminal \"\(label(for: terminalId ?? ""))\"?" }
 
     @ViewBuilder
     private var content: some View {
-        if MobileConnectionPhase.of(store) != .connected {
+        if MobileReconnectRules.replacesPage(connected: MobileConnectionPhase.of(store) == .connected, loaded: screenLoaded) {
             // EnvironmentConnectionNotice si l'environnement n'est pas prêt.
             MobileScreensConnectionNotice(store: store, resource: .terminal) { store.retryConnectionNow() }
         } else if workspaceRoot == nil && thread == nil {

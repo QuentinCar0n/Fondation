@@ -66,6 +66,8 @@ struct MobileScreensReviewScreen: View {
     @State var files: [DiffFile] = []
     @State private var loading = true
     @State private var error: String?
+    /// What the diff on screen was asked with, nil before the first answer.
+    @State private var loadedRequest: String?
     @State private var showFiles = false
     @State private var anchor: Int?
     @State private var pendingStart: Int?
@@ -113,7 +115,7 @@ struct MobileScreensReviewScreen: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            if MobileConnectionPhase.of(store) != .connected {
+            if MobileReconnectRules.replacesPage(connected: MobileConnectionPhase.of(store) == .connected, loaded: loadedRequest != nil) {
                 // EnvironmentConnectionNotice tant que l'environnement n'est pas prêt.
                 MobileScreensConnectionNotice(store: store, resource: .review) { store.retryConnectionNow() }
             } else {
@@ -195,6 +197,7 @@ struct MobileScreensReviewScreen: View {
                 MergeConflictBanner(store: store) // a merge or a rebase stopped on conflicts
             }
         }
+        .mobileConnectionStatus(store, visible: loadedRequest != nil)
         .sheet(isPresented: $showFiles) {
             MobileReviewChangedFiles(files: visibleFiles) { path in showFiles = false; collapsed.remove(path); jumpTo = path }
                 .presentationDetents([.medium, .large])
@@ -207,7 +210,11 @@ struct MobileScreensReviewScreen: View {
                 clearSelection()
             }
         }
-        .task(id: "\(section.rawValue)|\(base)|\(ignoreWhitespace)|\(repo ?? "*")|\(MobileConnectionPhase.of(store) == .connected)") { await load() }
+        .task(id: "\(request)|\(MobileConnectionPhase.of(store) == .connected)") {
+            // The diff being read stays as it is during a cut; it is read again once the Mac is back.
+            if MobileConnectionPhase.of(store) != .connected, loadedRequest == request { return }
+            await load()
+        }
         .task { await loadRepositories() }
         .task { await store.refreshViewedFiles(threadId: threadId) }
         .task {
@@ -452,9 +459,14 @@ struct MobileScreensReviewScreen: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { withAnimation { toast = false } }
     }
 
+    /// The diff asked for now.
+    private var request: String { "\(section.rawValue)|\(base)|\(ignoreWhitespace)|\(repo ?? "*")" }
+
     private func load() async {
+        let asked = request
         loading = true
         defer { loading = false }
+        if asked != loadedRequest { loadedRequest = nil }
         var comps = URLComponents(url: store.baseURL.appendingPathComponent("api/threads/\(threadId)/diff"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "scope", value: section.rawValue == "changes" ? "changes" : section.rawValue), URLQueryItem(name: "base", value: base),
                              URLQueryItem(name: "ignore_ws", value: ignoreWhitespace ? "true" : "false")]
@@ -465,12 +477,16 @@ struct MobileScreensReviewScreen: View {
             let code = (r as? HTTPURLResponse)?.statusCode ?? 0
             guard code == 200 else { error = String(data: d, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "HTTP \(code)"; files = []; return }
             let first = files.isEmpty
-            files = try JSONDecoder().decode([DiffFile].self, from: d)
+            let fresh = try JSONDecoder().decode([DiffFile].self, from: d)
+            // The same diff again (back from a cut): the lines selected stay selected.
+            if fresh != files || loadedRequest == nil { files = fresh; clearSelection() }
+            loadedRequest = asked
             if first, !SharedPrefs.diffFilesExpanded() { collapsed = Set(files.map(\.path)) }
             baseLabel = (r as? HTTPURLResponse)?.value(forHTTPHeaderField: "x-fondation-diff-base")
             error = nil
-            clearSelection()
         } catch {
+            // The chip under the header already says that the Mac does not answer.
+            guard !Task.isCancelled, loadedRequest == nil || MobileConnectionPhase.of(store) == .connected else { return }
             self.error = error.localizedDescription
         }
     }

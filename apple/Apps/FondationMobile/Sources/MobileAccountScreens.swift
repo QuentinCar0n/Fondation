@@ -632,6 +632,8 @@ enum MobileAccountConnect {
             if !account.hasTunnel(hostID: current.id) { connect(current, store: store) }
             return
         }
+        // A Mac paired directly that does not answer for a moment is still the machine in use (#8).
+        guard !MobileReconnectRules.keepsMachineInUse(url: store.baseURL, saved: MobileEnvironmentStore.shared.saved.map(\.url)) else { return }
         guard let h = account.hosts.first(where: { $0.online }) ?? account.hosts.first else { return }
         connect(h, store: store)
     }

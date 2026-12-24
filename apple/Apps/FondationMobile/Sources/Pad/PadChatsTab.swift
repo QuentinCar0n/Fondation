@@ -173,10 +173,12 @@ struct PadThreadDetail: View {
         switch route {
         case .thread(let id):
             MobileShellView(store: store, voice: voice, embeddedThreadId: id, embedded: true).id(id)
+                .mobileConnectionStatus(store, threadId: id) // also with the list hidden (#8)
         case .draft(let pid):
             // Identité par projet : passer d'un brouillon à un autre recrée le composer.
             MobileShellView(store: store, voice: voice, embeddedProjectId: pid, embedded: true)
                 .id(PadNavigationModel.draftKey(pid))
+                .mobileConnectionStatus(store)
         case .chooseProject, .screen, .home, .chatsList:
             EmptyView()
         }

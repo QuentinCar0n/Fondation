@@ -112,12 +112,10 @@ struct ProviderSettingsPlaceholder: View {
 
     /// nil : la page peut s'afficher. Sinon le titre et le texte de l'état courant.
     static func state(connected: Bool, configsLoaded: Bool, hasProviders: Bool, environment: String) -> (String, String)? {
-        if !connected {
-            return hasProviders
-                ? ("Device unavailable", "Reconnect this device to set up its provider, or select another device.")
-                : ("Provider settings are unavailable", "Connect an execution environment before configuring providers.")
-        }
-        if !configsLoaded && !hasProviders { return ("Loading provider settings", "Waiting for \(environment)'s configuration.") }
+        // The list loaded stays through a cut (#8): the page only turns off what it cannot save.
+        if hasProviders { return nil }
+        if !connected { return ("Provider settings are unavailable", "Connect an execution environment before configuring providers.") }
+        if !configsLoaded { return ("Loading provider settings", "Waiting for \(environment)'s configuration.") }
         return nil
     }
 }

@@ -218,7 +218,7 @@ struct ProvidersSettingsPage: View {
             .background(scheme == .dark ? Color.white.opacity(0.012) : Color.black.opacity(0.012))
             Rectangle().fill(SettingsColors.divider(scheme)).frame(width: 1)
             SPaneScroll {
-                if let p = selected { providerDetail(p) }
+                if let p = selected { providerDetail(p).disabled(!store.isConnected) }
             }
         }
         .frame(height: 702)
@@ -636,7 +636,9 @@ struct ProvidersSettingsPage: View {
 
     private func refresh() async {
         await store.refreshProviders()
-        configs = await store.fetchProviderConfigs()
+        let fresh = await store.fetchProviderConfigs()
+        guard store.isConnected || configs.isEmpty else { return } // what is loaded stays through a cut (#8)
+        configs = fresh
         configsLoaded = true
         // Couleurs d'accent d'avant (préférence locale du Mac) : passées une fois au démon, partagées avec iOS.
         for c in configs where c.accentColor == nil {

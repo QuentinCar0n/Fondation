@@ -167,26 +167,20 @@ struct MobileThreadFilesScreen: View {
     }
 
     @ViewBuilder private func viewer(api: MobileFilesAPI, path: String) -> some View {
-        if MobileConnectionPhase.of(store) != .connected {
-            // [w4] WorkspaceFilePreviewError « disconnected » : avis de connexion de l'environnement
-            // (nom de repli « Environment »), l'aperçu revient dès que l'environnement répond.
-            MobileScreensConnectionNotice(store: store, resource: .preview) { store.retryConnectionNow() }
-        } else {
-            MobileFileViewer(api: api, path: path, projectRoot: store.activeProject?.rootPath ?? "",
-                             navigatorVisible: navigatorVisible,
-                             onBack: { if !openPaths.isEmpty { openPaths.removeLast() } }, onReturnToChat: onReturnToChat,
-                             onToggleNavigator: { navigatorVisible.toggle() },
-                             onQuote: { q in onQuote(q); flash("Quoted in draft") }, onToast: flash,
-                             onOpenPath: open)
-                .overlay(alignment: .trailing) {
-                    if navigatorVisible && UIDevice.current.userInterfaceIdiom == .pad {
-                        MobileFileNavigator(api: api, projectName: MobileThreadB2.filesTitle(store.activeProject?.name), selected: path,
-                                            showsTitleBar: false, onOpen: replace)
-                            .frame(width: 300).background(MStyle.screen)
-                            .overlay(alignment: .leading) { Rectangle().fill(MStyle.border).frame(width: 1) }
-                    }
+        MobileFileViewer(store: store, api: api, path: path, projectRoot: store.activeProject?.rootPath ?? "",
+                         navigatorVisible: navigatorVisible,
+                         onBack: { if !openPaths.isEmpty { openPaths.removeLast() } }, onReturnToChat: onReturnToChat,
+                         onToggleNavigator: { navigatorVisible.toggle() },
+                         onQuote: { q in onQuote(q); flash("Quoted in draft") }, onToast: flash,
+                         onOpenPath: open)
+            .overlay(alignment: .trailing) {
+                if navigatorVisible && UIDevice.current.userInterfaceIdiom == .pad {
+                    MobileFileNavigator(api: api, projectName: MobileThreadB2.filesTitle(store.activeProject?.name), selected: path,
+                                        showsTitleBar: false, onOpen: replace)
+                        .frame(width: 300).background(MStyle.screen)
+                        .overlay(alignment: .leading) { Rectangle().fill(MStyle.border).frame(width: 1) }
                 }
-        }
+            }
     }
 
     /// Opens a file from the tree or a link: pushes its viewer (a file already on top is kept).
@@ -453,6 +447,7 @@ struct MobileFileNavigator: View {
 // MARK: Lecteur d'un fichier
 
 struct MobileFileViewer: View {
+    let store: FondationStoreViewModel
     let api: MobileFilesAPI
     let path: String
     let projectRoot: String
@@ -467,6 +462,7 @@ struct MobileFileViewer: View {
     static let previewMaxBytes = 1024 * 1024
 
     @State private var data: Data?
+    @State private var loadedPath: String? // the file on screen: it stays through a cut
     @State private var failed = false
     /// [ios-screens] Code HTTP de l'échec de lecture d'un PDF (PdfPreview.tsx onHttpError).
     @State private var pdfHTTPStatus = 0
@@ -478,6 +474,7 @@ struct MobileFileViewer: View {
     @State private var pdfFull = false
     @State private var webStack: [String] = []
 
+    private var connected: Bool { MobileConnectionPhase.of(store) == .connected }
     private var kind: MobileFileKind { MobileFileKind.of(path) }
     private var name: String { (path as NSString).lastPathComponent }
     private var invalid: Bool { path.hasPrefix("/") || path.split(separator: "/").contains("..") || path.isEmpty }
@@ -495,6 +492,9 @@ struct MobileFileViewer: View {
             header
             if invalid {
                 MobileFilesMessage(title: "File unavailable", detail: "This file path is invalid.")
+            } else if MobileReconnectRules.replacesPage(connected: connected, loaded: loadedPath == path) {
+                // [w4] The connection notice in place of a file that is not loaded yet.
+                MobileScreensConnectionNotice(store: store, resource: .preview) { store.retryConnectionNow() }
             } else if failed && kind == .pdf {
                 // PdfPreview.tsx 20-34 : titre Could not load PDF, détail HTTP ou message par défaut.
                 MobileFilesMessage(title: "Could not load PDF",
@@ -519,7 +519,11 @@ struct MobileFileViewer: View {
         }
         .background(MStyle.screen)
         .modifier(MobileFilesTitleBar(enabled: true, title: name, subtitle: subtitle) { barActions })
-        .task(id: path) { await load() }
+        .mobileConnectionStatus(store, visible: loadedPath == path)
+        .task(id: "\(path)|\(connected)") {
+            guard connected, loadedPath != path else { return }
+            await load()
+        }
         .sheet(item: Binding(get: { shareURL.map { MobileShareItem(url: $0) } }, set: { if $0 == nil { shareURL = nil } })) { item in
             MobileFilesShareSheet(items: [item.url])
         }
@@ -529,8 +533,11 @@ struct MobileFileViewer: View {
     }
 
     private func load() async {
-        guard !invalid, ![.zip, .audio, .video].contains(kind) else { return }
-        data = nil; failed = false; webStack = []
+        guard !invalid else { return }
+        // These previews read the file themselves.
+        if [.zip, .audio, .video].contains(kind) { loadedPath = path; return }
+        data = nil; failed = false; webStack = []; loadedPath = nil
+        defer { if data != nil { loadedPath = path } }
         mode = kind.hasPreview ? (kind.isDelimited ? "table" : "preview") : "source"
         if MobileListsDebug.flag("FONDATION_FILES_SLOW") { try? await Task.sleep(for: .seconds(3)) }
         // [ios-screens] FONDATION_FILES_SLOW_SECONDS=<n> : délai de test plus long (preuve "Loading PDF...").

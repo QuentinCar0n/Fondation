@@ -65,7 +65,56 @@ final class TimelineMediaRowTests: XCTestCase {
             // No step: the empty fold becomes "Worked for", at the same place.
             let plain = TimelineBlock.build([ask, try answer(true)], workingRunId: "r1", runningWork: mode)
             XCTAssertEqual(plain.map(\.id), ["ask", "work_r1_", "a"])
-            XCTAssertEqual(TimelineBlock.build([ask, try answer(false), end], workingRunId: nil).map(\.id), ["ask", "work_r1_cp", "a"])
+            XCTAssertEqual(TimelineBlock.build([ask, try answer(false), end], workingRunId: nil).map(\.id), plain.map(\.id))
+        }
+    }
+
+    /// The same end in the chat itself: with no step before the answer, no row moves and none is drawn over the next.
+    @MainActor func testAPlainAnswerDoesNotMoveWhenItsTurnEnds() throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        let scroll = MobileTimelineScrollView(frame: window.bounds)
+        let coordinator = MobileTimelineCollection.Coordinator()
+        scroll.delegate = coordinator
+        coordinator.attach(scroll)
+        window.addSubview(scroll)
+        window.isHidden = false
+        defer { coordinator.teardown(); window.isHidden = true }
+        func rows() -> [CGRect] {
+            scroll.subviews.filter { $0 is UIContentView && !$0.isHidden }.map(\.frame).sorted { $0.maxY < $1.maxY }
+        }
+        func show(_ items: [TurnItem], working: String?) {
+            let blocks = TimelineBlock.build(items, workingRunId: working, runningWork: .hidden)
+            coordinator.apply(MobileTimelineRows(rows: blocks.enumerated().map { i, block in
+                if case .work = block { return .block(block.id, index: i, lead: WorkedForRow.touchLead) }
+                return .block(block.id, index: i)
+            }, content: { i in
+                switch blocks[i] {
+                case .item(let item): AnyView(TurnItemRow(item: item, callbacks: TurnItemCallbacks()).frame(width: 376, alignment: .leading))
+                case .work(_, let items, let ms, let running):
+                    AnyView(WorkedForRow(items: items, durationMs: ms, running: running, render: { _ in AnyView(EmptyView()) }).frame(width: 376))
+                default: AnyView(EmptyView())
+                }
+            }, token: { i in
+                switch blocks[i] {
+                case .item(let item): MobileTimelineToken(items: [item])
+                case .work(_, let items, _, let running): MobileTimelineToken(items: items, running: running)
+                default: MobileTimelineToken()
+                }
+            }))
+            settle(scroll)
+        }
+        let text = (1...12).map { "Step \($0) done." }.joined(separator: " ")
+        let ask = try item("ask", 1, ["type": "user_message", "text": "Go"])
+        let end = try item("cp", 9, ["type": "checkpoint", "checkpoint_id": "cp", "git_ref": "none", "added": 0, "removed": 0])
+        show([ask, try item("a", 3, ["type": "assistant_message", "text": text, "streaming": true])], working: "r1")
+        let before = rows()
+        XCTAssertEqual(before.count, 3)
+        show([ask, try item("a", 3, ["type": "assistant_message", "text": text, "streaming": false]), end], working: nil)
+        let after = rows()
+        XCTAssertEqual(after.count, 3)
+        XCTAssertEqual(after.map(\.minY), before.map(\.minY))
+        for (row, next) in zip(after, after.dropFirst()) {
+            XCTAssertLessThanOrEqual(row.maxY, next.minY + 0.5)
         }
     }
 

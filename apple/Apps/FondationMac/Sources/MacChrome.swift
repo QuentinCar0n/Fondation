@@ -217,7 +217,7 @@ enum TimelineBlock: Identifiable {
         switch self {
         case .item(let i): return i.id
         case .artifacts(let items): return items.first?.id ?? "artifacts"
-        case .work(let r, let items, _, _): return "work_\(r)_\(items.first?.id ?? "")"
+        case .work(let r, let items, _, _): return TimelinePlanRows.foldId(r, items)
         }
     }
 

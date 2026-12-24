@@ -111,6 +111,15 @@ struct FondationTimelineStyleTests {
         #expect(TimelinePlanRows.split([answer, later], running: true, runningWork: .hidden).keepsPlace)
     }
 
+    /// The empty fold and the "Worked for" of a turn with no step are one row: replaced, it moved the answer.
+    @Test func theCheckpointOfATurnDoesNotRenameItsFold() {
+        let command = Self.item(["type": "command_execution", "command": "ls"], id: "c")
+        let end = Self.item(["type": "checkpoint", "checkpoint_id": "cp", "git_ref": "none", "added": 0, "removed": 0], id: "cp")
+        #expect(TimelinePlanRows.foldId("r", [end]) == TimelinePlanRows.foldId("r", []))
+        #expect(TimelinePlanRows.foldId("r", [command, end]) == "work_r_c")
+        #expect(TimelinePlanRows.foldId("r", [end, command]) == "work_r_c")
+    }
+
     @Test func rowsThatSomethingFollowsAreOverInSimpleMode() {
         func runs(_ mode: TimelineRunningWork, next: Int, run: String = "r1") -> Bool {
             TimelinePlanRows.stillRuns(run, workingRunId: "r1", next: next, count: 4, runningWork: mode)

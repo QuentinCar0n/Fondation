@@ -462,6 +462,12 @@ public enum TimelinePlanRows {
         workingRunId == runId && (next >= count || runningWork == .fold)
     }
 
+    /// Name of the row of a fold. The checkpoint that ends a turn does not count: with no step before the answer,
+    /// the empty fold and the "Worked for" that takes its place are one row, so nothing above the answer moves (#23).
+    public static func foldId(_ runId: String, _ items: [TurnItem]) -> String {
+        "work_\(runId)_\(items.first { $0.kind.type != "checkpoint" }?.id ?? "")"
+    }
+
     /// Splits the work of one fold: the rows left in the fold, the plan shown after it, and the
     /// answer being written when it stands apart. Hidden steps keep the latest answer in view, under the
     /// steps that came before it; opened steps, and the "Working" section of Advanced mode, keep it apart

@@ -4,9 +4,10 @@ persona: P2
 lane: [nightly]
 devices: [mac, ios]
 # Issue #23. A turn writes for 6 s, then ends: the live line folds away and the words already on
-# screen, the question and the first line of the answer, stay where they are. The place is taken after
-# "Step 9", when no new line of text comes any more on the Mac. The film of the run shows the fold; with Reduce Motion the line goes at
-# once. The Mac has no Reduce Motion part: that setting is the one of the whole Mac.
+# screen, the question and the first line of the answer, stay where they are. The live line leaves with
+# the first word of the answer, so no step waits for it. The place is taken after "Step 9", when no
+# new line of text comes any more on the Mac. The film of the run shows the end. The Mac has no Reduce
+# Motion part: that setting is the one of the whole Mac.
 steps:
   - simulator: { appearance: "light", content_size: "large" }
   - daemon: { create_thread: { title: "ET1 end of a turn" } }
@@ -14,8 +15,6 @@ steps:
   - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
   - both: { visible: "fd.thread.view", timeout_ms: 15000 }
   - daemon: { send: "/longturn 6" }
-  - mac: { visible: "thinking-row", timeout_ms: 5000 }
-  - ios: { visible: "#b2-thinking-row", timeout_ms: 5000 }
   - wait: { daemon: "count(items where kind=='assistant_message' && text.includes('Step 9 done')) == 1", timeout_ms: 8000 }
   - mac: { place: "/longturn 6", as: mac_before }
   - ios: { place: "/longturn 6", as: ios_before }
@@ -50,7 +49,6 @@ steps:
   - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
   - daemon: { send: "/longturn 6" }
-  - ios: { visible: "#b2-thinking-row", timeout_ms: 5000 }
   - wait: { daemon: "count(items where kind=='assistant_message' && text.includes('Step 9 done')) == 1", timeout_ms: 8000 }
   - ios: { place: "Step 1 done", as: calm_before }
   - ios: { screenshot: "ET1-reduce-motion-running" }

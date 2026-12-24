@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import uniffi.fondation_client_core.ConnectionState
 import uniffi.fondation_client_core.NewThread
 import uniffi.fondation_client_core.OutgoingTurn
@@ -35,6 +37,7 @@ data class UnsentTask(val title: String, val projectId: String?, val task: Queue
 
 /** The new chats that are not on the machine: drafts, and those that leave when it answers. */
 class TaskQueue(private val repo: FondationRepository, private val settings: Deferred<SettingsStore>, private val scope: CoroutineScope, private val deliver: suspend (OutgoingTurn) -> Unit, private val retryMs: Long = 5_000) {
+    private val reading = Mutex()
     private val _unsent = MutableStateFlow<List<UnsentTask>>(emptyList())
     val unsent: StateFlow<List<UnsentTask>> = _unsent.asStateFlow()
 
@@ -48,7 +51,8 @@ class TaskQueue(private val repo: FondationRepository, private val settings: Def
         }
     }
 
-    suspend fun refresh() {
+    /** One at a time: a slow read never puts back what a newer one took away. */
+    suspend fun refresh() = reading.withLock {
         val state = settings.await().state
         val base = newThreadDraftId()
         val drafts = threadsWithDraft(state).filter { it == base || it.startsWith("$base:") }.map { id ->

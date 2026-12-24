@@ -46,9 +46,15 @@ struct DictationAutoScrollTests {
 
         func dictate(_ lines: Int) async throws {
             let text = (1...lines).map { "Line \($0)" }.joined(separator: "\n")
+            let before = height
             DictationAutoScroll.follow { composer.stringValue = text }
-            try await Task.sleep(for: .milliseconds(500))
+            // The editor grows, then glides to its end: both wait for the main actor, which other tests keep busy.
+            let limit = ContinuousClock.now + .seconds(5)
+            while height <= before || hidden >= 5, ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(height > before, "the new lines are in the editor")
         }
+
+        private var height: CGFloat { composer.currentEditor()?.frame.maxY ?? 0 }
     }
 
     @Test func aClickInAnAnswerDoesNotStopTheFollow() async throws {

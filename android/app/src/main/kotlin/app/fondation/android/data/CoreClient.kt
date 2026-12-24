@@ -16,8 +16,8 @@ interface CoreClient : ThreadCalls {
     /** The machines this phone has a token for. */
     fun pairedMachines(): List<PairedMachine>
     fun usePairedMachine(endpoint: String): Boolean
-    /** The same machine at another address. False: no machine is paired at [from]. */
-    fun movePairedMachine(from: String, to: String): Boolean
+    /** The same machine at another address. False: no machine is paired at [from], or this one does not answer at [to]. */
+    suspend fun movePairedMachine(from: String, to: String): Boolean
     fun forgetPairedMachine(endpoint: String)
     /** What a machine answers at its address, without a token. */
     suspend fun machineHealth(address: String): MachineHealth

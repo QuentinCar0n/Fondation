@@ -14,7 +14,7 @@ class UniffiCoreClient(private val client: FondationClient) : CoreClient, Thread
     override suspend fun pairWithCode(address: String, code: String) = client.pairWithCode(address, code)
     override fun pairedMachines() = client.pairedMachines()
     override fun usePairedMachine(endpoint: String) = client.usePairedMachine(endpoint)
-    override fun movePairedMachine(from: String, to: String) = client.movePairedMachine(from, to)
+    override suspend fun movePairedMachine(from: String, to: String) = client.movePairedMachine(from, to)
     override fun forgetPairedMachine(endpoint: String) = client.forgetPairedMachine(endpoint)
     override suspend fun machineHealth(address: String) = client.machineHealth(address)
     override suspend fun resumePairing(requestId: String) = client.resumePairing(requestId)

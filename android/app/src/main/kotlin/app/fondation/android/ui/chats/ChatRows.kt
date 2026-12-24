@@ -108,7 +108,7 @@ fun ChatRowView(
     ) {
         Box(Modifier.width(if (hangs) 12.dp else 24.dp), Alignment.Center) {
             if (selected == null) StatusGlyph(row.status)
-            else Symbol(if (selected) Sym.CheckCircleFilled else Sym.Unchecked, 18, tint = if (selected) c.primary else c.tertiary)
+            else Symbol(if (selected) Sym.CheckCircleFilled else Sym.Ring, 18, tint = if (selected) c.primary else c.tertiary)
         }
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

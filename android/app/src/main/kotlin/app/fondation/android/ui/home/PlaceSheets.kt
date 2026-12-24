@@ -132,7 +132,7 @@ fun RepositoriesSheet(place: NewChatPlace, onClose: () -> Unit) {
                 ListRow(
                     r.name, Modifier.semantics { stateDescription = said }, detail = r.relativePath.takeIf { it != r.name }, symbol = Sym.Folder,
                     onClick = { save(list.map { it.repositoryPath }.filter { (it == r.repositoryPath) != (it in selection.selected) }) },
-                    trailing = { Symbol(if (on) Sym.CheckCircleFilled else Sym.Unchecked, 18, tint = if (on) c.primary else c.muted) },
+                    trailing = { Symbol(if (on) Sym.CheckBox else Sym.CheckBoxEmpty, 18, tint = if (on) c.primary else c.muted) },
                 )
             }
         }

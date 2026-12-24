@@ -26,6 +26,7 @@ val ChatsArea = Area("chats") {
         CustomSnooze({ vm.snooze(route.threadIds, it); navigator.back() }, navigator::back)
     }
     screen<Route.ArrangeThreads> { ArrangeScreen(areaViewModel { ArrangeViewModel(it.repository, it.daemon) }, navigator::back) }
+    overlay("triage", order = 55) { TriageAlert(graph.triage) }
     settingsPage(
         SettingsPageSpec("Archive", R.string.title_archived_chats, Sym.Archive, SettingsGroup.App, 50) {
             ArchivedChatsScreen(areaViewModel { ArchivedChatsViewModel(it.repository, it.daemon) }, navigator::back)

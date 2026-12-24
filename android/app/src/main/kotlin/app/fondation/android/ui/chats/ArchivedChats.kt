@@ -214,7 +214,7 @@ private fun LoadFailure(message: String, onRetry: () -> Unit) {
         Modifier.fillMaxWidth().padding(horizontal = 16.dp).background(c.danger.copy(alpha = 0.1f), Shapes.card).border(1.dp, c.danger.copy(alpha = 0.35f), Shapes.card).padding(16.dp),
         Arrangement.spacedBy(8.dp),
     ) {
-        Text(stringResource(R.string.archive_failed), style = Type.scaled(16, FontWeight.Bold), color = c.danger)
+        Text(stringResource(R.string.chats_archive_load_failed), style = Type.scaled(16, FontWeight.Bold), color = c.danger)
         Text(message, style = Type.scaled(14), color = c.muted)
         CapsuleButton(stringResource(R.string.try_again), onRetry, kind = ButtonKind.Secondary, size = 15)
     }

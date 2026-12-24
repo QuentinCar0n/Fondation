@@ -164,7 +164,7 @@
     <string name="archive_empty">No archived chats</string>
     <string name="archive_no_match">No matching chats</string>
     <string name="archive_no_match_detail">Try another search or environment.</string>
-    <string name="archive_failed">Could not load every archive</string>
+    <string name="chats_archive_load_failed">Could not load every archive</string>
     <string name="archive_options">Archived thread options</string>
     <string name="archive_sort">Sort by archived date</string>
     <string name="archive_newest">Newest first</string>
@@ -189,4 +189,9 @@
     <string name="arrange_failed_detail">The environment did not accept the new order.</string>
     <string name="chats_filter_all">All chats</string>
     <string name="chats_filter_named">Filter by project: %1$s</string>
+    <string name="triage_failed">Could not start triage</string>
+    <string name="triage_failed_detail">%1$s Run fondationd triage in a terminal on that machine instead.</string>
+    <string name="triage_copy">Copy command</string>
+    <string name="triage_not_copied">Could not copy</string>
+    <string name="triage_not_copied_detail">Type fondationd triage instead.</string>
 </resources>

@@ -58,7 +58,7 @@ class ComputersViewModel(
         }
     }
 
-    private suspend fun health(address: String): MachineHealth = repo.call { machineHealth(address) }.getOrElse { MachineHealth(null, null, null) }
+    private suspend fun health(address: String): MachineHealth = repo.call { machineHealth(address) }.getOrElse { MachineHealth(null, null, null, null) }
 
     private suspend fun probe(m: SavedMachine) {
         var attempts = 0

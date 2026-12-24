@@ -106,7 +106,7 @@ private fun Palette(shell: ShellModel, state: ShellState, graph: AppGraph) {
         state.palette,
         viewModel = { PaletteViewModel(graph.repository, settings, graph.daemon, shell.state.value.openThread) },
         onAction = { action ->
-            runPalette(action, shell) { id ->
+            if (action == PaletteAction.Triage) graph.launch { triage.start(shell) } else runPalette(action, shell) { id ->
                 val title = graph.repository.shell.value?.activeThreads?.firstOrNull { it.id == id }?.title.orEmpty().ifEmpty { untitled }
                 copied(context.getString(R.string.thread_reference, title, id))
             }
@@ -124,7 +124,7 @@ fun runPalette(action: PaletteAction, shell: ShellModel, copyReference: (threadI
         PaletteAction.Usage -> shell.select(Tab.Usage)
         is PaletteAction.Settings -> shell.openSettings(action.page)
         is PaletteAction.OpenThread -> shell.openThread(action.threadId)
-        PaletteAction.Triage, PaletteAction.GroupByProject -> Unit // Triage is not listed until the chats area starts it; grouping is a setting.
+        PaletteAction.Triage, PaletteAction.GroupByProject -> Unit // Triage needs the machine, its caller starts it; grouping is a setting.
         is PaletteAction.Thread -> {
             val id = shell.state.value.openThread ?: return
             when (action.command) {

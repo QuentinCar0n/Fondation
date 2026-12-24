@@ -67,13 +67,13 @@ class FakeCoreClient private constructor(
     override fun usePairedMachine(endpoint: String): Boolean = paired.any { it.endpoint == endpoint }.also { if (it) onUse(endpoint) }
     /** The core writes the machine in use in the secure store. */
     @Volatile var onUse: (String) -> Unit = {}
-    override fun movePairedMachine(from: String, to: String): Boolean {
+    override suspend fun movePairedMachine(from: String, to: String): Boolean {
         val i = paired.indexOfFirst { it.endpoint == from }
         if (i >= 0) paired[i] = paired[i].copy(endpoint = to)
         return i >= 0
     }
     override fun forgetPairedMachine(endpoint: String) { paired.removeAll { it.endpoint == endpoint } }
-    @Volatile var health = MachineHealth(null, null, "connection refused")
+    @Volatile var health = MachineHealth(null, null, null, "connection refused")
     override suspend fun machineHealth(address: String) = health
     @Volatile var launchImpl: suspend ((HostLaunchStep, Int) -> Unit) -> HostLaunchStep = { HostLaunchStep.Done }
     override suspend fun launchHostApp(onStep: (HostLaunchStep, Int) -> Unit) = launchImpl(onStep).also { onStep(it, 0) }

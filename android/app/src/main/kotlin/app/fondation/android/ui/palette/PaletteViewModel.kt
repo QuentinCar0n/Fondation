@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import uniffi.fondation_client_core.ConnectionState
 import uniffi.fondation_client_core.commandPaletteSearchesMessages
 import uniffi.fondation_client_core.isAdvancedMode
 
@@ -41,8 +42,8 @@ class PaletteViewModel(
     private val local = MutableStateFlow(Local())
     private var search: Job? = null
 
-    val state: StateFlow<PaletteState> = combine(repo.shell, settings.revision, local) { shell, _, l ->
-        val context = PaletteContext(shell, isAdvancedMode(settings.state), settings.bool(SettingKeys.GROUP_BY_PROJECT), openThreadId)
+    val state: StateFlow<PaletteState> = combine(repo.shell, settings.revision, local, repo.connection) { shell, _, l, connection ->
+        val context = PaletteContext(shell, isAdvancedMode(settings.state), settings.bool(SettingKeys.GROUP_BY_PROJECT), openThreadId, canTriage = connection == ConnectionState.ONLINE && shell?.environment?.capabilities?.contains("triage") == true)
         val results = paletteResults(l.query, context, l.hits)
         PaletteState(l.query, results, l.selected.coerceIn(0, (results.size - 1).coerceAtLeast(0)), l.searching, l.failed)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, PaletteState())

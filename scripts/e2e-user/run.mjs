@@ -40,6 +40,7 @@ import { IOSDriver, SIMULATOR, SIMULATORS, simulatorState } from "./lib/ios.mjs"
 import { CutProxy } from "./lib/proxy.mjs";
 import { linesOnScreen } from "./lib/lines.mjs";
 import { place, samePlace } from "./lib/place.mjs";
+import { pressThen } from "./lib/press.mjs";
 import { SEED_THREADS, seed } from "./fixtures/seed.mjs";
 import { acquireDirLock, agentsLockDirs, describeOwner, aggregateScores, buildFreshness, crashBelongs, crashOwner, LEGACY_E2E_LOCK, lanePort, lastDurations, mergeLaneResults, releaseDirLock, scoreDrops, settledCapture, shardScenarios, slug } from "./lib/bench.mjs";
 
@@ -333,7 +334,9 @@ async function uiAction(name, drv, a, vars, mark) {
   const sla = a.sla_ms ?? null;
   const timeout = a.timeout_ms ?? sla ?? 5000;
   let r, seenAt = null;
-  if (a.press !== undefined) r = a.choose ? await drv.choose(a.press, a.choose) : await drv.press(a.press);
+  // `press: <target>, then: { value | visible | gone }`: the press and what it must do (lib/press.mjs).
+  if (a.press !== undefined && a.then) r = await pressThen(drv, a.press, a.then, { timeoutMs: a.timeout_ms, sleep });
+  else if (a.press !== undefined) r = a.choose ? await drv.choose(a.press, a.choose) : await drv.press(a.press);
   else if (a.tap !== undefined) r = await drv.tap(a.tap);
   else if (a.hover !== undefined) r = await drv.hover?.(a.hover) ?? { ok: false, error: "hover: Mac only" };
   else if (a.double_tap !== undefined) r = await drv.doubleTap?.(a.double_tap) ?? { ok: false, error: "double_tap: iOS only" };

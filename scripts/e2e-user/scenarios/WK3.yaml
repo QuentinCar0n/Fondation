@@ -17,10 +17,10 @@ steps:
   - sleep: 2000
   - mac: { value: "thinking-row", equals: "Collapsed" }
   - mac: { screenshot: "WK3-writing-light" }
-  - mac: { press: "thinking-row" }
-  - mac: { value: "thinking-row", equals: "Expanded" }
+  # The press replaces the chevron with the line in words: AXPress may answer -25200 though the steps opened (lib/press.mjs).
+  - mac: { press: "thinking-row", then: { value: "Expanded" } }
   - mac: { visible: "fd.reasoning.row", timeout_ms: 3000 }
-  - mac: { press: "thinking-row" }
+  - mac: { press: "thinking-row", then: { value: "Collapsed" } }
   - mac: { gone: "fd.reasoning.row", timeout_ms: 3000 }
   - mac: { value: "thinking-row", equals: "Collapsed" }
   - ios: { min_size: "#b2-thinking-row", size: 44 }

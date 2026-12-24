@@ -325,6 +325,11 @@ half second. `lines: "line 001"` with `at_least`, `at_most` or `exactly` reads t
 when a line is missing, doubled or out of order. A hole that closes within `timeout_ms` passes, with its time in the journal.
 `${proxy}` is the address of the cut proxy: a Mac app launched with `FONDATION_DAEMON_URL: "${proxy}"` is cut by `net` too.
 
+**A press and its result.** `press: <target>` with `then: { value: "Expanded" }`, `{ visible: <target> }` or
+`{ gone: <target> }` presses once and waits for that result (`timeout_ms`, default 3 s). It fails when the result does not come,
+when it was there before the press, and for every AXPress error but -25200: that one also comes when the press worked and
+replaced the pressed element, so the result decides and the code is kept in the journal (`lib/press.mjs`).
+
 **Touch targets** (iOS step). `min_size: <target>` with `size` (default 44) fails unless the
 element's frame is at least that wide and tall (BT1).
 

@@ -233,7 +233,7 @@ public sealed partial class SharingPage : UserControl
         var summary = (n == 1 ? Texts.Share_Client : Texts.Share_ClientsN).Fill(("n", n)) + (pending ? Texts.Share_Pending : "");
         var chevron = Kit.Icon(AppIcon.Next, 14, "SettingsMuted");
         if (open) Motion.Turn(chevron, 90);
-        var head = SoftButton.OfRow(Kit.Row(8, chevron, Kit.Text(Texts.Share_Clients, 14, "SettingsStrong", FontWeights.Medium), Kit.Text(summary, 12, "SettingsMuted")), () => { open = !open; Draw(); }, 44, 0)
+        var head = SoftButton.OfRow(Kit.Line(8, ("Auto", chevron), ("Auto", Kit.Text(Texts.Share_Clients, 14, "SettingsStrong", FontWeights.Medium)), ("*", Kit.Text(summary, 12, "SettingsMuted"))), () => { open = !open; Draw(); }, 44, 0)
             .Named($"{Texts.Share_Clients} {summary}", "fd.settings.share.clients").State(open ? Texts.Setting_Expanded : Texts.Setting_Collapsed);
         var others = SoftButton.Action(Texts.Share_RevokeOthers).Confirm(Texts.Share_RevokeOthersTitle, Texts.Share_RevokeOthersMessage.Fill(("n", n)), () => _ = model.RemoveAsync([.. model.List.Select(x => x.Id)]), Texts.Share_Revoke, true);
         others.IsEnabled = n > 0;

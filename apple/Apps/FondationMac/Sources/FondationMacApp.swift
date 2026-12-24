@@ -2348,7 +2348,7 @@ struct FondationMacRootView: View {
             if step.repin { proxy.scrollTo("bottom", anchor: .bottom) }
         }
         .onScrollPhaseChange { _, phase in timelineUserScrolling = TimelineFollow.isUserScrolling(phase) }
-        .onChange(of: shownPage?.thread.id) { _, _ in timelineFollowsEnd = true; TimelineReaderAnchor.shared.binding(nil).wrappedValue = nil }
+        .onChange(of: shownPage?.thread.id) { _, _ in timelineFollowsEnd = true }
         // A message sent from here: back to the end and follow the reply.
         .onChange(of: store.lastLocalSend) { _, send in
             guard !ChatPerfFlags.legacy, let send, send.threadId == shownPage?.thread.id else { return }

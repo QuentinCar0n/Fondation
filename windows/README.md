@@ -110,6 +110,35 @@ What each needs from the model:
 
 Default keys are in the core, `logic/keybindings/catalog.rs`. A command with a key in that table only needs a handler.
 
+### The conversation
+
+`Conversation/` and `Markdown/` (both projects) hold the thread. The core makes the rows (`TimelineModel`);
+`ThreadPageViewModel` feeds it off the UI thread, 25 times a second at most, and changes only the rows that
+changed. `services.Conversation` (`ConversationModel`) is the door of the other areas:
+
+| Need | Where |
+| --- | --- |
+| Draw an item type | `app.TimelineRow("approval_request", c => new ApprovalCard(c))`: the names are in `ItemTypes.Of`. `c.Item.Card` is what the core made of it, `c.Item.Details` its fields (requests and plans), `c.Page.Model.ItemJson(id)` the whole. Hide every button when `c.ReadOnly`. Implement `ITimelineRow` to keep a view when its item changes |
+| Something above the composer | `Slot.AboveComposer`; the goal, the missing folder and the selection bar are there already |
+| Go to a message | `Page.JumpAsync(itemId, top, smooth, ordinal)`: with the ordinal, one far above is loaded first |
+| A message left the composer | `Conversation.Sent(threadId)`: the view goes to the end and follows |
+| Quote, cite, edit from here, add to chat | the composer sets `Conversation.Composer` (`IComposerDoor`); without it these actions do not show |
+| A thread, a file, a link | `Conversation.OpenThread(id, main)`, `OpenFile`, `OpenDiff`, `OpenInBrowser` |
+| "Run in terminal", the browser, a pull request | set `Conversation.Terminal`, `BrowserAsked`, `PullRequestAsked` |
+| Room for the details card | set `Conversation.DetailsShown` |
+| Save a plan | `SavePlanDialog.ShowAsync` |
+| A text of the assistant | `new MarkdownView(new MarkdownContext(services, threadId, itemId), size).Set(text, streaming)` |
+| What a file holds | `DocumentPreview.Of(kind, bytes, services)`, `new PdfView(bytes)`, `new HexView(bytes)`; the kind is `Rust.FilePreviewer` of the core |
+| The panel of an extension | `new ExtensionView(services, extensionId, contributionId)` |
+
+Two rules learned here. A timer is made with `Motion.Every` or `Motion.Loop`: one that is kept with its element is
+never freed, nor is the element. A named group that a test or a screen reader must find derives from `GroupView`: a plain
+`UserControl` is not in the tree of UI Automation.
+
+In a debug build, `FONDATION_TIMELINE_PERF=<thread id>` loads that thread whole when it opens, scrolls it, writes a long
+reply at its end, and puts the figures in `app.log`; `FONDATION_PREVIEW_FOLDER=<folder>` puts the previews of its files
+in place of the gallery.
+
 ### Views
 
 - Views are made in code with the shared controls of `Controls/`: `Kit` (texts, lines, columns, names),

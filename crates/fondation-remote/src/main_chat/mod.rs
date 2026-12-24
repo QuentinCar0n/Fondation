@@ -41,7 +41,7 @@ use fondation_ext_api::{CommandGuard, GuardDecision, Hooks};
 use fondation_orchestrator::OrchestratorState;
 use fondation_protocol::main_chat::{MAIN_CHAT_ID, MAIN_CHAT_NAME, MAIN_CHAT_ORIGIN};
 use fondation_protocol::{
-    CommandEnvelope, InteractionMode, OrchestrationCommand, ThreadMode, TurnItem,
+    CommandEnvelope, DomainEvent, InteractionMode, OrchestrationCommand, ThreadMode, TurnItem,
 };
 use fondation_store::FondationStore;
 use parking_lot::Mutex;
@@ -316,6 +316,7 @@ pub(crate) async fn open(
     if !service.is_on() {
         watch::turn_on(rt, &service)?;
     }
+    tell_devices(rt);
     Ok(status(rt))
 }
 
@@ -376,7 +377,13 @@ fn close(rt: &FondationRuntime) -> Result<Status, String> {
         };
         s.save(&rt.store, &mut doc, next)?;
     }
+    tell_devices(rt);
     Ok(status(rt))
+}
+
+/// The other devices read the status again: turned on or off on one, it is on all.
+fn tell_devices(rt: &FondationRuntime) {
+    let _ = rt.events_tx.send((0, DomainEvent::MainChatChanged));
 }
 
 /// The view of every chat, now.

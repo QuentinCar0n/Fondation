@@ -1,6 +1,18 @@
-//! Answers to an approval card.
+//! Answers to an approval card, and the inputs of a secret card.
 
 use serde::{Deserialize, Serialize};
+
+/// One input of a multi-value secret card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretRequestField {
+    pub name: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<String>,
+    /// `false` shows what the user types, such as an email.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<bool>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

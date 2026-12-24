@@ -27,6 +27,7 @@ extension FondationStoreViewModel {
 
     /// The store switched daemon (`reconnect(to:)`): extension stores forget the old one's data.
     func extensionsEnvironmentChanged() {
+        MainChatCenter.shared.environmentChanged(self) // #28
         guard ExtensionCatalog.shared.api === self else { return }
         ExtensionStores.shared.environmentChanged()
     }

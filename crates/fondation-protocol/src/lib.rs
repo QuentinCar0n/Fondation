@@ -1968,6 +1968,10 @@ pub enum DomainEvent {
     /// The main chat opens a chat (#28). Pushed live with sequence 0, never stored.
     #[serde(rename = "main_chat.open")]
     MainChatOpen(MainChatOpen),
+    /// The main chat was opened or turned off: a device reads its status again (#28). Pushed live
+    /// with sequence 0, never stored.
+    #[serde(rename = "main_chat.changed")]
+    MainChatChanged,
     /// The central memory changed (#15). Pushed live with sequence 0, never stored.
     #[serde(rename = "memories.updated")]
     MemoriesUpdated(memories::MemoryCounts),
@@ -2227,18 +2231,6 @@ pub struct PreviewTabInfo {
     pub headless: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<String>,
-}
-
-/// One input of a multi-value secret card.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SecretRequestField {
-    pub name: String,
-    pub label: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub placeholder: Option<String>,
-    /// `false` shows what the user types, such as an email.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub secret: Option<bool>,
 }
 
 fn secret_status_pending() -> String {

@@ -637,3 +637,23 @@ async fn its_agent_is_told_when_a_limit_ends() {
     let view = rig.tool("chat_list", json!({})).unwrap();
     assert!(view.contains(&day), "{view}");
 }
+
+#[tokio::test]
+async fn the_devices_hear_that_it_was_opened_or_turned_off() {
+    let rig = Rig::new("mr_devices");
+    let mut rx = rig.rt.events_tx.subscribe();
+    let mut told = || {
+        let mut n = 0;
+        while let Ok((seq, ev)) = rx.try_recv() {
+            if matches!(ev, DomainEvent::MainChatChanged) {
+                assert_eq!(seq, 0, "live only");
+                n += 1;
+            }
+        }
+        n
+    };
+    rig.open().await.unwrap();
+    assert_eq!(told(), 1);
+    close(&rig.rt).unwrap();
+    assert_eq!(told(), 1);
+}

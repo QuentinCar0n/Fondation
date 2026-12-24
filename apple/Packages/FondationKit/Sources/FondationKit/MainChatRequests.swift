@@ -15,14 +15,15 @@ struct MainChatAsk: Identifiable, Equatable {
     /// The id of the request, or of the plan.
     let id: String
 
-    /// Oldest first. A request whose card needs its real item waits until that item is here.
+    /// Oldest first. A request waits for its real item: the live view holds one short line of it, and
+    /// nobody approves a command they cannot read whole.
     static func all(_ overview: MainChatOverview?, requests: [ChildRequestEntry], items: [String: TurnItem]) -> [MainChatAsk] {
         let real = Dictionary(requests.map { ($0.item.kind.requestId ?? $0.item.id, $0) }, uniquingKeysWith: { a, _ in a })
         var list: [MainChatAsk] = []
         for chat in overview?.chats ?? [] {
             for decision in chat.waitsFor {
                 let id = decision.requestId
-                guard let item = decision.requestItem(fetched: real[id]?.item ?? items[id], threadId: chat.threadId, atMs: chat.sinceMs) else { continue }
+                guard let item = real[id]?.item ?? items[id] else { continue }
                 list.append(.init(threadId: chat.threadId, title: chat.title, projectName: chat.projectName, item: item, sinceMs: chat.sinceMs, id: id))
             }
         }

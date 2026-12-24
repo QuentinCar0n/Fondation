@@ -801,6 +801,7 @@ impl FondationStore {
                 | DomainEvent::BotsScreen { .. }
                 | DomainEvent::BotDeleted { .. }
                 | DomainEvent::MainChatOpen(_)
+                | DomainEvent::MainChatChanged
                 | DomainEvent::MemoriesUpdated(_)
                 | DomainEvent::ExtensionNotice { .. } => continue,
                 // Never produced by this build's orchestrator: nothing to log or project.
@@ -1066,6 +1067,7 @@ impl FondationStore {
                 | DomainEvent::BotsScreen { .. }
                 | DomainEvent::BotDeleted { .. }
                 | DomainEvent::MainChatOpen(_)
+                | DomainEvent::MainChatChanged
                 | DomainEvent::MemoriesUpdated(_)
                 | DomainEvent::ExtensionNotice { .. }
                 | DomainEvent::Unknown => {}

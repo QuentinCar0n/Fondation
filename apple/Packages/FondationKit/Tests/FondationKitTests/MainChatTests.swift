@@ -149,29 +149,6 @@ struct MainChatDecodingTests {
         #expect(try status(#"{"enabled":false,"name":"Main chat","thread_id":"thr_main_chat"}"#).offer == .off)
     }
 
-    @Test func aRequestOfAnotherChatIsRebuiltFromTheEntry() throws {
-        let updates = try #require(try Self.item(Self.updatesItem).kind.updates?.all)
-        let card = try #require(updates[0].requestItem(fetched: nil))
-        #expect(card.threadId == "thr_1")
-        #expect(card.kind.type == "approval_request")
-        #expect(card.kind.requestId == "apr_1")
-        #expect(card.kind.title == "Run a shell command")
-        #expect(card.kind.command == "git push origin main")
-        #expect(updates[1].requestItem(fetched: nil) == nil)
-    }
-
-    @Test func aFormOrASecretWaitsForTheRealRequest() throws {
-        let form = try #require(try Self.item(updates: #"{"key":"k","event":"needs_decision","thread_id":"t","title":"T","project_id":"p","project_name":"P","run_id":"r","at_ms":5,"decision":{"kind":"user_input","request_id":"q","question":"First","options":["a"],"question_count":3}}"#).kind.updates?.all.first)
-        #expect(form.requestItem(fetched: nil) == nil)
-        let secret = try #require(try Self.item(updates: #"{"key":"k","event":"needs_decision","thread_id":"t","title":"T","project_id":"p","project_name":"P","run_id":"r","at_ms":5,"decision":{"kind":"secret","request_id":"s","question":"Token"}}"#).kind.updates?.all.first)
-        #expect(secret.requestItem(fetched: nil) == nil)
-        let one = try #require(try Self.item(updates: #"{"key":"k","event":"needs_decision","thread_id":"t","title":"T","project_id":"p","project_name":"P","run_id":"r","at_ms":5,"decision":{"kind":"user_input","request_id":"q","question":"Which database?","options":["sqlite","postgres"]}}"#).kind.updates?.all.first)
-        let item = try #require(one.requestItem(fetched: nil))
-        #expect(item.kind.prompt == "Which database?")
-        #expect(item.kind.options == ["sqlite", "postgres"])
-        #expect(ChildQuestion.of(item) == .row(question: nil))
-    }
-
     @Test func aLimitThatEndsAnotherDaySaysTheDay() throws {
         let now = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 9)))
         func words(in hours: Double) -> String {
@@ -202,14 +179,15 @@ struct MainChatAskTests {
 
     @Test func everyRequestThatWaitsHasItsCardOldestFirst() throws {
         let now = try overview([chat("b", since: 20, waits: command), chat("a", since: 10, waits: question)].joined(separator: ","))
-        let asks = MainChatAsk.all(now, requests: [], items: [:])
+        let asks = MainChatAsk.all(now, requests: [try entry("apr", chat: "b", at: 20), try entry("ask", chat: "a", at: 10)], items: [:])
         #expect(asks.map(\.id) == ["ask", "apr"])
         #expect(asks.map(\.threadId) == ["a", "b"])
-        #expect(asks[1].item.kind.command == "git push")
     }
 
-    @Test func theRealRequestTakesThePlaceOfTheRebuiltOne() throws {
-        let asks = MainChatAsk.all(try overview(chat("a", since: 10, waits: question)), requests: [try entry("ask", chat: "a", at: 11)], items: [:])
+    @Test func aRequestHasNoCardBeforeItsRealItem() throws {
+        let now = try overview(chat("a", since: 10, waits: "\(command),\(question)"))
+        #expect(MainChatAsk.all(now, requests: [], items: [:]).isEmpty, "the view holds a short line of it")
+        let asks = MainChatAsk.all(now, requests: [try entry("ask", chat: "a", at: 11)], items: [:])
         #expect(asks.map(\.item.kind.prompt) == ["The real one"])
     }
 
@@ -226,9 +204,10 @@ struct MainChatAskTests {
     }
 
     @Test func theCardOnScreenStaysUntilItIsAnswered() throws {
-        let one = MainChatAsk.all(try overview(chat("b", since: 20, waits: command)), requests: [], items: [:])
+        let real = [try entry("apr", chat: "b", at: 20), try entry("ask", chat: "a", at: 10)]
+        let one = MainChatAsk.all(try overview(chat("b", since: 20, waits: command)), requests: [real[0]], items: [:])
         #expect(MainChatAsk.index(one, shown: nil) == 0)
-        let two = MainChatAsk.all(try overview([chat("b", since: 20, waits: command), chat("a", since: 10, waits: question)].joined(separator: ",")), requests: [], items: [:])
+        let two = MainChatAsk.all(try overview([chat("b", since: 20, waits: command), chat("a", since: 10, waits: question)].joined(separator: ",")), requests: real, items: [:])
         #expect(MainChatAsk.index(two, shown: "apr") == 1, "an older request that comes late does not take its place")
         #expect(MainChatAsk.index(two, shown: "answered") == 0)
         #expect(MainChatAsk.index([], shown: "apr") == nil)
@@ -286,6 +265,13 @@ struct MainChatCenterTests {
         #expect(MainChatCenter.chatToOpen(event, deviceId: "mac") == nil)
         #expect(MainChatCenter.chatToOpen(["thread_id": "thr_1"], deviceId: "phone") == nil)
         #expect(MainChatCenter.chatToOpen(nil, deviceId: "phone") == nil)
+    }
+
+    @Test func aThreadEventNamesTheMainChat() {
+        #expect(MainChatCenter.isMainChat(["type": "thread_upserted", "id": "thr_main_chat"]))
+        #expect(MainChatCenter.isMainChat(["type": "thread_deleted", "thread_id": "thr_main_chat"]))
+        #expect(!MainChatCenter.isMainChat(["type": "thread_upserted", "id": "thr_1"]))
+        #expect(!MainChatCenter.isMainChat(nil))
     }
 
     @Test func onlyARequestReadsTheLiveViewAgain() {

@@ -70,6 +70,19 @@ steps:
   # The seed has a plan that waits: it is approved here too.
   - ios: { tap: "fd.plan.approve" }
   - ios: { gone: "fd.plan.card", timeout_ms: 10000 }
+  # A form of one question leaves with its answer, and does not come back open while that chat goes on.
+  - daemon: { send: "/question one", thread: "${asker}" }
+  - ios: { visible: "fd.question.card", timeout_ms: 15000 }
+  - sleep: 1000
+  - ios: { screenshot: "MC1-form-light" }
+  - ios: { tap: "fd.question.option.1" }
+  - sleep: 600
+  - ios: { tap: "fd.question.submit" }
+  - ios: { gone: "fd.question.card", timeout_ms: 2000 }
+  - sleep: 700
+  - ios: { count: "fd.question.card", equals: 0 }
+  - set: { thread: "${asker}" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
   # A chat makes a picture, a film and a sound while it works: they show in the main chat.
   - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "make", "${root}/media"]
   - daemon: { create_thread: { title: "New drafts", project: "notes-app" }, as: drafts }

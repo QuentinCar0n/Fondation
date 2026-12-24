@@ -52,16 +52,13 @@ struct SecretRequestSurfacesTests {
         #expect(UserInputAnswerDTO.text("other words").display(options) == "other words")
     }
 
-    @Test func theMainChatWaitsForTheRealCard() throws {
+    @Test func theMainChatNamesWhatARequestIsAbout() throws {
         func update(_ kind: String, _ id: String) throws -> ChatUpdateDTO {
             try JSONDecoder().decode(ChatUpdateDTO.self, from: Data("""
             {"key":"k","event":"needs_decision","thread_id":"t","title":"T","project_id":"p","project_name":"P","run_id":"r","at_ms":5,"refs":[],
              "decision":{"kind":"\(kind)","request_id":"\(id)","question":"OnePass: Fondation would like to use \\"GitHub\\" for github.com","command":"Values: username, password","options":["GitHub"]}}
             """.utf8))
         }
-        #expect(try update("user_input", "secapr_which").requestItem(fetched: nil) == nil)
-        #expect(try update("approval", "secapr_page").requestItem(fetched: nil) == nil)
-        #expect(try update("user_input", "q1").requestItem(fetched: nil) != nil)
         #expect(MainChatWords.ask(try #require(update("approval", "secapr_page").decision)) == #""GitHub" for github.com"#)
         #expect(MainChatWords.ask(try #require(update("approval", "apr_1").decision)) == "Values: username, password")
     }

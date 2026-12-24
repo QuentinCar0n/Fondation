@@ -31,10 +31,13 @@ public final class MainChatCenter {
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private var lastRead: ContinuousClock.Instant?
     @ObservationIgnored private var asked: Set<String> = []
+    @ObservationIgnored private var misses = 0
     @ObservationIgnored private let defaults: UserDefaults
 
     /// Several chats working at once send many events: one read per second at most.
     static let interval: Duration = .seconds(1)
+    /// A read that fails is asked again, a few times: while every chat is quiet, no event would.
+    static let retry: (after: Duration, times: Int) = (.seconds(2), 3)
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
@@ -80,16 +83,31 @@ public final class MainChatCenter {
         if store.isConnected { readSoon(status: true) }
     }
 
-    /// Another daemon: what was known of the last one is not shown for this one.
-    private func follow(_ store: FondationStoreViewModel) {
-        guard let id = store.shell?.environment.environmentId, id != environmentId else { return }
-        environmentId = id
+    /// The store goes to another daemon, which may never answer: its saved list is all that shows.
+    func environmentChanged(_ store: FondationStoreViewModel) {
+        guard store === self.store else { return }
+        forget()
+        follow(store)
+    }
+
+    private func forget() {
+        environmentId = nil
+        status = nil
         overview = nil
         etag = nil
         requests = [:]
         items = [:]
         asked = []
+        misses = 0
         isMissing = false
+        failure = nil
+    }
+
+    /// Another daemon: what was known of the last one is not shown for this one.
+    private func follow(_ store: FondationStoreViewModel) {
+        guard let id = store.shell?.environment.environmentId, id != environmentId else { return }
+        forget()
+        environmentId = id
         status = defaults.data(forKey: Self.key(id)).flatMap { try? JSONDecoder().decode(MainChatStatus.self, from: $0) }
     }
 
@@ -106,7 +124,11 @@ public final class MainChatCenter {
         guard frame.type == "event_delta", let type = frame.eventType else { return }
         switch type {
         case "thread_upserted", "thread_deleted":
-            if isOn { readSoon() }
+            // The main chat came or went, maybe on another device.
+            let main = Self.isMainChat(frame.event) && (!isOn || type == "thread_deleted")
+            if isOn || main { readSoon(status: main) }
+        case "main_chat.changed":
+            readSoon(status: true)
         case "turn_item_upserted":
             if isOn, Self.isRequest(frame.event) { readSoon() }
         case "main_chat.open":
@@ -114,6 +136,11 @@ public final class MainChatCenter {
         default:
             break
         }
+    }
+
+    /// A thread event about the main chat: the row itself, or the id alone once it is deleted.
+    nonisolated static func isMainChat(_ event: [String: Any]?) -> Bool {
+        (event?["id"] ?? event?["thread_id"]) as? String == MainChat.threadId
     }
 
     nonisolated static func isRequest(_ event: [String: Any]?) -> Bool {
@@ -183,50 +210,62 @@ public final class MainChatCenter {
     }
 
     private func readOverview() async {
-        guard isOn, let answer = await get("api/main-chat/overview", etag: overview == nil ? nil : etag),
-              answer.status == 200, isOn,
+        guard isOn else { return }
+        guard let answer = await get("api/main-chat/overview", etag: overview == nil ? nil : etag) else { return again() }
+        guard answer.status == 200, isOn,
               let new = try? JSONDecoder().decode(MainChatOverview.self, from: answer.body) else { return }
-        etag = answer.etag
         if overview != new { overview = new }
-        await readRequests()
+        // The tag is kept once the requests are here too: with it, the next read would skip them.
+        etag = nil
+        guard await readRequests() else { return again() }
+        etag = answer.etag
+        misses = 0
+    }
+
+    private func again() {
+        guard misses < Self.retry.times else { return }
+        misses += 1
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.retry.after)
+            self?.readSoon()
+        }
     }
 
     /// The requests that wait, oldest first: the card above the composer shows them one at a time.
     var asks: [MainChatAsk] { MainChatAsk.all(overview, requests: Array(requests.values), items: items) }
 
-    /// The real items behind the open requests: their cards need all their fields.
-    private func readRequests() async {
-        await readChildRequests()
+    /// The real items behind the open requests: their cards need all their fields. False: some are
+    /// not here yet.
+    private func readRequests() async -> Bool {
+        var complete = await readChildRequests()
         for chat in overview?.chats ?? [] {
-            for decision in chat.waitsFor { await find(decision, in: chat.threadId) }
+            for decision in chat.waitsFor where await !find(decision, in: chat.threadId) { complete = false }
         }
+        return complete
     }
 
-    private func readChildRequests() async {
+    private func readChildRequests() async -> Bool {
         guard overview?.chats.contains(where: { !$0.waitsFor.isEmpty }) == true else {
             if !requests.isEmpty { requests = [:] }
-            return
+            return true
         }
         guard let answer = await get("api/threads/\(MainChat.threadId)/child-requests"), answer.status == 200,
-              let list = try? JSONDecoder().decode([ChildRequestEntry].self, from: answer.body) else { return }
+              let list = try? JSONDecoder().decode([ChildRequestEntry].self, from: answer.body) else { return false }
         let new = Dictionary(list.compactMap { e in e.item.kind.requestId.map { ($0, e) } }, uniquingKeysWith: { a, _ in a })
         if requests != new { requests = new }
-    }
-
-    /// The item behind a decision, once it is here.
-    private func item(for decision: ChatDecisionDTO) -> TurnItem? {
-        requests[decision.requestId]?.item ?? items[decision.requestId]
+        return true
     }
 
     /// Looks for the item of a decision in its own chat: a plan, a link, a move are not in `requests`.
-    private func find(_ decision: ChatDecisionDTO, in threadId: String) async {
+    /// Any other request missing there is answered already. False: the chat could not be read.
+    private func find(_ decision: ChatDecisionDTO, in threadId: String) async -> Bool {
         let id = decision.requestId
-        guard item(for: decision) == nil, decision.requestItem(fetched: nil, threadId: threadId, atMs: 0) == nil, asked.insert(id).inserted else { return }
+        guard ["plan", "link", "handoff"].contains(decision.kind), items[id] == nil, asked.insert(id).inserted else { return true }
         defer { asked.remove(id) }
         guard let answer = await get("api/threads/\(threadId)"), answer.status == 200,
-              let page = try? JSONDecoder().decode(TimelinePage.self, from: answer.body),
-              let found = page.items.last(where: { $0.id == id || $0.kind.requestId == id }) else { return }
-        items[id] = found
+              let page = try? JSONDecoder().decode(TimelinePage.self, from: answer.body) else { return false }
+        if let found = page.items.last(where: { $0.id == id || $0.kind.requestId == id }) { items[id] = found }
+        return true
     }
 
     // MARK: Actions
@@ -255,9 +294,12 @@ public final class MainChatCenter {
     private func post(_ verb: String, failed words: String) async -> Bool {
         guard let store else { return false }
         failure = nil
-        var request = URLRequest(url: store.baseURL.appendingPathComponent("api/main-chat/\(verb)"))
+        let base = store.baseURL
+        var request = URLRequest(url: base.appendingPathComponent("api/main-chat/\(verb)"))
         request.httpMethod = "POST"
-        guard let (body, response) = try? await store.daemonData(for: request) else {
+        let answer = try? await store.daemonData(for: request)
+        guard store.baseURL == base else { return false } // the answer of a daemon that was left
+        guard let (body, response) = answer else {
             failure = words
             return false
         }

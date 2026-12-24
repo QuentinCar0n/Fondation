@@ -344,6 +344,74 @@ import Testing
         #expect(s.sideChatPage == nil)
         #expect(s.streamVersions.isEmpty)
     }
+
+    // MARK: The main chat (#28)
+
+    private static func mainChat(on: Bool) -> Data {
+        Data(#"{"enabled":\#(on),"name":"Main chat","thread_id":"thr_main_chat"}"#.utf8)
+    }
+
+    private func center(_ s: FondationStoreViewModel) throws -> MainChatCenter {
+        let c = MainChatCenter(defaults: try #require(UserDefaults(suiteName: "main-chat-\(UUID().uuidString)")))
+        c.start(s)
+        return c
+    }
+
+    private func wait(_ until: () -> Bool) async {
+        for _ in 0..<200 where !until() { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+
+    @Test func aDeviceHearsThatTheMainChatWasTurnedOnOrOffElsewhere() async throws {
+        let s = store()
+        let c = try center(s)
+        let changed = try #require(DecodedWireFrame.decode(Data(#"{"payload":{"frame":"event_delta","event":{"type":"main_chat.changed"}}}"#.utf8)))
+        for on in [true, false] {
+            ChatReliabilityStub.reset { $0.path == "/api/main-chat" ? (200, Self.mainChat(on: on)) : (404, Data()) }
+            c.received(changed, from: s)
+            await wait { c.isOn == on && c.status != nil }
+            #expect(c.status?.enabled == on)
+        }
+    }
+
+    @Test func aRequestThatWasNotReadIsAskedAgain() async throws {
+        let request: [String: Any] = ["thread_id": "a", "title": "Chat a", "item": [
+            "id": "i", "thread_id": "a", "run_id": "r", "ordinal": 1, "created_at_ms": 1, "updated_at_ms": 1,
+            "kind": ["type": "approval_request", "request_id": "apr", "title": "Run", "command": "echo one\necho two"]]]
+        let list = try JSONSerialization.data(withJSONObject: [request])
+        let overview = Data(#"{"at_ms":9,"rev":"a","counts":{},"chats":[{"thread_id":"a","title":"Chat a","project_name":"Api","state":"waiting","since_ms":1,"waits_for":[{"kind":"approval","request_id":"apr","question":"Run","command":"echo one echo two"}]}]}"#.utf8)
+        nonisolated(unsafe) var reads = 0
+        ChatReliabilityStub.reset { sent in
+            switch sent.path {
+            case "/api/main-chat": return (200, Self.mainChat(on: true))
+            case "/api/main-chat/overview": return (200, overview)
+            case "/api/threads/thr_main_chat/child-requests":
+                reads += 1
+                return reads == 1 ? (500, Data()) : (200, list)
+            default: return (404, Data())
+            }
+        }
+        let s = store()
+        let c = try center(s)
+        let changed = try #require(DecodedWireFrame.decode(Data(#"{"payload":{"frame":"event_delta","event":{"type":"main_chat.changed"}}}"#.utf8)))
+        c.received(changed, from: s)
+        await wait { c.overview != nil }
+        #expect(c.asks.isEmpty, "nothing to approve before the real request is here")
+        await wait { !c.asks.isEmpty }
+        #expect(c.asks.first?.item.kind.command == "echo one\necho two")
+    }
+
+    @Test func anotherMacShowsNothingOfTheMainChatOfTheLastOne() throws {
+        ChatReliabilityStub.reset { _ in (404, Data()) }
+        let s = store()
+        let c = MainChatCenter.shared
+        c.start(s)
+        c.keep(try JSONDecoder().decode(MainChatStatus.self, from: Self.mainChat(on: true)))
+        #expect(c.isOn)
+        s.reconnect(to: URL(string: "http://chat-reliability-other.stub")!)
+        s.stopSync()
+        #expect(c.status == nil)
+        #expect(c.entry([]) == .none)
+    }
 }
 
 /// HTTP stub of this suite (suites run in parallel: each has its own).

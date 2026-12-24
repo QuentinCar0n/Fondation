@@ -2,7 +2,6 @@ import AVFoundation
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import Foundation
-import Security
 import SwiftUI
 
 #if os(macOS)
@@ -255,37 +254,18 @@ private extension Float {
     func clamped(_ lo: Float, _ hi: Float) -> Float { Swift.min(Swift.max(self, lo), hi) }
 }
 
-/// Native Apple Keychain wrapper for host pairing tokens and user secrets.
+/// Passwords and tokens of the app (`AppKeychain.vault`). Each build of the Mac app has its own.
 public enum KeychainVault {
-    private static let service = "com.ultra.fondation.vault"
-
-    public static func save(key: String, value: String) {
-        guard let data = value.data(using: .utf8) else { return }
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key
-        ]
-        SecItemDelete(query as CFDictionary)
-        var add = query
-        add[kSecValueData as String] = data
-        SecItemAdd(add as CFDictionary, nil)
+    public static func save(key: String, value: String, in passwords: AppPasswords = .app) {
+        passwords.save(value, .vault, key)
     }
 
-    public static func load(key: String) -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else {
-            return nil
-        }
-        return String(data: data, encoding: .utf8)
+    public static func load(key: String, in passwords: AppPasswords = .app) -> String? {
+        passwords.text(.vault, key)
+    }
+
+    static func delete(key: String, in passwords: AppPasswords = .app) {
+        passwords.delete(.vault, key)
     }
 }
 

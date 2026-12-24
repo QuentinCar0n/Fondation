@@ -84,14 +84,22 @@ public enum SecretApprovalWords {
 
     /// The same, next to "Always allow" in the menu: nobody chooses it without its scope in view.
     static func alwaysScope(_ card: PendingSecretApproval) -> String {
-        let covered = who(card)
-        return "\(covered.prefix(1).uppercased())\(covered.dropFirst()), the whole site"
+        "\(capital(who(card))), the whole site"
     }
 
-    private static func who(_ card: PendingSecretApproval) -> String {
-        let title = card.requester.title
+    /// The same, once chosen, in the list "Always allowed": the site is named there.
+    static func alwaysLine(_ requester: PendingSecretApproval.Requester, site: String) -> String {
+        [capital(who(requester)), site].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    private static func capital(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
+
+    private static func who(_ card: PendingSecretApproval) -> String { who(card.requester) }
+
+    private static func who(_ requester: PendingSecretApproval.Requester) -> String {
+        let title = requester.title
         let anAgent = "an agent in "
-        return card.requester.isShared && title.hasPrefix(anAgent) ? "every agent in " + title.dropFirst(anAgent.count) : title
+        return requester.isShared && title.hasPrefix(anAgent) ? "every agent in " + title.dropFirst(anAgent.count) : title
     }
 }
 
@@ -134,21 +142,29 @@ public struct PendingSecretApproval: Decodable, Equatable, Sendable {
 public struct AlwaysSecretApproval: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public let item: String
-    public let requesterTitle: String
+    public let requester: PendingSecretApproval.Requester
+    /// `page:<site>`: every page of that site. Anything else has a title only.
+    public let destination: String
     public let destinationTitle: String
 
-    /// "an agent in Soma, app.supabase.com"
-    public var line: String { [requesterTitle, destinationTitle].filter { !$0.isEmpty }.joined(separator: ", ") }
+    /// "Every agent in Soma, all of supabase.com": what is allowed, not only where it was first asked.
+    public var line: String {
+        let page = "page:"
+        let site = destination.hasPrefix(page) && destination.count > page.count ? "all of " + destination.dropFirst(page.count) : destinationTitle
+        return SecretApprovalWords.alwaysLine(requester, site: site)
+    }
 
     enum CodingKeys: String, CodingKey {
-        case id, item, requesterTitle = "requester_title", destinationTitle = "destination_title"
+        case id, item, requester, destination, requesterTitle = "requester_title", destinationTitle = "destination_title"
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         item = try c.decodeIfPresent(String.self, forKey: .item) ?? "Saved password"
-        requesterTitle = try c.decodeIfPresent(String.self, forKey: .requesterTitle) ?? ""
+        requester = .init(key: try c.decodeIfPresent(String.self, forKey: .requester) ?? "",
+                          title: try c.decodeIfPresent(String.self, forKey: .requesterTitle) ?? "")
+        destination = try c.decodeIfPresent(String.self, forKey: .destination) ?? ""
         destinationTitle = try c.decodeIfPresent(String.self, forKey: .destinationTitle) ?? ""
     }
 }

@@ -294,7 +294,7 @@ struct MacConnectorDetail: View {
 
     @ViewBuilder
     private var vault: some View {
-        SSection("Sources", subtitle: "Lists show names only; every value asks you first, in Fondation or in OnePass.",
+        SSection("Sources", subtitle: "Lists show names only; every value asks you first, unless you always allow it.",
                  info: "Each source has its own switch.") {
             ForEach(service.passwordSources) { src in
                 MacPasswordSourceRow(source: src, open: src.id == "vault" ? nil : { source = src.id })
@@ -513,7 +513,7 @@ struct MacPasswordSourceDetail: View {
     static func explanation(_ id: String) -> String {
         switch id {
         case "onepass": "Your OnePass app on this Mac. Agents get OnePass's own MCP server; OnePass asks you to pair each agent and approves every secret use with Touch ID or Face ID."
-        case "onepassword": "1Password through the official 1Password CLI (op) and the 1Password app. Agents list item names; each value asks you first in Fondation, and 1Password asks you to unlock."
+        case "onepassword": "1Password through the official 1Password CLI (op) and the 1Password app. Agents list item names; each value asks you first in Fondation, unless you always allow it, and 1Password asks you to unlock."
         default: ""
         }
     }

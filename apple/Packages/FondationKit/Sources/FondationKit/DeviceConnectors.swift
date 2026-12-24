@@ -68,7 +68,7 @@ public enum DeviceConnectorKind: String, CaseIterable, Identifiable, Codable, Se
         case .reminders:
             "Let agents read your reminders and lists to plan tasks."
         case .passwords:
-            "Let agents use credentials from the Fondation vault, OnePass and 1Password. Each source has its own switch, and every secret value asks you first. Your iCloud Keychain passwords are never shared."
+            "Let agents use credentials from the Fondation vault, OnePass and 1Password. Each source has its own switch, and every secret value asks you first, unless you always allow it. Your iCloud Keychain passwords are never shared."
         case .health:
             "Let agents read a daily summary of the health types you choose. Each read asks you first, unless you allow it for a chat."
         case .finances:

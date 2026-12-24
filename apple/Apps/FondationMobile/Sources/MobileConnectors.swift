@@ -320,7 +320,7 @@ struct MobileConnectorDetail: View {
     @ViewBuilder
     private var vaultSections: some View {
         MSSection("Sources",
-                  info: "Each source has its own switch. Lists show names only; every value asks you first, in Fondation or in OnePass. OnePass and 1Password run on the Mac.") {
+                  info: "Each source has its own switch. Lists show names only; every value asks you first, in Fondation or in OnePass, unless you always allow it. OnePass and 1Password run on the Mac.") {
             ForEach(Array(service.passwordSources.enumerated()), id: \.element.id) { i, src in
                 if i > 0 { MSSeparator() }
                 if src.id == "vault" {
@@ -538,7 +538,7 @@ struct MobilePasswordSourceDetail: View {
     static func explanation(_ id: String) -> String {
         switch id {
         case "onepass": "OnePass on your Mac. Agents get OnePass's own tools; OnePass asks you to pair each agent and approves every secret use with Touch ID or Face ID."
-        case "onepassword": "1Password on your Mac through the official 1Password CLI. Agents list item names; each value asks you first, and 1Password asks you to unlock."
+        case "onepassword": "1Password on your Mac through the official 1Password CLI. Agents list item names; each value asks you first, unless you always allow it, and 1Password asks you to unlock."
         default: ""
         }
     }

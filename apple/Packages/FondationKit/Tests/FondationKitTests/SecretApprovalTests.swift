@@ -66,7 +66,8 @@ struct SecretApprovalTests {
         #expect(l.pending[3].kind == "choose" && l.pending[3].choices.isEmpty)
         #expect(l.pending[4].kind == "unlock" && l.pending[4].choices == [.decline])
         #expect(l.always.map(\.item) == ["Supabase (Soma)", "Stripe test key"])
-        #expect(l.always[0].line == "an agent in Soma, app.supabase.com")
+        #expect(l.always[0].line == "Every agent in Soma, all of supabase.com", "what is allowed, as the menu said it")
+        #expect(l.always[1].line == "The bot Ops, a command")
         let empty = try Self.decode("{}")
         #expect(empty.pending.isEmpty && empty.always.isEmpty)
     }

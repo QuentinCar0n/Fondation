@@ -232,8 +232,9 @@ When a source that is on is locked, and no other source has the item, the chat g
 - `DELETE /api/device-connectors/secret-approvals/{id}`: 204, or 404 when the id is unknown.
 - `DELETE /api/device-connectors/secret-approvals`: `{"revoked": 3}`.
 
-Texts for the settings list "Always allowed", on the Passwords page. Row: `<item>`, then
-`<requester_title>, <destination_title>`. Button: `Remove`. Button for all: `Remove all`. Hide
+Texts for the settings list "Always allowed", on the Passwords page. Row: `<item>`, then what is
+allowed, in the words of the menu: `Every agent in Soma, all of supabase.com` (the site of
+`destination`), or `<requester_title>, <destination_title>` for anything but a page. Button: `Remove`. Button for all: `Remove all`. Hide
 the list when it is empty.
 
 ## 5. Vault counts of a source

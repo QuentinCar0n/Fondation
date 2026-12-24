@@ -248,6 +248,12 @@ public sealed partial class ComposerCard : UserControl
         box.Resources["TextControlPlaceholderForeground"] = box.Resources["TextControlPlaceholderForegroundFocused"] = box.Resources["TextControlPlaceholderForegroundPointerOver"] = Tokens.Brush("FgMuted");
         ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
         box.MaxHeight = Math.Ceiling(box.FontSize * 1.4) * MostLines + 24;
+        // TextChanged comes later, after a key that follows when the app is busy: Ctrl+Enter then took the field for empty
+        // and sent the first message of the queue. This one comes with the change.
+        box.TextChanging += (_, _) =>
+        {
+            if (!writing && shown()) composer.Text = box.Text.Replace("\r\n", "\n").Replace('\r', '\n');
+        };
         box.TextChanged += (_, _) =>
         {
             // The field of the other composer follows the text, and its cursor means nothing.

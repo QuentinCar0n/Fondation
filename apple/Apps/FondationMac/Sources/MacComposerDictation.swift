@@ -20,6 +20,16 @@ extension FondationMacRootView {
         }
     }
 
+    /// The microphone of the short bar, once the full composer is on screen.
+    func startDictation() {
+        guard !dictation.isRecording, !dictation.isBusy else { return }
+        dictationWillStart()
+        dictation.start(onText: writeDictation)
+    }
+
+    /// What was typed since stays (#16).
+    func writeDictation(_ text: String) { editDraft(dictationKey) { dictationField.write(text, over: $0) } }
+
     /// The take in progress, or the last one, is of the chat on screen.
     var dictationIsHere: Bool { dictation.originKey.isEmpty || dictation.originKey == draftKey || dictation.fieldKey == composerKey }
 

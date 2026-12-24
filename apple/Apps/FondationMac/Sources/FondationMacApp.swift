@@ -2579,7 +2579,8 @@ struct FondationMacRootView: View {
             if let sid = archivedId { // read-only (thread_archived)
                 ArchivedThreadComposerBar { await store.unarchiveFromThread(sid) }.frame(width: width)
             } else {
-                ComposerShell(cx: cx, store: store, width: width, prompt: promptBinding, newThread: home) { composerCore(newThread: home) }
+                ComposerShell(cx: cx, store: store, width: width, prompt: promptBinding, newThread: home,
+                              dictating: dictation.isRecording || dictation.isBusy, onDictate: startDictation) { composerCore(newThread: home) }
                     .frame(width: width)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
                         if abs(h - stageComposerHeight) > 0.5 { stageComposerHeight = h }
@@ -2874,9 +2875,7 @@ struct FondationMacRootView: View {
                     // Récents du sélecteur partagés avec l'iPhone (KV du démon).
                     .task(id: store.baseURL) { await ModelRecents.shared.sync(store) }
 
-                    DictationMicButton(controller: dictation, isHere: dictationIsHere, onWillStart: dictationWillStart) { t in
-                        editDraft(dictationKey) { dictationField.write(t, over: $0) } // what was typed since stays (#16)
-                    }
+                    DictationMicButton(controller: dictation, isHere: dictationIsHere, onWillStart: dictationWillStart, onText: writeDictation)
                         .keyboardShortcut("d", modifiers: [.command, .shift])
 
                     if PendingQuestion.current(store) != nil {

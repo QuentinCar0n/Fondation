@@ -1,0 +1,46 @@
+id: DA2
+title: The short composer of a narrow Mac chat dictates (its microphone, then Command Shift D, at Chat width Compact)
+persona: P1
+lane: [nightly]
+devices: [mac]
+# Issue #20. At Chat width Compact the empty composer is one short bar at any window width. Its microphone and the shortcut open the
+# full composer and start the take. The sound is made by the app (CONTRACT.md "A dictation without a microphone").
+steps:
+  - sh: "mkdir -p '${root}/speech' && touch '${root}/speech/ggml-tiny.bin' && pwd"
+  - daemon: { restart: "SIGTERM", env: { FONDATION_SPEECH_HELPER: "${sh}/scripts/e2e-user/fixtures/speech-helper.mjs", FONDATION_SPEECH_DIR: "${root}/speech" } }
+  - sh: "defaults write com.ultra.fondation.mac.e2e dictation.engine local; defaults write com.ultra.fondation.mac.e2e pref.appearance.chatWidth compact"
+  - daemon: { create_thread: { title: "DA2 narrow ${uid}" } }
+  - daemon: { send: "/echo Ready." }
+  - daemon: { settle: true }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_DICTATION_SOUND: "live 1 0.3 0.3 0.3 0.3 0.3 1" } }
+  - mac: { visible: "Expand composer", timeout_ms: 20000 }
+  - mac: { visible: "Start voice input", timeout_ms: 2000 }
+  - sleep: 1500
+  - mac: { screenshot: "DA2-bar" }
+  - mac: { press: "Start voice input" }
+  - mac: { visible: "Stop voice input", timeout_ms: 5000 }
+  - mac: { gone: "Expand composer", timeout_ms: 2000 }
+  - sleep: 3500
+  - mac: { screenshot: "DA2-dictating" }
+  - mac: { press: "Stop voice input" }
+  - sleep: 3000
+  - mac: { screenshot: "DA2-text" }
+  - mac: { tap: "fd.composer.send" }
+  - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase().trim()=='alpha bravo charlie') == 1", timeout_ms: 20000 }
+  - daemon: { settle: true }
+  # The shortcut, on the bar and then to finish. A new launch says the same words again.
+  - set: { allowRepeatText: true }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_DICTATION_SOUND: "live 1 0.3 0.3 0.3 0.3 0.3 1" } }
+  - mac: { visible: "Expand composer", timeout_ms: 20000 }
+  - sleep: 1500
+  - mac: { key: "cmd+shift+d" }
+  - mac: { visible: "Stop voice input", timeout_ms: 5000 }
+  - sleep: 4000
+  - mac: { key: "cmd+shift+d" }
+  - mac: { visible: "Start voice input", timeout_ms: 5000 }
+  - sleep: 3000
+  - mac: { tap: "fd.composer.send" }
+  - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase().trim()=='alpha bravo charlie') == 2", timeout_ms: 20000 }
+teardown:
+  - sh: "defaults delete com.ultra.fondation.mac.e2e dictation.engine; defaults delete com.ultra.fondation.mac.e2e pref.appearance.chatWidth; true"
+  - daemon: { restart: "SIGTERM", env: {} }

@@ -23,7 +23,8 @@ private let debugEnv = ProcessInfo.processInfo.environment
 @Observable
 final class ComposerExtras {
     /// "Expand composer" : le composer réduit a été ouvert.
-    var expanded = false
+    var expanded: Bool { get { short.isOpen } set { short.isOpen = newValue } }
+    var short = ShortComposer()
     /// Calque "Drop files to attach" visible.
     var dropTargeted = false
     /// Envoi retenu : texte qui attend ses fichiers en cours d'envoi, ou l'hôte (FondationKit, testé).
@@ -429,6 +430,9 @@ struct ComposerShell<Content: View>: View {
     let width: CGFloat
     @Binding var prompt: String
     var newThread = false
+    /// A take is in progress, in this chat or in another one.
+    var dictating = false
+    var onDictate: () -> Void = {}
     @ViewBuilder let content: () -> Content
     @UIModeSetting private var uiMode
 
@@ -438,7 +442,7 @@ struct ComposerShell<Content: View>: View {
     /// `max-sm` : 640 pt.
     private var collapsed: Bool {
         // A usage limit sits at the top of the full field: a paused chat keeps it.
-        width < 640 && !cx.expanded && !cx.isPaused(store) && !holdsUnsent && !prompt.contains(" ") && !prompt.contains("\n") && cx.heldText == nil
+        cx.short.isShort(width: width, draft: prompt, keepsField: cx.isPaused(store) || holdsUnsent || cx.heldText != nil, dictating: dictating)
     }
 
     var body: some View {
@@ -473,11 +477,16 @@ struct ComposerShell<Content: View>: View {
                 ReadOnlyComposerBar(label: ro.label, via: ro.via, working: ro.working)
             } else if collapsed {
                 CollapsedComposerBar(prompt: prompt, placeholder: newThread ? "Ask anything..." : "Ask anything...",
-                                     sendLabel: cx.compactsBeforeSend(store) ? "Open composer to compact and send" : "Submit message") {
+                                     sendLabel: cx.compactsBeforeSend(store) ? "Open composer to compact and send" : "Submit message",
+                                     onDictate: { cx.short.dictate() }) {
                     cx.expanded = true
                 }
             } else {
                 content().environment(\.composerCompact, width < 560)
+                    .onAppear {
+                        // Next turn of the loop: the take looks for its field in the window (#20).
+                        if cx.short.takeDictation() { DispatchQueue.main.async(execute: onDictate) }
+                    }
             }
         }
         // "Preview media" d'un lien de fichier : aperçu agrandi (FondationKit ExpandedMediaView).
@@ -503,7 +512,7 @@ struct ComposerShell<Content: View>: View {
             cx.showQuotes(of: new ?? ComposerDraftStore.newThreadKey, leaving: old ?? ComposerDraftStore.newThreadKey)
             if new != nil { cx.triage = false }
             cx.keepFullHistory = false
-            if width < 640 { cx.expanded = false }
+            cx.short.changeChat(width: width)
         }
         // "Add to chat" / "Use template" : texte ajouté au composer visible (règle O7 pour les modèles).
         .onReceive(NotificationCenter.default.publisher(for: .fondationAddToChat)) { note in
@@ -536,6 +545,7 @@ struct CollapsedComposerBar: View {
     let placeholder: String
     /// "Open composer to compact and send" quand l'envoi compacte d'abord.
     var sendLabel = "Submit message"
+    let onDictate: () -> Void
     let onExpand: () -> Void
 
     var body: some View {
@@ -554,6 +564,7 @@ struct CollapsedComposerBar: View {
             .help("Expand composer")
             // E2E bench: narrow window, the field and send of the reduced composer (both expand it).
             .e2eMarker("fd.composer.field", value: prompt)
+            ShortBarMicButton(action: onDictate)
             Button(action: onExpand) {
                 FIcon(name: .submit, size: 14, color: FStyle.fgMuted(scheme))
                     .frame(width: 32, height: 32)

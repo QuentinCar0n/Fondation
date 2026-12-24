@@ -71,10 +71,7 @@ struct DictationMicButton: View {
     @ViewBuilder private var micFace: some View {
         let state = controller.voiceState
         if state == .idle {
-            Image(systemName: "mic")
-                .glyphFont(14, weight: .medium)
-                .foregroundStyle(hover ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
-                .transition(grow(0.6))
+            DictationMicFace(hover: hover).transition(grow(0.6))
         } else {
             // Isolé : seule cette vue suit les niveaux, à la cadence de l'écran.
             DictationVoiceGlyph(state: state, levels: { controller.levels }, tint: FStyle.accent(scheme),
@@ -185,6 +182,41 @@ struct DictationMicButton: View {
         .background(Capsule().fill(FStyle.removed.opacity(0.06)))
         .overlay(Capsule().strokeBorder(FStyle.removed.opacity(0.24), lineWidth: 1))
         .onExitCommand { controller.dismissError() }
+    }
+}
+
+/// The microphone at rest.
+private struct DictationMicFace: View {
+    @Environment(\.colorScheme) private var scheme
+    let hover: Bool
+
+    var body: some View {
+        Image(systemName: "mic")
+            .glyphFont(14, weight: .medium)
+            .foregroundStyle(hover ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
+    }
+}
+
+/// The microphone of the short bar (`CollapsedComposerBar`): it opens the full composer, where the take starts. On a click
+/// and not on the press: the bar is gone when the mouse goes up.
+struct ShortBarMicButton: View {
+    @Environment(\.colorScheme) private var scheme
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            DictationMicFace(hover: hover)
+                .frame(width: 28, height: 28)
+                .background(hover ? FStyle.fg(scheme).opacity(0.06) : .clear)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .keyboardShortcut("d", modifiers: [.command, .shift])
+        .help("Dictate (\u{2318}\u{21E7}D)")
+        .accessibilityLabel("Start voice input")
     }
 }
 

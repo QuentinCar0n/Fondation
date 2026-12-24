@@ -1304,7 +1304,8 @@ public final class FondationStoreViewModel {
     }
 
     public func deleteThread(_ threadId: String) async {
-        await postDispatch(failure: "Couldn't delete the chat", ["type": "delete_thread", "thread_id": threadId])
+        // Refused, for example while its sub-agents work (#12): the chat stays open under the reason.
+        guard await postDispatch(failure: "Couldn't delete the chat", ["type": "delete_thread", "thread_id": threadId]) else { return }
         if selectedThreadId == threadId {
             selectedThreadId = nil
             currentPage = nil

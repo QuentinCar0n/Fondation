@@ -204,6 +204,19 @@ import Testing
         #expect(bodies.last.map { Set($0.keys) } == ["client_msg_id", "text", "mode", "attachments"], "the chat keeps its own")
     }
 
+    /// #12: the daemon keeps a chat whose sub-agents work. The app closed it all the same.
+    @Test func aRefusedDeleteLeavesTheChatOpen() async {
+        ChatReliabilityStub.reset { sent in
+            sent.path == "/api/dispatch" ? (400, Data("This chat has sub-agents at work. Stop them first, then try again.".utf8)) : (404, Data())
+        }
+        let s = store()
+        s.selectedThreadId = "W"
+        s.currentPage = Self.page("W", [])
+        await s.deleteThread("W")
+        #expect(s.selectedThreadId == "W" && s.currentPage != nil)
+        #expect(s.actionFailure?.message.contains("sub-agents at work") == true)
+    }
+
     @Test func aSteerReportsItsOwnResultNotTheLastTurns() async {
         var refuse = true
         ChatReliabilityStub.reset { sent in

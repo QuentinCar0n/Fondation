@@ -41,6 +41,12 @@ public enum TimelineToolCallFilter {
         return runningStatuses.contains(item.kind.status ?? "")
     }
 
+    /// The items the open chat shows, with the setting of now.
+    public static func shownNow(_ page: TimelinePage) -> [TurnItem] {
+        visible(page.items, mode: ToolCallsInChat(stored: UserDefaults.standard.string(forKey: ToolCallsInChat.key)),
+                workingRunId: page.thread.runState.runId)
+    }
+
     /// Items the timeline shows for `mode`.
     public static func visible(_ items: [TurnItem], mode: ToolCallsInChat, workingRunId: String?) -> [TurnItem] {
         switch mode {

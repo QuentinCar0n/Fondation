@@ -31,6 +31,7 @@ extension FondationStoreViewModel {
 /// already says the turn is busy (maintainer, 2026-12-16).
 public struct ThreadWorkingIndicator: View {
     @UIModeSetting private var mode
+    @Environment(\.liveLineLook) private var look
     let store: FondationStoreViewModel
     let page: TimelinePage
     let palette: AgentThinkingIndicator.Palette
@@ -57,10 +58,7 @@ public struct ThreadWorkingIndicator: View {
             InlineLastSeenWorking(color: palette.muted, fontSize: fontSize)
         } else if FActivity.usesActivityRow(mode) {
             // Simple mode, "Auto" indicator: "Running a command 29s" (FondationTimelineStyle.swift).
-            let mode = ToolCallsInChat(stored: UserDefaults.standard.string(forKey: ToolCallsInChat.key))
-            FPageActivityRow(page: page,
-                             shownItems: TimelineToolCallFilter.visible(page.items, mode: mode, workingRunId: page.thread.runState.runId),
-                             fontSize: fontSize - 1)
+            FPageActivityRow(page: page, shownItems: TimelineToolCallFilter.shownNow(page), fontSize: fontSize - 1)
         } else {
             HStack(spacing: 6) {
                 AgentThinkingIndicator(providerInstanceId: page.thread.providerInstanceId,
@@ -70,7 +68,7 @@ public struct ThreadWorkingIndicator: View {
                                        fontSize: fontSize)
                     .layoutPriority(1)
                 // The step the floating pill used to show ("Running tests"), issue #5.
-                if let detail = InlineWorking.detail(thread: page.thread, items: page.items) {
+                if look != .textStopped, let detail = InlineWorking.detail(thread: page.thread, items: page.items) {
                     InlineWorkingDetail(text: detail, color: palette.tertiary, fontSize: fontSize)
                 }
             }

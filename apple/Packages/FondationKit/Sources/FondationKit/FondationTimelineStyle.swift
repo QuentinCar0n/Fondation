@@ -273,6 +273,7 @@ public struct FActivityRow: View {
     let label: String
     let startedAt: Date?
     let isOpen: Bool
+    let chevronOnly: Bool
     let onToggle: (() -> Void)?
     @TextSize private var fontSize: CGFloat
     #if os(iOS)
@@ -282,8 +283,10 @@ public struct FActivityRow: View {
     #endif
 
     /// `onToggle` nil: the turn has no step to show yet, so there is no chevron and nothing to press.
-    public init(label: String, startedAtMs: Int64?, fontSize: CGFloat = 13, isOpen: Bool = false, onToggle: (() -> Void)? = nil) {
+    public init(label: String, startedAtMs: Int64?, fontSize: CGFloat = 13, isOpen: Bool = false, chevronOnly: Bool = false,
+                onToggle: (() -> Void)? = nil) {
         self.label = label
+        self.chevronOnly = chevronOnly
         self.startedAt = startedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) }
         self.isOpen = isOpen
         self.onToggle = onToggle
@@ -302,16 +305,18 @@ public struct FActivityRow: View {
         .buttonStyle(.plain)
         .allowsHitTesting(onToggle != nil)
         .accessibilityRemoveTraits(onToggle == nil ? .isButton : [])
-        .accessibilityLabel(label)
+        .accessibilityLabel(chevronOnly ? "Steps" : label)
         .accessibilityValue(onToggle == nil ? "" : isOpen ? "Expanded" : "Collapsed")
     }
 
     private var line: some View {
         HStack(spacing: 7) {
             // The live sign of the turn: mark, step in words, timer (issue #23).
-            FondationWorkingStatus(label: label, startedAt: startedAt, fontSize: fontSize,
-                                   word: FStyle.textMuted(scheme), highlight: FStyle.fg(scheme),
-                                   dim: FStyle.textDim(scheme))
+            if !chevronOnly {
+                FondationWorkingStatus(label: label, startedAt: startedAt, fontSize: fontSize,
+                                       word: FStyle.textMuted(scheme), highlight: FStyle.fg(scheme),
+                                       dim: FStyle.textDim(scheme))
+            }
             if onToggle != nil {
                 Image(systemName: "chevron.right")
                     .glyphFont(9, weight: .semibold)
@@ -329,6 +334,7 @@ public struct FPageActivityRow: View {
     let fontSize: CGFloat
     @State private var folds = WorkFoldExpansion.shared
     @Environment(\.timelineStepsAreFlat) private var flat
+    @Environment(\.liveLineLook) private var look
 
     /// `shownItems`: the items the timeline shows, after the "Tool calls in chat" setting.
     public init(page: TimelinePage, shownItems: [TurnItem]? = nil, fontSize: CGFloat = 13) {
@@ -341,8 +347,9 @@ public struct FPageActivityRow: View {
         let starting = page.thread.runState.kind == "starting"
         let runId = page.thread.runState.runId
         let open = folds.isActivityOpen(runId: runId)
-        FActivityRow(label: starting ? "Setting up" : FActivity.label(in: page.items, runId: runId, naming: !open && !flat),
+        FActivityRow(label: starting ? "Setting up" : look == .textStopped ? "Working" : FActivity.label(in: page.items, runId: runId, naming: !open && !flat),
                      startedAtMs: page.thread.runState.startedAtMs, fontSize: fontSize, isOpen: open,
+                     chevronOnly: look == .chevron,
                      onToggle: !flat && (open || TimelinePlanRows.hasSteps(shownItems, runId: runId))
                          ? { folds.setActivityOpen(!open, runId: runId) } : nil)
     }

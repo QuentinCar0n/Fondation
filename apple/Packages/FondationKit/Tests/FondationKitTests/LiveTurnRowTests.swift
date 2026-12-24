@@ -42,6 +42,17 @@ struct LiveTurnRowTests {
         #expect(AgentThinkingIndicator.presence(Self.page("awaiting_checkpoint", last: Self.answer(streaming: false))) == .hidden)
     }
 
+    @Test func whileAnAnswerIsWrittenClosedStepsKeepTheirChevron() {
+        #expect(AgentThinkingIndicator.presence(Self.page("running", last: Self.answer(streaming: true))) == .writing)
+        let command = ThreadStatusLineTests.item("c", run: "r1", ordinal: 1, ["type": "command_execution", "command": "ls"])
+        let answer = ThreadStatusLineTests.item("a", run: "r1", ordinal: 2, Self.answer(streaming: true))
+        let page = Self.page("running", last: Self.answer(streaming: true))
+        // The rule is the one of Simple mode: in Advanced the steps have their own header.
+        let simple = FActivity.usesActivityRow(UIMode.current)
+        #expect(AgentThinkingIndicator.hasClosedSteps(page, shown: [command, answer]) == simple)
+        #expect(!AgentThinkingIndicator.hasClosedSteps(page, shown: [answer]))
+    }
+
     // MARK: an older run state never replaces a newer one
 
     static func thread(_ run: String, updated: Int64) -> ThreadSummary {

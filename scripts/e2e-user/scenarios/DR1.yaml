@@ -3,7 +3,6 @@ title: iPhone text is never lost (draft kept across a kill, a message sent offli
 persona: P3
 lane: [nightly]
 devices: [ios]
-simulators: [iPhone]
 # Issue #16. A draft survives leaving the chat and a relaunch. A message sent while the link is cut
 # shows at once and is still sent, once, by the next launch: every try uses ids made on the phone.
 # Killed right after a send, ten times: the words arrive once and are not in the composer again.

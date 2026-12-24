@@ -1298,10 +1298,11 @@ enum MultiModelLabel {
 
 /// Envoi "Choose models" : un thread par modèle (worktree dédié), même message, même titre.
 @MainActor enum MultiModelSend {
-    static func run(store: FondationStoreViewModel, cx: ComposerExtras, projectId: String, title: String, from draft: String,
-                    fallbackProvider: String, message: (ComposerSendTarget.Target) -> OutboxMessage) {
+    static func run(store: FondationStoreViewModel, cx: ComposerExtras, projectId: String, text: String,
+                    attachments: [AssetRef], fallbackProvider: String, runtimeMode: String, interactionMode: String) async {
         let ids = cx.multiModels
         cx.multiModels = []
+        let base = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))
         let models = ModelOption.merged(with: store.providers)
         for id in ids {
             let name = models.first(where: { $0.id == id })?.shortLabel ?? id
@@ -1312,9 +1313,17 @@ enum MultiModelLabel {
                 continue
             }
             let provider = owners.first(where: \.available)?.instanceId ?? fallbackProvider
-            var m = message(.init(provider: provider, model: id))
-            m.create = .init(projectId: projectId, title: title.isEmpty ? name : "\(title) (\(name))", provider: provider, model: id, useWorktree: true)
-            MacMessageSend.send(m, store: store, from: draft, select: id == ids.last)
+            let tid = await store.createThread(
+                projectId: projectId,
+                title: base.isEmpty ? name : "\(base) (\(name))",
+                provider: provider,
+                modelId: id,
+                runtimeMode: runtimeMode,
+                interactionMode: interactionMode,
+                useWorktree: true
+            )
+            await store.sendTurn(text: text, threadId: tid, attachments: attachments, provider: provider,
+                                 modelId: id, runtimeMode: runtimeMode, interactionMode: interactionMode)
         }
     }
 }
@@ -2343,7 +2352,7 @@ struct ComposerSubmitAnswerButton: View {
 }
 
 /// The composer's light zoom while it travels between the home (middle) and a chat (bottom), in
-/// FondationMacApp's conversationStage: it dips to 97 % and comes back, so the move reads as one object
+/// FondationMacApp's conversationStage: it dips to 97 % and springs back, so the move reads as one object
 /// changing place. Restarted from its current value when the trigger flips mid-way. Reduce Motion: the
 /// composer neither moves nor zooms, it fades in at its new place.
 struct ComposerTravel: ViewModifier {
@@ -2363,7 +2372,7 @@ struct ComposerTravel: ViewModifier {
             } keyframes: { _ in
                 KeyframeTrack(\.scale) {
                     CubicKeyframe(reduceMotion ? 1 : 0.97, duration: 0.12)
-                    CubicKeyframe(1, duration: 0.2) // never past its size (#26)
+                    SpringKeyframe(1, duration: 0.24, spring: .snappy)
                 }
                 KeyframeTrack(\.opacity) {
                     MoveKeyframe(reduceMotion ? 0 : 1)

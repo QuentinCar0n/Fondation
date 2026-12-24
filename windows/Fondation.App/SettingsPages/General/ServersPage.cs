@@ -133,7 +133,7 @@ internal sealed class McpEditor
 {
     private readonly McpServersModel model;
     private readonly StackPanel body = new() { Spacing = 14 };
-    private readonly TextBlock nameProblem = Sheets.Problem(), addressProblem = Sheets.Problem(), clientProblem = Sheets.Problem();
+    private TextBlock nameProblem = Sheets.Problem(), addressProblem = Sheets.Problem(), clientProblem = Sheets.Problem();
     private readonly List<TextBlock> variableProblems = [];
     private readonly SoftButton save;
     private McpServerDraft draft;
@@ -168,6 +168,8 @@ internal sealed class McpEditor
     {
         body.Children.Clear();
         variableProblems.Clear();
+        // The old ones are still in the fields that were just taken away.
+        (nameProblem, addressProblem, clientProblem) = (Sheets.Problem(), Sheets.Problem(), Sheets.Problem());
         body.Children.Add(Sheets.Field(Texts.Servers_Name, Text(draft.name, "github", v => draft = draft with { name = v }, Texts.Servers_Name).Id("fd.mcpEditor.name"), nameProblem));
         body.Children.Add(Sheets.Field(Texts.Servers_How, Fields.Picker(draft.remote ? "http" : "local", [new("local", Texts.Servers_Command), new("http", Texts.Servers_Url)],
             v => { draft = draft with { remote = v == "http" }; Draw(); Check(); }, Texts.Servers_How).With(p => p.HorizontalAlignment = HorizontalAlignment.Left).Id("fd.mcpEditor.kind")));

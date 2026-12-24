@@ -37,7 +37,7 @@ public sealed partial class SourceControlPage : UserControl
                     Texts.Host_MergeName, Texts.Host_MergeReset, 160),
             },
             version, hosts, trackers, Commits());
-        rows.OnPref(this, k => k.StartsWith("pref.sc.", StringComparison.Ordinal), DrawHosts);
+        rows.OnPref(this, SourceHosts.Concerns, DrawHosts);
         Loaded += (_, _) => _ = ScanAsync();
         DrawVersion();
         DrawHosts();

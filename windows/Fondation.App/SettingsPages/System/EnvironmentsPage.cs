@@ -33,7 +33,7 @@ public sealed partial class EnvironmentsPage : UserControl
         IsTabStop = false;
         void Told(CoreEvent e) { if (e is CoreEvent.ConnectionChanged) services.Post(() => { Draw(); _ = model.LoadAsync(); }); }
         this.While(() => { model.Changed += Draw; services.Core.Event += Told; _ = model.LoadAsync(); }, () => { model.Changed -= Draw; services.Core.Event -= Told; });
-        rows.OnPref(this, k => k.StartsWith("pref.env", StringComparison.Ordinal), Draw);
+        rows.OnPref(this, MachineLook.Concerns, Draw);
         Draw();
     }
 

@@ -2626,6 +2626,335 @@ New thread in current project: Shift+click</value></data>
   <data name="Share_HideCode" xml:space="preserve"><value>Hide code</value></data>
   <data name="Share_CreateFailed" xml:space="preserve"><value>Could not create the link.</value></data>
   <data name="Console_Done" xml:space="preserve"><value>Done. You can close this window.</value></data>
+  <data name="Maint_Updates" xml:space="preserve"><value>Updates</value></data>
+  <data name="Maint_Resume" xml:space="preserve"><value>Resume interrupted turns after restart</value></data>
+  <data name="Maint_ResumeDetail" xml:space="preserve"><value>When Fondation restarts during a turn (update, crash, machine restart), continue the agent's session where it stopped. Off: the turn shows Retry instead.</value></data>
+  <data name="Maint_On" xml:space="preserve"><value>On</value></data>
+  <data name="Maint_Off" xml:space="preserve"><value>Off</value></data>
+  <data name="Maint_Background" xml:space="preserve"><value>Background activity</value></data>
+  <data name="Maint_BackgroundName" xml:space="preserve"><value>Background activity profile</value></data>
+  <data name="Maint_Balanced" xml:space="preserve"><value>Balanced</value></data>
+  <data name="Maint_Performance" xml:space="preserve"><value>Performance</value></data>
+  <data name="Maint_Saver" xml:space="preserve"><value>Battery saver</value></data>
+  <data name="Maint_Advanced" xml:space="preserve"><value>Advanced</value></data>
+  <data name="Maint_AdvancedOne" xml:space="preserve"><value>Advanced (one environment)</value></data>
+  <data name="Maint_BalancedDetail" xml:space="preserve"><value>Pauses probes for idle clients, locked hosts, or low power mode.</value></data>
+  <data name="Maint_PerformanceDetail" xml:space="preserve"><value>Allows scoped background probes while any subscribed client remains connected.</value></data>
+  <data name="Maint_SaverDetail" xml:space="preserve"><value>Also pauses background probes when the host or client is on battery.</value></data>
+  <data name="Maint_AdvancedDetail" xml:space="preserve"><value>Uses custom intervals. Shared policy: {name}.</value></data>
+  <data name="Maint_Configure" xml:space="preserve"><value>Configure advanced background activity</value></data>
+  <data name="Maint_ConfigureTip" xml:space="preserve"><value>Configure background activity</value></data>
+  <data name="Maint_PolicyInfo" xml:space="preserve"><value>Background policy details</value></data>
+  <data name="Maint_PolicyInfoText" xml:space="preserve"><value>This shared policy gates background work such as Git refreshes and provider health probes after their individual intervals elapse.</value></data>
+  <data name="Maint_BackgroundReset" xml:space="preserve"><value>Reset background activity to default</value></data>
+  <data name="Maint_SheetTitle" xml:space="preserve"><value>Background Activity</value></data>
+  <data name="Maint_SheetDetail" xml:space="preserve"><value>Tune the shared power policy and the background intervals that feed it.</value></data>
+  <data name="Maint_Policy" xml:space="preserve"><value>Shared policy</value></data>
+  <data name="Maint_PolicyDetail" xml:space="preserve"><value>Controls whether background work may run after a subscribed interval fires.</value></data>
+  <data name="Maint_PolicyName" xml:space="preserve"><value>Shared background policy</value></data>
+  <data name="Maint_Health" xml:space="preserve"><value>Provider health interval</value></data>
+  <data name="Maint_HealthDetail" xml:space="preserve"><value>Refresh provider availability, versions, and auth state. Model catalog updates follow Provider update checks.</value></data>
+  <data name="Maint_HealthName" xml:space="preserve"><value>provider health interval</value></data>
+  <data name="Maint_Seconds" xml:space="preserve"><value>seconds</value></data>
+  <data name="Maint_Active" xml:space="preserve"><value>Host power monitor</value></data>
+  <data name="Maint_ActiveDetail" xml:space="preserve"><value>Poll host power state while clients are active.</value></data>
+  <data name="Maint_ActiveName" xml:space="preserve"><value>active host power interval</value></data>
+  <data name="Maint_Idle" xml:space="preserve"><value>Idle host monitor</value></data>
+  <data name="Maint_IdleDetail" xml:space="preserve"><value>Poll host power state when no foreground client is active.</value></data>
+  <data name="Maint_IdleName" xml:space="preserve"><value>idle host power interval</value></data>
+  <data name="Maint_ResetAll" xml:space="preserve"><value>Reset all</value></data>
+  <data name="Maint_Awake" xml:space="preserve"><value>Keep awake while agents work</value></data>
+  <data name="Maint_AwakeDetail" xml:space="preserve"><value>Stop the PC from going to sleep while agents are working, and let it sleep once they finish. Closing a laptop lid still puts it to sleep.</value></data>
+  <data name="Maint_Artifacts" xml:space="preserve"><value>Artifacts and logs</value></data>
+  <data name="Maint_Browser" xml:space="preserve"><value>Delete old browser artifacts</value></data>
+  <data name="Maint_BrowserDetail" xml:space="preserve"><value>Delete saved browser captures after this many days. Older capture links will no longer open.</value></data>
+  <data name="Maint_Logs" xml:space="preserve"><value>Delete old rotated logs</value></data>
+  <data name="Maint_LogsDetail" xml:space="preserve"><value>Delete inactive rotated log files after this many days. Current logs are kept.</value></data>
+  <data name="Maint_Cleanup" xml:space="preserve"><value>Cleanup</value></data>
+  <data name="Maint_DeleteNow" xml:space="preserve"><value>Delete now</value></data>
+  <data name="Maint_NoRule" xml:space="preserve"><value>Turn on a cleanup rule to use this.</value></data>
+  <data name="Maint_NeverRun" xml:space="preserve"><value>Cleanup hasn't run yet.</value></data>
+  <data name="Maint_DeleteTitle" xml:space="preserve"><value>Delete old artifacts and logs now?</value></data>
+  <data name="Maint_DeleteBoth" xml:space="preserve"><value>Removes browser captures older than {artifacts} days and rotated logs older than {logs} days on this PC, then compacts the database.</value></data>
+  <data name="Maint_DeleteBrowser" xml:space="preserve"><value>Removes browser captures older than {artifacts} days on this PC, then compacts the database.</value></data>
+  <data name="Maint_DeleteLogs" xml:space="preserve"><value>Removes rotated logs older than {logs} days on this PC, then compacts the database.</value></data>
+  <data name="Maint_Delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="Maint_CleanupFailed" xml:space="preserve"><value>Could not run cleanup on {machine}</value></data>
+  <data name="Maint_NotConnected" xml:space="preserve"><value>The environment is not connected.</value></data>
+  <data name="Maint_Counts" xml:space="preserve"><value>{removed} removed, {kept} kept</value></data>
+  <data name="Maint_CountsFailed" xml:space="preserve"><value>{removed} removed, {kept} kept, {failed} failed</value></data>
+  <data name="Maint_LastRun" xml:space="preserve"><value>Last run {when}. {bytes} recovered.</value></data>
+  <data name="Maint_OneLeft" xml:space="preserve"><value> 1 item couldn't be removed.</value></data>
+  <data name="Maint_ManyLeft" xml:space="preserve"><value> {n} items couldn't be removed.</value></data>
+  <data name="Maint_Last" xml:space="preserve"><value>Last run</value></data>
+  <data name="Maint_LogsPart" xml:space="preserve"><value>Rotated logs</value></data>
+  <data name="Maint_BrowserPart" xml:space="preserve"><value>Browser artifacts</value></data>
+  <data name="Maint_PartLine" xml:space="preserve"><value>{removed} removed, {kept} kept, {failed} failed · {size}</value></data>
+  <data name="Diag_Title" xml:space="preserve"><value>Diagnostics</value></data>
+  <data name="Diag_Detail" xml:space="preserve"><value>Inspect processes, resource use, and logs on this environment.</value></data>
+  <data name="Diag_View" xml:space="preserve"><value>View diagnostics</value></data>
+  <data name="Diag_Environment" xml:space="preserve"><value>Environment</value></data>
+  <data name="Diag_Memory" xml:space="preserve"><value>Memory</value></data>
+  <data name="Diag_MemoryValue" xml:space="preserve"><value>{n} MiB resident</value></data>
+  <data name="Diag_Database" xml:space="preserve"><value>Database</value></data>
+  <data name="Diag_DatabaseValue" xml:space="preserve"><value>{n} KiB · {events} events</value></data>
+  <data name="Diag_Threads" xml:space="preserve"><value>Threads</value></data>
+  <data name="Diag_ThreadsValue" xml:space="preserve"><value>{active} active · {settled} settled</value></data>
+  <data name="Diag_Terminals" xml:space="preserve"><value>Terminals</value></data>
+  <data name="Diag_Schedules" xml:space="preserve"><value>Schedules</value></data>
+  <data name="Diag_Uptime" xml:space="preserve"><value>Uptime</value></data>
+  <data name="Diag_UptimeValue" xml:space="preserve"><value>{n} min</value></data>
+  <data name="Diag_Reclaim" xml:space="preserve"><value>Reclaim space</value></data>
+  <data name="Diag_OpenLogs" xml:space="preserve"><value>Open logs</value></data>
+  <data name="Diag_Section" xml:space="preserve"><value>Diagnostics section</value></data>
+  <data name="Diag_Processes" xml:space="preserve"><value>Processes</value></data>
+  <data name="Diag_Monitor" xml:space="preserve"><value>Resource monitor</value></data>
+  <data name="Diag_History" xml:space="preserve"><value>Resource History</value></data>
+  <data name="Diag_Traces" xml:space="preserve"><value>Traces</value></data>
+  <data name="Diag_Otel" xml:space="preserve"><value>OpenTelemetry</value></data>
+  <data name="Diag_Crashes" xml:space="preserve"><value>Crashes</value></data>
+  <data name="Diag_Offline" xml:space="preserve"><value>Connect an environment to see diagnostics.</value></data>
+  <data name="Diag_Live" xml:space="preserve"><value>Live Processes</value></data>
+  <data name="Diag_Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Diag_RefreshProcesses" xml:space="preserve"><value>Refresh process diagnostics</value></data>
+  <data name="Diag_ServerPid" xml:space="preserve"><value>Server PID</value></data>
+  <data name="Diag_Children" xml:space="preserve"><value>Child Processes</value></data>
+  <data name="Diag_Cpu" xml:space="preserve"><value>Current CPU</value></data>
+  <data name="Diag_Resident" xml:space="preserve"><value>Resident memory</value></data>
+  <data name="Diag_ProcessesLoading" xml:space="preserve"><value>Loading live processes...</value></data>
+  <data name="Diag_ProcessesNone" xml:space="preserve"><value>No live descendant processes found.</value></data>
+  <data name="Diag_Process" xml:space="preserve"><value>Process</value></data>
+  <data name="Diag_Pid" xml:space="preserve"><value>PID</value></data>
+  <data name="Diag_CpuColumn" xml:space="preserve"><value>CPU</value></data>
+  <data name="Diag_Expand" xml:space="preserve"><value>Expand {name}</value></data>
+  <data name="Diag_Collapse" xml:space="preserve"><value>Collapse {name}</value></data>
+  <data name="Diag_Child" xml:space="preserve"><value>Child process {name}</value></data>
+  <data name="Diag_Kill" xml:space="preserve"><value>Kill</value></data>
+  <data name="Diag_KillName" xml:space="preserve"><value>Kill {name}</value></data>
+  <data name="Diag_KillTitle" xml:space="preserve"><value>Kill {name}?</value></data>
+  <data name="Diag_KillMessage" xml:space="preserve"><value>PID {pid} · {command}</value></data>
+  <data name="Diag_KillSure" xml:space="preserve"><value>Send SIGKILL to process {pid}? This cannot be handled by the process.</value></data>
+  <data name="Diag_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Diag_Period" xml:space="preserve"><value>Resource history period</value></data>
+  <data name="Diag_Five" xml:space="preserve"><value>Last 5 minutes</value></data>
+  <data name="Diag_Fifteen" xml:space="preserve"><value>Last 15 minutes</value></data>
+  <data name="Diag_Hour" xml:space="preserve"><value>Last hour</value></data>
+  <data name="Diag_RefreshHistory" xml:space="preserve"><value>Refresh resource history</value></data>
+  <data name="Diag_HistoryNote" xml:space="preserve"><value>In-memory process samples retained by the server. The server samples only while diagnostics is open, and this resets when the server restarts.</value></data>
+  <data name="Diag_HistoryNone" xml:space="preserve"><value>Collecting process resource samples...</value></data>
+  <data name="Diag_CpuTime" xml:space="preserve"><value>CPU Time</value></data>
+  <data name="Diag_Samples" xml:space="preserve"><value>Samples</value></data>
+  <data name="Diag_Interval" xml:space="preserve"><value>Interval</value></data>
+  <data name="Diag_OnDemand" xml:space="preserve"><value>On demand</value></data>
+  <data name="Diag_Sampling" xml:space="preserve"><value>Sampling every {n} seconds</value></data>
+  <data name="Trace_Title" xml:space="preserve"><value>Trace Diagnostics</value></data>
+  <data name="Trace_OpenLogs" xml:space="preserve"><value>Open logs folder</value></data>
+  <data name="Trace_Refresh" xml:space="preserve"><value>Refresh trace diagnostics</value></data>
+  <data name="Trace_NoFolder" xml:space="preserve"><value>Unable to open logs folder.</value></data>
+  <data name="Trace_Loading" xml:space="preserve"><value>Loading failures...</value></data>
+  <data name="Trace_Unreadable" xml:space="preserve"><value>Couldn't read the trace diagnostics.</value></data>
+  <data name="Trace_Spans" xml:space="preserve"><value>Spans</value></data>
+  <data name="Trace_Failures" xml:space="preserve"><value>Failures</value></data>
+  <data name="Trace_Slow" xml:space="preserve"><value>Slow Spans</value></data>
+  <data name="Trace_SlowTip" xml:space="preserve"><value>Spans with a duration of {threshold} or longer.</value></data>
+  <data name="Trace_ParseErrors" xml:space="preserve"><value>Parse Errors</value></data>
+  <data name="Trace_ParseNote" xml:space="preserve"><value>Some trace files could not be read, so diagnostics may be incomplete.</value></data>
+  <data name="Trace_Latest" xml:space="preserve"><value>Latest Failures</value></data>
+  <data name="Trace_LatestNone" xml:space="preserve"><value>No failed spans found.</value></data>
+  <data name="Trace_Common" xml:space="preserve"><value>Most Common Failures</value></data>
+  <data name="Trace_CommonNone" xml:space="preserve"><value>No repeated failures found.</value></data>
+  <data name="Trace_Slowest" xml:space="preserve"><value>Slowest Spans</value></data>
+  <data name="Trace_SlowestNone" xml:space="preserve"><value>No spans found.</value></data>
+  <data name="Trace_Top" xml:space="preserve"><value>Top Span Names</value></data>
+  <data name="Trace_Span" xml:space="preserve"><value>Span</value></data>
+  <data name="Trace_Cause" xml:space="preserve"><value>Cause</value></data>
+  <data name="Trace_Duration" xml:space="preserve"><value>Duration</value></data>
+  <data name="Trace_Ended" xml:space="preserve"><value>Ended</value></data>
+  <data name="Trace_Trace" xml:space="preserve"><value>Trace</value></data>
+  <data name="Trace_Count" xml:space="preserve"><value>Count</value></data>
+  <data name="Trace_LastSeen" xml:space="preserve"><value>Last Seen</value></data>
+  <data name="Trace_Avg" xml:space="preserve"><value>Avg</value></data>
+  <data name="Trace_Max" xml:space="preserve"><value>Max</value></data>
+  <data name="Trace_Logs" xml:space="preserve"><value>Span Logs</value></data>
+  <data name="Trace_Level" xml:space="preserve"><value>Level</value></data>
+  <data name="Trace_Message" xml:space="preserve"><value>Message</value></data>
+  <data name="Trace_LogsNone" xml:space="preserve"><value>No warnings or errors found.</value></data>
+  <data name="Trace_Full" xml:space="preserve"><value>Show full message</value></data>
+  <data name="Trace_CopyTip" xml:space="preserve"><value>Copy full trace ID</value></data>
+  <data name="Trace_Copy" xml:space="preserve"><value>Copy trace ID</value></data>
+  <data name="Trace_Copied" xml:space="preserve"><value>Copied trace ID</value></data>
+  <data name="Otel_Title" xml:space="preserve"><value>OpenTelemetry export</value></data>
+  <data name="Otel_Detail" xml:space="preserve"><value>Send traces, metrics, and logs to an OTLP HTTP receiver. Restart the server to apply. Environment variables override these settings.</value></data>
+  <data name="Otel_Traces" xml:space="preserve"><value>Traces endpoint</value></data>
+  <data name="Otel_Metrics" xml:space="preserve"><value>Metrics endpoint</value></data>
+  <data name="Otel_Logs" xml:space="preserve"><value>Logs endpoint</value></data>
+  <data name="Otel_Test" xml:space="preserve"><value>Test</value></data>
+  <data name="Otel_TestName" xml:space="preserve"><value>Test {label}</value></data>
+  <data name="Otel_NotChecked" xml:space="preserve"><value>Not checked</value></data>
+  <data name="Otel_Checking" xml:space="preserve"><value>Checking…</value></data>
+  <data name="Otel_Connected" xml:space="preserve"><value>Connected · {n} ms</value></data>
+  <data name="Otel_Rejected" xml:space="preserve"><value>Rejected · HTTP {status}</value></data>
+  <data name="Otel_TimedOut" xml:space="preserve"><value>Timed out</value></data>
+  <data name="Otel_Unreachable" xml:space="preserve"><value>Unreachable</value></data>
+  <data name="Otel_ByEnvironment" xml:space="preserve"><value>Set by environment</value></data>
+  <data name="Otel_Running" xml:space="preserve"><value>Running: {url}</value></data>
+  <data name="Otel_Disabled" xml:space="preserve"><value>Disabled</value></data>
+  <data name="Otel_Discard" xml:space="preserve"><value>Discard</value></data>
+  <data name="Otel_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Otel_Saving" xml:space="preserve"><value>Saving…</value></data>
+  <data name="Otel_Saved" xml:space="preserve"><value>Saved. Restart the server to apply.</value></data>
+  <data name="Crash_Share" xml:space="preserve"><value>Share crash reports</value></data>
+  <data name="Crash_ShareDetail" xml:space="preserve"><value>Sends crash, hang and performance reports from this PC to the Fondation team. Paths, names and anything that looks like a credential are removed. Never your messages or files.</value></data>
+  <data name="Crash_ShareNone" xml:space="preserve"><value>Not available in this build: reports stay on this PC. Use Export diagnostics to share them.</value></data>
+  <data name="Crash_ExportDetail" xml:space="preserve"><value>Export diagnostics: a zip of recent reports, the server's log tail and versions, redacted. Read it before you share it.</value></data>
+  <data name="Crash_Export" xml:space="preserve"><value>Export diagnostics</value></data>
+  <data name="Crash_Exporting" xml:space="preserve"><value>Exporting…</value></data>
+  <data name="Crash_Show" xml:space="preserve"><value>Show in File Explorer</value></data>
+  <data name="Crash_ExportFailed" xml:space="preserve"><value>Could not write the diagnostics zip ({error}).</value></data>
+  <data name="Crash_Kept" xml:space="preserve"><value>Kept on this PC unless Share crash reports is on. Never includes your messages or files.</value></data>
+  <data name="Crash_Copy" xml:space="preserve"><value>Copy report</value></data>
+  <data name="Crash_Copied" xml:space="preserve"><value>Copied</value></data>
+  <data name="Crash_None" xml:space="preserve"><value>No crashes recorded in the last 30 days.</value></data>
+  <data name="Crash_Line" xml:space="preserve"><value>{date} · {version} ({build})</value></data>
+  <data name="Diag_Timeline" xml:space="preserve"><value>{title} timeline</value></data>
+  <data name="Diag_AveragePeak" xml:space="preserve"><value>Average {average} · Peak {peak}</value></data>
+  <data name="Diag_CpuAverage" xml:space="preserve"><value>CPU average</value></data>
+  <data name="Diag_Peak" xml:space="preserve"><value>Peak</value></data>
+  <data name="Diag_BarTip" xml:space="preserve"><value>CPU avg {average}, CPU peak {peak}</value></data>
+  <data name="Diag_BarName" xml:space="preserve"><value>Average CPU {average}, peak CPU {peak}</value></data>
+  <data name="Tele_Native" xml:space="preserve"><value>Native</value></data>
+  <data name="Tele_Waiting" xml:space="preserve"><value>Waiting for sample</value></data>
+  <data name="Tele_Refresh" xml:space="preserve"><value>Refresh resource telemetry</value></data>
+  <data name="Tele_RefreshTip" xml:space="preserve"><value>Refresh telemetry snapshot</value></data>
+  <data name="Tele_Detail" xml:space="preserve"><value>Live native counters for the server, providers, terminals, and the monitor itself.</value></data>
+  <data name="Tele_Every" xml:space="preserve"><value>Sampling every ...</value></data>
+  <data name="Tele_NoAnswer" xml:space="preserve"><value>The resource monitor did not answer.</value></data>
+  <data name="Tele_CpuTime" xml:space="preserve"><value>{time} observed CPU time</value></data>
+  <data name="Tele_Peaks" xml:space="preserve"><value>{bytes} combined process peaks</value></data>
+  <data name="Tele_Count" xml:space="preserve"><value>Process count</value></data>
+  <data name="Tele_Starts" xml:space="preserve"><value>{starts} starts · {exits} exits</value></data>
+  <data name="Tele_ReadRate" xml:space="preserve"><value>Read throughput</value></data>
+  <data name="Tele_WriteRate" xml:space="preserve"><value>Write throughput</value></data>
+  <data name="Tele_Observed" xml:space="preserve"><value>{bytes} observed</value></data>
+  <data name="Tele_Speed" xml:space="preserve"><value>CPU speed limit</value></data>
+  <data name="Tele_Unknown" xml:space="preserve"><value>Unknown</value></data>
+  <data name="Tele_Thermal" xml:space="preserve"><value>{state} thermal state</value></data>
+  <data name="Tele_Host" xml:space="preserve"><value>Host &amp; collection</value></data>
+  <data name="Tele_Retry" xml:space="preserve"><value>Retry monitor</value></data>
+  <data name="Tele_Working" xml:space="preserve"><value>Working…</value></data>
+  <data name="Tele_RetryFailed" xml:space="preserve"><value>Could not restart resource monitor. The resource monitor retry failed.</value></data>
+  <data name="Tele_HostState" xml:space="preserve"><value>Host state</value></data>
+  <data name="Tele_Power" xml:space="preserve"><value>Power source</value></data>
+  <data name="Tele_Battery" xml:space="preserve"><value>Battery</value></data>
+  <data name="Tele_External" xml:space="preserve"><value>External power</value></data>
+  <data name="Tele_LowPower" xml:space="preserve"><value>Low power mode</value></data>
+  <data name="Tele_Enabled" xml:space="preserve"><value>Enabled</value></data>
+  <data name="Tele_Disabled" xml:space="preserve"><value>Disabled</value></data>
+  <data name="Tele_Idle" xml:space="preserve"><value>Idle</value></data>
+  <data name="Tele_Active" xml:space="preserve"><value>Active</value></data>
+  <data name="Tele_Session" xml:space="preserve"><value>Session</value></data>
+  <data name="Tele_Suspended" xml:space="preserve"><value>Suspended</value></data>
+  <data name="Tele_Locked" xml:space="preserve"><value>Locked</value></data>
+  <data name="Tele_Unlocked" xml:space="preserve"><value>Unlocked</value></data>
+  <data name="Tele_ThermalRow" xml:space="preserve"><value>Thermal</value></data>
+  <data name="Tele_Health" xml:space="preserve"><value>Collection health</value></data>
+  <data name="Tele_NativeRow" xml:space="preserve"><value>Native process monitor</value></data>
+  <data name="Tele_Healthy" xml:space="preserve"><value>Healthy</value></data>
+  <data name="Tele_Unavailable" xml:space="preserve"><value>Checked unavailable</value></data>
+  <data name="Tele_Time" xml:space="preserve"><value>Collection time</value></data>
+  <data name="Tele_Ms" xml:space="preserve"><value>{n} ms</value></data>
+  <data name="Tele_Scan" xml:space="preserve"><value>Process scan</value></data>
+  <data name="Tele_Retained" xml:space="preserve"><value>{kept}/{scanned} retained</value></data>
+  <data name="Tele_Inaccessible" xml:space="preserve"><value>Inaccessible</value></data>
+  <data name="Tele_Restarts" xml:space="preserve"><value>Restarts</value></data>
+  <data name="Tele_WaitingHealth" xml:space="preserve"><value>Waiting for collector health.</value></data>
+  <data name="Tele_Tree" xml:space="preserve"><value>Live process tree</value></data>
+  <data name="Tele_Identity" xml:space="preserve"><value>Identity: PID + start time</value></data>
+  <data name="Tele_Category" xml:space="preserve"><value>Category</value></data>
+  <data name="Tele_ReadS" xml:space="preserve"><value>Read/s</value></data>
+  <data name="Tele_WriteS" xml:space="preserve"><value>Write/s</value></data>
+  <data name="Tele_ReadTotal" xml:space="preserve"><value>Read Total</value></data>
+  <data name="Tele_WriteTotal" xml:space="preserve"><value>Write Total</value></data>
+  <data name="Tele_Server" xml:space="preserve"><value>Server</value></data>
+  <data name="Tele_Provider" xml:space="preserve"><value>Provider</value></data>
+  <data name="Tele_Terminal" xml:space="preserve"><value>Terminal</value></data>
+  <data name="Tele_Backend" xml:space="preserve"><value>Backend child</value></data>
+  <data name="Tele_Root" xml:space="preserve"><value>Root process {name}</value></data>
+  <data name="Tele_WaitingNative" xml:space="preserve"><value>Waiting for the native process monitor.</value></data>
+  <data name="DevHost_Title" xml:space="preserve"><value>Device hosts</value></data>
+  <data name="DevHost_Add" xml:space="preserve"><value>Add host</value></data>
+  <data name="DevHost_AddName" xml:space="preserve"><value>Add device host</value></data>
+  <data name="DevHost_AddSimlock" xml:space="preserve"><value>Add Simlock host</value></data>
+  <data name="DevHost_AddExpo" xml:space="preserve"><value>Add Expo host</value></data>
+  <data name="DevHost_LabTip" xml:space="preserve"><value>Turn on Simlock device hosts in Labs to add a Simlock host.</value></data>
+  <data name="DevHost_None" xml:space="preserve"><value>No device hosts</value></data>
+  <data name="DevHost_NoneDetail" xml:space="preserve"><value>Lease simulators from a Simlock gateway or start Expo sessions from {name}.</value></data>
+  <data name="DevHost_Expo" xml:space="preserve"><value>Expo · {summary}</value></data>
+  <data name="DevHost_Simlock" xml:space="preserve"><value>Simlock · {summary}</value></data>
+  <data name="DevHost_Use" xml:space="preserve"><value>Use {label}</value></data>
+  <data name="DevHost_Edit" xml:space="preserve"><value>Edit {label}</value></data>
+  <data name="DevHost_Remove" xml:space="preserve"><value>Remove {label}</value></data>
+  <data name="DevHost_RemoveTitle" xml:space="preserve"><value>Remove {label}?</value></data>
+  <data name="DevHost_RemoveMessage" xml:space="preserve"><value>Its token is deleted from this environment.</value></data>
+  <data name="DevHost_RemoveButton" xml:space="preserve"><value>Remove</value></data>
+  <data name="DevHost_ExpoSummary" xml:space="preserve"><value>Up to {sessions} at once, each stopped after {m} min or {k} idle min</value></data>
+  <data name="DevHost_Session" xml:space="preserve"><value>1 session</value></data>
+  <data name="DevHost_Sessions" xml:space="preserve"><value>{n} sessions</value></data>
+  <data name="DevHost_SimlockOne" xml:space="preserve"><value>Up to 1 device at once, each released after {m} min</value></data>
+  <data name="DevHost_SimlockMany" xml:space="preserve"><value>Up to {n} devices at once, each released after {m} min</value></data>
+  <data name="DevHost_EditSimlock" xml:space="preserve"><value>Edit Simlock host</value></data>
+  <data name="DevHost_SimlockHelp" xml:space="preserve"><value>Each selected environment's server leases devices from your Simlock gateway with its own agent token, and releases them when they close.</value></data>
+  <data name="DevHost_From" xml:space="preserve"><value>Connect from {name}.</value></data>
+  <data name="DevHost_Label" xml:space="preserve"><value>Label</value></data>
+  <data name="DevHost_LabelExample" xml:space="preserve"><value>Office Mac mini</value></data>
+  <data name="DevHost_Origin" xml:space="preserve"><value>Gateway origin</value></data>
+  <data name="DevHost_Token" xml:space="preserve"><value>Agent token</value></data>
+  <data name="DevHost_TokenSaved" xml:space="preserve"><value>Saved. Enter a new token to replace it.</value></data>
+  <data name="DevHost_TokenClear" xml:space="preserve"><value>Clear agent token</value></data>
+  <data name="DevHost_Devices" xml:space="preserve"><value>Devices at once</value></data>
+  <data name="DevHost_Lease" xml:space="preserve"><value>Lease minutes</value></data>
+  <data name="DevHost_LabelNeeded" xml:space="preserve"><value>Give the host a label.</value></data>
+  <data name="DevHost_OriginNeeded" xml:space="preserve"><value>Enter the gateway's origin, such as https://gateway.example.ts.net:4700.</value></data>
+  <data name="DevHost_LimitsNeeded" xml:space="preserve"><value>Keep the limits within the ranges shown.</value></data>
+  <data name="DevHost_EditExpo" xml:space="preserve"><value>Edit Expo host</value></data>
+  <data name="DevHost_ExpoHelp" xml:space="preserve"><value>The environment's server signs in to Expo and starts the sessions. Without a token here it uses EXPO_TOKEN, then its eas login.</value></data>
+  <data name="DevHost_Access" xml:space="preserve"><value>Access token</value></data>
+  <data name="DevHost_Optional" xml:space="preserve"><value>Optional</value></data>
+  <data name="DevHost_ExpoToken" xml:space="preserve"><value>Expo access token</value></data>
+  <data name="DevHost_Check" xml:space="preserve"><value>Check account</value></data>
+  <data name="DevHost_SignedHere" xml:space="preserve"><value>Signed in as {name} with the access token saved here.</value></data>
+  <data name="DevHost_SignedEnv" xml:space="preserve"><value>Signed in as {name} with EXPO_TOKEN on {machine}.</value></data>
+  <data name="DevHost_SignedLogin" xml:space="preserve"><value>Signed in as {name} with eas login on {machine}.</value></data>
+  <data name="DevHost_Checking" xml:space="preserve"><value>Checking the Expo account…</value></data>
+  <data name="DevHost_CheckFirst" xml:space="preserve"><value>Check the Expo account before choosing a project.</value></data>
+  <data name="DevHost_Project" xml:space="preserve"><value>Expo project</value></data>
+  <data name="DevHost_ThreadProject" xml:space="preserve"><value>From the thread's project</value></data>
+  <data name="DevHost_Bill" xml:space="preserve"><value>Sessions bill the project's Expo account. "From the thread's project" reads extra.eas.projectId from the project's app config.</value></data>
+  <data name="DevHost_SessionsAtOnce" xml:space="preserve"><value>Sessions at once</value></data>
+  <data name="DevHost_SessionMinutes" xml:space="preserve"><value>Session minutes</value></data>
+  <data name="DevHost_IdleMinutes" xml:space="preserve"><value>Idle minutes</value></data>
+  <data name="DevHost_ExpoRefused" xml:space="preserve"><value>Expo did not accept this token.</value></data>
+  <data name="DevHost_EasFailed" xml:space="preserve"><value>eas whoami failed.</value></data>
+  <data name="DevHost_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="DevHost_Connected" xml:space="preserve"><value>Connected</value></data>
+  <data name="DevHost_Unreachable" xml:space="preserve"><value>Unreachable</value></data>
+  <data name="DevHost_Running" xml:space="preserve"><value>Running</value></data>
+  <data name="DevHost_Stopped" xml:space="preserve"><value>Stopped</value></data>
+  <data name="DevHost_ViewThere" xml:space="preserve"><value>View on that Mac</value></data>
+  <data name="DevHost_ViewTip" xml:space="preserve"><value>Listed from {label}. Open it on that Mac: the live screen and input work on this Mac's simulators only.</value></data>
+  <data name="DevHost_Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="DevHost_RetryName" xml:space="preserve"><value>Retry {label}</value></data>
+  <data name="SshCheck_File" xml:space="preserve"><value>Identity file</value></data>
+  <data name="SshCheck_Testing" xml:space="preserve"><value>Testing connection</value></data>
+  <data name="SshCheck_Passed" xml:space="preserve"><value>{host}: connection checks passed</value></data>
+  <data name="SshCheck_Show" xml:space="preserve"><value>Show error</value></data>
+  <data name="SshCheck_Test" xml:space="preserve"><value>Test</value></data>
+  <data name="SshCheck_Exited" xml:space="preserve"><value>ssh exited with {status}.</value></data>
+  <data name="Checkout_All" xml:space="preserve"><value>All checkouts</value></data>
+  <data name="Checkout_Scope" xml:space="preserve"><value>Checkout scope: {title}</value></data>
+  <data name="Checkout_Search" xml:space="preserve"><value>Search checkouts</value></data>
+  <data name="Checkout_Main" xml:space="preserve"><value>Main checkout</value></data>
+  <data name="Checkout_None" xml:space="preserve"><value>No matches found.</value></data>
 
   <!-- area: providers -->
 

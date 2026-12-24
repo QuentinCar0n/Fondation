@@ -34,6 +34,10 @@ public static partial class SourceHosts
         new("jira", "Jira", [], Texts.Host_HintJira, "atlassian.net", "jira", "jira init", "JIRA_API_TOKEN", ""),
     ];
 
+    /// <summary>A setting of the rows of the hosts changed.</summary>
+    public static bool Concerns(string key) => key == "pref.sc.hideAccounts"
+        || new[] { "pref.sc.offer.", "pref.sc.hostEnabled.", "pref.sc.account.", "pref.sc.tokenHost.", "pref.sc.extraAccounts." }.Any(p => key.StartsWith(p, StringComparison.Ordinal));
+
     /// <summary>What the program says of itself, or "" when it is not there. Waits for it: off the UI thread.</summary>
     public static string Probe(SourceHost host)
     {

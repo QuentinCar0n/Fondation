@@ -36,7 +36,7 @@ public sealed partial class SharingPage : UserControl
         model = new LinkedMachines(services);
         IsTabStop = false;
         this.While(() => { model.Changed += Draw; services.Policy.Changed += Draw; _ = model.LoadAsync(); _ = services.Policy.LoadAsync(); }, () => { model.Changed -= Draw; services.Policy.Changed -= Draw; });
-        rows.OnPref(this, k => k is Default or Hidden or Showing or Https or HttpsPort || k.StartsWith("pref.env", StringComparison.Ordinal), Draw);
+        rows.OnPref(this, k => k is Default or Hidden or Showing or Https or HttpsPort || MachineLook.Concerns(k), Draw);
         Draw();
     }
 

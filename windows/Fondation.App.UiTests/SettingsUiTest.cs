@@ -178,9 +178,9 @@ public sealed class SettingsUiTest(ITestOutputHelper output)
             AppDriver.Shot("secrets-sheet-dark", app.Window);
             app.Click("fd.settings.secrets.save");
             await Told("the account in the daemon", async () => (await AppDriver.Api(HttpMethod.Get, "/api/secret-providers")).ToString().Contains("work.1password.com"));
-            app.Find("fd.settings.secrets.edit.work");
             app.ScrollTo("fd.settings.page", 100);
             AppDriver.Shot("secrets-dark", app.Window);
+            app.Reach("fd.settings.secrets.edit.work");
 
             app.OpenSettings("agents");
             app.Click("fd.settings.mcp.add");
@@ -195,7 +195,8 @@ public sealed class SettingsUiTest(ITestOutputHelper output)
             app.Window.FindFirstDescendant(c => c.ByName("Remove variable"))!.AsButton().Invoke();
             app.Click("fd.mcpEditor.save");
             await Told("the server in the daemon", async () => (await AppDriver.Api(HttpMethod.Get, "/api/mcp-servers")).ToString().Contains("files"));
-            app.Find("fd.settings.mcp.more.files");
+            app.Reach("fd.settings.mcp.more.files");
+            AppDriver.Shot("mcp-dark", app.Window);
             Note("a secret account and an MCP server are in the daemon");
 
             app.OpenSettings("browser-and-devices");
@@ -213,6 +214,90 @@ public sealed class SettingsUiTest(ITestOutputHelper output)
 
             app.SetMode("Light");
             foreach (var place in new[] { "projects", "account" }) { app.OpenSettings(place); Shots(app, place + "-light"); }
+            app.CloseSettings();
+            app.Quit();
+        }
+        catch { AppDriver.Shot("failure", app.Window); throw; }
+        finally { Pages(); }
+    }
+
+    [UiFact]
+    public async Task Machine_pages()
+    {
+        AppDriver.StartFresh();
+        using var app = new AppDriver();
+        try
+        {
+            await Start(app);
+            app.SetMode("Dark");
+            app.SetAdvanced(true);
+            app.OpenSettings("account");
+            Shots(app, "account-dark");
+            app.Click("fd.settings.share.create");
+            app.Find("fd.settings.link.label").AsTextBox().Text = "Test tablet";
+            app.Click("fd.settings.link.threads");
+            AppDriver.Shot("link-form-dark", app.Window);
+            app.Click("fd.settings.link.create");
+            app.Find("fd.settings.link.qr");
+            app.Click("fd.settings.link.show");
+            AppDriver.Shot("link-dark", app.Window);
+            app.Click("fd.settings.sheet.done");
+            app.Click("fd.settings.machines.add");
+            app.Find("fd.settings.machines.link").AsTextBox().Text = "https://not.a.link";
+            app.Click("fd.settings.machines.go");
+            app.Text("Enter a backend host and pairing code.");
+            AppDriver.Shot("add-machine-dark", app.Window);
+            Keyboard.Type(VirtualKeyShort.ESCAPE);
+            Note("a link with chosen rights is made; what is no link is refused");
+
+            app.OpenSettings("git-pull-requests");
+            app.Click("fd.settings.sc.details.github");
+            Shots(app, "source-control-dark", 3);
+            app.Reach("fd.settings.sc.details.linear");
+            app.Click("fd.settings.sc.details.linear");
+            AppDriver.Shot("source-control-linear-dark", app.Window);
+
+            app.OpenSettings("data");
+            Shots(app, "maintenance-dark");
+            Switch(app, "Delete old rotated logs").Toggle();
+            app.Click("fd.settings.cleanup");
+            AppDriver.Until("the question", () => app.Window.FindFirstDescendant("PrimaryButton")).AsButton().Invoke();
+            AppDriver.Until("the last run", () => app.Window.FindFirstDescendant(c => c.ByName("Last run, 0 removed, 0 kept")));
+            app.Click("fd.settings.import.preview");
+            AppDriver.Until("the answer of the import", () => app.Window.FindFirstDescendant("fd.settings.import.go") is not null || app.Window.FindFirstDescendant(c => c.ByName("Last import, Found no settings to import on this environment.")) is not null);
+            if (app.Shows("fd.settings.import.go")) { AppDriver.Shot("import-dark", app.Window); Keyboard.Type(VirtualKeyShort.ESCAPE); }
+            Note("old logs are cleaned, the import answers");
+
+            app.Click("fd.settings.diagnostics");
+            var tabs = app.Find("fd.diagnostics.tabs");
+            foreach (var (tab, name) in new[] { ("Processes", "processes"), ("Resource monitor", "monitor"), ("Resource History", "history"), ("Traces", "traces"), ("OpenTelemetry", "otel"), ("Crashes", "crashes") })
+            {
+                tabs.Patterns.Value.Pattern.SetValue(tab);
+                Thread.Sleep(name == "history" ? 12000 : 2500);
+                AppDriver.Shot($"diagnostics-{name}-dark", app.Window);
+            }
+            app.Click("fd.diagnostics.export");
+            app.Find("fd.diagnostics.show");
+            var zip = Assert.Single(Directory.GetFiles(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"), "Fondation-diagnostics-*.zip"));
+            using (var read = System.IO.Compression.ZipFile.OpenRead(zip))
+            {
+                Note(string.Join(", ", read.Entries.Select(e => e.FullName)));
+                foreach (var e in read.Entries.Where(e => e.Length > 0))
+                {
+                    using var text = new StreamReader(e.Open());
+                    Assert.DoesNotContain(Environment.UserName, text.ReadToEnd());
+                }
+            }
+            app.Click("fd.settings.sheet.done");
+            Note("the export is written and does not name the user");
+
+            app.SetMode("Light");
+            foreach (var place in new[] { "account", "data", "git-pull-requests" }) { app.OpenSettings(place); Shots(app, place + "-light", 5); }
+            app.Click("fd.settings.nav.data");
+            app.Click("fd.settings.diagnostics");
+            Thread.Sleep(2500);
+            AppDriver.Shot("diagnostics-light", app.Window);
+            app.Click("fd.settings.sheet.done");
             app.CloseSettings();
             app.Quit();
         }

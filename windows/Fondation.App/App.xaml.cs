@@ -40,6 +40,9 @@ public partial class App : Application
         AreaList.Register(services.Registry);
         Speak(prefs.Text("pref.language"));
 
+        UnhandledException += (_, e) => SettingsPages.CrashLog.Save(e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) SettingsPages.CrashLog.Save(x); };
+        _ = SettingsPages.CrashLog.UploadAsync(services, TimeSpan.FromSeconds(20));
         window = new MainWindow(services);
         services.MainWindowHandle = () => WinRT.Interop.WindowNative.GetWindowHandle(window);
         services.MainRoot = () => window.Content.XamlRoot;

@@ -100,6 +100,15 @@ public sealed class AppDriver : IDisposable
     public AutomationElement Find(string id, Window? inside = null) =>
         Until($"the element {id}", () => (inside ?? Window).FindFirstDescendant(id) is { IsOffscreen: false } e ? e : null, Patience);
 
+    /// <summary>The same, brought into view when it is in a part that must be scrolled to.</summary>
+    public AutomationElement Reach(string id)
+    {
+        var e = Until($"the element {id}", () => Window.FindFirstDescendant(id));
+        if (e.IsOffscreen) e.Patterns.ScrollItem.PatternOrDefault?.ScrollIntoView();
+        Thread.Sleep(200);
+        return e;
+    }
+
     public bool Shows(string id) => Window.FindFirstDescendant(id) is { IsOffscreen: false };
 
     public void Text(string text, Window? inside = null) =>

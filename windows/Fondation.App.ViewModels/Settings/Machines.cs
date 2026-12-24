@@ -32,7 +32,8 @@ public sealed class MachineLook(Prefs prefs, string id)
     public string Icon => prefs.Text(IconKey) is { Length: > 0 } icon ? icon : "laptop";
     public bool Pinned => prefs.Bool(PinKey);
     public bool Enabled => prefs.Bool(EnabledKey);
-    public bool Follows(string key) => key == NameKey || key == IconKey || key == PinKey || key == EnabledKey;
+    /// <summary>A setting of any machine changed.</summary>
+    public static bool Concerns(string key) => new[] { "pref.envName.", "pref.envIcon.", "pref.envPinned.", "pref.env." }.Any(p => key.StartsWith(p, StringComparison.Ordinal));
 }
 
 /// <summary>The linked machines, and how to add one. Lives on the UI thread.</summary>

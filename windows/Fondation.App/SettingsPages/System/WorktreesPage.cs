@@ -26,7 +26,7 @@ public sealed partial class WorktreesPage : UserControl
             var prefix = Value("branchNamePrefix", $"\"{UsualPrefix}\"");
             // The file of the repository says it when nobody chose.
             var project = services.Core.Shell?.Projects.FirstOrDefault(p => p.Id == services.Scope.Project);
-            var file = ProjectFile.Read(project, "worktreeSubmodules") is { ValueKind: JsonValueKind.String } s ? s.GetString()! : "recursive";
+            var file = ProjectFile.Read(project is null ? null : project with { RootPath = Checkouts.Chosen(services.Prefs, project.Id) ?? project.RootPath }, "worktreeSubmodules") is { ValueKind: JsonValueKind.String } s ? s.GetString()! : "recursive";
             var submodules = Value("worktreeSubmodules", JsonSerializer.Serialize(file));
 
             Source<string> Words(ScopedValue v) => rows.Machine(v).As(j => ScopedValue.Read(j, ""), t => JsonSerializer.Serialize(t));

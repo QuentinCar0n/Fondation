@@ -144,7 +144,10 @@ internal sealed class Rows(AppServices services)
         var place = SettingsMap.Places.First(p => p.Full.Contains(slug));
         if (place.Full.First(g => SettingsMap.Group(g)!.HasScopeBar) != slug) return null;
         var projects = (services.Core.Shell?.Projects ?? []).Where(p => p.Id != Core.ProjectInfo.NoProjectId && !Core.ProjectInfo.IsBotProject(p.Id)).Select(p => (p.Id, p.Name)).ToList();
-        return Fields.ScopeBar(services.Scope.Project, projects, on ? Texts.Daemon_ThisPc : Texts.Scope_AllEnvironments, services.Scope.Set, on).Id("fd.settings.scope");
+        var bar = Fields.ScopeBar(services.Scope.Project, projects, on ? Texts.Daemon_ThisPc : Texts.Scope_AllEnvironments, services.Scope.Set, on).Id("fd.settings.scope");
+        // On the pages of a project, which of its checkouts.
+        if (slug is "projects" or "source-control" or "threads" && services.Core.Shell?.Projects.FirstOrDefault(p => p.Id == services.Scope.Project) is { } one && bar is StackPanel line) line.Children.Add(new CheckoutScope(services, one));
+        return bar;
     }
 
     /// <summary>A page made again when the project of the settings changes.</summary>

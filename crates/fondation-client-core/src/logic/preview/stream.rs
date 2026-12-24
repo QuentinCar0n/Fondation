@@ -277,6 +277,12 @@ impl PreviewStream {
         clear
     }
 
+    /// A key of a real keyboard that types no text: an arrow, Tab, Escape. `modifiers`: Alt 1, Ctrl 2,
+    /// Shift 8, added.
+    pub fn press(&self, key: String, code: String, key_code: u32, modifiers: u32) {
+        self.act(|s, e| s.press(&key, &code, key_code, modifiers, e));
+    }
+
     /// Return on the keyboard. Empty the hidden field after it.
     pub fn enter(&self) {
         self.act(|s, e| s.enter(e));

@@ -374,6 +374,24 @@ impl Session {
         }
     }
 
+    /// A key of a real keyboard that types no text.
+    pub fn press(
+        &self,
+        key: &str,
+        code: &str,
+        key_code: u32,
+        modifiers: u32,
+        effects: &mut Effects,
+    ) {
+        for action in ["down", "up"] {
+            self.send(
+                json!({"type": "key", "action": action, "key": key, "code": code,
+                    "keyCode": key_code, "modifiers": modifiers}),
+                effects,
+            );
+        }
+    }
+
     pub fn enter(&self, effects: &mut Effects) {
         self.key("Enter", 13, effects);
     }
@@ -913,6 +931,9 @@ mod tests {
         assert!(clear);
         let out = with(&mut s, |s, e| s.enter(e));
         assert!(out[0].contains(r#""text":"\r""#) && !out[1].contains("text"));
+        let out = with(&mut s, |s, e| s.press("ArrowLeft", "ArrowLeft", 37, 10, e));
+        assert!(out[0].contains(r#""action":"down""#) && out[1].contains(r#""action":"up""#));
+        assert!(out[0].contains(r#""keyCode":37,"modifiers":10"#));
         text(&mut s, control("agent"), 0);
         assert!(with(&mut s, |s, e| clear = s.typed("", "a", e)).is_empty() && clear);
     }

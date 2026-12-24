@@ -404,6 +404,20 @@ func run(_ a: [String]) throws -> String {
         let acrossJump = moving.map { abs($0 - typical) }.max() ?? 0
         let jump = max(inStepJump, acrossJump)
         return "max_jump=\(n(jump)) steps=\(moving.count) moves=\(stepMoves.map { String(n($0)) }.joined(separator: ","))"
+    case "wheel":
+        // The same scroll as a finger that does not stop, with nothing asked of the app meanwhile: its frames are
+        // counted (MacFrameProbe). dy over 0 goes to older messages. usage: wheel <container> <events> <dy>
+        guard a.count > 3, let events = Int(a[2]), let dy = Int32(a[3]) else { throw Failure(code: 64, message: "usage: wheel <container> <events> <dy>") }
+        guard let view = find(a[1], nth: 0), let box = frame(view) else { throw Failure(code: 2, message: "not found") }
+        let center = CGPoint(x: box.midX, y: box.minY + box.height * 0.4)
+        try ensureOnTop(center)
+        glide(to: center)
+        usleep(600_000)
+        for _ in 0..<events {
+            CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+            usleep(8_000)
+        }
+        return "wheel \(events) x \(dy)"
     case "windowid":
         // The largest on-screen window of the app. The first window in the list was sometimes a
         // hidden 500x500 one (SwiftUI keeps windows that are not shown): every capture of it was white.

@@ -8,7 +8,8 @@ import SwiftUI
 /// (`mark`) opens a window of `FONDATION_FRAME_PROBE_WINDOW_MS` (default 700 ms) during which a display
 /// link times every frame; a frame longer than 1.5 times the display's period counts as a hitch. The file
 /// holds one row per transition, rewritten as each window closes. In Release, `mark` is an empty
-/// function and nothing else exists.
+/// function and nothing else exists. The scroll wheel is a transition of its own, `scroll`: from its first event to one
+/// window after the last (scenario ART6).
 enum MacFrameProbe {
     @MainActor static func mark(_ name: String) {
         #if DEBUG
@@ -41,6 +42,16 @@ final class MacFrameProbeRecorder: NSObject {
     private init(path: String) {
         url = URL(fileURLWithPath: path)
         windowMs = Double(ProcessInfo.processInfo.environment["FONDATION_FRAME_PROBE_WINDOW_MS"] ?? "") ?? 700
+        super.init()
+        NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            MainActor.assumeIsolated { self?.wheel() }
+            return event
+        }
+    }
+
+    /// A scroll during another transition belongs to that one.
+    private func wheel() {
+        if name == nil { mark("scroll") } else if name == "scroll" { closeLater() }
     }
 
     func mark(_ name: String) {
@@ -100,6 +111,7 @@ final class MacFrameProbeRecorder: NSObject {
             "max_frame_ms": ((sorted.last ?? 0) * 10).rounded() / 10,
             "p95_frame_ms": (p95 * 10).rounded() / 10,
             "window_ms": windowMs,
+            "total_ms": (frames.reduce(0, +) * 10).rounded() / 10,
             "chat_ms": chatMs.map { (($0 * 10).rounded() / 10) as Any } ?? NSNull(),
             "at": (started * 1000).rounded() / 1000,
         ])

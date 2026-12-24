@@ -370,6 +370,12 @@ ends further than that from the bottom of the screen (HB1: the new chat's compos
 targets on screen is in the open chat; `same_place: <name>` with `within: <pt>` (default 2) fails when it moved
 or is gone (ET1 at the end of a turn, RC1 and RC2 after a 10 s cut).
 
+**Frames lost in a scroll** (Mac step, ART6). `scroll_rounds: { base, with, probe, at_end }` scrolls two chats of the
+sidebar in turn, up and back to the end, and compares the late frames that `FONDATION_FRAME_PROBE` counted. It passes when
+the second chat loses at most `max_diff` ms per second more (default 5). A round during which a build runs (the build lock,
+or a compiler) is thrown away. After `quiet_ms` of builds, or when the first chat moves by more than `max_diff` by itself,
+the step fails and says no figure. The rounds are in `${out}/scroll-rounds.json`.
+
 **PUT** (daemon step). `put: <path>` with `body` sends a PUT (EXT1 turns an extension off and on: `put: /api/extensions/<id>`).
 
 **Cleanup** (daemon steps). A scenario that creates state leaves none behind: its `teardown`

@@ -1,5 +1,5 @@
 id: ART2
-title: iPhone versions of an artifact opened during a cut say "Versions did not load", and Retry brings them
+title: iPhone versions of an artifact opened during a cut say "Versions did not load", and Retry brings them, two of them side by side
 persona: P3
 lane: [nightly]
 devices: [ios]
@@ -29,5 +29,15 @@ steps:
   - ios: { tap: "fd.artifact.version.1" }
   - sleep: 1500
   - ios: { screenshot: "ART2-version-1" }
+  # Two versions, one over the other: each name is whole, below the buttons. The page above it fades out there.
+  - ios: { tap: "fd.artifact.compare" }
+  - ios: { visible: "fd.artifact.pane", timeout_ms: 5000 }
+  - ios: { above: "fd.artifact.compare", below: "fd.artifact.pane" }
+  - sleep: 2500
+  - ios: { screenshot: "ART2-compare" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - sleep: 4000
+  - ios: { above: "fd.artifact.compare", below: "fd.artifact.pane" }
+  - ios: { screenshot: "ART2-compare-largest" }
 teardown:
-  - simulator: { appearance: "dark" }
+  - simulator: { appearance: "dark", content_size: "large" }

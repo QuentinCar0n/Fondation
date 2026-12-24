@@ -906,6 +906,8 @@ struct QueuedMessage: Identifiable, Hashable, Sendable {
     var text: String
     var attachments: [AssetRef] = []
     var createdAt = Date()
+    /// Why "Send now" cannot work for it (#11).
+    var sendNowBlocked: String?
 }
 
 /// File des follow-ups d'un thread, tenue par fondationd (routes `/api/threads/{id}/queue`,
@@ -956,7 +958,7 @@ final class QueuedMessagesStore {
         guard !ephemeral, let store, let q = await store.loadTurnQueue(threadId: threadId) else { return }
         let list = q.queued.map {
             QueuedMessage(id: $0.runId, threadId: threadId, text: $0.text, attachments: $0.attachments,
-                          createdAt: Date(timeIntervalSince1970: TimeInterval($0.queuedAtMs) / 1000))
+                          createdAt: Date(timeIntervalSince1970: TimeInterval($0.queuedAtMs) / 1000), sendNowBlocked: $0.sendNowBlocked)
         }
         if queues[threadId] != list { queues[threadId] = list.isEmpty ? nil : list }
         if q.isHeld { held.insert(threadId) } else { held.remove(threadId) }
@@ -1044,7 +1046,9 @@ final class QueuedMessagesStore {
         guard let m = locate(id), !ephemeral else { return }
         queues[m.threadId]?.removeAll { $0.id == id }
         if editing?.id == id { editing = nil }
-        _ = await store.sendQueuedTurnNow(threadId: m.threadId, runId: id)
+        if !(await store.sendQueuedTurnNow(threadId: m.threadId, runId: id)) {
+            ToastCenter.shared.show(.error, "Couldn't send the queued message", description: "It stays in the queue.")
+        }
         await refresh(threadId: m.threadId)
     }
 
@@ -1163,6 +1167,9 @@ private struct QueuedMessageRow: View {
         return isWorking && t.hasPrefix("/") && !t.hasPrefix("/goal")
     }
 
+    /// The daemon says for each message whether it can go now; a command only moves to the front.
+    private var canSendNow: Bool { movesCommandFirst || message.sendNowBlocked == nil }
+
     private var sendLabel: String {
         if movesCommandFirst { return isHead ? "Move this command to the front of the queue (⌃↵)" : "Move this command to the front of the queue" }
         if isHead { return isWorking ? "Send into the current turn (⌃↵)" : "Start a turn with this message (⌃↵)" }
@@ -1181,7 +1188,7 @@ private struct QueuedMessageRow: View {
                     }
                 }
                 if !message.text.isEmpty {
-                    Text(message.text)
+                    Text(QueuedTurnDTO.shownText(message.text))
                         .textFont(14)
                         .foregroundStyle(isEditing ? ComposerDrawerStyle.text(scheme) : ComposerDrawerStyle.secondary(scheme))
                         .lineLimit(6)
@@ -1209,8 +1216,8 @@ private struct QueuedMessageRow: View {
                         .buttonStyle(QueueGhostButtonStyle())
                         .accessibilityLabel("Cancel editing queued message")
                 } else {
-                    QueuedFollowUpLabel(threadId: message.threadId, runId: message.id)
-                    Button(action: movesCommandFirst ? onMoveToFront : onSendNow) {
+                    QueuedFollowUpLabel(threadId: message.threadId, runId: message.id, blocked: movesCommandFirst ? nil : message.sendNowBlocked)
+                    if canSendNow { Button(action: movesCommandFirst ? onMoveToFront : onSendNow) {
                         HStack(spacing: 4) {
                             ComposerIcon(name: "arrow-up", size: 14)
                             Text("Send now")
@@ -1219,7 +1226,7 @@ private struct QueuedMessageRow: View {
                     }
                     .buttonStyle(QueueGhostButtonStyle())
                     .help(sendLabel)
-                    .keyboardShortcut(isHead ? KeyboardShortcut(.return, modifiers: .control) : nil)
+                    .keyboardShortcut(isHead ? KeyboardShortcut(.return, modifiers: .control) : nil) }
 
                     Button(action: onEdit) { ComposerIcon(name: "pencil", size: 14).frame(width: 24, height: 24) }
                         .buttonStyle(QueueGhostButtonStyle(iconOnly: true))
@@ -1243,7 +1250,7 @@ private struct QueuedMessageRow: View {
         .accessibilityLabel("Queued message \(position) of \(total), not sent")
         .contextMenu {
             Button("Edit in the composer", action: onEdit)
-            Button(isWorking ? "Send into the current turn" : "Start a turn with this message", action: onSendNow)
+            if message.sendNowBlocked == nil { Button(isWorking ? "Send into the current turn" : "Start a turn with this message", action: onSendNow) }
             if !isHead { Button("Move to front", action: onMoveToFront) }
             Divider()
             Button("Remove from queue", role: .destructive, action: onRemove)

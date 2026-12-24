@@ -12,8 +12,12 @@ public struct QueuedTurnDTO: Codable, Sendable, Equatable, Identifiable {
     public let queuedAtMs: Int64
     /// Expéditeur quand ce n'est pas l'utilisateur.
     public let sender: QueuedSenderDTO?
+    /// Why "Send now" cannot work for this message (#11), in the daemon's words. Nil: it can go.
+    public let sendNowBlocked: String?
 
-    public init(runId: String, text: String, attachments: [AssetRef] = [], queuedAtMs: Int64 = 0, sender: QueuedSenderDTO? = nil) {
+    public init(runId: String, text: String, attachments: [AssetRef] = [], queuedAtMs: Int64 = 0, sender: QueuedSenderDTO? = nil,
+                sendNowBlocked: String? = nil) {
+        self.sendNowBlocked = sendNowBlocked
         self.runId = runId
         self.text = text
         self.attachments = attachments
@@ -25,6 +29,20 @@ public struct QueuedTurnDTO: Codable, Sendable, Equatable, Identifiable {
         case runId = "run_id"
         case text, attachments, sender
         case queuedAtMs = "queued_at_ms"
+        case sendNowBlocked = "send_now_blocked"
+    }
+}
+
+extension QueuedTurnDTO {
+    /// The words of the person: what the bubble of a sent message shows, without the encoded links of
+    /// a quote, of a context or of an artifact.
+    public static func shownText(_ text: String) -> String {
+        let health = HealthSummaryAttachment.extract(text).rest
+        let artifact = ArtifactReference.extract(health).rest
+        let rest = ComposerContextRecord.collect(AssistantCitation.collect(artifact).rest).rest
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !rest.isEmpty { return rest }
+        return AssistantCitation.collect(text).citations.first?.label ?? text
     }
 }
 
@@ -146,7 +164,7 @@ extension FondationStoreViewModel {
         return try? JSONDecoder().decode(TurnQueueDTO.self, from: data)
     }
 
-    private func queueCall(_ url: URL, method: String, body: [String: Any?]? = nil) async -> Bool {
+    private func queueCall(_ url: URL, method: String, body: [String: Any?]? = nil, accepts: Set<Int> = [204]) async -> Bool {
         var req = URLRequest(url: url)
         req.httpMethod = method
         if let body {
@@ -154,7 +172,7 @@ extension FondationStoreViewModel {
             req.httpBody = try? JSONSerialization.data(withJSONObject: body.mapValues { $0 ?? NSNull() })
         }
         guard let (_, resp) = try? await DaemonClient.shared.data(for: req),
-              (resp as? HTTPURLResponse)?.statusCode == 204 else { return false }
+              let status = (resp as? HTTPURLResponse)?.statusCode, accepts.contains(status) else { return false }
         await refreshShell()
         return true
     }
@@ -177,13 +195,19 @@ extension FondationStoreViewModel {
     }
 
     /// "Send now" : tour immédiat si le thread est au repos, sinon réorientation du tour en cours.
-    public func sendQueuedTurnNow(threadId: String, runId: String) async -> Bool {
+    public func sendQueuedTurnNow(threadId: String, runId: String, reportsFailure: Bool = false) async -> Bool {
         // A message the daemon queued switches to a steer through its record, so its line then reads
         // "Steered". Refused (the thread is idle, or its agent cannot be steered): the plain way.
         if FollowUpLabels.shared.queued(thread: threadId, runId: runId) != nil,
            await switchFollowUp(threadId: threadId, clientMsgId: runId, reportsFailure: false) { return true }
-        let ok = await queueCall(queueURL(threadId, "/\(runId)/send-now"), method: "POST")
-        if ok { await loadThread(threadId, includeDiff: false, select: false) }
+        // 404: the message left the queue at this moment, its own turn runs. Nothing failed.
+        let ok = await queueCall(queueURL(threadId, "/\(runId)/send-now"), method: "POST", accepts: [204, 404])
+        if ok {
+            await loadThread(threadId, includeDiff: false, select: false)
+        } else if reportsFailure {
+            actionFailure = ActionFailure(title: "Couldn't send the queued message", message: "It stays in the queue.",
+                                          requestId: nil, canRetry: false)
+        }
         return ok
     }
 

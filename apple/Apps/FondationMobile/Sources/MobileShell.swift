@@ -2183,7 +2183,7 @@ struct MobileShellView: View {
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }) { MobileThreadGoalPill(store: store, thread: t).padding(.bottom, 8) } // [ios-thread] objectif (MobileThreadGoals.swift)
 
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), let n = t.queuedTurns, n > 0, queuedEdit == nil {
-                MobileQueuePill(count: Int(n)) { queueSheetThread = threadId }.padding(.bottom, 8)
+                MobileQueuedRow(store: store, threadId: threadId, count: Int(n)) { queueSheetThread = threadId }.id(threadId).frame(width: colWidth) // #11
             }
             if let e = queuedEdit, e.threadId == threadId {
                 MobileQueuedEditBanner(saving: queuedEditSaving, attachments: e.attachments,

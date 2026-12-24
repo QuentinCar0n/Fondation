@@ -156,23 +156,35 @@ struct SentFromQueueMarker: View {
 
 /// Petite ligne sur un message en file que le daemon a mis en file lui-même (#11) : « Queued: <raison> ».
 /// Rien quand l'utilisateur l'a choisi. La bascule est le « Send now » de la file.
+/// A message that "Send now" cannot take says why in its place.
 public struct QueuedFollowUpLabel: View {
     let threadId: String
     let runId: String
+    let blocked: String?
+    /// Said when nothing else is.
+    let otherwise: String?
     @State private var labels = FollowUpLabels.shared
 
-    public init(threadId: String, runId: String) {
+    public init(threadId: String, runId: String, blocked: String? = nil, otherwise: String? = nil) {
         self.threadId = threadId
         self.runId = runId
+        self.blocked = blocked
+        self.otherwise = otherwise
+    }
+
+    static func text(record: FollowUpRecord?, blocked: String?, otherwise: String?) -> String? {
+        if let blocked, !blocked.isEmpty { return blocked }
+        if let record, record.decidedBy != "user" { return record.help }
+        return otherwise
     }
 
     public var body: some View {
-        if let record = labels.queued(thread: threadId, runId: runId), record.decidedBy != "user" {
-            Text(record.help)
+        if let text = Self.text(record: labels.queued(thread: threadId, runId: runId), blocked: blocked, otherwise: otherwise) {
+            Text(text)
                 .textFont(11)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .help("Send now to steer the running turn with it instead.")
+                .help(blocked == nil ? "Send now to steer the running turn with it instead." : text)
                 .accessibilityIdentifier("fd.followup.queued")
         }
     }

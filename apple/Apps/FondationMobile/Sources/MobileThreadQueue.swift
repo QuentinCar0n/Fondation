@@ -218,7 +218,11 @@ struct MobileThreadQueueSheet: View {
     }
 
     private func title(_ run: QueuedTurnDTO) -> String {
-        let t = run.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        Self.title(run)
+    }
+
+    static func title(_ run: QueuedTurnDTO) -> String {
+        let t = QueuedTurnDTO.shownText(run.text)
         if !t.isEmpty { return t }
         return run.attachments.isEmpty ? "Queued message" : "Attachments"
     }
@@ -226,7 +230,7 @@ struct MobileThreadQueueSheet: View {
     private func row(_ run: QueuedTurnDTO, index: Int) -> some View {
         let editing = editingRunId == run.runId
         let canEdit = busyRunId == nil && !editing
-        let sendable = busyRunId == nil && canSend && !editing
+        let sendable = busyRunId == nil && canSend && !editing && run.sendNowBlocked == nil
         let moves = TurnQueueMoves.moves(runs, index: index)
         return HStack(spacing: 10) {
             HStack(spacing: 0) { editButton(run, index: index, editing: editing, canEdit: canEdit, sendable: sendable, moves: moves) }
@@ -254,7 +258,7 @@ struct MobileThreadQueueSheet: View {
                             .textFont(14)
                             .foregroundStyle(editing ? MStyle.muted : MStyle.fg)
                             .lineLimit(1)
-                        QueuedFollowUpLabel(threadId: threadId, runId: run.runId)
+                        QueuedFollowUpLabel(threadId: threadId, runId: run.runId, blocked: run.sendNowBlocked)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if editing {
@@ -269,7 +273,7 @@ struct MobileThreadQueueSheet: View {
             .accessibilityLabel(rowLabel(run))
             .accessibilityHint(canEdit ? "Opens this message in the composer for editing" : "")
             .contextMenu {
-                if canSend {
+                if canSend, run.sendNowBlocked == nil {
                     Button { act(run, "steer") } label: { Label("Send now", systemImage: "arrow.up") }
                         .disabled(!sendable)
                 }
@@ -287,7 +291,7 @@ struct MobileThreadQueueSheet: View {
     }
 
     @ViewBuilder private func sendNowButton(_ run: QueuedTurnDTO, index: Int, sendable: Bool) -> some View {
-            if canSend {
+            if canSend, run.sendNowBlocked == nil {
                 // Hors de la zone d'édition, pour qu'un appui à côté n'ouvre pas l'éditeur.
                 Button { act(run, "steer") } label: {
                     HStack(spacing: 6) {

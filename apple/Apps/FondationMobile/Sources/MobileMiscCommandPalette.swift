@@ -105,7 +105,7 @@ struct MobileCommandPalette: View {
             // [ios-screens] CommandPalette.tsx 455-492 : lien invité, puis passation si le fil ne tourne pas.
             actions.append(Item(id: "shareWithGuest", kind: .action, title: "Share with guest", icon: "person.badge.plus",
                                 terms: ["share", "guest", "invite", "link", "teammate"], action: .threadCommand("shareWithGuest")))
-            if let t = activeThread, t.linkOrigin != "subagent", !MobileScreensGuestShare.isRunning(t) {
+            if let t = activeThread, t.linkOrigin != "subagent", !MainChat.isMain(t), !MobileScreensGuestShare.isRunning(t) {
                 actions.append(Item(id: "continueElsewhere", kind: .action, title: "Continue on another machine", icon: "arrow.right.circle",
                                     terms: ["continue", "move", "hand off", "handoff", "machine", "environment"], action: .threadCommand("continueElsewhere")))
             }

@@ -1512,8 +1512,8 @@ struct MobileChatsListScreen: View {
                     NotificationCenter.default.post(name: .mobilePRStartThread, object: nil, userInfo: ["projectId": t.projectId, "text": ""])
                 } label: { Label("New chat on branch", systemImage: "arrow.triangle.branch") }
             }
-            // "continue-elsewhere" : feuille ThreadHandoff (MobileThreadHandoff.swift).
-            Button { handoff = t } label: { Label("Continue on another machine", systemImage: "arrow.up.forward.app") }
+            // "continue-elsewhere" : feuille ThreadHandoff (MobileThreadHandoff.swift). The main chat stays on its machine (#28).
+            if !MainChat.isMain(t) { Button { handoff = t } label: { Label("Continue on another machine", systemImage: "arrow.up.forward.app") } }
             Button {
                 // [ios-parity2] Le presse-papiers est relu, échec signalé.
                 MobileCopy.copy(t.title, failureTitle: "Failed to copy chat", retry: "Try copying this chat again.")

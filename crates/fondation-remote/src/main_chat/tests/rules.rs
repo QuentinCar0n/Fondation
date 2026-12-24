@@ -240,3 +240,45 @@ async fn an_agent_follows_the_chats_it_started() {
         None
     );
 }
+
+#[tokio::test]
+async fn it_stays_on_its_machine() {
+    let rig = Rig::opened("mc_stays").await;
+    rig.chat("m_a", "web", "A");
+    let start = |id: &str| {
+        crate::thread_handoff::api_start(
+            axum::extract::State(Arc::clone(&rig.rt)),
+            axum::extract::Path(id.to_string()),
+            axum::Json(serde_json::from_value(json!({ "environment_id": "env_b" })).unwrap()),
+        )
+    };
+    let conflict = axum::http::StatusCode::CONFLICT;
+    assert_eq!(start(MAIN_CHAT_ID).await.unwrap_err().0, conflict);
+    assert_ne!(
+        start("m_a").await.unwrap_err().0,
+        conflict,
+        "no such machine"
+    );
+    close(&rig.rt).unwrap();
+    assert_eq!(
+        start(MAIN_CHAT_ID).await.unwrap_err().0,
+        conflict,
+        "off too"
+    );
+    // Whatever an older version noted, it takes messages here.
+    let survives = crate::thread_handoff::tests::pending_move_survives(&rig.rt, MAIN_CHAT_ID);
+    assert!(!survives());
+}
+
+#[tokio::test]
+async fn a_move_is_forgotten_with_its_chat() {
+    let rig = Rig::new("mc_moved");
+    rig.chat("v_a", "web", "A");
+    let survives = crate::thread_handoff::tests::pending_move_survives(&rig.rt, "v_a");
+    assert!(survives());
+    rig.run(OrchestrationCommand::DeleteThread {
+        thread_id: "v_a".into(),
+    })
+    .unwrap();
+    assert!(!survives());
+}

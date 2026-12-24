@@ -182,7 +182,7 @@ public sealed class ComposerUiTest(ITestOutputHelper output)
         // Beside the open panel the column is narrow: one line until it is asked for.
         app.Find("fd.composer.expand");
         AppDriver.Shot("composer-02-narrow-dark", app.Window);
-        app.MouseClick("fd.panel.hide");
+        app.Wide();
         app.Find("fd.composer.field");
         Note("projects made");
     }
@@ -197,7 +197,7 @@ public sealed class ComposerUiTest(ITestOutputHelper output)
     private static void Wide(AppDriver app)
     {
         AppDriver.Until("the composer", () => app.Shows("fd.composer.field") || app.Shows("fd.composer.expand"));
-        if (app.Shows("fd.panel.hide")) app.MouseClick("fd.panel.hide");
+        if (app.Shows("fd.panel.hide")) app.Wide();
         app.Find("fd.composer.field");
     }
 

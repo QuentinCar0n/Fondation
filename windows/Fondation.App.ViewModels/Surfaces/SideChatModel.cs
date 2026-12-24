@@ -17,6 +17,7 @@ public sealed class SideChatModel
     private string? parent;
     private int round;
     private bool sending;
+    private string state = "";
 
     public SideChatModel(AppModel app)
     {
@@ -29,7 +30,15 @@ public sealed class SideChatModel
         Questions.Changed += Tell;
         app.Shell.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ShellViewModel.ThreadId)) _ = RestoreAsync(); };
         app.Core.Event += e => { if (e is CoreEvent.TimelineChanged t) app.Post(() => Page.Refresh(t.ThreadId)); };
-        app.Facts.Changed += () => { if (Page.ThreadId is not null) Tell(); };
+        app.Facts.Changed += () =>
+        {
+            if (Page.ThreadId is not { } id) return;
+            // The live row at the end follows the state of the thread, which may change without a new message.
+            var now = $"{id} {app.Facts.Thread(id)?.status}";
+            if (now != state) Page.Refresh(id);
+            state = now;
+            Tell();
+        };
         app.Conversation.SideChatAsked += id => { round++; _ = Page.OpenAsync(id); Tell(); };
         _ = RestoreAsync();
     }

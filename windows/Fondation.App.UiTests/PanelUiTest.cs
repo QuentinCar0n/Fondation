@@ -100,7 +100,14 @@ public sealed class PanelUiTest(ITestOutputHelper output)
             type = "create_thread", thread_id = Main, project_id = "prj_shop", title = "Read the cart", provider_instance_id = "replay", model_id = (string?)null, runtime_mode = "auto", interaction_mode = "default",
             use_worktree = false, base_branch = "main",
         });
+        // Side chats take the provider that needs no account. The app reads the settings when it starts.
         await AppDriver.Api(HttpMethod.Put, "/api/settings", new { default_provider_instance_id = "replay" });
+        app.Quit();
+        AppDriver.Until("the end of the daemon", () => Process.GetProcessesByName("fondationd").Length + Process.GetProcessesByName("fondationd-launcher").Length == 0, 20);
+        app.Dispose();
+        app = new AppDriver();
+        app.Window.Patterns.Window.Pattern.SetWindowVisualState(FlaUI.Core.Definitions.WindowVisualState.Maximized);
+        AppDriver.Until("the threads", () => app.Window.FindFirstDescendant(Main) is not null, 60);
         await AppDriver.Dispatch(new
         {
             type = "create_thread", thread_id = Child, project_id = "prj_shop", title = "[tester] Run the suite", provider_instance_id = "replay", model_id = (string?)null, runtime_mode = "auto", interaction_mode = "default",

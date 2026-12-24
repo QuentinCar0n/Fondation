@@ -144,6 +144,15 @@ public sealed class AppDriver : IDisposable
     /// <summary>By UI Automation, as a screen reader: also when it must be scrolled to.</summary>
     public void Click(string id) => Until($"the element {id}", () => Window.FindFirstDescendant(id)).AsButton().Invoke();
 
+    /// <summary>Closes the right panel, then the card "Thread details" that takes its place: the column has its full width.</summary>
+    public void Wide()
+    {
+        MouseClick("fd.panel.hide");
+        Until("the details", () => Shows("fd.envcard"), 15);
+        Click("fd.details.toggle");
+        Until("the details closed", () => !Shows("fd.envcard"), 15);
+    }
+
     /// <summary>
     /// Presses at <paramref name="from"/>, goes right by <paramref name="by"/>, releases. With real mouse input:
     /// WinUI gets no pointer event from a cursor that is only placed (SetCursorPos, what FlaUI does).

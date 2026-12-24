@@ -114,6 +114,16 @@ export class IOSDriver {
   setAppearance(mode) { if (!this.device) simctl("ui", SIMULATOR, "appearance", mode); }
   setContentSize(size) { if (!this.device) simctl("ui", SIMULATOR, "content_size", size); }
 
+  /// What runs is what was built: the settings of a scheme in a project generated long ago (this checkout) would win
+  /// otherwise, and Xcode filmed every run into the simulator again (#26).
+  testRun() {
+    const dir = path.join(this.derivedData, "Build/Products");
+    const sdk = this.device ? "iphoneos" : "iphonesimulator";
+    const files = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((f) => f.startsWith(`${this.scheme}_`) && f.includes(`_${sdk}`) && f.endsWith(".xctestrun"))
+      .map((f) => path.join(dir, f)).sort((x, y) => fs.statSync(y).mtimeMs - fs.statSync(x).mtimeMs);
+    return files.length ? ["-xctestrun", files[0]] : ["-project", this.project, "-scheme", this.scheme, "E2E_BUNDLE_SUFFIX=.e2e"];
+  }
+
   /// Starts the command server (xcodebuild test-without-building in the background).
   async start({ direct = true, extraArgs = [] } = {}) {
     this.startOpts = { direct, extraArgs };
@@ -129,10 +139,8 @@ export class IOSDriver {
     }
     const fd = fs.openSync(this.logPath, "a");
     this.runner = spawn("xcodebuild", [
-      "test-without-building", "-project", this.project, "-scheme", this.scheme,
-      "-destination", this.destination, "-derivedDataPath", this.derivedData,
+      "test-without-building", ...this.testRun(), "-destination", this.destination, "-derivedDataPath", this.derivedData,
       "-only-testing:FondationMobileUITests/CommandServer/testCommandServer",
-      "E2E_BUNDLE_SUFFIX=.e2e",
     ], { env, stdio: ["ignore", fd, fd] });
     let exited = null;
     this.runner.on("exit", (c) => { exited = c; });
